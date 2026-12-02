@@ -5,6 +5,7 @@ use contract::Broker;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse};
 use serde::de::DeserializeOwned;
+use server::kiwoom::api::ApiId;
 use server::trading::{KisTradingApiId, TradingApiId};
 
 use crate::account::{self, KisBalancePage, KisOpenOrdersPage, KiwoomAccountNumber, KiwoomBalancePage, KiwoomOpenOrdersPage, Unreadable};
@@ -35,27 +36,27 @@ enum Query {
     FillsRange { from: domain::KstDate, to: domain::KstDate },
 }
 
-fn chart_request(code: domain::StockCode, venue: domain::Venue, period: domain::Period, today: domain::KstDate) -> Option<(TradingApiId, String)> {
+fn chart_request(code: domain::StockCode, venue: domain::Venue, period: domain::Period, today: domain::KstDate) -> Option<(ApiId, String)> {
     use server::kiwoom::api::{DailyChart, MinuteChart, MonthlyChart, WeeklyChart, YearlyChart};
     let body = |value: Result<String, serde_json::Error>| value.ok();
     Some(match period {
-        domain::Period::Day => (TradingApiId::Ka10081, body(serde_json::to_string(&DailyChart::new(code, venue, today)))?),
-        domain::Period::Week => (TradingApiId::Ka10082, body(serde_json::to_string(&WeeklyChart::new(code, venue, today)))?),
-        domain::Period::Month => (TradingApiId::Ka10083, body(serde_json::to_string(&MonthlyChart::new(code, venue, today)))?),
-        domain::Period::Year => (TradingApiId::Ka10094, body(serde_json::to_string(&YearlyChart::new(code, venue, today)))?),
+        domain::Period::Day => (ApiId::Ka10081, body(serde_json::to_string(&DailyChart::new(code, venue, today)))?),
+        domain::Period::Week => (ApiId::Ka10082, body(serde_json::to_string(&WeeklyChart::new(code, venue, today)))?),
+        domain::Period::Month => (ApiId::Ka10083, body(serde_json::to_string(&MonthlyChart::new(code, venue, today)))?),
+        domain::Period::Year => (ApiId::Ka10094, body(serde_json::to_string(&YearlyChart::new(code, venue, today)))?),
         domain::Period::Quarter => return None,
-        minute => (TradingApiId::Ka10080, body(serde_json::to_string(&MinuteChart::new(code, venue, minute, today)?))?),
+        minute => (ApiId::Ka10080, body(serde_json::to_string(&MinuteChart::new(code, venue, minute, today)?))?),
     })
 }
 
-fn chart_rows(tr: TradingApiId, body: &str, period: domain::Period) -> Result<server::kiwoom::wire::ChartRows, Unreadable> {
+fn chart_rows(tr: ApiId, body: &str, period: domain::Period) -> Result<server::kiwoom::wire::ChartRows, Unreadable> {
     use server::kiwoom::wire::{DailyChartResponse, MinuteChartResponse, MonthlyChartResponse, WeeklyChartResponse, YearlyChartResponse, parse_chart};
     let shape = |_| Unreadable("키움 봉 응답 형식");
     match tr {
-        TradingApiId::Ka10081 => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(shape)?, period),
-        TradingApiId::Ka10082 => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(shape)?, period),
-        TradingApiId::Ka10083 => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(shape)?, period),
-        TradingApiId::Ka10094 => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10081 => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10082 => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10083 => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10094 => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(shape)?, period),
         _ => parse_chart(serde_json::from_str::<MinuteChartResponse>(body).map_err(shape)?, period),
     }
     .map_err(|_| Unreadable("키움 봉 값"))
@@ -77,7 +78,7 @@ async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbo
         actor.key_routes().into_iter().find(|(broker, ..)| *broker == contract::Broker::Kiwoom).map(|(_, _, route, _)| route).ok_or_else(|| error(GatewayErrorCode::Unsupported))?
     };
     let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unsupported)) };
-    let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_call(tr, access_token, &body, cursor)).await?;
+    let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_chart(tr, access_token, &body, cursor)).await?;
     let rows = chart_rows(tr, &page.body, period).map_err(unreadable)?;
     let (bars, unknown_symbol) = match rows {
         server::kiwoom::wire::ChartRows::UnknownSymbol => (Vec::new(), true),

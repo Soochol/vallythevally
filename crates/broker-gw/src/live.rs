@@ -132,7 +132,10 @@ impl Transports {
     }
 
     pub async fn send_kiwoom(&self, tr: TradingApiId, token: &SecretText, body: &str, next: Option<&str>) -> Result<Page, CallFailure> {
-        let endpoint = Endpoint::Trading(tr);
+        self.send_kiwoom_to(Endpoint::Trading(tr), token, body, next).await
+    }
+
+    pub async fn send_kiwoom_to(&self, endpoint: Endpoint, token: &SecretText, body: &str, next: Option<&str>) -> Result<Page, CallFailure> {
         let request = KiwoomRequest { api_id: endpoint, token: Some(Secret::new(token.expose().to_owned())), cont: next.map(ContKey::new), body: Secret::new(body.to_owned()) };
         let response = self.kiwoom.send(request).await.map_err(|_| CallFailure::Lost)?;
         match judge(endpoint, response.status, &response.body) {
@@ -186,6 +189,10 @@ impl BrokerPort for Transports {
 impl AccountPort for Transports {
     async fn kiwoom_call(&self, tr: TradingApiId, token: &SecretText, body: &str, next: Option<&str>) -> Result<Page, CallFailure> {
         self.send_kiwoom(tr, token, body, next).await
+    }
+
+    async fn kiwoom_chart(&self, api: server::kiwoom::api::ApiId, token: &SecretText, body: &str, next: Option<&str>) -> Result<Page, CallFailure> {
+        self.send_kiwoom_to(Endpoint::Market(api), token, body, next).await
     }
 
     async fn kis_call(&self, api: KisTradingApiId, credentials: KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool) -> Result<Page, CallFailure> {
