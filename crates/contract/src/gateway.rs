@@ -223,6 +223,7 @@ pub enum GatewayCall {
     Accounts,
     BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
     Fills { target: BrokerAccountRef },
+    FillsRange { target: BrokerAccountRef, from: String, to: String },
     Detach,
 }
 
@@ -253,6 +254,16 @@ pub struct BuyingPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub applied_rate_centi: Option<u32>,
+}
+
+pub const MAX_FILL_RANGE_DAYS: i64 = 31;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct FillDay {
+    pub day: String,
+    pub items: Vec<Fill>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -343,6 +354,7 @@ pub enum GatewayReply {
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
+    FillsRange { days: Vec<FillDay> },
     Done,
 }
 

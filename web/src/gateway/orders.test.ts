@@ -186,6 +186,16 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(calls.every((call) => call.type === "buying_power")).toBe(true);
   });
 
+  test("기간 체결 기록은 fills_range 한 번으로 받고 날짜·시각·종목명을 화면 형식으로 바꾼다", async () => {
+    const fill = { orderNo: "0000401", symbol: "005930", side: "buy" as const, quantity: 2, price: 70000, filledAtMs: Date.parse("2025-11-28T10:00:00+09:00"), venue: "sor" as const };
+    const { orders, calls } = harness(() => ok({ type: "fills_range", days: [{ day: "20251128", items: [fill] }] }));
+    const history = await orders.executionHistory(KIWOOM_REF, ["2025-11-24", "2025-11-30"]);
+    expect(calls).toEqual([{ type: "fills_range", target: { broker: "kiwoom", brokerAccount: "1234567890" }, from: "20251124", to: "20251130" }]);
+    expect(history).toMatchObject({ accountRef: KIWOOM_REF, from: "2025-11-24", to: "2025-11-30", pendingDays: 0, days: [{ day: "2025-11-28", executions: [{ orderNo: "0000401", name: "삼성전자", time: "10:00:00", venue: "combined" }] }] });
+    await orders.executionHistory(KIWOOM_REF, null);
+    expect(calls[1]).toMatchObject({ type: "fills_range", from: "20251031", to: "20251130" });
+  });
+
   test("체결·주문 가능 금액 자리에 다른 답이 오면 내부 오류로 알린다", async () => {
     const { orders } = harness(() => ok({ type: "done" }));
     await expect(orders.executions(KIWOOM_REF)).rejects.toMatchObject({ code: "internal" });

@@ -159,8 +159,8 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 체결 기간 기록 | `/api/trading/executions/history` | GW `fills`는 당일뿐 | 빈 칸 |
-| 체결 포렌식 | `/api/trading/executions/forensics` | 없음 | 빈 칸 |
+| 체결 기간 기록 | `/api/trading/executions/history` | GW `fills_range`(최대 31일, 키움 요일별 kt00007, 한투 기간 한 번), 웹 `GatewayOrders.executionHistory`. 서버에 저장하지 않음 | 부분 (31일 창, 확정일 캐시 없음, 공개 모드 일지는 아직 잠금) |
+| 체결 포렌식 | `/api/trading/executions/forensics` | 없음. 체결 내역을 공용 서버로 보내 계산해야 해 개인정보 결정이 먼저 필요 | 빈 칸 (결정 필요) |
 | 일지 속 캔들 차트 | `/api/bars`, `/api/bars/jump` | SR `/api/bars`, `/api/bars/jump` | 연결됨 |
 | 일지 메모·노트 | 서버 저장 여부 확인 필요 | DOC에 해당 종류 없음 | 빈 칸 (확인 필요) |
 

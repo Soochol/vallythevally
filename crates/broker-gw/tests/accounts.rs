@@ -522,3 +522,51 @@ async fn kis_fills_follow_continuation_and_buying_power_reads_one_page() {
     let query = |index: usize, name: &str| sent[index].query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     assert_eq!((query(2, "CTX_AREA_FK100"), query(2, "CTX_AREA_NK100")), ("FK1".to_owned(), "NK1".to_owned()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn kiwoom_fills_over_a_range_ask_each_weekday_and_keep_days_with_fills() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kiwoom, "kw")]).await;
+    let today = domain::KstTime::from_unix(NOW_MS / 1000).kst_date();
+    let from = today.add_days(-6);
+    let weekdays: Vec<domain::KstDate> = (0..7).map(|offset| from.add_days(offset)).filter(|day| !matches!(day.weekday(), domain::Weekday::Sat | domain::Weekday::Sun)).collect();
+    let row = serde_json::json!({ "ord_no": "0000401", "stk_cd": "005930", "io_tp_nm": "현금매수", "cntr_qty": "2", "cntr_uv": "70000", "cnfm_tm": "100000", "dmst_stex_tp": "KRX" });
+    desk.kiwoom.queue("kt00007", (200, None, ok(serde_json::json!({ "acnt_ord_cntr_prps_dtl": [row] }))));
+    for _ in 1..weekdays.len() {
+        desk.kiwoom.queue("kt00007", (200, None, ok(serde_json::json!({ "acnt_ord_cntr_prps_dtl": [] }))));
+    }
+    let call = |from: domain::KstDate, to: domain::KstDate| GatewayCall::FillsRange { target: kiwoom_target(ACCOUNT), from: from.yyyymmdd(), to: to.yyyymmdd() };
+    let GatewayReply::FillsRange { days } = desk.call(&a, call(from, today)).await.unwrap() else { panic!() };
+    assert_eq!(days.iter().map(|day| (day.day.clone(), day.items.len())).collect::<Vec<_>>(), vec![(weekdays[0].yyyymmdd(), 1)]);
+    assert_eq!(days[0].items[0].filled_at_ms, clock_ms_on_day_of("100000", account_noon(weekdays[0])).unwrap());
+    let asked: Vec<String> = desk.kiwoom.sent("kt00007").iter().map(|sent| serde_json::from_str::<serde_json::Value>(&sent.body).unwrap()["ord_dt"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(asked, weekdays.iter().map(|day| day.yyyymmdd()).collect::<Vec<_>>());
+    for (from, to) in [(today, from), (today, today.add_days(1)), (today.add_days(-31), today)] {
+        assert_eq!(desk.call(&a, call(from, to)).await.unwrap_err().code, GatewayErrorCode::Unsupported, "{from:?}~{to:?}");
+    }
+    assert_eq!(desk.kiwoom.sent("kt00007").len(), weekdays.len());
+}
+
+fn account_noon(day: domain::KstDate) -> i64 {
+    domain::KstTime::from_kst_civil(day, domain::TimeOfDay::hms(12, 0, 0).unwrap()).unix() * 1000
+}
+
+#[tokio::test(start_paused = true)]
+async fn kis_fills_over_a_range_come_in_one_query_and_split_by_order_date() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let a = tenant(1, CELL);
+    desk.connect(&a, vec![key(Broker::Kis, "ks")]).await;
+    let ok = |body: serde_json::Value| { let mut body = body; body["rt_cd"] = "0".into(); body["msg_cd"] = "KIOK0000".into(); body.to_string() };
+    let today = domain::KstTime::from_unix(NOW_MS / 1000).kst_date();
+    let (earlier, later) = (today.add_days(-3).yyyymmdd(), today.add_days(-1).yyyymmdd());
+    desk.kis.queued.lock().unwrap().push_back((200, None, ok(serde_json::json!({ "output1": [
+        { "ord_dt": later, "odno": "0000501", "pdno": "005930", "sll_buy_dvsn_cd": "02", "tot_ccld_qty": "1", "avg_prvs": "71000", "ord_tmd": "093000", "excg_id_dvsn_Cd": "KRX" },
+        { "ord_dt": earlier, "odno": "0000502", "pdno": "005930", "sll_buy_dvsn_cd": "01", "tot_ccld_qty": "2", "avg_prvs": "70000", "ord_tmd": "100000", "excg_id_dvsn_Cd": "KRX" }
+    ], "ctx_area_fk100": "", "ctx_area_nk100": "" }))));
+    let GatewayReply::FillsRange { days } = desk.call(&a, GatewayCall::FillsRange { target: kis_target("12345678-01"), from: today.add_days(-5).yyyymmdd(), to: today.yyyymmdd() }).await.unwrap() else { panic!() };
+    assert_eq!(days.iter().map(|day| (day.day.clone(), day.items[0].order_no.as_str().to_owned())).collect::<Vec<_>>(), vec![(earlier, "0000502".to_owned()), (later, "0000501".to_owned())]);
+    let sent: Vec<KisSent> = desk.kis.sent.lock().unwrap().iter().filter(|sent| sent.path != KIS_TOKEN_PATH).cloned().collect();
+    let query = |name: &str| sent[0].query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
+    assert_eq!((query("INQR_STRT_DT"), query("INQR_END_DT")), (today.add_days(-5).yyyymmdd(), today.yyyymmdd()));
+}

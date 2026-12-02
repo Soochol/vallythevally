@@ -568,6 +568,27 @@ struct KiwoomFillRow {
     dmst_stex_tp: String,
 }
 
+pub fn kst_noon_ms(day: domain::KstDate) -> i64 {
+    domain::KstTime::from_kst_civil(day, domain::TimeOfDay::hms(12, 0, 0).expect("정오")).unix() * 1000
+}
+
+pub fn kis_fill_days(pages: &[KisFillsPage]) -> Result<Vec<contract::gateway::FillDay>, Unreadable> {
+    let mut days: std::collections::BTreeMap<String, Vec<KisFillsPage>> = std::collections::BTreeMap::new();
+    for page in pages {
+        for row in &page.output1 {
+            let day = domain::KstDate::parse_yyyymmdd(row.ord_dt.trim()).ok_or(Unreadable("주문 날짜"))?;
+            days.entry(day.yyyymmdd()).or_default().push(KisFillsPage { output1: vec![row.clone()], ctx_area_fk100: String::new(), ctx_area_nk100: String::new() });
+        }
+    }
+    days.into_iter()
+        .map(|(day, rows)| {
+            let anchor = kst_noon_ms(domain::KstDate::parse_yyyymmdd(&day).ok_or(Unreadable("주문 날짜"))?);
+            Ok(contract::gateway::FillDay { day, items: kis_fills(&rows, anchor)? })
+        })
+        .filter(|day: &Result<contract::gateway::FillDay, Unreadable>| day.as_ref().map_or(true, |day| !day.items.is_empty()))
+        .collect()
+}
+
 pub fn kiwoom_fills(pages: &[KiwoomFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unreadable> {
     let mut fills = Vec::new();
     for row in pages.iter().flat_map(|page| &page.acnt_ord_cntr_prps_dtl) {
@@ -599,8 +620,10 @@ pub struct KisFillsPage {
     pub ctx_area_nk100: String,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, Clone)]
 struct KisFillRow {
+    #[serde(default)]
+    ord_dt: String,
     #[serde(default)]
     odno: String,
     #[serde(default)]

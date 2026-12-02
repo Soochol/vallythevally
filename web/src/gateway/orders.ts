@@ -1,3 +1,4 @@
+import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
@@ -118,6 +119,8 @@ export interface GatewayOrderDeps {
 }
 
 const MAX_COMMANDS = 200;
+const MAX_FILL_RANGE_DAYS = 31;
+const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export const NOT_CONNECTED_TEXT = "게이트웨이에 연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
@@ -320,6 +323,24 @@ export class GatewayOrders {
     const target = await this.target(account);
     const items = await this.fetchOpen(target);
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
+  }
+
+  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> {
+    const target = await this.target(account);
+    const today = kstDay(this.deps.now());
+    const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
+    const compact = (day: string) => day.replaceAll("-", "");
+    const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
+    if (reply.type !== "fills_range") throw new ApiRequestError("internal", "게이트웨이 답이 기간 체결 내역이 아니다");
+    const days = await Promise.all(
+      reply.days.map(async (day) => ({
+        day: `${day.day.slice(0, 4)}-${day.day.slice(4, 6)}-${day.day.slice(6, 8)}`,
+        executions: await Promise.all(
+          day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
+        ),
+      })),
+    );
+    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

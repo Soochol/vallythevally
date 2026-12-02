@@ -132,6 +132,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AccumulateLeaseGrant>(),
         generated::<AccumulateLeaseView>(),
         generated::<AccumulateRunRecord>(),
+        generated::<FillDay>(),
     ]
 }
 

@@ -32,6 +32,14 @@ enum Query {
     OpenOrders,
     BuyingPower { symbol: contract::SymbolCode, price: u32 },
     Fills,
+    FillsRange { from: domain::KstDate, to: domain::KstDate },
+}
+
+fn fill_range(from: &str, to: &str, now_ms: i64) -> Option<(domain::KstDate, domain::KstDate)> {
+    let (from, to) = (domain::KstDate::parse_yyyymmdd(from)?, domain::KstDate::parse_yyyymmdd(to)?);
+    let today = domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
+    let span = to.days_since_epoch() - from.days_since_epoch() + 1;
+    (from <= to && to <= today && span <= contract::gateway::MAX_FILL_RANGE_DAYS).then_some((from, to))
 }
 
 pub(crate) fn error(code: GatewayErrorCode) -> GatewayError {
@@ -225,6 +233,21 @@ async fn kiwoom_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &
             GatewayReply::BuyingPower { power: account::kiwoom_buying_power(&page).map_err(unreadable)? }
         }
         Query::Fills => GatewayReply::Fills { items: account::kiwoom_fills(&kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&account::kst_day_text(now))).await?, now).map_err(unreadable)? },
+        Query::FillsRange { from, to } => {
+            let mut days = Vec::new();
+            let mut day = from;
+            while day <= to {
+                if !matches!(day.weekday(), domain::Weekday::Sat | domain::Weekday::Sun) {
+                    let pages = kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&day.yyyymmdd())).await?;
+                    let items = account::kiwoom_fills(&pages, account::kst_noon_ms(day)).map_err(unreadable)?;
+                    if !items.is_empty() {
+                        days.push(contract::gateway::FillDay { day: day.yyyymmdd(), items });
+                    }
+                }
+                day = day.add_days(1);
+            }
+            GatewayReply::FillsRange { days }
+        }
     };
     Ok(Some(reply))
 }
@@ -239,6 +262,11 @@ async fn kis_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
             let price = price.to_string();
             let fixed = [("PDNO", symbol.as_str()), ("ORD_UNPR", price.as_str()), ("ORD_DVSN", account::KIS_BUYABLE_ORDER_KIND), ("CMA_EVLU_AMT_ICLD_YN", "N"), ("OVRS_ICLD_YN", "N")];
             kis_first::<L, P, account::KisBuyingPage>(call, port, route, KisTradingApiId::Buyable, target, &fixed).await.and_then(|page| account::kis_buying_power(&page).map(|power| GatewayReply::BuyingPower { power }).map_err(unreadable))
+        }
+        Query::FillsRange { from, to } => {
+            let (from, to) = (from.yyyymmdd(), to.yyyymmdd());
+            let fixed = [("INQR_STRT_DT", from.as_str()), ("INQR_END_DT", to.as_str()), ("SLL_BUY_DVSN_CD", "00"), ("PDNO", ""), ("CCLD_DVSN", "01"), ("INQR_DVSN", "00"), ("INQR_DVSN_3", "00"), ("ORD_GNO_BRNO", ""), ("ODNO", ""), ("INQR_DVSN_1", ""), ("EXCG_ID_DVSN_CD", "ALL")];
+            kis_pages::<L, P, account::KisFillsPage>(call, port, route, KisTradingApiId::DailyFills, target, &fixed).await.and_then(|pages| account::kis_fill_days(&pages).map(|days| GatewayReply::FillsRange { days }).map_err(unreadable))
         }
         Query::Fills => {
             let today = account::kst_day_text(now);
@@ -409,6 +437,10 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         GatewayCall::OpenOrders { target } => Some((target.clone(), Query::OpenOrders)),
         GatewayCall::BuyingPower { target, symbol, price } => Some((target.clone(), Query::BuyingPower { symbol: symbol.clone(), price: *price })),
         GatewayCall::Fills { target } => Some((target.clone(), Query::Fills)),
+        GatewayCall::FillsRange { target, from, to } => match fill_range(from, to, now()) {
+            Some((from, to)) => Some((target.clone(), Query::FillsRange { from, to })),
+            None => return GatewayResponse { id, outcome: GatewayOutcome::Err { error: error(GatewayErrorCode::Unsupported) } },
+        },
         _ => None,
     };
     let Some((target, query)) = query else { return cell.lock().expect("셀 잠금").handle(ctx, request) };
