@@ -3324,6 +3324,7 @@ pub enum EntryContextState {
     PriceBasisMismatch,
     SymbolNotCollected,
     BeforeCollection,
+    CollectionGap,
     OutOfRetention,
     Pending,
 }
@@ -3393,6 +3394,26 @@ pub struct EntryVolume {
     pub source: Option<EntrySource>,
     pub volume_to_entry: Option<f64>,
     pub prev_volume_to_same_time: Option<f64>,
+    pub rank_state: EntryContextState,
+    pub value_rank_to_entry: Option<u32>,
+    pub ranked_stocks: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EntryBook {
+    pub state: EntryContextState,
+    #[ts(type = "number | null")]
+    pub ask_total: Option<u64>,
+    #[ts(type = "number | null")]
+    pub bid_total: Option<u64>,
+    #[ts(type = "[number, number][]")]
+    pub asks: Vec<[u64; 2]>,
+    #[ts(type = "[number, number][]")]
+    pub bids: Vec<[u64; 2]>,
+    #[ts(type = "number | null")]
+    pub snapshot_age_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3452,6 +3473,7 @@ pub struct EntryContext {
     pub market: EntryMarket,
     pub intraday: EntryIntraday,
     pub flow: EntryFlow,
+    pub book: EntryBook,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -296,6 +296,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<EntrySource>(),
         generated::<EntryIntraday>(),
         generated::<EntryFlow>(),
+        generated::<EntryBook>(),
         generated::<MarketCapBasis>(),
         generated::<EntryDaily>(),
         generated::<EntrySize>(),

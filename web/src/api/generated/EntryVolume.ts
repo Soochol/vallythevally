@@ -2,4 +2,4 @@
 import type { EntryContextState } from "./EntryContextState";
 import type { EntrySource } from "./EntrySource";
 
-export type EntryVolume = { state: EntryContextState, prevVolume: number | null, avgVolume20d: number | null, intradayState: EntryContextState, source: EntrySource | null, volumeToEntry: number | null, prevVolumeToSameTime: number | null, };
+export type EntryVolume = { state: EntryContextState, prevVolume: number | null, avgVolume20d: number | null, intradayState: EntryContextState, source: EntrySource | null, volumeToEntry: number | null, prevVolumeToSameTime: number | null, rankState: EntryContextState, valueRankToEntry: number | null, rankedStocks: number | null, };

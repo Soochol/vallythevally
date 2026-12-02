@@ -55,6 +55,8 @@ const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
   held: "수정주가 불일치로 보류",
   retention: "분봉 보관 기간 밖",
   before: "수집 전",
+  gap: "수집 끊김",
+  notCollected: "수집 대상 아님",
   pending: "계산 대기",
 };
 
