@@ -6,7 +6,7 @@ import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
-import { ladderDensity, ladderRateHidden, useUiStore } from "../../stores/ui";
+import { ladderDensity, useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
@@ -77,7 +77,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
       const boxes = rectsForArea(start.expected, latest.current.refs, start.area);
       const others = latest.current.windows.filter((window) => window.id !== start.window.id).map((window) => boxes[window.id]!);
-      const result = start.operation.kind === "move" ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderRateHidden(), ladderDensity()), others, start.area);
+      const result = start.operation.kind === "move" ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderDensity()), others, start.area);
       const front = bringToFront(start.expected, start.window.id);
       const next = { ...front, rects: { ...front.rects, [start.window.id]: toRatio(result.rect, start.area) } };
       pendingRef.current = { next, atMinimum: result.atMinimum };

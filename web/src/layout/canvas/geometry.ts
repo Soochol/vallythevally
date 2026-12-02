@@ -15,8 +15,8 @@ export const toPx = (rect: Rect, area: Area): Rect => ({ x: rect.x * area.w, y: 
 
 export const toRatio = (rect: Rect, area: Area): Rect => ({ x: rect.x / area.w, y: rect.y / area.h, w: rect.w / area.w, h: rect.h / area.h });
 
-export function minWindowSize(kind: WindowKind, rateHidden = false, density: Density = "normal"): Size {
-  const { w, h } = contentMinSize(kind, rateHidden, density);
+export function minWindowSize(kind: WindowKind, density: Density = "normal"): Size {
+  const { w, h } = contentMinSize(kind, density);
   return { w, h: h + WINDOW_HEAD_HEIGHT };
 }
 

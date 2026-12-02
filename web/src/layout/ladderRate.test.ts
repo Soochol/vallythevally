@@ -21,39 +21,17 @@ const placementOf = (dock: DockPlacement | null, canvas: CanvasPlacement | null)
 const run = (placement: Placement, show: boolean, mode?: LayoutMode, memory = none) => shiftForLadderRate(placement, changeTo(show, mode), memory);
 const drawn = (canvas: CanvasPlacement, hidden: boolean) => rectsForArea(canvas, hidden ? windows.hidden : windows.shown, area);
 
-test("등락률을 끈 최소 폭은 10호가만 232px로 줄고 호가주문은 좁은 폭에서 등락률을 스스로 숨겨 280px 그대로이며 다른 창도 그대로다", () => {
-  expect([contentMinSize("order", true).w, contentMinSize("book", true).w, contentMinSize("order").w, contentMinSize("book").w]).toEqual([280, 232, 280, 280]);
-  expect(contentMinSize("chart", true)).toBe(contentMinSize("chart"));
-  expect(minWindowSize("order", true)).toEqual(minWindowSize("order"));
-});
-
-test("호가 간격별 최소 크기는 10호가가 최대 밀집·초촘촘·촘촘에서 완화되고 호가주문은 최대 밀집 높이만 낮으며 다른 창은 그대로다", () => {
-  expect(contentMinSize("order", false, "micro")).toEqual({ w: 280, h: 320 });
-  expect(contentMinSize("order", true, "micro")).toEqual({ w: 280, h: 320 });
+test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르고 10호가는 최대 밀집 높이만, 호가주문은 최대 밀집 높이만 낮으며 다른 창은 그대로다", () => {
   for (const density of ["ultra", "compact", "normal", "spacious", "relaxed", "max"] as const) {
-    expect(contentMinSize("order", false, density)).toEqual({ w: 280, h: 360 });
-    expect(contentMinSize("order", true, density)).toEqual({ w: 280, h: 360 });
+    expect(contentMinSize("order", density)).toEqual({ w: 280, h: 360 });
+    expect(contentMinSize("book", density)).toEqual({ w: 220, h: 200 });
   }
-  expect(contentMinSize("book", false, "micro")).toEqual({ w: 232, h: 180 });
-  expect(contentMinSize("book", true, "micro")).toEqual({ w: 184, h: 180 });
-  expect(contentMinSize("book", false, "ultra")).toEqual({ w: 240, h: 204 });
-  expect(contentMinSize("book", true, "ultra")).toEqual({ w: 192, h: 204 });
-  expect(contentMinSize("book", false, "compact")).toEqual({ w: 260, h: 252 });
-  expect(contentMinSize("book", true, "compact")).toEqual({ w: 212, h: 252 });
-  expect(contentMinSize("book", false, "normal")).toEqual({ w: 280, h: 300 });
-  expect(contentMinSize("book", false, "spacious")).toEqual({ w: 280, h: 300 });
-  expect(contentMinSize("book", false, "relaxed")).toEqual({ w: 280, h: 300 });
-  expect(contentMinSize("book", false, "max")).toEqual({ w: 280, h: 300 });
-  expect(contentMinSize("chart", false, "micro")).toBe(contentMinSize("chart"));
-  expect(contentMinSize("chart", true, "micro")).toBe(contentMinSize("chart"));
-  expect(minWindowSize("order", false, "micro")).toEqual({ w: 280, h: 354 });
-  expect(minWindowSize("order", true, "micro")).toEqual({ w: 280, h: 354 });
-  expect(minWindowSize("book", false, "micro")).toEqual({ w: 232, h: 214 });
-  expect(minWindowSize("book", true, "micro")).toEqual({ w: 184, h: 214 });
-  expect(minWindowSize("order", false, "ultra")).toEqual({ w: 280, h: 394 });
-  expect(minWindowSize("order", true, "ultra")).toEqual({ w: 280, h: 394 });
-  expect(minWindowSize("book", false, "ultra")).toEqual({ w: 240, h: 238 });
-  expect(minWindowSize("book", true, "ultra")).toEqual({ w: 192, h: 238 });
+  expect(contentMinSize("order", "micro")).toEqual({ w: 280, h: 320 });
+  expect(contentMinSize("book", "micro")).toEqual({ w: 220, h: 180 });
+  expect(contentMinSize("chart", "micro")).toBe(contentMinSize("chart"));
+  expect(minWindowSize("order", "micro")).toEqual({ w: 280, h: 354 });
+  expect(minWindowSize("book", "micro")).toEqual({ w: 220, h: 214 });
+  expect(minWindowSize("book")).toEqual({ w: 220, h: 234 });
 });
 
 test("새로 여는 창의 기본 폭은 끈 동안 호가주문 392px, 10호가 272px이다", () => {
@@ -73,13 +51,24 @@ test("자유 배치는 그려진 폭에서 48px을 빼고 왼쪽·높이·다른
   expect(off.order).toBe(canvas.order);
 });
 
-test("최소 폭으로 늘어나 그려지던 창은 호가주문 280 그대로, 10호가 232 ↔ 280으로 열 번 왕복해도 같다", () => {
+test("최소 폭으로 늘어나 그려지던 창은 호가주문 280, 10호가 220 그대로 열 번 왕복해도 같다", () => {
   let canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.1), book: rect(0.22, 0.05) });
   for (let round = 0; round < 10; round += 1) {
     canvas = run(placementOf(null, canvas), false).placement.canvas!;
-    expect([drawn(canvas, true)[windowId("order")]!.w, drawn(canvas, true)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(232, 6)]);
+    expect([drawn(canvas, true)[windowId("order")]!.w, drawn(canvas, true)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(220, 6)]);
     canvas = run(placementOf(null, canvas), true).placement.canvas!;
-    expect([drawn(canvas, false)[windowId("order")]!.w, drawn(canvas, false)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(280, 6)]);
+    expect([drawn(canvas, false)[windowId("order")]!.w, drawn(canvas, false)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(220, 6)]);
+  }
+});
+
+test("10호가는 등락률 칸이 보이는 본문 320px(창 테두리 포함 322px) 폭을 넘나들 때만 48px을 옮긴다", () => {
+  const bookWidth = (canvas: CanvasPlacement, hidden: boolean) => drawn(canvas, hidden)[windowId("book")]!.w;
+  for (const [start, off, back] of [[370, 322, 370], [322, 274, 322], [321, 321, 369], [300, 300, 348], [273, 273, 273], [220, 220, 220]] as const) {
+    const canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.3), book: rect(0.22, start / area.w) });
+    const hidden = run(placementOf(null, canvas), false).placement.canvas!;
+    expect(bookWidth(hidden, true), `${start} 끄기`).toBeCloseTo(off, 6);
+    const shown = run(placementOf(null, hidden), true).placement.canvas!;
+    expect(bookWidth(shown, false), `${start} 켜기`).toBeCloseTo(back, 6);
   }
 });
 

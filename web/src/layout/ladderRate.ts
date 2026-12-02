@@ -4,7 +4,7 @@ import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
 import { floatRects } from "./dock/floats";
-import { isLadderKind, LADDER_RATE_WIDTH, WINDOW_BORDER_X, type WindowId, type WindowKind, type WindowRef } from "./kinds";
+import { BOOK_RATE_SHOWN_FROM, isLadderKind, LADDER_RATE_WIDTH, type LadderKind, WINDOW_BORDER_X, type WindowId, type WindowKind, type WindowRef } from "./kinds";
 import { WINDOW_WIDTH_STEPS } from "./windowSteps";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
@@ -16,19 +16,19 @@ export type ShiftedPlacement = { placement: Placement; remembered: readonly [str
 
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 
-const ORDER_RATE_SHOWN_FROM = WINDOW_WIDTH_STEPS.W2 + WINDOW_BORDER_X;
+const RATE_SHOWN_FROM: Readonly<Record<LadderKind, number>> = { book: BOOK_RATE_SHOWN_FROM + WINDOW_BORDER_X, order: WINDOW_WIDTH_STEPS.W2 + WINDOW_BORDER_X };
 
 function rateWidthChange(kinds: readonly WindowKind[], width: number, show: boolean): number {
   const ladders = kinds.filter(isLadderKind);
   if (ladders.length === 0) return 0;
   const change = show ? LADDER_RATE_WIDTH : -LADDER_RATE_WIDTH;
-  if (ladders.some((kind) => kind !== "order")) return change;
-  const rateShownAfter = show ? width + change >= ORDER_RATE_SHOWN_FROM : width >= ORDER_RATE_SHOWN_FROM;
+  const shownFrom = Math.min(...ladders.map((kind) => RATE_SHOWN_FROM[kind]));
+  const rateShownAfter = show ? width + change >= shownFrom : width >= shownFrom;
   return rateShownAfter ? change : 0;
 }
 
 function widened(stored: Rect, drawn: Rect, window: WindowRef, change: number, area: Area): Rect {
-  const w = Math.max(minWindowSize(window.kind, window.rateHidden, window.ladderDensity).w, drawn.w + change);
+  const w = Math.max(minWindowSize(window.kind, window.ladderDensity).w, drawn.w + change);
   return { ...stored, x: drawn.x / area.w, w: w / area.w };
 }
 

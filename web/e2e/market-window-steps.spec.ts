@@ -1,0 +1,228 @@
+import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { OrderBook } from "../src/api/generated/OrderBook";
+import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
+import type { TradePrint } from "../src/api/generated/TradePrint";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { DEFAULT_ORDER_SETTINGS, type OrderSettings } from "../src/features/order/orderSettings";
+import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const CODE = "005930";
+const BASE = 1_234_000;
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+const TRADES: TradePrint[] = [
+  { time: "10:00:03", price: BASE, quantity: -20, exchange: "krx" },
+  { time: "10:00:02", price: BASE + 1000, quantity: 1_500_000, exchange: "krx" },
+];
+const point = (time: string, netQuantity: number): ProgramTradePoint => ({ time, price: BASE, buyQuantity: 100, sellQuantity: 60, netQuantity, buyAmount: 0, sellAmount: 0, netAmount: netQuantity * 70_000_000 });
+
+const snapshot: OrderBook = {
+  symbol: CODE,
+  asks: Array.from({ length: 10 }, (_, i) => ({ price: BASE + 1000 * (i + 1), quantity: 12_345_678 - i })),
+  bids: Array.from({ length: 10 }, (_, i) => ({ price: BASE - 1000 * i, quantity: 11_765_432 - i })),
+  totalAskQuantity: 98_765_432,
+  totalBidQuantity: 87_654_321,
+  afterHoursAskQuantity: null,
+  afterHoursBidQuantity: null,
+  bookTime: null,
+  expected: null,
+};
+
+type Rects = Record<string, { x: number; y: number; w: number; h: number }>;
+
+function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal") {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "book", link: "a", kind: "book" },
+    { id: "trades", link: "a", kind: "trades" },
+    { id: "program", link: "a", kind: "program" },
+  ];
+  const canvas = { rects, order: Object.keys(rects) };
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", orderSettings: { ...DEFAULT_ORDER_SETTINGS, ladderDensity } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 1_600_000, lowerLimit: 870_000, ...FUNDAMENTAL_FIGURES } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: TRADES, skippedRows: 0 } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, points: [point("09:01:00", 100), point("09:02:00", 250), point("09:03:00", 180)], skippedRows: 0 } });
+  pinQuote(scenario, CODE, BASE, 1000);
+}
+
+const SPREAD: Rects = {
+  "cell-0": { x: 0, y: 0, w: 0.3, h: 0.9 },
+  book: { x: 0.31, y: 0, w: 0.25, h: 0.9 },
+  trades: { x: 0.57, y: 0, w: 0.32, h: 0.45 },
+  program: { x: 0.57, y: 0.46, w: 0.32, h: 0.45 },
+};
+
+const frame = (page: Page, id: string) => page.locator(`section[data-canvas-window="${id}"]`);
+const resize = (page: Page, id: string, size: { w?: number; h?: number }) => frame(page, id).evaluate((el, { w, h }) => {
+  if (w !== undefined) (el as HTMLElement).style.width = `${w}px`;
+  if (h !== undefined) (el as HTMLElement).style.height = `${h}px`;
+}, size);
+const hostSize = (page: Page, id: string) => frame(page, id).locator(".dock-window-host").evaluate((el) => ({ w: Math.round(el.getBoundingClientRect().width), h: Math.round(el.getBoundingClientRect().height) }));
+const shot = async (page: Page, info: TestInfo, id: string, name: string) => info.attach(name, { body: await frame(page, id).screenshot(), contentType: "image/png" });
+const shown = (locator: Locator) => locator.evaluateAll((els) => els.filter((el) => el.getClientRects().length > 0).length);
+
+const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
+  const cut: string[] = [];
+  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-time, .pg-change em")) {
+    if (el.getClientRects().length === 0 || !el.textContent) continue;
+    const box = el.getBoundingClientRect();
+    let clip = el.parentElement;
+    while (clip && clip !== rootEl.parentElement) {
+      const style = getComputedStyle(clip);
+      if (style.overflowX !== "visible") {
+        const outer = clip.getBoundingClientRect();
+        if (box.left < outer.left - 0.5 || box.right > outer.right + 0.5) cut.push(el.textContent);
+        break;
+      }
+      clip = clip.parentElement;
+    }
+    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow !== "ellipsis") cut.push(el.textContent);
+  }
+  return cut;
+});
+
+test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 열 머리와 빈 상태 줄을 접어 단을 늘린다", async ({ page, scenario }, info) => {
+  seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const book = frame(page, "book").getByTestId("book-window");
+  await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
+  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 234 });
+  await expect.poll(() => hostSize(page, "book")).toEqual({ w: 218, h: 198 });
+  expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
+  expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
+  expect(await shown(book.locator(".mw-strip-name"))).toBe(0);
+  await expect(book.getByTestId("book-column-head")).toBeHidden();
+  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
+  expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBeGreaterThanOrEqual(2);
+  expect(await clippedTexts(book)).toEqual([]);
+  await shot(page, info, "book", "book-220x200");
+
+  await resize(page, "book", { w: 340, h: 700 });
+  await expect(book.getByTestId("book-column-head")).toBeVisible();
+  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
+  await expect.poll(() => shown(book.locator(".mw-box-layer"))).toBe(1);
+  await expect.poll(() => shown(book.locator(".mw-info-layer"))).toBe(1);
+
+  await resize(page, "book", { w: 310 });
+  await expect.poll(() => shown(book.locator(".mw-info-layer"))).toBe(0);
+  expect(await shown(book.locator(".mw-box-layer"))).toBe(1);
+  expect(await clippedTexts(book)).toEqual([]);
+  await shot(page, info, "book", "book-W1");
+
+  await resize(page, "book", { w: 290 });
+  await expect.poll(() => shown(book.locator(".mw-box-layer"))).toBe(0);
+  expect(await clippedTexts(book)).toEqual([]);
+  await shot(page, info, "book", "book-W0");
+
+  const ladderRows = book.locator(".mw-lr");
+  await resize(page, "book", { h: 397 });
+  await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(361);
+  await expect(book.getByTestId("book-column-head")).toBeVisible();
+  await expect.poll(() => shown(ladderRows)).toBe(10);
+  await resize(page, "book", { h: 394 });
+  await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(358);
+  await expect(book.getByTestId("book-column-head")).toBeHidden();
+  await expect.poll(() => shown(ladderRows)).toBe(12);
+});
+
+for (const density of ["max", "micro"] as const) {
+  test(`${density} 호가 간격의 최소 폭 10호가도 7자리 가격과 8자리 잔량이 잘리지 않는다`, async ({ page, scenario }, info) => {
+    seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.5 } }, density);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const book = frame(page, "book").getByTestId("book-window");
+    await expect(book).toHaveAttribute("data-ladder-density", density);
+    await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
+    await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(220);
+    expect(await clippedTexts(book)).toEqual([]);
+    await shot(page, info, "book", `book-220-${density}`);
+  });
+}
+
+test("체결은 W0에서 시각을 MM:SS로 줄이고 전체 시각은 풍선말에 두며 프로그램 체결은 W1에서 현재가 열을 숨기고 행 풍선말에 보인다", async ({ page, scenario }, info) => {
+  seed(scenario, SPREAD);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const trades = frame(page, "trades").getByTestId("trades-window");
+  const firstTime = trades.getByTestId("trade-row").first().locator(".tr-time");
+  await expect(firstTime).toHaveText("10:00:03");
+  await resize(page, "trades", { w: 290 });
+  await expect.poll(() => firstTime.innerText()).toBe("00:03");
+  await expect(firstTime).toHaveAttribute("title", "10:00:03");
+  expect(await clippedTexts(trades)).toEqual([]);
+  await shot(page, info, "trades", "trades-W0");
+  await resize(page, "trades", { w: 230 });
+  expect(await clippedTexts(trades)).toEqual([]);
+  await shot(page, info, "trades", "trades-min");
+
+  const program = frame(page, "program").getByTestId("program-window");
+  const row = program.getByTestId("program-row").first();
+  await expect(row).toBeVisible();
+  await expect(program.locator(".pg-th .pg-price")).toBeVisible();
+  await resize(page, "program", { w: 350 });
+  await expect(program.locator(".pg-th .pg-price")).toBeHidden();
+  await expect(row.locator(".pg-price")).toBeHidden();
+  await expect(row).toHaveAttribute("title", /현재가 1,234,000/);
+  expect(await clippedTexts(program)).toEqual([]);
+  await shot(page, info, "program", "program-W1");
+});
+
+test("차트 창 머리는 W1에서 날짜 칩과 설정을 ⋯ 하나로 접고 펼친 조작이 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
+  seed(scenario, SPREAD);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const head = frame(page, "cell-0").locator(".window-head");
+  const more = head.getByTestId("chart-head-more");
+  const tools = head.getByTestId("chart-head-tools");
+  const settings = head.getByRole("button", { name: "차트 설정 패널" });
+  await expect(more).toBeHidden();
+  await expect(tools).toBeVisible();
+
+  await resize(page, "cell-0", { w: 350 });
+  await expect(more).toBeVisible();
+  await expect(tools).toBeHidden();
+  await expect(head.locator(".window-title")).toBeVisible();
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(tools).toBeVisible();
+  const headBox = (await head.boundingBox())!;
+  const toolsBox = (await tools.boundingBox())!;
+  expect(toolsBox.y).toBeGreaterThanOrEqual(headBox.y + headBox.height - 1);
+  expect(toolsBox.x).toBeGreaterThanOrEqual(headBox.x - 1);
+  await info.attach("chart-head-open", { body: await page.screenshot(), contentType: "image/png" });
+  await settings.click();
+  await expect(settings).toHaveAttribute("aria-pressed", "true");
+  await expect(tools).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tools).toBeHidden();
+
+  await more.click();
+  await expect(tools).toBeVisible();
+  await page.mouse.click(5, 890);
+  await expect(tools).toBeHidden();
+
+  await resize(page, "cell-0", { w: 420 });
+  await expect(more).toBeHidden();
+  await expect(tools).toBeVisible();
+});
+
+test("도킹 탭 줄도 차트 묶음이 W1보다 좁으면 날짜 칩과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS }], placement: {}, revision: layout.revision + 1 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const group = page.locator("[data-dock-group]").first();
+  const more = group.locator(".dock-tabs").getByTestId("chart-head-more");
+  await expect(more).toBeHidden();
+  await group.evaluate((el) => { (el as HTMLElement).style.width = "340px"; });
+  await expect(more).toBeVisible();
+  await expect(group.locator(".dock-tabs").getByTestId("chart-head-tools")).toBeHidden();
+  await more.click();
+  await expect(group.locator(".dock-tabs").getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
+});
