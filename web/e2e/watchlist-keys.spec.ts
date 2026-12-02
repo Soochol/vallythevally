@@ -181,6 +181,7 @@ test("방향키로 고른 줄은 초점 테두리 없이 바탕만 있고 Alt �
   await expect(main(page, "086520")).toHaveAttribute("aria-current", "true");
   await expect(main(page, "086520")).toBeFocused();
   await expect(main(page, "086520")).toHaveCSS("outline-style", "none");
+  await expect(main(page, "086520")).toHaveCSS("box-shadow", "none");
   const activeStyle = await panel(page).locator('li[data-code="086520"]').evaluate((el) => ({
     bg: getComputedStyle(el).backgroundColor,
     beforeContent: getComputedStyle(el, "::before").content,

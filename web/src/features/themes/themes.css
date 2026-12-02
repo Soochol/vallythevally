@@ -77,8 +77,10 @@
   font-size: var(--fs-row);
   font-variant-numeric: tabular-nums;
 }
-.thm-row:hover {
+.thm-row:hover,
+.thm-row:focus-visible {
   background: var(--hover);
+  outline: none;
 }
 .thm-name {
   font-weight: 600;
@@ -164,8 +166,10 @@
     display: none;
   }
 }
-.thm-member:hover {
+.thm-member:hover,
+.thm-member:focus-visible {
   background: var(--hover);
+  outline: none;
 }
 .thm-role {
   width: 100%;

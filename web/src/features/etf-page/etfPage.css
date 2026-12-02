@@ -31,7 +31,7 @@
 .etf-list-loading { flex: 1; padding: var(--size-8); overflow: hidden; }
 .etf-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--size-4); }
 .etf-fund { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--size-2) var(--size-8); width: 100%; padding: var(--size-8); border-radius: var(--r-m); text-align: left; }
-.etf-fund:hover { background: var(--hover); }
+.etf-fund:hover, .etf-fund:focus-visible { background: var(--hover); outline: none; }
 .etf-fund[aria-pressed="true"] { background: var(--accent-soft); }
 .etf-fund-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-s); }
 .etf-fund-metric { align-self: center; font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -132,7 +132,7 @@ const ResultRow = memo(function ResultRow({
         onSelect(row.symbol);
       }}
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow} has-[[data-result-row]:focus-visible]:shadow-[inset_0_0_0_2px_var(--accent)]`}
+      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow}`}
     >
       <td className="pl-3">
         <button

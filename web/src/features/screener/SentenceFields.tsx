@@ -137,7 +137,7 @@ function KindSearch({ label, anchor, query, current, onQuery, onPick, onClose }:
     }}>
       {groups.map((group) => <div key={group.label} role="group" aria-label={group.label}>
         <p aria-hidden="true" className="px-2 pb-0.5 pt-1.5 text-xs font-[600] text-text-2">{group.label}</p>
-        {group.choices.map((choice) => <button key={choice.kind} type="button" aria-current={choice.kind === current || undefined} className="tb-btn flex h-8 w-full justify-start px-2 text-s aria-[current=true]:text-accent" onClick={() => onPick(choice.kind)}><span>{choice.label}</span></button>)}
+        {group.choices.map((choice) => <button key={choice.kind} type="button" aria-current={choice.kind === current || undefined} className="tb-btn flex h-8 w-full justify-start px-2 text-s outline-none focus-visible:bg-[var(--hover)] aria-[current=true]:text-accent" onClick={() => onPick(choice.kind)}><span>{choice.label}</span></button>)}
       </div>)}
       {choices.length === 0 && <p className="p-2 text-s text-text-2">맞는 조건이 없습니다</p>}
     </div>
