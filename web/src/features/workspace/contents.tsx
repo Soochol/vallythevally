@@ -9,6 +9,7 @@ import { ProgramWindow } from "../program/ProgramWindow";
 import { RankingWindow } from "../ranking/RankingWindow";
 import { ScannerWindow } from "../scanner/ScannerWindow";
 import { ScreenerPanel } from "../screener/ScreenerPanel";
+import { SimilarWindow } from "../similar/SimilarWindow";
 import { TapeMatrixWindow } from "../tape-matrix/TapeMatrixWindow";
 import { ThemesWindow } from "../themes/ThemesWindow";
 import { TradesWindow } from "../trades/TradesWindow";
@@ -34,4 +35,5 @@ export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   themes: { Content: ThemesWindow, overflow: "hidden" },
   tape_matrix: { Content: TapeMatrixWindow, overflow: "hidden" },
   whale: { Content: WhaleWindow, overflow: "hidden" },
+  similar: { Content: SimilarWindow, overflow: "hidden" },
 };

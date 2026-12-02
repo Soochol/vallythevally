@@ -63,6 +63,10 @@ const isId = (v: unknown, maxBytes: number): v is string => typeof v === "string
 const isPin = (v: unknown): boolean => absent(v) || isStockCode(v);
 const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "brokers", "order", "premarket"];
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isSimilarLastRef = (v: unknown): boolean =>
+  isFields(v) && isStockCode(v.code) && typeof v.start === "string" && ISO_DATE.test(v.start) && typeof v.end === "string" && ISO_DATE.test(v.end);
+
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
   if (w.kind === "watchlist") return absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES);
@@ -74,6 +78,9 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
       && (absent(w.cards) || isBrokerCards(w.cards))
       && (absent(w.boardScope) || isBrokerBoardScope(w.boardScope))
     );
+  }
+  if (w.kind === "similar") {
+    return (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isFields(w.filters));
   }
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
@@ -199,6 +206,13 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     }
     case "ranking":
       return { ...base, kind: raw.kind, ranking: raw.ranking };
+    case "similar":
+      return {
+        ...base,
+        kind: raw.kind,
+        ...(raw.lastRef ? { lastRef: raw.lastRef } : {}),
+        ...(raw.filters ? { filters: raw.filters } : {}),
+      };
     case "indicators":
     case "scanner":
     case "themes":
