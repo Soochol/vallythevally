@@ -1,0 +1,110 @@
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
+
+use contract::Broker;
+use contract::ingest::HubId;
+use contract::secret::SecretText;
+use contract::ticket::TicketPublicKey;
+use feed_ingest::{KeyName, KeyRole, KeySpec};
+use serde::Deserialize;
+
+pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
+pub const MAX_KEY_CAPACITY: usize = 1000;
+pub const ENV_PREFIX: &str = "TIKK_FEED_";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeError(pub String);
+
+impl std::fmt::Display for NodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NodeError {}
+
+pub struct NodeKey {
+    pub spec: KeySpec,
+    pub app_key: SecretText,
+    pub app_secret: SecretText,
+}
+
+pub struct NodeSettings {
+    pub bind: SocketAddr,
+    pub hub: HubId,
+    pub ticket_key: TicketPublicKey,
+    pub keys: Vec<NodeKey>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct KeyEntry {
+    name: String,
+    broker: String,
+    role: String,
+    capacity: usize,
+    app_key: String,
+    app_secret: String,
+}
+
+fn fail<T>(message: impl Into<String>) -> Result<T, NodeError> {
+    Err(NodeError(message.into()))
+}
+
+fn parse_keys(text: &str) -> Result<Vec<NodeKey>, NodeError> {
+    let entries: Vec<KeyEntry> = serde_json::from_str(text).map_err(|_| NodeError("TIKK_FEED_KEYS는 키 목록 JSON이어야 합니다(name, broker, role, capacity, appKey, appSecret)".into()))?;
+    let mut names = HashSet::new();
+    let mut keys = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let valid_name = !entry.name.is_empty() && entry.name.len() <= 40 && entry.name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+        if !valid_name {
+            return fail("키 이름은 40자 이하의 영문·숫자·-·_입니다");
+        }
+        if !names.insert(entry.name.clone()) {
+            return fail(format!("키 이름 {}이 두 번 나옵니다", entry.name));
+        }
+        let broker = match entry.broker.as_str() {
+            "kiwoom" => Broker::Kiwoom,
+            "kis" => return fail(format!("키 {}: 한투 실시간 키는 아직 받지 않습니다(키움만)", entry.name)),
+            _ => return fail(format!("키 {}: broker는 kiwoom입니다", entry.name)),
+        };
+        let role = match entry.role.as_str() {
+            "live" => KeyRole::Live,
+            "spare" => KeyRole::Spare,
+            _ => return fail(format!("키 {}: role은 live 또는 spare입니다", entry.name)),
+        };
+        if entry.capacity == 0 || entry.capacity > MAX_KEY_CAPACITY {
+            return fail(format!("키 {}: capacity는 1~{MAX_KEY_CAPACITY}입니다", entry.name));
+        }
+        if entry.app_key.trim().is_empty() || entry.app_secret.trim().is_empty() {
+            return fail(format!("키 {}: appKey와 appSecret이 필요합니다", entry.name));
+        }
+        keys.push(NodeKey { spec: KeySpec { name: KeyName(entry.name), broker, role, capacity: entry.capacity }, app_key: SecretText::new(entry.app_key), app_secret: SecretText::new(entry.app_secret) });
+    }
+    if !keys.iter().any(|key| key.spec.role == KeyRole::Live) {
+        return fail("live 키가 하나 이상 있어야 합니다");
+    }
+    Ok(keys)
+}
+
+impl NodeSettings {
+    pub fn from_values(values: &HashMap<String, String>) -> Result<NodeSettings, NodeError> {
+        let get = |name: &str| values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty());
+        let required = |name: &str| get(name).ok_or_else(|| NodeError(format!("{name}가 필요합니다")));
+        Ok(NodeSettings {
+            bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
+            hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
+            ticket_key: TicketPublicKey::from_base64url(required("TIKK_FEED_TICKET_PUBLIC_KEY")?).map_err(|_| NodeError("TIKK_FEED_TICKET_PUBLIC_KEY는 32바이트 base64url이어야 합니다".into()))?,
+            keys: parse_keys(required("TIKK_FEED_KEYS")?)?,
+        })
+    }
+}
+
+pub fn parse_env_file(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+        .collect()
+}

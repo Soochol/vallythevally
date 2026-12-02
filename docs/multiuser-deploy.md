@@ -8,8 +8,9 @@
 |---|---|---|
 | `/opt/tikk/bin/api` | `api` | 로그인·문서·감사·입장권·모으기 예약 |
 | `/opt/tikk/bin/broker-gw` | `broker-gw` | 게이트웨이 셀 하나. 키 도구도 겸한다 |
+| `/opt/tikk/bin/feed-hub` | `feed-hub` + `feed-ingest` | 시세 노드 하나. 허브와 수집을 한 프로세스에서 채널로 잇는다 |
 
-`python3 scripts/dev.py cargo build --release -p api -p broker-gw`로 만든다. 셀은 `tikk-gw@<셀 번호>.service`로 여러 개 띄운다. 셀 번호는 `api`의 `TIKK_API_GW_CELLS`보다 작아야 한다.
+`python3 scripts/dev.py cargo build --release -p api -p broker-gw -p feed-hub`로 만든다. 셀은 `tikk-gw@<셀 번호>.service`로 여러 개 띄운다. 셀 번호는 `api`의 `TIKK_API_GW_CELLS`보다 작아야 한다.
 
 ## 키 의식
 
@@ -40,12 +41,22 @@
 - seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
 - `systemd-analyze verify`로 두 유닛을 확인했다(실행 파일이 아직 없다는 경고만 남는다).
 
+## 시세 노드
+
+`tikk-feed@<허브 번호>.service`가 `/etc/tikk/feed/<허브 번호>.env`(600)를 읽는다. 예시는 `deploy/multiuser/feed.env.example`이다.
+
+- `TIKK_FEED_KEYS`는 운영자 키움 키 목록 JSON이다(`name`, `broker`=`kiwoom`, `role`=`live`|`spare`, `capacity` 1~1000, `appKey`, `appSecret`). live 키가 하나 이상 있어야 한다. 한투 실시간 키는 아직 받지 않는다(한투 인증이 토큰 파일 경로를 요구해 디스크 0 규칙과 맞추는 일이 남았다).
+- 키마다 `KiwoomStream`(시세 전용 경로) 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다.
+- NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 이 목록을 채우는 일이 남았다.
+- 이 PC에서 실제 바이너리는 띄우지 않았다. 세션이 열리면 키움에 접속할 수 있어서다. 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 세션 시험이 확인한다.
+
 ## 원본 서버
 
 `deploy/multiuser/Caddyfile`이 세 호스트의 TLS와 헤더를 맡는다. 이 PC에는 Caddy가 없어 문법 검사(`caddy validate`)는 아직 돌리지 않았다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조한다.
 
 - `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 ADR 0060대로 `rt.`·`gw.`·금고 출처만 연다.
 - `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
+- `rt.tikk.trading`: `/v1/feed`만 시세 노드(`127.0.0.1:8792`)로 넘긴다.
 - `gw.tikk.trading`: 셀 하나(`127.0.0.1:8791`)로 넘긴다. `/internal/*`은 404다. `api`는 루프백으로 셀의 내부 경로를 부른다.
 - `api`의 공용 읽기에는 계정별 한도가 있다([`shared-reads.md`](shared-reads.md)).
 

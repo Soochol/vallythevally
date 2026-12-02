@@ -1254,12 +1254,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "contract",
+ "feed-ingest",
  "futures-util",
  "serde",
  "serde_json",
+ "server",
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

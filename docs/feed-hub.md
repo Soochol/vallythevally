@@ -2,6 +2,10 @@
 
 그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))의 공용 시세 평면에서 사용자 WSS를 받는 서비스다. 코드는 `crates/feed-hub`, 계약 타입은 `crates/contract/src/feed.rs`다. 비밀값이 없고, 입장권은 `api`의 공개키로만 검증한다.
 
+## 실행
+
+`feed-hub` 실행 파일이 허브와 `feed-ingest`를 한 프로세스에서 띄운다. 설정과 배포는 [`multiuser-deploy.md`](multiuser-deploy.md)의 시세 노드 절이다.
+
 ## 연결
 
 - `GET /v1/feed?ticket=<입장권>`을 WebSocket으로 올린다. 입장권은 대상이 `rt`이고 만료 전이어야 하며, 아니면 `401`이다. 입장권은 연결할 때만 본다.

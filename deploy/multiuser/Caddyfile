@@ -55,6 +55,16 @@ vault.tikk.trading {
 	}
 }
 
+rt.tikk.trading {
+	import common
+	handle /v1/feed {
+		reverse_proxy 127.0.0.1:8792
+	}
+	handle {
+		respond 404
+	}
+}
+
 gw.tikk.trading {
 	import common
 	handle /internal/* {
