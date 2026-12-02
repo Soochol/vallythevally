@@ -24,9 +24,10 @@ const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
-enum WriterState {
-    Running,
-    Exited,
+enum LoopExit {
+    DrainPeer,
+    CloseWriterOnly,
+    WriterExited,
 }
 
 pub async fn upgrade(State(st): State<Arc<AppState>>, ws: WebSocketUpgrade) -> Response {
@@ -57,19 +58,19 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     let mut market_source_sent = st.market_control.snapshot();
     send_account(&st, &hub, conn).await;
     hub.send_to(conn, ServerMessage::MarketSource { status: market_source_sent.clone() });
-    let writer_state = loop {
+    let exit = loop {
         tokio::select! {
-            _ = wait_for_shutdown(&mut shutdown) => break WriterState::Running,
+            _ = wait_for_shutdown(&mut shutdown) => break LoopExit::DrainPeer,
             changed = account_changes.changed() => {
                 if changed.is_err() {
-                    break WriterState::Running;
+                    break LoopExit::DrainPeer;
                 }
                 send_account(&st, &hub, conn).await;
             }
             changed = setup_changes.recv() => match changed {
                 Ok(kinds) => hub.send_to(conn, ServerMessage::SetupChanged { kinds }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => hub.send_to(conn, ServerMessage::SetupChanged { kinds: setup::DocumentKind::ALL.to_vec() }),
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
             },
             notice = next_collector_notice(&mut collector_notices) => match notice {
                 Ok(notice) => send_collector_notice(&st, &hub, conn, notice),
@@ -79,7 +80,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
             changed = trading_changes.recv() => match changed {
                 Ok(changed) => hub.send_to(conn, ServerMessage::TradingAccountChanged { account_ref: changed.account_ref, fill: changed.fill }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
             },
             changed = auto_order_changes.recv() => match changed {
                 Ok(crate::trading::AutoOrderBroadcast::Updated(rule)) => hub.send_to(conn, ServerMessage::AutoOrderUpdated { rule: Box::new(rule) }),
@@ -87,7 +88,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
                 Ok(crate::trading::AutoOrderBroadcast::Removed(id)) => hub.send_to(conn, ServerMessage::AutoOrderRemoved { id }),
                 Ok(crate::trading::AutoOrderBroadcast::MasterChanged(enabled)) => hub.send_to(conn, ServerMessage::AutoOrderMasterChanged { enabled }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
             },
             event = accumulate_events.recv() => match event {
                 Ok(crate::accumulate::AccumulateEvent::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
@@ -97,17 +98,17 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
                     let dto = crate::accumulate::run_to_api(&st, &run);
                     hub.send_to(conn, ServerMessage::AccumulateRunRecorded { run: Box::new(dto) });
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break LoopExit::DrainPeer,
             },
             changed = link_changes.changed() => {
                 if changed.is_err() {
-                    break WriterState::Running;
+                    break LoopExit::DrainPeer;
                 }
                 hub.send_to(conn, ServerMessage::KiwoomLink { status: kiwoom_status(&st) });
             }
             changed = market_source_changes.changed() => {
                 if changed.is_err() {
-                    break WriterState::Running;
+                    break LoopExit::DrainPeer;
                 }
                 let status = market_source_changes.borrow_and_update().clone();
                 if status != market_source_sent {
@@ -117,20 +118,28 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
             }
             msg = incoming.next() => match msg {
                 Some(Ok(Message::Text(text))) => on_text(&hub, &outbox, conn, text.as_str()),
-                Some(Ok(Message::Close(_)) | Err(_)) | None => break WriterState::Running,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break LoopExit::CloseWriterOnly,
                 Some(Ok(_)) => {}
             },
-            _ = &mut writer => break WriterState::Exited,
+            _ = &mut writer => break LoopExit::WriterExited,
         }
     };
     hub.disconnect(conn);
     outbox.close();
-    if matches!(writer_state, WriterState::Running) {
-        if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
-            writer.abort();
-        } else {
-            let _ = tokio::time::timeout(WS_PEER_CLOSE_TIMEOUT, drain_incoming(&mut incoming)).await;
+    match exit {
+        LoopExit::DrainPeer => {
+            if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
+                writer.abort();
+            } else {
+                let _ = tokio::time::timeout(WS_PEER_CLOSE_TIMEOUT, drain_incoming(&mut incoming)).await;
+            }
         }
+        LoopExit::CloseWriterOnly => {
+            if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
+                writer.abort();
+            }
+        }
+        LoopExit::WriterExited => {}
     }
 }
 

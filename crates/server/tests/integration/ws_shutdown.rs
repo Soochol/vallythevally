@@ -124,6 +124,8 @@ async fn websocket_connecting_after_shutdown_started_closes_immediately() {
 #[tokio::test]
 async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<(std::net::SocketAddr, Arc<AppState>)>(1);
+    let (axum_done_tx, axum_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let (drain_done_tx, drain_done_rx) = std::sync::mpsc::sync_channel::<()>(1);
     let server_thread = std::thread::Builder::new()
         .name("ws-shutdown-server".to_owned())
         .spawn(move || {
@@ -143,7 +145,9 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
                         let _ = stopped.wait_for(|stop| *stop).await;
                     })
                     .await;
+                let _ = axum_done_tx.send(());
                 state.wait_for_ws_drain(Duration::from_secs(3)).await;
+                let _ = drain_done_tx.send(());
                 drop((state, _events, _dir));
                 result
             });
@@ -193,7 +197,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
         socket.send(Message::Text(payload.into())).await.unwrap();
     }
 
-    let mut sub_error_count = 0usize;
+    let mut pre_shutdown_sub_errors = 0usize;
     let saw_first_sub_error = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(item) = socket.next().await {
             if let Ok(Message::Text(text)) = item
@@ -202,7 +206,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
                     Ok(server::api::ServerMessage::SubError { .. })
                 )
             {
-                sub_error_count += 1;
+                pre_shutdown_sub_errors += 1;
                 return true;
             }
         }
@@ -211,47 +215,105 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     .await
     .expect("client must receive at least one SubError frame before shutdown");
     assert!(saw_first_sub_error, "expected SubError frame before shutdown");
+    assert_eq!(pre_shutdown_sub_errors, 1);
 
     let started = std::time::Instant::now();
     state.begin_shutdown();
     drop(state);
 
-    let (client_result, server_result) = tokio::join!(
-        tokio::time::timeout(Duration::from_secs(3), async {
-            while let Some(item) = socket.next().await {
-                match item {
-                    Ok(Message::Close(_)) => return Ok(true),
-                    Ok(Message::Text(text)) => {
-                        if matches!(
-                            serde_json::from_str::<server::api::ServerMessage>(text.as_str()),
-                            Ok(server::api::ServerMessage::SubError { .. })
-                        ) {
-                            sub_error_count += 1;
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(err) => return Err(err),
-                }
-            }
-            Ok(false)
-        }),
-        tokio::time::timeout(Duration::from_secs(3), tokio::task::spawn_blocking(move || server_thread.join())),
+    tokio::task::spawn_blocking(move || axum_done_rx.recv_timeout(Duration::from_secs(2)))
+        .await
+        .unwrap()
+        .expect("axum::serve must finish promptly after shutdown");
+
+    let (drain_before_close, drain_done_rx) = tokio::task::spawn_blocking(move || {
+        let status = drain_done_rx.recv_timeout(Duration::from_millis(80));
+        (status, drain_done_rx)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        drain_before_close,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+        "wait_for_ws_drain must block server teardown after axum::serve until client closes"
     );
+
+    let mut post_shutdown_sub_errors = 0usize;
+    let closed = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(item) = socket.next().await {
+            match item {
+                Ok(Message::Close(_)) => return Ok(true),
+                Ok(Message::Text(text)) => {
+                    if matches!(
+                        serde_json::from_str::<server::api::ServerMessage>(text.as_str()),
+                        Ok(server::api::ServerMessage::SubError { .. })
+                    ) {
+                        post_shutdown_sub_errors += 1;
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(false)
+    })
+    .await
+    .expect("client must finish reading before timeout")
+    .expect("client must receive Close without connection reset");
+    assert!(closed, "expected websocket Close frame after draining queued responses");
+    assert!(
+        post_shutdown_sub_errors >= 1,
+        "expected queued SubError frames after shutdown started, got {post_shutdown_sub_errors}"
+    );
+
+    let _ = socket.send(Message::Close(None)).await;
+
+    tokio::task::spawn_blocking(move || drain_done_rx.recv_timeout(Duration::from_secs(2)))
+        .await
+        .unwrap()
+        .expect("wait_for_ws_drain must finish promptly after client sends Close");
+
+    let server_result = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::task::spawn_blocking(move || server_thread.join()),
+    )
+    .await
+    .expect("server shutdown and websocket drain must finish promptly")
+    .unwrap()
+    .unwrap();
+    server_result.unwrap();
     let elapsed = started.elapsed();
 
-    let closed = client_result
-        .expect("client must finish reading before timeout")
-        .expect("client must receive Close without connection reset");
-    assert!(closed, "expected websocket Close frame after draining queued responses");
-    assert!(sub_error_count >= 1, "expected at least one SubError frame");
-    server_result
-        .expect("server shutdown and websocket drain must finish promptly")
-        .unwrap()
-        .unwrap()
-        .unwrap();
     tokio::time::timeout(Duration::from_secs(1), drain_probe)
         .await
         .expect("wait_for_ws_drain must finish after websocket closes")
         .unwrap();
     assert!(elapsed < Duration::from_secs(3), "drain took too long: {elapsed:?}");
+}
+
+#[tokio::test]
+async fn peer_initiated_close_skips_extra_drain_delay() {
+    let fixture = setup_ws_fixture().await;
+    let addr = fixture.listener.local_addr().unwrap();
+    let app = router(fixture.state.clone());
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(fixture.listener, app).await;
+    });
+
+    let url = format!("ws://{addr}/api/ws");
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let initial = tokio::time::timeout(Duration::from_secs(2), socket.next()).await.unwrap();
+    assert!(matches!(initial, Some(Ok(Message::Text(_)))), "unexpected initial frame: {initial:?}");
+
+    let started = std::time::Instant::now();
+    socket.send(Message::Close(None)).await.unwrap();
+    fixture.state.wait_for_ws_drain(Duration::from_secs(2)).await;
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(150),
+        "peer-initiated close must skip WS_PEER_CLOSE_TIMEOUT, took {elapsed:?}"
+    );
+
+    drop(socket);
+    server.abort();
 }

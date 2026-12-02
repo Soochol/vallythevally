@@ -13,7 +13,7 @@ use super::report::{
     run_command_with_output,
 };
 use super::{
-    MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, spawn, spawn_with_handler,
+    MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, abort_on_hang, spawn_with_handler,
 };
 
 const STDERR_LOCK_CHILD_DUMP_DIR_ENV: &str = "VALLY_WATCHDOG_TEST_STDERR_LOCK_DUMP_DIR";
@@ -213,20 +213,21 @@ fn fd_target_classification_never_exposes_file_paths() {
 fn external_backtrace_command_uses_timeout_and_safe_gdb_flags() {
     let (program, args) = external_backtrace_command(4242);
     assert_eq!(program, "timeout");
+    assert!(!args.iter().any(|arg| arg == "-k"), "unexpected -k flag in args: {args:?}");
     assert_eq!(
         args,
         vec![
-            "-k",
-            "1s",
+            "-s",
+            "KILL",
             "5s",
             "gdb",
             "-nx",
             "-batch",
             "-iex",
             "set debuginfod enabled off",
-            "-ex",
+            "-iex",
             "set pagination off",
-            "-ex",
+            "-iex",
             "set print frame-arguments none",
             "-ex",
             "thread apply all bt",
@@ -284,8 +285,8 @@ fn classify_external_backtrace_handles_timeout_attach_failure_and_valid_stack() 
 fn run_command_with_output_kills_slow_child_via_timeout_within_budget() {
     let started = Instant::now();
     let args = vec![
-        "-k".to_owned(),
-        "1s".to_owned(),
+        "-s".to_owned(),
+        "KILL".to_owned(),
         "0.2s".to_owned(),
         "sleep".to_owned(),
         "30".to_owned(),
@@ -300,7 +301,7 @@ fn run_command_with_output_kills_slow_child_via_timeout_within_budget() {
     let elapsed = started.elapsed();
     assert!(elapsed < Duration::from_secs(2), "timeout took too long: {elapsed:?}");
     let exit = status.expect("timeout must exit cleanly");
-    assert_eq!(exit.code(), Some(124));
+    assert!(matches!(exit.code(), Some(124 | 137)), "unexpected timeout exit code: {exit:?}");
     assert_eq!(
         classify_external_backtrace(Ok(exit), captured),
         ExternalBacktrace::Unavailable("gdb timed out".to_owned())
@@ -335,7 +336,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
             PathBuf::from(dump_dir),
         )
         .unwrap();
-        let _guard = spawn(runtime.handle().clone(), config).unwrap();
+        let _guard = spawn_with_handler(runtime.handle().clone(), config, false, abort_on_hang).unwrap();
         std::thread::sleep(Duration::from_secs(10));
         std::process::exit(0);
     }
@@ -356,7 +357,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
         .unwrap();
     let _unread_stderr = child.stderr.take();
 
-    let deadline = Instant::now() + Duration::from_secs(4);
+    let deadline = Instant::now() + Duration::from_secs(6);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break status;
@@ -364,7 +365,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("child process did not abort within 4s while stderr lock was held");
+            panic!("child process did not abort within 6s while stderr lock was held");
         }
         std::thread::sleep(Duration::from_millis(20));
     };

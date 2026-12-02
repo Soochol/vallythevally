@@ -114,11 +114,13 @@ impl Drop for WatchdogGuard {
     }
 }
 
+fn abort_on_hang(_report: DiagnosticReport, rendered: String, dump_path: Option<PathBuf>) {
+    dump::emit_stderr_bounded(dump_path.as_deref(), rendered, dump::STDERR_FLUSH_TIMEOUT);
+    std::process::abort();
+}
+
 pub fn spawn(handle: tokio::runtime::Handle, config: WatchdogConfig) -> std::io::Result<WatchdogGuard> {
-    spawn_with_handler(handle, config, true, |_report, rendered, dump_path| {
-        dump::emit_stderr_bounded(dump_path.as_deref(), rendered, dump::STDERR_FLUSH_TIMEOUT);
-        std::process::abort();
-    })
+    spawn_with_handler(handle, config, true, abort_on_hang)
 }
 
 fn spawn_with_handler<F>(

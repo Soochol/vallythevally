@@ -7,7 +7,6 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const EXTERNAL_CAPTURE_TIMEOUT_SECS: u64 = 5;
-const EXTERNAL_CAPTURE_KILL_GRACE_SECS: u64 = 1;
 const EXTERNAL_CAPTURE_TIMEOUT: Duration = Duration::from_secs(EXTERNAL_CAPTURE_TIMEOUT_SECS);
 const EXTERNAL_CAPTURE_SAFETY_MARGIN: Duration = Duration::from_secs(3);
 pub(super) const EXTERNAL_CAPTURE_MAX_BYTES: usize = 512 * 1024;
@@ -240,17 +239,17 @@ pub(super) fn external_backtrace_command(pid: u32) -> (&'static str, Vec<String>
     (
         "timeout",
         vec![
-            "-k".to_owned(),
-            format!("{EXTERNAL_CAPTURE_KILL_GRACE_SECS}s"),
+            "-s".to_owned(),
+            "KILL".to_owned(),
             format!("{EXTERNAL_CAPTURE_TIMEOUT_SECS}s"),
             "gdb".to_owned(),
             "-nx".to_owned(),
             "-batch".to_owned(),
             "-iex".to_owned(),
             "set debuginfod enabled off".to_owned(),
-            "-ex".to_owned(),
+            "-iex".to_owned(),
             "set pagination off".to_owned(),
-            "-ex".to_owned(),
+            "-iex".to_owned(),
             "set print frame-arguments none".to_owned(),
             "-ex".to_owned(),
             "thread apply all bt".to_owned(),
