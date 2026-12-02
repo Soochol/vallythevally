@@ -158,8 +158,15 @@ pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &
 }
 
 impl Prepared<'_> {
-    pub(crate) fn index_closes(&self, index_code: &str) -> Vec<f64> {
-        self.base_last.iter().map(|&day| self.edition.index_close(index_code, day).unwrap_or(f64::NAN)).collect()
+    pub(crate) fn index_closes(&self, index_code: &str, cells: std::ops::Range<usize>) -> Vec<f64> {
+        let days = self.edition.calendar();
+        cells
+            .map(|c| {
+                let after = c.checked_sub(1).map(|p| self.base_last[p]);
+                let through = days.partition_point(|d| *d <= self.base_last[c]);
+                days[..through].iter().rev().take_while(|d| after.is_none_or(|a| **d > a)).find_map(|&d| self.edition.index_close(index_code, d)).unwrap_or(f64::NAN)
+            })
+            .collect()
     }
 
     pub(crate) fn days(&self, stock: usize) -> &[u32] {

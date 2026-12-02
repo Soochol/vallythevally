@@ -563,7 +563,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
-    let benchmark = benchmark_of(&prepared, rules, &report.simulation);
+    let benchmark = benchmark_of(&prepared, rules, &report);
     let mut result = result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed());
     result.benchmark = benchmark;
     let ghost_drawdown = vec![0.0; ghost.equity.len()];
@@ -630,7 +630,8 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
     }
 }
 
-fn benchmark_of(prepared: &crate::backtest_input::Prepared, rules: &backtest::Rules, simulation: &backtest::Simulation) -> Option<BacktestBenchmark> {
+fn benchmark_of(prepared: &crate::backtest_input::Prepared, rules: &backtest::Rules, report: &backtest::Report) -> Option<BacktestBenchmark> {
+    let simulation = &report.simulation;
     let first = *simulation.dates.first()?;
     let index = rules.benchmark_index();
     let code = match index {
@@ -638,16 +639,15 @@ fn benchmark_of(prepared: &crate::backtest_input::Prepared, rules: &backtest::Ru
         script::program::Benchmark::Kosdaq => "101",
     };
     let start = prepared.calendar.partition_point(|d| *d < first);
-    let closes = prepared.index_closes(code);
-    let closes = closes.get(start..start + simulation.dates.len())?;
-    let report = backtest::benchmark::benchmark(&simulation.equity, closes, rules.capital, backtest::metrics::years(&simulation.dates), rules.periods_per_year())?;
-    let drawdown = backtest::metrics::drawdown(&report.equity);
-    let m = report.metrics;
+    let closes = prepared.index_closes(code, start..start + simulation.dates.len());
+    let benchmark = backtest::benchmark::benchmark(&simulation.dates, &simulation.equity, &closes, rules.capital, rules.periods_per_year())?;
+    let drawdown = backtest::metrics::drawdown(&benchmark.equity);
+    let m = benchmark.metrics;
     Some(BacktestBenchmark {
         index: index.code().to_string(),
         name: index.korean().to_string(),
         from_day: simulation.dates[m.covered_from].to_string(),
-        equity: thin(&simulation.dates, &report.equity, &drawdown),
+        equity: points_at(&thinned(&report.drawdown), &simulation.dates, &benchmark.equity, &drawdown),
         total_return: m.total_return,
         cagr: m.cagr,
         excess_return: m.excess_return,
@@ -696,11 +696,10 @@ pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
     }
 }
 
-pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
-    let len = equity.len();
-    let point = |i: usize| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] };
+fn thinned(drawdown: &[f64]) -> Vec<usize> {
+    let len = drawdown.len();
     if len <= EQUITY_POINTS {
-        return (0..len).map(point).collect();
+        return (0..len).collect();
     }
     let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
     let stride = len.div_ceil(EQUITY_POINTS - 2);
@@ -709,7 +708,15 @@ pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<B
     picked.push(deepest);
     picked.sort_unstable();
     picked.dedup();
-    picked.into_iter().map(point).collect()
+    picked
+}
+
+fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
+    picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] }).collect()
+}
+
+pub fn thin(dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
+    points_at(&thinned(drawdown), dates, equity, drawdown)
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -1040,6 +1047,39 @@ pub(crate) mod tests {
         assert!((benchmark.excess_return - (result.metrics.total_return - benchmark.total_return)).abs() < 1e-12);
         let kosdaq = compute(&edition, &strategy_of("universe(markets=\"kosdaq\")\nbuy(when=close > open)\n"), &|| None).unwrap();
         assert!(kosdaq.benchmark.is_none(), "코스닥 종가가 없으면 싣지 않는다");
+    }
+
+    #[test]
+    fn a_week_whose_last_day_has_no_index_close_uses_the_latest_close_inside_that_week() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 30);
+        let (_dir, store) = market(3, &days);
+        let probe = edition(&store);
+        let week_last = probe.cell_last_days(domain::Period::Week);
+        let missing = week_last[1];
+        let close_of = |i: usize| 250_000 + i as u64 * 1_000;
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().filter(|(_, d)| **d != missing).map(|(i, &d)| (d, close_of(i))).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let result = compute(&edition, &strategy_of("strategy(\"주\", period=\"1W\", capital=1000000)\nbuy(when=close > open)\n"), &|| None).unwrap();
+        let benchmark = result.benchmark.expect("벤치마크");
+        let at = |day: KstDate| days.iter().position(|d| *d == day).unwrap();
+        let base = close_of(at(week_last[0])) as f64;
+        let inside = close_of(at(missing) - 1) as f64;
+        let point = benchmark.equity.iter().find(|p| p.date == missing.to_string()).unwrap();
+        assert!((point.equity - 1_000_000.0 * inside / base).abs() < 1e-6, "{} != {}", point.equity, 1_000_000.0 * inside / base);
+    }
+
+    #[test]
+    fn a_long_benchmark_curve_is_thinned_on_the_same_days_as_the_equity_curve() {
+        let days = open_days(KstDate::new(2010, 1, 4).unwrap(), 2_600);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().map(|(i, &d)| (d, if (2_000..2_100).contains(&i) { 150_000 } else { 250_000 + i as u64 })).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let result = compute(&edition, &strategy_of("buy(when=close > open)\nsell(when=close < open)\n"), &|| None).unwrap();
+        assert!(result.equity.len() < days.len(), "솎는 길이여야 한다");
+        let dates = |points: &[BacktestEquityPoint]| points.iter().map(|p| p.date.clone()).collect::<Vec<_>>();
+        assert_eq!(dates(&result.benchmark.expect("벤치마크").equity), dates(&result.equity));
     }
 
     #[test]

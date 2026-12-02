@@ -1,4 +1,7 @@
-#[derive(Debug, Clone, PartialEq)]
+use crate::input::Date;
+use crate::metrics::years;
+
+#[derive(Debug, Clone)]
 pub struct BenchmarkMetrics {
     pub total_return: f64,
     pub cagr: Option<f64>,
@@ -13,7 +16,7 @@ pub struct BenchmarkMetrics {
     pub covered_from: usize,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct BenchmarkReport {
     pub equity: Vec<f64>,
     pub metrics: BenchmarkMetrics,
@@ -39,8 +42,8 @@ impl Moments {
         self.rb += r * b;
     }
 
-    fn variance(&self, sum: f64, squares: f64) -> f64 {
-        (squares - sum * sum / self.n) / (self.n - 1.0)
+    fn spread(&self, sum_x: f64, sum_y: f64, sum_xy: f64) -> f64 {
+        (sum_xy - sum_x * sum_y / self.n) / (self.n - 1.0)
     }
 }
 
@@ -56,7 +59,7 @@ impl Capture {
     }
 }
 
-pub fn benchmark(equity: &[f64], index: &[f64], capital: f64, years: Option<f64>, periods_per_year: f64) -> Option<BenchmarkReport> {
+pub fn benchmark(dates: &[Date], equity: &[f64], index: &[f64], capital: f64, periods_per_year: f64) -> Option<BenchmarkReport> {
     let covered_from = index.iter().position(|v| v.is_finite() && *v > 0.0)?;
     let base = index[covered_from];
     let mut level = base;
@@ -84,19 +87,22 @@ pub fn benchmark(equity: &[f64], index: &[f64], capital: f64, years: Option<f64>
     }
     let total_return = curve.last().map_or(0.0, |end| end / capital - 1.0);
     let strategy_total = equity.last().map_or(0.0, |end| end / capital - 1.0);
-    let enough = moments.n >= 2.0;
-    let index_variance = if enough { moments.variance(moments.b, moments.bb) } else { 0.0 };
-    let strategy_variance = if enough { moments.variance(moments.r, moments.rr) } else { 0.0 };
-    let covariance = if enough { (moments.rb - moments.r * moments.b / moments.n) / (moments.n - 1.0) } else { 0.0 };
-    let beta = (enough && index_variance > 0.0).then(|| covariance / index_variance);
-    let correlation = (enough && index_variance > 0.0 && strategy_variance > 0.0).then(|| covariance / (index_variance * strategy_variance).sqrt());
-    let active_variance = if enough { strategy_variance + index_variance - 2.0 * covariance } else { 0.0 };
-    let active_mean = if moments.n > 0.0 { (moments.r - moments.b) / moments.n } else { 0.0 };
-    let tracking = (enough && active_variance > 0.0).then(|| active_variance.sqrt());
+    let (mut beta, mut correlation, mut tracking, mut active_mean) = (None, None, None, 0.0);
+    if moments.n >= 2.0 {
+        let index_variance = moments.spread(moments.b, moments.b, moments.bb);
+        let strategy_variance = moments.spread(moments.r, moments.r, moments.rr);
+        let covariance = moments.spread(moments.r, moments.b, moments.rb);
+        let active_variance = strategy_variance + index_variance - 2.0 * covariance;
+        beta = (index_variance > 0.0).then(|| covariance / index_variance);
+        correlation = (index_variance > 0.0 && strategy_variance > 0.0).then(|| covariance / (index_variance * strategy_variance).sqrt());
+        tracking = (active_variance > 0.0).then(|| active_variance.sqrt());
+        active_mean = (moments.r - moments.b) / moments.n;
+    }
+    let span = years(dates.get(covered_from..).unwrap_or_default());
     Some(BenchmarkReport {
         metrics: BenchmarkMetrics {
             total_return,
-            cagr: years.filter(|_| total_return > -1.0).map(|years| (1.0 + total_return).powf(1.0 / years) - 1.0),
+            cagr: span.filter(|_| total_return > -1.0).map(|years| (1.0 + total_return).powf(1.0 / years) - 1.0),
             excess_return: strategy_total - total_return,
             alpha: beta.map(|beta| (moments.r - beta * moments.b) / moments.n * periods_per_year),
             beta,

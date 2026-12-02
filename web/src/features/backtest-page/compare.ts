@@ -94,7 +94,7 @@ export interface Row {
   verdict: "better" | "worse" | null;
 }
 
-const finite = (v: number | null): v is number => v !== null && Number.isFinite(v);
+export const finite = (v: number | null): v is number => v !== null && Number.isFinite(v);
 
 const signedOf = (key: MetricKey, v: number) => (key === "mdd" ? -v : v);
 
@@ -110,7 +110,7 @@ function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
   return v.toLocaleString("ko-KR");
 }
 
-const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
+export const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
 
 function difference(kind: Kind, key: MetricKey, a: number | null, b: number | null): string {
   if (!finite(a) || !finite(b)) return "—";

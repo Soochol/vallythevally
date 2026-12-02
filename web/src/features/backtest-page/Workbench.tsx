@@ -133,7 +133,8 @@ export function Splitter({ split, container, onSplit }: { split: number; contain
 }
 
 export function MetricSheet({ result }: { result: BacktestResult }) {
-  const groups = result.benchmark ? [...metricGroups(result.metrics), benchmarkGroup(result.benchmark)] : metricGroups(result.metrics);
+  const groups = metricGroups(result.metrics);
+  if (result.benchmark) groups.push(benchmarkGroup(result.benchmark));
   return (
     <section className="bt-section" aria-label="지표 전체">
       <h2 className="bt-section-title">지표 전체</h2>

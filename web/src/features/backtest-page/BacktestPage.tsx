@@ -334,6 +334,12 @@ function polyline(values: Array<number | null>, x: (i: number) => number, y: (v:
   return runs;
 }
 
+function onDates(dates: string[], curve: ReadonlyArray<{ date: string; equity: number }>, start: number): { values: Array<number | null>; known: number[] } {
+  const byDate = new Map(curve.map((p) => [p.date, (p.equity / start) * 100]));
+  const values = dates.map((d) => byDate.get(d) ?? null);
+  return { values, known: values.filter((v): v is number => v !== null) };
+}
+
 function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinned | null }) {
   const points = result.equity;
   if (points.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
@@ -347,21 +353,18 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const span = hi - lo || 1;
   const count = values.length;
   const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
-  const ghostByDate = new Map(result.ghost.map((p) => [p.date, (p.equity / start) * 100]));
   const dates = aligned ? aligned.dates : points.map((p) => p.date);
-  const ghostValues = dates.map((d) => ghostByDate.get(d) ?? null);
-  const ghostKnown = ghostValues.filter((v): v is number => v !== null);
-  const benchByDate = new Map((result.benchmark?.equity ?? []).map((p) => [p.date, (p.equity / start) * 100]));
-  const benchValues = dates.map((d) => benchByDate.get(d) ?? null);
-  const benchKnown = benchValues.filter((v): v is number => v !== null);
-  const lowest = Math.min(lo, ...ghostKnown, ...benchKnown);
-  const highest = Math.max(hi, ...ghostKnown, ...benchKnown);
+  const benchmark = result.benchmark;
+  const ghost = onDates(dates, result.ghost, start);
+  const bench = onDates(dates, benchmark?.equity ?? [], start);
+  const lowest = Math.min(lo, ...ghost.known, ...bench.known);
+  const highest = Math.max(hi, ...ghost.known, ...bench.known);
   const fullSpan = highest - lowest || span;
   const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
   const lines = polyline(values, x, yy);
   const pinLines = polyline(pinValues, x, yy);
-  const ghostLines = polyline(ghostValues, x, yy);
-  const benchLines = polyline(benchValues, x, yy);
+  const ghostLines = polyline(ghost.values, x, yy);
+  const benchLines = polyline(bench.values, x, yy);
   const illusion = illusionGap(result);
   const dx = (i: number) => (i / (points.length - 1)) * CHART_W;
   const deepest = Math.max(...points.map((p) => p.drawdown), 0.0001);
@@ -377,7 +380,7 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
           <span data-line="b">{pinned ? "B 지금" : "수익곡선"}</span>
           {pinned && <span data-line="a">A {pinned.name}</span>}
           {ghostLines.length > 0 && <span data-line="ghost">환상 곡선</span>}
-          {benchLines.length > 0 && result.benchmark && <span data-line="bench">{result.benchmark.name}</span>}
+          {benchmark && benchLines.length > 0 && <span data-line="bench">{benchmark.name}</span>}
         </span>
         <span className="bt-num">
           {first} ~ {last}
@@ -389,7 +392,7 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
           <polyline key={`g${i}`} points={line} className="bt-equity-ghost" vectorEffect="non-scaling-stroke" />
         ))}
         {benchLines.map((line, i) => (
-          <polyline key={`m${i}`} points={line} className="bt-equity-bench" vectorEffect="non-scaling-stroke" />
+          <polyline key={`bench${i}`} points={line} className="bt-equity-bench" vectorEffect="non-scaling-stroke" />
         ))}
         {pinLines.map((line, i) => (
           <polyline key={`a${i}`} points={line} className="bt-equity-pin" vectorEffect="non-scaling-stroke" />

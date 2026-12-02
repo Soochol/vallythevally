@@ -1,9 +1,8 @@
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
-import type { SheetGroup } from "./compare";
+import { finite, signed, type SheetGroup } from "./compare";
 
-const finite = (v: number | null): v is number => v !== null && Number.isFinite(v);
 const percent = (v: number | null) => (finite(v) ? `${(v * 100).toFixed(1)}%` : "—");
-const points = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${Math.abs(v * 100).toFixed(1)}%p`;
+const points = (v: number) => signed(v, `${Math.abs(v * 100).toFixed(1)}%p`);
 const ratio = (v: number | null) => (finite(v) ? v.toFixed(2) : "—");
 
 export interface Versus {
@@ -13,7 +12,10 @@ export interface Versus {
   dir: "up" | "down" | undefined;
 }
 
-const dirOf = (v: number | null) => (!finite(v) || v === 0 ? undefined : v > 0 ? "up" : "down");
+function dirOf(v: number | null): Versus["dir"] {
+  if (!finite(v) || v === 0) return undefined;
+  return v > 0 ? "up" : "down";
+}
 
 export function versus(b: BacktestBenchmark): Versus[] {
   return [
