@@ -176,7 +176,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   return (
     <div className="tr-window" data-testid="trades-window" data-symbol={code} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       <div className="mw-head tr-strips">
-        <MarketSymbolName code={code} />
+        <MarketSymbolName windowId={id} code={code} />
         <span className="mw-head-div" aria-hidden="true" />
         <div className="tr-strip-metrics">
           <span className="tr-figure" data-figure="strength" title="체결강도">

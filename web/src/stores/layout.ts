@@ -246,6 +246,7 @@ interface LayoutState {
   sendSymbol(sender: WindowId | null, cellId: WindowId, target: SymbolTarget): SymbolChange;
   sendSymbolToLink(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget): SymbolChange;
   dropSymbolOnWindow(windowId: WindowId, target: SymbolTarget): SymbolChange;
+  commitInlineSymbol(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
   setLink(window: WindowId, link: LinkColor | null, activeCell: WindowId): void;
   setWindowList(window: WindowId, list: string | null): void;
@@ -690,6 +691,24 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         return { changed: [], notice: null };
       }
       return get().setWindowSymbol(id, target);
+    },
+    commitInlineSymbol: (id, target) => {
+      const { layout, lockedWindows } = get();
+      const win = layout.windows.find((w) => w.id === id);
+      if (!win || !isFollowsWindow(win)) return { changed: [], notice: null };
+      if (isPinnableWindow(win) && isIndexCode(target.code)) {
+        return { changed: [], notice: "이 창은 주식만 볼 수 있습니다" };
+      }
+      if (isWindowLocked(win, lockedWindows) || win.link === null) {
+        if (isChartWindow(win)) return openIn([win], target);
+        if (isPinnableWindow(win)) {
+          if (win.symbol === target.code) return { changed: [], notice: null };
+          patchWindows((w) => (w.id === id && isPinnableWindow(w) ? withOptional(w, "symbol", target.code) : w));
+          return { changed: [id], notice: null };
+        }
+        return { changed: [], notice: null };
+      }
+      return get().sendSymbolToLink(win.link, id, target);
     },
     toggleWindowLock: (id, activeCell) => {
       const { layout, lockedWindows, groupSymbols } = get();

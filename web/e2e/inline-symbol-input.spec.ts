@@ -1,0 +1,260 @@
+import type { Page } from "@playwright/test";
+import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import type { OrderBook } from "../src/api/generated/OrderBook";
+import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
+import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
+import type { TradePrint } from "../src/api/generated/TradePrint";
+import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
+
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+const BARE_SETTINGS = { ...SETTINGS, showLegend: false };
+const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
+
+const bookOf = (symbol: string): OrderBook => ({
+  symbol,
+  asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 + 100 * (i + 1), quantity: 1_000 + i })),
+  bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - 100 * i, quantity: 1_000 + i })),
+  totalAskQuantity: 10_000,
+  totalBidQuantity: 10_000,
+  afterHoursAskQuantity: null,
+  afterHoursBidQuantity: null,
+  bookTime: null,
+  expected: null,
+});
+
+const TAPE: TradePrint[] = [
+  { time: "10:00:02", price: 71_200, quantity: 15, exchange: "krx" },
+  { time: "10:00:01", price: 71_100, quantity: -20, exchange: "krx" },
+];
+
+const POINTS: ProgramTradePoint[] = [
+  { time: "09:00:00", price: 70_000, buyQuantity: 100, sellQuantity: 60, netQuantity: 40, buyAmount: 0, sellAmount: 0, netAmount: 0 },
+];
+
+const BROKERS: FeedBrokers = {
+  t: at("09:30:00"),
+  buys: [{ code: "151", name: "키움", qty: 400, qtyChange: 0 }],
+  sells: [{ code: "141", name: "삼성", qty: 120, qtyChange: 0 }],
+};
+
+const PREMARKET_SERIES: PreMarketDaySeries = {
+  date: "20261127",
+  source: "store",
+  points: [
+    { secOfDay: 31800, expectedPriceWon: 74_700, expectedReturnPct: 1.8, expectedQty: 28_000, expectedTurnoverMillionWon: 2_091.6 },
+    { secOfDay: 32390, expectedPriceWon: 76_200, expectedReturnPct: 5.4, expectedQty: 168_000, expectedTurnoverMillionWon: 12_801.6 },
+  ],
+  lateDropPct: 0,
+  classification: "genuineGap",
+  openPriceWon: 76_200,
+  return0900Pct: 5.4,
+  return0905Pct: 5.4,
+  return0910Pct: 5.4,
+};
+
+function serveSymbols(scenario: Scenario) {
+  for (const code of ["005930", "000660", "035420", "035720"]) {
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/fundamentals`, {
+      body: { symbol: code, upperLimit: 91_000, lowerLimit: 49_000, ...FUNDAMENTAL_FIGURES },
+    });
+    pinQuote(scenario, code, 70_000, 1_000);
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: bookOf(code) });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/trades`, {
+      body: { symbol: code, venue: "combined", trades: TAPE, skippedRows: 0 },
+    });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/program-trades`, {
+      body: { symbol: code, points: POINTS, skippedRows: 0 },
+    });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/brokers`, {
+      body: {
+        date: "20261109",
+        source: "flow",
+        snapshots: [BROKERS],
+        cursor: "f:1:1",
+        venueScope: null,
+      },
+    });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/premarket/days`, {
+      body: { symbol: code, days: ["20261127"] },
+    });
+    scenario.reply((url) => url.pathname === `/api/symbols/${code}/premarket/compare`, {
+      body: { symbol: code, series: [PREMARKET_SERIES] },
+    });
+  }
+}
+
+function seedWindows(scenario: Scenario, windows: LayoutWindow[], rects: Record<string, { x: number; y: number; w: number; h: number }>) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const order = windows.map((w) => w.id);
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, canvas: { rects, order } },
+    revision: layout.revision + 1,
+  });
+  const lists = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["005930", "000660", "035420", "035720"] } : list)),
+    revision: lists.revision + 1,
+  });
+}
+
+function canvasWindow(page: Page, id: string) {
+  return page.locator(`[data-canvas-window="${id}"]`);
+}
+
+test.beforeEach(async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  ordersOn(scenario);
+  tradingApi(scenario);
+  serveSymbols(scenario);
+});
+
+test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로 같은 그룹 창을 함께 이동한다", async ({ page, scenario }) => {
+  seedWindows(
+    scenario,
+    [
+      { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "cell-1", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "W", chartSettings: SETTINGS },
+      { id: "book", link: "a", kind: "book" },
+      { id: "trades", link: "a", kind: "trades" },
+      { id: "program", link: "a", kind: "program" },
+      { id: "brokers", link: "a", kind: "brokers" },
+      { id: "order", link: "a", kind: "order", venue: "combined" },
+      { id: "premarket", link: "a", kind: "premarket" },
+    ],
+    {
+      "cell-0": { x: 0.0, y: 0.0, w: 0.24, h: 0.49 },
+      "cell-1": { x: 0.25, y: 0.0, w: 0.24, h: 0.49 },
+      book: { x: 0.5, y: 0.0, w: 0.24, h: 0.49 },
+      order: { x: 0.75, y: 0.0, w: 0.25, h: 0.49 },
+      trades: { x: 0.0, y: 0.51, w: 0.24, h: 0.49 },
+      program: { x: 0.25, y: 0.51, w: 0.24, h: 0.49 },
+      brokers: { x: 0.5, y: 0.51, w: 0.24, h: 0.49 },
+      premarket: { x: 0.75, y: 0.51, w: 0.25, h: 0.49 },
+    },
+  );
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("삼성전자");
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
+
+  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  await chartTrigger.click();
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("A그룹 · 8개 창 함께 이동");
+  const chartInput = page.getByTestId("inline-symbol-input");
+  await expect(chartInput).toBeFocused();
+  await chartInput.fill("000660");
+  await chartInput.press("Enter");
+
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: SK하이닉스 /);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "000660");
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "000660");
+  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "000660");
+  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "000660");
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "000660");
+
+  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  const bookInput = page.getByTestId("market-symbol-name-input");
+  await bookInput.fill("035420");
+  await bookInput.press("Enter");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
+
+  await page.getByTestId("order-symbol-name").click();
+  await expect(page.getByTestId("order-symbol-name-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
+
+  await page.getByTestId("trades-window").getByTestId("market-symbol-name").click();
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "005930");
+
+  await page.getByTestId("program-window").getByTestId("market-symbol-name").click();
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /SK하이닉스/ }).click();
+  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "000660");
+
+  await page.getByTestId("brokers-window").getByTestId("market-symbol-name").click();
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /카카오/ }).click();
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035720");
+
+  await page.getByTestId("premarket-symbol-name").click();
+  await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
+});
+
+test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미선택 상태에서도 인라인 종목 입력이 규칙대로 동작한다", async ({ page, scenario }) => {
+  seedWindows(
+    scenario,
+    [
+      { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: BARE_SETTINGS },
+      { id: "cell-1", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "W", chartSettings: SETTINGS },
+      { id: "book", link: null, kind: "book" },
+      { id: "premarket", link: "b", kind: "premarket" },
+    ],
+    {
+      "cell-0": { x: 0.0, y: 0.0, w: 0.49, h: 0.49 },
+      "cell-1": { x: 0.51, y: 0.0, w: 0.49, h: 0.49 },
+      book: { x: 0.0, y: 0.51, w: 0.49, h: 0.49 },
+      premarket: { x: 0.51, y: 0.51, w: 0.49, h: 0.49 },
+    },
+  );
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+
+  const cell1Dot = canvasWindow(page, "cell-1").locator(".link-dot");
+  await cell1Dot.click();
+  await page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" }).click();
+  await page.keyboard.press("Escape");
+  await expect(cell1Dot).toHaveAttribute("data-locked", "");
+
+  const bareTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  await expect(bareTrigger).toBeVisible();
+  await expect(bareTrigger).toHaveText("삼성전자");
+  await bareTrigger.click();
+  const bareInput = page.getByTestId("inline-symbol-input");
+  await bareInput.fill("000660");
+  await bareInput.press("Enter");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성전자 /);
+
+  await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("고정됨 · 이 창만 변경");
+  const lockedInput = page.getByTestId("inline-symbol-input");
+  await lockedInput.fill("035420");
+  await lockedInput.press("Enter");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: NAVER /);
+  await expect(cell1Dot).toHaveAttribute("data-locked", "");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  await expect(page.getByTestId("inline-symbol-scope")).toHaveText("미연동 · 이 창만 변경");
+  const bookInput = page.getByTestId("market-symbol-name-input");
+  await bookInput.fill("035720");
+  await bookInput.press("Enter");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035720");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+
+  const pmTrigger = page.getByTestId("premarket-symbol-name");
+  await expect(pmTrigger).toHaveText("종목 미선택");
+  await pmTrigger.click();
+  const pmInput = page.getByTestId("premarket-symbol-name-input");
+  await pmInput.fill("005930");
+  await pmInput.press("Enter");
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
+  await expect(pmTrigger).toHaveText("삼성전자");
+});

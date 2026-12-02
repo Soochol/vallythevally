@@ -1505,3 +1505,51 @@ test("isWindowLocked는 연동 끔 고정 가능 창의 symbol 고정도 잠금�
   expect(isWindowLocked(repinnedBook, state().lockedWindows)).toBe(true);
   expect(repinnedBook.kind === "book" ? repinnedBook.symbol : undefined).toBe("005930");
 });
+
+test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을 모두 지킨다", () => {
+  linked();
+  state().openWindow("book", undefined, { link: "a" });
+  state().openWindow("order", undefined, { link: null });
+  const naver = { code: "035420", name: "NAVER" } as const;
+  const kakao = { code: "035720", name: "카카오" } as const;
+  const kospi = { code: "IDX:001", name: "코스피" } as const;
+
+  const groupResult = state().commitInlineSymbol(windowId("book"), SK);
+  expect(groupResult.notice).toBeNull();
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("b1")).symbol).toBe("035420");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  state().toggleWindowLock(windowId("a2"), windowId("a1"));
+  const lockedChartResult = state().commitInlineSymbol(windowId("a2"), naver);
+  expect(lockedChartResult.notice).toBeNull();
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
+  const lockedBookResult = state().commitInlineSymbol(windowId("book"), kakao);
+  expect(lockedBookResult.notice).toBeNull();
+  const lockedBook = state().layout.windows.find((w) => w.id === "book")!;
+  expect(isWindowLocked(lockedBook, state().lockedWindows)).toBe(true);
+  expect(lockedBook.kind === "book" ? lockedBook.symbol : undefined).toBe("035720");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  const unlinkedOrderResult = state().commitInlineSymbol(windowId("order"), naver);
+  expect(unlinkedOrderResult.changed).toEqual([windowId("order")]);
+  const unlinkedOrder = state().layout.windows.find((w) => w.id === "order")!;
+  expect(unlinkedOrder.kind === "order" ? unlinkedOrder.symbol : undefined).toBe("035420");
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+
+  const blockedIndex = state().commitInlineSymbol(windowId("book"), kospi);
+  expect(blockedIndex.changed).toEqual([]);
+  expect(blockedIndex.notice).toBe("이 창은 주식만 볼 수 있습니다");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  const chartIndex = state().commitInlineSymbol(windowId("a1"), kospi);
+  expect(chartIndex.notice).toBeNull();
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("IDX:001");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
+});

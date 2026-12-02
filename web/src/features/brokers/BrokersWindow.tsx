@@ -234,7 +234,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       data-replay={dataReplay}
     >
       <div className="mw-head br-bar">
-        <MarketSymbolName code={code} />
+        <MarketSymbolName windowId={id} code={code} />
         <Segmented label="보기" options={VIEW_OPTIONS} value={view} onChange={changeView} />
         {view === "board" && (
           <>

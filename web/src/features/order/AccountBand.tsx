@@ -10,6 +10,7 @@ import { useStableCallback } from "../../lib/useStableCallback";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { formatQuantity } from "../market-window/format";
+import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { Popover } from "../overlay/Popover";
 import { Badge } from "../ui/Badge";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
@@ -186,7 +187,7 @@ export const AccountBand = memo(function AccountBand({
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
       <div className="od-account-bar">
         <span className="od-head-inline" data-testid="order-symbol-head">
-          <b className="mw-head-name" data-testid="order-symbol-name" title={symbolName ?? undefined}>{symbolName ?? symbolCode}</b>
+          <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
           {nxtTraded && <span className="mw-head-nxt" data-testid="order-symbol-nxt"><Badge>NXT</Badge></span>}
         </span>
         <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />

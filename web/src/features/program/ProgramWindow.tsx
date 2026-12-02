@@ -110,7 +110,7 @@ function useWidestColumns(rows: readonly ProgramRow[]): ColumnWidths {
   }, [rows]);
 }
 
-const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null }) {
+const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackDate }: { windowId: WindowId; code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null }) {
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
@@ -120,7 +120,7 @@ const Summary = memo(function Summary({ code, latest, trend, fallbackDate }: { c
   const sell = latest?.sellQty ?? 0;
   return (
     <div className="mw-head pg-head" data-direction={direction} title={`매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
-      <MarketSymbolName code={code} />
+      <MarketSymbolName windowId={windowId} code={code} />
       <span className="mw-head-div" aria-hidden="true" />
       <span className="pg-net">
         <span className="pg-cap">순매수</span>
@@ -289,7 +289,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   if (replay.kind === "none") {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
-        <div className="mw-head"><MarketSymbolName code={code} /></div>
+        <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
         <EmptyState title={replay.reason} />
         {statusBar}
       </div>
@@ -300,7 +300,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (replay.rowCount === 0) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
-          <div className="mw-head"><MarketSymbolName code={code} /></div>
+          <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
           <EmptyState
             title={
               replay.venueScope === "krx_archive"
@@ -314,7 +314,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     }
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
-        <Summary code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} />
+        <Summary windowId={id} code={code} latest={replay.latest} trend={replay.trend} fallbackDate={null} />
         <Table lines={replay.lines} previousClose={effectivePreviousClose} />
         {statusBar}
       </div>
@@ -328,7 +328,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>
-      {showData ? <Summary code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName code={code} /></div>}
+      {showData ? <Summary windowId={id} code={code} latest={latest} trend={trend} fallbackDate={fallbackDate} /> : <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>}
       {content}
       {statusBar}
     </div>

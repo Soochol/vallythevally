@@ -6,6 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../stores/serverClock";
+import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -145,9 +146,14 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
     >
       <div className="pm-head">
         <div className="pm-head-left">
-          <span className="pm-sym-name">
-            {stockSymbol !== null ? (symbolInfo.data?.name ?? stockSymbol) : "종목 미선택"}
-          </span>
+          <InlineSymbolInput
+            windowId={id}
+            code={stockSymbol}
+            name={symbolInfo.data?.name ?? null}
+            placeholder="종목 미선택"
+            className="pm-sym-name"
+            testId="premarket-symbol-name"
+          />
 
           {focusSeries && lastFocusPt ? (
             <div className="pm-head-metrics" data-testid="premarket-head-metrics">

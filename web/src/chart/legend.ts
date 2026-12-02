@@ -223,7 +223,9 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
 export class Legend {
   readonly root = el("div", "chart-legend pointer-events-none absolute left-5 top-4 flex max-w-[calc(100%-90px)] flex-col gap-2");
   readonly body = el("div", "relative z-[4] flex min-w-0 flex-col gap-2");
-  private readonly name = el("span", "pointer-events-none min-w-0 truncate text-l font-semibold");
+  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-l font-semibold");
+  private readonly nameFallback = el("span", "pointer-events-none truncate");
+  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 items-center");
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   private readonly period = el("span", "flex-none text-s text-text-3");
@@ -244,6 +246,7 @@ export class Legend {
   private lastShownStalledAt: UnixSeconds | null = null;
   private lastShownLegend = true;
   private lastShownOhlcChange = false;
+  private lastHeadName = "";
   private lastCloseText = "";
   private lastCloseClass = "";
   private lastChangeText = "";
@@ -295,6 +298,7 @@ export class Legend {
     this.regularBadge.title = "정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다";
     this.regularBadge.hidden = true;
     this.ohlcLine.dataset.ohlcLine = "";
+    this.name.append(this.nameFallback, this.symbolAnchor);
     this.head.append(this.name, this.sub, this.venueAnchor, this.period, this.regularBadge, this.price.row, this.notice);
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
@@ -310,8 +314,12 @@ export class Legend {
     parent.append(this.root);
     this.presentationResize = new ResizeObserver(() => this.fit("geometry"));
     this.presentationResize.observe(parent);
-    this.presentationMutations = new MutationObserver(() => this.fit("content"));
+    this.presentationMutations = new MutationObserver(() => {
+      this.syncNameFallback();
+      this.fit("content");
+    });
     this.presentationMutations.observe(this.venueAnchor, { subtree: true, childList: true, characterData: true, attributes: true });
+    this.presentationMutations.observe(this.symbolAnchor, { subtree: true, childList: true, characterData: true });
     document.fonts.addEventListener("loadingdone", this.fontsChanged);
     void document.fonts.ready.then(this.fontsChanged);
   }
@@ -339,11 +347,21 @@ export class Legend {
     if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
   }
 
+  private syncNameFallback(): void {
+    if (this.symbolAnchor.children.length > 0) {
+      if (this.nameFallback.parentElement) this.nameFallback.remove();
+      return;
+    }
+    this.nameFallback.textContent = this.lastHeadName;
+    if (!this.nameFallback.parentElement) this.name.prepend(this.nameFallback);
+  }
+
   setHead(h: { name: string; sub: string; period: string; regularHoursOnly?: boolean }): void {
     const regularHidden = !h.regularHoursOnly;
-    if (this.name.textContent === h.name && this.sub.textContent === h.sub && this.period.textContent === h.period && this.regularBadge.hidden === regularHidden) return;
-    this.name.textContent = h.name;
+    if (this.lastHeadName === h.name && this.sub.textContent === h.sub && this.period.textContent === h.period && this.regularBadge.hidden === regularHidden) return;
+    this.lastHeadName = h.name;
     this.name.setAttribute("aria-label", h.name);
+    this.syncNameFallback();
     this.sub.textContent = h.sub;
     this.period.textContent = h.period;
     this.regularBadge.hidden = regularHidden;

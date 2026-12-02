@@ -1,0 +1,390 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { type FocusEvent, Fragment, type KeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { LinkColor } from "../../api/generated/LinkColor";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { getJson } from "../../api/http";
+import { type SearchResult, symbolInfoQuery, useSymbolInfos, useSymbolSearch } from "../../api/queries";
+import type { WindowId } from "../../layout/kinds";
+import { isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { touchWindow } from "../../stores/activeWindow";
+import { isFollowsWindow, isWindowLocked, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
+import { useActiveWatchlist } from "../../stores/watchlist";
+import { Popover } from "../overlay/Popover";
+import { highlight, normalizeQuery } from "../search/highlight";
+import { GROUP_LABEL, searchList, type SearchRow } from "../search/searchList";
+
+export interface InlineSymbolInputProps {
+  readonly windowId: WindowId;
+  readonly code: SymbolCode | null;
+  readonly name: string | null;
+  readonly allowIndex?: boolean;
+  readonly placeholder?: string;
+  readonly className?: string;
+  readonly testId?: string;
+}
+
+interface ScopeBanner {
+  readonly tone: "link" | "locked" | "unlinked";
+  readonly link: LinkColor | null;
+  readonly text: string;
+}
+
+const MAX_DROPDOWN_ROWS = 12;
+
+function isEligibleSymbol(info: SymbolInfo, allowIndex: boolean): boolean {
+  return allowIndex || (!isIndexCode(info.code) && info.kind !== "index");
+}
+
+function resolveScopeBanner(
+  windows: readonly WindowState[],
+  lockedWindows: readonly WindowId[],
+  windowId: WindowId,
+): ScopeBanner {
+  const win = windows.find((w) => w.id === windowId);
+  if (win && isWindowLocked(win, lockedWindows)) {
+    return { tone: "locked", link: win.link, text: "고정됨 · 이 창만 변경" };
+  }
+  if (!win || win.link === null) {
+    return { tone: "unlinked", link: null, text: "미연동 · 이 창만 변경" };
+  }
+  const count = windows.filter(
+    (w) => w.link === win.link && isFollowsWindow(w) && !isWindowLocked(w, lockedWindows),
+  ).length;
+  const label = linkLabel(win.link);
+  return {
+    tone: "link",
+    link: win.link,
+    text: count > 1 ? `${label}그룹 · ${count}개 창 함께 이동` : `${label}그룹 · 이 창만 사용`,
+  };
+}
+
+function metaOf(info: SymbolInfo): string {
+  return info.kind === "index" ? KIND_LABEL.index : MARKET_LABEL[info.market];
+}
+
+function Highlighted({ text, query }: { readonly text: string; readonly query: string }) {
+  return (
+    <>
+      {highlight(text, query).map((segment, index) => (
+        segment.match ? <mark key={index} className="inline-sym-mark">{segment.text}</mark> : <Fragment key={index}>{segment.text}</Fragment>
+      ))}
+    </>
+  );
+}
+
+export function InlineSymbolInput({
+  windowId,
+  code,
+  name,
+  allowIndex = false,
+  placeholder = "",
+  className,
+  testId,
+}: InlineSymbolInputProps) {
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState("");
+  const [untouched, setUntouched] = useState(true);
+  const [navigated, setNavigated] = useState(false);
+  const [active, setActive] = useState(0);
+  const [resolving, setResolving] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
+
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const requestId = useRef(0);
+
+  const queryClient = useQueryClient();
+  const ids = useId();
+  const listboxId = `${ids}-list`;
+  const optionId = (index: number) => `${ids}-opt-${index}`;
+
+  const windows = useLayoutStore((s) => s.layout.windows);
+  const lockedWindows = useLayoutStore((s) => s.lockedWindows);
+  const watchlist = useActiveWatchlist();
+  const recentCodes = useUiStore((s) => s.prefs.recentSymbols);
+
+  const watch = useSymbolInfos(editing ? watchlist.symbols : []);
+  const recent = useSymbolInfos(editing ? recentCodes : []);
+
+  const query = untouched ? "" : normalizeQuery(input);
+  const search = useSymbolSearch(editing ? query : "");
+
+  const scope = useMemo(
+    () => resolveScopeBanner(windows, lockedWindows, windowId),
+    [windows, lockedWindows, windowId],
+  );
+
+  const list = useMemo(() => {
+    const filteredWatch = watch.filter((info) => isEligibleSymbol(info, allowIndex));
+    const filteredRecent = recent.filter((info) => isEligibleSymbol(info, allowIndex));
+    const filteredResult: SearchResult | undefined = search.data
+      ? { ...search.data, rows: search.data.rows.filter((info) => isEligibleSymbol(info, allowIndex)) }
+      : undefined;
+    const raw = searchList(query, { watch: filteredWatch, recent: filteredRecent }, filteredResult);
+    return {
+      ...raw,
+      rows: raw.rows.slice(0, MAX_DROPDOWN_ROWS),
+    };
+  }, [watch, recent, search.data, query, allowIndex]);
+
+  const activeIndex = list.selectable && list.rows.length > 0 ? Math.min(active, list.rows.length - 1) : -1;
+  const selected: SearchRow | undefined = activeIndex >= 0 ? list.rows[activeIndex] : undefined;
+
+  useLayoutEffect(() => {
+    if (!editing) return;
+    const node = inputRef.current;
+    if (!node) return;
+    node.focus();
+    node.select();
+  }, [editing]);
+
+  useEffect(() => {
+    setActive(0);
+  }, [query, search.data]);
+
+  useEffect(() => {
+    if (!editing || activeIndex < 0) return;
+    document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: "nearest" });
+  }, [editing, activeIndex, ids, list.rows.length]);
+
+  const displayText = code !== null ? (name ?? code) : placeholder;
+
+  const startEdit = () => {
+    touchWindow(windowId);
+    requestId.current += 1;
+    setInput(code !== null ? (name ?? code) : "");
+    setUntouched(true);
+    setNavigated(false);
+    setActive(0);
+    setResolving(false);
+    setErrorText(null);
+    setEditing(true);
+  };
+
+  const closeEdit = (restoreTriggerFocus = false) => {
+    requestId.current += 1;
+    setEditing(false);
+    setResolving(false);
+    setErrorText(null);
+    if (restoreTriggerFocus) {
+      queueMicrotask(() => triggerRef.current?.focus());
+    }
+  };
+
+  const commit = (info: SymbolInfo) => {
+    if (!isEligibleSymbol(info, allowIndex)) {
+      useSelectionStore.getState().showToast("이 창은 주식만 볼 수 있습니다");
+      setErrorText("이 창은 주식만 볼 수 있습니다");
+      return;
+    }
+    queryClient.setQueryData(["symbol", info.code], info);
+    const { notice } = useLayoutStore.getState().commitInlineSymbol(windowId, info);
+    useUiStore.getState().pushRecent(info.code);
+    if (notice) useSelectionStore.getState().showToast(notice);
+    closeEdit(true);
+  };
+
+  const handleEnter = async () => {
+    if (untouched && !navigated) {
+      closeEdit(true);
+      return;
+    }
+    if (list.selectable && selected) {
+      commit(selected.info);
+      return;
+    }
+    if (query === "") {
+      closeEdit(true);
+      return;
+    }
+    const token = ++requestId.current;
+    setResolving(true);
+    setErrorText(null);
+    try {
+      if (isStockCode(query)) {
+        const info = await queryClient.fetchQuery(symbolInfoQuery(query));
+        if (requestId.current !== token) return;
+        commit(info);
+        return;
+      }
+      const fetched = await queryClient.fetchQuery({
+        queryKey: ["symbols", query, undefined, undefined],
+        queryFn: async ({ signal }): Promise<SearchResult> => ({
+          q: query,
+          filters: {},
+          rows: await getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(query)}`, signal),
+        }),
+        staleTime: 60_000,
+      });
+      if (requestId.current !== token) return;
+      const eligible = fetched.rows.find((info) => isEligibleSymbol(info, allowIndex));
+      if (eligible) {
+        commit(eligible);
+        return;
+      }
+      setResolving(false);
+      setErrorText(fetched.rows.length > 0 && !allowIndex ? "이 창은 주식만 볼 수 있습니다" : "일치하는 종목이 없습니다");
+    } catch {
+      if (requestId.current !== token) return;
+      setResolving(false);
+      setErrorText("종목을 찾지 못했습니다");
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeEdit(true);
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (list.selectable && list.rows.length > 0) {
+        setNavigated(true);
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setActive((Math.max(activeIndex, 0) + step + list.rows.length) % list.rows.length);
+      }
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void handleEnter();
+      return;
+    }
+    if (event.key === "Tab") {
+      closeEdit(false);
+    }
+  };
+
+  const onBlur = (event: FocusEvent<HTMLInputElement>) => {
+    const related = event.relatedTarget as Node | null;
+    if (related && (anchorRef.current?.contains(related) || panelRef.current?.contains(related))) return;
+    closeEdit(false);
+  };
+
+  if (!editing) {
+    return (
+      <button
+        ref={triggerRef}
+        type="button"
+        className={className ? `inline-sym-trigger ${className}` : "inline-sym-trigger"}
+        data-testid={testId}
+        data-inline-symbol-trigger=""
+        title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          startEdit();
+        }}
+      >
+        {displayText}
+      </button>
+    );
+  }
+
+  return (
+    <span
+      ref={anchorRef}
+      className={className ? `inline-sym-wrap ${className}` : "inline-sym-wrap"}
+      data-chart-escape-owner=""
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <input
+        ref={inputRef}
+        type="text"
+        role="combobox"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-controls={listboxId}
+        aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+        aria-label="종목 입력"
+        data-testid={testId ? `${testId}-input` : "inline-symbol-input"}
+        className="inline-sym-input"
+        value={input}
+        placeholder="종목명·코드"
+        onChange={(event) => {
+          setInput(event.target.value);
+          setUntouched(false);
+          setNavigated(false);
+          setErrorText(null);
+        }}
+        onKeyDown={onKeyDown}
+        onBlur={onBlur}
+      />
+      <Popover
+        solid
+        panelRef={panelRef}
+        anchor={anchorRef}
+        isInside={(target) => anchorRef.current?.contains(target) === true}
+        focus={false}
+        restoreFocus={false}
+        placement="bottom"
+        onClose={(reason) => closeEdit(reason === "escape")}
+        className="inline-sym-pop"
+        data-testid="inline-symbol-popover"
+      >
+        <div
+          className="inline-sym-scope"
+          data-tone={scope.tone}
+          data-link={scope.link ?? undefined}
+          data-testid="inline-symbol-scope"
+        >
+          {scope.tone === "link" && scope.link !== null && (
+            <span className="inline-sym-dot" data-link={scope.link} aria-hidden="true" />
+          )}
+          <span>{scope.text}</span>
+        </div>
+        {errorText !== null && (
+          <div className="inline-sym-error" role="alert" data-testid="inline-symbol-error">
+            {errorText}
+          </div>
+        )}
+        <div id={listboxId} role="listbox" aria-label="종목 목록" className="inline-sym-list">
+          {resolving || (!list.selectable && list.rows.length === 0) ? (
+            <div className="inline-sym-empty">종목 찾는 중…</div>
+          ) : list.rows.length === 0 ? (
+            <div className="inline-sym-empty">
+              {query === "" ? "관심종목이나 최근 본 종목이 없습니다" : "일치하는 종목이 없습니다"}
+            </div>
+          ) : (
+            list.rows.map((row, index) => {
+              const showGroup = index === 0 || list.rows[index - 1]!.group !== row.group;
+              return (
+                <Fragment key={`${row.group}-${row.info.code}`}>
+                  {showGroup && <div className="inline-sym-group">{GROUP_LABEL[row.group]}</div>}
+                  <button
+                    id={optionId(index)}
+                    type="button"
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    className="inline-sym-row"
+                    data-active={index === activeIndex ? "" : undefined}
+                    data-code={row.info.code}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setActive(index)}
+                    onClick={() => commit(row.info)}
+                  >
+                    <span className="inline-sym-row-name">
+                      <Highlighted text={row.info.name} query={query} />
+                    </span>
+                    <span className="inline-sym-row-code">
+                      <Highlighted text={row.info.code} query={query} />
+                    </span>
+                    <span className="inline-sym-row-meta">{metaOf(row.info)}</span>
+                  </button>
+                </Fragment>
+              );
+            })
+          )}
+        </div>
+      </Popover>
+    </span>
+  );
+}

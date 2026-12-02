@@ -7,6 +7,7 @@ import { financialRequest } from "../../chart/indicators/shown";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
+import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { nextIndicatorAxis, resolvePanelScales } from "../../chart/indicators/scales";
 import { crosshairGroupKey, crosshairSync } from "../../chart/crosshairSync";
@@ -118,6 +119,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const ctl = useRef<ChartController | null>(null);
   const [corner, setCorner] = useState({ width: 72, height: 28 });
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
+  const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -145,6 +147,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);
+    setSymbolAnchor(c.symbolAnchor);
     return () => {
       c.dispose();
       ctl.current = null;
@@ -300,6 +303,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <div ref={chartEl} className={chartBoxClass} />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
+      {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
       {showLoading && <div role="status" aria-label="차트 불러오는 중" className="chart-loading-cover pointer-events-none absolute inset-0 z-[15] grid place-items-center"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
       {olderError && (
