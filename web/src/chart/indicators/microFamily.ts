@@ -23,6 +23,7 @@ import {
 } from "../../api/microSeries";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
+import { microRangeDays } from "../../public-mode/sharedLimits";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
@@ -1131,7 +1132,7 @@ export class MicroIndicatorController {
   private pumpCvd(target: MicroTarget): void {
     const store = this.cvd;
     if (this.disposed || !this.cvdActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have);
+    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
     if (chunks.length === 0) return;
     const chunk = chunks[0]!;
     const gen = store.gen;
@@ -1191,7 +1192,7 @@ export class MicroIndicatorController {
     const store = this.program;
     if (this.disposed || !this.programActive || store.fetching || !store.need) return;
     const chunks = isIntraday(target.period)
-      ? missingFromRanges(store.need, store.have)
+      ? missingFromRanges(store.need, store.have, microRangeDays())
       : missingUnchunked(store.need, store.have);
     if (chunks.length === 0) return;
     const chunk = chunks[0]!;
@@ -1266,7 +1267,7 @@ export class MicroIndicatorController {
   private pumpTape(target: MicroTarget): void {
     const store = this.tape;
     if (this.disposed || !this.tapeActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have);
+    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
     if (chunks.length === 0) return;
     const chunk = chunks[0]!;
     const gen = store.gen;
@@ -1327,7 +1328,7 @@ export class MicroIndicatorController {
   private pumpForeignBroker(target: MicroTarget): void {
     const store = this.foreignBroker;
     if (this.disposed || !this.foreignBrokerActive || store.fetching || !store.need) return;
-    const chunks = missingFromRanges(store.need, store.have);
+    const chunks = missingFromRanges(store.need, store.have, microRangeDays());
     if (chunks.length === 0) return;
     const chunk = chunks[0]!;
     const gen = store.gen;

@@ -669,3 +669,43 @@ test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표
   await expect.poll(() => rowOf(page, "005930").locator('td[data-col="volume"]').innerText()).not.toBe(volume);
   expect(await columns()).toEqual(before);
 });
+
+test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스 때 창 테두리 라인 효과가 생기지 않는다", async ({ page, scenario }) => {
+  serveRankings(scenario);
+  openLayout(scenario, "a");
+  await open(page);
+  await expect(rows(page).first()).toBeVisible();
+
+  const readBorderState = () =>
+    scroller(page).evaluate((el) => {
+      const group = el.closest<HTMLElement>(".dock-group")!;
+      return {
+        scrollShadow: getComputedStyle(el).boxShadow,
+        scrollOutline: getComputedStyle(el).outlineStyle,
+        groupBorder: getComputedStyle(group).borderColor,
+        groupShadow: getComputedStyle(group).boxShadow,
+      };
+    });
+
+  const baseline = await readBorderState();
+  expect(baseline.scrollShadow).toBe("none");
+  expect(baseline.scrollOutline).toBe("none");
+
+  await rows(page).nth(0).hover();
+  expect(await readBorderState()).toEqual(baseline);
+  await rows(page).nth(2).hover();
+  expect(await readBorderState()).toEqual(baseline);
+
+  await rows(page).nth(1).click();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows(page).nth(2)).toHaveAttribute("aria-selected", "true");
+  expect(await readBorderState()).toEqual(baseline);
+
+  await rows(page).nth(0).hover();
+  await rows(page).nth(3).hover();
+  expect(await readBorderState()).toEqual(baseline);
+
+  await cell(page, 1).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(cell(page, 1)).toHaveCSS("outline-style", "none");
+});

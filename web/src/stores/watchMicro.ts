@@ -6,6 +6,7 @@ import type { WatchMicroRow } from "../api/generated/WatchMicroRow";
 import { ApiRequestError } from "../api/http";
 import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
+import { watchMicroChunk } from "../public-mode/sharedLimits";
 
 export interface WatchMicroEntry {
   readonly programNetMillionWon: number | undefined;
@@ -14,7 +15,6 @@ export interface WatchMicroEntry {
 
 const EMPTY_MICRO: WatchMicroEntry = { programNetMillionWon: undefined, whaleNetMillionWon: undefined };
 const POLL_MS = 10_000;
-const CHUNK_SIZE = 200;
 
 type FetchBatch = (symbols: readonly SymbolCode[], signal?: AbortSignal) => Promise<WatchMicroPage>;
 
@@ -120,8 +120,8 @@ export class WatchMicroBook {
     try {
       const merged = new Map<SymbolCode, WatchMicroRow>();
       let disabled = false;
-      for (let offset = 0; offset < symbols.length; offset += CHUNK_SIZE) {
-        const chunk = symbols.slice(offset, offset + CHUNK_SIZE);
+      for (let offset = 0, size = watchMicroChunk(); offset < symbols.length; offset += size) {
+        const chunk = symbols.slice(offset, offset + size);
         const page = await this.fetchBatch(chunk, controller.signal);
         if (controller.signal.aborted) return;
         if (page.state === "disabled") {

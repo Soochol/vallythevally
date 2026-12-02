@@ -62,6 +62,31 @@ pub struct MonthlyReturn {
     pub value: f64,
 }
 
+pub const EQUITY_POINTS: usize = 2_000;
+
+fn closes_month(dates: &[Date], i: usize) -> bool {
+    dates.get(i + 1).is_none_or(|next| (next.year(), next.month()) != (dates[i].year(), dates[i].month()))
+}
+
+pub fn thinned(dates: &[Date], drawdown: &[f64]) -> Vec<usize> {
+    let len = dates.len().min(drawdown.len());
+    if len <= EQUITY_POINTS {
+        return (0..len).collect();
+    }
+    let dates = &dates[..len];
+    let month_ends: Vec<usize> = (0..len).filter(|&i| closes_month(dates, i)).collect();
+    let kept = if month_ends.len() <= EQUITY_POINTS / 4 { month_ends } else { Vec::new() };
+    let deepest = (0..len).max_by(|&a, &b| drawdown[a].total_cmp(&drawdown[b])).unwrap_or(0);
+    let stride = len.div_ceil(EQUITY_POINTS - 2 - kept.len());
+    let mut picked: Vec<usize> = (0..len).step_by(stride).collect();
+    picked.extend(kept);
+    picked.push(len - 1);
+    picked.push(deepest);
+    picked.sort_unstable();
+    picked.dedup();
+    picked
+}
+
 pub fn drawdown(equity: &[f64]) -> Vec<f64> {
     let mut peak = f64::NEG_INFINITY;
     equity
@@ -261,8 +286,7 @@ pub fn monthly(dates: &[Date], equity: &[f64], capital: f64) -> Vec<MonthlyRetur
     let mut out: Vec<MonthlyReturn> = Vec::new();
     let mut base = capital;
     for (i, (date, value)) in dates.iter().zip(equity).enumerate() {
-        let closes_month = dates.get(i + 1).is_none_or(|next| (next.year(), next.month()) != (date.year(), date.month()));
-        if closes_month {
+        if closes_month(dates, i) {
             out.push(MonthlyReturn { year: date.year(), month: date.month(), value: value / base - 1.0 });
             base = *value;
         }

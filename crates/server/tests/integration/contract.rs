@@ -14,7 +14,7 @@ use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest};
 use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
 use server::script_assist::{ScriptAssistMode, ScriptAssistRequest, ScriptAssistResponse, ScriptAssistStatus};
-use server::collector::wire::{CollectorAlert, CollectorCoverage, CollectorCoverageDay, CollectorDayBytes, CollectorDayState, CollectorDisk, CollectorDiskUsage, CollectorFilesystem, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorObservationDay, CollectorPhase, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict};
+use server::collector::wire::{CollectorAlert, CollectorCoverage, CollectorCoverageDay, CollectorDayBytes, CollectorDayState, CollectorDisk, CollectorDiskUsage, CollectorFilesystem, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorObservationDay, CollectorPhase, CollectorQueryPool, CollectorQueryState, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict};
 use server::collector::{CollectorAccess, CollectorAccessState, CollectorStatusPage, DaemonJudgment};
 use server::drawing_api::*;
 use server::market_overview::*;
@@ -129,6 +129,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<CollectorRest>(),
         generated::<CollectorSharedJobs>(),
         generated::<CollectorSharedJobsOff>(),
+        generated::<CollectorQueryPool>(),
+        generated::<CollectorQueryState>(),
+        generated::<CollectorLane>(),
+        generated::<CollectorLaneHealth>(),
         generated::<CollectorStatus>(),
         generated::<CollectorStatusPage>(),
         generated::<CollectorStock>(),

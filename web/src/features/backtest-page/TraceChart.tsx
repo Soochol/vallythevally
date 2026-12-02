@@ -1,4 +1,4 @@
-import { CandlestickSeries, createChart, createSeriesMarkers, LineSeries, type SeriesMarker, type Time } from "lightweight-charts";
+import { CandlestickSeries, createChart, createSeriesMarkers, LineSeries, LineStyle, type SeriesMarker, type Time } from "lightweight-charts";
 import { useEffect, useMemo, useRef } from "react";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
@@ -15,6 +15,12 @@ export function traceMarkers(trace: BacktestTrace, trades: readonly BacktestTrad
     if (t.exitDate && days.has(t.exitDate)) marks.push({ time: t.exitDate as Time, position: "aboveBar", shape: "arrowDown", color: "", text: `매도${t.label ? ` ${t.label}` : ""}` });
   }
   return marks.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+}
+
+export function priceLines(trade: BacktestTrade): Array<{ side: "entry" | "exit"; title: string; price: number }> {
+  const lines: Array<{ side: "entry" | "exit"; title: string; price: number }> = [{ side: "entry", title: "진입가", price: trade.entryPrice }];
+  if (trade.exitPrice !== null) lines.push({ side: "exit", title: "청산가", price: trade.exitPrice });
+  return lines;
 }
 
 export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; trades: readonly BacktestTrade[]; focus: BacktestTrade }) {
@@ -40,6 +46,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
       line.setData(trace.bars.flatMap((b, i) => (plot.values[i] === null || plot.values[i] === undefined ? [] : [{ time: b.date as Time, value: plot.values[i]! }])));
     });
     createSeriesMarkers(candles, markers.map((m) => ({ ...m, color: m.shape === "arrowUp" ? tokens.up : tokens.down })));
+    for (const line of priceLines(focus)) candles.createPriceLine({ price: line.price, title: line.title, color: line.side === "entry" ? tokens.up : tokens.down, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true });
     const at = trace.bars.findIndex((b) => b.date >= focus.entryDate);
     if (at >= 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 60), to: Math.min(trace.bars.length - 1, at + 60) });
     const stop = subscribeTheme(() => {
@@ -52,7 +59,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
     };
   }, [trace, focus, markers]);
   return (
-    <div className="bt-trace-chart" ref={host} role="img" aria-label={`${trace.name || trace.code} 타점 차트`} data-bars={trace.bars.length} data-plots={trace.plots.map((p) => p.label).join("|")} data-marks={markers.length}>
+    <div className="bt-trace-chart" ref={host} role="img" aria-label={`${trace.name || trace.code} 타점 차트`} data-bars={trace.bars.length} data-plots={trace.plots.map((p) => p.label).join("|")} data-marks={markers.length} data-lines={priceLines(focus).map((line) => line.title).join("|")}>
       <ul className="bt-trace-legend">
         {trace.plots.map((plot, index) => (
           <li key={plot.label} data-series={index % PLOT_TOKENS.length + 1}>

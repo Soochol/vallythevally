@@ -150,7 +150,7 @@ impl Shared {
     }
 
     fn status_reply(&self) -> Reply {
-        Reply::new(ReplyBody::Status { sent_at: self.sent_at(), status: self.api.status.borrow().clone() })
+        Reply::new(ReplyBody::Status { sent_at: self.sent_at(), status: Box::new(self.api.status.borrow().clone()) })
     }
 
     async fn answer(&self, kind: RequestKind) -> Reply {

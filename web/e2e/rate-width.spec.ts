@@ -82,7 +82,7 @@ test("사다리의 등락률 글자색은 같은 행의 호가 가격 글자색�
 });
 
 test("자유 배치에서 등락률을 끄면 10호가와 호가주문 창이 48px 좁아지고 켜면 되돌아온다", async ({ page, scenario }) => {
-  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.25, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
+  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.27, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
   const targets = [frame(page, "book"), frame(page, "order")];
   const quantities = [book(page), win(page)].map((area) => rows(area).first().locator(".mw-qty").first());
   const before = await Promise.all(targets.map(width));
@@ -123,15 +123,26 @@ test("도킹에서 등락률을 끄면 호가주문 칸이 48px 좁아지고 옆
   await expect.poll(() => width(chart)).toBeCloseTo(before.chart, 0);
 });
 
-test("등락률을 끈 10호가 창은 좁은 폭 경계도 48px 낮아져 정보란이 남는다", async ({ page, scenario }) => {
-  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.262, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
+test("등락률을 끈 10호가 창은 W0(300px) 위에서 정보란이 남고 최소 폭 220px에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
+  await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.274, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
   const before = await width(book(page));
-  expect(before).toBeGreaterThanOrEqual(320);
+  expect(before).toBeGreaterThanOrEqual(350);
   expect(before).toBeLessThan(368);
   await expect(book(page).getByTestId("ladder-info-card")).toBeVisible();
   await setRate(page, false);
   await expect.poll(() => width(book(page))).toBeLessThan(320);
+  expect(await width(book(page))).toBeGreaterThanOrEqual(300);
   await expect(book(page).getByTestId("ladder-info-card")).toBeVisible();
+});
+
+test("10호가 창 최소 폭은 등락률과 무관하게 220px이고 그 폭에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
+  await canvasWith(page, scenario, { book: { x: 0.02, y: 0.01, w: 0.05, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
+  const frameOf = frame(page, "book");
+  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
+  await setRate(page, false);
+  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
+  await setRate(page, true);
+  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
 });
 
 test("10호가와 호가주문 창 모두 거래소에 맞는 시·고·저 뱃지를 가격 왼쪽에 보이고 같은 가격이면 나란히 둔다", async ({ page, scenario }) => {

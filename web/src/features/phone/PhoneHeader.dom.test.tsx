@@ -123,13 +123,13 @@ describe("PhoneHeader 호가 복기 진입 버튼", () => {
     expect(screen.queryByRole("button", { name: "호가" })).toBeNull();
   });
 
-  test("공개 모드에서는 호가 복기 버튼을 숨긴다", () => {
+  test("공개 모드에서도 호가 버튼과 호가 복기 버튼을 보인다", () => {
     useServerModeStore.setState({ kind: "public" });
 
     renderPhoneHeader({ available: true });
 
-    expect(screen.queryByTestId("phone-replay-toggle")).toBeNull();
-    expect(screen.queryByRole("button", { name: "호가" })).toBeNull();
+    expect(screen.getByTestId("phone-replay-toggle")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "호가" })).toBeTruthy();
   });
 
   test("복기 권한이 없으면 호가 복기 버튼을 숨긴다", () => {

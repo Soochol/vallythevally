@@ -17,7 +17,7 @@ use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::shared_reads::{self as reads, CatalogStore, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
+use server::shared_reads::{self as reads, CatalogStore, CollectedReads, CollectorPaths, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
@@ -33,6 +33,8 @@ pub struct ReadsConfig {
     pub screener_db: Option<PathBuf>,
     pub snapshot_stale_limit: Duration,
     pub etf: Option<EtfFolders>,
+    pub hoga_dir: Option<PathBuf>,
+    pub archive_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +82,7 @@ pub struct Reads {
     screener: Option<Arc<Screener>>,
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
+    collected: Arc<CollectedReads>,
     shared_dir: PathBuf,
     quote_minutes: server::quote_minutes::QuoteCache,
     clock: Clock,
@@ -166,9 +169,11 @@ impl Reads {
             _ => None,
         };
         let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
+        let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
+        let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
@@ -275,7 +280,8 @@ impl Reads {
             .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
-            .with_state(self.clone());
+            .with_state(self.clone())
+            .merge(self.collected.routes().with_state(self.collected.clone()));
         if let Some(screener) = &self.screener {
             router = router.merge(
                 Router::new()

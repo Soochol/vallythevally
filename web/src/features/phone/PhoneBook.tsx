@@ -5,7 +5,6 @@ import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
 import type { ChartWindowState } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
@@ -44,8 +43,7 @@ function activeViFor(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null)
 
 export function PhoneBook({ cell, info }: { cell: ChartWindowState; info: SymbolInfo | undefined }) {
   const open = useSelectionStore((s) => s.dialog?.kind === "phone-book");
-  const publicMode = usePublicMode();
-  const blocked = isIndexCode(cell.symbol) || publicMode;
+  const blocked = isIndexCode(cell.symbol);
   useEffect(() => {
     if (open && blocked) useSelectionStore.getState().closeDialog();
   }, [open, blocked]);

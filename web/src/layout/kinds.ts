@@ -22,7 +22,7 @@ export const WINDOW_KINDS = Object.freeze({
   screener: { name: "스크리너", minSize: { w: 280, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   indicators: { name: "지표", minSize: { w: 300, h: 200 }, maxCount: 1, link: "none", home: "side" },
   trades: { name: "체결", minSize: { w: 220, h: 200 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
-  book: { name: "10호가", minSize: { w: 280, h: 300 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
+  book: { name: "10호가", minSize: { w: 220, h: 200 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   program: { name: "프로그램 체결", minSize: { w: 260, h: 240 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   brokers: { name: "거래원 입체분석", minSize: { w: 360, h: 300 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide" },
   order: { name: "호가주문", minSize: { w: 280, h: 360 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
@@ -51,24 +51,20 @@ export interface WindowIdentity {
 }
 
 export interface WindowRef extends WindowIdentity {
-  rateHidden: boolean;
   ladderDensity?: Density;
 }
 
-export const LADDER_RATE_WIDTH = 48;
+export type LadderKind = "book" | "order";
 
-export const isLadderKind = (kind: WindowKind): boolean => kind === "book" || kind === "order";
+export const isLadderKind = (kind: WindowKind): kind is LadderKind => kind === "book" || kind === "order";
 
-type LadderKind = "book" | "order";
 type DensityMinSizes = Readonly<Record<Density, WindowKindSpec["minSize"]>>;
-
-const withoutRate = ({ w, h }: WindowKindSpec["minSize"]): WindowKindSpec["minSize"] => Object.freeze({ w: w - LADDER_RATE_WIDTH, h });
 
 const LADDER_DENSITY_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
   book: Object.freeze({
-    micro: Object.freeze({ w: 232, h: 180 }),
-    ultra: Object.freeze({ w: 240, h: 204 }),
-    compact: Object.freeze({ w: 260, h: 252 }),
+    micro: Object.freeze({ w: 220, h: 180 }),
+    ultra: WINDOW_KINDS.book.minSize,
+    compact: WINDOW_KINDS.book.minSize,
     normal: WINDOW_KINDS.book.minSize,
     spacious: WINDOW_KINDS.book.minSize,
     relaxed: WINDOW_KINDS.book.minSize,
@@ -85,24 +81,7 @@ const LADDER_DENSITY_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = 
   }),
 });
 
-const withoutRateTable = (table: DensityMinSizes): DensityMinSizes => Object.freeze({
-  micro: withoutRate(table.micro),
-  ultra: withoutRate(table.ultra),
-  compact: withoutRate(table.compact),
-  normal: withoutRate(table.normal),
-  spacious: withoutRate(table.spacious),
-  relaxed: withoutRate(table.relaxed),
-  max: withoutRate(table.max),
-});
-
-const LADDER_RATE_HIDDEN_MIN_SIZES: Readonly<Record<LadderKind, DensityMinSizes>> = Object.freeze({
-  book: withoutRateTable(LADDER_DENSITY_MIN_SIZES.book),
-  order: LADDER_DENSITY_MIN_SIZES.order,
-});
-
-export const contentMinSize = (kind: WindowKind, rateHidden = false, ladderDensity: Density = "normal"): WindowKindSpec["minSize"] => {
-  if (kind === "book" || kind === "order") {
-    return (rateHidden ? LADDER_RATE_HIDDEN_MIN_SIZES : LADDER_DENSITY_MIN_SIZES)[kind][ladderDensity];
-  }
+export const contentMinSize = (kind: WindowKind, ladderDensity: Density = "normal"): WindowKindSpec["minSize"] => {
+  if (kind === "book" || kind === "order") return LADDER_DENSITY_MIN_SIZES[kind][ladderDensity];
   return WINDOW_KINDS[kind].minSize;
 };

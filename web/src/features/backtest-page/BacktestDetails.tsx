@@ -1,136 +1,125 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchBacktestTrace } from "../../api/backtest";
-import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import type { BacktestParamValue } from "../../api/generated/BacktestParamValue";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
+import { direction } from "./compare";
+import { pageOf, reasonText, sortedBy, tradeKey, type ReasonKey, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
 
 export const TRADES_PER_PAGE = 50;
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-
-const pct = (value: number | null | undefined, digits = 1) => (value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(digits)}%`);
-
-function level(value: number): number {
-  const size = Math.abs(value);
-  if (size < 0.005) return 0;
-  if (size < 0.02) return 1;
-  if (size < 0.05) return 2;
-  if (size < 0.1) return 3;
-  return 4;
-}
-
-function MonthCell({ value }: { value: number | undefined }) {
-  if (value === undefined) return <td className="bt-month" data-empty="" />;
-  return (
-    <td className="bt-month bt-num" data-dir={value > 0 ? "up" : value < 0 ? "down" : undefined} data-level={level(value)} data-value={value}>
-      {pct(value)}
-    </td>
-  );
-}
-
-export function MonthlyTable({ months }: { months: BacktestMonth[] }) {
-  const years = useMemo(() => {
-    const byYear = new Map<number, Map<number, number>>();
-    for (const m of months) {
-      const row = byYear.get(m.year) ?? new Map<number, number>();
-      row.set(m.month, m.value);
-      byYear.set(m.year, row);
-    }
-    return [...byYear.entries()].sort((a, b) => b[0] - a[0]);
-  }, [months]);
-  if (years.length === 0) return null;
-  return (
-    <section className="bt-section" aria-label="월별 수익률">
-      <h2 className="bt-section-title">월별 수익률</h2>
-      <div className="bt-scroll">
-        <table className="bt-months">
-          <thead>
-            <tr>
-              <th scope="col">년</th>
-              {MONTHS.map((m) => (
-                <th key={m} scope="col">
-                  {m}월
-                </th>
-              ))}
-              <th scope="col">연간</th>
-            </tr>
-          </thead>
-          <tbody>
-            {years.map(([year, row]) => {
-              const total = [...row.values()].reduce((acc, v) => acc * (1 + v), 1) - 1;
-              return (
-                <tr key={year} data-year={year}>
-                  <th scope="row" className="bt-num">
-                    {year}
-                  </th>
-                  {MONTHS.map((m) => (
-                    <MonthCell key={m} value={row.get(m)} />
-                  ))}
-                  <MonthCell value={total} />
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-const REASON: Record<NonNullable<BacktestTrade["reason"]>, string> = {
-  signal: "신호",
-  stop_loss: "손절",
-  take_profit: "익절",
-  trailing_stop: "트레일링",
-  time_stop: "시간",
-  rebalance: "리밸런싱",
-};
-
 const price = (value: number | null) => (value === null ? "—" : Math.round(value).toLocaleString("ko-KR"));
 
-const tradeKey = (t: BacktestTrade) => `${t.code}|${t.entryDate}`;
+const COLUMNS: Array<{ label: string; sort?: SortKey }> = [
+  { label: "종목", sort: "name" },
+  { label: "진입", sort: "entry" },
+  { label: "진입가" },
+  { label: "청산", sort: "exit" },
+  { label: "청산가" },
+  { label: "수익률", sort: "return" },
+  { label: "사유", sort: "reason" },
+  { label: "보유", sort: "held" },
+];
 
-export function TradesTable({ result, selected, onSelect }: { result: BacktestResult; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void }) {
+interface TradesTableProps {
+  result: BacktestResult;
+  listed: BacktestTrade[];
+  counts: Array<{ key: ReasonKey; label: string; count: number }>;
+  view: TradeView;
+  onView: (view: TradeView) => void;
+  selected: BacktestTrade | null;
+  onSelect: (trade: BacktestTrade) => void;
+  month: string | null;
+  onClearMonth: () => void;
+}
+
+export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth }: TradesTableProps) {
   const [page, setPage] = useState(0);
-  const pages = Math.max(1, Math.ceil(result.trades.length / TRADES_PER_PAGE));
-  useEffect(() => setPage(0), [result]);
-  const shown = result.trades.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
+  const [pagedFor, setPagedFor] = useState(listed);
+  if (pagedFor !== listed) {
+    setPagedFor(listed);
+    setPage(pageOf(listed, selected, TRADES_PER_PAGE) ?? 0);
+  }
+  const body = useRef<HTMLTableSectionElement>(null);
+  const inView = counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR");
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
+  const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
+  const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
+  const selectedKey = selected ? tradeKey(selected) : null;
+  const step = (trade: BacktestTrade, by: number) => {
+    const at = listed.findIndex((t) => tradeKey(t) === tradeKey(trade)) + by;
+    const next = listed[at];
+    if (!next) return;
+    onSelect(next);
+    setPage(Math.floor(at / TRADES_PER_PAGE));
+    requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('tr[aria-selected="true"]')?.focus());
+  };
+  const loaded = result.tradeCount > result.trades.length ? `불러온 최근 ${result.trades.length.toLocaleString("ko-KR")}건 가운데 ` : "";
   return (
     <section className="bt-section" aria-label="거래 내역">
       <h2 className="bt-section-title">
         거래 내역 <span className="bt-muted bt-num">{result.tradeCount > result.trades.length ? `최근 ${result.trades.length.toLocaleString("ko-KR")}건 / 전체 ${result.tradeCount.toLocaleString("ko-KR")}건` : `${result.tradeCount.toLocaleString("ko-KR")}건`}</span>
       </h2>
+      {month !== null && (
+        <p className="bt-filter-row">
+          <span className="bt-num">
+            {loaded}
+            {month}에 진입하거나 청산한 거래 {inView}건
+          </span>
+          <button type="button" className="bt-tool" onClick={onClearMonth}>
+            {month} 거르기 풀기
+          </button>
+        </p>
+      )}
+      <div className="bt-chips" role="group" aria-label="청산 사유로 거르기">
+        <button type="button" className="bt-chip" aria-pressed={view.reason === null} onClick={() => onView({ ...view, reason: null })}>
+          전체 <span className="bt-num">{inView}</span>
+        </button>
+        {counts.map((c) => (
+          <button key={c.key} type="button" className="bt-chip" data-reason={c.key} aria-pressed={view.reason === c.key} onClick={() => onView({ ...view, reason: view.reason === c.key ? null : c.key })}>
+            {c.label} <span className="bt-num">{c.count.toLocaleString("ko-KR")}</span>
+          </button>
+        ))}
+      </div>
       <div className="bt-scroll">
         <table className="bt-trades">
           <thead>
             <tr>
-              <th scope="col">종목</th>
-              <th scope="col">진입</th>
-              <th scope="col">진입가</th>
-              <th scope="col">청산</th>
-              <th scope="col">청산가</th>
-              <th scope="col">수익률</th>
-              <th scope="col">사유</th>
-              <th scope="col">보유</th>
+              {COLUMNS.map((column) => {
+                const sort = column.sort;
+                if (!sort) return <th key={column.label} scope="col">{column.label}</th>;
+                const active = view.sort === sort;
+                return (
+                  <th key={column.label} scope="col" aria-sort={active ? (view.descending ? "descending" : "ascending") : "none"}>
+                    <button type="button" className="bt-sort" onClick={() => onView(sortedBy(view, sort))}>
+                      {column.label}
+                      <span aria-hidden="true">{active ? (view.descending ? " ▼" : " ▲") : ""}</span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody>
+          <tbody ref={body}>
             {shown.map((t) => {
-              const active = selected !== null && tradeKey(selected) === tradeKey(t);
+              const key = tradeKey(t);
               return (
                 <tr
-                  key={tradeKey(t)}
+                  key={key}
                   tabIndex={0}
-                  aria-selected={active}
+                  aria-selected={key === selectedKey}
                   data-code={t.code}
                   onClick={() => onSelect(t)}
                   onKeyDown={(event) => {
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      step(t, event.key === "ArrowDown" ? 1 : -1);
+                      return;
+                    }
                     if (event.key !== "Enter" && event.key !== " ") return;
                     event.preventDefault();
                     onSelect(t);
@@ -143,10 +132,10 @@ export function TradesTable({ result, selected, onSelect }: { result: BacktestRe
                   <td className="bt-num">{price(t.entryPrice)}</td>
                   <td className="bt-num">{t.exitDate ?? "보유 중"}</td>
                   <td className="bt-num">{price(t.exitPrice)}</td>
-                  <td className="bt-num" data-dir={t.returnPct === null ? undefined : t.returnPct > 0 ? "up" : t.returnPct < 0 ? "down" : undefined}>
+                  <td className="bt-num" data-dir={direction(t.returnPct)}>
                     {t.returnPct === null ? "—" : `${t.returnPct.toFixed(2)}%`}
                   </td>
-                  <td>{t.reason ? (t.label ?? REASON[t.reason]) : "—"}</td>
+                  <td>{reasonText(t)}</td>
                   <td className="bt-num">{t.barsHeld}봉</td>
                 </tr>
               );
@@ -154,6 +143,7 @@ export function TradesTable({ result, selected, onSelect }: { result: BacktestRe
           </tbody>
         </table>
       </div>
+      {listed.length === 0 && <p className="bt-muted">고른 조건에 맞는 거래가 없습니다.</p>}
       {pages > 1 && (
         <nav className="bt-pager" aria-label="거래 내역 쪽">
           <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
@@ -199,6 +189,9 @@ export function TracePanel({ source, params, trade, trades }: { source: string; 
           차트에서 열기
         </button>
       </header>
+      <p className="bt-trace-summary bt-num">
+        {trade.entryDate} 진입 {price(trade.entryPrice)} → {trade.exitDate ? `${trade.exitDate} ${reasonText(trade)} ${price(trade.exitPrice)}` : "보유 중"} · <span data-dir={direction(trade.returnPct)}>{trade.returnPct === null ? "—" : `${trade.returnPct.toFixed(2)}%`}</span> · {trade.barsHeld}봉
+      </p>
       {failure && (
         <p className="bt-banner bt-banner-danger" role="alert">
           {failure}

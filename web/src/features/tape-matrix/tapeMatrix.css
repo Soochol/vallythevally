@@ -130,9 +130,6 @@
   min-width: 0;
   overflow: hidden;
 }
-.tm-card:hover {
-  border-color: var(--line-strong);
-}
 .tm-card-head {
   height: var(--size-28);
   display: flex;

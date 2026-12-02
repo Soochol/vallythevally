@@ -112,7 +112,7 @@ impl Settings {
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
-                for dependent in ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET", "TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR"] {
+                for dependent in ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET", "TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR", "TIKK_API_HOGA_DIR", "TIKK_API_HOGA_ARCHIVE_DIR"] {
                     if get(dependent).is_some() {
                         return Err(ConfigError(format!("{dependent}는 TIKK_API_SHARED_DIR와 함께 줍니다")));
                     }
@@ -143,6 +143,8 @@ impl Settings {
                         }
                         _ => return Err(ConfigError("TIKK_API_ETF_PDF_DIR와 TIKK_API_ETF_SHARES_DIR는 함께 줍니다".into())),
                     },
+                    hoga_dir: get("TIKK_API_HOGA_DIR").map(|path| absolute("TIKK_API_HOGA_DIR", path)).transpose()?,
+                    archive_dir: get("TIKK_API_HOGA_ARCHIVE_DIR").map(|path| absolute("TIKK_API_HOGA_ARCHIVE_DIR", path)).transpose()?,
                 })
             }
         };

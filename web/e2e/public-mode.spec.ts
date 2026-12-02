@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { expect, pollSaved, test, type Scenario } from "./harness";
+import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -11,7 +12,7 @@ const landing = (page: Page) => page.getByTestId("landing");
 const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
 
 function listenerOnlyForbidden(scenario: Scenario) {
-  const forbidden = scenario.requests.map(pathOf).filter((p) => p.startsWith("/api/bars") || p === "/api/quotes" || p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
+  const forbidden = scenario.requests.map(pathOf).filter((p) => p === "/api/quotes" || p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
   expect(forbidden).toEqual([]);
   expect(scenario.live.opened).toBe(0);
 }
@@ -32,13 +33,14 @@ test("Google·네이버 단추는 브라우저 로그인 시작 경로로 최상
   expect(request.method()).toBe("GET");
 });
 
-test("로그인 뒤 순위 창·히트맵·공개 불가 창이 금지 경로 호출 없이 동작한다", async ({ page, scenario }) => {
+test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이 동작한다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   serveRankings(scenario, { rows: () => rankingRows(30), pageSize: 30 });
   await page.goto("/");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
-  await expect(page.getByTestId("public-unavailable").first()).toContainText("실시간·차트 연결은 준비 중입니다");
-  await expect(page.locator("[data-chart-panel-toggle]")).toHaveCount(0);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  expect(scenario.requests.map(pathOf)).toContain("/api/bars");
+  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
@@ -78,4 +80,57 @@ test("히트맵 테마는 revision이 든 HeatmapThemes 본문 그대로 heatmap
   expect(body.revision).toBeGreaterThan(100);
   expect(documentWrites(scenario)).toContain("PUT /v1/documents/heatmap_themes/main");
   expect(documentWrites(scenario).filter((w) => w.includes("/api/"))).toEqual([]);
+});
+
+const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+
+function marketWindowsLayout(scenario: Scenario) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "book", link: "a", kind: "book" },
+    { id: "trades", link: "a", kind: "trades" },
+    { id: "order", link: "a", kind: "order", venue: "krx" },
+  ];
+  const group = (id: string, tab: string) => ({ kind: "group" as const, id, tabs: [tab], active: tab });
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: {
+      v: 1,
+      dock: {
+        root: { kind: "split", dir: "row", ratio: 0.4, first: group("g1", "cell-0"), second: { kind: "split", dir: "row", ratio: 0.33, first: group("g2", "book"), second: { kind: "split", dir: "row", ratio: 0.5, first: group("g3", "trades"), second: group("g4", "order") } } },
+        floats: [],
+      },
+      canvas: null,
+    },
+    revision: layout.revision + 1,
+  });
+}
+
+test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 주문 창만 잠긴다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  let bid = 70_000;
+  scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
+    body: { symbol: "005930", asks: [{ price: bid + 100, quantity: 10 }], bids: [{ price: bid, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+  }));
+  let prints = [{ time: "09:59:50", price: 70_000, quantity: 5, exchange: null }];
+  scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: prints, skippedRows: 0 } }));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+  marketWindowsLayout(scenario);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/");
+
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("public-unavailable")).toHaveCount(1);
+  await expect(page.getByTestId("public-unavailable")).toContainText("주문·계좌 연결은 준비 중입니다");
+  await expect(page.getByTestId("book-window")).toContainText("70,000");
+  await expect(page.getByTestId("trade-row")).toHaveCount(1);
+
+  bid = 70_500;
+  prints = [{ time: "10:00:01", price: 70_600, quantity: 3, exchange: null }, ...prints];
+  await expect(page.getByTestId("trade-row")).toHaveCount(2);
+  await expect(page.getByTestId("book-window")).toContainText("70,500");
+  expect(scenario.requests.map(pathOf).filter((p) => p === "/api/symbols/005930/trades").length).toBeGreaterThan(1);
+  listenerOnlyForbidden(scenario);
 });

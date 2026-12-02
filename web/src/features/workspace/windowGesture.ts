@@ -4,7 +4,7 @@ import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layo
 import type { Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { ladderDensity, ladderRateHidden } from "../../stores/ui";
+import { ladderDensity } from "../../stores/ui";
 import { watchPointerCapture } from "./pointerCapture";
 
 export type Point = { x: number; y: number };
@@ -36,7 +36,7 @@ export const isInteractiveTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button, input, a, select") !== null;
 
 export function minimumWindowNotice(window: WindowState): void {
-  const min = minWindowSize(window.kind, ladderRateHidden(), ladderDensity());
+  const min = minWindowSize(window.kind, ladderDensity());
   useSelectionStore
     .getState()
     .showToast(`${windowName(useLayoutStore.getState().layout.windows, window)} 창은 ${min.w}×${min.h}보다 작게 줄일 수 없습니다`);
@@ -52,7 +52,7 @@ export function applyArrowGeometry(
 ): { rect: Rect; guides: Guides; atMinimum: boolean } {
   if (resize) {
     const handle: ResizeHandle = offset.x ? "e" : "s";
-    return resizeRect(rect, handle, offset, minWindowSize(window.kind, ladderRateHidden(), ladderDensity()), others, area);
+    return resizeRect(rect, handle, offset, minWindowSize(window.kind, ladderDensity()), others, area);
   }
   return { ...moveRect(rect, offset, others, area), atMinimum: false };
 }

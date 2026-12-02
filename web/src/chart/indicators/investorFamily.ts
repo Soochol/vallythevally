@@ -8,6 +8,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { fetchInvestorNetShares } from "../../api/investors";
 import { isIndexCode } from "../../lib/symbol";
 import { kstDateOf } from "../barJump";
+import { earliestHistoryDay } from "../../public-mode/sharedLimits";
 import { type DateRange, mergeRanges, missingUnchunked } from "../quotes/coverage";
 import type { IndicatorConfig } from "../settings";
 import { indicatorColorValue, type ThemeTokens } from "../theme";
@@ -263,14 +264,16 @@ export class InvestorFlowController {
 
   private pump(symbol: SymbolCode): void {
     if (this.disposed || !this.active || this.fetching || !this.need) return;
-    const gaps = missingUnchunked(this.need, this.have);
+    const earliest = earliestHistoryDay();
+    const gaps = missingUnchunked(this.need, this.have).filter((range) => earliest === null || range.to >= earliest);
     if (gaps.length === 0) return;
     const gap = gaps[0]!;
+    const from = earliest !== null && gap.from < earliest ? earliest : gap.from;
     const gen = this.gen;
     const ac = new AbortController();
     this.fetching = true;
     this.abort = ac;
-    this.fetchHistory(symbol, gap.from, gap.to, ac.signal).then(
+    this.fetchHistory(symbol, from, gap.to, ac.signal).then(
       (page) => {
         if (this.disposed || gen !== this.gen) return;
         this.fetching = false;

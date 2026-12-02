@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WindowId } from "../../layout/kinds";
 import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/listRow";
 import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
@@ -12,6 +13,7 @@ import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
 import { symbolDragProps } from "../../stores/symbolDrag";
 
 interface Props {
+  windowId?: WindowId | null;
   ranking: Ranking;
   rows: readonly RankingRow[];
   cursor: SymbolCode | null;
@@ -33,7 +35,7 @@ function ValueCell({ column, row }: { column: Column; row: RankingRow }) {
   return <>{cell.text}</>;
 }
 
-export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenInCell, onCursor, onNearEnd, scroller }: Props) {
+export function RankingTable({ windowId = null, ranking, rows, cursor, watched, onChoose, onOpenInCell, onCursor, onNearEnd, scroller }: Props) {
   const all = useMemo(() => columnsFor(ranking), [ranking]);
   const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
   const { shown: columns, hidden } = useFitted(scroller, all, fit);
@@ -100,7 +102,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
                 aria-selected={row.code === cursor}
                 aria-current={row.code === watched ? "true" : undefined}
                 className={`rk-line ${listRowFill(row.code === watched)} ${row.listed ? "" : "rk-unlisted"} ${row.code === cursor ? "rk-cursor" : ""}`}
-                {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: null })}
+                {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: windowId })}
                 onClick={() => onChoose(row)}
                 onContextMenu={(e) => { e.preventDefault(); openMenu(row.code, e.clientX, e.clientY); }}
               >

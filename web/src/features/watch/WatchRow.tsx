@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
-import { MAX_WATCH_GROUPS, nextGroupName, type Transfer, ungrouped, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, type Transfer, ungrouped, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -13,7 +13,7 @@ import { ArrowIcon, CloseIcon, CopyIcon, GripIcon, ListIcon, MoreIcon, PlusIcon 
 import { addRowToCompare, symbolRowMenuItems } from "../list/symbolRowMenu";
 import { LIST_ROW_HEIGHT, SymbolName, listRowFill } from "../list/listRow";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { type GroupNaming, setCollapsed } from "./groupActions";
+import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
@@ -482,9 +482,7 @@ function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["on
     } } satisfies MenuItem] : []),
     { kind: "separator" },
     { kind: "action", label: "새 그룹…", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => {
-      const id = crypto.randomUUID();
-      useWatchlistStore.getState().moveToNewGroup(list.id, row, id, nextGroupName(list));
-      onNaming(id);
+      startGroupByMove(list, onNaming, row);
     } },
   ];
 }

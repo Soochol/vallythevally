@@ -6,7 +6,7 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { FeedConnectGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
+import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Notice } from "../ui/Notice";
@@ -291,7 +291,9 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
         )}
       </div>
 
-      {stockSymbol === null ? (
+      {linkedSymbol === null ? (
+        <UnlinkedEmptyState id={id} />
+      ) : stockSymbol === null ? (
         <EmptyState title="주식을 선택하면 장전 예상체결 추이를 볼 수 있습니다" />
       ) : error !== null && series.length === 0 ? (
         <ErrorState message="장전 예상체결 자료를 받지 못했습니다" detail={error} retry={retry} />

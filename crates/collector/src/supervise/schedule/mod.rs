@@ -6,13 +6,16 @@ use std::sync::Arc;
 
 use domain::{KstDate, KstTime, TimeOfDay};
 use server::clock::Clock;
+use server::kiwoom::token_file::credential_id;
 use server::kiwoom::transport::Transport;
+use server::shared_data::Broker;
 use server::kis::transport::Transport as KisTransport;
 use tokio::sync::watch;
 
 use super::api::{StatusApi, StatusSocket, serve};
 use super::journal::{Journal, journal_path};
 use super::process::Launcher;
+use super::query::QuerySlot;
 use super::settings::{Settings, SocketSetting};
 use super::status::{AlertKind, DaemonStatus, DayPhase};
 use super::tokens::IssueLane;
@@ -20,6 +23,7 @@ use super::telegram::AlertTelegram;
 use crate::calendar::{Calendar, HolidayTransport, Judgment};
 use crate::finalize::{COMPLETE_FILE_NAME, recover_all_interrupted_quote_swaps, recover_all_interrupted_swaps, store_dir};
 use crate::keys::{ActiveKey, KeyRole};
+use crate::protocol::QueryLane;
 use crate::shared::{AssignmentPath, AssignmentStore};
 use report::{Reporter, SharedJobsNotice};
 
@@ -94,6 +98,7 @@ pub struct Daemon {
     lane: IssueLane,
     reporter: Reporter,
     socket: Option<StatusSocket>,
+    query_pool: bool,
 }
 
 enum Halt {
@@ -169,7 +174,21 @@ impl Daemon {
             reporter,
             clock: injected.clock,
             socket,
+            query_pool: false,
         })
+    }
+
+    pub fn with_query_pool(mut self, enabled: bool) -> Daemon {
+        self.query_pool = enabled;
+        self
+    }
+
+    fn query_lanes(&self) -> Vec<QueryLane> {
+        self.keys
+            .iter()
+            .filter(|key| key.identity.role == KeyRole::Collecting && key.broker == Broker::Kiwoom)
+            .map(|key| QueryLane { name: key.identity.name.clone(), token_path: key.token_path.clone(), credential: credential_id(key.app_key.expose()) })
+            .collect()
     }
 
     pub fn with_shared_jobs(mut self, jobs: SharedJobs) -> Daemon {
@@ -199,6 +218,14 @@ impl Daemon {
         if let Err(error) = recover_all_interrupted_quote_swaps(&self.shared_dir) {
             tracing::warn!(%error, shared_dir = %self.shared_dir.display(), "시작 시 끊긴 분 호가 교체를 복구하지 못했습니다");
         }
+        let (query_stop, query_shutdown) = watch::channel(false);
+        let lanes = if self.query_pool { self.query_lanes() } else { Vec::new() };
+        if self.query_pool && lanes.is_empty() {
+            tracing::warn!("조회 풀을 켰지만 키움 수집 키가 없어 띄우지 않습니다");
+        }
+        let query = (!lanes.is_empty()).then(|| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
+        let query_status = query.as_ref().map(|query| self.reporter.follow_query_pool(query.report()));
+        let query_task = query.map(|query| tokio::spawn(query.run(query_shutdown)));
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.socket.take().map(|socket| {
             let api = StatusApi { status: self.reporter.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.supervisor.watch_every };
@@ -213,6 +240,13 @@ impl Daemon {
             if stoppable(&mut shutdown, self.clock.sleep_until(midnight)).await.is_err() {
                 break;
             }
+        }
+        let _ = query_stop.send(true);
+        if let Some(query) = query_task {
+            let _ = query.await;
+        }
+        if let Some(query_status) = query_status {
+            let _ = query_status.await;
         }
         let _ = api_stop.send(true);
         if let Some(api) = api {

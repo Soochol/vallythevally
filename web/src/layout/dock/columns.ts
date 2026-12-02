@@ -6,7 +6,7 @@ import { dockMinSize, drawDock, leadLength, ratioForLead, tabsMinSize, wholePixe
 type Metrics = Pick<DockSpace, "gap" | "windows">;
 type Column = { node: DockNode; width: number; wanted: number; parts: readonly [Column, Column] | null };
 
-export type ColumnShift = { changeFor: (tabs: readonly WindowId[], width: number) => number; before: DockSpace; after: DockSpace };
+export type ColumnShift = { changeFor: (tabs: readonly WindowId[], width: number) => number; space: DockSpace };
 
 const limitedByMin = (wanted: number, width: number, least: number): number => Math.max(wanted, Math.min(0, least - width));
 
@@ -56,9 +56,9 @@ const withParts = (node: Extract<DockNode, { kind: "split" }>, ratio: number, fi
   ratio === node.ratio && first === node.first && second === node.second ? node : { ...node, ratio, first, second };
 
 export function shiftColumns(dock: DockPlacement, shift: ColumnShift): DockPlacement {
-  const px = wholePixels(shift.after);
+  const px = wholePixels(shift.space);
   if (px.area.w <= 0 || px.area.h <= 0) return dock;
-  const drawn = drawDock(dock, shift.before).dock;
+  const drawn = drawDock(dock, shift.space).dock;
   const root = resizeColumn(measureColumn(drawn.root, px.area.w, shift, px), 0, px);
   return root === drawn.root ? dock : carryRatios(dock, drawn, { ...drawn, root });
 }

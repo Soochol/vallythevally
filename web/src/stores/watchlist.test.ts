@@ -324,3 +324,38 @@ test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 �
     groups: [{ id: "g", name: "반도체", symbols: ["000660"] }],
   });
 });
+
+test("before를 넘긴 put은 지정 위치 앞에 넣고 되돌리기가 원래 목록을 복원한다", () => {
+  seedGroups();
+  const s = useWatchlistStore.getState();
+  const { outcome, undo } = s.put(FIRST_WATCHLIST_ID, "035420", "g", "000660");
+  expect(outcome).toBe("added");
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["035420", "000660"]);
+  commit(undo!);
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["000660"]);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["000660", "005930"]);
+});
+
+test("addToNewGroup은 한 번의 편집으로 종목을 목록과 새 그룹에 넣고 기존 소속을 유지한다", () => {
+  seedGroups();
+  const before = useWatchlistStore.getState();
+  before.addToNewGroup(FIRST_WATCHLIST_ID, "035420", "g2", "새그룹");
+  const afterNew = useWatchlistStore.getState();
+  expect(afterNew.revision).toBe(before.revision + 1);
+  expect(afterNew.lists[0]).toMatchObject({
+    symbols: ["000660", "005930", "035420"],
+    groups: [{ id: "g", symbols: ["000660"] }, { id: "g2", name: "새그룹", symbols: ["035420"] }],
+  });
+
+  afterNew.addToNewGroup(FIRST_WATCHLIST_ID, "000660", "g3", "겹침그룹");
+  const afterOverlap = useWatchlistStore.getState();
+  expect(afterOverlap.revision).toBe(afterNew.revision + 1);
+  expect(afterOverlap.lists[0]).toMatchObject({
+    symbols: ["000660", "005930", "035420"],
+    groups: [
+      { id: "g", symbols: ["000660"] },
+      { id: "g2", symbols: ["035420"] },
+      { id: "g3", name: "겹침그룹", symbols: ["000660"] },
+    ],
+  });
+});

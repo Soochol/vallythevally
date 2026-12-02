@@ -240,7 +240,7 @@
   .dock-tabs .dock-tabs-lead {
     gap: var(--size-2);
   }
-  .dock-tabs .dock-chart-settings {
+  .dock-tabs :is(.dock-chart-settings, .dock-head-more) {
     width: var(--size-22);
     height: var(--size-22);
   }

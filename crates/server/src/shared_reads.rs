@@ -308,7 +308,7 @@ impl crate::market_source::MarketSource for CollectedFirst {
 
 pub use crate::bars::BarService;
 
-pub const SHARED_TRADE_PAGES: usize = 3;
+pub const SHARED_TRADE_PAGES: usize = crate::collected_host::SHARED_SOURCE_PAGES;
 pub const SHARED_TRADE_FRESH_SECS: i64 = 5;
 pub const MAX_SHARED_TRADE_TAPES: usize = 512;
 
@@ -318,6 +318,7 @@ pub struct OperatorReads {
     trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
     rest: Option<crate::kiwoom::rest::KiwoomRest>,
+    overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
     bars: std::sync::Arc<BarService>,
     quotes: crate::heatmap_board::QuoteCache,
     themes: crate::kiwoom_themes::ThemeCache,
@@ -335,22 +336,35 @@ pub struct MarketReads {
 pub enum OperatorMarket {
     Kiwoom(KiwoomRest),
     Source(std::sync::Arc<dyn crate::market_source::MarketSource>),
+    Sources { market: std::sync::Arc<dyn crate::market_source::MarketSource>, overview: std::sync::Arc<dyn crate::market_source::OverviewSource> },
 }
 
 impl MarketReads {
     pub fn new(market: OperatorMarket, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> MarketReads {
-        let (source, rest): (std::sync::Arc<dyn crate::market_source::MarketSource>, _) = match market {
-            OperatorMarket::Kiwoom(rest) => (rest.clone().into(), Some(rest)),
-            OperatorMarket::Source(source) => (source, None),
+        let (source, rest, overview): (std::sync::Arc<dyn crate::market_source::MarketSource>, _, _) = match market {
+            OperatorMarket::Kiwoom(rest) => {
+                let overview: std::sync::Arc<dyn crate::market_source::OverviewSource> = std::sync::Arc::new(crate::market_overview::KiwoomOverview::new(crate::market_source::KiwoomHandle::connected(rest.clone())));
+                (rest.clone().into(), Some(rest), Some(overview))
+            }
+            OperatorMarket::Source(source) => (source, None, None),
+            OperatorMarket::Sources { market, overview } => (market, None, Some(overview)),
         };
         let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
         let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()));
         let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
-        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
+        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, overview, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
     }
 
     pub fn bars(&self) -> std::sync::Arc<BarService> {
         self.operator.bars.clone()
+    }
+
+    fn operator_source(&self) -> std::sync::Arc<dyn crate::market_source::MarketSource> {
+        self.operator.source.clone()
+    }
+
+    fn operator_overview(&self) -> Option<std::sync::Arc<dyn crate::market_source::OverviewSource>> {
+        self.operator.overview.clone()
     }
 
     pub async fn shown<'a, T, F>(&'a self, read: impl FnOnce(&'a OperatorReads) -> F) -> Result<Json<T>, crate::http::SharedFailure>
@@ -424,6 +438,113 @@ impl OperatorReads {
             return Err(ApiFailure::new(crate::api::ApiErrorCode::NotFound, format!("지금 테마 목록에 없는 테마입니다: {code}")));
         }
         crate::kiwoom_themes::theme_members(rest, &self.themes, self.clock.now(), &members).await
+    }
+}
+
+pub use crate::shared_data::CollectorPaths;
+
+pub struct CollectedReads {
+    clock: crate::clock::Clock,
+    symbols: std::sync::Arc<crate::symbols::SymbolDirectory>,
+    shared: std::sync::Arc<SharedData>,
+    paths: CollectorPaths,
+    collected: std::sync::Arc<crate::collected::Collected>,
+    book_replay: std::sync::Arc<crate::book_replay::BookReplay>,
+    fresh_walls: std::sync::Arc<crate::fresh_walls::FreshWallService>,
+    micro_events: std::sync::Arc<crate::micro_events::MicroEventService>,
+    premarket: std::sync::Arc<crate::premarket::PreMarketService>,
+    source: std::sync::Arc<dyn crate::market_source::MarketSource>,
+    overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
+    program_trades: crate::intraday_feed::ProgramTradeCache,
+    daily_program: crate::micro_series::DailyProgramCache,
+    screener: Option<std::sync::Arc<crate::screener::Screener>>,
+}
+
+impl CollectedReads {
+    pub fn new(paths: CollectorPaths, market: Option<&MarketReads>, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, screener: Option<std::sync::Arc<crate::screener::Screener>>, clock: crate::clock::Clock) -> CollectedReads {
+        let store = crate::collected_store::CollectedStore::new();
+        let collected = crate::collected::Collected::new(store.clone());
+        let generation = crate::market_source::SourceGeneration::default();
+        CollectedReads {
+            premarket: crate::premarket::PreMarketService::new(collected.clone()),
+            book_replay: crate::book_replay::BookReplay::new(store.clone()),
+            fresh_walls: crate::fresh_walls::FreshWallService::new(store.clone()),
+            micro_events: crate::micro_events::MicroEventService::new(store),
+            collected,
+            source: market.map_or_else(|| std::sync::Arc::new(NoBroker) as std::sync::Arc<dyn crate::market_source::MarketSource>, MarketReads::operator_source),
+            overview: market.and_then(MarketReads::operator_overview),
+            program_trades: crate::intraday_feed::ProgramTradeCache::with_generation(generation.clone()),
+            daily_program: crate::micro_series::DailyProgramCache::with_generation(generation),
+            clock,
+            symbols,
+            shared,
+            paths,
+            screener,
+        }
+    }
+
+    pub fn routes(&self) -> axum::Router<std::sync::Arc<CollectedReads>> {
+        let routes = axum::Router::new()
+            .merge(crate::brokers::routes_for())
+            .merge(crate::intraday_feed::routes_for())
+            .merge(crate::book_replay::routes_for())
+            .merge(crate::micro_events::routes_for())
+            .merge(crate::fresh_walls::routes_for())
+            .merge(crate::micro_series::routes_for())
+            .merge(crate::premarket::routes_for());
+        match self.overview {
+            Some(_) => routes.merge(crate::investors::routes_for()),
+            None => routes,
+        }
+    }
+}
+
+impl crate::collected_host::CollectedHost for CollectedReads {
+    type Failure = crate::http::SharedFailure;
+
+    fn fail(&self, failure: ApiFailure) -> crate::http::SharedFailure {
+        failure.for_shared_users(self.clock.now())
+    }
+
+    fn clock(&self) -> &crate::clock::Clock {
+        &self.clock
+    }
+
+    fn collector_paths(&self) -> CollectorPaths {
+        self.paths.clone()
+    }
+
+    fn services(&self) -> crate::collected_host::CollectedServices<'_> {
+        crate::collected_host::CollectedServices {
+            collected: &self.collected,
+            book_replay: &self.book_replay,
+            shared_data: &self.shared,
+            fresh_walls: &self.fresh_walls,
+            micro_events: &self.micro_events,
+            premarket: &self.premarket,
+            program_trades: &self.program_trades,
+            daily_program: &self.daily_program,
+        }
+    }
+
+    fn listing(&self) -> Option<std::sync::Arc<Directory>> {
+        self.symbols.updates().borrow().clone()
+    }
+
+    fn source_reads(&self) -> crate::http::SourceReads<'_> {
+        crate::http::SourceReads { source: self.source.as_ref(), symbols: &self.symbols, clock: &self.clock, directory_rule: crate::http::DirectoryRule::CollectedListingOnly }
+    }
+
+    fn source_budget(&self) -> crate::collected_host::SourceBudget {
+        crate::collected_host::SourceBudget::Shared
+    }
+
+    fn overview_source(&self) -> Option<crate::market_source::route::Picked<dyn crate::market_source::OverviewSource>> {
+        self.overview.clone().map(|source| crate::market_source::route::Picked { broker: crate::api::Broker::Kiwoom, source })
+    }
+
+    fn screener(&self) -> Option<&crate::screener::Screener> {
+        self.screener.as_deref()
     }
 }
 

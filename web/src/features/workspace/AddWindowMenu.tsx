@@ -30,7 +30,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
 function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTMLDivElement | null>; targetGroup?: string; onClose(): void }) {
   const windows = useLayoutStore((s) => s.layout.windows);
   const items = WINDOW_KIND_LIST.map((kind) => kindItem(kind, windows.filter((w) => w.kind === kind).length, windows.length, targetGroup));
-  return <Menu label="창 더하기" root={root} items={items} className="topbar-popover" onClose={onClose} />;
+  return <Menu label="창 더하기" root={root} items={items} onClose={onClose} />;
 }
 
 export function AddWindowMenu({ targetGroup }: { targetGroup?: string }) {

@@ -535,10 +535,10 @@ test("높이 440px 아래 호가주문 창은 빈 상태 줄과 보유 요약을
   expect(await slotHeight()).toBe(24);
 });
 
-test("등락률을 끈 10호가 창을 최소 폭 232px로 줄여도 잔량·체결·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
+test("등락률을 끈 10호가 창을 최소 폭 220px로 줄여도 잔량·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario);
   const book = page.getByTestId("book-window");
-  expect((await page.locator('[data-canvas-window="book"]').boundingBox())!.width).toBeCloseTo(232, 0);
+  expect((await page.locator('[data-canvas-window="book"]').boundingBox())!.width).toBeCloseTo(220, 0);
   expect(await cutTexts(book)).toEqual([]);
 });
 

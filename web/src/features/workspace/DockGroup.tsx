@@ -6,8 +6,6 @@ import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { PERIOD_LABEL } from "../../lib/symbol";
-import { isPublicUnavailable } from "../../public-mode/PublicUnavailable";
-import { usePublicMode } from "../../public-mode/serverMode";
 import { chartNumber, chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
@@ -16,8 +14,7 @@ import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { AddWindowMenu } from "./AddWindowMenu";
-import { ChartJumpChip } from "./ChartJumpChip";
-import { ChartSettingsButton } from "./ChartSettingsButton";
+import { ChartHeadTools } from "./ChartHeadTools";
 import type { DockInteraction } from "./dockInteraction";
 import { WINDOW_CONTENT } from "./contents";
 import { LinkDot } from "./LinkDot";
@@ -153,7 +150,6 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
     useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
   );
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const publicMode = usePublicMode();
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
   const shown = groupWindows.find((w) => w !== null && w.id === group.active) ?? null;
@@ -213,7 +209,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   return (
     <div data-dock-group={group.id} data-dock-window={shown.id} data-kind={shown.kind} data-active-cell={shown.id === activeCell ? "" : undefined} data-symbol-drop-active={panelDropActive ? "" : undefined} className="dock-group"
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
-      <div className="dock-tabs" onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot")) onToggleMaximize(); }}>
+      <div className="dock-tabs" onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
         <div className="dock-tabs-lead">
           <div className="dock-tab-viewport" data-hidden-before={stripOverflow.hiddenBefore ? "" : undefined} data-hidden-after={stripOverflow.hiddenAfter ? "" : undefined}>
             <div ref={strip} role="tablist" aria-label={`창 묶음 ${number}`} className="dock-tab-scroll">
@@ -263,8 +259,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
         </div>
         <span className="dock-tab-actions">
           {stripOverflow.overflowing && <TabListMenu group={group} onSelect={select} />}
-          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartJumpChip cellId={shown.id} variant="dock" />}
-          {shown.kind === "chart" && !isPublicUnavailable(shown.kind, publicMode) && <ChartSettingsButton cellId={shown.id} variant="dock" />}
+          {shown.kind === "chart" && <ChartHeadTools key={shown.id} cellId={shown.id} variant="dock" />}
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>

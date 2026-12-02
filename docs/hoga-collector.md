@@ -737,6 +737,17 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 
 `tests/shared_jobs.rs`: 키 목록 버전 1·2와 역할·증권사 검사, 한투 키 충돌, 배정표 검사와 다시 읽기, 읽기 실패 때 직전 배정과 경보, 데몬의 07:35 다시 읽기, 자식이 토큰을 stdin으로 받는 것, 재시작 한도 뒤 일 옮기기와 사건, 주기를 넘은 한 번, 사용량 줄(TR별과 키 전체 최댓값을 따로 기록하고 합계 한도와 TR별 한도의 줄이 구별되는 것), `total_per_second: 5`가 어느 1초에도 5건을 넘기지 않는 것을 합성 transport·가짜 시계로 확인한다. `python3 scripts/dev.py cargo test -p collector --test shared_jobs`.
 
+## 조회 풀 자식
+
+`--query-pool`을 준 데몬은 뜰 때 `collector query --child --data <폴더>` 하나를 띄우고, 관측일 일정과 상관없이 데몬이 끝날 때까지 둔다. 밤과 휴장일에도 차트를 보기 때문이다. 결정은 [ADR 0004](adr/0004-dedicated-kiwoom-app-key.md)·[ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md)의 2026-12-02 개정 줄에 있고, 코드는 `src/query.rs`(자식)와 `src/supervise/query.rs`(데몬 쪽 자리)다.
+
+- 차선은 키움 수집 키(`collecting`)마다 하나다. 예비 키와 `rest` 키는 넣지 않는다. 데몬은 `hello`를 받으면 `lanes` 명령으로 차선 목록(키 이름, 토큰 파일 경로, 앱키 해시)을 stdin에 보낸다. 앱키·시크릿·토큰은 보내지 않는다.
+- 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
+- 자식은 5초마다 `lanes` 사건(차선마다 `name`, `health`, `in_flight`)을 보내고 이것이 하트비트다. 데몬은 하트비트를 잃거나 자식이 끝나면 `collect` 자식과 같은 간격(1·2·5·10·30초)으로 다시 띄우되, 종일 도는 일이라 재시작 한도는 두지 않는다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
+- 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다([상태 API](collector-status-api.md)).
+- 이 단계의 자식은 아직 조회를 받지 않는다. unix socket 서빙은 다음 단계다.
+- 시험: `src/query.rs`의 단위 시험이 합성 토큰 파일로 차선 보고와 새 토큰 파일 따라가기를, `src/supervise/query.rs`가 가짜 띄우개로 `lanes` 전달·재시작·하트비트 잃음을, `tests/supervise_day.rs`가 데몬이 장 밖에도 조회 풀을 띄우고 예비 키를 빼며 상태 응답에 차선을 싣는 것을 확인한다.
+
 ## 감독 데몬
 
 `collector supervise --keys <키 목록 설정> [--data <폴더>] [--state <폴더>] [--socket <경로>]`(`--date` 없이)는 날마다 정해진 순서로 일하며 계속 돈다. 하루짜리 `Supervisor`는 그대로 두고 그 위에 상주 계층(`supervise::Daemon`)이 하루를 단계 열로 돌린다. 상태 소켓은 데몬 하나가 평생 하나를 열어 장 밖에도 열려 있다. 시각 판단은 모두 주입한 `Clock`으로 한다.
@@ -793,6 +804,7 @@ REST용 키는 키 목록의 예비 키이고, 예비 키가 없으면 첫 활�
 | 서비스 키 파일 | `~/.config/vally/holiday-service-key` | `--holiday-key <경로>` |
 | 키 배정표 | `~/.config/vally/collector-shared.json` | `--shared-config <경로>` |
 | 공용 자료 폴더 | `<--data>/shared` | `--shared <폴더>` |
+| 조회 풀 | 꺼짐 | `--query-pool`(켜기) |
 | 원문 보관, 처음 기간 | 7관측일 | `--keep-early N`(1 이상) |
 | 원문 보관, 그 뒤 | 1관측일 | `--keep N`(1 이상) |
 | 처음 기간의 길이 | 10관측일 | `--early-period N`(0 이상) |

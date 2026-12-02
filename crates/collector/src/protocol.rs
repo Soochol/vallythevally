@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::StockCode;
@@ -269,6 +270,30 @@ mod opt_secret_text {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueryLane {
+    pub name: KeyName,
+    pub token_path: PathBuf,
+    pub credential: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LaneHealth {
+    Open,
+    Cooling { until: i64 },
+    Probing,
+    NoToken,
+    Halted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaneLine {
+    pub name: KeyName,
+    pub health: LaneHealth,
+    pub in_flight: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
     Token {
@@ -288,10 +313,13 @@ pub enum Command {
     },
     Register(Registration),
     Unregister(Registration),
+    Lanes {
+        lanes: Vec<QueryLane>,
+    },
     Shutdown,
 }
 
-const COMMAND_NAMES: [&str; 5] = ["token", "assign", "register", "unregister", "shutdown"];
+const COMMAND_NAMES: [&str; 6] = ["token", "assign", "register", "unregister", "lanes", "shutdown"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -368,6 +396,9 @@ pub enum Event {
     },
     JobStats {
         jobs: Vec<JobStat>,
+    },
+    Lanes {
+        lanes: Vec<LaneLine>,
     },
 }
 
@@ -449,6 +480,7 @@ pub fn parse_command(line: &str) -> Result<Command, ProtocolError> {
             Ok(if name == "register" { Command::Register(registration) } else { Command::Unregister(registration) })
         }
         "assign" => serde_json::from_value::<Command>(Value::Object(object)).map_err(|error| invalid(format!("date(정수)와 jobs(배열)가 필요합니다: {error}"))),
+        "lanes" => serde_json::from_value::<Command>(Value::Object(object)).map_err(|error| invalid(format!("lanes(차선 배열)가 필요합니다: {error}"))),
         _ => serde_json::from_value::<Command>(Value::Object(object)).map_err(|_| invalid("token(문자열)과 generation(정수)이 필요합니다".to_owned())),
     }
 }
@@ -516,6 +548,7 @@ mod tests {
             },
             Command::Register(Registration::new("r1", vec!["005930".into(), "000660".into()], vec![RealType::Trade, RealType::OrderBook]).unwrap()),
             Command::Unregister(Registration::new("u1", vec!["001".into(), String::new()], vec![RealType::SectorIndex]).unwrap()),
+            Command::Lanes { lanes: vec![QueryLane { name: KeyName::parse("collect-01").unwrap(), token_path: PathBuf::from("/state/collect-01/token.json"), credential: "sha256:abc".to_owned() }] },
             Command::Shutdown,
         ];
         for command in commands {
@@ -576,6 +609,12 @@ mod tests {
             Event::TokenInvalid { generation: 2 },
             Event::MarketOpen { recv_ms: 1_700_000_000_000, values: serde_json::from_value(json!({"215": "3", "20": "090000"})).unwrap() },
             Event::Halted { reason: "멈춤".into(), action: "확인".into() },
+            Event::Lanes {
+                lanes: vec![
+                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
+                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_800_000_000 }, in_flight: 0 },
+                ],
+            },
         ];
         for event in events {
             assert_eq!(parse_event(&encode_line(&event)).unwrap(), event);

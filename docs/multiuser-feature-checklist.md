@@ -35,11 +35,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시) | 연결됨 |
 | 날짜 점프 | `GET /api/bars/jump` | SR `/api/bars/jump`(운영자 키+캐시) | 연결됨 |
 | 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
-| 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR에 없음 | 빈 칸 |
-| 틱 CVD·프로그램 시계열·체결 속도·외국계 거래원·매물대 | `/api/symbols/{code}/tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile` | SR에 없음 | 빈 칸 |
-| 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR `quote-totals`, `quote-depth`(공용 분 호가 파일, 보관소 없음) | 부분 (서버만, 웹 공개 모드는 차트 잠금) |
-| 신규 호가벽 | `/api/symbols/{code}/fresh-walls`, ws `feed_fresh_wall` | 없음 | 빈 칸 |
-| 미시 이벤트 | `/api/symbols/{code}/micro-events` | 없음 | 빈 칸 |
+| 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR `investor-net-shares`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
+| 틱 CVD·프로그램 시계열·체결 속도·외국계 거래원·매물대 | `/api/symbols/{code}/tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile` | SR 수집 저장소 읽기(일별 프로그램은 운영자 키 먼저) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
+| 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR `quote-totals`, `quote-depth`(공용 분 호가 파일, 보관소 없음) | 연결됨 (웹 공개 모드는 REST) |
+| 신규 호가벽 | `/api/symbols/{code}/fresh-walls`, ws `feed_fresh_wall` | SR `fresh-walls`(수집 저장소), 실시간 없음 | 부분 (REST만, 실시간 없음) |
+| 미시 이벤트 | `/api/symbols/{code}/micro-events` | SR `micro-events`(수집 저장소) | 연결됨 (웹 공개 모드는 REST) |
 | 비교 종목 | `/api/bars` | SR `/api/bars` | 연결됨 |
 | 지표 설정·보조 지표 연산 | 클라이언트(`indicators-wasm`) | 서버 경로 불필요 | 운영자·해당 없음 |
 | 지표·차트 설정 저장 | `/api/ui-state`, 레이아웃 | DOC `settings`, `layouts` | 연결됨 (공개 모드 웹 어댑터) |
@@ -49,11 +49,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 호가 | `/api/ws` `subscribe_feed` book | HUB 호가 채널 + `hubFeedRoute` | 연결됨 |
-| 호가 초기 스냅샷(REST) | `GET /api/symbols/{code}/order-book` (`features/book/useBookFeed.ts:80`) | SR `order-book`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
+| 호가 초기 스냅샷(REST) | `GET /api/symbols/{code}/order-book` (`features/book/useBookFeed.ts:80`) | SR `order-book`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 예상 체결(동시호가·VI) | ws book `expected` | HUB 호가 프레임 `expected` (pr14b) | 연결됨 |
 | 시간외 합계 | ws `feed_after_hours` | 없음 | 빈 칸 |
-| 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR `day-summary`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
-| 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR `fundamentals`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
+| 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR `day-summary`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
+| 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR `fundamentals`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | VI 상태·VI 예상가 | ws `vi_snapshot`·`vi_update`·`vi_expected_snapshot` | SR `/api/market-overview/vi`(카드만, 오늘 관측일) | 부분 (종목별 실시간 VI 없음) |
 | 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR `/api/quotes`(공용 스냅샷 먼저, 없으면 운영자 키) | 부분 (서버만, 웹 공개 모드는 시세 요청을 하지 않음) |
 
@@ -62,8 +62,8 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 체결 테이프 | `/api/ws` `subscribe_feed` trades | HUB 체결 채널 | 연결됨 |
-| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | SR `trades`(운영자 키, 한 요청 3쪽 상한, 같은 질의 5초 캐시) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
-| 더 오래된 체결 | `GET /api/symbols/{code}/trades/older` | 없음 | 빈 칸 |
+| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | SR `trades`(운영자 키, 한 요청 3쪽 상한, 같은 질의 5초 캐시) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
+| 더 오래된 체결 | `GET /api/symbols/{code}/trades/older` | SR `trades/older`(수집 저장소, 없으면 운영자 키 3쪽) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 체결음 | 클라이언트(`onFeedTap`) | HUB 체결을 그대로 탐 | 연결됨 |
 | 체결 매트릭스 | `GET /api/symbols?q=`, ws trades | SR 검색 + HUB 체결 | 연결됨 (확인 필요: 종목 수 상한 200) |
 | 고래(대량 체결) | ws `subscribe_whales`, `whale_snapshot`·`whale_tick` | 없음 | 빈 칸 |
@@ -73,11 +73,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 프로그램 실시간 | ws `subscribe_feed` program | 없음(허브는 trades·book뿐) | 빈 칸 |
-| 프로그램 당일 타임라인 | `GET /api/symbols/{code}/program-trades` | 없음 | 빈 칸 |
+| 프로그램 당일 타임라인 | `GET /api/symbols/{code}/program-trades` | SR `program-trades`(수집 저장소, 없으면 운영자 키 3쪽·당일 캐시) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 거래원 실시간 | ws `subscribe_feed` brokers | 없음 | 빈 칸 |
-| 거래원 일자별 | `GET /api/symbols/{code}/brokers`, `brokers/days` | 없음 | 빈 칸 |
+| 거래원 일자별 | `GET /api/symbols/{code}/brokers`, `brokers/days` | SR 수집 저장소 읽기 | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 미시 지표 피드(OFI 등) | ws `subscribe_feed` micro, `feed_ofi` | 없음 | 빈 칸 |
-| 투자자별 기록(`investors`) | `/api/symbols/{code}/investor-net-shares` | 없음 | 빈 칸 |
+| 투자자별 기록(`investors`) | `/api/symbols/{code}/investor-net-shares` | SR `investor-net-shares`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 
 ## 6. 관심종목·검색·순위·스캐너
 
@@ -85,7 +85,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 |---|---|---|---|
 | 관심종목 목록 저장 | `GET/PUT /api/watchlists` | DOC `watchlists` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 "기본" 목록) |
 | 관심종목 실시간 시세 | ws `watch`, `quotes`, `watch_limited` | 없음(허브에 시세 채널 프레임 형식은 있으나 웹 라우팅 없음, 확인 필요) | 빈 칸 |
-| 관심종목 프로그램·고래 열 | `GET /api/watch/micro` | 없음 | 빈 칸 |
+| 관심종목 프로그램·고래 열 | `GET /api/watch/micro` | SR `watch/micro`(수집 저장소) | 연결됨 (웹 공개 모드에서 엶) |
 | 종목 검색 | `GET /api/symbols?q=` | SR `/api/symbols` | 연결됨 |
 | 종목 정보 | `GET /api/symbols/{code}` | SR `/api/symbols/{code}` | 연결됨 |
 | 검색 미리보기 차트 | `GET /api/bars` | SR `/api/bars` | 연결됨 |
@@ -200,11 +200,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 호가 복기 | `/api/symbols/{code}/book-replay`, `span`, `meta`, `days` | 없음 | 빈 칸 |
-| 복기 체결·프로그램 | `/api/symbols/{code}/book-replay/trades`, `program` | 없음 | 빈 칸 |
-| 복기 접근 확인 | `/api/book-replay/access`, `catalog` | 없음 | 빈 칸 |
+| 호가 복기 | `/api/symbols/{code}/book-replay`, `span`, `meta`, `days` | SR 수집 저장소 읽기 | 연결됨 (웹 공개 모드에서 엶) |
+| 복기 체결·프로그램 | `/api/symbols/{code}/book-replay/trades`, `program` | SR 수집 저장소 읽기 | 연결됨 (웹 공개 모드에서 엶) |
+| 복기 접근 확인 | `/api/book-replay/access`, `catalog` | SR 수집 저장소 읽기 | 연결됨 (웹 공개 모드에서 엶) |
 | 틱 복기 | 위 복기 경로 + `/api/bars`, `quote-minutes` | 없음 | 빈 칸 |
-| 시초 전 비교·일 목록 | `/api/symbols/{code}/premarket/days`, `compare`, `/api/premarket/snapshot` | 없음 | 빈 칸 |
+| 시초 전 비교·일 목록 | `/api/symbols/{code}/premarket/days`, `compare`, `/api/premarket/snapshot` | SR 수집 저장소 읽기 | 연결됨 (웹 공개 모드는 REST 주기 조회) |
 | 수집 현황판 | `/api/collector/status`, `coverage`, `disk`, `access` | 해당 없음(수집기 운영자 화면) | 운영자·해당 없음 |
 | 수집 데몬 알림 | ws `collector_daemon` | 해당 없음 | 운영자·해당 없음 |
 | 연결 상태 표시줄 | ws `kiwoom_link`, `market_source`, `status`, `hello` | HUB `link`/`source` 메시지, GW `ConnectReply` | 부분 |
@@ -216,9 +216,8 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 ### A. 과거 자료를 REST로 읽는 길(SR 확장 또는 수집기 자료)
 가장 큰 덩어리다. 차트가 막힌다.
 - ~~`GET /api/bars`, `/api/bars/jump`~~ 14d에서 연결(오늘 분봉=수집 파일, 과거=운영자 키+캐시). 사용자 키 폴백은 14h
-- `/api/symbols/{code}/trades`, `trades/older`, `order-book`, `day-summary`, `/api/quotes`
-- `quote-totals`, `quote-depth`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`
-- 복기 계열 `book-replay/*`, 시초 전 `premarket/*`
+- ~~`/api/symbols/{code}/trades`, `order-book`, `day-summary`, `/api/quotes`, `quote-totals`, `quote-depth`~~ 14e에서 연결
+- ~~`trades/older`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`, 복기 `book-replay/*`, 시초 전 `premarket/*`, `/api/watch/micro`~~ 14e-2에서 서버 연결, 14e-3에서 웹 공개 모드 창 잠금 해제(주문 창만 잠금)
 - `fundamentals`, `/api/kiwoom-themes*`(시장 개요 `derived`·`pro`·`flow/intraday`는 14e에서 연결)
 
 ### B. `/api/ws` 실시간 종류를 허브에 더 싣기

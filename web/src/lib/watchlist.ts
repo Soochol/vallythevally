@@ -90,14 +90,19 @@ const withoutCode = (groups: readonly WatchGroup[], code: SymbolCode): readonly 
 
 export type PutOutcome = "added" | "joined" | "already" | "missing";
 
-export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | null): { list: Watchlist; outcome: PutOutcome } {
+function insertBefore(codes: readonly SymbolCode[], code: SymbolCode, before: SymbolCode | null): SymbolCode[] {
+  const at = before === null ? -1 : codes.indexOf(before);
+  return at < 0 ? [...codes, code] : [...codes.slice(0, at), code, ...codes.slice(at)];
+}
+
+export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | null, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
   const group = groupId === null ? null : list.groups.find((g) => g.id === groupId);
   if (group === undefined) return { list, outcome: "missing" };
   const member = list.symbols.includes(code);
-  if (group === null) return member ? { list, outcome: "already" } : { list: { ...list, symbols: [...list.symbols, code] }, outcome: "added" };
+  if (group === null) return member ? { list, outcome: "already" } : { list: { ...list, symbols: insertBefore(list.symbols, code, before) }, outcome: "added" };
   if (group.symbols.includes(code)) return { list, outcome: "already" };
   return {
-    list: { ...list, symbols: member ? list.symbols : [...list.symbols, code], groups: list.groups.map((g) => g === group ? { ...g, symbols: [...g.symbols, code] } : g) },
+    list: { ...list, symbols: member ? list.symbols : [...list.symbols, code], groups: list.groups.map((g) => g === group ? { ...g, symbols: insertBefore(g.symbols, code, before) } : g) },
     outcome: member ? "joined" : "added",
   };
 }
@@ -184,6 +189,11 @@ export function createGroupWithSymbols(list: Watchlist, id: string, name: string
   };
 }
 
+export function addSymbolToNewGroup(list: Watchlist, code: SymbolCode, id: string, name: string): Watchlist {
+  const created = createGroup(list, id, name);
+  return created === list ? list : putSymbol(created, code, id).list;
+}
+
 export function renameGroup(list: Watchlist, id: string, name: string): Watchlist {
   if (!list.groups.some((g) => g.id === id && g.name !== name) || list.groups.some((g) => g.name === name)) return list;
   return withGroups(list, (gs) => gs.map((g) => g.id === id ? { ...g, name } : g));
@@ -238,8 +248,7 @@ export function dropRow(list: Watchlist, row: WatchRowRef, target: DropTarget, h
   if (!group) return { refusal: "missing" };
   const leaving = leavingRow(list, row, how);
   if (group.symbols.includes(row.code)) return how === "move-merging" ? { list: leaving } : { refusal: "already-in-group" };
-  const at = target.before === null ? -1 : group.symbols.indexOf(target.before);
-  const joined = at < 0 ? [...group.symbols, row.code] : [...group.symbols.slice(0, at), row.code, ...group.symbols.slice(at)];
+  const joined = insertBefore(group.symbols, row.code, target.before);
   return { list: withGroups(leaving, (gs) => gs.map((g) => g.id === group.id ? { ...g, symbols: joined } : g)) };
 }
 

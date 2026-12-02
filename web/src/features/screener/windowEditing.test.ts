@@ -77,7 +77,7 @@ test("레이아웃의 다른 변경에는 같은 뷰를 내고 창의 조건식�
   const first = screenEditingFor(queryClient, windowId("screener"));
   const before = first.view();
   expect(first.view()).toBe(before);
-  useLayoutStore.getState().setLink(windowId("watchlist"), "red" as never);
+  useLayoutStore.getState().setLink(windowId("watchlist"), "red" as never, windowId("cell-0"));
   expect(first.view()).toBe(before);
   useLayoutStore.getState().setWindowScreen(windowId("screener"), "b");
   expect(first.view().chosen?.source.id).toBe("b");
