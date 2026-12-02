@@ -21,6 +21,7 @@ enum Reply {
     TokenInvalid,
     AuthBlocked,
     BadRequest,
+    Malformed,
 }
 
 #[derive(Debug, Clone)]
@@ -34,11 +35,16 @@ struct FakeKiwoom {
     replies: Mutex<HashMap<String, Reply>>,
     sent: Mutex<Vec<Sent>>,
     latency: Duration,
+    slow: Mutex<HashMap<String, Duration>>,
 }
 
 impl FakeKiwoom {
     fn reply(&self, token: &str, reply: Reply) {
         self.replies.lock().unwrap().insert(token.to_owned(), reply);
+    }
+
+    fn slow_down(&self, token: &str, latency: Duration) {
+        self.slow.lock().unwrap().insert(token.to_owned(), latency);
     }
 
     fn sent(&self) -> Vec<Sent> {
@@ -62,6 +68,7 @@ impl Transport for FakeKiwoom {
     fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
         let token = req.token.map(|token| token.expose().clone()).unwrap_or_default();
         let reply = self.replies.lock().unwrap().get(&token).copied().unwrap_or(Reply::Answer);
+        let req_token = token.clone();
         self.sent.lock().unwrap().push(Sent { token, cont: req.cont.map(|cont| cont.as_str().to_owned()), at: Instant::now() });
         let answer = serde_json::json!({"return_code": 0, "return_msg": "정상", "atn_stk_infr": []});
         let response = match reply {
@@ -70,9 +77,10 @@ impl Transport for FakeKiwoom {
             Reply::ServerError => respond(500, serde_json::json!({"return_code": 1, "return_msg": "합성 서버 오류"}), None),
             Reply::TokenInvalid => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}), None),
             Reply::AuthBlocked => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None),
+            Reply::Malformed => respond(200, serde_json::json!({"weird": 1}), None),
             Reply::BadRequest => respond(200, serde_json::json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None),
         };
-        let latency = self.latency;
+        let latency = self.slow.lock().unwrap().get(&req_token).copied().unwrap_or(self.latency);
         Box::pin(async move {
             sleep(latency).await;
             response
@@ -90,7 +98,7 @@ struct Harness {
 impl Harness {
     fn start(lanes: usize, latency: Duration, settings: PoolSettings) -> Harness {
         let root = tempfile::tempdir().unwrap();
-        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency });
+        let kiwoom = Arc::new(FakeKiwoom { replies: Mutex::default(), sent: Mutex::default(), latency, slow: Mutex::default() });
         let clock = clock_on(KstDate::new(2026, 12, 2).unwrap());
         let pool = Arc::new(pool_of(root.path(), lanes, true, kiwoom.clone(), clock.clone(), settings));
         Harness { root, pool, kiwoom, clock }
@@ -278,8 +286,9 @@ async fn when_every_lane_cools_the_pool_says_so_with_the_earliest_retry_time_and
     for lane in 0..2 {
         harness.kiwoom.reply(&token_of(lane), Reply::ServerError);
     }
-    assert!(matches!(harness.call().await, Err(PoolError::Kiwoom(_))));
+    let first = harness.call().await;
     let until = cooling_until(&harness).into_iter().min().unwrap();
+    assert_eq!(first, Err(PoolError::Cooling { until }), "두 차선이 모두 실패한 요청도 풀 상태로 답한다");
     assert_eq!(harness.call().await, Err(PoolError::Cooling { until }));
     assert_eq!(harness.pool.outage(), Some(PoolError::Cooling { until }));
 }
@@ -294,6 +303,56 @@ async fn a_lane_losing_its_token_while_the_other_lane_cools_reports_the_pool_coo
     let outage = harness.pool.outage();
     assert!(matches!(outage, Some(PoolError::Cooling { .. })), "{outage:?}");
     assert_eq!(Some(error), outage, "요청이 받은 오류와 풀 상태가 같다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lane_losing_its_token_while_the_other_lane_is_full_answers_busy_not_not_connected() {
+    let harness = Harness::opened(2, QUICK, PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    harness.kiwoom.slow_down(&token_of(0), Duration::from_secs(5));
+    let occupying = spawn_calls(&harness.pool, 1);
+    sleep(Duration::from_millis(10)).await;
+    harness.kiwoom.reply(&token_of(1), Reply::TokenInvalid);
+    assert_eq!(harness.call().await, Err(PoolError::Busy));
+    assert_eq!(harness.pool.outage(), None);
+    for call in join_all(occupying).await {
+        call.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn when_the_retry_lane_also_loses_its_token_the_request_reports_the_pool_state() {
+    let harness = Harness::opened(3, QUICK, PoolSettings::default());
+    harness.kiwoom.reply(&token_of(0), Reply::ServerError);
+    harness.call().await.unwrap();
+    for lane in 1..3 {
+        harness.kiwoom.reply(&token_of(lane), Reply::TokenInvalid);
+    }
+    let error = harness.call().await.unwrap_err();
+    assert!(matches!(error, PoolError::Cooling { .. }), "{error:?}");
+    assert_eq!(Some(error), harness.pool.outage());
+}
+
+#[tokio::test(start_paused = true)]
+async fn two_auth_blocked_lanes_next_to_an_open_one_answer_busy_not_auth_blocked() {
+    let harness = Harness::opened(3, QUICK, PoolSettings::default());
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::AuthBlocked);
+    }
+    assert_eq!(harness.call().await, Err(PoolError::Busy));
+    assert_eq!((harness.health(0), harness.health(1), harness.health(2)), (Health::Halted, Health::Halted, Health::Open));
+    harness.call().await.expect("남은 차선이 답한다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_path_stopped_on_every_lane_is_reported_as_stopped_not_busy() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Malformed);
+    }
+    let error = harness.call().await.unwrap_err();
+    assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
+    let again = harness.call().await.unwrap_err();
+    assert!(matches!(again, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{again:?}");
 }
 
 #[tokio::test(start_paused = true)]

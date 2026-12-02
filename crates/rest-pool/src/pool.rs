@@ -95,7 +95,7 @@ impl Drop for Reservation<'_> {
 enum Sent<T> {
     Answered(Pooled<T>),
     Refused(KiwoomError),
-    LaneTrouble(KiwoomError),
+    LaneTrouble(KiwoomError, Outcome),
 }
 
 impl RestPool {
@@ -122,6 +122,10 @@ impl RestPool {
             PoolError::Busy => None,
             outage => Some(outage),
         }
+    }
+
+    fn unresolved(&self, error: KiwoomError, outcome: Outcome) -> PoolError {
+        self.outage().unwrap_or(if outcome.speaks_only_for_its_lane() { PoolError::Busy } else { PoolError::Kiwoom(error) })
     }
 
     pub async fn until_halted(&self) {
@@ -201,7 +205,7 @@ impl RestPool {
         drop(reservation);
         match result {
             Ok(value) => Sent::Answered(Pooled { lane: id, value }),
-            Err(error) if outcome.worth_another_lane() => Sent::LaneTrouble(error),
+            Err(error) if outcome.worth_another_lane() => Sent::LaneTrouble(error, outcome),
             Err(error) => Sent::Refused(error),
         }
     }
@@ -209,15 +213,16 @@ impl RestPool {
     pub async fn call<R: MarketRequest>(&self, req: &R, priority: Priority, scope: MergeScope) -> Result<Pooled<Page<R::Response>>, PoolError> {
         let first = self.reserve(None)?;
         let tried = first.index;
-        let trouble = match self.send(first, req, None, priority, scope).await {
+        let (error, outcome) = match self.send(first, req, None, priority, scope).await {
             Sent::Answered(page) => return Ok(page),
             Sent::Refused(error) => return Err(PoolError::Kiwoom(error)),
-            Sent::LaneTrouble(error) => error,
+            Sent::LaneTrouble(error, outcome) => (error, outcome),
         };
-        let Ok(second) = self.reserve(Some(tried)) else { return Err(self.outage().unwrap_or(PoolError::Kiwoom(trouble))) };
+        let Ok(second) = self.reserve(Some(tried)) else { return Err(self.unresolved(error, outcome)) };
         match self.send(second, req, None, priority, scope).await {
             Sent::Answered(page) => Ok(page),
-            Sent::Refused(error) | Sent::LaneTrouble(error) => Err(PoolError::Kiwoom(error)),
+            Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
+            Sent::LaneTrouble(error, outcome) => Err(self.unresolved(error, outcome)),
         }
     }
 
@@ -226,7 +231,7 @@ impl RestPool {
         match self.send(reservation, req, Some(cont), priority, scope).await {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
-            Sent::LaneTrouble(_) => Err(PoolError::LaneLost),
+            Sent::LaneTrouble(..) => Err(PoolError::LaneLost),
         }
     }
 }

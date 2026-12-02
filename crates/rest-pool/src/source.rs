@@ -10,7 +10,6 @@ use server::kiwoom::rest::ContKey;
 use server::kiwoom::wire::parse_day_summary;
 use server::market_source::{Cursor, DaySummary, MergeScope, Priority, SourceError, SourceFailure};
 use tokio::sync::oneshot;
-use tokio::task::AbortHandle;
 
 use crate::lane::LaneId;
 use crate::pool::{PoolError, RestPool};
@@ -74,7 +73,7 @@ struct Batch {
     id: u64,
     priority: Priority,
     rows: Vec<((StockCode, Venue), Vec<SummaryReply>)>,
-    timer: Option<AbortHandle>,
+    stop_timer: Option<oneshot::Sender<()>>,
 }
 
 impl Batch {
@@ -88,12 +87,6 @@ impl Batch {
 
     fn is_full(&self) -> bool {
         self.rows.len() >= StockQuotes::MAX
-    }
-
-    fn stop_timer(&mut self) {
-        if let Some(timer) = self.timer.take() {
-            timer.abort();
-        }
     }
 }
 
@@ -147,19 +140,23 @@ impl PooledSource {
         self.batches.lock().expect("현재가 묶음 잠금")
     }
 
-    fn close_later(&self, id: u64) -> AbortHandle {
+    fn close_later(&self, id: u64, stopped: oneshot::Receiver<()>) {
         let (pool, batches) = (self.pool.clone(), self.batches.clone());
         tokio::spawn(async move {
-            tokio::time::sleep(QUOTE_BATCH_WINDOW).await;
-            let due = {
-                let mut batches = batches.lock().expect("현재가 묶음 잠금");
-                if batches.open.as_ref().is_some_and(|batch| batch.id == id) { batches.open.take() } else { None }
-            };
-            if let Some(batch) = due {
-                tokio::spawn(send_batch(pool, batch));
+            tokio::select! {
+                biased;
+                _ = stopped => {}
+                () = tokio::time::sleep(QUOTE_BATCH_WINDOW) => {
+                    let due = {
+                        let mut batches = batches.lock().expect("현재가 묶음 잠금");
+                        if batches.open.as_ref().is_some_and(|batch| batch.id == id) { batches.open.take() } else { None }
+                    };
+                    if let Some(batch) = due {
+                        send_batch(pool, batch).await;
+                    }
+                }
             }
-        })
-        .abort_handle()
+        });
     }
 
     async fn batched_day_summary(&self, code: StockCode, venue: Venue, priority: Priority) -> Result<DaySummary, SourceError> {
@@ -169,8 +166,9 @@ impl PooledSource {
             let opened = if batches.open.is_none() {
                 batches.opened += 1;
                 let id = batches.opened;
-                batches.open = Some(Batch { id, priority, rows: Vec::new(), timer: None });
-                Some(id)
+                let (stop_timer, stopped) = oneshot::channel();
+                batches.open = Some(Batch { id, priority, rows: Vec::new(), stop_timer: Some(stop_timer) });
+                Some((id, stopped))
             } else {
                 None
             };
@@ -179,15 +177,11 @@ impl PooledSource {
             let full = if batch.is_full() { batches.open.take() } else { None };
             (opened, full)
         };
-        if let Some(id) = opened {
-            let timer = self.close_later(id);
-            match self.lock().open.as_mut().filter(|batch| batch.id == id) {
-                Some(batch) => batch.timer = Some(timer),
-                None => timer.abort(),
-            }
+        if let Some((id, stopped)) = opened {
+            self.close_later(id, stopped);
         }
         if let Some(mut batch) = full {
-            batch.stop_timer();
+            batch.stop_timer.take();
             tokio::spawn(send_batch(self.pool.clone(), batch));
         }
         answer.await.unwrap_or_else(|_| {
@@ -243,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_batch_takes_the_most_urgent_priority_and_keeps_one_row_per_code_and_venue() {
-        let mut batch = Batch { id: 1, priority: Priority::Background, rows: Vec::new(), timer: None };
+        let mut batch = Batch { id: 1, priority: Priority::Background, rows: Vec::new(), stop_timer: None };
         batch.join(row("005930"), Priority::Background, oneshot::channel().0);
         assert_eq!(batch.priority, Priority::Background);
         batch.join(row("000660"), Priority::Screen, oneshot::channel().0);
@@ -252,47 +246,6 @@ mod tests {
         assert_eq!(batch.priority, Priority::Screen, "더 급한 요청이 들어오면 묶음이 그 단계로 오른다");
         let rows: Vec<_> = batch.rows.iter().map(|(row, replies)| (*row, replies.len())).collect();
         assert_eq!(rows, [(row("005930"), 2), (row("000660"), 1), ((StockCode::parse("005930").unwrap(), Venue::Krx), 1)]);
-    }
-
-    struct Answering;
-
-    impl server::kiwoom::transport::Transport for Answering {
-        fn send(&self, _: server::kiwoom::transport::HttpRequest) -> BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
-            Box::pin(async {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                Ok(server::kiwoom::transport::HttpResponse { status: 200, next_key: None, body: r#"{"return_code":0,"return_msg":"정상","atn_stk_infr":[]}"#.to_owned() })
-            })
-        }
-    }
-
-    fn one_lane_source(root: &std::path::Path) -> PooledSource {
-        let path = root.join("lane").join("token.json");
-        let lock = server::instance::InstanceLock::acquire(&path.with_file_name("collector.lock")).unwrap();
-        let credential = server::kiwoom::token_file::credential_id("FAKE-APPKEY-unit");
-        let token = server::kiwoom::token_file::SavedToken { value: "FAKE-TOKEN-unit".to_owned(), expires_dt: "20991231000000".to_owned(), issued_at: 1 };
-        let saved = server::kiwoom::token_file::Saved { credential: Some(credential.clone()), token: Some(token), last_request_at: 1, ..Default::default() };
-        server::kiwoom::token_file::TokenFile::new(path.clone(), &lock).save(&saved).unwrap();
-        let clock = server::clock::Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
-        let spec = crate::LaneSpec { name: "collect-01".to_owned(), token_path: path, credential };
-        let pool = Arc::new(RestPool::new(vec![spec], Arc::new(Answering), clock, crate::PoolSettings::default()));
-        pool.refresh_tokens();
-        PooledSource::new(pool)
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn aborting_a_timer_that_already_sent_its_batch_does_not_drop_the_answers() {
-        let root = tempfile::tempdir().unwrap();
-        let source = one_lane_source(root.path());
-        let (reply, answer) = oneshot::channel();
-        let mut batch = Batch { id: 1, priority: Priority::Screen, rows: Vec::new(), timer: None };
-        batch.join(row("005930"), Priority::Screen, reply);
-        source.lock().open = Some(batch);
-        let timer = source.close_later(1);
-        tokio::time::sleep(QUOTE_BATCH_WINDOW * 2).await;
-        assert!(source.lock().open.is_none(), "창이 지나 타이머가 묶음을 꺼내 보냈다");
-        timer.abort();
-        let answered = tokio::time::timeout(Duration::from_secs(1), answer).await.expect("답이 온다");
-        assert!(matches!(answered, Ok(Ok(_))), "{answered:?}");
     }
 
     #[test]
