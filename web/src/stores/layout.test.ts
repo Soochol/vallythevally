@@ -1032,19 +1032,81 @@ test("되돌리기·다시 하기는 라이브 차트 그룹이나 비운 그룹
     windows: [
       chart("cell-0", null, "005930", "D"),
       { id: windowId("book"), link: null, kind: "book" },
+      { id: windowId("orphan"), link: "d", kind: "trades" },
     ],
   });
   const chartlessTrades = state().openWindow("trades", undefined, { link: "c" })!;
   state().sendSymbolToLink("c", windowId("cell-0"), SK);
   state().openWindow("indicators");
   state().setLink(chartlessTrades, null);
-  state().setLink(windowId("book"), "c");
+  state().setLink(windowId("book"), "c", windowId("cell-0"));
   state().undoArrangement();
+  expect(state().groupSymbols.c).toBe("005930");
+  expect(linkedWindowSymbol(state().layout, windowId("book"), windowId("cell-0"), state().groupSymbols)).toBe("005930");
+
+  state().setLink(windowId("book"), null);
+  state().setLink(windowId("orphan"), "c");
   expect(state().groupSymbols.c).toBeUndefined();
-  expect(linkedWindowSymbol(state().layout, windowId("book"), windowId("cell-0"), state().groupSymbols)).toBeNull();
-  touchWindow(windowId("book"));
+  expect(linkedWindowSymbol(state().layout, windowId("orphan"), windowId("cell-0"), state().groupSymbols)).toBeNull();
+  touchWindow(windowId("orphan"));
   const afterEmptyUndo = state().openWindow("program")!;
   expect(state().layout.windows.find((w) => w.id === afterEmptyUndo)?.link).toBeNull();
+});
+
+test("스마트 시드: 추종 창이 빈 색으로 전환하면 직전 종목을 시드하고, 기존 종목이 있는 색이면 합류한다", () => {
+  state().load({
+    ...structuredClone(DEFAULT_LAYOUT),
+    windows: [
+      chart("c1", "a", "000660", "D"),
+      chart("c2", "d", "005930", "D"),
+      { id: windowId("order"), link: "a", kind: "order", venue: "krx" },
+      { id: windowId("trades"), link: "a", kind: "trades" },
+    ],
+  });
+
+  state().setLink(windowId("order"), "b", windowId("c1"));
+  expect(state().groupSymbols.b).toBe("000660");
+  expect(linkedWindowSymbol(state().layout, windowId("order"), windowId("c1"), state().groupSymbols)).toBe("000660");
+
+  state().setLink(windowId("trades"), "b", windowId("c1"));
+  expect(linkedWindowSymbol(state().layout, windowId("trades"), windowId("c1"), state().groupSymbols)).toBe("000660");
+
+  state().setLink(windowId("order"), "d", windowId("c1"));
+  expect(linkedWindowSymbol(state().layout, windowId("order"), windowId("c1"), state().groupSymbols)).toBe("005930");
+  expect(chartWindow(state().layout, windowId("c2")).symbol).toBe("005930");
+
+  state().setLink(windowId("c2"), "b", windowId("c2"));
+  expect(chartWindow(state().layout, windowId("c2")).symbol).toBe("000660");
+  expect(state().groupSymbols.b).toBe("000660");
+
+  state().setLink(windowId("order"), null, windowId("c1"));
+  expect(linkedWindowSymbol(state().layout, windowId("order"), windowId("c1"), state().groupSymbols)).toBe("000660");
+  state().setLink(windowId("order"), "e", windowId("c1"));
+  expect(state().groupSymbols.e).toBe("000660");
+
+  state().toggleWindowLock(windowId("order"), windowId("c1"));
+  state().setLink(windowId("order"), "f", windowId("c1"));
+  expect(isWindowLocked(state().layout.windows.find((w) => w.id === "order")!, state().lockedWindows)).toBe(false);
+  expect(state().groupSymbols.f).toBe("000660");
+  expect(linkedWindowSymbol(state().layout, windowId("order"), windowId("c1"), state().groupSymbols)).toBe("000660");
+
+  state().setLink(windowId("order"), null, windowId("c1"));
+  expect(state().groupSymbols.f).toBeUndefined();
+});
+
+test("차트 없는 연동 색에서 차트를 더하면 기존 그룹 종목을 덮어쓰지 않고 따른다", () => {
+  state().load({
+    ...structuredClone(DEFAULT_LAYOUT),
+    windows: [
+      chart("cell-0", null, "005930", "D"),
+      { id: windowId("trades"), link: "c", kind: "trades" },
+    ],
+  });
+  state().sendSymbolToLink("c", windowId("cell-0"), SK);
+  touchWindow(windowId("trades"));
+  const added = state().addChart(windowId("cell-0"), room)!;
+  expect(chartWindow(state().layout, added)).toMatchObject({ link: "c", symbol: "000660" });
+  expect(state().groupSymbols.c).toBe("000660");
 });
 
 test("차트 복원·잠금 차트 복원·재연동 시 groupSymbols가 손실되지 않고 다중 창 arrange 되돌리기도 보존한다", () => {

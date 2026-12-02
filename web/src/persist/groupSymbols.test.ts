@@ -104,9 +104,13 @@ test("스토어 변경은 차트 없는 연동 종목을 자동 저장·정리�
 
   state().setLink(windowId("cell-0"), "c");
   expect(memory.has(groupSymbolsKey("layout-a"))).toBe(false);
-  expect(state().groupSymbols.c).toBe("005930");
-  expect(watchedSymbol(state().layout, windowId("screener"), windowId("cell-0"), state().groupSymbols)).toBe("005930");
-  expect(linkedWindowSymbol(state().layout, windowId("program"), windowId("cell-0"), state().groupSymbols)).toBe("005930");
+  expect(state().groupSymbols.c).toBe("000660");
+  expect(watchedSymbol(state().layout, windowId("screener"), windowId("cell-0"), state().groupSymbols)).toBe("000660");
+  expect(linkedWindowSymbol(state().layout, windowId("program"), windowId("cell-0"), state().groupSymbols)).toBe("000660");
+
+  state().setLink(windowId("program"), "f");
+  expect(state().groupSymbols.f).toBe("000660");
+  expect(readGroupSymbols(state().layout)).toEqual({ f: "000660" });
 });
 
 test("오프라인 폴백 상태에서는 레이아웃 편집이 저장된 차트 없는 연동 종목을 지우지 않는다", () => {

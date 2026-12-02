@@ -1,7 +1,19 @@
 import { type KeyboardEvent, type RefObject, useRef, useState } from "react";
 import type { LinkColor } from "../../api/generated/LinkColor";
 import { LINK_COLORS } from "../../api/linkColors";
-import { isFollowsWindow, isWindowLocked, linkedWindowCount, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
+import { useSymbolInfo } from "../../api/queries";
+import { WINDOW_KINDS } from "../../layout/kinds";
+import {
+  groupSymbolForLink,
+  isChartWindow,
+  isFollowsWindow,
+  isWindowLocked,
+  linkedWindowCount,
+  linkedWindowSymbol,
+  linkLabel,
+  useLayoutStore,
+  type WindowState,
+} from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { Popover } from "../overlay/Popover";
 import { swatchIndexAfterKey, swatchLinkAt } from "./linkSwatchKeys";
@@ -12,13 +24,47 @@ const countHint = (count: number) => (count === 0 ? "없음" : `창 ${count}개`
 
 const swatchName = (link: LinkColor | null, count: number) => (link === null ? "끔" : `${linkLabel(link)} · ${countHint(count)}`);
 
-const swatchDescription = (link: LinkColor | null, count: number) =>
-  link === null ? "끔 · 이 창만 따로 봅니다" : count === 0 ? `${linkLabel(link)} · 아직 이 색을 쓰는 창이 없습니다` : `${linkLabel(link)} · 창 ${count}개와 종목을 맞춥니다`;
+interface SwatchDescriptionContext {
+  readonly window: WindowState;
+  readonly link: LinkColor | null;
+  readonly count: number;
+  readonly locked: boolean;
+  readonly targetSymbolName: string | null;
+  readonly currentSymbolName: string | null;
+}
+
+export function describeLinkSwatch({
+  window,
+  link,
+  count,
+  locked,
+  targetSymbolName,
+  currentSymbolName,
+}: SwatchDescriptionContext): string {
+  if (link === null) {
+    if (isChartWindow(window)) return "끔 · 이 창만 따로 봅니다";
+    if (WINDOW_KINDS[window.kind].link === "sends") return "끔 · 다른 창으로 보내지 않습니다";
+    return locked ? "끔 · 고정된 종목을 유지합니다" : "끔 · 활성 차트 종목을 따릅니다";
+  }
+  const label = linkLabel(link);
+  if (targetSymbolName !== null) {
+    return `${label} · ${targetSymbolName} · 창 ${count}개`;
+  }
+  if (isFollowsWindow(window) && currentSymbolName !== null) {
+    if (link === window.link) {
+      return count === 0 ? `${label} · ${currentSymbolName} · 이 창만 사용` : `${label} · ${currentSymbolName} · 창 ${count}개`;
+    }
+    return count === 0 ? `${label} · 비어 있음 · ${currentSymbolName} 유지` : `${label} · 창 ${count}개 · ${currentSymbolName} 유지`;
+  }
+  return count === 0 ? `${label} · 아직 이 색을 쓰는 창이 없습니다` : `${label} · 창 ${count}개와 종목을 맞춥니다`;
+}
 
 export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; dot: RefObject<HTMLElement | null>; onClose(): void }) {
-  const windows = useLayoutStore((s) => s.layout.windows);
+  const layout = useLayoutStore((s) => s.layout);
+  const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeCell = useSelectionStore((s) => s.activeCell);
+  const windows = layout.windows;
   const swatches = useRef<(HTMLButtonElement | null)[]>([]);
   const [pointed, setPointed] = useState<LinkColor | null | undefined>(undefined);
   const [focused, setFocused] = useState<LinkColor | null>(window.link);
@@ -26,6 +72,22 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
   const described = pointed === undefined ? focused : pointed;
   const canLock = isFollowsWindow(window);
   const locked = isWindowLocked(window, lockedWindows);
+  const currentCode = canLock
+    ? (isChartWindow(window) ? window.symbol : linkedWindowSymbol(layout, window.id, activeCell, groupSymbols))
+    : null;
+  const targetCode = described === null ? null : groupSymbolForLink(layout, described, groupSymbols, window.id);
+  const targetInfo = useSymbolInfo(targetCode);
+  const currentInfo = useSymbolInfo(currentCode);
+  const targetSymbolName = targetCode === null ? null : (targetInfo.data?.name ?? targetCode);
+  const currentSymbolName = currentCode === null ? null : (currentInfo.data?.name ?? currentCode);
+  const note = describeLinkSwatch({
+    window,
+    link: described,
+    count: countOf(described),
+    locked,
+    targetSymbolName,
+    currentSymbolName,
+  });
 
   const onKeyDown = (event: KeyboardEvent) => {
     event.stopPropagation();
@@ -59,7 +121,7 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
             onPointerEnter={() => setPointed(link)}
             onFocus={() => setFocused(swatchLinkAt(index))}
             onClick={() => {
-              if (link !== window.link) useLayoutStore.getState().setLink(window.id, link);
+              if (link !== window.link) useLayoutStore.getState().setLink(window.id, link, activeCell);
               onClose();
             }}
           >
@@ -68,7 +130,7 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
         ))}
         <div role="separator" aria-orientation="vertical" className="link-swatch-rule" />
       </div>
-      <div role="presentation" className="link-swatch-note">{swatchDescription(described, countOf(described))}</div>
+      <div role="presentation" className="link-swatch-note" title={note}>{note}</div>
       {canLock && (
         <>
           <div role="separator" className="link-swatch-divider" />

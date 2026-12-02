@@ -3,9 +3,10 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
+import { touchWindow } from "../../stores/activeWindow";
 import { useBookReplayStore } from "../../stores/bookReplay";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
-import { linkedWindowSymbol, useLayoutStore } from "../../stores/layout";
+import { chartWindow, linkedWindowSymbol, linkLabel, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
@@ -33,13 +34,46 @@ export function FeedConnectGate({ message, testId }: { message?: string | null; 
   );
 }
 
+export function UnlinkedEmptyState({ id }: { id: WindowId }) {
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  const winLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
+  const activeSymbol = useLayoutStore((s) => chartWindow(s.layout, activeCell).symbol);
+  const canPullActive = winLink !== null && !isIndexCode(activeSymbol);
+  const activeName = useSymbolInfo(canPullActive ? activeSymbol : null).data?.name ?? activeSymbol;
+
+  const openSearch = () => {
+    touchWindow(id);
+    useSelectionStore.getState().openSearch("open");
+  };
+
+  const pullActive = () => {
+    if (winLink === null || isIndexCode(activeSymbol)) return;
+    useLayoutStore.getState().sendSymbolToLink(winLink, activeCell, { code: activeSymbol });
+  };
+
+  return (
+    <div className="mw-gate" data-testid="unlinked-empty-state">
+      <EmptyState title="연동된 종목이 없습니다" action="종목 검색" onAction={openSearch}>
+        <div className="flex flex-col items-center gap-2">
+          {winLink !== null && <p>{linkLabel(winLink)} 색에 연결된 종목이 없습니다.</p>}
+          {canPullActive && (
+            <button type="button" className="btn" onClick={pullActive}>
+              활성 차트 종목 가져오기 ({activeName})
+            </button>
+          )}
+        </div>
+      </EmptyState>
+    </div>
+  );
+}
+
 export function MarketWindowGate({ id, children }: { id: WindowId; children(code: SymbolCode): ReactNode }) {
   const code = useLinkedSymbol(id);
   const link = useKiwoomLinkStore((s) => s.status);
   const pastReplay = usePastReplayActive(code, id);
   const everConnected = useRef(false);
   if (link?.state === "connected") everConnected.current = true;
-  if (code === null) return <EmptyState title="연동된 종목이 없습니다" />;
+  if (code === null) return <UnlinkedEmptyState id={id} />;
   if (isIndexCode(code)) return <EmptyState title="이 창은 주식만 보입니다" />;
   const blocked =
     link !== null

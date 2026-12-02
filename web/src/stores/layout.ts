@@ -175,6 +175,19 @@ export function linkedWindowSymbol(
   return (window && isPinnableWindow(window) ? window.symbol : undefined) ?? watchedSymbol(layout, id, activeCell, groupSymbols);
 }
 
+export function groupSymbolForLink(
+  layout: EditableLayout,
+  link: LinkColor,
+  groupSymbols: GroupSymbols,
+  except?: WindowId,
+): SymbolCode | null {
+  const hasOtherFollows = layout.windows.some((w) => w.id !== except && w.link === link && isFollowsWindow(w));
+  if (!hasOtherFollows) return null;
+  const stored = groupSymbols[link];
+  if (stored !== undefined) return stored;
+  return chartWindows(layout).find((c) => c.id !== except && c.link === link)?.symbol ?? null;
+}
+
 function seedGroupSymbols(layout: EditableLayout): GroupSymbols {
   const symbols: GroupSymbols = readGroupSymbols(layout);
   for (const chart of chartWindows(layout)) {
@@ -326,7 +339,7 @@ interface LayoutState {
   sendSymbolToLink(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget): SymbolChange;
   dropSymbolOnWindow(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
-  setLink(window: WindowId, link: LinkColor | null): void;
+  setLink(window: WindowId, link: LinkColor | null, activeCell?: WindowId): void;
   setWindowList(window: WindowId, list: string | null): void;
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
@@ -656,7 +669,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const nextSettingsByPeriod = cloneOtherSlots(source.settingsByPeriod, sourceProfile, templates);
       const { settingsByPeriod: _sourceByPeriod, ...sourceBase } = source;
       const link = resolveNewWindowLink(layout, "chart", lastUsedLink, groupSymbols, options?.activeWindow ?? source.id, options?.link);
-      const leader = link === null ? undefined : chartWindows(layout).find((c) => c.link === link);
+      const targetGroupSymbol = link === null ? null : groupSymbolForLink(layout, link, groupSymbols);
       const id = freeChartId(layout.windows);
       const baseAdded: ChartWindowState = {
         ...sourceBase,
@@ -665,7 +678,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         chartSettings: nextChartSettings,
         ...(nextSettingsByPeriod ? { settingsByPeriod: nextSettingsByPeriod } : {}),
       };
-      const added = leader ? follow(baseAdded, leader) : baseAdded;
+      const added = targetGroupSymbol !== null && baseAdded.symbol !== targetGroupSymbol
+        ? { ...baseAdded, symbol: targetGroupSymbol }
+        : baseAdded;
       const windows = [...layout.windows, added];
       if (useCanvas) {
         arrangeCanvas(windows, bringToFront(fitCanvas(layout.placement.canvas, windowRefs(windows), canvasArea), id));
@@ -673,7 +688,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const refs = windowRefs(windows);
         arrangeDock(windows, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(room ? placeBeside(dock!, id, source.id, { ...room, windows: refs }) : dock!, refs), id));
       }
-      if (link !== null) set((s) => ({ lastUsedLink: link, ...(leader === undefined || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
+      if (link !== null) set((s) => ({ lastUsedLink: link, ...(targetGroupSymbol === null || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
       return id;
     },
     closeWindow: (id, replacement) => {
@@ -792,23 +807,33 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         }
       }
     },
-    setLink: (id, link) => {
+    setLink: (id, link, activeCell) => {
       set((s) => {
         const target = s.layout.windows.find((w) => w.id === id);
         if (!target || WINDOW_KINDS[target.kind].link === "none") return s;
         const nextLastUsedLink = link !== null ? link : s.lastUsedLink;
-        const leader = link === null ? undefined : chartWindows(s.layout).find((c) => c.id !== id && c.link === link);
+        const targetGroupSymbol = link === null ? null : groupSymbolForLink(s.layout, link, s.groupSymbols, id);
+        const fallbackCell = activeCell ?? chartWindows(s.layout)[0]?.id ?? id;
+        const prevSymbol = isFollowsWindow(target)
+          ? (isChartWindow(target) ? target.symbol : linkedWindowSymbol(s.layout, id, fallbackCell, s.groupSymbols))
+          : null;
         const windows = s.layout.windows.map((w) => {
           if (w.id !== id || w.link === link) return w;
           if (link !== null && isPinnableWindow(w) && w.symbol !== undefined) return withOptional({ ...w, link }, "symbol", null);
-          return isChartWindow(w) && leader ? follow({ ...w, link }, leader) : { ...w, link };
+          if (isChartWindow(w) && targetGroupSymbol !== null) {
+            return w.symbol === targetGroupSymbol ? { ...w, link } : { ...w, link, symbol: targetGroupSymbol };
+          }
+          return { ...w, link };
         });
         const changed = windows.some((w, i) => w !== s.layout.windows[i]);
         const unlockOnRelink = changed && link !== null && s.lockedWindows.includes(id);
         if (!changed && nextLastUsedLink === s.lastUsedLink) return s;
         let groupSymbols = changed ? pruneGroupSymbols(windows, s.groupSymbols) : s.groupSymbols;
-        if (changed && link !== null && isChartWindow(target) && (leader === undefined || groupSymbols[link] === undefined)) {
-          groupSymbols = { ...groupSymbols, [link]: leader ? leader.symbol : target.symbol };
+        if (changed && link !== null && isFollowsWindow(target)) {
+          const resolved = targetGroupSymbol ?? prevSymbol;
+          if (resolved !== null && groupSymbols[link] !== resolved) {
+            groupSymbols = { ...groupSymbols, [link]: resolved };
+          }
         }
         return {
           ...(nextLastUsedLink === s.lastUsedLink ? {} : { lastUsedLink: nextLastUsedLink }),
