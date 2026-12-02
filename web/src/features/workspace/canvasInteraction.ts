@@ -175,7 +175,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
         state.commitCanvas({ session: state.session, expected, next: bringToFront(expected, window.id) });
       },
       onPointerDown: (event) => press(event, window, { kind: "move" }),
-      onDoubleClick: (event) => { if (!(event.target instanceof Element && event.target.closest("button"))) toggleMaximize(window); },
+      onDoubleClick: (event) => { if (!(event.target instanceof Element && event.target.closest("button, [popover]"))) toggleMaximize(window); },
       onKeyDown: (event) => keyHeader(event, window),
       onLostPointerCapture: () => gesture.cancel(),
     },

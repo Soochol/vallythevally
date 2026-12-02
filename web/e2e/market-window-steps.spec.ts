@@ -298,6 +298,10 @@ test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래
   expect(calendarBox.x).toBeLessThanOrEqual(moreBox.x + moreBox.width);
   expect(calendarBox.x + calendarBox.width).toBeGreaterThanOrEqual(moreBox.x);
   await expect(more).toHaveAttribute("aria-expanded", "true");
+  const frameBox = await frame(page, "cell-0").boundingBox();
+  await page.mouse.dblclick(calendarBox.x + 2, calendarBox.y + 2);
+  expect(await frame(page, "cell-0").boundingBox()).toEqual(frameBox);
+  await expect(calendar).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(calendar).toHaveCount(0);
   await expect(more).toBeFocused();
@@ -324,4 +328,17 @@ test("도킹 탭 줄도 분봉 차트 묶음이 W2보다 좁으면 날짜 선택
   await expect(group.locator(".dock-tabs").getByTestId("chart-head-tools")).toBeHidden();
   await more.click();
   await expect(group.locator(".dock-tabs").getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
+  const restore = group.getByRole("button", { name: "원래 크기로" });
+  const toolsBox = (await group.getByTestId("chart-head-tools").boundingBox())!;
+  await page.mouse.dblclick(toolsBox.x + 2, toolsBox.y + 2);
+  await expect(restore).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await cell(page).click();
+  await page.keyboard.press("Alt+Shift+KeyG");
+  const calendar = page.getByRole("dialog", { name: "과거 날짜 선택", exact: true });
+  await expect(calendar).toBeVisible();
+  const calendarBox = (await calendar.boundingBox())!;
+  await page.mouse.dblclick(calendarBox.x + 2, calendarBox.y + 2);
+  await expect(calendar).toBeVisible();
+  await expect(restore).toHaveCount(0);
 });

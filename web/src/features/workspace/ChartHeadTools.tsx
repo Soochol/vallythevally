@@ -52,7 +52,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
         <span aria-hidden="true" className="dock-chart-settings-dot" />
       </button>
       {open ? (
-        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
+        <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
           {tools}
         </Popover>
       ) : calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
