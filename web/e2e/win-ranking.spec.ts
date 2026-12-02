@@ -618,10 +618,37 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
     groups: [{ name: "오전돌파", symbols: [] }],
   });
   await picker.getByRole("menuitem", { name: "단타에서 완전히 빼기" }).click();
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("textbox", { name: "그룹 찾기" })).toBeFocused();
   await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual([]);
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.getByRole("tab", { name: /^단타/ })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(picker.getByRole("tab", { name: /^기본/ })).toBeFocused();
+  await expect(picker.getByRole("tab", { name: /^기본/ })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Shift+Tab");
+  await expect(picker.getByRole("button", { name: "뒤로" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "삼성전자 행 동작" })).toHaveCount(0);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+});
+
+test("키보드 Shift+F10으로 연 순위 그룹 피커에서 Esc로 닫으면 순위 표로 초점이 돌아간다", async ({ page, scenario }) => {
+  serveRankings(scenario);
+  openLayout(scenario);
+  await open(page);
+  await scroller(page).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+  const picker = page.getByRole("menu", { name: /관심종목에 넣기$/ });
+  await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+  await expect(scroller(page)).toBeFocused();
 });
 
 test("10초 갱신 응답에서 값의 자릿수가 바뀌어도 열의 x 좌표는 변하지 않는다", async ({ page, scenario }) => {

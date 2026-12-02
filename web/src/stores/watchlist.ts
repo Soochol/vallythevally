@@ -135,18 +135,21 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     remove: (list, code) => editList(list, (l) => removeSymbol(l, code)),
     put: (list, code, groupId) => {
       const source = get().lists.find((l) => l.id === list);
-      const { outcome } = source ? putSymbol(source, code, groupId) : { outcome: "missing" as const };
-      return { outcome, undo: outcome === "added" || outcome === "joined" ? editWithUndo(list, (l) => putSymbol(l, code, groupId).list) : null };
+      if (!source) return { outcome: "missing" as const, undo: null };
+      const result = putSymbol(source, code, groupId);
+      return { outcome: result.outcome, undo: result.outcome === "added" || result.outcome === "joined" ? editWithUndo(list, () => result.list) : null };
     },
     putAll: (list, codes, groupId) => {
       const source = get().lists.find((l) => l.id === list);
-      const { added } = source ? putSymbols(source, codes, groupId) : { added: 0 };
-      return { added, undo: added > 0 ? editWithUndo(list, (l) => putSymbols(l, codes, groupId).list) : null };
+      if (!source) return { added: 0, undo: null };
+      const result = putSymbols(source, codes, groupId);
+      return { added: result.added, undo: result.added > 0 ? editWithUndo(list, () => result.list) : null };
     },
     createGroupWithSymbols: (list, id, name, codes) => {
       const source = get().lists.find((l) => l.id === list);
-      const { created } = source ? createGroupWithSymbols(source, id, name, codes) : { created: false };
-      return { created, undo: created ? editWithUndo(list, (l) => createGroupWithSymbols(l, id, name, codes).list) : null };
+      if (!source) return { created: false, undo: null };
+      const result = createGroupWithSymbols(source, id, name, codes);
+      return { created: result.created, undo: result.created ? editWithUndo(list, () => result.list) : null };
     },
     removeFromListWithUndo: (list, code) => editWithUndo(list, (l) => removeSymbol(l, code)),
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),

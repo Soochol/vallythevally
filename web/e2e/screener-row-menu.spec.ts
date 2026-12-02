@@ -88,13 +88,15 @@ test("비교에 추가는 활성 칸에 비교 종목을 넣고 알리며 이미
   await expect(toast(page)).toContainText("이미 비교에 있습니다");
 });
 
-test("Shift+F10으로 열고 Esc로 닫으면 그 줄로 초점이 돌아가며 Shift+↵는 비교에 추가다", async ({ page }) => {
+test("Shift+F10으로 열고 2단계 그룹 피커에서 Esc로 닫아도 그 줄로 초점이 돌아가며 Shift+↵는 비교에 추가다", async ({ page }) => {
   const button = rowOf(page, second!.symbol).getByRole("button");
   await button.focus();
   await page.keyboard.press("Shift+F10");
   await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: /^관심종목에 넣기/ }).click();
+  await expect(listMenu(page)).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(menu(page)).toHaveCount(0);
+  await expect(listMenu(page)).toHaveCount(0);
   await expect(button).toBeFocused();
   await page.keyboard.press("Shift+Enter");
   await expect(toast(page)).toContainText(`비교에 추가했습니다: ${second!.name}`);

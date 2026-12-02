@@ -1,9 +1,9 @@
-import { memo, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type RefObject, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
-import { MAX_WATCH_GROUPS, nextGroupName, type Transfer, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, nextGroupName, type Transfer, ungrouped, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -21,6 +21,14 @@ import { removalUndo } from "./removalUndo";
 import type { WatchVariant } from "./columns";
 import type { ActiveRowStore, RowPreviewStore } from "./watchKeys";
 
+export interface WatchRowMenuState {
+  row: WatchRowRef;
+  name: string;
+  kind: "actions" | "transfer" | "group" | "addGroup";
+  x: number;
+  y: number;
+}
+
 export interface RowDrag {
   start(row: WatchRowRef): void;
   over(e: React.DragEvent, row: WatchRowRef): void;
@@ -34,7 +42,6 @@ interface RowProps {
   code: SymbolCode;
   groupId: string | null;
   index: number;
-  last: boolean;
   columns: readonly WatchColumn[];
   template: React.CSSProperties;
   variant: WatchVariant;
@@ -42,12 +49,13 @@ interface RowProps {
   activeRow: ActiveRowStore;
   selection: RowPreviewStore;
   editing: boolean;
+  menuOpen: boolean;
   swipeOpen: boolean;
   onSwipeOpen(key: string | null): void;
   dropBefore: boolean;
   dragging: boolean;
   onMoved(row: WatchRowRef): void;
-  onNaming: GroupNaming["onNaming"];
+  onOpenMenu(row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null): void;
   drag: RowDrag;
 }
 
@@ -56,7 +64,6 @@ function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string
   return useSyncExternalStore(subscribe, () => activeRow.isActive(code, key));
 }
 
-const NO_OTHER_LISTS: readonly Watchlist[] = [];
 const SWIPE_REVEAL_WIDTH = 80;
 const SWIPE_START_PX = 8;
 const SWIPE_SNAP_PX = 40;
@@ -71,15 +78,13 @@ interface SwipeGesture {
   raf: number | null;
 }
 
-function WatchRowFrame({ list, code, groupId, index, last, columns, template, variant, sender, activeRow, selection, editing, swipeOpen, onSwipeOpen, dropBefore, dragging, onMoved, onNaming, drag }: RowProps) {
+function WatchRowFrame({ list, code, groupId, index, columns, template, variant, sender, activeRow, selection, editing, menuOpen, swipeOpen, onSwipeOpen, dropBefore, dragging, onMoved, onOpenMenu, drag }: RowProps) {
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
-  const [menu, setMenu] = useState<{ kind: "actions" | "transfer" | "group" | "addGroup"; x: number; y: number } | null>(null);
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const swipeRef = useRef<SwipeGesture | null>(null);
   const suppressClickRef = useRef(false);
-  const root = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const infoQuery = useSymbolInfo(code);
   const info = infoQuery.data;
@@ -163,17 +168,6 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
     if (notice) useSelectionStore.getState().showToast(notice);
     if (variant === "phone") useSelectionStore.getState().setPhoneTab("chart");
   };
-  const openInCell = () => {
-    const layoutStore = useLayoutStore.getState();
-    const senderWindow = sender === null ? undefined : layoutStore.layout.windows.find((w) => w.id === sender);
-    const cellId = useSelectionStore.getState().activeCell;
-    const { notice } = senderWindow && senderWindow.link === null
-      ? layoutStore.setSymbol(cellId, info ?? { code })
-      : layoutStore.sendSymbol(sender, cellId, info ?? { code });
-    if (senderWindow && senderWindow.link === null) selection.set(key);
-    if (notice) useSelectionStore.getState().showToast(notice);
-    if (variant === "phone") useSelectionStore.getState().setPhoneTab("chart");
-  };
   const move = (step: -1 | 1) => {
     useWatchlistStore.getState().moveBy(list.id, row, step);
     onMoved(row);
@@ -188,33 +182,11 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
     const cellId = useSelectionStore.getState().activeCell;
     addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
   };
-  const context = (x: number, y: number) => { button.current?.focus(); setMenu({ kind: "actions", x, y }); };
-  const actionItems = (others: readonly Watchlist[]): MenuItem[] => {
-    const common = symbolRowMenuItems({ name, code, onOpen: openInCell, onCompare: compare });
-    return [
-      common.heading,
-      common.open,
-      common.compare,
-      { kind: "separator" },
-      { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: index === 0, onSelect: top },
-      ...(variant === "phone" ? [
-        { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index === 0, onSelect: () => move(-1) } satisfies MenuItem,
-        { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: last, onSelect: () => move(1) } satisfies MenuItem,
-      ] : []),
-      { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "addGroup" }); } },
-      { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "group" }); } },
-      { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, keepOpen: true, onSelect: () => { button.current?.focus(); setMenu((current) => current && { ...current, kind: "transfer" }); } },
-      common.copyCode,
-      { kind: "separator" },
-      ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),
-      { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: row.groupId === null ? "Del" : undefined, danger: true, onSelect: () => remove(true) },
-    ];
-  };
+  const context = (x: number, y: number, trigger: HTMLElement | null) => { trigger?.focus(); onOpenMenu(row, name, x, y, trigger); };
   const focusNeighbor = (button: HTMLButtonElement, step: -1 | 1) => {
     const all = Array.from(button.closest("aside, section")?.querySelectorAll<HTMLElement>("[data-main]") ?? []);
     all[all.indexOf(button) + step]?.focus();
   };
-  const menuOthers = menu === null ? NO_OTHER_LISTS : useWatchlistStore.getState().lists.filter((l) => l.id !== list.id);
 
   const mainButton = (
     <button
@@ -225,7 +197,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
       aria-labelledby={unknown ? `${ids.name} ${unknownId}` : ids.labelledBy}
       aria-keyshortcuts={variant === "desktop" ? "Alt+ArrowUp Alt+ArrowDown Alt+Home Shift+Enter Delete Shift+F10" : "Alt+ArrowUp Alt+ArrowDown Delete Shift+F10"}
       aria-haspopup="menu"
-      aria-expanded={menu !== null}
+      aria-expanded={menuOpen}
       onClick={() => {
         if (editing) return;
         if (suppressClickRef.current) {
@@ -242,7 +214,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
           e.preventDefault();
           const box = e.currentTarget.getBoundingClientRect();
-          context(box.x, box.bottom);
+          context(box.x, box.bottom, e.currentTarget);
           return;
         }
         if (e.key === "Delete") { e.preventDefault(); remove(); return; }
@@ -283,7 +255,6 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
 
   return (
     <li
-      ref={root}
       data-code={code}
       data-row={rowKey(row)}
       data-group-id={groupId ?? ""}
@@ -307,7 +278,7 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
         useSymbolDragStore.getState().end();
         drag.end();
       }}
-      onContextMenu={variant === "desktop" ? (e) => { e.preventDefault(); context(e.clientX, e.clientY); } : undefined}
+      onContextMenu={variant === "desktop" ? (e) => { e.preventDefault(); context(e.clientX, e.clientY, button.current); } : undefined}
       className={`group relative ${variant === "phone" ? "overflow-x-clip" : listRowFill(active)} ${dragging ? "opacity-40" : ""} ${
         dropBefore ? "shadow-[inset_0_2px_0_var(--accent)]" : index > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : ""
       }`}
@@ -350,10 +321,10 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
             className="icon-btn h-11 w-11"
             aria-label={`${name} 행 동작`}
             aria-haspopup="menu"
-            aria-expanded={menu !== null}
+            aria-expanded={menuOpen}
             onClick={(e) => {
               const box = e.currentTarget.getBoundingClientRect();
-              setMenu({ kind: "actions", x: box.right, y: box.bottom });
+              onOpenMenu(row, name, box.right, box.bottom, e.currentTarget);
             }}
           >
             <MoreIcon />
@@ -375,34 +346,118 @@ function WatchRowFrame({ list, code, groupId, index, last, columns, template, va
           </button>
         </div>
       )}
-      {menu && (menu.kind === "addGroup" ? (
-        <WatchGroupPickerMenu
-          key="addGroup"
-          code={code}
-          name={name}
-          label={`${name} 그룹에 추가`}
-          initialListId={list.id}
-          root={root}
-          style={{ left: menu.x, top: menu.y }}
-          onBack={() => setMenu((current) => current && { ...current, kind: "actions" })}
-          onClose={() => setMenu((current) => current === menu ? null : current)}
-        />
-      ) : (
-        <Menu
-          key={menu.kind}
-          label={`${name} ${MENU_LABEL[menu.kind]}`}
-          root={root}
-          style={{ left: menu.x, top: menu.y }}
-          className="overflow-auto"
-          items={menu.kind === "actions" ? actionItems(menuOthers) : menu.kind === "group" ? groupItems(list, row, onNaming, onMoved) : transferItems(list, row, name, menuOthers)}
-          onClose={() => setMenu((current) => current === menu ? null : current)}
-        />
-      ))}
     </li>
   );
 }
 
 export const WatchRow = memo(WatchRowFrame);
+
+interface WatchRowMenuProps {
+  list: Watchlist;
+  menu: WatchRowMenuState;
+  variant: WatchVariant;
+  sender: WindowId | null;
+  selection: RowPreviewStore;
+  root: RefObject<HTMLElement | null>;
+  focusTarget: RefObject<HTMLElement | null>;
+  onMoved(row: WatchRowRef): void;
+  onNaming: GroupNaming["onNaming"];
+  onChangeKind(kind: WatchRowMenuState["kind"]): void;
+  onClose(restoreFocus: boolean): void;
+}
+
+export function WatchRowMenu({ list, menu, variant, sender, selection, root, focusTarget, onMoved, onNaming, onChangeKind, onClose }: WatchRowMenuProps) {
+  const { row, name } = menu;
+  const { code } = row;
+  const key = rowKey(row);
+  const info = useSymbolInfo(code).data;
+  const lists = useWatchlistStore((s) => s.lists);
+  const others = lists.filter((l) => l.id !== list.id);
+
+  if (menu.kind === "addGroup") {
+    const canGoBack = list.symbols.includes(code);
+    return (
+      <WatchGroupPickerMenu
+        key="addGroup"
+        code={code}
+        name={name}
+        label={`${name} 그룹에 추가`}
+        initialListId={list.id}
+        root={root}
+        focusTarget={focusTarget}
+        style={{ left: menu.x, top: menu.y }}
+        onBack={canGoBack ? () => onChangeKind("actions") : undefined}
+        onClose={onClose}
+      />
+    );
+  }
+
+  const section = row.groupId === null ? ungrouped(list) : list.groups.find((g) => g.id === row.groupId)?.symbols ?? [];
+  const index = section.indexOf(code);
+  const last = index < 0 || index === section.length - 1;
+  const openInCell = () => {
+    const layoutStore = useLayoutStore.getState();
+    const senderWindow = sender === null ? undefined : layoutStore.layout.windows.find((w) => w.id === sender);
+    const cellId = useSelectionStore.getState().activeCell;
+    const { notice } = senderWindow && senderWindow.link === null
+      ? layoutStore.setSymbol(cellId, info ?? { code })
+      : layoutStore.sendSymbol(sender, cellId, info ?? { code });
+    if (senderWindow && senderWindow.link === null) selection.set(key);
+    if (notice) useSelectionStore.getState().showToast(notice);
+    if (variant === "phone") useSelectionStore.getState().setPhoneTab("chart");
+  };
+  const compare = () => {
+    const cellId = useSelectionStore.getState().activeCell;
+    addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), code, name);
+  };
+  const move = (step: -1 | 1) => {
+    useWatchlistStore.getState().moveBy(list.id, row, step);
+    onMoved(row);
+  };
+  const top = () => {
+    useWatchlistStore.getState().move(list.id, row, 0);
+    onMoved(row);
+  };
+  const remove = (wholeList = false) => {
+    const store = useWatchlistStore.getState();
+    const undo = removalUndo(wholeList ? store.removeFromListWithUndo(list.id, code) : store.removeRowWithUndo(list.id, row));
+    if (undo) useSelectionStore.getState().showToast(`${!wholeList && row.groupId !== null ? list.groups.find((g) => g.id === row.groupId)?.name ?? list.name : list.name}에서 뺐습니다: ${name}`, undo);
+  };
+  const actionItems = (): MenuItem[] => {
+    const common = symbolRowMenuItems({ name, code, onOpen: openInCell, onCompare: compare });
+    return [
+      common.heading,
+      common.open,
+      common.compare,
+      { kind: "separator" },
+      { kind: "action", label: "맨 위로", icon: <ArrowIcon dir="up" />, hint: "Alt+Home", disabled: index <= 0, onSelect: top },
+      ...(variant === "phone" ? [
+        { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => move(-1) } satisfies MenuItem,
+        { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: last, onSelect: () => move(1) } satisfies MenuItem,
+      ] : []),
+      { kind: "action", label: "그룹에 추가", icon: <PlusIcon />, keepOpen: true, onSelect: () => onChangeKind("addGroup") },
+      { kind: "action", label: "그룹으로 옮기기", icon: <ListIcon />, keepOpen: true, onSelect: () => onChangeKind("group") },
+      { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, keepOpen: true, onSelect: () => onChangeKind("transfer") },
+      common.copyCode,
+      { kind: "separator" },
+      ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),
+      { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: row.groupId === null ? "Del" : undefined, danger: true, onSelect: () => remove(true) },
+    ];
+  };
+
+  return (
+    <Menu
+      key={menu.kind}
+      label={`${name} ${MENU_LABEL[menu.kind]}`}
+      root={root}
+      focusTarget={focusTarget}
+      style={{ left: menu.x, top: menu.y }}
+      className="overflow-auto"
+      items={menu.kind === "actions" ? actionItems() : menu.kind === "group" ? groupItems(list, row, onNaming, onMoved) : transferItems(list, row, name, others)}
+      onClose={onClose}
+    />
+  );
+}
 
 const MENU_LABEL = { actions: "행 동작", group: "그룹으로 옮기기", transfer: "다른 목록으로" } as const;
 

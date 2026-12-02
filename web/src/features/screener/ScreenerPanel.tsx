@@ -62,7 +62,8 @@ import { DataAgeNote } from "../data-age/DataAgeNote";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useFitted } from "../list/useFitted";
-import { dropPendingOpen, openResult, openResultInCell, pendingResultCode, sendToNewWatchlist } from "./resultActions";
+import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
+import { sendSymbolsToNewWatchlist } from "../watch/membershipActions";
 import { WatchBulkGroupMenu } from "../watch/WatchGroupPickerMenu";
 import { nextResult, resultKeyAction } from "./results";
 
@@ -420,7 +421,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   const newList: MenuItem[] =
     fresh === null
       ? []
-      : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendToNewWatchlist(fresh, codes) }];
+      : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendSymbolsToNewWatchlist(fresh, codes) }];
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const reload = async () => {

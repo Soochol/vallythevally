@@ -38,10 +38,14 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
   const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
   const { shown: columns, hidden } = useFitted(scroller, all, fit);
   const table = useRef<HTMLTableElement>(null);
+  const menuFocusRef = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<RankingMenuState | null>(null);
   const menuRow = menu && rows.find((row) => row.code === menu.code);
   useEffect(() => { if (menu && !menuRow) setMenu(null); }, [menu, menuRow]);
-  const openMenu = (code: SymbolCode, x: number, y: number) => setMenu({ code, kind: "actions", x, y });
+  const openMenu = (code: SymbolCode, x: number, y: number) => {
+    menuFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : scroller.current;
+    setMenu({ code, kind: "actions", x, y });
+  };
   const { onKeyDown, keyShortcuts } = useListCursor({
     items: rows,
     keyOf: (row) => row.code,
@@ -117,7 +121,7 @@ export function RankingTable({ ranking, rows, cursor, watched, onChoose, onOpenI
           })}
         </tbody>
       </table>
-      {menu && menuRow && <RankingRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menuRow)}
+      {menu && menuRow && <RankingRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef} onOpen={() => onOpenInCell(menuRow)}
         onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
         onBack={() => setMenu({ ...menu, kind: "actions" })}
         onClose={() => setMenu((current) => current === menu ? null : current)} />}

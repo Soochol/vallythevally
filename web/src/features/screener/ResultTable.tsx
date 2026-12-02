@@ -253,6 +253,7 @@ interface Props {
 
 export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, scrollerRef, sort, onSort, onSelect, onOpenInCell }: Props) {
   const table = useRef<HTMLTableElement>(null);
+  const menuFocusRef = useRef<HTMLElement | null>(null);
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -308,8 +309,10 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
     }
   }, []);
   const openMenu = useCallback((code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
-    if (restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`)?.focus();
+    const rowButton = table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`) ?? null;
+    if (restoreFocus) rowButton?.focus();
     else blurRowFocus();
+    menuFocusRef.current = restoreFocus ? rowButton : null;
     setMenu({ code, kind: "actions", x, y, restoreFocus });
   }, [blurRowFocus]);
   const menuRow = menu && rows.find((row) => row.symbol === menu.code);
@@ -450,15 +453,9 @@ export const ResultTable = memo(function ResultTable({ screen, asOf, rows, selec
       {bottomSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
     </tbody>
   </table>
-  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} onOpen={() => onOpenInCell(menu.code)}
-    onWatchlists={() => {
-      if (menu.restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus();
-      setMenu({ ...menu, kind: "watchlists" });
-    }}
-    onBack={() => {
-      if (menu.restoreFocus) table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${menu.code}"] button`)?.focus();
-      setMenu({ ...menu, kind: "actions" });
-    }}
+  {menu && menuRow && <ResultRowMenu row={menuRow} menu={menu} root={table} focusTarget={menuFocusRef} onOpen={() => onOpenInCell(menu.code)}
+    onWatchlists={() => setMenu({ ...menu, kind: "watchlists" })}
+    onBack={() => setMenu({ ...menu, kind: "actions" })}
     onClose={() => setMenu((current) => current === menu ? null : current)} />}
   </>;
 });

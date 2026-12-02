@@ -20,6 +20,7 @@ interface Props {
   row: RankingRow;
   menu: RankingMenuState;
   root: RefObject<HTMLElement | null>;
+  focusTarget: RefObject<HTMLElement | null>;
   onOpen(): void;
   onWatchlists(): void;
   onBack(): void;
@@ -31,7 +32,7 @@ function compare(row: RankingRow) {
   addRowToCompare(cellId, chartWindow(useLayoutStore.getState().layout, cellId), row.code, row.name);
 }
 
-export function RankingRowMenu({ row, menu, root, onOpen, onWatchlists, onBack, onClose }: Props) {
+export function RankingRowMenu({ row, menu, root, focusTarget, onOpen, onWatchlists, onBack, onClose }: Props) {
   const lists = useWatchlistStore((s) => s.lists);
   const activeListId = useUiStore((s) => s.prefs.activeWatchlistId);
   if (menu.kind === "watchlists") {
@@ -42,6 +43,7 @@ export function RankingRowMenu({ row, menu, root, onOpen, onWatchlists, onBack, 
         name={row.name}
         label={`${row.name} 관심종목에 넣기`}
         root={root}
+        focusTarget={focusTarget}
         style={{ left: menu.x, top: menu.y }}
         onBack={onBack}
         onClose={onClose}
@@ -59,5 +61,5 @@ export function RankingRowMenu({ row, menu, root, onOpen, onWatchlists, onBack, 
       common.copyCode,
     ]
     : [common.heading, { kind: "action", label: "종목코드 복사", onSelect: () => void copySymbolCode(row.code) }];
-  return <Menu key="actions" label={`${row.name} 행 동작`} root={root} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
+  return <Menu key="actions" label={`${row.name} 행 동작`} root={root} focusTarget={focusTarget} style={{ left: menu.x, top: menu.y }} className="max-h-[60vh] overflow-auto" items={items} onClose={onClose} />;
 }

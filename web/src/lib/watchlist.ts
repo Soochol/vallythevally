@@ -259,7 +259,7 @@ function nextName(items: readonly Named[], prefix: string): string {
 
 export const nextListName = (lists: readonly Watchlist[]): string => nextName(lists, "목록");
 
-export function listNameFrom(lists: readonly Watchlist[], base: string): string {
+export function listNameFrom(lists: readonly { readonly name: string }[], base: string): string {
   const taken = new Set(lists.map((l) => l.name));
   const cut = (room: number) => [...base.trim()].slice(0, room).join("").trim();
   const whole = cut(MAX_WATCHLIST_NAME);

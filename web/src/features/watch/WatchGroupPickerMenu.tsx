@@ -1,15 +1,19 @@
-import { type CSSProperties, type RefObject, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type RefObject, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { groupNameProblem, listNameFrom, MAX_WATCH_GROUPS, ungrouped } from "../../lib/watchlist";
-import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { CloseIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
-import { sendToNewWatchGroup, sendToWatchlistGroup } from "../screener/resultActions";
-import { setCollapsed } from "./groupActions";
-import { removalUndo } from "./removalUndo";
+import {
+  createWatchGroupWithSymbol,
+  removeSymbolFromWatchlist,
+  sendSymbolsToNewWatchGroup,
+  sendSymbolsToWatchGroup,
+  toggleWatchGroup,
+  toggleWatchUngrouped,
+} from "./membershipActions";
 
 const NO_GROUP = "그룹 없음";
 
@@ -25,8 +29,27 @@ export function symbolMembershipHint(lists: readonly Watchlist[], activeListId: 
   return "▸";
 }
 
-function uniqueGroupName(list: Watchlist, base: string): string {
-  return listNameFrom(list.groups.map((g) => ({ id: g.id, name: g.name, symbols: g.symbols, groups: [] })), base);
+function useWatchPickerState(initialListId?: string | null) {
+  const lists = useWatchlistStore((s) => s.lists);
+  const activeId = useUiStore((s) => s.prefs.activeWatchlistId);
+  const defaultList = activeWatchlist(lists, initialListId ?? activeId);
+  const [selectedListId, setSelectedListId] = useState(defaultList.id);
+  const [typed, setTyped] = useState("");
+  const targetList = lists.find((l) => l.id === selectedListId) ?? defaultList;
+  const trimmed = typed.trim();
+  const needle = trimmed.toLocaleLowerCase();
+  const shown = (text: string) => text.toLocaleLowerCase().includes(needle);
+  const matchedGroups = targetList.groups.filter((g) => shown(g.name));
+  const showUngrouped = shown(NO_GROUP);
+  const createProblem = (name: string): string | null =>
+    targetList.groups.length >= MAX_WATCH_GROUPS
+      ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다`
+      : groupNameProblem(targetList, name, null);
+  const selectList = (id: string) => {
+    setSelectedListId(id);
+    setTyped("");
+  };
+  return { lists, targetList, typed, setTyped, trimmed, matchedGroups, showUngrouped, createProblem, selectList };
 }
 
 function PickerHeader({
@@ -44,6 +67,22 @@ function PickerHeader({
   onBack?: () => void;
   onSelectList(id: string): void;
 }) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = -1;
+    if (e.key === "ArrowRight") next = (index + 1) % lists.length;
+    else if (e.key === "ArrowLeft") next = (index - 1 + lists.length) % lists.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = lists.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = lists[next];
+    if (!target) return;
+    onSelectList(target.id);
+    tabRefs.current[next]?.focus();
+  };
+
   return (
     <div className="flex flex-none flex-col gap-1 pb-1">
       <div className="flex items-center gap-1 px-1 pt-0.5">
@@ -52,7 +91,7 @@ function PickerHeader({
             type="button"
             aria-label="뒤로"
             onClick={onBack}
-            className="grid h-6 w-6 flex-none place-items-center rounded-s text-m text-text-2 hover:bg-[var(--hover)] hover:text-text phone:h-9 phone:w-9"
+            className="grid h-6 w-6 flex-none place-items-center rounded-s text-m text-text-2 hover:bg-[var(--hover)] hover:text-text focus-visible:bg-[var(--hover)] focus-visible:text-text phone:h-9 phone:w-9"
           >
             ‹
           </button>
@@ -61,17 +100,20 @@ function PickerHeader({
       </div>
       {lists.length > 1 && (
         <div role="tablist" aria-label="관심종목 목록" className="flex items-center gap-1 overflow-x-auto px-1 pb-0.5">
-          {lists.map((list) => {
+          {lists.map((list, index) => {
             const selected = list.id === selectedListId;
             const groupCount = code ? list.groups.filter((g) => g.symbols.includes(code)).length : 0;
             const inList = code ? list.symbols.includes(code) : false;
             return (
               <button
                 key={list.id}
+                ref={(el) => { tabRefs.current[index] = el; }}
                 type="button"
                 role="tab"
+                tabIndex={selected ? 0 : -1}
                 aria-selected={selected}
                 onClick={() => onSelectList(list.id)}
+                onKeyDown={(e) => onTabKeyDown(e, index)}
                 className={`inline-flex h-6 flex-none items-center gap-1 rounded-m border px-2 text-xs font-[600] phone:h-9 ${
                   selected
                     ? "border-[var(--accent)] bg-accent-soft text-accent"
@@ -96,10 +138,11 @@ interface WatchGroupPickerProps {
   label: string;
   initialListId?: string | null;
   root: RefObject<HTMLElement | null>;
+  focusTarget?: RefObject<HTMLElement | null>;
+  restoreFocus?: boolean;
   style?: CSSProperties;
   className?: string;
   onBack?(): void;
-  onAfterGroupAdd?(listId: string, groupId: string): void;
   onClose(restoreFocus: boolean): void;
 }
 
@@ -109,79 +152,23 @@ export function WatchGroupPickerMenu({
   label,
   initialListId,
   root,
+  focusTarget,
+  restoreFocus,
   style,
   className,
   onBack,
-  onAfterGroupAdd,
   onClose,
 }: WatchGroupPickerProps) {
-  const lists = useWatchlistStore((s) => s.lists);
-  const activeId = useUiStore((s) => s.prefs.activeWatchlistId);
-  const defaultList = activeWatchlist(lists, initialListId ?? activeId);
-  const [selectedListId, setSelectedListId] = useState(defaultList.id);
-  const [typed, setTyped] = useState("");
-  const targetList = lists.find((l) => l.id === selectedListId) ?? defaultList;
-  const trimmed = typed.trim();
-  const needle = trimmed.toLocaleLowerCase();
-  const shown = (text: string) => text.toLocaleLowerCase().includes(needle);
-  const matchedGroups = targetList.groups.filter((g) => shown(g.name));
+  const { lists, targetList, typed, setTyped, trimmed, matchedGroups, showUngrouped, createProblem, selectList } = useWatchPickerState(initialListId);
   const inAnyGroup = targetList.groups.some((g) => g.symbols.includes(code));
   const inList = targetList.symbols.includes(code);
   const isUngrouped = inList && !inAnyGroup;
   const offersNewGroup = trimmed !== "" && !targetList.groups.some((g) => g.name === trimmed);
-  const createProblem = targetList.groups.length >= MAX_WATCH_GROUPS
-    ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다`
-    : groupNameProblem(targetList, trimmed, null);
-
-  const toggleGroup = (groupId: string, groupName: string, included: boolean) => {
-    const store = useWatchlistStore.getState();
-    const selection = useSelectionStore.getState();
-    if (included) {
-      const undo = removalUndo(store.removeRowWithUndo(targetList.id, { code, groupId }));
-      const updated = useWatchlistStore.getState().lists.find((l) => l.id === targetList.id);
-      const stillInGroup = updated?.groups.some((g) => g.symbols.includes(code)) ?? false;
-      selection.showToast(
-        stillInGroup ? `${groupName}에서 뺐습니다: ${name}` : `${groupName}에서 뺐습니다 (그룹 없음에 유지): ${name}`,
-        undo ?? undefined,
-      );
-      return;
-    }
-    const { outcome, undo } = store.put(targetList.id, code, groupId);
-    if (outcome === "added" || outcome === "joined") {
-      setCollapsed(groupId, false);
-      onAfterGroupAdd?.(targetList.id, groupId);
-      selection.showToast(`${name} · ${groupName}에 넣었습니다`, removalUndo(undo) ?? undefined);
-    }
-  };
-
-  const toggleUngrouped = () => {
-    const store = useWatchlistStore.getState();
-    const selection = useSelectionStore.getState();
-    if (isUngrouped) {
-      const undo = removalUndo(store.removeFromListWithUndo(targetList.id, code));
-      selection.showToast(`${targetList.name}에서 뺐습니다: ${name}`, undo ?? undefined);
-      return;
-    }
-    const { outcome, undo } = store.put(targetList.id, code, null);
-    if (outcome === "added") {
-      selection.showToast(`${targetList.name}에 넣었습니다: ${name}`, removalUndo(undo) ?? undefined);
-    }
-  };
+  const problem = offersNewGroup ? createProblem(trimmed) : null;
 
   const createAndAdd = () => {
-    if (createProblem !== null) return;
-    const id = crypto.randomUUID();
-    const { created, undo } = useWatchlistStore.getState().createGroupWithSymbols(targetList.id, id, trimmed, [code]);
-    if (!created) return;
-    setCollapsed(id, false);
-    onAfterGroupAdd?.(targetList.id, id);
-    setTyped("");
-    useSelectionStore.getState().showToast(`${name} · '${trimmed}' 그룹에 넣었습니다`, removalUndo(undo) ?? undefined);
-  };
-
-  const removeFromList = () => {
-    const undo = removalUndo(useWatchlistStore.getState().removeFromListWithUndo(targetList.id, code));
-    if (undo) useSelectionStore.getState().showToast(`${targetList.name}에서 뺐습니다: ${name}`, undo);
+    if (problem !== null) return;
+    if (createWatchGroupWithSymbol(targetList.id, trimmed, code, name)) setTyped("");
   };
 
   const items: MenuItem[] = [
@@ -193,10 +180,10 @@ export function WatchGroupPickerMenu({
         value: g.id,
         hint: `${g.symbols.length}`,
         checked: included,
-        onSelect: () => toggleGroup(g.id, g.name, included),
+        onSelect: () => toggleWatchGroup(targetList.id, g.id, g.name, code, name, included),
       };
     }),
-    ...(shown(NO_GROUP) ? [
+    ...(showUngrouped ? [
       ...(matchedGroups.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
       {
         kind: "check",
@@ -205,7 +192,7 @@ export function WatchGroupPickerMenu({
         checked: isUngrouped,
         disabled: inAnyGroup,
         hint: inAnyGroup ? "다른 그룹에 속함" : `${ungrouped(targetList).length}`,
-        onSelect: toggleUngrouped,
+        onSelect: () => toggleWatchUngrouped(targetList.id, targetList.name, code, name, isUngrouped),
       } satisfies MenuItem,
     ] : []),
     ...(offersNewGroup ? [
@@ -214,8 +201,8 @@ export function WatchGroupPickerMenu({
         kind: "action",
         icon: <PlusIcon />,
         label: `'${trimmed}' 새 그룹 만들고 넣기`,
-        disabled: createProblem !== null,
-        hint: createProblem ?? undefined,
+        disabled: problem !== null,
+        hint: problem ?? undefined,
         keepOpen: true,
         onSelect: createAndAdd,
       } satisfies MenuItem,
@@ -228,7 +215,7 @@ export function WatchGroupPickerMenu({
         label: `${targetList.name}에서 완전히 빼기`,
         danger: true,
         keepOpen: true,
-        onSelect: removeFromList,
+        onSelect: () => removeSymbolFromWatchlist(targetList.id, targetList.name, code, name),
       } satisfies MenuItem,
     ] : []),
   ];
@@ -237,6 +224,8 @@ export function WatchGroupPickerMenu({
     <Menu
       label={label}
       root={root}
+      focusTarget={focusTarget}
+      restoreFocus={restoreFocus}
       style={{ ...style, minWidth: Math.max(248, Number(style?.minWidth) || 0) }}
       className={`max-h-[min(64dvh,420px)] max-w-[calc(100vw-16px)] overflow-auto ${className ?? ""}`}
       header={
@@ -246,10 +235,7 @@ export function WatchGroupPickerMenu({
           selectedListId={targetList.id}
           code={code}
           onBack={onBack}
-          onSelectList={(id) => {
-            setSelectedListId(id);
-            setTyped("");
-          }}
+          onSelectList={selectList}
         />
       }
       filter={{ label: "그룹 찾기", placeholder: "그룹 찾기 또는 새 그룹 이름", value: typed, onChange: setTyped }}
@@ -269,45 +255,46 @@ interface WatchBulkGroupMenuProps {
 }
 
 export function WatchBulkGroupMenu({ codes, suggestedGroupName, root, className, onBack, onClose }: WatchBulkGroupMenuProps) {
-  const lists = useWatchlistStore((s) => s.lists);
-  const activeId = useUiStore((s) => s.prefs.activeWatchlistId);
-  const defaultList = activeWatchlist(lists, activeId);
-  const [selectedListId, setSelectedListId] = useState(defaultList.id);
-  const [typed, setTyped] = useState("");
-  const targetList = lists.find((l) => l.id === selectedListId) ?? defaultList;
-  const trimmed = typed.trim();
-  const needle = trimmed.toLocaleLowerCase();
-  const shown = (text: string) => text.toLocaleLowerCase().includes(needle);
-  const matchedGroups = targetList.groups.filter((g) => shown(g.name));
-  const freshInList = codes.filter((c) => !targetList.symbols.includes(c)).length;
+  const { lists, targetList, typed, setTyped, trimmed, matchedGroups, showUngrouped, createProblem, selectList } = useWatchPickerState();
+  const uniqueCodes = useMemo(() => [...new Set(codes)], [codes]);
+  const freshCounts = useMemo(() => {
+    const listSet = new Set(targetList.symbols);
+    let inListMissing = 0;
+    for (const c of uniqueCodes) if (!listSet.has(c)) inListMissing += 1;
+    const byGroup = new Map<string, number>();
+    for (const g of targetList.groups) {
+      const groupSet = new Set(g.symbols);
+      let missing = 0;
+      for (const c of uniqueCodes) if (!groupSet.has(c)) missing += 1;
+      byGroup.set(g.id, missing);
+    }
+    return { inListMissing, byGroup };
+  }, [targetList, uniqueCodes]);
+
   const candidateName = trimmed !== ""
     ? (targetList.groups.some((g) => g.name === trimmed) ? null : trimmed)
-    : (suggestedGroupName ? uniqueGroupName(targetList, suggestedGroupName) : null);
-  const createProblem = candidateName === null
-    ? null
-    : targetList.groups.length >= MAX_WATCH_GROUPS
-      ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다`
-      : groupNameProblem(targetList, candidateName, null);
+    : (suggestedGroupName ? listNameFrom(targetList.groups, suggestedGroupName) : null);
+  const problem = candidateName === null ? null : createProblem(candidateName);
 
   const items: MenuItem[] = [
     ...matchedGroups.map((g): MenuItem => {
-      const fresh = codes.filter((c) => !g.symbols.includes(c)).length;
+      const fresh = freshCounts.byGroup.get(g.id) ?? 0;
       return {
         kind: "action",
         label: g.name,
         disabled: fresh === 0,
         hint: fresh === 0 ? "모두 있음" : `+${fresh.toLocaleString("ko-KR")}`,
-        onSelect: () => sendToWatchlistGroup(targetList.id, g.id, codes),
+        onSelect: () => sendSymbolsToWatchGroup(targetList.id, g.id, uniqueCodes),
       };
     }),
-    ...(shown(NO_GROUP) ? [
+    ...(showUngrouped ? [
       ...(matchedGroups.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
       {
         kind: "action",
         label: NO_GROUP,
-        disabled: freshInList === 0,
-        hint: freshInList === 0 ? "모두 있음" : `+${freshInList.toLocaleString("ko-KR")}`,
-        onSelect: () => sendToWatchlistGroup(targetList.id, null, codes),
+        disabled: freshCounts.inListMissing === 0,
+        hint: freshCounts.inListMissing === 0 ? "모두 있음" : `+${freshCounts.inListMissing.toLocaleString("ko-KR")}`,
+        onSelect: () => sendSymbolsToWatchGroup(targetList.id, null, uniqueCodes),
       } satisfies MenuItem,
     ] : []),
     ...(candidateName !== null ? [
@@ -316,9 +303,9 @@ export function WatchBulkGroupMenu({ codes, suggestedGroupName, root, className,
         kind: "action",
         icon: <PlusIcon />,
         label: `'${candidateName}' 새 그룹 만들고 보내기`,
-        disabled: createProblem !== null,
-        hint: createProblem ?? undefined,
-        onSelect: () => sendToNewWatchGroup(targetList.id, candidateName, codes),
+        disabled: problem !== null,
+        hint: problem ?? undefined,
+        onSelect: () => sendSymbolsToNewWatchGroup(targetList.id, candidateName, uniqueCodes),
       } satisfies MenuItem,
     ] : []),
   ];
@@ -331,14 +318,11 @@ export function WatchBulkGroupMenu({ codes, suggestedGroupName, root, className,
       className={`max-h-[min(64dvh,420px)] max-w-[calc(100vw-16px)] overflow-auto ${className ?? ""}`}
       header={
         <PickerHeader
-          title={`결과 ${codes.length.toLocaleString("ko-KR")}종목 보내기`}
+          title={`결과 ${uniqueCodes.length.toLocaleString("ko-KR")}종목 보내기`}
           lists={lists}
           selectedListId={targetList.id}
           onBack={onBack}
-          onSelectList={(id) => {
-            setSelectedListId(id);
-            setTyped("");
-          }}
+          onSelectList={selectList}
         />
       }
       filter={{ label: "보낼 그룹 찾기", placeholder: "그룹 찾기 또는 새 그룹 이름", value: typed, onChange: setTyped }}
