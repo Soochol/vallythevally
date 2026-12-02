@@ -244,6 +244,16 @@ pub(crate) fn check_layout(path_id: &str, input: &LayoutInput) -> Result<Vec<Sym
     Ok(nxt)
 }
 
+fn parse_iso_date(text: &str) -> Option<domain::KstDate> {
+    let b = text.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let ymd = [b[0], b[1], b[2], b[3], b[5], b[6], b[8], b[9]];
+    let digits = std::str::from_utf8(&ymd).ok()?;
+    domain::KstDate::parse_yyyymmdd(digits)
+}
+
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
     let (symbol, list, screen) = match &w.content {
         WindowContent::Trades { symbol }
@@ -256,6 +266,23 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         }
         WindowContent::Watchlist { list } => (None, list.as_deref(), None),
         WindowContent::Screener { screen } => (None, None, screen.as_deref()),
+        WindowContent::Similar { last_ref, .. } => {
+            if let Some(last) = last_ref {
+                if domain::StockCode::parse(&last.code.0).is_err() {
+                    return Err(invalid(format!("창 {}의 기준 종목은 주식 코드여야 합니다: {}", w.id.as_str(), last.code.0)));
+                }
+                let Some(start) = parse_iso_date(&last.start) else {
+                    return Err(invalid(format!("창 {}의 기준 시작일은 YYYY-MM-DD 형식이어야 합니다: {}", w.id.as_str(), last.start)));
+                };
+                let Some(end) = parse_iso_date(&last.end) else {
+                    return Err(invalid(format!("창 {}의 기준 종료일은 YYYY-MM-DD 형식이어야 합니다: {}", w.id.as_str(), last.end)));
+                };
+                if start > end {
+                    return Err(invalid(format!("창 {}의 기준 시작일({})이 종료일({})보다 늦습니다", w.id.as_str(), last.start, last.end)));
+                }
+            }
+            return Ok(());
+        }
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
@@ -346,5 +373,55 @@ mod tests {
         assert_eq!(as_http(&too_large), (StatusCode::PAYLOAD_TOO_LARGE, too_large.reason()));
         let invalid = invalid("레이아웃 이름이 비어 있습니다");
         assert_eq!(as_http(&invalid), (StatusCode::BAD_REQUEST, invalid.reason()));
+    }
+
+    #[test]
+    fn similar_window_validates_last_ref_code_and_dates() {
+        let base_chart = api::LayoutWindow {
+            id: api::WindowId::try_from("c1".to_string()).unwrap(),
+            link: Some(api::LinkColor::A),
+            content: WindowContent::Chart {
+                feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                period: api::Period::Day,
+                chart_settings: serde_json::json!({}),
+            },
+        };
+        let make_layout = |content: WindowContent| LayoutInput {
+            id: "L1".into(),
+            name: "유사".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                base_chart.clone(),
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("sim1".to_string()).unwrap(),
+                    link: Some(api::LinkColor::A),
+                    content,
+                },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar { last_ref: None, filters: None })).is_ok());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-03-04".into(), end: "2024-03-08".into() }),
+            filters: Some(api::SimilarWindowFilters::default()),
+        })).is_ok());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("IDX:001".into()), start: "2024-03-04".into(), end: "2024-03-08".into() }),
+            filters: None,
+        })).is_err());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-02-30".into(), end: "2024-03-08".into() }),
+            filters: None,
+        })).is_err());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "20240304".into(), end: "2024-03-08".into() }),
+            filters: None,
+        })).is_err());
+        assert!(check_layout("L1", &make_layout(WindowContent::Similar {
+            last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: "2024-03-10".into(), end: "2024-03-08".into() }),
+            filters: None,
+        })).is_err());
     }
 }

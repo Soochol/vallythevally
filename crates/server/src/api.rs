@@ -2402,6 +2402,117 @@ pub enum BrokerCards {
     Numbers,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SimilarVolumeFilter {
+    #[default]
+    Off,
+    Similar,
+    Spike,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SimilarSlopeFilter {
+    #[default]
+    Off,
+    Same,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SimilarDirectionFilter {
+    #[default]
+    All,
+    Most,
+    Any,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum SimilarPeriodFilter {
+    #[default]
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "3y")]
+    ThreeYears,
+    #[serde(rename = "1y")]
+    OneYear,
+    #[serde(rename = "6m")]
+    SixMonths,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum SimilarScopeFilter {
+    #[default]
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "market")]
+    Market,
+    #[serde(rename = "self")]
+    SelfOnly,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SimilarLastRef {
+    pub code: SymbolCode,
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SimilarWindowFilters {
+    #[serde(default = "default_true")]
+    pub align: bool,
+    #[serde(default)]
+    pub pos: bool,
+    #[serde(default)]
+    pub dtw: bool,
+    #[serde(default)]
+    pub vol: SimilarVolumeFilter,
+    #[serde(default)]
+    pub slope: SimilarSlopeFilter,
+    #[serde(default)]
+    pub slope60: bool,
+    #[serde(default)]
+    pub bar_position: bool,
+    #[serde(default)]
+    pub dir: SimilarDirectionFilter,
+    #[serde(default)]
+    pub period: SimilarPeriodFilter,
+    #[serde(default)]
+    pub scope: SimilarScopeFilter,
+}
+
+impl Default for SimilarWindowFilters {
+    fn default() -> Self {
+        Self {
+            align: true,
+            pos: false,
+            dtw: false,
+            vol: SimilarVolumeFilter::Off,
+            slope: SimilarSlopeFilter::Off,
+            slope60: false,
+            bar_position: false,
+            dir: SimilarDirectionFilter::All,
+            period: SimilarPeriodFilter::All,
+            scope: SimilarScopeFilter::All,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[ts(export)]
@@ -2471,6 +2582,14 @@ pub enum WindowContent {
     #[serde(rename = "tape_matrix")]
     TapeMatrix,
     Whale,
+    Similar {
+        #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        last_ref: Option<SimilarLastRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        filters: Option<SimilarWindowFilters>,
+    },
 }
 
 fn default_order_venue() -> Venue {
