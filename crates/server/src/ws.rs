@@ -12,7 +12,7 @@ use futures::{SinkExt, StreamExt};
 
 use crate::api::{ClientMessage, FeedKind, ServerMessage, SubErrorCode, SymbolCode};
 use crate::collector::DaemonNotice;
-use crate::http::AppState;
+use crate::http::{AppState, WsConnectionGuard};
 use crate::market::hub::HubHandle;
 use crate::market::outbox::Outbox;
 use crate::system_routes::kiwoom_status;
@@ -20,13 +20,26 @@ use crate::market::{ConnId, SubId};
 
 /// 구독 하나에 `bar`는 초당 10회까지다.
 pub const BAR_FLUSH: Duration = Duration::from_millis(100);
+const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+enum WriterState {
+    Running,
+    Exited,
+}
 
 pub async fn upgrade(State(st): State<Arc<AppState>>, ws: WebSocketUpgrade) -> Response {
     let hub = st.hub.clone();
-    ws.on_upgrade(move |socket| serve(socket, st, hub))
+    let guard = st.track_ws();
+    ws.on_upgrade(move |socket| serve(socket, st, hub, guard))
 }
 
-async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
+async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard: WsConnectionGuard) {
+    let mut shutdown = st.subscribe_shutdown();
+    if *shutdown.borrow_and_update() {
+        let _ = tokio::time::timeout(WS_CLOSE_TIMEOUT, socket.close()).await;
+        return;
+    }
     let outbox = Outbox::new();
     let conn = hub.connect(outbox.clone());
     let (sink, mut incoming) = socket.split();
@@ -43,18 +56,19 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
     let mut market_source_sent = st.market_control.snapshot();
     send_account(&st, &hub, conn).await;
     hub.send_to(conn, ServerMessage::MarketSource { status: market_source_sent.clone() });
-    loop {
+    let writer_state = loop {
         tokio::select! {
+            _ = wait_for_shutdown(&mut shutdown) => break WriterState::Running,
             changed = account_changes.changed() => {
                 if changed.is_err() {
-                    break;
+                    break WriterState::Running;
                 }
                 send_account(&st, &hub, conn).await;
             }
             changed = setup_changes.recv() => match changed {
                 Ok(kinds) => hub.send_to(conn, ServerMessage::SetupChanged { kinds }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => hub.send_to(conn, ServerMessage::SetupChanged { kinds: setup::DocumentKind::ALL.to_vec() }),
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
             },
             notice = next_collector_notice(&mut collector_notices) => match notice {
                 Ok(notice) => send_collector_notice(&st, &hub, conn, notice),
@@ -64,7 +78,7 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
             changed = trading_changes.recv() => match changed {
                 Ok(changed) => hub.send_to(conn, ServerMessage::TradingAccountChanged { account_ref: changed.account_ref, fill: changed.fill }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
             },
             changed = auto_order_changes.recv() => match changed {
                 Ok(crate::trading::AutoOrderBroadcast::Updated(rule)) => hub.send_to(conn, ServerMessage::AutoOrderUpdated { rule: Box::new(rule) }),
@@ -72,7 +86,7 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
                 Ok(crate::trading::AutoOrderBroadcast::Removed(id)) => hub.send_to(conn, ServerMessage::AutoOrderRemoved { id }),
                 Ok(crate::trading::AutoOrderBroadcast::MasterChanged(enabled)) => hub.send_to(conn, ServerMessage::AutoOrderMasterChanged { enabled }),
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
             },
             event = accumulate_events.recv() => match event {
                 Ok(crate::accumulate::AccumulateEvent::Changed) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
@@ -82,17 +96,17 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
                     let dto = crate::accumulate::run_to_api(&st, &run);
                     hub.send_to(conn, ServerMessage::AccumulateRunRecorded { run: Box::new(dto) });
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break WriterState::Running,
             },
             changed = link_changes.changed() => {
                 if changed.is_err() {
-                    break;
+                    break WriterState::Running;
                 }
                 hub.send_to(conn, ServerMessage::KiwoomLink { status: kiwoom_status(&st) });
             }
             changed = market_source_changes.changed() => {
                 if changed.is_err() {
-                    break;
+                    break WriterState::Running;
                 }
                 let status = market_source_changes.borrow_and_update().clone();
                 if status != market_source_sent {
@@ -102,14 +116,21 @@ async fn serve(socket: WebSocket, st: Arc<AppState>, hub: HubHandle) {
             }
             msg = incoming.next() => match msg {
                 Some(Ok(Message::Text(text))) => on_text(&hub, &outbox, conn, text.as_str()),
-                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break WriterState::Running,
                 Some(Ok(_)) => {}
             },
-            _ = &mut writer => break,
+            _ = &mut writer => break WriterState::Exited,
         }
-    }
+    };
     hub.disconnect(conn);
     outbox.close();
+    if matches!(writer_state, WriterState::Running) && tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
+        writer.abort();
+    }
+}
+
+async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    let _ = shutdown.wait_for(|stop| *stop).await;
 }
 
 async fn next_collector_notice(notices: &mut Option<tokio::sync::broadcast::Receiver<DaemonNotice>>) -> Result<DaemonNotice, tokio::sync::broadcast::error::RecvError> {

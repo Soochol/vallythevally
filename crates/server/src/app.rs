@@ -20,7 +20,7 @@ use crate::bars::BarService;
 use crate::clock::{Clock, next_daily};
 use crate::config::Config;
 use crate::db::AppDb;
-use crate::http::{AppState, router};
+use crate::http::{AppState, Shutdown, router};
 use crate::instance::InstanceLock;
 use crate::market::hub::MarketHub;
 use crate::kis::feed::{KisConnect, KisFeedParts};
@@ -185,6 +185,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     let collected_store = crate::collected_store::CollectedStore::new();
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
+    let shutdown = Shutdown::new();
     Arc::new(AppState {
         symbols,
         bars,
@@ -226,6 +227,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         program_trades: Arc::new(crate::intraday_feed::ProgramTradeCache::with_generation(generation.clone())),
         daily_program: Arc::new(crate::micro_series::DailyProgramCache::with_generation(generation.clone())),
         generation,
+        shutdown,
     })
 }
 
@@ -288,29 +290,43 @@ pub struct Started {
 async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     let Ok(adapters) = Adapters::production(&config) else { return ExitCode::from(1) };
     let Ok(started) = start(&config, lock, adapters).await else { return ExitCode::from(1) };
+    let watchdog = match config.watchdog {
+        Some(watchdog_config) => match crate::watchdog::spawn(tokio::runtime::Handle::current(), watchdog_config) {
+            Ok(guard) => Some(guard),
+            Err(e) => {
+                tracing::error!(error = %e, "워치독 스레드를 시작할 수 없습니다");
+                return ExitCode::from(1);
+            }
+        },
+        None => None,
+    };
     started.state.keys.connect_at_start();
     tracing::info!(static_dir = %config.static_dir.display(), "요청을 받기 시작합니다");
-    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let shutdown_state = started.state.clone();
     tokio::spawn(async move {
         shutdown_signal().await;
-        stop.send_replace(true);
+        shutdown_state.begin_shutdown();
     });
     let wait_for_stop = |mut stopped: tokio::sync::watch::Receiver<bool>| async move {
         let _ = stopped.wait_for(|stop| *stop).await;
     };
-    let operator = axum::serve(started.listener, started.router).with_graceful_shutdown(wait_for_stop(stopped.clone()));
+    let operator = axum::serve(started.listener, started.router).with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown()));
     let public = async {
         match started.public {
             Some(public) => {
                 let router = public.router();
                 axum::serve(public.listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
-                    .with_graceful_shutdown(wait_for_stop(stopped.clone()))
+                    .with_graceful_shutdown(wait_for_stop(started.state.subscribe_shutdown()))
                     .await
             }
             None => Ok(()),
         }
     };
     let (operator, public) = tokio::join!(operator, public);
+    started.state.wait_for_ws_drain(crate::ws::WS_DRAIN_TIMEOUT).await;
+    if let Some(guard) = watchdog {
+        guard.stop();
+    }
     if let Err(e) = operator.and(public) {
         tracing::error!(error = %e, "서버가 멈췄습니다");
         return ExitCode::from(1);

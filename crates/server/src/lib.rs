@@ -65,5 +65,6 @@ pub mod setup_documents;
 pub mod strategies;
 pub mod user_routes;
 pub mod userdata;
+pub mod watchdog;
 pub mod write_guard;
 pub mod ws;

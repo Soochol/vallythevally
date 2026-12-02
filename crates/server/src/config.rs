@@ -209,6 +209,9 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_SHARED_DATA_POLL_MILLIS",
     "VALLY_HOGA_DATA_DIR",
     "VALLY_HOGA_ARCHIVE_DIR",
+    "VALLY_WATCHDOG_TIMEOUT_SECS",
+    "VALLY_WATCHDOG_INTERVAL_SECS",
+    "VALLY_WATCHDOG_DUMP_DIR",
 ];
 
 #[derive(Debug, Clone)]
@@ -258,6 +261,7 @@ pub struct Config {
     pub hoga_data_dir: Option<PathBuf>,
     pub hoga_archive_dir: Option<PathBuf>,
     pub assist: crate::script_assist::AssistSettings,
+    pub watchdog: Option<crate::watchdog::WatchdogConfig>,
 }
 
 fn hoga_data_dir(vars: &BTreeMap<String, String>) -> Result<Option<PathBuf>, ConfigError> {
@@ -315,6 +319,30 @@ fn screener_snapshot_stale_limit(vars: &BTreeMap<String, String>) -> Result<Dura
             _ => Err(ConfigError(format!("VALLY_SCREENER_SNAPSHOT_STALE_SECS는 1 이상의 정수입니다: {s}"))),
         },
     }
+}
+
+fn watchdog_config(vars: &BTreeMap<String, String>, db_path: &Path) -> Result<Option<crate::watchdog::WatchdogConfig>, ConfigError> {
+    let interval = match vars.get("VALLY_WATCHDOG_INTERVAL_SECS").filter(|v| !v.is_empty()) {
+        None => crate::watchdog::DEFAULT_INTERVAL,
+        Some(s) => match s.parse::<u64>() {
+            Ok(secs) if (1..=crate::watchdog::MAX_INTERVAL_SECS).contains(&secs) => Duration::from_secs(secs),
+            _ => return Err(ConfigError(format!("VALLY_WATCHDOG_INTERVAL_SECS는 1~{} 정수입니다: {s}", crate::watchdog::MAX_INTERVAL_SECS))),
+        },
+    };
+    let timeout = match vars.get("VALLY_WATCHDOG_TIMEOUT_SECS").filter(|v| !v.is_empty()).map(String::as_str) {
+        None => Some(crate::watchdog::DEFAULT_TIMEOUT),
+        Some("0") | Some("off") => None,
+        Some(s) => match s.parse::<u64>() {
+            Ok(secs) if (1..=crate::watchdog::MAX_TIMEOUT_SECS).contains(&secs) => Some(Duration::from_secs(secs)),
+            _ => return Err(ConfigError(format!("VALLY_WATCHDOG_TIMEOUT_SECS는 1~{} 정수이거나 0, off입니다: {s}", crate::watchdog::MAX_TIMEOUT_SECS))),
+        },
+    };
+    let dump_dir = vars
+        .get("VALLY_WATCHDOG_DUMP_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| db_path.with_file_name(crate::watchdog::DEFAULT_DUMP_DIR_NAME));
+    Ok(timeout.map(|timeout| crate::watchdog::WatchdogConfig { interval, timeout, dump_dir }))
 }
 
 const RETIRED_FINANCIAL_KEYS: &[&str] = &["OPENDART_API_KEY", "VALLY_FINANCIAL_AUTOMATIC", "VALLY_DART_BASE_URL", "VALLY_KIND_BASE_URL"];
@@ -455,6 +483,7 @@ impl Config {
         let shared_data = shared_data_settings(&vars)?;
         let hoga_data_dir = hoga_data_dir(&vars)?;
         let hoga_archive_dir = hoga_archive_dir(&vars)?;
+        let watchdog = watchdog_config(&vars, &db_path)?;
         let public = crate::public::settings::PublicSettings::from_vars(crate::public::settings::Inputs { vars: &vars, operator_bind: bind.socket_addr(), mock, connector_mode: account_server_url.is_some(), default_account_db: db_path.with_file_name("public-accounts.db") })?;
         if public.is_some() && shared_data.is_none() {
             return Err(ConfigError("공개 리스너(VALLY_PUBLIC_BIND, VALLY_PUBLIC_ORIGIN)를 켜면 VALLY_SHARED_DATA_DIR도 적어야 합니다. 공개 요청은 공용 자료 폴더에서만 읽고 키움을 부르지 않습니다".into()));
@@ -528,6 +557,7 @@ impl Config {
             db_path,
             log_filter: vars.get("VALLY_LOG").cloned().unwrap_or_else(|| "info".to_owned()),
             assist,
+            watchdog,
         };
         let mut config = config;
         config.kis_token_path = match vars.get("VALLY_KIS_TOKEN_PATH") {
@@ -1560,5 +1590,90 @@ mod tests {
             let error = start_kis(&same).expect_err(other).to_string();
             assert!(error.contains("VALLY_KIS_TOKEN_PATH"), "{other}: {error}");
         }
+    }
+
+    #[test]
+    fn watchdog_settings_default_override_disable_and_validate_without_unknown_key_warnings() {
+        let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
+        let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            config.watchdog,
+            Some(crate::watchdog::WatchdogConfig {
+                interval: crate::watchdog::DEFAULT_INTERVAL,
+                timeout: crate::watchdog::DEFAULT_TIMEOUT,
+                dump_dir: PathBuf::from("/srv/vally/watchdog-dumps"),
+            })
+        );
+
+        let mut custom = vars(&REAL);
+        custom.extend(vars(&[
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", "45"),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", "3"),
+            ("VALLY_WATCHDOG_DUMP_DIR", "/tmp/custom-dumps"),
+        ]));
+        let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            config.watchdog,
+            Some(crate::watchdog::WatchdogConfig {
+                interval: Duration::from_secs(3),
+                timeout: Duration::from_secs(45),
+                dump_dir: PathBuf::from("/tmp/custom-dumps"),
+            })
+        );
+
+        for disabled in ["0", "off"] {
+            let mut off = vars(&REAL);
+            off.insert("VALLY_WATCHDOG_TIMEOUT_SECS".into(), disabled.into());
+            let (config, warnings) = Config::from_vars(file.clone(), off, lock, token, key, account).unwrap();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(config.watchdog, None, "{disabled}");
+        }
+
+        let over_timeout = (crate::watchdog::MAX_TIMEOUT_SECS + 1).to_string();
+        let over_interval = (crate::watchdog::MAX_INTERVAL_SECS + 1).to_string();
+        let u64_max = u64::MAX.to_string();
+        for (name, value) in [
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", "-1"),
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", "abc"),
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", over_timeout.as_str()),
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", u64_max.as_str()),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", "0"),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", "-5"),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", "abc"),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", over_interval.as_str()),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", u64_max.as_str()),
+        ] {
+            let mut bad = vars(&REAL);
+            bad.insert(name.into(), value.into());
+            let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(&format!("{name}={value}"));
+            assert!(err.0.contains("1~3600"), "{name}={value}: {}", err.0);
+        }
+
+        let max_timeout = crate::watchdog::MAX_TIMEOUT_SECS.to_string();
+        let max_interval = crate::watchdog::MAX_INTERVAL_SECS.to_string();
+        let mut at_max = vars(&REAL);
+        at_max.extend(vars(&[
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", max_timeout.as_str()),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", max_interval.as_str()),
+        ]));
+        let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            config.watchdog,
+            Some(crate::watchdog::WatchdogConfig {
+                interval: Duration::from_secs(crate::watchdog::MAX_INTERVAL_SECS),
+                timeout: Duration::from_secs(crate::watchdog::MAX_TIMEOUT_SECS),
+                dump_dir: PathBuf::from("/srv/vally/watchdog-dumps"),
+            })
+        );
+
+        let mut off_with_bad_interval = vars(&REAL);
+        off_with_bad_interval.extend(vars(&[
+            ("VALLY_WATCHDOG_TIMEOUT_SECS", "off"),
+            ("VALLY_WATCHDOG_INTERVAL_SECS", "0"),
+        ]));
+        assert!(Config::from_vars(file, off_with_bad_interval, lock, token, key, account).is_err());
     }
 }
