@@ -283,7 +283,7 @@
   .bt-trades-split > .bt-trace,
   .bt-trades-split > .bt-trace-empty {
     position: sticky;
-    top: 0;
+    top: var(--bt-head-h, 0px);
     order: 0;
   }
 }

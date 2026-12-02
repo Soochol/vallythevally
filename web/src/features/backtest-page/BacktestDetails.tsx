@@ -7,8 +7,7 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { ApiRequestError } from "../../api/http";
 import { useLinkSymbol, useSendSymbol } from "../pages/sendSymbol";
 import { direction } from "./compare";
-import { inMonth } from "./curves";
-import { pageOf, reasonCounts, reasonText, sortedBy, tradeKey, type SortKey, type TradeView } from "./trades";
+import { pageOf, reasonText, sortedBy, tradeKey, type ReasonKey, type SortKey, type TradeView } from "./trades";
 import { TraceChart } from "./TraceChart";
 
 export const TRADES_PER_PAGE = 50;
@@ -29,6 +28,7 @@ const COLUMNS: Array<{ label: string; sort?: SortKey }> = [
 interface TradesTableProps {
   result: BacktestResult;
   listed: BacktestTrade[];
+  counts: Array<{ key: ReasonKey; label: string; count: number }>;
   view: TradeView;
   onView: (view: TradeView) => void;
   selected: BacktestTrade | null;
@@ -37,7 +37,7 @@ interface TradesTableProps {
   onClearMonth: () => void;
 }
 
-export function TradesTable({ result, listed, view, onView, selected, onSelect, month, onClearMonth }: TradesTableProps) {
+export function TradesTable({ result, listed, counts, view, onView, selected, onSelect, month, onClearMonth }: TradesTableProps) {
   const [page, setPage] = useState(0);
   const [pagedFor, setPagedFor] = useState(listed);
   if (pagedFor !== listed) {
@@ -45,7 +45,7 @@ export function TradesTable({ result, listed, view, onView, selected, onSelect, 
     setPage(pageOf(listed, selected, TRADES_PER_PAGE) ?? 0);
   }
   const body = useRef<HTMLTableSectionElement>(null);
-  const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
+  const inView = counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR");
   if (result.trades.length === 0) return <p className="bt-muted">거래가 없습니다.</p>;
   const pages = Math.max(1, Math.ceil(listed.length / TRADES_PER_PAGE));
   const shown = listed.slice(page * TRADES_PER_PAGE, (page + 1) * TRADES_PER_PAGE);
@@ -68,7 +68,7 @@ export function TradesTable({ result, listed, view, onView, selected, onSelect, 
         <p className="bt-filter-row">
           <span className="bt-num">
             {loaded}
-            {month}에 진입하거나 청산한 거래 {counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR")}건
+            {month}에 진입하거나 청산한 거래 {inView}건
           </span>
           <button type="button" className="bt-tool" onClick={onClearMonth}>
             {month} 거르기 풀기
@@ -77,7 +77,7 @@ export function TradesTable({ result, listed, view, onView, selected, onSelect, 
       )}
       <div className="bt-chips" role="group" aria-label="청산 사유로 거르기">
         <button type="button" className="bt-chip" aria-pressed={view.reason === null} onClick={() => onView({ ...view, reason: null })}>
-          전체 <span className="bt-num">{counts.reduce((sum, c) => sum + c.count, 0).toLocaleString("ko-KR")}</span>
+          전체 <span className="bt-num">{inView}</span>
         </button>
         {counts.map((c) => (
           <button key={c.key} type="button" className="bt-chip" data-reason={c.key} aria-pressed={view.reason === c.key} onClick={() => onView({ ...view, reason: view.reason === c.key ? null : c.key })}>

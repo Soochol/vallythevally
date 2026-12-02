@@ -20,7 +20,7 @@ export const reasonOf = (trade: BacktestTrade): ReasonKey => trade.reason ?? "op
 
 export const reasonText = (trade: BacktestTrade) => (trade.reason ? (trade.label ?? REASON_LABEL[trade.reason]) : "—");
 
-export const tradeKey = (trade: BacktestTrade) => `${trade.code}|${trade.entryDate}|${trade.exitDate ?? ""}|${trade.quantity}`;
+export const tradeKey = (trade: BacktestTrade) => `${trade.code}|${trade.entryDate}|${trade.exitDate ?? ""}|${trade.quantity}|${trade.exitPrice ?? ""}|${trade.reason ?? ""}`;
 
 export type SortKey = "name" | "entry" | "exit" | "return" | "reason" | "held";
 
@@ -45,7 +45,7 @@ const SORT_VALUE: Record<SortKey, (trade: BacktestTrade) => SortValue> = {
   entry: (t) => t.entryDate,
   exit: (t) => t.exitDate,
   return: (t) => t.returnPct,
-  reason: (t) => reasonText(t),
+  reason: (t) => (t.reason ? reasonText(t) : null),
   held: (t) => t.barsHeld,
 };
 
