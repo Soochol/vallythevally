@@ -82,12 +82,10 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
           <GearIcon size={20} />
           <span>시스템 설정</span>
         </button>
-        {!publicMode && (
-          <button type="button" className={MORE_ROW} onClick={downloadSnapshot}>
-            <CameraIcon size={20} />
-            <span>차트 이미지 내려받기</span>
-          </button>
-        )}
+        <button type="button" className={MORE_ROW} onClick={downloadSnapshot}>
+          <CameraIcon size={20} />
+          <span>차트 이미지 내려받기</span>
+        </button>
       </div>
       <div className="flex flex-none items-center justify-between border-t border-line px-4 py-1 text-xs text-text-3">
         <Attribution text="Lightweight Charts™" className="inline-flex min-h-11 items-center text-text-3 underline underline-offset-2" />

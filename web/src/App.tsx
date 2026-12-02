@@ -25,7 +25,6 @@ import { ScreenDialog } from "./features/screen-dialog/ScreenDialog";
 import { PhoneScreener } from "./features/screener/ScreenerPanel";
 import { Landing } from "./features/landing/Landing";
 import { PublicSetupWizard } from "./public-mode/PublicSetupWizard";
-import { PublicUnavailable } from "./public-mode/PublicUnavailable";
 import { usePublicMode } from "./public-mode/serverMode";
 import { SetupWizard } from "./features/setup-wizard/SetupWizard";
 import { needsChoice, useWizardOpening, useWizardStore, wizardVisible } from "./features/setup-wizard/wizardOpen";
@@ -98,7 +97,6 @@ function ChartScreen({ page }: { page: PageId }) {
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const publicMode = usePublicMode();
   const [phoneStatus, setPhoneStatus] = useState<{ cellId: WindowId; status: CellStatus } | null>(null);
   const status: CellStatus = phoneStatus?.cellId === cellId ? phoneStatus.status : { kind: "loading" };
 
@@ -159,7 +157,7 @@ function ChartScreen({ page }: { page: PageId }) {
         <>
           <main aria-label="칸" inert={!onWorkspace} className={"grid min-h-0 min-w-0 grid-cols-1 grid-rows-1 [grid-area:grid]" + (onWorkspace ? "" : " invisible")}>
             <WindowVisibleProvider value={onWorkspace}>
-              {publicMode ? <PublicUnavailable /> : <ChartCell key={cellId} cellId={cellId} status={status} onStatus={(next) => setPhoneStatus({ cellId, status: next })} />}
+              <ChartCell key={cellId} cellId={cellId} status={status} onStatus={(next) => setPhoneStatus({ cellId, status: next })} />
             </WindowVisibleProvider>
           </main>
           {shownPage && <PageStage page={shownPage} />}

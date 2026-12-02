@@ -45,7 +45,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const exploreActive = replayMode === "explore";
   const tickActive = replayMode === "tick" && activeTick !== null;
   const replayActive = exploreActive || tickActive;
-  const canShowReplayEntry = replayMode !== null && !isIndex && !publicMode;
+  const canShowReplayEntry = replayMode !== null && !isIndex;
   const phoneReplayMode: ReplayToolbarMode | null = replayMode === null ? null : tickActive ? "tick" : exploreActive ? "explore" : "idle";
   const exploreTarget = useExploreReplayTarget(exploreActive);
   const phoneBarState: ReplayBarState | null = tickActive && activeTick !== null
@@ -84,7 +84,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
           <div className="flex flex-none items-center gap-1.5 phone-land:hidden">
             {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
             <VenuePicker variant="phone" />
-            {!isIndex && !publicMode && (
+            {!isIndex && (
               <button
                 type="button"
                 className="inline-flex h-11 min-w-11 flex-none items-center justify-center gap-1 rounded-pill border border-line bg-hover px-3 text-s font-[600] text-text hover:bg-raised"

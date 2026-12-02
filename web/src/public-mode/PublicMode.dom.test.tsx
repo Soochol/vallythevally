@@ -60,7 +60,7 @@ test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 단�
     </>,
   );
 
-  expect(screen.getByTestId("public-unavailable").textContent).toContain("실시간·차트 연결은 준비 중입니다");
+  expect(screen.getByTestId("public-unavailable").textContent).toContain("주문·계좌 연결은 준비 중입니다");
   expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();
   expect(screen.queryByRole("tab", { name: "일반" })).toBeNull();

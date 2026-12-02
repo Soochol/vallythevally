@@ -5,6 +5,9 @@ import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { readFeedHubUrl } from "../feed/config";
 import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { startHubFeed } from "../feed/start";
+import type { ServerModeKind } from "../api/generated/ServerModeKind";
+import { markFeedHub } from "../public-mode/feedHub";
+import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, settledFeedRoute } from "../public-mode/restFeeds";
 import { receiveAccountPush } from "./account";
 import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
@@ -17,10 +20,17 @@ import { WhaleBook } from "./whaleBook";
 export const marketSocket = new MarketSocket({ url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
 
 const feedHubUrl = readFeedHubUrl();
-if (feedHubUrl) {
-  const hubFeed = startHubFeed(feedHubUrl);
-  marketSocket.routeFeeds(hubFeedRoute(hubFeed));
-  marketSocket.routeBars(hubBarRoute(hubFeed));
+const hubFeed = feedHubUrl ? startHubFeed(feedHubUrl) : null;
+markFeedHub(hubFeed !== null);
+const hubFeeds = hubFeed ? hubFeedRoute(hubFeed) : null;
+const hubBars = hubFeed ? hubBarRoute(hubFeed) : null;
+marketSocket.routeFeeds(hubFeeds);
+marketSocket.routeBars(hubBars);
+
+export function startRealtime(mode: ServerModeKind): void {
+  if (mode === "local") return marketSocket.start();
+  marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
+  marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, settledFeedRoute()));
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });

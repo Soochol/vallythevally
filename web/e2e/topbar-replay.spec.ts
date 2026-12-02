@@ -569,7 +569,7 @@ test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 �
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("390×844 모바일에서는 복기 권한 없음·지수 종목·공개 모드에서 호가 복기 진입 버튼을 숨긴다", async ({ page, scenario }) => {
+test("390×844 모바일에서는 복기 권한 없음·지수 종목에서 호가 복기 진입 버튼을 숨기고 공개 모드에서는 보인다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto(`/?symbol=${CODE}`);
@@ -588,9 +588,8 @@ test("390×844 모바일에서는 복기 권한 없음·지수 종목·공개 �
   scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
   await page.goto(`/?symbol=${CODE}`);
   await expect(page.getByRole("banner").getByRole("button", { name: /삼성전자/ })).toBeVisible();
-  await expect(page.getByTestId("phone-replay-toggle")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "호가 복기", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "호가", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("phone-replay-toggle")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "호가", exact: true })).toBeVisible();
 });
 
 test.describe("844×390 휴대폰 가로 호가 복기 버튼 숨김", () => {

@@ -11,7 +11,7 @@ export interface PublicSession {
   createdAt: number;
 }
 
-const UNAVAILABLE_API = /^\/api\/(ws|bars|quotes|account|system|trading)(\/|$)|^\/api\/symbols\/[^/]+\/day-summary$/;
+const UNAVAILABLE_API = /^\/api\/(ws|account|system|trading)(\/|$)/;
 
 const refusal = (status: number, code: ApiError["error"]["code"], message: string): FixtureReply => ({
   status,
