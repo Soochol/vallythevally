@@ -211,7 +211,7 @@ async function measureMorphGeometry(page: Page) {
   });
 }
 
-test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고 상태 전환 내내 폭·재생 버튼 x 0px 변동과 인라인 설정·단축키·reducedMotion을 지킨다", async ({ page, scenario }) => {
+test("상단 바 호가 복기 버튼이 검색창 왼쪽의 간단한 툴바로 모핑하고 상태 전환 내내 폭·재생 버튼 x 0px 변동과 더 보기 판 설정·단축키·reducedMotion을 지킨다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -222,6 +222,17 @@ test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고
   const morphToolbar = slot.getByRole("toolbar", { name: "호가 복기 툴바" });
   const search = slot.locator(".shell-search");
   const clock = slot.getByTestId("topbar-clock");
+  const more = morphToolbar.getByTestId("tick-replay-more");
+  const panel = page.getByTestId("tick-replay-more-panel");
+  const openMore = async () => {
+    if ((await panel.count()) === 0) await more.click();
+    await expect(panel).toBeVisible();
+  };
+  const closeMore = async () => {
+    if ((await panel.count()) > 0) await more.click();
+    await expect(panel).toHaveCount(0);
+    await morphToolbar.focus();
+  };
 
   await expect(replay).toBeVisible();
   await expect(replay).toHaveText("호가 복기");
@@ -255,12 +266,17 @@ test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고
   await expect(morphToolbar).toBeFocused();
   await expect(clock).toBeHidden();
   await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
-  await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
   await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+  await expect(search).toBeVisible();
+  await expect(search).toContainText("삼성전자");
+  const morphBox = (await slot.locator(".replay-morph").boundingBox())!;
+  const keptSearch = (await search.boundingBox())!;
+  expect(keptSearch.width).toBeGreaterThan(120);
+  expect(morphBox.x + morphBox.width).toBeLessThanOrEqual(keptSearch.x + 0.5);
 
   const baseline = await measureMorphGeometry(page);
-  expect(baseline.morphW).toBeGreaterThanOrEqual(700);
-  expect(baseline.morphW).toBeLessThanOrEqual(760.5);
+  expect(baseline.morphW).toBeGreaterThanOrEqual(400);
+  expect(baseline.morphW).toBeLessThanOrEqual(520.5);
   const assertZeroDelta = async (label: string) => {
     const now = await measureMorphGeometry(page);
     expect(Math.abs(now.morphW - baseline.morphW), `${label}: morphW`).toBeLessThan(0.5);
@@ -268,8 +284,11 @@ test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고
   };
 
   await expect(morphToolbar.getByTestId("tick-replay-play")).toBeDisabled();
-  await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeDisabled();
-  await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeDisabled();
+  await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toHaveCount(0);
+  await openMore();
+  await expect(panel.getByTestId("tick-replay-step-prev")).toBeDisabled();
+  await expect(panel.getByTestId("tick-replay-step-next")).toBeDisabled();
+  await closeMore();
   await expect(morphToolbar.getByTestId("explore-replay-guide")).toHaveText("차트에서 시점 가리키기");
   await expect(morphToolbar.getByTestId("tick-replay-clock")).toHaveText("--:--:--");
   await expect(morphToolbar.getByTestId("tick-replay-session")).toHaveText("탐색");
@@ -301,8 +320,10 @@ test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고
   await expect(morphToolbar.getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
   await assertZeroDelta("tick paused");
 
-  await morphToolbar.getByTestId("tick-replay-skip-idle").click();
-  await expect(morphToolbar.getByTestId("tick-replay-skip-idle")).toHaveAttribute("aria-pressed", "true");
+  await openMore();
+  await panel.getByTestId("tick-replay-skip-idle").click();
+  await expect(panel.getByTestId("tick-replay-skip-idle")).toHaveAttribute("aria-pressed", "true");
+  await closeMore();
   await assertZeroDelta("skip idle on");
 
   await page.keyboard.press("ArrowUp");
@@ -315,7 +336,9 @@ test("상단 바 호가 복기 버튼이 고정폭 통합 툴바로 모핑하고
   await page.keyboard.press("KeyM");
   await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
   await expect(cell(page)).toHaveAttribute("aria-label", / 1분$/);
-  await morphToolbar.getByTestId("tick-replay-filter").getByRole("button", { name: "체결", exact: true }).click();
+  await openMore();
+  await panel.getByTestId("tick-replay-filter").getByRole("button", { name: "체결", exact: true }).click();
+  await closeMore();
   await assertZeroDelta("tick mode & filter");
 
   await morphToolbar.getByTestId("tick-replay-clock").click();
@@ -396,13 +419,14 @@ for (const width of [1280, 1024, 832, 768]) {
 
     await replay.click();
     await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
-    await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+    await expect(search).toBeVisible();
+    await expect.poll(() => search.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(20);
     await expect(clock).toBeHidden();
     await expect.poll(() => clock.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
     await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
 
     const exploreGeom = await measureMorphGeometry(page);
-    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     await expect.poll(() => morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
     const checkControlsInside = () =>
@@ -410,7 +434,7 @@ for (const width of [1280, 1024, 832, 768]) {
         const box = toolbar.getBoundingClientRect();
         const offenders: string[] = [];
         for (const node of toolbar.querySelectorAll<HTMLElement>(
-          "button, [role='slider'], output, .replay-stack, .replay-zone-set, .replay-edge",
+          "button, [role='slider'], output, .replay-stack",
         )) {
           if (node.closest("[inert]")) continue;
           const cs = getComputedStyle(node);
@@ -436,19 +460,20 @@ for (const width of [1280, 1024, 832, 768]) {
     expect(Math.abs(tickGeom.morphW - exploreGeom.morphW)).toBeLessThan(0.5);
     expect(Math.abs(tickGeom.playX - exploreGeom.playX)).toBeLessThan(0.5);
 
-    if (width < 832) {
-      await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeHidden();
-      await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeHidden();
-      await expect(morphToolbar.getByTestId("tick-replay-mode-toggle")).toBeVisible();
-    } else if (width >= 1280) {
-      await expect(morphToolbar.getByTestId("tick-replay-step-prev")).toBeVisible();
-      await expect(morphToolbar.getByTestId("tick-replay-step-next")).toBeVisible();
-      await expect(morphToolbar.getByTestId("tick-replay-mode-switch")).toBeVisible();
-    }
+    await expect(morphToolbar.getByTestId("replay-mode-explore")).toBeVisible();
+    await expect(morphToolbar.getByTestId("tick-replay-more")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-play")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-clock")).toBeVisible();
     await expect(morphToolbar.getByTestId("tick-replay-scrubber")).toBeVisible();
-    await expect(morphToolbar.getByTestId("tick-replay-speed-stepper")).toBeVisible();
+    if (width >= 1280) {
+      await expect(morphToolbar.getByTestId("tick-replay-speed-stepper")).toBeVisible();
+    } else {
+      await expect(morphToolbar.getByTestId("tick-replay-speed-stepper")).toBeHidden();
+      await morphToolbar.getByTestId("tick-replay-more").click();
+      await expect(page.getByTestId("tick-replay-panel-speed-stepper")).toBeVisible();
+      await morphToolbar.getByTestId("tick-replay-more").click();
+      await expect(page.getByTestId("tick-replay-more-panel")).toHaveCount(0);
+    }
     await expect(morphToolbar.getByTestId("tick-replay-exit")).toBeVisible();
 
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
@@ -456,14 +481,19 @@ for (const width of [1280, 1024, 832, 768]) {
     expect(await checkControlsInside()).toEqual([]);
 
     await page.keyboard.press("KeyM");
-    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
-    await morphToolbar.getByTestId("tick-replay-speed-up").click();
-    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
-    const speedClip = await morphToolbar.getByTestId("tick-replay-speed-value").evaluate((el) => ({
+    const wide = width >= 1280;
+    if (!wide) await morphToolbar.getByTestId("tick-replay-more").click();
+    const speedHost = wide ? morphToolbar : page.getByTestId("tick-replay-more-panel");
+    const speedId = wide ? "tick-replay-speed" : "tick-replay-panel-speed";
+    await expect(speedHost.getByTestId(`${speedId}-value`)).toHaveText("5틱/s");
+    await speedHost.getByTestId(`${speedId}-up`).click();
+    await expect(speedHost.getByTestId(`${speedId}-value`)).toHaveText("15틱/s");
+    const speedClip = await speedHost.getByTestId(`${speedId}-value`).evaluate((el) => ({
       scrollW: el.scrollWidth,
       clientW: el.clientWidth,
     }));
     expect(speedClip.scrollW).toBeLessThanOrEqual(speedClip.clientW);
+    if (!wide) await morphToolbar.getByTestId("tick-replay-more").click();
 
     const tickModeGeom = await measureMorphGeometry(page);
     expect(Math.abs(tickModeGeom.morphW - exploreGeom.morphW)).toBeLessThan(0.5);

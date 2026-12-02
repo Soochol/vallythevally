@@ -187,8 +187,12 @@ describe("TickReplayToolbar helpers", () => {
   });
 });
 
+const openMore = () => {
+  if (screen.queryByTestId("tick-replay-more-panel") === null) fireEvent.click(screen.getByTestId("tick-replay-more"));
+};
+
 describe("ReplayDesktopBar", () => {
-  test("탐색 미선택·선택·수집 없음 상태에서 통합 툴바 골격과 오버레이·재생 버튼 상태를 바꾼다", () => {
+  test("탐색 미선택·선택·수집 없음 상태에서 간단한 툴바 골격과 오버레이·재생 버튼 상태를 바꾸고, 틱 이동은 더 보기 판에 둔다", () => {
     const unpicked = makeTarget({
       symbolName: null,
       barSec: null,
@@ -200,6 +204,9 @@ describe("ReplayDesktopBar", () => {
 
     const playBtn = screen.getByTestId("tick-replay-play");
     expect(screen.getByTestId("replay-mode-explore").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("tick-replay-step-prev")).toBeNull();
+    openMore();
+    expect(screen.getByTestId("tick-replay-more").getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByTestId("tick-replay-step-prev").hasAttribute("disabled")).toBe(true);
     expect(screen.getByTestId("tick-replay-step-next").hasAttribute("disabled")).toBe(true);
     expect(playBtn.hasAttribute("disabled")).toBe(true);
@@ -236,13 +243,14 @@ describe("ReplayDesktopBar", () => {
     expect(view.onExit).toHaveBeenCalledTimes(1);
   });
 
-  test("틱 재생 상태에서 인라인 방식·스텝퍼·필터·건너뛰기·시각 점프·끝 오버레이가 동작한다", () => {
+  test("틱 재생 상태에서 스텝퍼·시각 점프·끝 오버레이와 더 보기 판의 틱 이동·방식·필터·건너뛰기가 동작한다", () => {
     const fake = makeFakeEngine();
     const active = makeActiveTick(fake.engine, { isArchive: true });
     useTickReplayStore.setState({ state: active });
     const view = renderDesktopBar({ mode: "tick", active, symbolName: "삼성전자" });
 
     expect(screen.getByTestId("replay-mode-explore").getAttribute("aria-pressed")).toBe("false");
+    openMore();
     expect(screen.getByTestId("tick-replay-date").textContent).toBe("11-25");
     expect(screen.getByTestId("tick-replay-clock").textContent).toBe("09:02:13.000");
     expect(screen.getByTestId("tick-replay-session").textContent).toBe("정규장");
