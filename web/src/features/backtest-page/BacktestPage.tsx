@@ -13,7 +13,7 @@ import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { alignEquity, kpis, metricRows, type Pinned } from "./compare";
+import { alignEquity, indexedByDate, kpis, metricRows, type Pinned } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf } from "./drawer";
@@ -335,7 +335,7 @@ function polyline(values: Array<number | null>, x: (i: number) => number, y: (v:
 }
 
 function onDates(dates: string[], curve: ReadonlyArray<{ date: string; equity: number }>, start: number): { values: Array<number | null>; known: number[] } {
-  const byDate = new Map(curve.map((p) => [p.date, (p.equity / start) * 100]));
+  const byDate = indexedByDate(curve, start);
   const values = dates.map((d) => byDate.get(d) ?? null);
   return { values, known: values.filter((v): v is number => v !== null) };
 }
@@ -348,18 +348,15 @@ function EquityChart({ result, pinned }: { result: BacktestResult; pinned: Pinne
   const values = aligned ? aligned.b : points.map((p) => (p.equity / start) * 100);
   const pinValues = aligned ? aligned.a : [];
   const known = [...values, ...pinValues].filter((v): v is number => v !== null);
-  const lo = Math.min(...known, 100);
-  const hi = Math.max(...known, 100);
-  const span = hi - lo || 1;
   const count = values.length;
   const x = (i: number) => (i / Math.max(count - 1, 1)) * CHART_W;
   const dates = aligned ? aligned.dates : points.map((p) => p.date);
   const benchmark = result.benchmark;
   const ghost = onDates(dates, result.ghost, start);
   const bench = onDates(dates, benchmark?.equity ?? [], start);
-  const lowest = Math.min(lo, ...ghost.known, ...bench.known);
-  const highest = Math.max(hi, ...ghost.known, ...bench.known);
-  const fullSpan = highest - lowest || span;
+  const lowest = Math.min(100, ...known, ...ghost.known, ...bench.known);
+  const highest = Math.max(100, ...known, ...ghost.known, ...bench.known);
+  const fullSpan = highest - lowest || 1;
   const yy = (v: number) => EQUITY_H - ((v - lowest) / fullSpan) * EQUITY_H;
   const lines = polyline(values, x, yy);
   const pinLines = polyline(pinValues, x, yy);
@@ -679,7 +676,7 @@ export function BacktestPage() {
                     {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? <MetricSheet result={result} /> : <Waiting minute={minute} />}
+                    {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
                     {plan && (

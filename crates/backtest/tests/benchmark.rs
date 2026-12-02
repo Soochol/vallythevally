@@ -73,3 +73,24 @@ fn the_benchmark_is_the_written_index_or_else_the_universe_market_with_kospi_for
     assert_eq!(index_of("universe(markets=\"kospi+kosdaq\")\nbuy(when=close > open)\n"), Kospi);
     assert_eq!(index_of("strategy(\"s\", benchmark=\"kospi\")\nuniverse(markets=\"kosdaq\")\nbuy(when=close > open)\n"), Kospi);
 }
+
+#[test]
+fn a_strategy_that_tracks_the_index_plus_a_constant_drift_has_no_tracking_error_and_skips_broken_bars() {
+    let index: Vec<f64> = (0..250).map(|i| 2_500.0 * (1.0 + 0.01 * ((i as f64) / 7.0).sin())).collect();
+    let mut equity = following(&index, 1.0, 0.0001);
+    let report = benchmark(&a_year_in_five_steps(), &equity, &index, 1_000.0, 252.0).unwrap();
+    assert_eq!(report.metrics.tracking_error, Some(0.0), "{:?}", report.metrics.tracking_error);
+    assert_eq!(report.metrics.information_ratio, None);
+    assert!(close(report.metrics.beta, 1.0));
+    equity[100] = f64::NAN;
+    let broken = benchmark(&a_year_in_five_steps(), &equity, &index, 1_000.0, 252.0).unwrap();
+    assert!(broken.metrics.beta.is_some_and(f64::is_finite), "{:?}", broken.metrics.beta);
+    assert!(broken.metrics.correlation.is_some_and(f64::is_finite));
+}
+
+#[test]
+fn an_empty_market_list_falls_back_to_kospi() {
+    let mut rules = backtest::Strategy::new(script::compile("buy(when=close > open)\n").unwrap()).unwrap().rules().clone();
+    rules.universe = Some(backtest::Universe { markets: Vec::new(), exclude: Vec::new() });
+    assert_eq!(rules.benchmark_index(), script::program::Benchmark::Kospi);
+}

@@ -119,7 +119,7 @@ impl Rules {
 
     pub fn benchmark_index(&self) -> Benchmark {
         self.benchmark.unwrap_or(match &self.universe {
-            Some(universe) if universe.markets.iter().all(|m| m == "kosdaq") => Benchmark::Kosdaq,
+            Some(universe) if !universe.markets.is_empty() && universe.markets.iter().all(|m| m == "kosdaq") => Benchmark::Kosdaq,
             _ => Benchmark::Kospi,
         })
     }

@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import type { BacktestResult } from "../../api/generated/BacktestResult";
+import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
+import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { benchmarkGroup } from "./benchmark";
 import { metricGroups } from "./compare";
 import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type Mode, type NarrowView } from "./workbench";
@@ -132,9 +133,8 @@ export function Splitter({ split, container, onSplit }: { split: number; contain
   );
 }
 
-export function MetricSheet({ result }: { result: BacktestResult }) {
-  const groups = metricGroups(result.metrics);
-  if (result.benchmark) groups.push(benchmarkGroup(result.benchmark));
+export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null }) {
+  const groups = benchmark ? [...metricGroups(metrics), benchmarkGroup(benchmark)] : metricGroups(metrics);
   return (
     <section className="bt-section" aria-label="지표 전체">
       <h2 className="bt-section-title">지표 전체</h2>

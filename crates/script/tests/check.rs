@@ -265,6 +265,10 @@ fn strategy_takes_a_kospi_or_kosdaq_benchmark_and_reads_it_back() {
     let plain = compiled("strategy(\"비교\")\nbuy(when=close > open)\n");
     let Action::Strategy { benchmark, .. } = &plain.actions[0].action else { panic!("strategy가 첫 줄") };
     assert_eq!(*benchmark, None);
+    let kospi = compiled("strategy(\"비교\", benchmark=\"kospi\")\nbuy(when=close > open)\n");
+    assert_eq!(script::summary::summarize(&kospi)[0].text, "「비교」 일봉 전략, 시작 자산 1억 원, 코스피와 비교.");
+    let minute = compiled("strategy(\"분\", period=\"5m\", benchmark=\"kospi\")\nbuy(when=close > open)\n");
+    assert!(!script::summary::summarize(&minute)[0].text.contains("비교"), "분봉 전략은 벤치마크를 내지 않으니 요약에도 쓰지 않는다");
     let error = only("strategy(\"비교\", benchmark=\"sp500\")\nbuy(when=close > open)\n");
     assert_eq!(error.message, "`benchmark`는 `\"kospi\"`나 `\"kosdaq\"`입니다: `\"sp500\"`");
     assert_eq!((error.span.start.line, error.span.start.col), (1, 26));

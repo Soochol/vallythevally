@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use backtest::cross::{CrossInput, rank_pct, rank_top};
 use backtest::{CrossValues, FrameInput, Stock, Strategy};
-use domain::KstDate;
+use domain::{IndexCode, KstDate};
 use script::exec::{Column, MarketColumns};
 use script::plan::CrossKind;
 
@@ -39,7 +39,7 @@ pub(crate) struct MarketData {
 
 impl MarketData {
     fn of(edition: &Edition, stock: usize, cells: &[u32], last: &[KstDate], close: &[f64]) -> MarketData {
-        let index = |code: &str| cells.iter().map(|&c| edition.index_close(code, last[c as usize]).unwrap_or(f64::NAN)).collect();
+        let index = |code: IndexCode| index_closes(edition, code, last, cells.iter().map(|&c| c as usize));
         let shares = edition.listed_shares(stock).map_or(f64::NAN, |s| s as f64);
         let micro = edition.micro(stock);
         let mut sums: [Vec<f64>; 3] = std::array::from_fn(|_| Vec::with_capacity(cells.len()));
@@ -65,7 +65,7 @@ impl MarketData {
             }
         }
         let [program_net, whale_net, vi_count] = sums;
-        MarketData { kospi: index("001"), kosdaq: index("101"), market_cap: close.iter().map(|c| c * shares).collect(), program_net, whale_net, vi_count }
+        MarketData { kospi: index(IndexCode::KOSPI), kosdaq: index(IndexCode::KOSDAQ), market_cap: close.iter().map(|c| c * shares).collect(), program_net, whale_net, vi_count }
     }
 
     fn view(&self) -> MarketColumns<'_> {
@@ -143,6 +143,21 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
     Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, base_last, higher })
 }
 
+fn index_closes(edition: &Edition, code: IndexCode, last: &[KstDate], cells: impl IntoIterator<Item = usize>) -> Vec<f64> {
+    let (days, code) = (edition.calendar(), code.as_str());
+    let mut through = 0;
+    cells
+        .into_iter()
+        .map(|c| {
+            while through < days.len() && days[through] <= last[c] {
+                through += 1;
+            }
+            let after = c.checked_sub(1).map(|p| last[p]);
+            days[..through].iter().rev().take_while(|d| after.is_none_or(|a| **d > a)).find_map(|&d| edition.index_close(code, d)).unwrap_or(f64::NAN)
+        })
+        .collect()
+}
+
 pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &[u32], higher_last: &[KstDate]) -> Vec<Option<u32>> {
     let mut finished = 0usize;
     base_cells
@@ -158,15 +173,8 @@ pub(crate) fn visible(base_cells: &[u32], base_last: &[KstDate], higher_cells: &
 }
 
 impl Prepared<'_> {
-    pub(crate) fn index_closes(&self, index_code: &str, cells: std::ops::Range<usize>) -> Vec<f64> {
-        let days = self.edition.calendar();
-        cells
-            .map(|c| {
-                let after = c.checked_sub(1).map(|p| self.base_last[p]);
-                let through = days.partition_point(|d| *d <= self.base_last[c]);
-                days[..through].iter().rev().take_while(|d| after.is_none_or(|a| **d > a)).find_map(|&d| self.edition.index_close(index_code, d)).unwrap_or(f64::NAN)
-            })
-            .collect()
+    pub(crate) fn index_closes(&self, code: IndexCode, cells: std::ops::Range<usize>) -> Vec<f64> {
+        index_closes(self.edition, code, &self.base_last, cells)
     }
 
     pub(crate) fn days(&self, stock: usize) -> &[u32] {

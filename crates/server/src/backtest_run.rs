@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
 use crate::api::{self, BarField};
+use crate::backtest_benchmark::BacktestBenchmark;
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
@@ -151,26 +152,6 @@ pub struct BacktestResult {
     pub trade_count: u32,
     pub elapsed_ms: u32,
     pub benchmark: Option<BacktestBenchmark>,
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct BacktestBenchmark {
-    pub index: String,
-    pub name: String,
-    pub from_day: String,
-    pub equity: Vec<BacktestEquityPoint>,
-    pub total_return: f64,
-    pub cagr: Option<f64>,
-    pub excess_return: f64,
-    pub alpha: Option<f64>,
-    pub beta: Option<f64>,
-    pub correlation: Option<f64>,
-    pub tracking_error: Option<f64>,
-    pub information_ratio: Option<f64>,
-    pub up_capture: Option<f64>,
-    pub down_capture: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -563,17 +544,22 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         Err(BacktestError::Stopped) => return Err(locked(&stop_reason).unwrap_or(Stop::Cancelled)),
         Err(_) => return Err(Stop::Cancelled),
     };
-    let benchmark = benchmark_of(&prepared, rules, &report);
-    let mut result = result_of(edition.generation(), strategy, report, stock_count, &names, started.elapsed());
-    result.benchmark = benchmark;
-    let ghost_drawdown = vec![0.0; ghost.equity.len()];
-    result.ghost = thin(&ghost.dates, &ghost.equity, &ghost_drawdown);
+    let picked = thinned(&report.drawdown);
+    let ghost = if ghost.dates == report.simulation.dates { points_at(&picked, &ghost.dates, &ghost.equity, &vec![0.0; ghost.equity.len()]) } else { thin(&ghost.dates, &ghost.equity, &vec![0.0; ghost.equity.len()]) };
+    let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
+    let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost, benchmark }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used);
     Ok(result)
 }
 
-fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, stocks: u32, names: &HashMap<&str, &str>, elapsed: Duration) -> BacktestResult {
+struct Curves {
+    picked: Vec<usize>,
+    ghost: Vec<BacktestEquityPoint>,
+    benchmark: Option<BacktestBenchmark>,
+}
+
+fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, curves: Curves, stocks: u32, names: &HashMap<&str, &str>, elapsed: Duration) -> BacktestResult {
     let rules = strategy.rules();
     let simulation = &report.simulation;
     let m = &report.metrics;
@@ -620,45 +606,14 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, sto
         badges: Vec::new(),
         params: strategy.param_values(),
         metrics: metrics_of(m),
-        equity: thin(&simulation.dates, &simulation.equity, &report.drawdown),
-        ghost: Vec::new(),
+        equity: points_at(&curves.picked, &simulation.dates, &simulation.equity, &report.drawdown),
+        ghost: curves.ghost,
         monthly: report.monthly.iter().map(|r| BacktestMonth { year: r.year, month: r.month, value: r.value }).collect(),
         trades: shown,
         trade_count: trades.len() as u32,
         elapsed_ms: elapsed.as_millis().min(u128::from(u32::MAX)) as u32,
-        benchmark: None,
+        benchmark: curves.benchmark,
     }
-}
-
-fn benchmark_of(prepared: &crate::backtest_input::Prepared, rules: &backtest::Rules, report: &backtest::Report) -> Option<BacktestBenchmark> {
-    let simulation = &report.simulation;
-    let first = *simulation.dates.first()?;
-    let index = rules.benchmark_index();
-    let code = match index {
-        script::program::Benchmark::Kospi => "001",
-        script::program::Benchmark::Kosdaq => "101",
-    };
-    let start = prepared.calendar.partition_point(|d| *d < first);
-    let closes = prepared.index_closes(code, start..start + simulation.dates.len());
-    let benchmark = backtest::benchmark::benchmark(&simulation.dates, &simulation.equity, &closes, rules.capital, rules.periods_per_year())?;
-    let drawdown = backtest::metrics::drawdown(&benchmark.equity);
-    let m = benchmark.metrics;
-    Some(BacktestBenchmark {
-        index: index.code().to_string(),
-        name: index.korean().to_string(),
-        from_day: simulation.dates[m.covered_from].to_string(),
-        equity: points_at(&thinned(&report.drawdown), &simulation.dates, &benchmark.equity, &drawdown),
-        total_return: m.total_return,
-        cagr: m.cagr,
-        excess_return: m.excess_return,
-        alpha: m.alpha,
-        beta: m.beta,
-        correlation: m.correlation,
-        tracking_error: m.tracking_error,
-        information_ratio: m.information_ratio,
-        up_capture: m.up_capture,
-        down_capture: m.down_capture,
-    })
 }
 
 pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
@@ -696,7 +651,7 @@ pub(crate) fn metrics_of(m: &backtest::Metrics) -> BacktestMetrics {
     }
 }
 
-fn thinned(drawdown: &[f64]) -> Vec<usize> {
+pub(crate) fn thinned(drawdown: &[f64]) -> Vec<usize> {
     let len = drawdown.len();
     if len <= EQUITY_POINTS {
         return (0..len).collect();
@@ -711,7 +666,7 @@ fn thinned(drawdown: &[f64]) -> Vec<usize> {
     picked
 }
 
-fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
+pub(crate) fn points_at(picked: &[usize], dates: &[backtest::Date], equity: &[f64], drawdown: &[f64]) -> Vec<BacktestEquityPoint> {
     picked.iter().map(|&i| BacktestEquityPoint { date: dates[i].to_string(), equity: equity[i], drawdown: drawdown[i] }).collect()
 }
 
@@ -999,9 +954,12 @@ pub(crate) mod tests {
         let cells = edition.period_bars(domain::Period::Week).unwrap().cells(edition.period_bars(domain::Period::Week).unwrap().range(0));
         for (k, &cell) in cells.iter().enumerate() {
             let at = days.iter().position(|d| *d == week_last[cell as usize]).unwrap();
-            let want = if at < 30 { 2_500.0 + at as f64 } else { f64::NAN };
-            assert!(week.kospi[k] == want || (want.is_nan() && week.kospi[k].is_nan()), "주봉은 그 주 마지막 날의 지수 종가");
+            let after = (cell as usize).checked_sub(1).map(|p| week_last[p]);
+            let latest = (0..=at).rev().take_while(|&i| after.is_none_or(|a| days[i] > a)).find(|&i| i < 30);
+            let want = latest.map_or(f64::NAN, |i| 2_500.0 + i as f64);
+            assert!(week.kospi[k] == want || (want.is_nan() && week.kospi[k].is_nan()), "주봉은 그 주 안에서 종가가 있는 마지막 날의 지수 종가");
         }
+        assert!(cells.iter().enumerate().any(|(k, &c)| { let at = days.iter().position(|d| *d == week_last[c as usize]).unwrap(); at >= 30 && !week.kospi[k].is_nan() }), "마지막 날 종가가 빠진 주도 그 주 앞 날 종가를 쓴다");
         let plain = crate::backtest_input::prepare(&edition, &strategy_of("buy(when=close > open)\n")).unwrap();
         assert!(plain.stock(0, &plain.data(0)).market.is_none(), "시장 계열을 안 쓰면 열을 만들지 않는다");
     }

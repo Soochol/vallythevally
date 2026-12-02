@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::program::{Action, Benchmark, Period, Program, Sizing};
+use crate::program::{Action, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -227,9 +227,8 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 };
                 let capital = phrases.graph.constant(*capital).map_or_else(|| "?".into(), won);
                 let compared = match benchmark {
-                    None => "",
-                    Some(Benchmark::Kospi) => ", 코스피와 비교",
-                    Some(Benchmark::Kosdaq) => ", 코스닥과 비교",
+                    Some(index) if !period.is_minute() => format!(", {}{} 비교", index.korean(), if has_batchim(index.korean()) { "과" } else { "와" }),
+                    _ => String::new(),
                 };
                 format!("「{name}」 {} 전략{range}, 시작 자산 {capital}{compared}.", period_name(*period))
             }

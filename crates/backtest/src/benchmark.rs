@@ -22,28 +22,40 @@ pub struct BenchmarkReport {
     pub metrics: BenchmarkMetrics,
 }
 
-#[derive(Default)]
-struct Moments {
-    n: f64,
-    r: f64,
-    b: f64,
-    rr: f64,
-    bb: f64,
-    rb: f64,
+const ROUNDING_NOISE: f64 = 1e-10;
+
+struct Spread {
+    beta: Option<f64>,
+    correlation: Option<f64>,
+    tracking: Option<f64>,
+    active_mean: f64,
+    alpha_per_bar: Option<f64>,
 }
 
-impl Moments {
-    fn add(&mut self, r: f64, b: f64) {
-        self.n += 1.0;
-        self.r += r;
-        self.b += b;
-        self.rr += r * r;
-        self.bb += b * b;
-        self.rb += r * b;
+fn spread(pairs: &[(f64, f64)]) -> Spread {
+    let n = pairs.len() as f64;
+    if pairs.len() < 2 {
+        return Spread { beta: None, correlation: None, tracking: None, active_mean: 0.0, alpha_per_bar: None };
     }
-
-    fn spread(&self, sum_x: f64, sum_y: f64, sum_xy: f64) -> f64 {
-        (sum_xy - sum_x * sum_y / self.n) / (self.n - 1.0)
+    let (mean_r, mean_b) = pairs.iter().fold((0.0, 0.0), |(r, b), &(x, y)| (r + x, b + y));
+    let (mean_r, mean_b) = (mean_r / n, mean_b / n);
+    let active_mean = mean_r - mean_b;
+    let (mut rr, mut bb, mut rb, mut aa) = (0.0, 0.0, 0.0, 0.0);
+    for &(r, b) in pairs {
+        let (dr, db) = (r - mean_r, b - mean_b);
+        let da = (r - b) - active_mean;
+        rr += dr * dr;
+        bb += db * db;
+        rb += dr * db;
+        aa += da * da;
+    }
+    let beta = (bb > 0.0).then(|| rb / bb);
+    Spread {
+        beta,
+        correlation: (bb > 0.0 && rr > 0.0).then(|| rb / (rr * bb).sqrt()),
+        tracking: Some((aa / (n - 1.0)).sqrt()).map(|d| if d <= ROUNDING_NOISE { 0.0 } else { d }),
+        active_mean,
+        alpha_per_bar: beta.map(|beta| mean_r - beta * mean_b),
     }
 }
 
@@ -72,43 +84,33 @@ pub fn benchmark(dates: &[Date], equity: &[f64], index: &[f64], capital: f64, pe
             capital * level / base
         })
         .collect();
-    let mut moments = Moments::default();
+    let mut pairs = Vec::with_capacity(equity.len());
     let (mut up, mut down) = (Capture::default(), Capture::default());
     for i in (covered_from + 1)..equity.len().min(index.len()) {
         let (now, before) = (index[i], index[i - 1]);
-        if !(now.is_finite() && before.is_finite() && now > 0.0 && before > 0.0 && equity[i - 1] > 0.0) {
+        if !(now.is_finite() && before.is_finite() && now > 0.0 && before > 0.0 && equity[i].is_finite() && equity[i - 1].is_finite() && equity[i - 1] > 0.0) {
             continue;
         }
         let (r, b) = (equity[i] / equity[i - 1] - 1.0, now / before - 1.0);
-        moments.add(r, b);
+        pairs.push((r, b));
         let side = if b > 0.0 { &mut up } else if b < 0.0 { &mut down } else { continue };
         side.strategy += r;
         side.index += b;
     }
     let total_return = curve.last().map_or(0.0, |end| end / capital - 1.0);
     let strategy_total = equity.last().map_or(0.0, |end| end / capital - 1.0);
-    let (mut beta, mut correlation, mut tracking, mut active_mean) = (None, None, None, 0.0);
-    if moments.n >= 2.0 {
-        let index_variance = moments.spread(moments.b, moments.b, moments.bb);
-        let strategy_variance = moments.spread(moments.r, moments.r, moments.rr);
-        let covariance = moments.spread(moments.r, moments.b, moments.rb);
-        let active_variance = strategy_variance + index_variance - 2.0 * covariance;
-        beta = (index_variance > 0.0).then(|| covariance / index_variance);
-        correlation = (index_variance > 0.0 && strategy_variance > 0.0).then(|| covariance / (index_variance * strategy_variance).sqrt());
-        tracking = (active_variance > 0.0).then(|| active_variance.sqrt());
-        active_mean = (moments.r - moments.b) / moments.n;
-    }
+    let Spread { beta, correlation, tracking, active_mean, alpha_per_bar } = spread(&pairs);
     let span = years(dates.get(covered_from..).unwrap_or_default());
     Some(BenchmarkReport {
         metrics: BenchmarkMetrics {
             total_return,
             cagr: span.filter(|_| total_return > -1.0).map(|years| (1.0 + total_return).powf(1.0 / years) - 1.0),
             excess_return: strategy_total - total_return,
-            alpha: beta.map(|beta| (moments.r - beta * moments.b) / moments.n * periods_per_year),
+            alpha: alpha_per_bar.map(|a| a * periods_per_year),
             beta,
             correlation,
             tracking_error: tracking.map(|t| t * periods_per_year.sqrt()),
-            information_ratio: tracking.map(|t| active_mean / t * periods_per_year.sqrt()),
+            information_ratio: tracking.filter(|t| *t > 0.0).map(|t| active_mean / t * periods_per_year.sqrt()),
             up_capture: up.ratio(),
             down_capture: down.ratio(),
             covered_from,

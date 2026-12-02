@@ -1,9 +1,28 @@
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
-import { finite, signed, type SheetGroup } from "./compare";
+import { direction, formatPercent, formatPoints, formatRatio, type SheetGroup } from "./compare";
 
-const percent = (v: number | null) => (finite(v) ? `${(v * 100).toFixed(1)}%` : "—");
-const points = (v: number) => signed(v, `${Math.abs(v * 100).toFixed(1)}%p`);
-const ratio = (v: number | null) => (finite(v) ? v.toFixed(2) : "—");
+interface Measure {
+  key: string;
+  label: (name: string) => string;
+  read: (b: BacktestBenchmark) => number | null;
+  format: (v: number | null) => string;
+  versus?: { label: (name: string) => string; directed: boolean };
+}
+
+const points = (v: number | null) => (v === null ? "—" : formatPoints(v));
+
+const MEASURES: Measure[] = [
+  { key: "indexTotal", label: (name) => `${name} 수익률`, read: (b) => b.totalReturn, format: formatPercent, versus: { label: (name) => name, directed: true } },
+  { key: "indexCagr", label: (name) => `${name} CAGR`, read: (b) => b.cagr, format: formatPercent },
+  { key: "excess", label: () => "초과 수익", read: (b) => b.excessReturn, format: points, versus: { label: () => "초과", directed: true } },
+  { key: "alpha", label: () => "알파(연)", read: (b) => b.alpha, format: formatPercent, versus: { label: () => "알파", directed: true } },
+  { key: "beta", label: () => "베타", read: (b) => b.beta, format: formatRatio, versus: { label: () => "베타", directed: false } },
+  { key: "correlation", label: () => "상관", read: (b) => b.correlation, format: formatRatio },
+  { key: "trackingError", label: () => "추적오차(연)", read: (b) => b.trackingError, format: formatPercent },
+  { key: "informationRatio", label: () => "정보비율", read: (b) => b.informationRatio, format: formatRatio },
+  { key: "upCapture", label: () => "상승장 포착률", read: (b) => b.upCapture, format: formatPercent },
+  { key: "downCapture", label: () => "하락장 포착률", read: (b) => b.downCapture, format: formatPercent },
+];
 
 export interface Versus {
   key: string;
@@ -12,35 +31,14 @@ export interface Versus {
   dir: "up" | "down" | undefined;
 }
 
-function dirOf(v: number | null): Versus["dir"] {
-  if (!finite(v) || v === 0) return undefined;
-  return v > 0 ? "up" : "down";
-}
-
 export function versus(b: BacktestBenchmark): Versus[] {
-  return [
-    { key: "index", label: b.name, text: percent(b.totalReturn), dir: dirOf(b.totalReturn) },
-    { key: "excess", label: "초과", text: points(b.excessReturn), dir: dirOf(b.excessReturn) },
-    { key: "alpha", label: "알파", text: percent(b.alpha), dir: dirOf(b.alpha) },
-    { key: "beta", label: "베타", text: ratio(b.beta), dir: undefined },
-  ];
+  return MEASURES.flatMap((measure) => {
+    if (!measure.versus) return [];
+    const value = measure.read(b);
+    return [{ key: measure.key, label: measure.versus.label(b.name), text: measure.format(value), dir: measure.versus.directed ? direction(value) : undefined }];
+  });
 }
 
 export function benchmarkGroup(b: BacktestBenchmark): SheetGroup {
-  return {
-    key: "benchmark",
-    label: `벤치마크 · ${b.name}`,
-    rows: [
-      { key: "indexTotal", label: `${b.name} 수익률`, value: percent(b.totalReturn) },
-      { key: "indexCagr", label: `${b.name} CAGR`, value: percent(b.cagr) },
-      { key: "excess", label: "초과 수익", value: points(b.excessReturn) },
-      { key: "alpha", label: "알파(연)", value: percent(b.alpha) },
-      { key: "beta", label: "베타", value: ratio(b.beta) },
-      { key: "correlation", label: "상관", value: ratio(b.correlation) },
-      { key: "trackingError", label: "추적오차(연)", value: percent(b.trackingError) },
-      { key: "informationRatio", label: "정보비율", value: ratio(b.informationRatio) },
-      { key: "upCapture", label: "상승장 포착률", value: percent(b.upCapture) },
-      { key: "downCapture", label: "하락장 포착률", value: percent(b.downCapture) },
-    ],
-  };
+  return { key: "benchmark", label: `벤치마크 · ${b.name}`, rows: MEASURES.map((measure) => ({ key: measure.key, label: measure.label(b.name), value: measure.format(measure.read(b)) })) };
 }
