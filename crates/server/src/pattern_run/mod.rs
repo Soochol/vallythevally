@@ -212,15 +212,13 @@ impl PatternService {
                                 retries += 1;
                                 continue;
                             }
-                            let reacquired = self
-                                .permits
-                                .acquire()
-                                .await
-                                .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
-                            if ticket.is_cancelled() {
-                                return Err(stopped(Stop::Cancelled, self.time_limit));
+                            match self.permits.try_acquire() {
+                                Ok(reacquired) => reacquired,
+                                Err(_) => {
+                                    retries += 1;
+                                    continue;
+                                }
                             }
-                            reacquired
                         } else {
                             waited
                         }

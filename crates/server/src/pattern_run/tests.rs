@@ -524,6 +524,67 @@ async fn cancelled_during_edition_reload_returns_conflict_even_when_cached() {
 }
 
 #[tokio::test]
+async fn stolen_permit_during_edition_recheck_still_switches_to_newer_edition() {
+    let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
+    let (_dir, store) = market(6, &days);
+    let older = load_edition(&store);
+    let newer = extend_store(&store, &days);
+    assert!(newer.generation() > older.generation());
+
+    let service = Arc::new(PatternService::new(1, TIME_LIMIT));
+    let mut req = bars_request("300000", days[100], days[104]);
+    filters_mut(&mut req).align = false;
+    filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
+
+    let current = Arc::new(Mutex::new(older.clone()));
+    let reload_entered = Arc::new(tokio::sync::Notify::new());
+    let reload_release = Arc::new(tokio::sync::Notify::new());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+    let held = service.permits.acquire().await.unwrap();
+    let queued = tokio::spawn({
+        let service = service.clone();
+        let current = current.clone();
+        let reload_entered = reload_entered.clone();
+        let reload_release = reload_release.clone();
+        let calls = calls.clone();
+        let req = req.clone();
+        async move {
+            service
+                .search_with(req, "queued", move || {
+                    let n = calls.fetch_add(1, Ordering::SeqCst);
+                    let current = current.clone();
+                    let reload_entered = reload_entered.clone();
+                    let reload_release = reload_release.clone();
+                    async move {
+                        if n == 2 {
+                            reload_entered.notify_one();
+                            reload_release.notified().await;
+                        }
+                        Ok(locked(&current).clone())
+                    }
+                })
+                .await
+        }
+    });
+
+    while older.pattern_index_cell().get().is_none() {
+        tokio::task::yield_now().await;
+    }
+    drop(held);
+    reload_entered.notified().await;
+
+    let thief = service.permits.acquire().await.unwrap();
+    reload_release.notify_one();
+    tokio::task::yield_now().await;
+    *locked(&current) = newer.clone();
+    drop(thief);
+
+    let resp = queued.await.unwrap().unwrap();
+    assert_eq!(resp.generation, newer.generation());
+}
+
+#[tokio::test]
 async fn dropped_cold_caller_keeps_single_detached_index_build_for_followers() {
     let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
     let (_dir, store) = market(6, &days);
