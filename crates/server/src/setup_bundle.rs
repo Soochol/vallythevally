@@ -387,7 +387,7 @@ pub(crate) enum Received {
 
 fn application_order(document: &Document) -> u8 {
     match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) => 0,
+        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
         (DocumentKind::Layout, true) => 2,
         _ => 1,
     }
@@ -399,7 +399,7 @@ pub(crate) fn in_application_order(documents: &mut [Document]) {
 
 pub(crate) fn in_push_order(documents: &mut [Document]) {
     documents.sort_by_key(|document| match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) => 0,
+        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
         (DocumentKind::Drawing, true) => 2,
         (DocumentKind::Layout, true) => 3,
         _ => 1,
@@ -449,7 +449,16 @@ async fn apply_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, document: &
         Some(Parsed::UiState(state, revision)) => userdata::store_ui_state(tx, &state, revision).await?,
         Some(Parsed::HeatmapThemes(themes)) => userdata::store_heatmap_themes(tx, &themes).await?,
         Some(Parsed::Strategy(strategy)) => strategies::store_strategy(tx, &strategy.input(), strategy.updated_at).await?,
-        Some(Parsed::SimilarPattern(pattern)) => similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await?,
+        Some(Parsed::SimilarPattern(pattern)) => {
+            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM similar_patterns WHERE id = ?").bind(&pattern.id).fetch_optional(&mut **tx).await?;
+            if exists.is_none() {
+                let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM similar_patterns").fetch_one(&mut **tx).await?;
+                if count >= MAX_SIMILAR_PATTERNS as i64 {
+                    return refuse(limit_reached_message());
+                }
+            }
+            similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await?;
+        }
         Some(Parsed::Layout(layout, _)) => match userdata::store_layout(tx, &layout_input(&layout), layout.updated_at).await {
             Ok(()) => {}
             Err(StoreError::Conflict(why)) => return refuse(why),

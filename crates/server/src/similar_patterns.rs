@@ -63,10 +63,10 @@ pub struct SavedPatternBookmark {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SavedMiniBar {
-    pub o: f32,
-    pub h: f32,
-    pub l: f32,
-    pub c: f32,
+    pub o: f64,
+    pub h: f64,
+    pub l: f64,
+    pub c: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -377,6 +377,9 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
     if input.id != path_id {
         return Err(invalid(format!("주소의 id({path_id})와 본문의 id({})가 다릅니다", input.id)));
     }
+    if input.revision.0 < 0 {
+        return Err(invalid(format!("revision은 0 이상이어야 합니다: {}", input.revision.0)));
+    }
     let name = input.name.trim();
     if name.is_empty() || name != input.name || name.chars().count() > MAX_SIMILAR_PATTERN_NAME_CHARS {
         return Err(invalid(format!("패턴 이름은 앞뒤 공백 없이 1~{MAX_SIMILAR_PATTERN_NAME_CHARS}자여야 합니다: {:?}", input.name)));
@@ -400,6 +403,13 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
     check_reference(&input.reference)?;
     check_bookmarks(&input.bookmarks)?;
     check_snapshot(&input.snapshot)?;
+    let mut value = serde_json::to_value(input).map_err(|e| invalid(format!("유사 패턴 본문을 직렬화할 수 없습니다: {e}")))?;
+    if let serde_json::Value::Object(fields) = &mut value {
+        fields.remove("revision");
+    }
+    if value.to_string().len() > SIMILAR_PATTERN_LIMIT {
+        return Err(Refusal::TooLarge { what: "유사 패턴 본문", limit: SIMILAR_PATTERN_LIMIT });
+    }
     Ok(())
 }
 
@@ -657,6 +667,20 @@ mod tests {
         let mut bad_score = sample_input("P1", 1);
         bad_score.bookmarks[0].score = 101.0;
         assert!(check_similar_pattern("P1", &bad_score).is_err());
+
+        assert!(check_similar_pattern("P1", &sample_input("P1", -1)).is_err());
+
+        let mut full_snapshot = sample_input("P1", 1);
+        let mut item = full_snapshot.snapshot[0].clone();
+        item.mini_bars = vec![SavedMiniBar { o: 0.1, h: 0.3, l: -0.2, c: 0.2 }; MAX_SIMILAR_PATTERN_PREVIEW_BARS];
+        full_snapshot.snapshot = (0..MAX_SIMILAR_PATTERN_SNAPSHOT)
+            .map(|i| {
+                let mut copy = item.clone();
+                copy.code = format!("{:06}", 100_000 + i);
+                copy
+            })
+            .collect();
+        assert_eq!(check_similar_pattern("P1", &full_snapshot), Ok(()));
     }
 
     #[tokio::test]
