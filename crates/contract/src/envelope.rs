@@ -349,41 +349,46 @@ pub struct KeyBundle {
 
 impl KeyBundle {
     pub fn validate(&self) -> Result<(), KeyBundleError> {
-        if self.keys.is_empty() {
-            return Err(KeyBundleError::Empty);
-        }
-        if self.keys.len() > MAX_BROKER_KEYS {
-            return Err(KeyBundleError::TooManyKeys);
-        }
-        let mut seen = HashSet::new();
-        for key in &self.keys {
-            if !(1..=BROKER_KEY_LABEL_MAX_CHARS).contains(&key.label.chars().count()) {
-                return Err(KeyBundleError::BadLabel);
-            }
-            if key.app_key.is_empty() || key.app_secret.is_empty() {
-                return Err(KeyBundleError::EmptySecret);
-            }
-            if let Some(hts_id) = &key.hts_id {
-                let shaped = (1..=HTS_ID_MAX_CHARS).contains(&hts_id.len()) && hts_id.bytes().all(|b| b.is_ascii_alphanumeric());
-                if key.broker != Broker::Kis || !shaped {
-                    return Err(KeyBundleError::BadHtsId);
-                }
-            }
-            if let Some(account) = &key.account_no {
-                let digits: String = account.as_str().chars().filter(|c| *c != '-').collect();
-                if key.broker != Broker::Kis || digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(KeyBundleError::BadAccountNo);
-                }
-            }
-            if !seen.insert(key.fingerprint()) {
-                return Err(KeyBundleError::DuplicateKey);
-            }
-        }
+        let seen = validate_keys(&self.keys)?;
         if self.tokens.iter().any(|token| !seen.contains(&token.key_fingerprint)) {
             return Err(KeyBundleError::TokenWithoutKey);
         }
         Ok(())
     }
+}
+
+pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>, KeyBundleError> {
+    if keys.is_empty() {
+        return Err(KeyBundleError::Empty);
+    }
+    if keys.len() > MAX_BROKER_KEYS {
+        return Err(KeyBundleError::TooManyKeys);
+    }
+    let mut seen = HashSet::new();
+    for key in keys {
+        if !(1..=BROKER_KEY_LABEL_MAX_CHARS).contains(&key.label.chars().count()) {
+            return Err(KeyBundleError::BadLabel);
+        }
+        if key.app_key.is_empty() || key.app_secret.is_empty() {
+            return Err(KeyBundleError::EmptySecret);
+        }
+        if let Some(hts_id) = &key.hts_id {
+            let shaped = (1..=HTS_ID_MAX_CHARS).contains(&hts_id.len()) && hts_id.bytes().all(|b| b.is_ascii_alphanumeric());
+            if key.broker != Broker::Kis || !shaped {
+                return Err(KeyBundleError::BadHtsId);
+            }
+        }
+        if let Some(account) = &key.account_no {
+            let digits: String = account.as_str().chars().filter(|c| *c != '-').collect();
+            if key.broker != Broker::Kis || digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(KeyBundleError::BadAccountNo);
+            }
+        }
+        if !seen.insert(key.fingerprint()) {
+            return Err(KeyBundleError::DuplicateKey);
+        }
+    }
+    Ok(seen)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

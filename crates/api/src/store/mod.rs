@@ -224,6 +224,14 @@ impl Store {
         dispatch!(self.record_accumulate_run(account, record))
     }
 
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+        dispatch!(self.accumulate_claim(account, rule_id, run_date))
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
+        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, plan, at_ms))
+    }
+
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
         dispatch!(self.accumulate_run_recorded(account, rule_id, run_date))
     }
@@ -246,6 +254,10 @@ impl Store {
 
     pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
         dispatch!(self.delete_account(account))
+    }
+
+    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
+        dispatch!(self.assigned_cell(account))
     }
 
     pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {

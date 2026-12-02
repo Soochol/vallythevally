@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::device::{DeviceKeyFingerprint, DevicePublicKey, DeviceSignature};
-use crate::envelope::{BrokerKey, MAX_BROKER_KEYS};
+use crate::envelope::BrokerKey;
 use crate::gateway::{BrokerAccountRef, GatewayError, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use crate::ticket::{AccountId, CellId};
 use crate::{DecodeError, SymbolCode};
@@ -145,7 +145,8 @@ impl AccumulateRule {
         if self.price_cap_won == Some(0) {
             return Err(AccumulateRuleError::ZeroPriceCap);
         }
-        if self.expires_at_ms <= signed_at_ms || self.expires_at_ms - signed_at_ms > MAX_ACCUMULATE_RULE_LIFETIME_MS {
+        let lifetime = self.expires_at_ms.checked_sub(signed_at_ms);
+        if signed_at_ms <= 0 || lifetime.is_none_or(|lifetime| lifetime <= 0 || lifetime > MAX_ACCUMULATE_RULE_LIFETIME_MS) {
             return Err(AccumulateRuleError::BadExpiry);
         }
         Ok(())
@@ -230,13 +231,14 @@ pub enum AccumulateSkip {
     RuleExpired,
     BadRule,
     OutOfRange,
+    CellsFull,
 }
 
 impl AccumulateRule {
     pub fn order_for(&self, plan: &AccumulatePlan) -> Result<OrderCommand, AccumulateSkip> {
         let limit = match (self.order_kind, plan.price) {
-            (AccumulateOrderKind::Market, OrderPrice::Market) => None,
-            (AccumulateOrderKind::LimitCurrent | AccumulateOrderKind::BestLimit, OrderPrice::Limit { price }) if price > 0 => Some(u64::from(price)),
+            (AccumulateOrderKind::Market, OrderPrice::Market) | (AccumulateOrderKind::BestLimit, OrderPrice::BestLimit) => None,
+            (AccumulateOrderKind::LimitCurrent, OrderPrice::Limit { price }) if price > 0 => Some(u64::from(price)),
             _ => return Err(AccumulateSkip::OutOfRange),
         };
         let unit = limit.unwrap_or(0).max(plan.reference_price_won);
@@ -271,7 +273,7 @@ impl std::fmt::Debug for LeaseBundle {
 
 impl LeaseBundle {
     pub fn valid(&self) -> bool {
-        !self.keys.is_empty() && self.keys.len() <= MAX_BROKER_KEYS
+        crate::envelope::validate_keys(&self.keys).is_ok()
     }
 }
 

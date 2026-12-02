@@ -1,10 +1,9 @@
-use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use broker_gw::settings::{ENV_PREFIX, GatewaySettings, certify, encode_seed, new_root_pkcs8, new_seed, parse_env_file, parse_seed, root_public_key};
+use broker_gw::settings::{ENV_PREFIX, GatewaySettings, certify, encode_seed, new_root_pkcs8, new_seed, parse_seed, root_public_key};
 use broker_gw::{Cell, Gateway, GatewayConfig, GatewaySecret, HttpAudit, LeaseRunner, LiveAccountSockets, MemoryLeases, SystemNow, Transports, router, spawn_ticker};
 use contract::envelope::RecipientKeyId;
 use zeroize::Zeroizing;
@@ -16,27 +15,8 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
 }
 
-fn read_private_file(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path).map_err(|error| format!("{}을 읽지 못했다: {error}", path.display()))?.permissions().mode();
-    if mode & 0o077 != 0 {
-        return Err(format!("{}의 권한이 다른 사용자에게 열려 있다(600으로 줄여야 한다)", path.display()));
-    }
-    std::fs::read(path).map(Zeroizing::new).map_err(|error| format!("{}을 읽지 못했다: {error}", path.display()))
-}
-
-fn read_values() -> Result<HashMap<String, String>, String> {
-    let mut values = HashMap::new();
-    if let Some(path) = std::env::var_os("TIKK_GW_ENV_FILE") {
-        let bytes = read_private_file(Path::new(&path))?;
-        values.extend(parse_env_file(std::str::from_utf8(&bytes).map_err(|_| "env 파일이 UTF-8이 아니다".to_owned())?));
-    }
-    values.extend(std::env::vars().filter(|(name, _)| name.starts_with(ENV_PREFIX)));
-    Ok(values)
-}
-
 async fn serve() -> Result<(), String> {
-    let settings = GatewaySettings::from_values(&read_values()?, now_secs()).map_err(|error| error.to_string())?;
+    let settings = GatewaySettings::from_values(&service_env::load_values("TIKK_GW_ENV_FILE", ENV_PREFIX)?, now_secs()).map_err(|error| error.to_string())?;
     let transports = Transports::live().map_err(|error| format!("증권사 HTTP 클라이언트를 만들지 못했다: {error}"))?;
     let audit = HttpAudit::new(&settings.api_url, settings.internal_token.clone()).map_err(|error| format!("감사 클라이언트를 만들지 못했다: {error}"))?;
     let cell = Cell::new(settings.cell, MemoryLeases::default(), GatewaySecret::from_seed(&settings.proof_seed));
@@ -50,7 +30,7 @@ async fn serve() -> Result<(), String> {
     spawn_ticker(gateway.clone());
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, cell = settings.cell.id.0, capacity = settings.cell.capacity, lease = settings.lease_key.is_some(), "게이트웨이 셀을 열었다");
-    axum::serve(listener, router(gateway)).await.map_err(|error| format!("게이트웨이가 멈췄다: {error}"))
+    axum::serve(listener, router(gateway)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("게이트웨이가 멈췄다: {error}"))
 }
 
 fn certify_command(args: &[String]) -> Result<String, String> {
@@ -60,7 +40,7 @@ fn certify_command(args: &[String]) -> Result<String, String> {
     let mut text = Zeroizing::new(String::new());
     std::io::stdin().read_to_string(&mut text).map_err(|error| format!("표준 입력을 읽지 못했다: {error}"))?;
     let seed = parse_seed("시드", &text).map_err(|error| error.to_string())?;
-    let certificate = certify(&read_private_file(Path::new(root))?, RecipientKeyId(recipient), &seed, now_secs() + days * 86_400).map_err(|error| error.to_string())?;
+    let certificate = certify(&service_env::read_private_file(Path::new(root))?, RecipientKeyId(recipient), &seed, now_secs() + days * 86_400).map_err(|error| error.to_string())?;
     serde_json::to_string(&certificate).map_err(|error| error.to_string())
 }
 
@@ -81,7 +61,7 @@ fn command(args: &[String]) -> Result<Option<Zeroizing<String>>, String> {
             ("serve", []) => Ok(None),
             ("new-seed", []) => Ok(Some(encode_seed(&new_seed().map_err(|error| error.to_string())?))),
             ("new-root", rest) => new_root_command(rest).map(|text| Some(Zeroizing::new(text))),
-            ("root-public", [path]) => Ok(Some(Zeroizing::new(root_public_key(&read_private_file(Path::new(path))?).map_err(|error| error.to_string())?.to_base64url()))),
+            ("root-public", [path]) => Ok(Some(Zeroizing::new(root_public_key(&service_env::read_private_file(Path::new(path))?).map_err(|error| error.to_string())?.to_base64url()))),
             ("certify", rest) => certify_command(rest).map(|text| Some(Zeroizing::new(text))),
             _ => Err(USAGE.to_owned()),
         },

@@ -692,3 +692,23 @@ fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allow
     assert_eq!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(4, 70_000) }), Err(AccumulateSkip::OutOfRange));
     assert_eq!(rule.run_key("20261118").unwrap().as_str(), "acc-rule-0001-20261118");
 }
+
+#[test]
+fn extreme_rule_times_are_refused_without_overflow() {
+    use contract::accumulate::{AccumulateRule, AccumulateRuleError};
+    let rule = accumulate_rule("rule-0002");
+    for (expires_at_ms, signed_at_ms) in [(i64::MAX, i64::MIN), (i64::MAX, 0), (i64::MAX, -1), (2_000, i64::MIN), (i64::MIN, i64::MAX)] {
+        assert_eq!(AccumulateRule { expires_at_ms, ..rule.clone() }.check(signed_at_ms), Err(AccumulateRuleError::BadExpiry), "{expires_at_ms} {signed_at_ms}");
+    }
+}
+
+#[test]
+fn a_lease_bundle_holds_the_same_keys_a_vault_bundle_would() {
+    use contract::accumulate::LeaseBundle;
+    assert!(LeaseBundle { keys: vec![key("synthetic-a")], order_allowed: true }.valid());
+    assert!(!LeaseBundle { keys: vec![key("synthetic-a"), key("synthetic-a")], order_allowed: true }.valid(), "같은 키 두 번");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { label: String::new(), ..key("synthetic-b") }], order_allowed: true }.valid(), "빈 이름");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { app_secret: SecretText::new(String::new()), ..key("synthetic-c") }], order_allowed: true }.valid(), "빈 시크릿");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { hts_id: Some("ID".into()), ..key("synthetic-d") }], order_allowed: true }.valid(), "키움 키에 HTS ID");
+    assert!(!LeaseBundle { keys: Vec::new(), order_allowed: true }.valid());
+}

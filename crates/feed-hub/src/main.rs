@@ -1,9 +1,8 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::process::ExitCode;
 
 use contract::ingest::HubDemand;
-use feed_hub::node::{ENV_PREFIX, NodeSettings, parse_env_file};
+use feed_hub::node::{ENV_PREFIX, NodeSettings};
 use feed_hub::{HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::live::KiwoomFactory;
@@ -12,23 +11,8 @@ use tokio::sync::mpsc;
 
 const CHANNEL: usize = 4096;
 
-fn read_values() -> Result<HashMap<String, String>, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut values = HashMap::new();
-    if let Some(path) = std::env::var_os("TIKK_FEED_ENV_FILE") {
-        let path = Path::new(&path);
-        let mode = std::fs::metadata(path).map_err(|error| format!("env 파일을 읽지 못했다: {error}"))?.permissions().mode();
-        if mode & 0o077 != 0 {
-            return Err("env 파일 권한이 다른 사용자에게 열려 있다(600으로 줄여야 한다)".into());
-        }
-        values.extend(parse_env_file(&std::fs::read_to_string(path).map_err(|error| format!("env 파일을 읽지 못했다: {error}"))?));
-    }
-    values.extend(std::env::vars().filter(|(name, _)| name.starts_with(ENV_PREFIX)));
-    Ok(values)
-}
-
 async fn run() -> Result<(), String> {
-    let settings = NodeSettings::from_values(&read_values()?).map_err(|error| error.to_string())?;
+    let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
     let clock = server::clock::Clock::system();
     let mut rests = HashMap::new();
     for key in &settings.keys {
@@ -54,7 +38,7 @@ async fn run() -> Result<(), String> {
     let hub_number = settings.hub.0;
     let keys = settings.keys.len();
     let health = axum::Router::new().route("/internal/v1/health", axum::routing::get(move || async move { axum::Json(serde_json::json!({ "hub": hub_number, "keys": keys })) }));
-    axum::serve(listener, router(hub, settings.ticket_key, SystemNow).merge(health)).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
+    axum::serve(listener, router(hub, settings.ticket_key, SystemNow).merge(health)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
 }
 
 fn main() -> ExitCode {

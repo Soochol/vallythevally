@@ -357,6 +357,24 @@ impl PgStore {
         Ok(inserted == 1)
     }
 
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+        let plan: Option<serde_json::Value> = sqlx::query_scalar("SELECT plan FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
+        plan.map(|plan| serde_json::from_value(plan).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
+        let body = serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(rule_id)
+            .bind(run_date)
+            .bind(body)
+            .bind(at_ms)
+            .execute(&self.pool)
+            .await?;
+        self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)
+    }
+
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
         let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
         Ok(found.is_some())
@@ -408,6 +426,11 @@ impl PgStore {
     pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
         sqlx::query("DELETE FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).execute(&self.pool).await?;
         Ok(())
+    }
+
+    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
+        let cell: Option<i32> = sqlx::query_scalar("SELECT cell FROM account_cells WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        cell.map(|cell| u16::try_from(cell).map(CellId).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
     }
 
     pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {

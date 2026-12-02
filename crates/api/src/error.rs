@@ -75,6 +75,10 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "device_key_bound", "세션에 다른 기기 서명 키가 묶여 있습니다")
     }
 
+    pub const fn gateway_unavailable() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable", "게이트웨이에 닿지 못했습니다. 다시 시도해 주세요")
+    }
+
     pub const fn vault_reads_exhausted() -> Self {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }

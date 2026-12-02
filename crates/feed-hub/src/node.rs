@@ -100,11 +100,4 @@ impl NodeSettings {
     }
 }
 
-pub fn parse_env_file(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
-        .collect()
-}
+pub use service_env::parse_env_file;

@@ -7,10 +7,10 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-ExecStart=/opt/tikk/bin/api
+ExecStart=/opt/tikk/bin/tikk-api
 LoadCredential=api.env:/etc/tikk/api.env
 Environment=TIKK_API_ENV_FILE=%d/api.env
-Environment=RUST_LOG=info
+Environment=TIKK_API_LOG=info
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30

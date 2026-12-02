@@ -10,7 +10,7 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const validIdempotencyKey = (key: string): boolean => IDEMPOTENCY_KEY.test(key);
 
-const priceText = (price: OrderPrice): string => (price.kind === "limit" ? `limit:${price.price}` : "market");
+const priceText = (price: OrderPrice): string => (price.kind === "limit" ? `limit:${price.price}` : price.kind);
 
 export function orderSigningInput(command: OrderCommand, idempotencyKey: string, signedAtMs: number): string {
   const head = `tikk-order-v1\n${idempotencyKey}\n${signedAtMs}\n${command.target.broker}\n${command.target.brokerAccount}\n`;

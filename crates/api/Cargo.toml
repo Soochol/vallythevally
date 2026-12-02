@@ -12,6 +12,7 @@ name = "tikk-api"
 path = "src/main.rs"
 
 [dependencies]
+service-env = { path = "../service-env" }
 axum = "0.8"
 base64 = "0.22"
 contract = { path = "../contract" }

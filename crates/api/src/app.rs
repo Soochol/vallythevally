@@ -370,20 +370,15 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
-    crate::accumulate::revoke_actor(&state, record.account).await;
+    crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))
 }
 
-fn same_secret(given: &[u8], expected: &[u8]) -> bool {
-    given.len() == expected.len() && given.iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
-}
-
 async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
     let Some(expected) = state.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
-    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
-    if !same_secret(given.as_bytes(), expected.expose().as_bytes()) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
         return Err(ApiError::unauthorized());
     }
     let record: contract::audit::GatewayAuditRecord = parse_body(&body)?;

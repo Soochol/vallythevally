@@ -18,8 +18,10 @@ use crate::live::{CallFailure, KisCredentials, Page};
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 const KIWOOM_LIMIT: &str = "0";
 const KIWOOM_MARKET: &str = "3";
+const KIWOOM_BEST_LIMIT: &str = "6";
 const KIS_LIMIT: &str = "00";
 const KIS_MARKET: &str = "01";
+const KIS_BEST_LIMIT: &str = "03";
 const KIS_REVISE: &str = "01";
 const KIS_CANCEL: &str = "02";
 
@@ -134,14 +136,24 @@ enum Start {
 
 pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, order: &SignedOrder) -> Result<GatewayReply, GatewayError> {
     verify_device(call.ctx, &order.device_key, &order.signing_input(), &order.signature, order.signed_at_ms, (call.now)())?;
-    place_command(call, port, audit, order.idempotency_key.clone(), &order.command).await
+    place_command(call, port, audit, order.idempotency_key.clone(), &order.command, OrderAuthority::Switch).await
 }
 
-pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand) -> Result<GatewayReply, GatewayError> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OrderAuthority {
+    Switch,
+    Lease { order_allowed: bool },
+}
+
+pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand, authority: OrderAuthority) -> Result<GatewayReply, GatewayError> {
     let start = {
         let now = (call.now)();
         let mut cell = call.cell.lock().expect("셀 잠금");
-        let switch_on = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?.order_switch();
+        let actor_switch = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?.order_switch();
+        let switch_on = match authority {
+            OrderAuthority::Switch => actor_switch,
+            OrderAuthority::Lease { order_allowed } => order_allowed,
+        };
         let book = cell.book(call.ctx, now).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
         match book.record(&key) {
             Some(record) if record.command != *command => return Err(error(GatewayErrorCode::IdempotencyConflict)),
@@ -259,6 +271,7 @@ async fn kiwoom_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port:
             let (trade_type, unit_price) = match price {
                 OrderPrice::Limit { price } => (KIWOOM_LIMIT, price.to_string()),
                 OrderPrice::Market => (KIWOOM_MARKET, String::new()),
+                OrderPrice::BestLimit => (KIWOOM_BEST_LIMIT, String::new()),
             };
             let tr = if *side == OrderSide::Buy { TradingApiId::Kt10000 } else { TradingApiId::Kt10001 };
             (tr, json!({ "dmst_stex_tp": venue_code(*venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
@@ -293,6 +306,7 @@ async fn kis_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P
             let (division, unit_price) = match price {
                 OrderPrice::Limit { price } => (KIS_LIMIT, price.to_string()),
                 OrderPrice::Market => (KIS_MARKET, "0".to_owned()),
+                OrderPrice::BestLimit => (KIS_BEST_LIMIT, "0".to_owned()),
             };
             let api = if *side == OrderSide::Buy { KisTradingApiId::CashBuy } else { KisTradingApiId::CashSell };
             (api, json!({ "CANO": parts.cano, "ACNT_PRDT_CD": parts.product, "PDNO": symbol.as_str(), "ORD_DVSN": division, "ORD_QTY": quantity.to_string(), "ORD_UNPR": unit_price, "EXCG_ID_DVSN_CD": venue_code(*venue), "SLL_TYPE": if *side == OrderSide::Sell { "01" } else { "" }, "CNDT_PRIC": "" }))

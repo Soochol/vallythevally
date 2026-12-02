@@ -6,7 +6,7 @@
 
 | 파일 | 크레이트 | 하는 일 |
 |---|---|---|
-| `/opt/tikk/bin/api` | `api` | 로그인·문서·감사·입장권·모으기 예약 |
+| `/opt/tikk/bin/tikk-api` | `api` | 로그인·문서·감사·입장권·모으기 예약 |
 | `/opt/tikk/bin/broker-gw` | `broker-gw` | 게이트웨이 셀 하나. 키 도구도 겸한다 |
 | `/opt/tikk/bin/feed-hub` | `feed-hub` + `feed-ingest` | 시세 노드 하나. 허브와 수집을 한 프로세스에서 채널로 잇는다 |
 

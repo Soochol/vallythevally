@@ -87,6 +87,7 @@ pub enum OrderVenue {
 pub enum OrderPrice {
     Limit { price: u32 },
     Market,
+    BestLimit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -122,6 +123,7 @@ fn price_text(price: OrderPrice) -> String {
     match price {
         OrderPrice::Limit { price } => format!("limit:{price}"),
         OrderPrice::Market => "market".to_owned(),
+        OrderPrice::BestLimit => "best_limit".to_owned(),
     }
 }
 

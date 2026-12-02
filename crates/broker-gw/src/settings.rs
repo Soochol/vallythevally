@@ -70,12 +70,7 @@ pub fn parse_seed(name: &str, text: &str) -> Result<Seed, SettingsError> {
 }
 
 pub fn parse_origin(name: &str, text: &str) -> Result<String, SettingsError> {
-    let local = ["http://localhost", "http://127.0.0.1"].iter().any(|prefix| text == *prefix || text.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(':')));
-    let rest = text.strip_prefix("https://").or_else(|| local.then(|| text.split_once("://").map_or("", |(_, rest)| rest)));
-    match rest {
-        Some(host) if !host.is_empty() && !host.contains(['/', '?', '#', '@']) && !host.chars().any(char::is_whitespace) => Ok(text.to_owned()),
-        _ => fail(format!("{name}는 경로 없는 https 출처여야 합니다(개발용 localhost만 http)")),
-    }
+    service_env::parse_origin(text).ok_or_else(|| SettingsError(format!("{name}는 경로 없는 https 출처여야 합니다(개발용 localhost만 http)")))
 }
 
 fn key_setting(seed_name: &str, certificate_name: &str, seed: &str, certificate: &str, root: &RootPublicKey, now_secs: i64) -> Result<KeySetting, SettingsError> {
@@ -138,14 +133,7 @@ impl GatewaySettings {
     }
 }
 
-pub fn parse_env_file(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
-        .collect()
-}
+pub use service_env::parse_env_file;
 
 pub fn new_seed() -> Result<Seed, SettingsError> {
     let mut seed = Zeroizing::new([0u8; 32]);

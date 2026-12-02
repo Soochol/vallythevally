@@ -1,5 +1,6 @@
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::accumulate::{AccumulateGateway, AccumulateMarket, AccumulateScheduler};
@@ -35,17 +36,25 @@ impl AccumulateMarket for Market {
 struct Gateway {
     seen: Mutex<Vec<AccumulateRunRequest>>,
     revoked: Mutex<Vec<contract::ticket::AccountId>>,
+    failing_runs: AtomicUsize,
+    failing_revokes: AtomicUsize,
+}
+
+fn take(counter: &AtomicUsize) -> bool {
+    counter.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok()
 }
 
 impl AccumulateGateway for Gateway {
     fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>> {
         self.seen.lock().unwrap().push(request);
-        Box::pin(async { Ok(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }) })
+        let failed = take(&self.failing_runs);
+        Box::pin(async move { if failed { Err("게이트웨이 끊김".to_owned()) } else { Ok(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }) } })
     }
 
     fn revoke(&self, account: contract::ticket::AccountId, _: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
         self.revoked.lock().unwrap().push(account);
-        Box::pin(async { Ok(()) })
+        let failed = take(&self.failing_revokes);
+        Box::pin(async move { if failed { Err("게이트웨이 끊김".to_owned()) } else { Ok(()) } })
     }
 }
 
@@ -153,8 +162,95 @@ async fn a_lease_needs_a_bound_device_key_and_an_envelope_that_matches_its_expir
     assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(expires_secs), expires_secs * 1000)).await.status(), 200);
     assert!(gateway.revoked.lock().unwrap().is_empty());
     assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
+    assert!(gateway.revoked.lock().unwrap().is_empty(), "셀이 정해지지 않은 계정에는 Actor가 없다");
+    assert_eq!(browser.post("/v1/tickets", &device.ticket_request(contract::ticket::Audience::Gw, harness.now_ms())).await.status(), 200);
+
+    assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(expires_secs), expires_secs * 1000)).await.status(), 200);
+    assert!(gateway.revoked.lock().unwrap().is_empty(), "첫 임대는 회수할 Actor가 없다");
+    assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(expires_secs), expires_secs * 1000)).await.status(), 200);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 1, "임대를 바꾸면 옛 임대 Actor를 회수한다");
+
+    gateway.failing_revokes.store(1, Ordering::SeqCst);
+    assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 503, "회수하지 못하면 끝났다고 답하지 않는다");
     assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
-    assert_eq!(gateway.revoked.lock().unwrap().len(), 1);
+    assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204, "다시 끄면 회수를 다시 시도한다");
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 3);
+
+    gateway.failing_revokes.store(1, Ordering::SeqCst);
+    assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 503, "회수하지 못하면 계정을 지우지 않는다");
     assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
-    assert_eq!(gateway.revoked.lock().unwrap().len(), 2);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn an_expired_lease_reads_as_absent() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = signed_in(&harness, &device).await;
+    let expires_secs = harness.now_ms() / 1000 + 86_400;
+    let granted = browser.send(Method::PUT, "/v1/accumulate/lease", &json!({"envelope": lease_envelope(expires_secs), "expiresAtMs": expires_secs * 1000}).to_string()).await;
+    assert_eq!(granted.status(), 200);
+    assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 200);
+    harness.clock.advance_ms(86_400_000);
+    assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
+}
+
+async fn sign_rule(browser: &mut Browser, device: &Device, rule: &AccumulateRule, signed_at_ms: i64, read_version: u64) {
+    let signed = SignedAccumulateRule { device_key: device.public_key().fingerprint(), signed_at_ms, signature: device.sign(&rule.signing_input(signed_at_ms)), rule: rule.clone() };
+    let written = browser.send(Method::PUT, &format!("/v1/documents/accumulate_rules/{}", rule.id.as_str()), &json!({"readVersion": read_version, "body": signed}).to_string()).await;
+    assert_eq!(written.status(), 200);
+}
+
+async fn leased(harness: &Harness, device: &Device) -> Browser {
+    let mut browser = signed_in(harness, device).await;
+    let expires_secs = harness.now_ms() / 1000 + 30 * 86_400;
+    assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &json!({"envelope": lease_envelope(expires_secs), "expiresAtMs": expires_secs * 1000}).to_string()).await.status(), 200);
+    browser
+}
+
+#[tokio::test]
+async fn a_rule_signed_after_todays_run_minute_waits_for_the_next_run_day() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = leased(&harness, &device).await;
+    let gateway = Arc::new(Gateway::default());
+    harness.clock.advance_ms(MONDAY_TEN_MS + 4 * 3600 * 1000);
+    let late = rule(harness.now_ms());
+    sign_rule(&mut browser, &device, &late, harness.now_ms(), 1).await;
+    assert!(scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap().is_empty(), "14:00에 만든 09:30 규칙은 오늘 돌지 않는다");
+    harness.clock.advance_ms(3 * 3600 * 1000);
+    assert!(scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap().is_empty(), "15:15 뒤에도 놓침으로 남기지 않는다");
+    assert!(gateway.seen.lock().unwrap().is_empty());
+    harness.clock.advance_ms(17 * 3600 * 1000);
+    let recorded = scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap();
+    assert_eq!(recorded.iter().map(|(_, run)| run.reply.clone()).collect::<Vec<_>>(), vec![AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }]);
+}
+
+#[tokio::test]
+async fn a_failed_gateway_call_is_retried_with_the_same_plan_even_after_the_cutoff() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let _browser = leased(&harness, &device).await;
+    let gateway = Arc::new(Gateway::default());
+    gateway.failing_runs.store(1, Ordering::SeqCst);
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    assert!(scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap().is_empty());
+    harness.clock.advance_ms(6 * 3600 * 1000);
+    let recorded = scheduler(&harness, Some(60_000), gateway.clone()).run_due().await.unwrap();
+    assert_eq!(recorded.iter().map(|(_, run)| run.reply.clone()).collect::<Vec<_>>(), vec![AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }], "선점한 실행은 놓침이 아니다");
+    let seen = gateway.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].plan, seen[1].plan, "다시 보낼 때 같은 계획으로 보낸다");
+}
+
+#[tokio::test]
+async fn plans_respect_the_price_cap_and_send_best_limit_as_its_own_order_type() {
+    let base = rule(0);
+    assert_eq!(api::accumulate::plan_for(&base, 90_000), None, "상한가를 넘으면 계획하지 않는다");
+    let best = AccumulateRule { order_kind: AccumulateOrderKind::BestLimit, ..base.clone() };
+    let plan = api::accumulate::plan_for(&best, 71_000).unwrap();
+    assert_eq!(plan.price, OrderPrice::BestLimit);
+    assert!(best.order_for(&plan).is_ok());
+    let market = AccumulateRule { order_kind: AccumulateOrderKind::Market, price_cap_won: Some(70_000), ..base };
+    assert_eq!(api::accumulate::plan_for(&market, 71_000), None);
 }

@@ -55,6 +55,7 @@ struct Tables {
     leases: HashMap<AccountId, StoredLease>,
     vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
     runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
+    claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
 }
 
 #[derive(Clone)]
@@ -227,6 +228,14 @@ impl MemoryStore {
         true
     }
 
+    pub fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Option<contract::accumulate::AccumulatePlan> {
+        self.tables().claims.get(&(account, rule_id.to_owned(), run_date.to_owned())).copied()
+    }
+
+    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, _at_ms: i64) -> contract::accumulate::AccumulatePlan {
+        *self.tables().claims.entry((account, rule_id.to_owned(), run_date.to_owned())).or_insert(plan)
+    }
+
     pub fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {
         self.tables().runs.contains_key(&(account, rule_id.to_owned(), run_date.to_owned()))
     }
@@ -278,6 +287,11 @@ impl MemoryStore {
         tables.leases.remove(&account);
         tables.vault_blobs.remove(&account);
         tables.runs.retain(|(owner, _, _), _| *owner != account);
+        tables.claims.retain(|(owner, _, _), _| *owner != account);
+    }
+
+    pub fn assigned_cell(&self, account: AccountId) -> Option<CellId> {
+        self.tables().cells.get(&account).copied()
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {

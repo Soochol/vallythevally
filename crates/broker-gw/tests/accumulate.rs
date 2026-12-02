@@ -190,3 +190,39 @@ async fn the_internal_run_route_needs_the_internal_token_and_a_lease_runner() {
     let plain = Gateway::new(Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret()), transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), GatewayConfig { app_origin: String::new(), vault_origin: String::new(), ticket_key: signer().public_key(), certificate: certificate(&GatewayKey::derive(RecipientKeyId(9), &[30; 32])) }, Fixed);
     assert_eq!(plain.run_accumulate(&run).await, None);
 }
+
+fn rule_named(id: &str) -> AccumulateRule {
+    AccumulateRule { id: AccumulateRuleId::parse(id).unwrap(), ..rule(150_000, Some(80_000)) }
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_run_follows_its_own_lease_order_permission_not_the_actor_left_from_an_earlier_run() {
+    let first = setup();
+    let device = Device::new();
+    first.kiwoom.queue("kt10000", accepted("0000701"));
+    let allowed = request(&first, &device, device.signed(rule_named("rule-0001")), plan(2, 71_000), true);
+    assert!(matches!(first.gateway.run_accumulate(&allowed).await, Some(AccumulateRunReply::Accepted { .. })));
+    let refused = request(&first, &device, device.signed(rule_named("rule-0002")), plan(2, 71_000), false);
+    assert_eq!(first.gateway.run_accumulate(&refused).await, Some(AccumulateRunReply::Skipped { reason: AccumulateSkip::OrderSwitchOff }), "주문을 허용하지 않은 임대는 켜진 Actor가 남아 있어도 주문하지 않는다");
+    assert_eq!(first.kiwoom.sent("kt10000").len(), 1);
+
+    let fresh = setup();
+    fresh.kiwoom.queue("kt10000", accepted("0000702"));
+    let off = request(&fresh, &device, device.signed(rule_named("rule-0003")), plan(2, 71_000), false);
+    assert_eq!(fresh.gateway.run_accumulate(&off).await, Some(AccumulateRunReply::Skipped { reason: AccumulateSkip::OrderSwitchOff }));
+    let on = request(&fresh, &device, device.signed(rule_named("rule-0004")), plan(2, 71_000), true);
+    assert!(matches!(fresh.gateway.run_accumulate(&on).await, Some(AccumulateRunReply::Accepted { .. })), "꺼진 Actor가 남아 있어도 주문을 허용한 임대는 주문한다");
+    assert_eq!(fresh.kiwoom.sent("kt10000").len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_best_limit_rule_sends_the_brokers_best_limit_order_type() {
+    let setup = setup();
+    let device = Device::new();
+    setup.kiwoom.queue("kt10000", accepted("0000703"));
+    let best = AccumulateRule { order_kind: AccumulateOrderKind::BestLimit, ..rule_named("rule-0005") };
+    let plan = AccumulatePlan { quantity: 2, price: OrderPrice::BestLimit, reference_price_won: 71_000, venue: OrderVenue::Krx };
+    assert!(matches!(setup.gateway.run_accumulate(&request(&setup, &device, device.signed(best), plan, true)).await, Some(AccumulateRunReply::Accepted { .. })));
+    let body: serde_json::Value = serde_json::from_str(&setup.kiwoom.sent("kt10000")[0].body).unwrap();
+    assert_eq!((body["trde_tp"].as_str(), body["ord_uv"].as_str()), (Some("6"), Some("")));
+}

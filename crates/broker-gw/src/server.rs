@@ -225,14 +225,9 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
     }
 }
 
-fn same_secret(given: &[u8], expected: &[u8]) -> bool {
-    given.len() == expected.len() && given.iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
-}
-
 async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
-    if !same_secret(given.as_bytes(), runner.internal_token.as_bytes()) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::GatewayRevoke>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -244,8 +239,7 @@ async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, 
 
 async fn accumulate_run<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
-    if !same_secret(given.as_bytes(), runner.internal_token.as_bytes()) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::AccumulateRunRequest>(&body) else { return StatusCode::BAD_REQUEST.into_response() };

@@ -33,22 +33,7 @@ fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> 
     if path.is_absolute() { Ok(path) } else { Err(ConfigError(format!("{name}는 절대 경로여야 합니다"))) }
 }
 
-pub fn parse_env_file(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| {
-            let value = value.trim();
-            let unquoted = value
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .or_else(|| value.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')))
-                .unwrap_or(value);
-            (key.trim().to_owned(), unquoted.to_owned())
-        })
-        .collect()
-}
+pub use service_env::parse_env_file;
 
 impl Settings {
     pub fn from_values(values: &HashMap<String, String>) -> Result<Self, ConfigError> {
@@ -108,8 +93,8 @@ impl Settings {
             cells,
             max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
             pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
-            internal_token: std::env::var("TIKK_API_INTERNAL_TOKEN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_internal_token(&value)).transpose()?,
-            vault_origin: std::env::var("TIKK_API_VAULT_ORIGIN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_vault_origin(&value)).transpose()?,
+            internal_token: get("TIKK_API_INTERNAL_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?,
+            vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {

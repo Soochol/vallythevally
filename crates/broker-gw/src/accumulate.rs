@@ -70,7 +70,7 @@ pub(crate) async fn run<L: LeaseTable, B: BrokerPort + AccountPort>(cell: &Mutex
         }
     }
     let call = Call { cell, ctx: &ctx, now };
-    match crate::order::place_command(&call, broker, audit, key, &command).await {
+    match crate::order::place_command(&call, broker, audit, key, &command, crate::order::OrderAuthority::Lease { order_allowed: bundle.order_allowed }).await {
         Ok(GatewayReply::OrderAccepted { order_no, duplicate }) => AccumulateRunReply::Accepted { order_no, duplicate },
         Ok(_) => refused(GatewayErrorCode::Unknown),
         Err(failure) if failure.code == GatewayErrorCode::OrderSwitchOff => skipped(AccumulateSkip::OrderSwitchOff),
