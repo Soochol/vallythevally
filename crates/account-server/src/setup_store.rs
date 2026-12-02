@@ -1,7 +1,7 @@
 use crate::store::Store;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use setup::{ACCOUNT_LIMIT, Document, DocumentKind, ShapeError};
+use setup::{ACCOUNT_LIMIT, Document, DocumentKind, MAX_SIMILAR_PATTERNS, ShapeError};
 use sqlx::{Row, sqlite::SqliteRow};
 
 pub const MAX_REVISION_LEAD_MILLIS: i64 = 24 * 60 * 60 * 1000;
@@ -11,6 +11,8 @@ const DRAWINGS_OF_SYMBOL: &str = "SELECT kind, id, revision, deleted, body FROM 
      ORDER BY json_extract(body, '$.z'), id";
 
 const STRATEGIES: &str = "SELECT kind, id, revision, deleted, body FROM setup_documents WHERE account_id = ? AND kind = 'strategy' AND deleted = 0 ORDER BY born, id";
+
+const SIMILAR_PATTERNS: &str = "SELECT kind, id, revision, deleted, body FROM setup_documents WHERE account_id = ? AND kind = 'similar_pattern' AND deleted = 0 ORDER BY born, id";
 
 const LAYOUT_NAME_TAKEN: &str = "SELECT 1 FROM setup_documents WHERE account_id = ? AND kind = 'layout' AND deleted = 0 AND json_extract(body, '$.name') = ? AND id <> ? LIMIT 1";
 
@@ -101,6 +103,7 @@ pub struct Summary {
 struct Stored {
     revision: i64,
     size: i64,
+    deleted: bool,
 }
 
 fn document_from(row: &SqliteRow) -> Result<SetupDocument, sqlx::Error> {
@@ -133,13 +136,13 @@ impl Store {
         let mut accepted_bytes = 0;
         for checked in documents {
             let SetupDocument { kind, id, revision, deleted, body } = &checked.document;
-            let stored = sqlx::query("SELECT revision, size FROM setup_documents WHERE account_id = ? AND kind = ? AND id = ?")
+            let stored = sqlx::query("SELECT revision, size, deleted FROM setup_documents WHERE account_id = ? AND kind = ? AND id = ?")
                 .bind(account_id)
                 .bind(kind.wire_name())
                 .bind(id)
                 .fetch_optional(&mut *transaction)
                 .await?
-                .map(|row| Stored { revision: row.get("revision"), size: row.get("size") });
+                .map(|row| Stored { revision: row.get("revision"), size: row.get("size"), deleted: row.get::<i64, _>("deleted") == 1 });
             if let Some(stored) = &stored
                 && *revision <= stored.revision
             {
@@ -151,6 +154,16 @@ impl Store {
                     .await?;
                 outcomes.push(Outcome::Stale(document_from(&row)?));
                 continue;
+            }
+            if !*deleted && *kind == DocumentKind::SimilarPattern && stored.as_ref().is_none_or(|s| s.deleted) {
+                let live: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM setup_documents WHERE account_id = ? AND kind = 'similar_pattern' AND deleted = 0")
+                    .bind(account_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+                if live >= MAX_SIMILAR_PATTERNS as i64 {
+                    outcomes.push(Outcome::Rejected(format!("유사 패턴은 최대 {MAX_SIMILAR_PATTERNS}개까지 저장할 수 있습니다")));
+                    continue;
+                }
             }
             let size = checked.size as i64;
             let previous_size = stored.map_or(0, |stored| stored.size);
@@ -274,6 +287,11 @@ impl Store {
 
     pub async fn strategies(&self, account_id: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
         let rows = sqlx::query(STRATEGIES).bind(account_id).fetch_all(&self.pool).await?;
+        rows.iter().map(document_from).collect()
+    }
+
+    pub async fn similar_patterns(&self, account_id: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
+        let rows = sqlx::query(SIMILAR_PATTERNS).bind(account_id).fetch_all(&self.pool).await?;
         rows.iter().map(document_from).collect()
     }
 

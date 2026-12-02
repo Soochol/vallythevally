@@ -62,6 +62,7 @@ mod sync_log;
 pub mod system_routes;
 pub mod trading;
 pub mod setup_documents;
+pub mod similar_patterns;
 pub mod strategies;
 pub mod user_routes;
 pub mod userdata;

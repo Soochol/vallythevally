@@ -11,6 +11,7 @@ use server::api::*;
 use server::backtest_benchmark::BacktestBenchmark;
 use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
 use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest};
+use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
 use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
 use server::script_assist::{ScriptAssistMode, ScriptAssistRequest, ScriptAssistResponse, ScriptAssistStatus};
@@ -558,6 +559,13 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<PatternReferenceInput>(),
         generated::<PatternReferenceSummary>(),
         generated::<PatternSearchStats>(),
+        generated::<SavedMiniBar>(),
+        generated::<SavedPatternBookmark>(),
+        generated::<SavedPatternRef>(),
+        generated::<SavedPatternSnapshotItem>(),
+        generated::<SimilarPattern>(),
+        generated::<SimilarPatternInput>(),
+        generated::<SimilarPatternSummary>(),
         generated::<PatternSimilarRequest>(),
         generated::<PatternSimilarResponse>(),
         generated::<PatternSlope>(),

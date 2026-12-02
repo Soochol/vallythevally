@@ -597,6 +597,52 @@ async fn a_strategy_is_saved_for_its_account_listed_with_its_compile_state_and_r
     }
 }
 
+fn similar_pattern_body(id: &str, name: &str, revision: i64) -> Value {
+    let feat = json!({"body": 0.5, "upperTail": 0.1, "lowerTail": 0.1, "gap": 0.0, "volRatio": 0.2, "ma5Dist": 0.3, "ma20Dist": 0.6, "dir": "up"});
+    let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
+    json!({
+        "id": id,
+        "name": name,
+        "memo": "눌림 패턴",
+        "tags": ["정배열"],
+        "ref": {"code": "005930", "name": "삼성전자", "start": "2026-10-01", "end": "2026-10-05", "market": "kospi", "barCount": 3, "features": [feat, feat, feat], "frame": frame, "bars": [], "coreStartIndex": 0},
+        "filters": {"align": true, "pos": false, "dtw": false, "vol": "off", "slope": "off", "slope60": false, "barPosition": false, "dir": "all", "period": "all", "scope": "all"},
+        "bookmarks": [],
+        "snapshot": [],
+        "savedLastDay": "2026-10-05",
+        "revision": revision
+    })
+}
+
+#[tokio::test]
+async fn a_similar_pattern_is_saved_for_its_account_isolated_and_removed() {
+    let (Pair { site, alice, bob }, _idp) = pair(&[]).await;
+    let body = similar_pattern_body("SP1", "눌림목 20선 지지", 5);
+    let saved = site.public(&alice, "PUT", "/api/setup/similar-patterns/SP1", Some(&body)).await;
+    assert_eq!(saved.status, 200, "{}", head(&saved.text()));
+    let mut want = body.clone();
+    want["updatedAt"] = json!(site.now());
+    assert_eq!(saved.json(), want);
+    assert_eq!(site.public(&alice, "GET", "/api/setup/similar-patterns/SP1", None).await.json(), want);
+    let listed = site.public(&alice, "GET", "/api/setup/similar-patterns", None).await.json();
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], json!("SP1"));
+    assert!(listed[0].get("snapshot").is_none());
+    assert_eq!(site.public(&bob, "GET", "/api/setup/similar-patterns", None).await.json(), json!([]));
+    assert_eq!(site.public(&bob, "GET", "/api/setup/similar-patterns/SP1", None).await.status, 404);
+    let stale = site.public(&alice, "PUT", "/api/setup/similar-patterns/SP1", Some(&similar_pattern_body("SP1", "수정", 5))).await;
+    assert_eq!(stale.code(), "stale_revision");
+    assert_eq!(site.public(&alice, "PUT", "/api/setup/similar-patterns/SP2", Some(&similar_pattern_body("SP2", " 공백", 1))).await.status, 400);
+    assert_eq!(site.public(&alice, "DELETE", "/api/setup/similar-patterns/SP1", None).await.status, 204);
+    assert_eq!(site.public(&alice, "GET", "/api/setup/similar-patterns/SP1", None).await.status, 404);
+    let empty = json!({});
+    for (method, path) in [("GET", "/api/setup/similar-patterns"), ("GET", "/api/setup/similar-patterns/SP1"), ("PUT", "/api/setup/similar-patterns/SP1"), ("DELETE", "/api/setup/similar-patterns/SP1")] {
+        let request = site.public_request(None, method, path, if method == "GET" { None } else { Some(&empty) });
+        let reply = through(&site.public_router, request).await;
+        assert_eq!((reply.status, reply.code().as_str()), (401, "signed_out"), "{method} {path}");
+    }
+}
+
 #[tokio::test]
 async fn without_a_session_every_user_route_is_401_signed_out() {
     let (Pair { site, .. }, _idp) = pair(&[]).await;

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use setup::{DocumentKind, HEATMAP_THEMES_LIMIT, JSON_LIMIT, LAYOUT_LIMIT, SCREENS_LIMIT, SINGLETON_ID, STRATEGY_LIMIT, WATCHLISTS_LIMIT};
+use setup::{DocumentKind, HEATMAP_THEMES_LIMIT, JSON_LIMIT, LAYOUT_LIMIT, SCREENS_LIMIT, SIMILAR_PATTERN_LIMIT, SINGLETON_ID, STRATEGY_LIMIT, WATCHLISTS_LIMIT};
 
 use super::limits::locked;
 use super::usage::Bundle;
@@ -25,6 +25,7 @@ use crate::heatmap_flow::HeatmapFlowSeries;
 use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
 use crate::http::ApiFailure;
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
+use crate::similar_patterns::{SimilarPattern, SimilarPatternInput, SimilarPatternSummary, check_similar_pattern};
 use crate::strategies::{Strategy, StrategyInput, StrategySummary, check_strategy};
 use crate::user_routes::{parse_symbol, read_json};
 use crate::userdata;
@@ -75,6 +76,8 @@ pub(super) fn routes() -> Router<Arc<Runtime>> {
         .route("/api/drawings/{id}", axum::routing::put(put_drawing).delete(delete_drawing))
         .route("/api/strategies", get(list_strategies))
         .route("/api/strategies/{id}", get(get_strategy).put(put_strategy).delete(delete_strategy))
+        .route("/api/setup/similar-patterns", get(list_similar_patterns))
+        .route("/api/setup/similar-patterns/{id}", get(get_similar_pattern).put(put_similar_pattern).delete(delete_similar_pattern))
 }
 
 fn database_failure(e: sqlx::Error) -> ApiFailure {
@@ -329,6 +332,34 @@ async fn put_strategy(State(runtime): State<Arc<Runtime>>, Extension(who): Exten
 async fn delete_strategy(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>) -> Result<StatusCode, ApiFailure> {
     let floor = runtime.state.clock.now().unix() * 1000;
     runtime.accounts.setup_remove(&who.account_id, DocumentKind::Strategy, &id, floor).await.map_err(database_failure)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_similar_patterns(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>) -> Result<Json<Vec<SimilarPatternSummary>>, ApiFailure> {
+    let documents = runtime.accounts.setup_similar_patterns(&who.account_id).await.map_err(database_failure)?;
+    let mut patterns: Vec<SimilarPattern> = documents.iter().map(typed).collect::<Result<_, _>>()?;
+    patterns.sort_by(|a, b| b.updated_at.0.cmp(&a.updated_at.0).then_with(|| a.id.cmp(&b.id)));
+    Ok(Json(patterns.iter().map(SimilarPattern::summary).collect()))
+}
+
+async fn get_similar_pattern(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>) -> Result<Json<SimilarPattern>, ApiFailure> {
+    match live_document(&runtime, &who.account_id, DocumentKind::SimilarPattern, &id).await? {
+        Some(document) => Ok(Json(typed(&document)?)),
+        None => Err(crate::similar_patterns::not_found(&id)),
+    }
+}
+
+async fn put_similar_pattern(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>, body: Body) -> Result<Json<SimilarPattern>, ApiFailure> {
+    let input: SimilarPatternInput = read_json(body, SIMILAR_PATTERN_LIMIT, "유사 패턴 본문").await?;
+    check_similar_pattern(&id, &input)?;
+    let pattern = input.saved_at(UnixSeconds(runtime.state.clock.now().unix()));
+    save(&runtime, &who.account_id, &document_of(DocumentKind::SimilarPattern, &pattern.id, pattern.revision.0, &pattern)).await?;
+    Ok(Json(pattern))
+}
+
+async fn delete_similar_pattern(State(runtime): State<Arc<Runtime>>, Extension(who): Extension<Principal>, Path(id): Path<String>) -> Result<StatusCode, ApiFailure> {
+    let floor = runtime.state.clock.now().unix() * 1000;
+    runtime.accounts.setup_remove(&who.account_id, DocumentKind::SimilarPattern, &id, floor).await.map_err(database_failure)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
