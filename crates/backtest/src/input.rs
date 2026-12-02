@@ -175,7 +175,7 @@ impl PriceBars for Stock<'_> {
 }
 
 impl Stock<'_> {
-    pub(crate) fn validate(&self, calendar_len: usize) -> Result<(), InputError> {
+    pub fn validate(&self, calendar_len: usize) -> Result<(), InputError> {
         let code = self.code.to_string();
         let n = self.days.len();
         if [self.open, self.high, self.low, self.close, self.volume, self.value].iter().any(|c| c.len() != n) {

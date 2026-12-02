@@ -7,6 +7,7 @@ pub mod alert;
 pub mod api;
 pub mod app;
 pub mod backtest_benchmark;
+pub mod backtest_trades;
 pub mod backtest_input;
 pub mod backtest_run;
 pub mod backtest_sweep;

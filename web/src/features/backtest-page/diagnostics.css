@@ -1,0 +1,149 @@
+.bt-diag {
+  gap: var(--size-10);
+}
+
+.bt-diag-figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  margin: 0;
+  min-width: 0;
+}
+
+.bt-diag-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--size-4) var(--size-12);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.bt-diag-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-8);
+}
+
+.bt-diag-scatter {
+  width: 100%;
+  max-width: 760px;
+  aspect-ratio: 2 / 1;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-s);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.bt-diag-findings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+  margin: 0;
+  padding-left: var(--size-16);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.bt-diag-hist {
+  width: 100%;
+  height: var(--size-120);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-s);
+  background: var(--surface);
+}
+
+.bt-diag-hist rect {
+  fill: var(--text-3);
+}
+
+.bt-diag-hist rect[data-dir="up"] {
+  fill: var(--up);
+}
+
+.bt-diag-hist rect[data-dir="down"] {
+  fill: var(--down);
+}
+
+.bt-diag-mean,
+.bt-diag-median {
+  stroke: var(--text);
+  stroke-width: 1;
+}
+
+.bt-diag-median {
+  stroke-dasharray: 3 3;
+}
+
+.bt-diag-axis {
+  position: relative;
+  height: var(--size-16);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.bt-diag-say {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.bt-diag-say [data-dir="up"] {
+  color: var(--up);
+}
+
+.bt-diag-say [data-dir="down"] {
+  color: var(--down);
+}
+
+.bt-diag-sub {
+  margin: var(--size-6) 0 0;
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.bt-diag-grid {
+  border-collapse: collapse;
+  font-size: var(--fs-xs);
+}
+
+.bt-diag-grid th,
+.bt-diag-grid td {
+  min-width: var(--size-72);
+  padding: var(--size-4) var(--size-6);
+  border: 1px solid var(--line-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bt-diag-grid th[scope="row"] {
+  text-align: left;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.bt-diag-grid td span {
+  display: block;
+  color: var(--text-3);
+}
+
+.bt-diag-grid td[data-dir="up"] {
+  background: color-mix(in srgb, var(--up) var(--bt-cell, 0%), transparent);
+}
+
+.bt-diag-grid td[data-dir="down"] {
+  background: color-mix(in srgb, var(--down) var(--bt-cell, 0%), transparent);
+}
+
+.bt-diag-axis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.bt-diag-axis span:first-child {
+  transform: none;
+}
+
+.bt-diag-axis span:last-child {
+  transform: translateX(-100%);
+}
