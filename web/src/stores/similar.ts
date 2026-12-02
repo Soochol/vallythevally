@@ -255,28 +255,53 @@ function hydrateFromSessionStorage(): Record<WindowId, SimilarWindowEntry> {
   }
 }
 
+let pendingMirrorWindows: Record<WindowId, SimilarWindowEntry> | null = null;
+let flushListenerBound = false;
+
+function writeMirrorNow(windows: Record<WindowId, SimilarWindowEntry>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const payload: PersistedMirror = {
+      windows: Object.fromEntries(
+        Object.entries(windows).map(([id, entry]) => [
+          id,
+          {
+            session: entry.session,
+            history: entry.history,
+            nav: entry.nav,
+          },
+        ]),
+      ),
+    };
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    return;
+  }
+}
+
+function flushPendingMirror(): void {
+  if (mirrorTimer !== null) {
+    clearTimeout(mirrorTimer);
+    mirrorTimer = null;
+  }
+  if (pendingMirrorWindows !== null) {
+    const snapshot = pendingMirrorWindows;
+    pendingMirrorWindows = null;
+    writeMirrorNow(snapshot);
+  }
+}
+
 function scheduleMirrorWrite(windows: Record<WindowId, SimilarWindowEntry>): void {
   if (typeof window === "undefined") return;
+  if (!flushListenerBound) {
+    flushListenerBound = true;
+    window.addEventListener("pagehide", flushPendingMirror);
+    window.addEventListener("beforeunload", flushPendingMirror);
+  }
+  pendingMirrorWindows = windows;
   if (mirrorTimer !== null) clearTimeout(mirrorTimer);
   mirrorTimer = setTimeout(() => {
-    mirrorTimer = null;
-    try {
-      const payload: PersistedMirror = {
-        windows: Object.fromEntries(
-          Object.entries(windows).map(([id, entry]) => [
-            id,
-            {
-              session: entry.session,
-              history: entry.history,
-              nav: entry.nav,
-            },
-          ]),
-        ),
-      };
-      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      return;
-    }
+    flushPendingMirror();
   }, MIRROR_DEBOUNCE_MS);
 }
 
@@ -769,7 +794,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             const layout = useLayoutStore.getState().layout;
             const simWin = layout.windows.find((w) => w.id === id);
             const chartWin = layout.windows.find((w) => w.id === cellId);
-            if (simWin && chartWin && (simWin.link === null || simWin.link === chartWin.link)) {
+            if (simWin && chartWin && ((chartWin.link !== null && simWin.link === chartWin.link) || simWin.link === null)) {
               nextWindows[id] = {
                 ...entry,
                 nav: { kind: "free", resume: { kind: "ref" }, cellId },

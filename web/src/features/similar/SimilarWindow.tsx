@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { fetchBarsPage } from "../../api/bars";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { WindowId } from "../../layout/kinds";
@@ -7,9 +7,11 @@ import { chartWindows, useLayoutStore, type ChartWindowState } from "../../store
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarEntry, useSimilarStore, visibleMatchesOf, type VisibleMatchRow } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "./explain";
+import { navigateStepCase, navigateToCase, navigateToRef } from "./navigate";
 import { SimilarFilters } from "./SimilarFilters";
 import { SimilarMatchList } from "./SimilarMatchList";
 import { SimilarRefCard } from "./SimilarRefCard";
+import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import "./similar.css";
 
 const RECENT_BAR_COUNT = 5;
@@ -67,13 +69,12 @@ export function SimilarWindow({ id }: { id: WindowId }) {
   });
   const searchByBars = useSimilarStore((s) => s.searchByBars);
   const updateFilters = useSimilarStore((s) => s.updateFilters);
-  const selectCase = useSimilarStore((s) => s.selectCase);
-  const stepCase = useSimilarStore((s) => s.stepCase);
   const setScrollTop = useSimilarStore((s) => s.setScrollTop);
   const toggleBookmark = useSimilarStore((s) => s.toggleBookmark);
   const setSort = useSimilarStore((s) => s.setSort);
   const toggleStarredOnly = useSimilarStore((s) => s.toggleStarredOnly);
   const swapWithPreviousHistory = useSimilarStore((s) => s.swapWithPreviousHistory);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const restoredRefKey = useRef<string | null>(null);
 
@@ -94,10 +95,9 @@ export function SimilarWindow({ id }: { id: WindowId }) {
 
   const handleSelectRow = useCallback(
     (row: VisibleMatchRow) => {
-      const chart = findLinkedChart(id);
-      selectCase(id, row.key, chart?.id);
+      navigateToCase(id, row.key);
     },
-    [id, selectCase],
+    [id],
   );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -108,20 +108,25 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     const key = e.key;
     if (key === "ArrowDown" || key === "j") {
       e.preventDefault();
-      const chart = findLinkedChart(id);
-      stepCase(id, 1, chart?.id);
+      navigateStepCase(id, 1);
     } else if (key === "ArrowUp" || key === "k") {
       e.preventDefault();
-      const chart = findLinkedChart(id);
-      stepCase(id, -1, chart?.id);
-    } else if (key === "b" || key === "B") {
+      navigateStepCase(id, -1);
+    } else if (key === "Enter") {
       if (entry.session?.cursorKey) {
         e.preventDefault();
-        toggleBookmark(id, entry.session.cursorKey);
+        navigateToCase(id, entry.session.cursorKey);
+      } else if (view.rows.length > 0) {
+        e.preventDefault();
+        navigateToCase(id, view.rows[0]!.key);
       }
     } else if (key === "r" || key === "R") {
       e.preventDefault();
       void runRecentFiveSearch(id);
+    } else if (key === "?") {
+      e.preventDefault();
+      e.stopPropagation();
+      setHelpOpen((prev) => !prev);
     }
   };
 
@@ -180,12 +185,19 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               session={session}
               hasHistory={entry.history.length > 0}
               onSwapHistory={() => {
-                swapWithPreviousHistory(id);
+                const restored = swapWithPreviousHistory(id);
+                if (restored) {
+                  if (restored.cursorKey) {
+                    navigateToCase(id, restored.cursorKey);
+                  } else {
+                    navigateToRef(id);
+                  }
+                }
               }}
               onOpenSave={() => {
                 useSelectionStore.getState().showToast("패턴 저장은 다음 단계에서 열립니다");
               }}
-              onFocusRef={() => selectCase(id, null)}
+              onFocusRef={() => navigateToRef(id)}
             />
             <SimilarFilters
               filters={session.filters}
@@ -214,13 +226,26 @@ export function SimilarWindow({ id }: { id: WindowId }) {
           />
 
           <div className="sim-footer">
-            <span>↑↓ 훑기 · B ★ · R 최근 5봉</span>
-            <span className="sim-footer-pos" data-testid="similar-footer-pos">
-              {view.cursorIndex >= 0 ? `${view.cursorIndex + 1} / ${view.rows.length}` : `${view.rows.length}건`}
-            </span>
+            <span>↑↓ 훑기 · [ ] 사례 · B ★ · Esc 복귀</span>
+            <div className="sim-footer-right">
+              <button
+                type="button"
+                className="sim-footer-help-btn"
+                data-testid="similar-help-btn"
+                onClick={() => setHelpOpen(true)}
+                title="유사 패턴 단축키 (?)"
+              >
+                ?
+              </button>
+              <span className="sim-footer-pos" data-testid="similar-footer-pos">
+                {view.cursorIndex >= 0 ? `${view.cursorIndex + 1} / ${view.rows.length}` : `${view.rows.length}건`}
+              </span>
+            </div>
           </div>
         </>
       )}
+
+      <SimilarShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

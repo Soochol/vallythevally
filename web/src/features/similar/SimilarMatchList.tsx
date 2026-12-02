@@ -91,6 +91,11 @@ export function SimilarMatchList({
   const listId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const restoredForSession = useRef<string | null>(null);
+  const latestScrollTopRef = useRef<number>(session.scrollTop);
+  latestScrollTopRef.current = session.scrollTop;
+  const wasHiddenRef = useRef<boolean>(false);
+  const prevCursorRef = useRef<number>(cursorIndex);
+  const prevSessionIdRef = useRef<string>(session.id);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -102,10 +107,31 @@ export function SimilarMatchList({
   }, [session.id, session.scrollTop]);
 
   useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    wasHiddenRef.current = el.clientHeight === 0;
+    const observer = new ResizeObserver(() => {
+      if (el.clientHeight === 0) {
+        wasHiddenRef.current = true;
+      } else if (wasHiddenRef.current) {
+        wasHiddenRef.current = false;
+        el.scrollTop = latestScrollTopRef.current;
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const sessionChanged = prevSessionIdRef.current !== session.id;
+    const cursorChanged = prevCursorRef.current !== cursorIndex;
+    prevSessionIdRef.current = session.id;
+    prevCursorRef.current = cursorIndex;
+    if (sessionChanged || !cursorChanged) return;
     if (cursorIndex < 0 || !scrollRef.current) return;
     const option = scrollRef.current.querySelector<HTMLElement>(`[data-case-index="${cursorIndex}"]`);
     option?.scrollIntoView({ block: "nearest" });
-  }, [cursorIndex]);
+  }, [cursorIndex, session.id]);
 
   const activeRow = cursorIndex >= 0 ? rows[cursorIndex] ?? null : null;
   const activeOptionId = activeRow ? `${listId}-opt-${cursorIndex}` : undefined;
@@ -113,6 +139,7 @@ export function SimilarMatchList({
   const bookmarkCount = session.bookmarks.length;
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (e.currentTarget.clientHeight === 0) return;
     onScrollChange(e.currentTarget.scrollTop);
   };
 

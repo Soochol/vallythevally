@@ -1007,6 +1007,18 @@ export class ChartController {
     return this.view?.venue ?? null;
   }
 
+  activeSymbol(): SymbolCode | null {
+    return this.view?.symbol ?? null;
+  }
+
+  activePeriod(): Period | null {
+    return this.view?.period ?? null;
+  }
+
+  isReady(): boolean {
+    return !this.disposed && this.ready !== null;
+  }
+
   pricePaneBounds(): { readonly top: number; readonly height: number } {
     return this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
   }
@@ -1946,6 +1958,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
@@ -2079,6 +2092,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private async extendJumpToInterval(target: BarInterval, token: number): Promise<void> {
@@ -2314,6 +2328,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd">>): void {

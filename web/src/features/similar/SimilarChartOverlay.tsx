@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { ChartController } from "../../chart/ChartController";
@@ -8,8 +8,9 @@ import { isIndexCode } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useSimilarStore } from "../../stores/similar";
+import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { useSimilarWindowForCell } from "./linkedSimilar";
+import { AFTER_FLOW_BARS, applyPendingFocus, findMatchByKey } from "./navigate";
 import {
   clampDragRange,
   clampResizeRange,
@@ -112,6 +113,42 @@ function isPointInsidePlot(
   );
 }
 
+function computeAfterFlowBox(
+  controller: ChartController,
+  caseRightEdge: number,
+  afterEndIdx: number,
+): BoxGeometry | null {
+  const xEnd = controller.xForLogicalIndex(afterEndIdx);
+  if (xEnd === null) return null;
+  const plot = controller.pricePlotRect();
+  if (plot.width <= 0 || plot.height <= 0) return null;
+  const spacing = controller.barSpacing();
+  const half = Math.max(3, spacing * 0.45);
+  const left = Math.max(plot.left, caseRightEdge);
+  const right = Math.min(plot.left + plot.width, xEnd + half);
+  if (right - left < 8) return null;
+  return {
+    left,
+    width: right - left,
+    top: plot.top + 4,
+    height: Math.max(24, plot.height - 8),
+  };
+}
+
+function findActiveCaseEntry(
+  windows: Record<WindowId, SimilarWindowEntry>,
+  layoutWindowIds: ReadonlySet<WindowId>,
+  cellId: WindowId,
+): SimilarWindowEntry | null {
+  for (const [id, entry] of Object.entries(windows) as [WindowId, SimilarWindowEntry][]) {
+    if (!layoutWindowIds.has(id) || !entry.session) continue;
+    if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
+      return entry;
+    }
+  }
+  return null;
+}
+
 interface SimilarChartOverlayProps {
   cellId: WindowId;
   controllerRef: RefObject<ChartController | null>;
@@ -121,8 +158,15 @@ interface SimilarChartOverlayProps {
 export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarChartOverlayProps) {
   const simWin = useSimilarWindowForCell(cellId);
   const cell = useCell(cellId);
+  const layoutWindows = useLayoutStore((s) => s.layout.windows);
+  const similarWindows = useSimilarStore((s) => s.windows);
   const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
-  const simEntry = useSimilarStore((s) => (simWin ? s.windows[simWin.id] : undefined));
+  const simEntry = simWin ? similarWindows[simWin.id] : undefined;
+  const layoutIds = useMemo(() => new Set(layoutWindows.map((w) => w.id)), [layoutWindows]);
+  const caseEntry = useMemo(
+    () => findActiveCaseEntry(similarWindows, layoutIds, cellId),
+    [similarWindows, layoutIds, cellId],
+  );
   const drawingBusy = useDrawingSession(
     (s) => s.tool !== null || s.mode !== null || cellDrawing(s, cellId).editor !== null,
   );
@@ -132,6 +176,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   const dismissedOnboardingRef = useRef(dismissedOnboarding);
   dismissedOnboardingRef.current = dismissedOnboarding;
   const activeDragCleanupRef = useRef<(() => void) | null>(null);
+  const hasOverlayWork = Boolean(simWin) || Boolean(caseEntry);
 
   useEffect(() => {
     if (!simWin && selectMode) {
@@ -158,13 +203,17 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   }, [simWin?.id, cell.symbol, cell.period]);
 
   useEffect(() => {
-    if (!simWin) return;
+    if (!hasOverlayWork) return;
     let unsub: (() => void) | null = null;
+    const onViewport = () => {
+      applyPendingFocus(cellId);
+      bumpViewport();
+    };
     const attach = () => {
       const ctl = controllerRef.current;
       if (!ctl) return false;
-      unsub = ctl.subscribeViewport(bumpViewport);
-      bumpViewport();
+      unsub = ctl.subscribeViewport(onViewport);
+      onViewport();
       return true;
     };
     if (!attach()) {
@@ -175,7 +224,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       };
     }
     return () => { unsub?.(); };
-  }, [controllerRef, simWin?.id, cell.symbol, cell.period]);
+  }, [controllerRef, cellId, hasOverlayWork, simWin?.id, cell.symbol, cell.period]);
 
   const dismissOnboarding = () => {
     if (!dismissedOnboardingRef.current) {
@@ -355,13 +404,33 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     };
   }, [hostRef, controllerRef, cellId, simWin?.id, selectMode, cell.period, cell.symbol]);
 
-  if (!simWin) return null;
+  if (!hasOverlayWork) return null;
 
   const ctl = controllerRef.current;
   const bars = ctl ? ctl.barsSnapshot() : [];
 
+  const activeCaseOverlay = (() => {
+    if (!ctl || !caseEntry?.session || caseEntry.nav.kind !== "case" || cell.period !== "D") return null;
+    const caseKey = caseEntry.nav.key;
+    const { rows } = visibleMatchesOf(caseEntry.session);
+    const rowIdx = rows.findIndex((r) => r.key === caseKey);
+    const match = rowIdx >= 0 ? rows[rowIdx]!.match : findMatchByKey(caseEntry.session, caseKey);
+    if (!match || match.code !== cell.symbol) return null;
+    const indices = findDateIndices(bars, match.start, match.end);
+    if (!indices) return null;
+    const caseBox = computeBox(ctl, indices.startIdx, indices.endIdx);
+    if (!caseBox) return null;
+    const afterStart = indices.endIdx + 1;
+    const afterEnd = Math.min(bars.length - 1, indices.endIdx + AFTER_FLOW_BARS);
+    const afterBox =
+      afterStart <= afterEnd ? computeAfterFlowBox(ctl, caseBox.left + caseBox.width, afterEnd) : null;
+    const posText = rowIdx >= 0 ? `사례 ${rowIdx + 1}/${rows.length}` : "사례";
+    const label = `${posText} · 일치 ${Math.round(match.score)}`;
+    return { caseBox, afterBox, label };
+  })();
+
   const activeRefRange = (() => {
-    if (!ctl || !simEntry?.session || simEntry.nav.kind !== "ref") return null;
+    if (!ctl || !simWin || !simEntry?.session || simEntry.nav.kind !== "ref") return null;
     if (cell.period !== "D" || simEntry.session.reference.code !== cell.symbol) return null;
     const { start, end } = simEntry.session.reference;
     if (!start || !end) return null;
@@ -374,7 +443,7 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     originStart: number,
     originEnd: number,
   ) => {
-    if (e.button !== 0 || !ctl || !hostRef.current || isDrawingBusy(cellId)) return;
+    if (!simWin || e.button !== 0 || !ctl || !hostRef.current || isDrawingBusy(cellId)) return;
     e.preventDefault();
     e.stopPropagation();
     dismissOnboarding();
@@ -430,7 +499,14 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     );
   })();
 
-  const showOnboarding = !dismissedOnboarding && !simEntry?.session && !draft && cell.period === "D" && !isIndexCode(cell.symbol);
+  const showOnboarding =
+    Boolean(simWin) &&
+    !dismissedOnboarding &&
+    !simEntry?.session &&
+    !draft &&
+    !activeCaseOverlay &&
+    cell.period === "D" &&
+    !isIndexCode(cell.symbol);
 
   return (
     <div
@@ -438,6 +514,39 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
       data-testid="similar-chart-overlay"
       data-select-mode={selectMode ? "true" : "false"}
     >
+      {activeCaseOverlay && !draft && (
+        <>
+          <div
+            className="sim-case-band"
+            data-testid="similar-case-band"
+            style={{
+              left: activeCaseOverlay.caseBox.left,
+              top: activeCaseOverlay.caseBox.top,
+              width: activeCaseOverlay.caseBox.width,
+              height: activeCaseOverlay.caseBox.height,
+            }}
+          >
+            <div className="sim-case-tag" data-testid="similar-case-tag">
+              {activeCaseOverlay.label}
+            </div>
+          </div>
+          {activeCaseOverlay.afterBox && (
+            <div
+              className="sim-after-flow"
+              data-testid="similar-after-flow"
+              style={{
+                left: activeCaseOverlay.afterBox.left,
+                top: activeCaseOverlay.afterBox.top,
+                width: activeCaseOverlay.afterBox.width,
+                height: activeCaseOverlay.afterBox.height,
+              }}
+            >
+              <span className="sim-after-flow-label">이후 흐름 →</span>
+            </div>
+          )}
+        </>
+      )}
+
       {box && shownRange && (
         <div
           className={shownRange.clamped !== null ? "sim-sel-box sim-sel-box-clamped" : "sim-sel-box"}

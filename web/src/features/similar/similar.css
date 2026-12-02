@@ -998,3 +998,332 @@
     opacity: 1;
   }
 }
+
+
+.sim-case-band {
+  position: absolute;
+  border: 1.5px dashed var(--case);
+  background: var(--case-soft);
+  border-radius: var(--r-s);
+  pointer-events: none;
+}
+
+.sim-case-tag {
+  position: absolute;
+  bottom: var(--s2);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--glass-solid);
+  border: 1px solid var(--case);
+  color: var(--case);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-s);
+}
+
+.sim-after-flow {
+  position: absolute;
+  background: color-mix(in srgb, var(--surface) 42%, transparent);
+  border-right: 1px dashed var(--line-strong);
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: var(--s2);
+}
+
+.sim-after-flow-label {
+  padding: 1px var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--glass-solid);
+  border: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.sim-nav-bar {
+  position: absolute;
+  top: var(--s3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-chart-quickbar);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: calc(100% - var(--s5));
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-s);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.sim-nav-bar-case {
+  border-color: color-mix(in srgb, var(--case) 55%, var(--line-strong));
+}
+
+.sim-nav-bar-free {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+}
+
+.sim-nav-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.sim-nav-pos {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--text);
+  padding: 0 var(--s1);
+}
+
+.sim-nav-info {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--s1);
+}
+
+.sim-nav-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-s);
+  background: var(--case);
+  flex: none;
+}
+
+.sim-nav-name {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sim-nav-dates {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+}
+
+.sim-nav-score {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--case);
+}
+
+.sim-nav-free-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--s1);
+}
+
+.sim-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-round);
+  background: var(--case);
+  flex: none;
+}
+
+.sim-nav-free-text {
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sim-nav-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ctl-xs);
+  height: var(--ctl-xs);
+  padding: 0 var(--s1);
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  cursor: pointer;
+}
+
+.sim-nav-icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sim-nav-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.sim-nav-star[aria-pressed="true"] {
+  color: var(--warning);
+}
+
+.sim-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  height: var(--ctl-xs);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.sim-nav-btn:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.sim-nav-btn-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.sim-nav-btn-primary:hover {
+  opacity: 0.92;
+  background: var(--accent);
+}
+
+.sim-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--s1);
+  border-radius: var(--r-s);
+  background: var(--overlay);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.sim-nav-btn-primary .sim-kbd {
+  background: color-mix(in srgb, var(--accent-ink) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent-ink) 30%, transparent);
+  color: var(--accent-ink);
+}
+
+.sim-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.sim-footer-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-round);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+
+.sim-footer-help-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sim-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s4);
+  background: var(--scrim);
+}
+
+.sim-modal {
+  width: min(460px, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  border-radius: var(--r-m);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow);
+  color: var(--text);
+}
+
+.sim-modal-sm {
+  width: min(380px, 100%);
+}
+
+.sim-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+
+.sim-modal-title {
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.sim-shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+}
+
+.sim-shortcut-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--s3);
+  font-size: var(--fs-xs);
+}
+
+.sim-shortcut-label {
+  color: var(--text);
+}
+
+.sim-shortcut-scope {
+  color: var(--text-3);
+}
+
+@media (max-width: 560px) {
+  .sim-nav-info,
+  .sim-nav-free-msg {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-onboarding-anim {
+    animation: none;
+  }
+}
