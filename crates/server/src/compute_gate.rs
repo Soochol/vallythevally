@@ -150,75 +150,81 @@ pub(crate) fn resolve_owner(
     }
 }
 
-type SharedInit<T> = Shared<BoxFuture<'static, Result<Arc<T>, String>>>;
+#[derive(Debug, Clone)]
+pub(crate) enum DetachedInitError {
+    GateClosed,
+    TaskFailed(String),
+    Aborted,
+}
 
-pub(crate) struct DetachedOnce<T> {
+type SharedInit<T> = Shared<BoxFuture<'static, Result<Arc<T>, DetachedInitError>>>;
+
+struct DetachedOnceInner<T> {
     ready: OnceLock<Arc<T>>,
     in_flight: Mutex<Option<SharedInit<T>>>,
 }
 
+pub(crate) struct DetachedOnce<T>(Arc<DetachedOnceInner<T>>);
+
 impl<T> Default for DetachedOnce<T> {
     fn default() -> Self {
-        Self { ready: OnceLock::new(), in_flight: Mutex::new(None) }
+        Self(Arc::new(DetachedOnceInner { ready: OnceLock::new(), in_flight: Mutex::new(None) }))
     }
 }
 
 impl<T: Send + Sync + 'static> DetachedOnce<T> {
     #[cfg(test)]
     pub(crate) fn get(&self) -> Option<Arc<T>> {
-        self.ready.get().cloned()
+        self.0.ready.get().cloned()
     }
 
     pub(crate) async fn get_or_init<F>(
-        self: &Arc<Self>,
+        &self,
         gate: &Arc<tokio::sync::Semaphore>,
         init: F,
-    ) -> Result<Arc<T>, String>
+    ) -> Result<Arc<T>, DetachedInitError>
     where
         F: FnOnce() -> T + Send + 'static,
     {
-        if let Some(value) = self.ready.get() {
+        if let Some(value) = self.0.ready.get() {
             return Ok(value.clone());
         }
 
         let shared = {
-            let mut active = locked(&self.in_flight);
-            if let Some(value) = self.ready.get() {
+            let mut active = locked(&self.0.in_flight);
+            if let Some(value) = self.0.ready.get() {
                 return Ok(value.clone());
             }
             if let Some(existing) = active.as_ref() {
                 existing.clone()
             } else {
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                let cell = self.clone();
+                let inner = self.0.clone();
                 let gate = gate.clone();
                 tokio::spawn(async move {
                     let _permit = match gate.acquire_owned().await {
                         Ok(permit) => permit,
                         Err(_) => {
-                            *locked(&cell.in_flight) = None;
-                            let _ = tx.send(Err("인덱스 생성 자리를 얻지 못했습니다".to_string()));
+                            *locked(&inner.in_flight) = None;
+                            let _ = tx.send(Err(DetachedInitError::GateClosed));
                             return;
                         }
                     };
                     match tokio::task::spawn_blocking(move || Arc::new(init())).await {
                         Ok(built) => {
-                            let _ = cell.ready.set(built.clone());
-                            *locked(&cell.in_flight) = None;
+                            let _ = inner.ready.set(built.clone());
+                            *locked(&inner.in_flight) = None;
                             let _ = tx.send(Ok(built));
                         }
                         Err(error) => {
-                            *locked(&cell.in_flight) = None;
-                            let _ = tx.send(Err(format!("인덱스 생성 작업이 끝나지 못했습니다: {error}")));
+                            *locked(&inner.in_flight) = None;
+                            let _ = tx.send(Err(DetachedInitError::TaskFailed(error.to_string())));
                         }
                     }
                 });
-                let future: SharedInit<T> = async move {
-                    rx.await
-                        .map_err(|_| "인덱스 생성 작업이 중단되었습니다".to_string())?
-                }
-                .boxed()
-                .shared();
+                let future: SharedInit<T> = async move { rx.await.map_err(|_| DetachedInitError::Aborted)? }
+                    .boxed()
+                    .shared();
                 *active = Some(future.clone());
                 future
             }

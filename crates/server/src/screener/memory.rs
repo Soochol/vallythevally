@@ -267,7 +267,7 @@ pub struct Edition {
     index_closes: HashMap<(String, KstDate), f64>,
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
-    pattern_index: Arc<DetachedOnce<PatternIndex>>,
+    pattern_index: DetachedOnce<PatternIndex>,
 }
 
 type MicroDays = Vec<(KstDate, [f64; 3])>;
@@ -330,7 +330,7 @@ impl Edition {
         let [day, week, month, quarter, year] = bars;
         let index_closes = Self::load_index_closes(&tx)?;
         let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: Arc::new(DetachedOnce::default()) })
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: DetachedOnce::default() })
     }
 
     fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
@@ -577,7 +577,7 @@ impl Edition {
         self.mismatch_index.get(code).map(|&idx| &self.persistent_mismatches[idx])
     }
 
-    pub(crate) fn pattern_index_cell(&self) -> &Arc<DetachedOnce<PatternIndex>> {
+    pub(crate) fn pattern_index_cell(&self) -> &DetachedOnce<PatternIndex> {
         &self.pattern_index
     }
 }

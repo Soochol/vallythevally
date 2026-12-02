@@ -473,6 +473,57 @@ async fn each_edition_owns_its_single_pattern_index_and_queued_request_switches_
 }
 
 #[tokio::test]
+async fn cancelled_during_edition_reload_returns_conflict_even_when_cached() {
+    let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
+    let (_dir, store) = market(6, &days);
+    let edition = load_edition(&store);
+    let service = Arc::new(PatternService::default());
+
+    let mut req = bars_request("300000", days[100], days[104]);
+    filters_mut(&mut req).align = false;
+    filters_mut(&mut req).dir = SimilarDirectionFilter::Any;
+
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let older = tokio::spawn({
+        let service = service.clone();
+        let edition = edition.clone();
+        let req = req.clone();
+        let entered = entered.clone();
+        let release = release.clone();
+        let calls = calls.clone();
+        async move {
+            service
+                .search_with(req, "same", move || {
+                    let n = calls.fetch_add(1, Ordering::SeqCst);
+                    let edition = edition.clone();
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    async move {
+                        if n == 1 {
+                            entered.notify_one();
+                            release.notified().await;
+                        }
+                        Ok(edition)
+                    }
+                })
+                .await
+        }
+    });
+
+    entered.notified().await;
+    let warmed = service.search(edition.clone(), req.clone(), "other").await.unwrap();
+    assert!(!warmed.cached);
+    let hit = service.search(edition, req, "same").await.unwrap();
+    assert!(hit.cached);
+    release.notify_one();
+
+    let older_err = older.await.unwrap().unwrap_err().into_body();
+    assert_eq!(older_err.code, api::ApiErrorCode::Conflict);
+}
+
+#[tokio::test]
 async fn dropped_cold_caller_keeps_single_detached_index_build_for_followers() {
     let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 140);
     let (_dir, store) = market(6, &days);

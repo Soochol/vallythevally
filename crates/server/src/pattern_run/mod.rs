@@ -18,7 +18,7 @@ use axum::{Extension, Json, Router};
 use pattern::PatternIndex;
 
 use crate::api;
-use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, resolve_owner};
+use crate::compute_gate::{DetachedInitError, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
@@ -47,6 +47,7 @@ pub const MAX_RESULTS_LIMIT: u32 = 50;
 const INDEX_BUILD_MAX_THREADS: usize = 8;
 const INDEX_BUILD_PARALLEL_MIN_STOCKS: usize = 64;
 const SEARCH_MAX_THREADS: usize = 8;
+const MAX_EDITION_RETRIES: usize = 2;
 const THREE_YEARS_BARS: usize = 750;
 const ONE_YEAR_BARS: usize = 250;
 const SIX_MONTHS_BARS: usize = 125;
@@ -123,7 +124,14 @@ impl PatternService {
                 built
             })
             .await
-            .map_err(|msg| ApiFailure::new(api::ApiErrorCode::Internal, msg))
+            .map_err(|err| {
+                let message = match err {
+                    DetachedInitError::GateClosed => "패턴 인덱스 생성 자리를 얻지 못했습니다".to_string(),
+                    DetachedInitError::TaskFailed(detail) => format!("패턴 인덱스 생성 작업이 끝나지 못했습니다: {detail}"),
+                    DetachedInitError::Aborted => "패턴 인덱스 생성 작업이 중단되었습니다".to_string(),
+                };
+                ApiFailure::new(api::ApiErrorCode::Internal, message)
+            })
     }
 
     pub async fn search(
@@ -164,32 +172,62 @@ impl PatternService {
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
 
-        let (edition, index, _permit) = loop {
-            let edition = load_edition().await?;
-            if let Some(hit) = self.cache.get(&(fp, edition.generation())) {
-                return Ok(hit.to_response(true));
-            }
+        let deadline = Instant::now() + self.time_limit;
+        let mut edition = load_edition().await?;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
 
-            let index = self.index_for(&edition).await?;
-            if ticket.is_cancelled() {
-                return Err(stopped(Stop::Cancelled, self.time_limit));
-            }
+        let (edition, index, _permit) = {
+            let mut retries = 0usize;
+            loop {
+                if let Some(hit) = self.cache.get(&(fp, edition.generation())) {
+                    return Ok(hit.to_response(true));
+                }
 
-            let permit = self
-                .permits
-                .acquire()
-                .await
-                .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
-            if ticket.is_cancelled() {
-                return Err(stopped(Stop::Cancelled, self.time_limit));
-            }
+                let index = self.index_for(&edition).await?;
+                if ticket.is_cancelled() {
+                    return Err(stopped(Stop::Cancelled, self.time_limit));
+                }
 
-            let latest = load_edition().await?;
-            if latest.generation() != edition.generation() {
-                drop(permit);
-                continue;
+                let permit = match self.permits.try_acquire() {
+                    Ok(permit) => permit,
+                    Err(_) => {
+                        let waited = self
+                            .permits
+                            .acquire()
+                            .await
+                            .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
+                        if ticket.is_cancelled() {
+                            return Err(stopped(Stop::Cancelled, self.time_limit));
+                        }
+                        if retries < MAX_EDITION_RETRIES && Instant::now() < deadline {
+                            drop(waited);
+                            let latest = load_edition().await?;
+                            if ticket.is_cancelled() {
+                                return Err(stopped(Stop::Cancelled, self.time_limit));
+                            }
+                            if latest.generation() != edition.generation() {
+                                edition = latest;
+                                retries += 1;
+                                continue;
+                            }
+                            let reacquired = self
+                                .permits
+                                .acquire()
+                                .await
+                                .map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "유사 패턴 실행 자리를 얻지 못했습니다"))?;
+                            if ticket.is_cancelled() {
+                                return Err(stopped(Stop::Cancelled, self.time_limit));
+                            }
+                            reacquired
+                        } else {
+                            waited
+                        }
+                    }
+                };
+                break (edition, index, permit);
             }
-            break (edition, index, permit);
         };
 
         let key = (fp, edition.generation());
@@ -197,7 +235,6 @@ impl PatternService {
             return Ok(hit.to_response(true));
         }
 
-        let deadline = Instant::now() + self.time_limit;
         let flag = ticket.cancel_flag().clone();
         let outcome = tokio::task::spawn_blocking(move || {
             compute(&edition, &index, &parsed, &|| {
