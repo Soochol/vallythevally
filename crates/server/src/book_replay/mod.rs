@@ -20,6 +20,7 @@ use crate::api;
 use crate::collected::TradeWindowQuery;
 use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, open_connection};
 use crate::hoga_archive::{ArchiveDayLookup, query as archive_query, read_meta_previous_close};
+use crate::collected::CollectedHost;
 use crate::http::{ApiFailure, AppState, venue_param};
 use crate::quotes::effective_venue;
 use crate::shared_data::SharedData;
@@ -67,10 +68,11 @@ struct ReplayDirs {
     archive: Option<PathBuf>,
 }
 
-fn replay_dirs(st: &AppState) -> Result<ReplayDirs, ApiFailure> {
-    let hoga = st.collector_paths.hoga_dir().map(FsPath::to_path_buf);
-    let shared = st.collector_paths.shared_dir().map(FsPath::to_path_buf);
-    let archive = st.collector_paths.archive_dir().map(FsPath::to_path_buf);
+fn replay_dirs<H: CollectedHost>(st: &H) -> Result<ReplayDirs, ApiFailure> {
+    let paths = st.collector_paths();
+    let hoga = paths.hoga_dir().map(FsPath::to_path_buf);
+    let shared = paths.shared_dir().map(FsPath::to_path_buf);
+    let archive = paths.archive_dir().map(FsPath::to_path_buf);
     if hoga.is_none() && archive.is_none() {
         return Err(ApiFailure::new(api::ApiErrorCode::NotFound, "호가 복기 기능이 켜져 있지 않습니다"));
     }
@@ -78,15 +80,19 @@ fn replay_dirs(st: &AppState) -> Result<ReplayDirs, ApiFailure> {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/api/book-replay/access", get(access))
-        .route("/api/book-replay/catalog", get(catalog))
-        .route("/api/symbols/{code}/book-replay/days", get(days))
-        .route("/api/symbols/{code}/book-replay/meta", get(day_meta))
-        .route("/api/symbols/{code}/book-replay/span", get(day_span))
-        .route("/api/symbols/{code}/book-replay/trades", get(day_trades))
-        .route("/api/symbols/{code}/book-replay/program", get(day_program))
-        .route("/api/symbols/{code}/book-replay", get(day_replay))
+        .route("/api/book-replay/access", get(access::<H>))
+        .route("/api/book-replay/catalog", get(catalog::<H>))
+        .route("/api/symbols/{code}/book-replay/days", get(days::<H>))
+        .route("/api/symbols/{code}/book-replay/meta", get(day_meta::<H>))
+        .route("/api/symbols/{code}/book-replay/span", get(day_span::<H>))
+        .route("/api/symbols/{code}/book-replay/trades", get(day_trades::<H>))
+        .route("/api/symbols/{code}/book-replay/program", get(day_program::<H>))
+        .route("/api/symbols/{code}/book-replay", get(day_replay::<H>))
 }
 
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -187,34 +193,34 @@ fn parse_trade_limit(q: &HashMap<String, String>) -> Result<usize, ApiFailure> {
     }
 }
 
-fn resolve_venue(st: &AppState, code: StockCode, requested: domain::Venue) -> domain::Venue {
+fn resolve_venue<H: CollectedHost>(st: &H, code: StockCode, requested: domain::Venue) -> domain::Venue {
     if requested != domain::Venue::Nxt {
         return requested;
     }
-    let Some(directory) = st.symbols.updates().borrow().clone() else {
+    let Some(directory) = st.listing() else {
         return requested;
     };
     let nxt_enabled = directory.get(Symbol::Stock(code)).is_some_and(|info| info.nxt_enabled);
     effective_venue(requested, nxt_enabled)
 }
 
-async fn day_trades(
-    State(st): State<Arc<AppState>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<api::BookReplayTrades>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn day_trades<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayTrades>, H::Failure> {
+    day_trades_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn day_trades_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayTrades>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
     let (date_str, date, _) = parse_date_query(&q)?;
     let until_sec = parse_until_sec(&q)?;
     let requested_venue = venue_param(&q)?.unwrap_or(domain::Venue::Combined);
-    let venue = resolve_venue(&st, stock, requested_venue);
+    let venue = resolve_venue(st, stock, requested_venue);
     let min_won = parse_min_won(&q)?;
     let limit = parse_trade_limit(&q)?;
     let slice = st
-        .collected
+        .collected()
         .ticks_window_at(
-            st.collector_paths.snapshot(),
+            st.collector_paths(),
             TradeWindowQuery {
                 stock,
                 date,
@@ -224,13 +230,13 @@ async fn day_trades(
                 min_won,
                 limit,
                 whole_seconds: false,
-                now: st.clock.now(),
+                now: st.clock().now(),
             },
         )
         .await
         .map_err(|e| internal_error("호가 복기 체결 자료를 읽지 못했습니다", e))?;
     let previous_close = if slice.coverage == api::BookReplayCoverage::Collected {
-        resolve_previous_close(&st, dirs, stock, date, &date_str).await?
+        resolve_previous_close(st, dirs, stock, date, &date_str).await?
     } else {
         None
     };
@@ -250,21 +256,21 @@ async fn day_trades(
     }))
 }
 
-async fn day_program(
-    State(st): State<Arc<AppState>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<api::BookReplayProgramDay>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn day_program<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayProgramDay>, H::Failure> {
+    day_program_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn day_program_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayProgramDay>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
     let (date_str, date, _) = parse_date_query(&q)?;
     let slice = st
-        .collected
-        .program_replay_day(st.collector_paths.snapshot(), stock, date, &date_str, st.clock.now())
+        .collected()
+        .program_replay_day(st.collector_paths(), stock, date, &date_str, st.clock().now())
         .await
         .map_err(|e| internal_error("호가 복기 프로그램 자료를 읽지 못했습니다", e))?;
     let previous_close = if slice.coverage == api::BookReplayCoverage::Collected {
-        resolve_previous_close(&st, dirs, stock, date, &date_str).await?
+        resolve_previous_close(st, dirs, stock, date, &date_str).await?
     } else {
         None
     };
@@ -279,15 +285,24 @@ async fn day_program(
     }))
 }
 
-async fn access(State(st): State<Arc<AppState>>) -> Json<api::BookReplayAccess> {
-    let available = st.collector_paths.hoga_dir().is_some() || st.collector_paths.archive_dir().is_some();
+async fn access<H: CollectedHost>(State(st): State<Arc<H>>) -> Json<api::BookReplayAccess> {
+    access_in(st.as_ref()).await
+}
+
+async fn access_in<H: CollectedHost>(st: &H) -> Json<api::BookReplayAccess> {
+    let paths = st.collector_paths();
+    let available = paths.hoga_dir().is_some() || paths.archive_dir().is_some();
     Json(api::BookReplayAccess { available })
 }
 
-async fn catalog(State(st): State<Arc<AppState>>) -> Result<Json<api::BookReplayCatalog>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
-    let replay = st.book_replay.clone();
-    let directory = st.symbols.updates().borrow().clone();
+async fn catalog<H: CollectedHost>(State(st): State<Arc<H>>) -> Result<Json<api::BookReplayCatalog>, H::Failure> {
+    catalog_in(st.as_ref()).await.map_err(|failure| st.fail(failure))
+}
+
+async fn catalog_in<H: CollectedHost>(st: &H) -> Result<Json<api::BookReplayCatalog>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
+    let replay = st.book_replay().clone();
+    let directory = st.listing();
     let items = tokio::task::spawn_blocking(move || build_catalog(&replay, &dirs, directory.as_deref()))
         .await
         .map_err(|e| internal_error("호가 복기 카탈로그 작업이 멈췄습니다", e.to_string()))?
@@ -358,10 +373,14 @@ fn build_catalog(replay: &BookReplay, dirs: &ReplayDirs, directory: Option<&crat
     Ok(items)
 }
 
-async fn days(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::BookReplayDays>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn days<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>) -> Result<Json<api::BookReplayDays>, H::Failure> {
+    days_in(st.as_ref(), Path(code)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn days_in<H: CollectedHost>(st: &H, Path(code): Path<String>) -> Result<Json<api::BookReplayDays>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
-    let replay = st.book_replay.clone();
+    let replay = st.book_replay().clone();
     let stock_str = stock.as_str().to_owned();
     let (merged, archive_days) = tokio::task::spawn_blocking(move || {
         let mut native: BTreeSet<String> = BTreeSet::new();
@@ -395,12 +414,16 @@ async fn days(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Resu
     }))
 }
 
-async fn day_replay(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<api::BookReplayDay>>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn day_replay<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<api::BookReplayDay>>, H::Failure> {
+    day_replay_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn day_replay_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<api::BookReplayDay>>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
     let (date_str, date, _) = parse_date_query(&q)?;
     let cache_key = (stock.as_str().to_owned(), date_str.clone());
-    let replay_check = st.book_replay.clone();
+    let replay_check = st.book_replay().clone();
     let dirs_check = dirs.clone();
     let date_check = date_str.clone();
     let key_check = cache_key.clone();
@@ -412,9 +435,9 @@ async fn day_replay(State(st): State<Arc<AppState>>, Path(code): Path<String>, Q
     {
         return Ok(Json(cached));
     }
-    let permit = st.book_replay.store.acquire_permit().await.map_err(|e| internal_error("호가 복기 조회 허가를 얻지 못했습니다", e))?;
-    let replay = st.book_replay.clone();
-    let shared_data = st.shared_data.clone();
+    let permit = st.book_replay().store.acquire_permit().await.map_err(|e| internal_error("호가 복기 조회 허가를 얻지 못했습니다", e))?;
+    let replay = st.book_replay().clone();
+    let shared_data = st.shared_data().clone();
     let shared = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let lookup = DayLookup {
@@ -433,16 +456,16 @@ async fn day_replay(State(st): State<Arc<AppState>>, Path(code): Path<String>, Q
     Ok(Json(shared))
 }
 
-async fn day_meta(
-    State(st): State<Arc<AppState>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<Arc<api::BookReplayMeta>>, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn day_meta<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<api::BookReplayMeta>>, H::Failure> {
+    day_meta_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn day_meta_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Arc<api::BookReplayMeta>>, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
     let (date_str, date, _) = parse_date_query(&q)?;
     let cache_key = (stock.as_str().to_owned(), date_str.clone());
-    let replay_check = st.book_replay.clone();
+    let replay_check = st.book_replay().clone();
     let dirs_check = dirs.clone();
     let date_check = date_str.clone();
     let key_check = cache_key.clone();
@@ -454,8 +477,8 @@ async fn day_meta(
     {
         return Ok(Json(cached));
     }
-    let permit = st.book_replay.store.acquire_permit().await.map_err(|e| internal_error("호가 복기 메타 조회 허가를 얻지 못했습니다", e))?;
-    let replay = st.book_replay.clone();
+    let permit = st.book_replay().store.acquire_permit().await.map_err(|e| internal_error("호가 복기 메타 조회 허가를 얻지 못했습니다", e))?;
+    let replay = st.book_replay().clone();
     let meta = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         load_or_cached_meta(&replay, &dirs, stock, date, &date_str, &cache_key)
@@ -466,18 +489,17 @@ async fn day_meta(
     Ok(Json(meta))
 }
 
-async fn day_span(
-    State(st): State<Arc<AppState>>,
-    headers: HeaderMap,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Response, ApiFailure> {
-    let dirs = replay_dirs(&st)?;
+async fn day_span<H: CollectedHost>(State(st): State<Arc<H>>, headers: HeaderMap, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Response, H::Failure> {
+    day_span_in(st.as_ref(), headers, Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn day_span_in<H: CollectedHost>(st: &H, headers: HeaderMap, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Response, ApiFailure> {
+    let dirs = replay_dirs(st)?;
     let stock = parse_stock(&code)?;
     let (date_str, date, date_u32) = parse_date_query(&q)?;
     let start_minute = parse_start_minute(&q)?;
     let cache_key = (format!("{}:{start_minute}", stock.as_str()), date_str.clone());
-    let replay_check = st.book_replay.clone();
+    let replay_check = st.book_replay().clone();
     let dirs_check = dirs.clone();
     let date_check = date_str.clone();
     let key_check = cache_key.clone();
@@ -489,8 +511,8 @@ async fn day_span(
     {
         return Ok(span_http_response(&headers, &cached, true));
     }
-    let permit = st.book_replay.store.acquire_permit().await.map_err(|e| internal_error("호가 복기 구간 조회 허가를 얻지 못했습니다", e))?;
-    let replay = st.book_replay.clone();
+    let permit = st.book_replay().store.acquire_permit().await.map_err(|e| internal_error("호가 복기 구간 조회 허가를 얻지 못했습니다", e))?;
+    let replay = st.book_replay().clone();
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         load_or_cached_span(
@@ -600,15 +622,15 @@ fn cached_previous_close(replay: &BookReplay, dirs: &ReplayDirs, date_str: &str,
     Ok(replay.previous_closes.lock().expect("book replay previous close cache").get(cache_key, &stamp))
 }
 
-async fn resolve_previous_close(
-    st: &AppState,
+async fn resolve_previous_close<H: CollectedHost>(
+    st: &H,
     dirs: ReplayDirs,
     stock: StockCode,
     date: KstDate,
     date_str: &str,
 ) -> Result<Option<u64>, ApiFailure> {
     let cache_key = (stock.as_str().to_owned(), date_str.to_owned());
-    let replay_check = st.book_replay.clone();
+    let replay_check = st.book_replay().clone();
     let dirs_check = dirs.clone();
     let date_check = date_str.to_owned();
     let key_check = cache_key.clone();
@@ -620,9 +642,9 @@ async fn resolve_previous_close(
     {
         return Ok(cached);
     }
-    let permit = st.book_replay.store.acquire_permit().await.map_err(|e| internal_error("호가 복기 기준가 조회 허가를 얻지 못했습니다", e))?;
-    let replay = st.book_replay.clone();
-    let shared_data = st.shared_data.clone();
+    let permit = st.book_replay().store.acquire_permit().await.map_err(|e| internal_error("호가 복기 기준가 조회 허가를 얻지 못했습니다", e))?;
+    let replay = st.book_replay().clone();
+    let shared_data = st.shared_data().clone();
     let date_owned = date_str.to_owned();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;

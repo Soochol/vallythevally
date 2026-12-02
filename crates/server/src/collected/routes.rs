@@ -10,10 +10,16 @@ use domain::{KstDate, StockCode, Symbol};
 use crate::api;
 use crate::http::{ApiFailure, AppState};
 
+use super::CollectedHost;
+
 pub fn routes() -> Router<Arc<AppState>> {
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/api/symbols/{code}/brokers/days", get(broker_days))
-        .route("/api/symbols/{code}/brokers", get(broker_day))
+        .route("/api/symbols/{code}/brokers/days", get(broker_days::<H>))
+        .route("/api/symbols/{code}/brokers", get(broker_day::<H>))
 }
 
 fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -27,26 +33,30 @@ fn symbol_code(stock: StockCode) -> api::SymbolCode {
     api::SymbolCode(Symbol::Stock(stock).as_wire())
 }
 
-async fn broker_days(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::BrokerDays>, ApiFailure> {
-    let stock = parse_stock(&code)?;
+async fn broker_days<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>) -> Result<Json<api::BrokerDays>, H::Failure> {
+    broker_days_in(st.as_ref(), &code).await.map(Json).map_err(|failure| st.fail(failure))
+}
+
+async fn broker_days_in<H: CollectedHost>(st: &H, code: &str) -> Result<api::BrokerDays, ApiFailure> {
+    let stock = parse_stock(code)?;
     let result = st
-        .collected
-        .broker_days(st.collector_paths.snapshot(), stock, st.clock.now())
+        .collected()
+        .broker_days(st.collector_paths(), stock, st.clock().now())
         .await
         .map_err(|e| internal_error("수집 거래원 날짜 목록을 읽지 못했습니다", e))?;
-    Ok(Json(api::BrokerDays {
+    Ok(api::BrokerDays {
         symbol: symbol_code(stock),
         days: result.days,
         archive_days: (!result.archive_days.is_empty()).then_some(result.archive_days),
-    }))
+    })
 }
 
-async fn broker_day(
-    State(st): State<Arc<AppState>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<api::BrokerDay>, ApiFailure> {
-    let stock = parse_stock(&code)?;
+async fn broker_day<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BrokerDay>, H::Failure> {
+    broker_day_in(st.as_ref(), &code, &q).await.map(Json).map_err(|failure| st.fail(failure))
+}
+
+async fn broker_day_in<H: CollectedHost>(st: &H, code: &str, q: &HashMap<String, String>) -> Result<api::BrokerDay, ApiFailure> {
+    let stock = parse_stock(code)?;
     let date_str = q
         .get("date")
         .map(String::as_str)
@@ -60,19 +70,19 @@ async fn broker_day(
     };
     let after = q.get("after").map(String::as_str);
     let (resolved_date, slice) = if fallback_latest {
-        st.collected
-            .broker_day_or_latest(st.collector_paths.snapshot(), stock, date, date_str, after, st.clock.now())
+        st.collected()
+            .broker_day_or_latest(st.collector_paths(), stock, date, date_str, after, st.clock().now())
             .await
             .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?
     } else {
         let slice = st
-            .collected
-            .broker_day(st.collector_paths.snapshot(), stock, date, date_str, after, st.clock.now())
+            .collected()
+            .broker_day(st.collector_paths(), stock, date, date_str, after, st.clock().now())
             .await
             .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
         (date_str.to_owned(), slice)
     };
-    Ok(Json(api::BrokerDay {
+    Ok(api::BrokerDay {
         symbol: symbol_code(stock),
         date: resolved_date,
         source: slice.source,
@@ -83,7 +93,7 @@ async fn broker_day(
         live: slice.live,
         cursor: slice.cursor,
         reset: slice.reset,
-    }))
+    })
 }
 
 fn internal_error(context: &str, detail: String) -> ApiFailure {

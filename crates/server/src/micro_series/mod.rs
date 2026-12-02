@@ -15,6 +15,7 @@ use ts_rs::TS;
 use crate::api::{self, ApiErrorCode, BrokerDaySource, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::collected::kind::{CollectedProgramRow, CollectedTradeTick};
+use crate::collected::CollectedHost;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::market_source::stream::TradeSide;
 use crate::market_source::{DayRange, OverviewFeature, Priority, SourceError};
@@ -877,7 +878,7 @@ impl MicroSeriesCache {
 
     async fn load_tick_minutes(
         &self,
-        st: &AppState,
+        st: &impl CollectedHost,
         paths: CollectorPaths,
         stock: StockCode,
         date: KstDate,
@@ -887,7 +888,7 @@ impl MicroSeriesCache {
         let key = (stock.as_str().to_owned(), date_str.to_owned());
         let cached = self.ticks.lock().expect("micro ticks cache").peek(&key);
         let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.collected.ticks_day(paths, stock, date, date_str, after, now).await?;
+        let slice = st.collected().ticks_day(paths, stock, date, date_str, after, now).await?;
         if slice.source == BrokerDaySource::None {
             return Ok((false, Arc::new(Vec::new())));
         }
@@ -908,7 +909,7 @@ impl MicroSeriesCache {
 
     async fn load_program_minutes(
         &self,
-        st: &AppState,
+        st: &impl CollectedHost,
         paths: CollectorPaths,
         stock: StockCode,
         date: KstDate,
@@ -918,7 +919,7 @@ impl MicroSeriesCache {
         let key = (stock.as_str().to_owned(), date_str.to_owned());
         let cached = self.program.lock().expect("micro program cache").peek(&key);
         let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.collected.program_day(paths, stock, date, date_str, after, now).await?;
+        let slice = st.collected().program_day(paths, stock, date, date_str, after, now).await?;
         if slice.source == BrokerDaySource::None {
             return Ok((false, Arc::new(Vec::new())));
         }
@@ -939,7 +940,7 @@ impl MicroSeriesCache {
 
     async fn load_broker_minutes(
         &self,
-        st: &AppState,
+        st: &impl CollectedHost,
         paths: CollectorPaths,
         stock: StockCode,
         date: KstDate,
@@ -949,7 +950,7 @@ impl MicroSeriesCache {
         let key = (stock.as_str().to_owned(), date_str.to_owned());
         let cached = self.brokers.lock().expect("micro brokers cache").peek(&key);
         let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.collected.broker_day(paths, stock, date, date_str, after, now).await?;
+        let slice = st.collected().broker_day(paths, stock, date, date_str, after, now).await?;
         if slice.source == BrokerDaySource::None {
             return Ok((false, Arc::new(Vec::new())));
         }
@@ -970,14 +971,18 @@ impl MicroSeriesCache {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
+    routes_for()
+}
+
+pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     let cache = Arc::new(MicroSeriesCache::new());
     Router::new()
-        .route("/api/symbols/{code}/tick-cvd", get(tick_cvd))
-        .route("/api/symbols/{code}/program-series", get(program_series))
-        .route("/api/symbols/{code}/volume-profile", get(volume_profile))
-        .route("/api/symbols/{code}/tape-velocity", get(tape_velocity))
-        .route("/api/symbols/{code}/foreign-broker-series", get(foreign_broker_series))
-        .route("/api/watch/micro", get(watch_micro))
+        .route("/api/symbols/{code}/tick-cvd", get(tick_cvd::<H>))
+        .route("/api/symbols/{code}/program-series", get(program_series::<H>))
+        .route("/api/symbols/{code}/volume-profile", get(volume_profile::<H>))
+        .route("/api/symbols/{code}/tape-velocity", get(tape_velocity::<H>))
+        .route("/api/symbols/{code}/foreign-broker-series", get(foreign_broker_series::<H>))
+        .route("/api/watch/micro", get(watch_micro::<H>))
         .layer(Extension(cache))
 }
 
@@ -1105,14 +1110,13 @@ fn internal_error(context: &str, detail: impl std::fmt::Display) -> ApiFailure {
     ApiFailure::new(ApiErrorCode::Internal, context)
 }
 
-async fn tick_cvd(
-    State(st): State<Arc<AppState>>,
-    Extension(cache): Extension<Arc<MicroSeriesCache>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<TickCvdPage>, ApiFailure> {
+async fn tick_cvd<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<TickCvdPage>, H::Failure> {
+    tick_cvd_in(st.as_ref(), Extension(cache), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn tick_cvd_in<H: CollectedHost>(st: &H, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<TickCvdPage>, ApiFailure> {
     let query = parse_query(&code, &q)?;
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) {
         return Ok(Json(TickCvdPage {
             symbol: symbol_code(query.stock),
@@ -1121,12 +1125,12 @@ async fn tick_cvd(
             points: Vec::new(),
         }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let dates = match explicit_dates(query.from, query.to, now)? {
         Some(dates) => dates,
         None => {
             let available = st
-                .collected
+                .collected()
                 .ticks_days(paths.clone(), query.stock, now)
                 .await
                 .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1149,7 +1153,7 @@ async fn tick_cvd(
     for date in dates {
         let date_str = format_yyyymmdd(date);
         let (collected, minutes) = cache
-            .load_tick_minutes(&st, paths.clone(), query.stock, date, &date_str, now)
+            .load_tick_minutes(st, paths.clone(), query.stock, date, &date_str, now)
             .await
             .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
         if collected {
@@ -1159,7 +1163,7 @@ async fn tick_cvd(
     }
     if !any_collected {
         let available = st
-            .collected
+            .collected()
             .ticks_days(paths, query.stock, now)
             .await
             .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1307,14 +1311,13 @@ pub fn build_volume_profile(
     (bins, poc_price, vah_price, val_price)
 }
 
-async fn tape_velocity(
-    State(st): State<Arc<AppState>>,
-    Extension(cache): Extension<Arc<MicroSeriesCache>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<TapeVelocityPage>, ApiFailure> {
+async fn tape_velocity<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<TapeVelocityPage>, H::Failure> {
+    tape_velocity_in(st.as_ref(), Extension(cache), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn tape_velocity_in<H: CollectedHost>(st: &H, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<TapeVelocityPage>, ApiFailure> {
     let query = parse_query(&code, &q)?;
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) {
         return Ok(Json(TapeVelocityPage {
             symbol: symbol_code(query.stock),
@@ -1323,12 +1326,12 @@ async fn tape_velocity(
             points: Vec::new(),
         }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let dates = match explicit_dates(query.from, query.to, now)? {
         Some(dates) => dates,
         None => {
             let available = st
-                .collected
+                .collected()
                 .ticks_days(paths.clone(), query.stock, now)
                 .await
                 .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1351,7 +1354,7 @@ async fn tape_velocity(
     for date in dates {
         let date_str = format_yyyymmdd(date);
         let (collected, minutes) = cache
-            .load_tick_minutes(&st, paths.clone(), query.stock, date, &date_str, now)
+            .load_tick_minutes(st, paths.clone(), query.stock, date, &date_str, now)
             .await
             .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
         if collected {
@@ -1361,7 +1364,7 @@ async fn tape_velocity(
     }
     if !any_collected {
         let available = st
-            .collected
+            .collected()
             .ticks_days(paths, query.stock, now)
             .await
             .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1381,14 +1384,13 @@ async fn tape_velocity(
     }))
 }
 
-async fn foreign_broker_series(
-    State(st): State<Arc<AppState>>,
-    Extension(cache): Extension<Arc<MicroSeriesCache>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<ForeignBrokerSeriesPage>, ApiFailure> {
+async fn foreign_broker_series<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<ForeignBrokerSeriesPage>, H::Failure> {
+    foreign_broker_series_in(st.as_ref(), Extension(cache), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn foreign_broker_series_in<H: CollectedHost>(st: &H, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<ForeignBrokerSeriesPage>, ApiFailure> {
     let query = parse_query(&code, &q)?;
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) && paths.archive_dir().is_none() {
         return Ok(Json(ForeignBrokerSeriesPage {
             symbol: symbol_code(query.stock),
@@ -1397,12 +1399,12 @@ async fn foreign_broker_series(
             points: Vec::new(),
         }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let dates = match explicit_dates(query.from, query.to, now)? {
         Some(dates) => dates,
         None => {
             let available = st
-                .collected
+                .collected()
                 .broker_days(paths.clone(), query.stock, now)
                 .await
                 .map_err(|e| internal_error("거래원 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1425,7 +1427,7 @@ async fn foreign_broker_series(
     for date in dates {
         let date_str = format_yyyymmdd(date);
         let (collected, minutes) = cache
-            .load_broker_minutes(&st, paths.clone(), query.stock, date, &date_str, now)
+            .load_broker_minutes(st, paths.clone(), query.stock, date, &date_str, now)
             .await
             .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
         if collected {
@@ -1435,7 +1437,7 @@ async fn foreign_broker_series(
     }
     if !any_collected {
         let available = st
-            .collected
+            .collected()
             .broker_days(paths, query.stock, now)
             .await
             .map_err(|e| internal_error("거래원 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1455,11 +1457,11 @@ async fn foreign_broker_series(
     }))
 }
 
-async fn volume_profile(
-    State(st): State<Arc<AppState>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<VolumeProfilePage>, ApiFailure> {
+async fn volume_profile<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<VolumeProfilePage>, H::Failure> {
+    volume_profile_in(st.as_ref(), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn volume_profile_in<H: CollectedHost>(st: &H, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<VolumeProfilePage>, ApiFailure> {
     let symbol = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(format!("{e}: {code}")))?;
     let Symbol::Stock(stock) = symbol else {
         return Err(ApiFailure::bad_request(format!("지수는 매물대 지표를 지원하지 않습니다: {code}")));
@@ -1477,7 +1479,7 @@ async fn volume_profile(
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(32)
         .clamp(8, 120);
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) {
         return Ok(Json(VolumeProfilePage {
             symbol: symbol_code(stock),
@@ -1488,12 +1490,12 @@ async fn volume_profile(
             val_price: None,
         }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let dates = match explicit_dates(from, to, now)? {
         Some(dates) => dates,
         None => {
             let available = st
-                .collected
+                .collected()
                 .ticks_days(paths.clone(), stock, now)
                 .await
                 .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1518,7 +1520,7 @@ async fn volume_profile(
     for date in dates {
         let date_str = format_yyyymmdd(date);
         let slice = st
-            .collected
+            .collected()
             .ticks_day(paths.clone(), stock, date, &date_str, None, now)
             .await
             .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
@@ -1543,7 +1545,7 @@ async fn volume_profile(
     }
     if !any_collected {
         let available = st
-            .collected
+            .collected()
             .ticks_days(paths, stock, now)
             .await
             .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1568,29 +1570,28 @@ async fn volume_profile(
     }))
 }
 
-async fn program_series(
-    State(st): State<Arc<AppState>>,
-    Extension(cache): Extension<Arc<MicroSeriesCache>>,
-    Path(code): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
+async fn program_series<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<ProgramSeriesPage>, H::Failure> {
+    program_series_in(st.as_ref(), Extension(cache), Path(code), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn program_series_in<H: CollectedHost>(st: &H, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
     let query = parse_program_query(&code, &q)?;
     match query.period {
         ProgramPeriod::Intraday { period, period_secs } => {
-            program_series_intraday(&st, &cache, MicroQuery { stock: query.stock, period, period_secs, from: query.from, to: query.to }).await
+            program_series_intraday(st, &cache, MicroQuery { stock: query.stock, period, period_secs, from: query.from, to: query.to }).await
         }
         ProgramPeriod::DailyOrHigher(period) => {
-            program_series_daily(&st, &cache, query.stock, period, query.from, query.to).await
+            program_series_daily(st, &cache, query.stock, period, query.from, query.to).await
         }
     }
 }
 
-async fn program_series_intraday(
-    st: &AppState,
+async fn program_series_intraday<H: CollectedHost>(
+    st: &H,
     cache: &MicroSeriesCache,
     query: MicroQuery,
 ) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) {
         return Ok(Json(ProgramSeriesPage {
             symbol: symbol_code(query.stock),
@@ -1599,12 +1600,12 @@ async fn program_series_intraday(
             points: Vec::new(),
         }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let dates = match explicit_dates(query.from, query.to, now)? {
         Some(dates) => dates,
         None => {
             let available = st
-                .collected
+                .collected()
                 .program_days(paths.clone(), query.stock, now)
                 .await
                 .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1641,7 +1642,7 @@ async fn program_series_intraday(
     }
     if !any_collected {
         let available = st
-            .collected
+            .collected()
             .program_days(paths, query.stock, now)
             .await
             .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1678,20 +1679,20 @@ struct DailyFallbackQuery {
     now: KstTime,
 }
 
-async fn program_series_daily(
-    st: &AppState,
+async fn program_series_daily<H: CollectedHost>(
+    st: &H,
     cache: &MicroSeriesCache,
     stock: StockCode,
     period: Period,
     from: Option<i64>,
     to: Option<i64>,
 ) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     let paths_active = paths_enabled(&paths);
     let (from_date, to_date) = daily_date_bounds(period, from, to);
-    let now = st.clock.now();
+    let now = st.clock().now();
     let today = now.kst_date();
-    let overview = crate::market_overview::overview_source(st);
+    let overview = st.overview_source();
     if overview.source.is_open() && overview.source.features().contains(OverviewFeature::StockProgramDaily) {
         let req_to = to_date.unwrap_or(today);
         let req_from = from_date.unwrap_or_else(|| {
@@ -1700,7 +1701,7 @@ async fn program_series_daily(
         });
         let mut by_day: BTreeMap<KstDate, DailyProgramInput> = BTreeMap::new();
         if let Some(range) = DayRange::new(req_from, req_to) {
-            let snapshot = st.daily_program.snapshot(stock, range, today, now);
+            let snapshot = st.daily_program().snapshot(stock, range, today, now);
             for row in snapshot.rows {
                 by_day.insert(row.day.0, DailyProgramInput::from_kiwoom_day(&row));
             }
@@ -1712,10 +1713,10 @@ async fn program_series_daily(
                                 by_day.insert(row.day.0, DailyProgramInput::from_kiwoom_day(row));
                             }
                         }
-                        st.daily_program.insert_history(snapshot.ticket, stock, fetch_range, history, today, now);
+                        st.daily_program().insert_history(snapshot.ticket, stock, fetch_range, history, today, now);
                     }
                     Err(SourceError::UnknownSymbol) => {
-                        st.daily_program.mark_exhausted(snapshot.ticket, stock, fetch_range, today, now);
+                        st.daily_program().mark_exhausted(snapshot.ticket, stock, fetch_range, today, now);
                     }
                     Err(err) if is_fallback_source_error(&err) => {
                         return program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await;
@@ -1755,20 +1756,19 @@ async fn program_series_daily(
     program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await
 }
 
-async fn program_series_daily_fallback(
-    st: &AppState,
+async fn program_series_daily_fallback<H: CollectedHost>(
+    st: &H,
     cache: &MicroSeriesCache,
     query: DailyFallbackQuery,
 ) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
     let DailyFallbackQuery { paths, stock, period, from_date, to_date, now } = query;
     let paths_active = paths_enabled(&paths);
     let today = now.kst_date();
-    let daily_micro_configured = st.screener.has_daily_micro_dir();
-    let (has_any_daily_micro, micro_rows) = st
-        .screener
-        .daily_micro_program_series(stock, from_date, to_date)
-        .await
-        .map_err(|e| internal_error("일별 프로그램 자료를 읽지 못했습니다", e))?;
+    let daily_micro_configured = st.screener().is_some_and(crate::screener::Screener::has_daily_micro_dir);
+    let (has_any_daily_micro, micro_rows) = match st.screener() {
+        Some(screener) => screener.daily_micro_program_series(stock, from_date, to_date).await.map_err(|e| internal_error("일별 프로그램 자료를 읽지 못했습니다", e))?,
+        None => (false, Vec::new()),
+    };
     if !paths_active && !daily_micro_configured && !has_any_daily_micro {
         return Ok(Json(ProgramSeriesPage {
             symbol: symbol_code(stock),
@@ -1801,7 +1801,7 @@ async fn program_series_daily_fallback(
         MicroSeriesState::Ready
     } else if paths_active {
         let available = st
-            .collected
+            .collected()
             .program_days(paths, stock, now)
             .await
             .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1835,8 +1835,8 @@ fn parse_watch_symbols(q: &HashMap<String, String>) -> Result<Vec<StockCode>, Ap
     Ok(stocks)
 }
 
-async fn latest_program_net(
-    st: &AppState,
+async fn latest_program_net<H: CollectedHost>(
+    st: &H,
     cache: &MicroSeriesCache,
     paths: CollectorPaths,
     stock: StockCode,
@@ -1852,7 +1852,7 @@ async fn latest_program_net(
         return Ok(minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64));
     }
     let available = st
-        .collected
+        .collected()
         .program_days(paths.clone(), stock, now)
         .await
         .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1870,8 +1870,8 @@ async fn latest_program_net(
     Ok(latest_minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64))
 }
 
-async fn latest_whale_net(
-    st: &AppState,
+async fn latest_whale_net<H: CollectedHost>(
+    st: &H,
     cache: &MicroSeriesCache,
     paths: CollectorPaths,
     stock: StockCode,
@@ -1887,7 +1887,7 @@ async fn latest_whale_net(
         return Ok((!minutes.is_empty()).then(|| minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION));
     }
     let available = st
-        .collected
+        .collected()
         .ticks_days(paths.clone(), stock, now)
         .await
         .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
@@ -1905,26 +1905,26 @@ async fn latest_whale_net(
     Ok((!latest_minutes.is_empty()).then(|| latest_minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION))
 }
 
-async fn watch_micro(
-    State(st): State<Arc<AppState>>,
-    Extension(cache): Extension<Arc<MicroSeriesCache>>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Result<Json<WatchMicroPage>, ApiFailure> {
+async fn watch_micro<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WatchMicroPage>, H::Failure> {
+    watch_micro_in(st.as_ref(), Extension(cache), Query(q)).await.map_err(|failure| st.fail(failure))
+}
+
+async fn watch_micro_in<H: CollectedHost>(st: &H, Extension(cache): Extension<Arc<MicroSeriesCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<WatchMicroPage>, ApiFailure> {
     let stocks = parse_watch_symbols(&q)?;
-    let paths = st.collector_paths.snapshot();
+    let paths = st.collector_paths();
     if !paths_enabled(&paths) {
         return Ok(Json(WatchMicroPage { state: MicroSeriesState::Disabled, rows: Vec::new() }));
     }
     if stocks.is_empty() {
         return Ok(Json(WatchMicroPage { state: MicroSeriesState::Ready, rows: Vec::new() }));
     }
-    let now = st.clock.now();
+    let now = st.clock().now();
     let today = now.kst_date();
     let today_str = format_yyyymmdd(today);
     let mut rows = Vec::with_capacity(stocks.len());
     for stock in stocks {
-        let program_net_million_won = latest_program_net(&st, &cache, paths.clone(), stock, today, &today_str, now).await?;
-        let whale_net_million_won = latest_whale_net(&st, &cache, paths.clone(), stock, today, &today_str, now).await?;
+        let program_net_million_won = latest_program_net(st, &cache, paths.clone(), stock, today, &today_str, now).await?;
+        let whale_net_million_won = latest_whale_net(st, &cache, paths.clone(), stock, today, &today_str, now).await?;
         if program_net_million_won.is_some() || whale_net_million_won.is_some() {
             rows.push(WatchMicroRow {
                 symbol: symbol_code(stock),
