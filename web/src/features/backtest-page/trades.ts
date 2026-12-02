@@ -54,7 +54,13 @@ function compare(a: SortValue, b: SortValue): number {
   return String(a).localeCompare(String(b), "ko-KR");
 }
 
-export function reasonCounts(trades: readonly BacktestTrade[]): Array<{ key: ReasonKey; label: string; count: number }> {
+export interface ReasonCount {
+  key: ReasonKey;
+  label: string;
+  count: number;
+}
+
+export function reasonCounts(trades: readonly BacktestTrade[]): ReasonCount[] {
   const counts = new Map<ReasonKey, number>();
   for (const trade of trades) counts.set(reasonOf(trade), (counts.get(reasonOf(trade)) ?? 0) + 1);
   return REASON_ORDER.filter((key) => counts.has(key)).map((key) => ({ key, label: REASON_LABEL[key], count: counts.get(key)! }));
