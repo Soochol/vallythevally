@@ -21,7 +21,9 @@ class FakeElement extends EventTarget {
         if (item === "[data-window-id]" && node.dataset.windowId !== undefined) return node;
         if (item === "[data-canvas-window]" && node.dataset.canvasWindow !== undefined) return node;
         if (item === "[data-dock-float]" && node.dataset.dockFloat !== undefined) return node;
+        if (item === "[data-dock-window]" && node.dataset.dockWindow !== undefined) return node;
         if (item === ".dock-tab-close" && node.classes.includes("dock-tab-close")) return node;
+        if (item === ".dock-tab-group" && node.tabHost !== null) return node;
         if (item === ".dock-tab-group[data-selected]" && node.tabHost !== null && node.dataset.selected !== undefined) return node;
       }
     }
@@ -56,8 +58,12 @@ test("도킹 패널·도킹 탭·캔버스 창·떠 있는 창에서 창 id를 �
   expect(windowIdFromTarget(selectedLinkDot)).toBe(windowId("watchlist-2"));
   expect(windowIdFromTarget(selectedClose)).toBeNull();
 
+  const dockGroup = new FakeElement({ dockWindow: "watchlist" });
+  const dockHeader = new FakeElement({}, dockGroup);
+  expect(windowIdFromTarget(dockHeader)).toBe(windowId("watchlist"));
+
   const inactiveTabButton = new FakeElement({ windowId: "trades" });
-  const inactiveTabGroup = new FakeElement({}, null, inactiveTabButton);
+  const inactiveTabGroup = new FakeElement({}, dockGroup, inactiveTabButton);
   const inactiveLinkDot = new FakeElement({}, inactiveTabGroup);
   const inactiveClose = new FakeElement({}, inactiveTabGroup, null, ["dock-tab-close"]);
   expect(windowIdFromTarget(inactiveTabButton)).toBe(windowId("trades"));

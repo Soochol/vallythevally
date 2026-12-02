@@ -2,8 +2,11 @@ import { placeOverlay, type Placement, type Rect } from "./position";
 interface Layer { panel: HTMLElement; options: LayerOptions }
 const layers: Layer[] = [];
 const PASSTHROUGH = "[data-layer-passthrough]";
+export function hasBlockingLayer(): boolean {
+  return layers.some((layer) => layer.options.blockChartKeys !== false);
+}
 export function ownsChartKeyboard(event: Pick<KeyboardEvent, "key" | "target">): boolean {
-  return layers.some((layer) => layer.options.blockChartKeys !== false)
+  return hasBlockingLayer()
     || (event.key === "Escape" && (layers.length > 0 || (event.target instanceof Element && event.target.closest("[data-chart-escape-owner]") !== null)))
     || (event.target instanceof Element && event.target.closest("[popover]:popover-open") !== null);
 }

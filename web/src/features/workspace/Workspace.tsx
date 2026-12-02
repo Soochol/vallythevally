@@ -11,7 +11,8 @@ import type { DockPlacement } from "../../layout/placement";
 import { groupOfWindow, listGroups } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
-import { touchWindowFromTarget } from "../../stores/activeWindow";
+import { touchWindow, windowIdFromTarget } from "../../stores/activeWindow";
+import { cancelChartHover, hoverChartActivate, installChartHoverTracker } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { useLadderDensity, useLadderRateShown, useUiStore } from "../../stores/ui";
 import { CanvasWorkspace } from "./CanvasWorkspace";
@@ -30,6 +31,14 @@ import { WindowHost } from "./WindowHost";
 import { dockGapForStyle, useElementSize } from "./size";
 
 const FOLD_NOTICE = "자리가 좁아 창 묶음 일부를 탭으로 접었습니다 · 창을 넓히면 돌아옵니다";
+
+function isChartActivationPointer(event: PointerEvent, targetId: WindowId | null): targetId is WindowId {
+  if (event.pointerType === "touch" || event.button !== 0 || targetId === null) return false;
+  if (!(event.target instanceof Element) || event.target.closest("[popover]") !== null) return false;
+  if (!useLayoutStore.getState().layout.windows.some((w) => w.id === targetId && w.kind === "chart")) return false;
+  if (event.target.closest("[data-chart-overlay-host], [role='tab'][data-window-id]") !== null) return true;
+  return event.target.closest("[data-window-header]") !== null && event.target.closest("button") === null;
+}
 
 export function Workspace() {
   const root = useRef<HTMLElement>(null);
@@ -63,9 +72,20 @@ export function Workspace() {
   useEffect(() => {
     const element = root.current;
     if (!element) return;
-    const onPointerDown = (event: PointerEvent) => touchWindowFromTarget(event.target);
+    const stopHoverTrack = installChartHoverTracker();
+    const onPointerDown = (event: PointerEvent) => {
+      const targetId = windowIdFromTarget(event.target);
+      if (targetId !== null) touchWindow(targetId);
+      const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();
+      if (hoveredCell !== null && targetId !== hoveredCell) clearHoveredCell();
+      if (isChartActivationPointer(event, targetId)) hoverChartActivate(targetId, event.clientY);
+      else cancelChartHover();
+    };
     element.addEventListener("pointerdown", onPointerDown, true);
-    return () => element.removeEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      stopHoverTrack();
+      element.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, []);
 
   useEffect(() => {
@@ -78,8 +98,15 @@ export function Workspace() {
 
   useEffect(() => {
     if (mode !== "dock") return;
+    const selection = useSelectionStore.getState();
     const [first] = shownCharts;
-    if (first && !shownCharts.includes(activeCell)) useSelectionStore.getState().setActiveCell(first);
+    if (first && !shownCharts.includes(activeCell)) selection.setActiveCell(first);
+    else if (selection.hoveredCell !== null && !shownCharts.includes(selection.hoveredCell)) selection.clearHoveredCell(selection.hoveredCell);
+    return useSelectionStore.subscribe((state, previous) => {
+      if (state.hoveredCell !== previous.hoveredCell && state.hoveredCell !== null && !shownCharts.includes(state.hoveredCell)) {
+        state.clearHoveredCell(state.hoveredCell);
+      }
+    });
   }, [shownCharts, activeCell, mode]);
 
   useLayoutEffect(() => {

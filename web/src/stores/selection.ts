@@ -2,7 +2,8 @@ import { create } from "zustand";
 import type { IndicatorKind } from "../chart/indicators/kinds";
 import type { WindowId } from "../layout/kinds";
 import type { SystemMenuId } from "../features/system-settings/menus";
-import { chartWindows, DEFAULT_LAYOUT } from "./layout";
+import { onWindowTouch } from "./activeWindow";
+import { type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, type EditableLayout, useLayoutStore } from "./layout";
 import { useUiStore } from "./ui";
 import { activeWatchlist, useWatchlistStore } from "./watchlist";
 
@@ -51,6 +52,7 @@ export type PhoneTab = "chart" | "watch" | "screener";
 /** 저장하지 않는 화면 상태(frontend.md §5.3). */
 interface SelectionState {
   activeCell: WindowId;
+  hoveredCell: WindowId | null;
   dialog: null | Dialog;
   chartPop: ChartPop | null;
   chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
@@ -59,6 +61,8 @@ interface SelectionState {
   toasts: readonly ToastEntry[];
   putTarget: PutTarget | null;
   setActiveCell(cellId: WindowId): void;
+  setHoveredCell(cellId: WindowId): void;
+  clearHoveredCell(cellId?: WindowId): void;
   openSearch(purpose?: SearchPurpose, putTarget?: PutTarget): void;
   setPutTarget(putTarget: PutTarget | null): void;
   openChartPop(pop: ChartPop): void;
@@ -85,6 +89,7 @@ let toastId = 0;
 
 export const useSelectionStore = create<SelectionState>()((set) => ({
   activeCell: chartWindows(DEFAULT_LAYOUT)[0]!.id,
+  hoveredCell: null,
   dialog: null,
   chartPop: null,
   chartRightPanels: {},
@@ -92,17 +97,24 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   toast: null,
   toasts: [],
   putTarget: null,
-  setActiveCell: (activeCell) => set((s) => (s.activeCell === activeCell ? s : { activeCell })),
+  setActiveCell: (activeCell) => set((s) => (s.activeCell === activeCell && s.hoveredCell === null ? s : { activeCell, hoveredCell: null })),
+  setHoveredCell: (cellId) => set((s) => {
+    const hoveredCell = cellId === s.activeCell ? null : cellId;
+    return s.hoveredCell === hoveredCell ? s : { hoveredCell };
+  }),
+  clearHoveredCell: (cellId) => set((s) => (
+    s.hoveredCell !== null && (cellId === undefined || s.hoveredCell === cellId) ? { hoveredCell: null } : s
+  )),
   openSearch: (purpose = "open", putTarget) => set({ dialog: { kind: "search", purpose }, ...(putTarget ? { putTarget } : {}) }),
   setPutTarget: (putTarget) => set({ putTarget }),
-  openChartPop: (chartPop) => set({ chartPop, activeCell: chartPop.cellId }),
+  openChartPop: (chartPop) => set({ chartPop, activeCell: chartPop.cellId, hoveredCell: null }),
   closeChartPop: () => set((s) => (s.chartPop === null ? s : { chartPop: null })),
   toggleChartRightPanel: (cellId, tab = "indicators") => set((s) => {
     const existing = s.chartRightPanels[cellId];
     if (existing !== undefined) {
       const next = { ...s.chartRightPanels };
       delete next[cellId];
-      return { chartRightPanels: next };
+      return { chartRightPanels: next, hoveredCell: null };
     }
     const clearPop = s.chartPop !== null && s.chartPop.cellId === cellId && s.chartPop.kind !== "indicator";
     return {
@@ -111,6 +123,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
         [cellId]: { tab, addSection: "indicators", focusNonce: 1, detail: null, entry: "panel", returnFocus: null },
       },
       activeCell: cellId,
+      hoveredCell: null,
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
@@ -131,6 +144,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
         },
       },
       activeCell: cellId,
+      hoveredCell: null,
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
@@ -153,6 +167,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
         },
       },
       activeCell: cellId,
+      hoveredCell: null,
       ...(clearPop ? { chartPop: null } : {}),
     };
   }),
@@ -186,7 +201,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
     if (s.chartRightPanels[cellId] === undefined) return s;
     const next = { ...s.chartRightPanels };
     delete next[cellId];
-    return { chartRightPanels: next };
+    return { chartRightPanels: next, hoveredCell: null };
   }),
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
@@ -223,7 +238,42 @@ export function visibleToasts(state: Pick<SelectionState, "toast" | "toasts">): 
   return state.toast === null ? NO_TOASTS : state.toasts;
 }
 
+export function periodTargetChart(
+  layout: EditableLayout,
+  selection: Pick<SelectionState, "activeCell" | "hoveredCell">,
+): ChartWindowState {
+  if (selection.hoveredCell !== null) {
+    const hovered = chartWindows(layout).find((c) => c.id === selection.hoveredCell);
+    if (hovered) return hovered;
+  }
+  return chartWindow(layout, selection.activeCell);
+}
+
+export function periodTargetCellId(
+  layout: EditableLayout,
+  selection: Pick<SelectionState, "activeCell" | "hoveredCell">,
+): WindowId {
+  return periodTargetChart(layout, selection).id;
+}
+
+export function usePeriodTargetCellId(): WindowId {
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  const hoveredCell = useSelectionStore((s) => s.hoveredCell);
+  return useLayoutStore((s) => periodTargetCellId(s.layout, { activeCell, hoveredCell }));
+}
+
 useUiStore.subscribe((state, previous) => {
   const { lists } = useWatchlistStore.getState();
   if (activeWatchlist(lists, state.prefs.activeWatchlistId).id !== activeWatchlist(lists, previous.prefs.activeWatchlistId).id) useSelectionStore.getState().setPutTarget(null);
+});
+
+onWindowTouch((id) => {
+  const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();
+  if (hoveredCell !== null && hoveredCell !== id) clearHoveredCell();
+});
+
+useLayoutStore.subscribe((state, previous) => {
+  if (state.layout.windows === previous.layout.windows) return;
+  const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();
+  if (hoveredCell !== null && !chartWindows(state.layout).some((c) => c.id === hoveredCell)) clearHoveredCell();
 });

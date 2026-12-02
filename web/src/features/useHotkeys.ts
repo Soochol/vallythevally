@@ -7,7 +7,7 @@ import { openIndicatorAdd } from "./indicator-command/open";
 import { PERIODS } from "../lib/symbol";
 import { chartWindows, useLayoutStore } from "../stores/layout";
 import { useJumpBadgeStore } from "../stores/jumpBadge";
-import { useSelectionStore } from "../stores/selection";
+import { periodTargetCellId, periodTargetChart, useSelectionStore } from "../stores/selection";
 import { pressScale } from "./indicator-dialog/compareForm";
 import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
@@ -55,11 +55,12 @@ export function useHotkeys(enabled: boolean) {
         case "showWatchlist":
           return layout.showWindow("watchlist");
         case "period":
-          return layout.setPeriod(cellId, action.period);
+          return layout.setPeriod(periodTargetCellId(layout.layout, sel), action.period);
         case "periodStep": {
-          const i = PERIODS.indexOf(cell.period);
+          const target = periodTargetChart(layout.layout, sel);
+          const i = PERIODS.indexOf(target.period);
           const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
-          return next && layout.setPeriod(cellId, next);
+          return next && layout.setPeriod(target.id, next);
         }
         case "snapshot":
           return saveSnapshot(cellId, action.mode);
