@@ -171,7 +171,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .mw-lhead.od-xhead .od-xbar-mkt { display:none; }
 }
 @container book (width < 320px) {
-  .bk:not([data-rate-hidden]) > * { --mw-price-col:var(--size-84); }
+  .bk > * { --mw-price-col:var(--size-84); }
   .bk:not([data-rate-hidden]) :is(.mw-qty-change, .mw-info-layer, .mw-px small) { display:none; }
   .bk:not([data-rate-hidden]) .mw-px { grid-template-columns:auto minmax(0, 1fr); }
   .bk:not([data-rate-hidden]) .mw-px-num { justify-self:center; padding-right:0; }
@@ -183,7 +183,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 @container book (width < 300px) {
   .bk .mw-head { gap:var(--s2); padding-inline:var(--s2); }
   .bk .mw-head-price { margin-left:0; }
-  :is(.bk, .bk:not([data-rate-hidden])) > * { --mw-price-col:calc(var(--size-72) + var(--size-4)); }
+  .bk > * { --mw-price-col:calc(var(--size-72) + var(--size-4)); }
   .bk :is(.mw-qty-change, .mw-info-layer, .mw-box-layer, .mw-strip-name, .mw-strip-ratio-btn) { display:none; }
   .bk :is(.mw-lr, .mw-lhead, .mw-footer) { padding-inline:var(--size-2); }
   .bk .mw-px { padding:0 var(--size-1); }
