@@ -131,10 +131,6 @@ pub(crate) fn walk_failure_at(e: WalkFailure, now: KstTime) -> ApiFailure {
     }
 }
 
-fn walk_failure(e: WalkFailure, st: &AppState) -> ApiFailure {
-    walk_failure_at(e, st.clock.now())
-}
-
 fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
@@ -166,10 +162,14 @@ fn fresh<T>(map: &Fresh<T>, key: &(String, u8, Venue), now: KstTime) -> Option<A
     map.get(key).filter(|(at, _)| at.kst_date() == now.kst_date() && now.unix() - at.unix() < FRESH_SECS).map(|(_, value)| value.clone())
 }
 
+pub const MAX_CACHED_THEMES: usize = 512;
+
 fn keep<T>(map: &Fresh<T>, key: (String, u8, Venue), now: KstTime, value: Arc<T>) {
     let mut map = map.lock().expect("키움 테마 캐시 잠금");
-    map.retain(|_, (at, _)| at.kst_date() == now.kst_date());
-    map.insert(key, (now, value));
+    map.retain(|_, (at, _)| at.kst_date() == now.kst_date() && now.unix() - at.unix() < FRESH_SECS);
+    if map.len() < MAX_CACHED_THEMES || map.contains_key(&key) {
+        map.insert(key, (now, value));
+    }
 }
 
 fn log_walk(api_id: &str, pages: usize, rows: usize, skipped: u32, complete: bool, unknown: &BTreeSet<String>) {
@@ -207,29 +207,64 @@ async fn fetch_theme_list_for_venue(rest: &KiwoomRest, period_days: u8, venue: V
 }
 
 async fn list(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<ThemeCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<KiwoomThemeList>, ApiFailure> {
-    let days = period_param(&q)?;
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let now = st.clock.now();
+    theme_list(&st.rest, &cache, st.clock.now(), parse_list_query(&q)?).await.map(Json)
+}
+
+#[derive(Clone, Copy)]
+pub struct ThemeListQuery {
+    days: u8,
+    venue: Venue,
+}
+
+pub fn parse_list_query(q: &HashMap<String, String>) -> Result<ThemeListQuery, ApiFailure> {
+    Ok(ThemeListQuery { days: period_param(q)?, venue: venue_param(q)?.unwrap_or(Venue::Combined) })
+}
+
+pub struct ThemeMembersQuery {
+    list: ThemeListQuery,
+    code: String,
+    request: ThemeMembers,
+}
+
+impl ThemeMembersQuery {
+    pub fn list(&self) -> ThemeListQuery {
+        self.list
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+}
+
+pub fn parse_members_query(code: &str, q: &HashMap<String, String>) -> Result<ThemeMembersQuery, ApiFailure> {
+    let list = parse_list_query(q)?;
+    let request = ThemeMembers::new(code, list.days, list.venue).ok_or_else(|| ApiFailure::bad_request(format!("테마코드는 영문·숫자 1~6자여야 합니다: {code}")))?;
+    Ok(ThemeMembersQuery { list, code: code.trim().to_owned(), request })
+}
+
+pub async fn theme_list(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: ThemeListQuery) -> Result<KiwoomThemeList, ApiFailure> {
+    let ThemeListQuery { days, venue } = query;
     let key = (String::new(), days, venue);
     if let Some(hit) = fresh(&cache.lists, &key, now) {
-        return Ok(Json((*hit).clone()));
+        return Ok((*hit).clone());
     }
-    let value = Arc::new(fetch_theme_list_for_venue(&st.rest, days, venue, Priority::Screen, now).await.map_err(|e| walk_failure(e, &st))?);
+    let value = Arc::new(fetch_theme_list_for_venue(rest, days, venue, Priority::Screen, now).await.map_err(|e| walk_failure_at(e, now))?);
     keep(&cache.lists, key, now, value.clone());
-    Ok(Json((*value).clone()))
+    Ok((*value).clone())
 }
 
 async fn members(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<ThemeCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<KiwoomThemeMembers>, ApiFailure> {
-    let days = period_param(&q)?;
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let request = ThemeMembers::new(&code, days, venue).ok_or_else(|| ApiFailure::bad_request(format!("테마코드는 영문·숫자 1~6자여야 합니다: {code}")))?;
-    let code = code.trim().to_owned();
-    let now = st.clock.now();
+    theme_members(&st.rest, &cache, st.clock.now(), &parse_members_query(&code, &q)?).await.map(Json)
+}
+
+pub async fn theme_members(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: &ThemeMembersQuery) -> Result<KiwoomThemeMembers, ApiFailure> {
+    let ThemeListQuery { days, venue } = query.list;
+    let code = query.code.clone();
     let key = (code.clone(), days, venue);
     if let Some(hit) = fresh(&cache.members, &key, now) {
-        return Ok(Json((*hit).clone()));
+        return Ok((*hit).clone());
     }
-    let walked = walk(&st.rest, &request, Priority::Screen).await.map_err(|e| walk_failure(e, &st))?;
+    let walked = walk(rest, &query.request, Priority::Screen).await.map_err(|e| walk_failure_at(e, now))?;
     let unknown = walked.bodies.iter().flat_map(ThemeMembersResponse::unknown_fields).collect();
     let mut seen = BTreeSet::new();
     let (mut list, mut skipped) = (Vec::new(), 0);
@@ -264,5 +299,22 @@ async fn members(State(st): State<Arc<AppState>>, Extension(cache): Extension<Ar
         skipped,
     });
     keep(&cache.members, key, now, value.clone());
-    Ok(Json((*value).clone()))
+    Ok((*value).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_drops_stale_entries_and_stops_growing_at_its_cap() {
+        let cache: Fresh<u8> = Mutex::default();
+        let start = KstTime::from_kst_civil(domain::KstDate::new(2026, 11, 9).unwrap(), domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        for n in 0..MAX_CACHED_THEMES + 10 {
+            keep(&cache, (n.to_string(), 1, Venue::Combined), start, Arc::new(0));
+        }
+        assert_eq!(cache.lock().unwrap().len(), MAX_CACHED_THEMES);
+        keep(&cache, ("later".to_owned(), 1, Venue::Combined), start.plus_secs(FRESH_SECS), Arc::new(0));
+        assert_eq!(cache.lock().unwrap().keys().map(|key| key.0.as_str()).collect::<Vec<_>>(), vec!["later"]);
+    }
 }

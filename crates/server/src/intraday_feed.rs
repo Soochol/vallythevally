@@ -15,7 +15,7 @@ use crate::api;
 use crate::bars::BarError;
 use crate::collected::TradeWindowQuery;
 use crate::collected::kind::CollectedProgramRow;
-use crate::http::{ApiFailure, AppState, Lookup, symbol_list, venue_param};
+use crate::http::{ApiFailure, AppState, Lookup, SourceReads, symbol_list, venue_param};
 use crate::market_source::{Cursor, GenerationScoped, GenerationTicket, MarketFeature, MarketSource, Priority, SourceError, SourceGeneration};
 use crate::quotes::{effective_book_venue, effective_venue};
 
@@ -113,10 +113,14 @@ fn parse_stock(code: &str) -> Result<StockCode, ApiFailure> {
 }
 
 async fn listed_stock(st: &AppState, code: &str) -> Result<StockCode, ApiFailure> {
+    listed_stock_in(&SourceReads::of(st), code).await
+}
+
+async fn listed_stock_in(reads: &SourceReads<'_>, code: &str) -> Result<StockCode, ApiFailure> {
     let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
         return Err(ApiFailure::bad_request("지수에는 호가·체결·프로그램매매 자료가 없습니다"));
     };
-    if symbol_list(st).await?.get(Symbol::Stock(stock)).is_none() {
+    if reads.directory().await?.get(Symbol::Stock(stock)).is_none() {
         return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
     }
     Ok(stock)
@@ -131,13 +135,17 @@ fn require(st: &AppState, lookup: Lookup, feature: MarketFeature) -> Result<(), 
 }
 
 async fn order_book(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::OrderBook>, ApiFailure> {
-    let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let stock = listed_stock(&st, &code).await?;
-    let nxt_enabled = symbol_list(&st).await?.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled);
+    order_book_from(&SourceReads::of(&st), &code, &q).await.map(Json)
+}
+
+pub(crate) async fn order_book_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::OrderBook, ApiFailure> {
+    let requested = venue_param(q)?.unwrap_or(Venue::Combined);
+    let stock = listed_stock_in(reads, code).await?;
+    let nxt_enabled = reads.directory().await?.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled);
     let venue = effective_book_venue(requested, nxt_enabled);
-    require(&st, Lookup::OrderBook, MarketFeature::OrderBook)?;
-    let book = st.source.order_book(stock, venue, Priority::Screen).await.map_err(|e| Lookup::OrderBook.failure(e.into(), st.clock.now()))?;
-    Ok(Json(api::OrderBook {
+    reads.source.requires(MarketFeature::OrderBook).map_err(|e| Lookup::OrderBook.failure(e, reads.clock.now()))?;
+    let book = reads.source.order_book(stock, venue, Priority::Screen).await.map_err(|e| Lookup::OrderBook.failure(e.into(), reads.clock.now()))?;
+    Ok(api::OrderBook {
         symbol: symbol_code(stock),
         asks: book.asks,
         bids: book.bids,
@@ -147,7 +155,7 @@ async fn order_book(State(st): State<Arc<AppState>>, Path(code): Path<String>, Q
         after_hours_bid_quantity: book.after_hours_bid_quantity,
         book_time: book.book_time,
         expected: book.expected,
-    }))
+    })
 }
 
 fn pages_param(q: &HashMap<String, String>) -> Result<Option<usize>, ApiFailure> {
@@ -217,26 +225,47 @@ fn resolve_trade_venue(st: &AppState, stock: StockCode, requested: Venue) -> Ven
 }
 
 async fn trades(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTape>, ApiFailure> {
-    let requested = venue_param(&q)?.unwrap_or(Venue::Combined);
+    trades_from(&SourceReads::of(&st), &code, &q).await.map(Json)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TradesQuery {
+    pub(crate) venue: Venue,
+    pub(crate) limit: usize,
+    pub(crate) pages: usize,
+    pub(crate) min_amount: u64,
+}
+
+pub(crate) fn parse_trades_query(q: &HashMap<String, String>) -> Result<TradesQuery, ApiFailure> {
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let limit = match q.get("limit") {
         None => DEFAULT_TRADE_LIMIT,
         Some(s) => s.parse::<usize>().ok().filter(|n| (1..=MAX_TRADE_LIMIT).contains(n)).ok_or_else(|| ApiFailure::bad_request(format!("limit은 1~{MAX_TRADE_LIMIT}입니다: {s}")))?,
     };
-    let max_pages = pages_param(&q)?.unwrap_or(MAX_PAGES);
-    let min_amount = min_amount_param(&q)?;
-    let stock = listed_stock(&st, &code).await?;
-    let nxt_enabled = symbol_list(&st).await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
+    let pages = pages_param(q)?.unwrap_or(MAX_PAGES);
+    let min_amount = min_amount_param(q)?;
+    Ok(TradesQuery { venue, limit, pages, min_amount })
+}
+
+pub(crate) async fn trades_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::TradeTape, ApiFailure> {
+    trades_with(reads, code, parse_trades_query(q)?).await
+}
+
+pub(crate) async fn trades_with(reads: &SourceReads<'_>, code: &str, query: TradesQuery) -> Result<api::TradeTape, ApiFailure> {
+    let TradesQuery { venue: requested, limit, pages: max_pages, min_amount } = query;
+    let stock = listed_stock_in(reads, code).await?;
+    let nxt_enabled = reads.directory().await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled);
     let venue = effective_venue(requested, nxt_enabled);
-    require(&st, Lookup::Trades, MarketFeature::Trades)?;
-    let walk = walk_trades(st.source.as_ref(), stock, venue, limit, max_pages, min_amount).await.map_err(|e| Lookup::Trades.failure(e, st.clock.now()))?;
-    Ok(Json(api::TradeTape {
+    reads.source.requires(MarketFeature::Trades).map_err(|e| Lookup::Trades.failure(e, reads.clock.now()))?;
+    let walk = walk_trades(reads.source, stock, venue, limit, max_pages, min_amount).await.map_err(|e| Lookup::Trades.failure(e, reads.clock.now()))?;
+    Ok(api::TradeTape {
         symbol: symbol_code(stock),
         venue: venue.into(),
         trades: walk.trades,
         skipped_rows: walk.skipped_rows,
         next_cursor: walk.next_cursor,
         next_until_sec: walk.next_until_sec,
-    }))
+    })
 }
 
 fn empty_uncollected_older(stock: StockCode, venue: api::Venue, coverage: api::BookReplayCoverage) -> api::TradeTapeOlder {

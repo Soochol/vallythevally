@@ -37,7 +37,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
 | 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR에 없음 | 빈 칸 |
 | 틱 CVD·프로그램 시계열·체결 속도·외국계 거래원·매물대 | `/api/symbols/{code}/tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile` | SR에 없음 | 빈 칸 |
-| 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR에 없음 | 빈 칸 |
+| 호가 합계·깊이 시계열 | `/api/symbols/{code}/quote-totals`, `quote-depth` | SR `quote-totals`, `quote-depth`(공용 분 호가 파일, 보관소 없음) | 부분 (서버만, 웹 공개 모드는 차트 잠금) |
 | 신규 호가벽 | `/api/symbols/{code}/fresh-walls`, ws `feed_fresh_wall` | 없음 | 빈 칸 |
 | 미시 이벤트 | `/api/symbols/{code}/micro-events` | 없음 | 빈 칸 |
 | 비교 종목 | `/api/bars` | SR `/api/bars` | 연결됨 |
@@ -49,20 +49,20 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 호가 | `/api/ws` `subscribe_feed` book | HUB 호가 채널 + `hubFeedRoute` | 연결됨 |
-| 호가 초기 스냅샷(REST) | `GET /api/symbols/{code}/order-book` (`features/book/useBookFeed.ts:80`) | 없음. 허브 구독 스냅샷으로 대체 가능한지 확인 필요 | 빈 칸 (확인 필요) |
+| 호가 초기 스냅샷(REST) | `GET /api/symbols/{code}/order-book` (`features/book/useBookFeed.ts:80`) | SR `order-book`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
 | 예상 체결(동시호가·VI) | ws book `expected` | HUB 호가 프레임 `expected` (pr14b) | 연결됨 |
 | 시간외 합계 | ws `feed_after_hours` | 없음 | 빈 칸 |
-| 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR에 없음 | 빈 칸 |
-| 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR에 없음(`docs/shared-reads.md`: PR 14가 수집 쪽으로 옮김) | 빈 칸 |
+| 종목 일 요약·시세 정보 | `GET /api/symbols/{code}/day-summary` | SR `day-summary`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
+| 펀더멘털(시세 정보 창) | `GET /api/symbols/{code}/fundamentals` | SR `fundamentals`(운영자 키) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
 | VI 상태·VI 예상가 | ws `vi_snapshot`·`vi_update`·`vi_expected_snapshot` | SR `/api/market-overview/vi`(카드만, 오늘 관측일) | 부분 (종목별 실시간 VI 없음) |
-| 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR에 없음 | 빈 칸 |
+| 종목 정보·시세 REST | `GET /api/quotes?symbols=` | SR `/api/quotes`(공용 스냅샷 먼저, 없으면 운영자 키) | 부분 (서버만, 웹 공개 모드는 시세 요청을 하지 않음) |
 
 ## 4. 체결(`features/trades`, `tape-matrix`, `whale`)
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 실시간 체결 테이프 | `/api/ws` `subscribe_feed` trades | HUB 체결 채널 | 연결됨 |
-| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | 없음(`feed-hub.md`는 REST로 따로 받는다고만 적음) | 빈 칸 |
+| 당일 체결 초기값 | `GET /api/symbols/{code}/trades` | SR `trades`(운영자 키, 한 요청 3쪽 상한, 같은 질의 5초 캐시) | 부분 (서버만, 웹 공개 모드는 창 잠금) |
 | 더 오래된 체결 | `GET /api/symbols/{code}/trades/older` | 없음 | 빈 칸 |
 | 체결음 | 클라이언트(`onFeedTap`) | HUB 체결을 그대로 탐 | 연결됨 |
 | 체결 매트릭스 | `GET /api/symbols?q=`, ws trades | SR 검색 + HUB 체결 | 연결됨 (확인 필요: 종목 수 상한 200) |
@@ -110,10 +110,10 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 지수·업종·수급·거래대금·연속 | `/api/market-overview/{index,sectors,flow,turnover,streaks}` | SR 같은 경로 | 연결됨 |
 | 테마 | `/api/market-overview/themes` | SR | 연결됨 |
 | VI 발동 | `/api/market-overview/vi` | SR | 연결됨 |
-| 파생 카드 | `/api/market-overview/derived` | 없음(`shared-reads.md`: GET이 DB에 씀, PR 14 뒤) | 빈 칸 |
-| 프로 카드 | `/api/market-overview/pro` | 없음 | 빈 칸 |
-| 장중 수급 | `/api/market-overview/flow/intraday` | 없음 | 빈 칸 |
-| 키움 테마 순환 | `/api/kiwoom-themes`, `/api/kiwoom-themes/{code}` | 없음. 키움 테마는 공용 자료로만 있고 히트맵 읽기에 쓰임 | 빈 칸 |
+| 파생 카드 | `/api/market-overview/derived` | SR(공개 정책, 장 마감 뒤 대체 스냅샷은 `api` 프로세스 메모리) | 연결됨 |
+| 프로 카드 | `/api/market-overview/pro` | SR(공개 정책, 공시 레이더는 `TIKK_API_FINANCIAL_DB` 읽기 전용, 대체 스냅샷은 메모리) | 연결됨 |
+| 장중 수급 | `/api/market-overview/flow/intraday` | SR(공용 자료 장중 표본, 대체 스냅샷은 메모리) | 연결됨 |
+| 키움 테마 순환 | `/api/kiwoom-themes`, `/api/kiwoom-themes/{code}` | SR `kiwoom-themes`(운영자 키움 REST, 45초 캐시) | 연결됨 |
 
 ## 9. 히트맵(`heatmap-page`)
 
@@ -219,7 +219,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - `/api/symbols/{code}/trades`, `trades/older`, `order-book`, `day-summary`, `/api/quotes`
 - `quote-totals`, `quote-depth`, `tick-cvd`, `program-series`, `tape-velocity`, `foreign-broker-series`, `volume-profile`, `fresh-walls`, `micro-events`, `investor-net-shares`, `program-trades`, `brokers`, `brokers/days`
 - 복기 계열 `book-replay/*`, 시초 전 `premarket/*`
-- `fundamentals`, 시장 개요 `derived`·`pro`·`flow/intraday`, `/api/kiwoom-themes*`
+- `fundamentals`, `/api/kiwoom-themes*`(시장 개요 `derived`·`pro`·`flow/intraday`는 14e에서 연결)
 
 ### B. `/api/ws` 실시간 종류를 허브에 더 싣기
 - `program`, `brokers`, `micro` 피드, `feed_ofi`, `feed_after_hours`, `feed_fresh_wall`

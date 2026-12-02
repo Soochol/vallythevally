@@ -12,7 +12,7 @@ use super::samples::{Sample, SampleValue};
 use super::shared;
 use super::session::{observation_day, phase};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, MarketOverview};
+use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost};
 use crate::api::{self, ApiErrorBody, Broker, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -264,36 +264,41 @@ pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime,
     }
 }
 
-pub async fn intraday_flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
-    let params = Params::parse(&query)?;
-    let now = st.clock.now();
+pub async fn intraday_flow<H: OverviewHost>(State(host): State<Arc<H>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+    intraday_flow_card(host.as_ref(), policy, &query).await
+}
+
+pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: SourcePolicy, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
+    let params = Params::parse(query)?;
+    let clock = host.overview_clock();
+    let now = clock.now();
     let today = observation_day(now);
     let market_phase = phase(now);
-    let (samples, source) = shared::samples_with_broker(&st, policy, now, params.market);
+    let (samples, source) = shared::samples_with_broker(host, policy, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
     if !points.is_empty() {
         persist_snapshot(
-            &st.db,
-            &st.market_overview.snapshot_throttle,
+            host.overview_snapshots(),
+            &host.overview_book().snapshot_throttle,
             PersistParams { metric: SnapshotMetric::IntradayFlow, scope: scope_key, trading_day: today, now, phase: market_phase, force: false },
             &points,
         )
         .await;
         let latest = samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix);
-        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context(&st.clock, params.market), day: api::KstDate(today), points, snapshot_day: None }));
+        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context(clock, params.market), day: api::KstDate(today), points, snapshot_day: None }));
     }
-    if let Some(stored) = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(&st.db, SnapshotMetric::IntradayFlow, scope_key).await
+    if let Some(stored) = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key).await
         && !stored.value.is_empty()
     {
         return Ok(Json(MarketOverviewIntradayFlow {
-            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context(&st.clock, params.market),
+            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context(clock, params.market),
             day: api::KstDate(stored.trading_day),
             points: stored.value,
             snapshot_day: Some(api::KstDate(stored.trading_day)),
         }));
     }
-    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context(&st.clock, params.market), day: api::KstDate(today), points, snapshot_day: None }))
+    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context(clock, params.market), day: api::KstDate(today), points, snapshot_day: None }))
 }
 
 const MILLION_WON_PER_EOK: f64 = 100.0;

@@ -45,6 +45,21 @@ pub fn overview_vi(shared: &SharedData, directory: Option<&Directory>, query: &H
     shared_vi(shared, directory, parse_scope(query)?, now)
 }
 
+pub use crate::market_overview::snapshot_store::{MemorySnapshots, SnapshotStore};
+pub use crate::market_overview::{MarketOverview, OverviewHost};
+
+pub async fn overview_derived<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewDerivedCard>, ApiFailure> {
+    crate::market_overview::derived::derived_card(host, crate::shared_data::SourcePolicy::Public, query).await
+}
+
+pub async fn overview_pro<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewProCard>, ApiFailure> {
+    crate::market_overview::pro::pro_card(host, crate::shared_data::SourcePolicy::Public, query).await
+}
+
+pub async fn overview_intraday_flow<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<crate::market_overview::MarketOverviewIntradayFlow>, ApiFailure> {
+    crate::market_overview::intraday_flow_card(host, crate::shared_data::SourcePolicy::Public, query).await
+}
+
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
 }
@@ -293,25 +308,129 @@ impl crate::market_source::MarketSource for CollectedFirst {
 
 pub use crate::bars::BarService;
 
-pub fn shared_bars(market: std::sync::Arc<dyn crate::market_source::MarketSource>, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> std::sync::Arc<BarService> {
-    let source: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(market, shared, clock.clone()));
-    std::sync::Arc::new(BarService::new(source, symbols, clock))
+pub const SHARED_TRADE_PAGES: usize = 3;
+pub const SHARED_TRADE_FRESH_SECS: i64 = 5;
+pub const MAX_SHARED_TRADE_TAPES: usize = 512;
+
+type TradeTapeKey = (String, crate::intraday_feed::TradesQuery);
+
+pub struct OperatorReads {
+    trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
+    source: std::sync::Arc<dyn crate::market_source::MarketSource>,
+    rest: Option<crate::kiwoom::rest::KiwoomRest>,
+    bars: std::sync::Arc<BarService>,
+    quotes: crate::heatmap_board::QuoteCache,
+    themes: crate::kiwoom_themes::ThemeCache,
+    shared: std::sync::Arc<SharedData>,
+    symbols: std::sync::Arc<crate::symbols::SymbolDirectory>,
+    clock: crate::clock::Clock,
 }
 
-pub async fn bars_page(bars: &BarService, clock: &crate::clock::Clock, query: &HashMap<String, String>) -> Result<Json<crate::api::BarsPage>, ApiFailure> {
-    let q = crate::http::parse_bars_query(query)?;
-    let page = bars.page(q.key, q.before, q.limit).await.map_err(|e| crate::http::Lookup::Bars.failure(e, clock.now()))?;
-    Ok(Json(crate::http::bars_body(q.key, page, None)))
+pub use crate::kiwoom::rest::KiwoomRest;
+
+pub struct MarketReads {
+    operator: OperatorReads,
 }
 
-pub async fn jump_bars_page(bars: &BarService, clock: &crate::clock::Clock, query: &HashMap<String, String>) -> Result<Json<crate::api::JumpBarsPage>, ApiFailure> {
-    crate::http::jump_bars_from(bars, clock, query).await
+pub enum OperatorMarket {
+    Kiwoom(KiwoomRest),
+    Source(std::sync::Arc<dyn crate::market_source::MarketSource>),
 }
 
-pub fn operator_kiwoom(app_key: String, app_secret: String, clock: crate::clock::Clock) -> Result<std::sync::Arc<dyn crate::market_source::MarketSource>, String> {
+impl MarketReads {
+    pub fn new(market: OperatorMarket, shared: std::sync::Arc<SharedData>, symbols: std::sync::Arc<crate::symbols::SymbolDirectory>, clock: crate::clock::Clock) -> MarketReads {
+        let (source, rest): (std::sync::Arc<dyn crate::market_source::MarketSource>, _) = match market {
+            OperatorMarket::Kiwoom(rest) => (rest.clone().into(), Some(rest)),
+            OperatorMarket::Source(source) => (source, None),
+        };
+        let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
+        let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()));
+        let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
+        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, rest, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock } }
+    }
+
+    pub fn bars(&self) -> std::sync::Arc<BarService> {
+        self.operator.bars.clone()
+    }
+
+    pub async fn shown<'a, T, F>(&'a self, read: impl FnOnce(&'a OperatorReads) -> F) -> Result<Json<T>, crate::http::SharedFailure>
+    where
+        F: std::future::Future<Output = Result<T, ApiFailure>>,
+    {
+        read(&self.operator).await.map(Json).map_err(|failure| failure.for_shared_users(self.operator.clock.now()))
+    }
+}
+
+impl OperatorReads {
+    fn reads(&self) -> crate::http::SourceReads<'_> {
+        crate::http::SourceReads { source: self.source.as_ref(), symbols: &self.symbols, clock: &self.clock, directory_rule: crate::http::DirectoryRule::CollectedListingOnly }
+    }
+
+    pub async fn bars_page(&self, query: &HashMap<String, String>) -> Result<crate::api::BarsPage, ApiFailure> {
+        let q = crate::http::parse_bars_query(query)?;
+        let page = self.bars.page(q.key, q.before, q.limit).await.map_err(|e| crate::http::Lookup::Bars.failure(e, self.clock.now()))?;
+        Ok(crate::http::bars_body(q.key, page, None))
+    }
+
+    pub async fn jump_bars_page(&self, query: &HashMap<String, String>) -> Result<crate::api::JumpBarsPage, ApiFailure> {
+        crate::http::jump_bars_from(&self.bars, &self.clock, query).await.map(|Json(page)| page)
+    }
+
+    pub async fn quotes(&self, query: &HashMap<String, String>) -> Result<Vec<crate::api::Quote>, ApiFailure> {
+        let book = crate::quotes::QuoteBook { shared: &self.shared, bars: &self.bars, cache: &self.quotes, partial: crate::quotes::PartialQuotes::WhenAnyFound };
+        crate::http::quotes_from(&self.reads(), &book, query).await
+    }
+
+    pub async fn day_summary(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::api::SymbolDaySummary, ApiFailure> {
+        crate::http::day_summary_from(&self.reads(), code, query).await
+    }
+
+    pub async fn fundamentals(&self, code: &str) -> Result<crate::api::Fundamentals, ApiFailure> {
+        crate::http::fundamentals_from(&self.reads(), code).await
+    }
+
+    pub async fn order_book(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::api::OrderBook, ApiFailure> {
+        crate::intraday_feed::order_book_from(&self.reads(), code, query).await
+    }
+
+    pub async fn trades(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::api::TradeTape, ApiFailure> {
+        let mut parsed = crate::intraday_feed::parse_trades_query(query)?;
+        parsed.pages = parsed.pages.min(SHARED_TRADE_PAGES);
+        let key = (code.to_owned(), parsed);
+        let now = self.clock.now();
+        let fresh = |at: domain::KstTime| now.unix() - at.unix() < SHARED_TRADE_FRESH_SECS;
+        if let Some((_, tape)) = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner()).get(&key).filter(|(at, _)| fresh(*at)) {
+            return Ok(tape.clone());
+        }
+        let tape = crate::intraday_feed::trades_with(&self.reads(), code, parsed).await?;
+        let mut tapes = self.trade_tapes.lock().unwrap_or_else(|e| e.into_inner());
+        tapes.retain(|_, (at, _)| fresh(*at));
+        if tapes.len() < MAX_SHARED_TRADE_TAPES {
+            tapes.insert(key, (now, tape.clone()));
+        }
+        Ok(tape)
+    }
+
+    pub async fn theme_list(&self, query: &HashMap<String, String>) -> Result<crate::kiwoom_themes::KiwoomThemeList, ApiFailure> {
+        let rest = self.rest.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
+        crate::kiwoom_themes::theme_list(rest, &self.themes, self.clock.now(), crate::kiwoom_themes::parse_list_query(query)?).await
+    }
+
+    pub async fn theme_members(&self, code: &str, query: &HashMap<String, String>) -> Result<crate::kiwoom_themes::KiwoomThemeMembers, ApiFailure> {
+        let members = crate::kiwoom_themes::parse_members_query(code, query)?;
+        let rest = self.rest.as_ref().ok_or_else(|| not_prepared("키움 테마는 운영자 키움 키가 있어야 받습니다"))?;
+        let listed = crate::kiwoom_themes::theme_list(rest, &self.themes, self.clock.now(), members.list()).await?;
+        if !listed.themes.iter().any(|theme| theme.code == members.code()) {
+            return Err(ApiFailure::new(crate::api::ApiErrorCode::NotFound, format!("지금 테마 목록에 없는 테마입니다: {code}")));
+        }
+        crate::kiwoom_themes::theme_members(rest, &self.themes, self.clock.now(), &members).await
+    }
+}
+
+pub fn operator_kiwoom(app_key: String, app_secret: String, clock: crate::clock::Clock) -> Result<KiwoomRest, String> {
     let transport = crate::kiwoom::transport::ReqwestTransport::new(crate::config::KIWOOM_BASE_URL.to_owned()).map_err(|error| format!("키움 HTTP 클라이언트를 만들지 못했습니다: {error}"))?;
     let auth = crate::kiwoom::auth::KiwoomAuth::new(crate::config::Secret::new(app_key), crate::config::Secret::new(app_secret), None);
-    Ok(crate::kiwoom::rest::KiwoomRest::new(std::sync::Arc::new(transport), auth, clock).into())
+    Ok(KiwoomRest::new(std::sync::Arc::new(transport), auth, clock))
 }
 
 pub const DAILY_RESET_AT: domain::TimeOfDay = crate::app::DAILY_RESET_AT;

@@ -211,7 +211,7 @@ async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_pre
 #[tokio::test]
 async fn only_the_shared_read_routes_exist() {
     let h = Harness::start();
-    for path in ["/api/market-overview/derived?market=kospi", "/api/market-overview/pro?market=kospi", "/api/market-overview/flow/intraday?market=kospi", "/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105"] {
+    for path in ["/api/symbols/005930/fundamentals", "/api/symbols/005930/financials", "/api/screener/status", "/api/etf/funds", "/api/heatmap/board", "/api/bars?symbol=005930&period=1m", "/api/bars/jump?symbol=005930&period=D&date=20261105", "/api/quotes?symbols=005930", "/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/kiwoom-themes"] {
         assert_eq!(h.get(path).await.0, 404, "{path}");
     }
 }
@@ -331,6 +331,7 @@ struct FakeBroker {
     calls: std::sync::Mutex<Vec<(domain::Period, String, Option<String>)>>,
     rows: Vec<(domain::Period, KstTime, u64)>,
     page_size: usize,
+    auth_broken: std::sync::atomic::AtomicBool,
 }
 
 impl FakeBroker {
@@ -339,7 +340,7 @@ impl FakeBroker {
     }
 
     fn paged(rows: Vec<(domain::Period, KstTime, u64)>, page_size: usize) -> Arc<FakeBroker> {
-        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size })
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false) })
     }
 
     fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
@@ -380,16 +381,46 @@ impl server::market_source::MarketSource for FakeBroker {
         refused()
     }
 
-    fn fundamentals(&self, _: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
-        refused()
+    fn fundamentals(&self, code: domain::StockCode, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::StockFundamentals>, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("fundamentals {}", code.as_str()), None));
+        let fundamentals = server::market_source::StockFundamentals {
+            market_cap_won: Some(400_000_000_000_000),
+            listed_shares: Some(5_969_782_550),
+            per: None,
+            pbr: None,
+            roe_pct: None,
+            eps_won: None,
+            bps_won: None,
+            foreign_exhaustion_pct: None,
+            credit_rate: None,
+            high_250_won: None,
+            low_250_won: None,
+            upper_limit_won: Some(91_000),
+            lower_limit_won: Some(49_000),
+        };
+        Box::pin(async move { Ok(Some(fundamentals)) })
     }
 
-    fn quotes(&self, _: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
-        refused()
+    fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<server::market_source::QuoteRow>, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("quotes {}", rows.iter().map(|(code, _)| code.as_str().to_owned()).collect::<Vec<_>>().join(",")), None));
+        let at = clock().now();
+        let quotes = rows.into_iter().map(|(code, venue)| server::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, volume: domain::Volume(3), traded_million_won: None, at }).collect();
+        Box::pin(async move { Ok(quotes) })
     }
 
-    fn day_summary(&self, _: domain::StockCode, _: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
-        refused()
+    fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("day-summary {} {venue:?}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::KiwoomAuthFailed,
+                reason: server::api::ApiErrorReason::NotConnected,
+                message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
+                retry_at: None,
+                manual_action_required: true,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
+        Box::pin(async { Ok(server::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
     }
 
     fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority, _: server::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<server::market_source::ChartPage, server::market_source::SourceError>> {
@@ -406,12 +437,26 @@ impl server::market_source::MarketSource for FakeBroker {
         Box::pin(async move { Ok(server::market_source::ChartPage { bars, next }) })
     }
 
-    fn order_book(&self, _: domain::StockCode, _: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
-        refused()
+    fn order_book(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("order-book {} {venue:?}", code.as_str()), None));
+        if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::Internal,
+                reason: server::api::ApiErrorReason::NotConnected,
+                message: "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다".to_owned(),
+                retry_at: None,
+                manual_action_required: true,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
+        Box::pin(async { Ok(server::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
     }
 
-    fn trades_page(&self, _: domain::StockCode, _: domain::Venue, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
-        refused()
+    fn trades_page(&self, code: domain::StockCode, _: domain::Venue, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::TradePrint>, server::market_source::SourceError>> {
+        let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
+        self.calls.lock().unwrap().push((domain::Period::Day, format!("trades {} {page}", code.as_str()), None));
+        let row = server::api::TradePrint { time: format!("09:{:02}:00", 59 - page), price: 71_000, quantity: 5, exchange: None };
+        Box::pin(async move { Ok(server::market_source::TapePage { rows: vec![row], skipped: 0, next: Some(server::market_source::Cursor::new((page + 1).to_string())) }) })
     }
 
     fn program_trades_page(&self, _: domain::StockCode, _: KstDate, _: Option<server::market_source::Cursor>, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::TapePage<server::api::ProgramTradePoint>, server::market_source::SourceError>> {
@@ -441,7 +486,7 @@ fn write_minutes(dir: &Path, lines: &[Value]) {
 
 fn with_broker(broker: Arc<FakeBroker>) -> Harness {
     let dir = work_dir();
-    let reads = Reads::with_market(&config(dir.path()), clock(), Some(broker)).unwrap();
+    let reads = Reads::with_market(&config(dir.path()), clock(), Some(server::shared_reads::OperatorMarket::Source(broker))).unwrap();
     let app = reads.router(None);
     Harness { reads, app, dir }
 }
@@ -538,4 +583,269 @@ async fn reaching_before_today_follows_broker_pages_that_hold_only_today() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(closes(&page), vec![(at("20261106", 15, 28).unix(), 598.0), (at("20261106", 15, 29).unix(), 599.0), (at(DAY, 9, 0).unix(), 695.0), (at(DAY, 9, 1).unix(), 705.0)]);
     assert_eq!(broker.calls().iter().map(|(_, _, cursor)| cursor.clone()).collect::<Vec<_>>(), vec![None, Some("2".to_owned()), Some("4".to_owned())]);
+}
+
+#[tokio::test]
+async fn symbol_reads_go_to_the_operator_source_and_quotes_prefer_the_snapshot() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    let now = clock().now().unix();
+    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![snapshot_row("005930", 71000, 70000)], indices: Vec::new() };
+    let fresh = Header::new(DataKind::SnapshotCombined, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"), fresh, body).unwrap();
+    h.refresh().await;
+    let (status, quotes) = h.get("/api/quotes?symbols=005930").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes[0]["symbol"], "005930");
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+    let (status, summary) = h.get("/api/symbols/005930/day-summary").await;
+    assert_eq!(status, 200, "{summary}");
+    assert_eq!(summary["price"], 71000.0);
+    let (status, book) = h.get("/api/symbols/005930/order-book?venue=krx").await;
+    assert_eq!(status, 200, "{book}");
+    assert_eq!((book["totalAskQuantity"].as_u64(), book["totalBidQuantity"].as_u64()), (Some(11), Some(22)));
+    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["day-summary 005930 Combined".to_owned(), "order-book 005930 Krx".to_owned()]);
+    assert_eq!(h.get("/api/symbols/999999/order-book").await.1["error"]["code"], "unknown_symbol");
+    assert_eq!(h.get("/api/symbols/0001/fundamentals").await.1["error"]["code"], "bad_request");
+    let (status, fundamentals) = h.get("/api/symbols/005930/fundamentals").await;
+    assert_eq!(status, 200, "{fundamentals}");
+    assert_eq!(fundamentals["upperLimit"], 91000);
+    let (status, quotes) = h.get("/api/quotes?symbols=005930,000660").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes.as_array().unwrap().iter().map(|quote| quote["symbol"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), vec!["005930".to_owned(), "000660".to_owned()]);
+    assert!(broker.calls().iter().any(|(_, what, _)| what == "quotes 000660"), "{:?}", broker.calls());
+}
+
+#[tokio::test]
+async fn shared_trades_walk_at_most_a_few_pages_and_repeat_from_a_short_cache() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    let trade_calls = |broker: &FakeBroker| broker.calls().into_iter().filter(|(_, what, _)| what.starts_with("trades")).count();
+    let (status, tape) = h.get("/api/symbols/005930/trades?pages=30").await;
+    assert_eq!(status, 200, "{tape}");
+    assert_eq!(tape["trades"].as_array().map(Vec::len), Some(server::shared_reads::SHARED_TRADE_PAGES));
+    assert_eq!(trade_calls(&broker), server::shared_reads::SHARED_TRADE_PAGES);
+    assert_eq!(h.get("/api/symbols/005930/trades?pages=30").await.1, tape);
+    assert_eq!(trade_calls(&broker), server::shared_reads::SHARED_TRADE_PAGES);
+    assert_eq!(h.get("/api/symbols/005930/trades?pages=1").await.1["trades"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn symbol_reads_answer_not_prepared_at_once_before_the_collector_dictionary() {
+    let h = with_broker(FakeBroker::with(Vec::new()));
+    h.refresh().await;
+    let started = std::time::Instant::now();
+    for path in ["/api/symbols/005930/order-book", "/api/symbols/005930/trades", "/api/symbols/005930/fundamentals"] {
+        assert!(not_prepared(&h.get(path).await), "{path}");
+    }
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn kiwoom_themes_need_the_operator_kiwoom_key_and_quote_minutes_read_the_shared_folder() {
+    let h = with_broker(FakeBroker::with(Vec::new()));
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert!(not_prepared(&h.get("/api/kiwoom-themes").await));
+    for bad in ["bad!!", "1234567", "100?days=999"] {
+        assert_eq!(h.get(&format!("/api/kiwoom-themes/{bad}")).await.1["error"]["code"], "bad_request", "{bad}");
+    }
+    assert!(not_prepared(&h.get("/api/kiwoom-themes/100").await));
+    server::shared_data::write_closed_quotes(&server::shared_data::closed_day_dir(h.shared(), "20261106"), "20261106", "005930", &server::shared_data::ClosedQuotes { minutes: Vec::new(), gaps: Vec::new() }).unwrap();
+    let (status, totals) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-09&to=2026-11-09").await;
+    assert_eq!(status, 200, "{totals}");
+    assert_eq!(totals["available"], true);
+    let (status, depth) = h.get("/api/symbols/005930/quote-depth?period=1m&from=2026-11-09&to=2026-11-09").await;
+    assert_eq!(status, 200, "{depth}");
+    assert_eq!(depth["points"], json!([]));
+    assert_eq!(totals["days"][0]["state"], "none", "{totals}");
+    let (status, closed) = h.get("/api/symbols/005930/quote-totals?period=1m&from=2026-11-06&to=2026-11-06").await;
+    assert_eq!(status, 200, "{closed}");
+    assert_eq!(closed["days"][0]["state"], "closed", "{closed}");
+}
+
+const ONE_DAY_SECS: i64 = 24 * 60 * 60;
+
+fn overview_harness() -> (Harness, Clock) {
+    let dir = work_dir();
+    let moving = clock();
+    let reads = Reads::new(&config(dir.path()), moving.clone()).unwrap();
+    let app = reads.router(None);
+    (Harness { reads, app, dir }, moving)
+}
+
+fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn venue_row(code: &str, traded_million_won: u64) -> server::shared_data::SnapshotRow {
+    server::shared_data::SnapshotRow { traded_million_won, ..snapshot_row(code, 71_000, 70_000) }
+}
+
+fn write_venue_snapshot(dir: &Path, kind: DataKind, rows: Vec<server::shared_data::SnapshotRow>) {
+    let body = server::shared_data::SnapshotBody { closing: false, requested: u32::try_from(rows.len()).unwrap(), missing: 0, stocks: rows, indices: Vec::new() };
+    write_snapshot_at(data_path(dir, kind, DAY, "json"), header(kind), body).unwrap();
+}
+
+fn write_samples(dir: &Path) {
+    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40 } };
+    let program = server::market_overview::Sample { at: at(DAY, 9, 59).unix(), received_at: RECEIVED_AT + 60, market: server::api::Market::Kospi, value: server::market_overview::SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 25_000 } };
+    let folder = dir.join(server::shared_data::SAMPLES_FOLDER);
+    std::fs::create_dir_all(&folder).unwrap();
+    let lines: String = [investors, program].iter().map(|sample| format!("{}\n", serde_json::to_string(sample).unwrap())).collect();
+    std::fs::write(folder.join(format!("{DAY}.jsonl")), lines).unwrap();
+}
+
+fn part_not_prepared(part: &Value) -> bool {
+    part["status"] == "failed" && part["error"]["code"] == "not_prepared"
+}
+
+#[tokio::test]
+async fn intraday_flow_comes_from_shared_samples_and_falls_back_to_the_in_memory_snapshot() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, empty) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{empty}");
+    assert_eq!((empty["points"].as_array().map(Vec::len), empty["day"].as_str(), empty.get("snapshotDay")), (Some(0), Some("2026-11-09"), None), "{empty}");
+    assert_eq!(h.get("/api/market-overview/flow/intraday").await.0, 400);
+    write_samples(h.shared());
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, flow) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{flow}");
+    assert_eq!(flow["points"], json!([{"at": at(DAY, 9, 58).unix(), "individualEok": -120, "foreignEok": 80, "institutionEok": 40, "programEok": null}, {"at": at(DAY, 9, 59).unix(), "individualEok": null, "foreignEok": null, "institutionEok": null, "programEok": 250.0}]), "{flow}");
+    assert_eq!((flow["context"]["receivedAt"].as_i64(), flow["context"]["source"].as_str()), (Some(RECEIVED_AT + 60), Some("kiwoom")), "{flow}");
+    assert_eq!(h.get("/api/market-overview/flow/intraday?market=kosdaq").await.1["points"], json!([]));
+    moving.jump(ONE_DAY_SECS);
+    let (status, kept) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{kept}");
+    assert_eq!((kept["snapshotDay"].as_str(), kept["day"].as_str()), (Some("2026-11-09"), Some("2026-11-09")), "{kept}");
+    assert_eq!(kept["points"], flow["points"]);
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn derived_card_reads_the_venue_snapshots_and_keeps_the_last_share_in_memory() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, before) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{before}");
+    assert!(part_not_prepared(&before["histogram"]) && part_not_prepared(&before["venueShare"]) && part_not_prepared(&before["attribution"]), "{before}");
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![snapshot_row("005930", 71_000, 70_000), snapshot_row("000660", 99_000, 100_000)]);
+    write_venue_snapshot(h.shared(), DataKind::SnapshotKrx, vec![venue_row("005930", 30_000), venue_row("000660", 50_000)]);
+    write_venue_snapshot(h.shared(), DataKind::SnapshotNxt, vec![venue_row("005930", 20_000)]);
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, card) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{card}");
+    assert_eq!((card["scope"].as_str(), card["histogram"]["status"].as_str(), card["receivedAt"].as_i64()), (Some("all"), Some("ok"), Some(RECEIVED_AT)), "{card}");
+    let share = &card["venueShare"];
+    assert_eq!((share["status"].as_str(), share["value"]["krxTradeValueEok"].as_f64(), share["value"]["nxtTradeValueEok"].as_f64()), (Some("ok"), Some(800.0), Some(200.0)), "{card}");
+    assert_eq!(share["value"].get("snapshotDay"), None, "{card}");
+    assert_eq!(h.get("/api/market-overview/derived?scope=nyse").await.0, 400);
+    moving.jump(ONE_DAY_SECS);
+    let (status, next_day) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{next_day}");
+    let kept = &next_day["venueShare"];
+    assert_eq!((kept["status"].as_str(), kept["value"]["krxTradeValueEok"].as_f64(), kept["value"]["snapshotDay"].as_str()), (Some("ok"), Some(800.0), Some("2026-11-09")), "{next_day}");
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn pro_card_builds_session_dna_from_shared_samples_and_needs_no_broker() {
+    let (h, moving) = overview_harness();
+    h.refresh().await;
+    let (status, before) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{before}");
+    for part in ["rrg", "sessionDna", "brokerBook", "disclosures"] {
+        assert!(part_not_prepared(&before[part]), "{part}: {before}");
+    }
+    write_symbols(h.shared());
+    write_samples(h.shared());
+    h.refresh().await;
+    let inputs = files_under(h.shared());
+    let (status, card) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{card}");
+    assert_eq!((card["scope"].as_str(), card["sessionDna"]["status"].as_str(), card["sessionDna"]["value"]["day"].as_str()), (Some("kospi"), Some("ok"), Some("2026-11-09")), "{card}");
+    assert!(part_not_prepared(&card["brokerBook"]) && part_not_prepared(&card["disclosures"]), "{card}");
+    assert_eq!(h.get("/api/market-overview/pro?scope=nyse").await.0, 400);
+    moving.jump(ONE_DAY_SECS);
+    let (status, next_day) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{next_day}");
+    assert_eq!((next_day["sessionDna"]["status"].as_str(), next_day["sessionDna"]["value"]["snapshotDay"].as_str()), (Some("ok"), Some("2026-11-09")), "{next_day}");
+    assert_eq!(files_under(h.shared()), inputs, "공용 읽기는 스냅샷을 디스크에 쓰지 않는다");
+}
+
+#[tokio::test]
+async fn shared_trades_refuse_bad_paging_and_ignore_unknown_parameters_for_the_cache() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    h.refresh().await;
+    for pages in ["abc", "-1", "999", "0"] {
+        assert_eq!(h.get(&format!("/api/symbols/005930/trades?pages={pages}")).await.1["error"]["code"], "bad_request", "{pages}");
+    }
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+    let tape = h.get("/api/symbols/005930/trades?nonce=1").await.1;
+    let calls = broker.calls().len();
+    for nonce in 2..6 {
+        assert_eq!(h.get(&format!("/api/symbols/005930/trades?nonce={nonce}&pages=30")).await.1, tape);
+    }
+    assert_eq!(broker.calls().len(), calls);
+}
+
+#[tokio::test]
+async fn shared_quotes_and_day_summary_skip_unlisted_symbols_and_wait_for_no_dictionary() {
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    h.refresh().await;
+    let started = std::time::Instant::now();
+    assert!(not_prepared(&h.get("/api/quotes?symbols=005930,IDX:001").await));
+    assert!(not_prepared(&h.get("/api/symbols/005930/day-summary").await));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert_eq!(h.get("/api/symbols/999999/day-summary").await.1["error"]["code"], "unknown_symbol");
+    let (status, quotes) = h.get("/api/quotes?symbols=999999,005930").await;
+    assert_eq!(status, 200, "{quotes}");
+    assert_eq!(quotes.as_array().unwrap().iter().map(|quote| quote["symbol"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), vec!["005930".to_owned()]);
+    assert_eq!(broker.calls().into_iter().map(|(_, what, _)| what).collect::<Vec<_>>(), vec!["quotes 005930".to_owned()]);
+}
+
+#[tokio::test]
+async fn operator_key_failures_reach_users_without_operator_details() {
+    let broker = FakeBroker::with(Vec::new());
+    broker.auth_broken.store(true, std::sync::atomic::Ordering::SeqCst);
+    let h = with_broker(broker);
+    write_symbols(h.shared());
+    h.refresh().await;
+    for path in ["/api/symbols/005930/day-summary", "/api/symbols/005930/order-book"] {
+        let (status, body) = h.get(path).await;
+        assert_eq!(status, 503, "{path}: {body}");
+        assert_eq!(body["error"]["code"], "kiwoom_unavailable", "{path}");
+        assert_eq!(body["error"]["manualActionRequired"], false, "{path}");
+        assert_eq!(body["error"]["reason"], Value::Null, "{path}");
+        assert_eq!(body["error"]["message"], server::http::SHARED_SOURCE_FAILURE, "{path}");
+        let wait = body["error"]["retryAt"].as_i64().unwrap() - clock().now().unix();
+        assert!((server::http::SHARED_RETRY_MIN_SECS..=server::http::SHARED_RETRY_SECS).contains(&wait), "{path}: {wait}");
+    }
+    let (status, unknown) = h.get("/api/symbols/999999/order-book").await;
+    assert_eq!((status, unknown["error"]["code"].as_str(), unknown["error"]["manualActionRequired"].as_bool()), (404, Some("unknown_symbol"), Some(false)));
 }

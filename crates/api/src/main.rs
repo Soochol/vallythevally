@@ -36,7 +36,7 @@ async fn run() -> Result<(), String> {
         None => None,
         Some(config) => {
             let clock = server::clock::Clock::system();
-            let market = settings.operator_kiwoom.as_ref().map(|key| server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone())).transpose()?;
+            let market = settings.operator_kiwoom.as_ref().map(|key| server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone()).map(server::shared_reads::OperatorMarket::Kiwoom)).transpose()?;
             let reads = shared_reads::Reads::with_market(config, clock, market).map_err(|error| error.to_string())?;
             reads.reload_etf().await;
             reads.start(config);

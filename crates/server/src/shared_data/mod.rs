@@ -329,6 +329,7 @@ impl SharedData {
             }
             data.kiwoom_themes.poll(&dir);
             data.minutes.poll(&dir);
+            data.market_samples.poll(&dir);
         })
         .await
         {

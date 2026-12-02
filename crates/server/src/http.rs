@@ -224,7 +224,25 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
     }
 }
 
+pub const SHARED_SOURCE_FAILURE: &str = "시세를 지금 받지 못합니다. 잠시 뒤 다시 시도하세요";
+pub const SHARED_RETRY_SECS: i64 = 5;
+pub const SHARED_RETRY_MIN_SECS: i64 = 1;
+
 impl ApiFailure {
+    pub fn for_shared_users(self, now: KstTime) -> SharedFailure {
+        if !status_of(self.code).is_server_error() {
+            return SharedFailure(ApiFailure { manual_action_required: false, ..self });
+        }
+        let (earliest, latest) = (now.plus_secs(SHARED_RETRY_MIN_SECS), now.plus_secs(SHARED_RETRY_SECS));
+        SharedFailure(ApiFailure {
+            code: api::ApiErrorCode::KiwoomUnavailable,
+            message: SHARED_SOURCE_FAILURE.to_owned(),
+            reason: self.reason.filter(|reason| matches!(reason, api::ApiErrorReason::SymbolListLoading | api::ApiErrorReason::RateLimited)),
+            retry_at: Some(self.retry_at.map_or(latest, |at| at.min(latest).max(earliest))),
+            manual_action_required: false,
+        })
+    }
+
     pub(crate) fn into_body(self) -> api::ApiErrorBody {
         api::ApiErrorBody {
             code: self.code,
@@ -240,6 +258,14 @@ impl IntoResponse for ApiFailure {
     fn into_response(self) -> Response {
         let status = status_of(self.code);
         (status, Json(api::ApiError { error: self.into_body() })).into_response()
+    }
+}
+
+pub struct SharedFailure(ApiFailure);
+
+impl IntoResponse for SharedFailure {
+    fn into_response(self) -> Response {
+        self.0.into_response()
     }
 }
 
@@ -329,10 +355,54 @@ where
 }
 
 pub(crate) async fn symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
-    st.symbols.ready(st.source.as_ref()).await.map_err(|e| match e {
-        NotReady::Source(e) => Lookup::Symbols.failure(e.into(), st.clock.now()),
-        NotReady::Timeout => ApiFailure::list_not_ready(st.clock.now()),
-    })
+    SourceReads::of(st).directory().await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryRule {
+    WaitForSource,
+    CollectedListingOnly,
+}
+
+pub struct SourceReads<'a> {
+    pub source: &'a dyn MarketSource,
+    pub symbols: &'a SymbolDirectory,
+    pub clock: &'a Clock,
+    pub directory_rule: DirectoryRule,
+}
+
+impl<'a> SourceReads<'a> {
+    pub(crate) fn of(st: &'a AppState) -> SourceReads<'a> {
+        SourceReads { source: st.source.as_ref(), symbols: &st.symbols, clock: &st.clock, directory_rule: DirectoryRule::WaitForSource }
+    }
+
+    fn collected_directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        self.symbols.updates().borrow().clone().ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다"))
+    }
+
+    pub(crate) async fn ready_directory(&self, failure: impl Fn(BarError) -> ApiFailure) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        match self.directory_rule {
+            DirectoryRule::CollectedListingOnly => self.collected_directory(),
+            DirectoryRule::WaitForSource => self.symbols.ready(self.source).await.map_err(|e| failure(e.into())),
+        }
+    }
+
+    pub(crate) async fn directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
+        match self.directory_rule {
+            DirectoryRule::CollectedListingOnly => self.collected_directory(),
+            DirectoryRule::WaitForSource => self.symbols.ready(self.source).await.map_err(|e| match e {
+                NotReady::Source(e) => Lookup::Symbols.failure(e.into(), self.clock.now()),
+                NotReady::Timeout => ApiFailure::list_not_ready(self.clock.now()),
+            }),
+        }
+    }
+
+    pub(crate) fn listing(&self) -> Result<Option<Arc<crate::symbols::Directory>>, ApiFailure> {
+        match self.directory_rule {
+            DirectoryRule::CollectedListingOnly => self.collected_directory().map(Some),
+            DirectoryRule::WaitForSource => Ok(None),
+        }
+    }
 }
 
 pub(crate) async fn feature_symbol_list(st: &AppState) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
@@ -395,28 +465,43 @@ pub(crate) async fn symbol(State(st): State<Arc<AppState>>, Path(code): Path<Str
 }
 
 async fn fundamentals(State(st): State<Arc<AppState>>, Path(code): Path<String>) -> Result<Json<api::Fundamentals>, ApiFailure> {
-    let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
-        return Err(ApiFailure::bad_request("지수에는 종목 기본 정보가 없습니다"));
-    };
-    if symbol_list(&st).await?.get(Symbol::Stock(stock)).is_none() {
-        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    let fundamentals = fundamentals_from(&SourceReads::of(&st), &code).await?;
+    if let Ok(Symbol::Stock(stock)) = Symbol::parse(&code) {
+        st.accounts.remember_price_band(stock, fundamentals.upper_limit, fundamentals.lower_limit);
     }
-    let fundamentals = crate::fundamentals::fundamentals(st.source.as_ref(), stock).await.map_err(|e| Lookup::Fundamentals.failure(e, st.clock.now()))?;
-    st.accounts.remember_price_band(stock, fundamentals.upper_limit, fundamentals.lower_limit);
     Ok(Json(fundamentals))
 }
 
+pub(crate) async fn fundamentals_from(reads: &SourceReads<'_>, code: &str) -> Result<api::Fundamentals, ApiFailure> {
+    let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
+        return Err(ApiFailure::bad_request("지수에는 종목 기본 정보가 없습니다"));
+    };
+    if reads.directory().await?.get(Symbol::Stock(stock)).is_none() {
+        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    }
+    crate::fundamentals::fundamentals(reads.source, stock).await.map_err(|e| Lookup::Fundamentals.failure(e, reads.clock.now()))
+}
+
 async fn day_summary(State(st): State<Arc<AppState>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::SymbolDaySummary>, ApiFailure> {
-    let Symbol::Stock(stock) = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
+    day_summary_from(&SourceReads::of(&st), &code, &q).await.map(Json)
+}
+
+pub(crate) async fn day_summary_from(reads: &SourceReads<'_>, code: &str, q: &HashMap<String, String>) -> Result<api::SymbolDaySummary, ApiFailure> {
+    let Symbol::Stock(stock) = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(e.to_string()))? else {
         return Err(ApiFailure::bad_request("지수에는 종목 당일 요약이 없습니다"));
     };
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
-    let failure = |e: BarError| Lookup::Quotes.failure(e, st.clock.now());
-    let nxt_enabled = match venue {
-        Venue::Nxt => st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
+    let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
+    let listing = reads.listing()?;
+    if listing.as_ref().is_some_and(|listed| listed.get(Symbol::Stock(stock)).is_none()) {
+        return Err(ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")));
+    }
+    let nxt_enabled = match (venue, listing) {
+        (Venue::Nxt, Some(listed)) => listed.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
+        (Venue::Nxt, None) => reads.ready_directory(failure).await?.get(Symbol::Stock(stock)).is_some_and(|info| info.nxt_enabled),
         _ => false,
     };
-    Ok(Json(crate::quotes::day_summary(st.source.as_ref(), stock, venue, nxt_enabled).await.map_err(failure)?))
+    crate::quotes::day_summary(reads.source, stock, venue, nxt_enabled).await.map_err(failure)
 }
 
 pub(crate) struct BarsQuery {
@@ -519,10 +604,15 @@ pub(crate) fn venue_param(q: &HashMap<String, String>) -> Result<Option<Venue>, 
 }
 
 async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::Quote>>, ApiFailure> {
-    let venue = venue_param(&q)?.unwrap_or(Venue::Combined);
+    let book = crate::quotes::QuoteBook { shared: &st.shared_data, bars: &st.bars, cache: &st.heatmap_quotes, partial: crate::quotes::PartialQuotes::WhenSourceAbsent };
+    quotes_from(&SourceReads::of(&st), &book, &q).await.map(Json)
+}
+
+pub(crate) async fn quotes_from(reads: &SourceReads<'_>, book: &crate::quotes::QuoteBook<'_>, q: &HashMap<String, String>) -> Result<Vec<api::Quote>, ApiFailure> {
+    let venue = venue_param(q)?.unwrap_or(Venue::Combined);
     let raw = q.get("symbols").map_or("", String::as_str);
     if raw.is_empty() {
-        return Ok(Json(Vec::new()));
+        return Ok(Vec::new());
     }
     if raw.split(',').count() > MAX_QUOTE_SYMBOLS {
         return Err(ApiFailure::bad_request(format!("종목은 한 번에 {MAX_QUOTE_SYMBOLS}개까지입니다")));
@@ -534,18 +624,22 @@ async fn quotes(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String,
             symbols.push(s);
         }
     }
-    let failure = |e: BarError| Lookup::Quotes.failure(e, st.clock.now());
+    let failure = |e: BarError| Lookup::Quotes.failure(e, reads.clock.now());
+    if let Some(listed) = reads.listing()? {
+        symbols.retain(|symbol| matches!(symbol, Symbol::Index(_)) || listed.get(*symbol).is_some());
+        return crate::quotes::quotes_preferring_shared(reads, book, Some(&listed), &symbols, venue).await;
+    }
     let directory = match venue {
         Venue::Nxt if symbols.iter().any(|s| matches!(s, Symbol::Stock(_))) => {
-            let loaded = st.symbols.updates().borrow().clone();
+            let loaded = reads.symbols.updates().borrow().clone();
             match loaded {
                 Some(directory) => Some(directory),
-                None => Some(st.symbols.ready(st.source.as_ref()).await.map_err(|e| failure(e.into()))?),
+                None => Some(reads.ready_directory(failure).await?),
             }
         }
         _ => None,
     };
-    Ok(Json(crate::quotes::quotes_preferring_shared(&st, directory.as_deref(), &symbols, venue).await?))
+    crate::quotes::quotes_preferring_shared(reads, book, directory.as_deref(), &symbols, venue).await
 }
 
 async fn method_not_allowed(method: Method, uri: Uri) -> ApiFailure {
@@ -796,6 +890,17 @@ mod tests {
 
     fn chart_window(id: &str) -> Value {
         json!({"id": id, "link": null, "kind": "chart", "symbol": "IDX:001", "venue": null, "period": "D", "chartSettings": {}})
+    }
+
+    #[test]
+    fn shared_users_retry_no_sooner_than_a_second_and_no_later_than_five_seconds() {
+        let now = KstTime::from_kst_civil(KstDate::new(2026, 11, 9).unwrap(), domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        let retry_of = |failure: ApiFailure| failure.for_shared_users(now).0.retry_at;
+        assert_eq!(retry_of(ApiFailure::list_not_ready(now)), Some(now.plus_secs(SHARED_RETRY_MIN_SECS)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(-30)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(SHARED_RETRY_MIN_SECS)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(3)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(3)));
+        assert_eq!(retry_of(ApiFailure { retry_at: Some(now.plus_secs(600)), ..ApiFailure::kiwoom_protocol("x") }), Some(now.plus_secs(SHARED_RETRY_SECS)));
+        assert_eq!(retry_of(ApiFailure::kiwoom_protocol("x")), Some(now.plus_secs(SHARED_RETRY_SECS)));
     }
 
     #[tokio::test(start_paused = true)]
