@@ -16,7 +16,7 @@ export function ChartWindow({ id }: { id: WindowId }) {
   const [hostWidth, setHostWidth] = useState(0);
   const choose = () => useSelectionStore.getState().setActiveCell(id);
   const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    hoverChartActivate(event.clientY);
+    if (event.pointerType !== "touch") hoverChartActivate(id, event.clientY);
     choose();
   };
   const hover = (event: PointerEvent<HTMLDivElement>) => {

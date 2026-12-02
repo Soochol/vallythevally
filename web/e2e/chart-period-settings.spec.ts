@@ -857,6 +857,22 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
   await page.keyboard.press("]");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
+
+  await page.mouse.click(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2);
+  await page.mouse.move(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2, { steps: 4 });
+  await page.keyboard.press("]");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 분기$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
+
+  await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
+  await page.mouse.move(topBox.x + topBox.width / 2, topBox.y + topBox.height / 2, { steps: 4 });
+  await expect(weekBtn).toHaveAttribute("aria-pressed", "true");
+  await page.locator('[data-chart-panel-toggle="cell-1"]').click();
+  await expect(page.locator('[data-chart-right-panel="cell-1"]')).toBeVisible();
+  await page.mouse.move(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2, { steps: 12 });
+  await page.mouse.click(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
 });
 
 test("좌우 도킹에서 오른쪽 차트를 호버하거나 클릭한 뒤 왼쪽 차트를 대각선 위쪽으로 부드럽게 가로질러 상단 바 주기를 눌러도 오른쪽 차트에 적용된다", async ({ page, scenario }) => {
@@ -876,16 +892,25 @@ test("좌우 도킹에서 오른쪽 차트를 호버하거나 클릭한 뒤 왼�
   await page.mouse.move(c2Box.x + c2Box.width / 2, c2Box.y + 180);
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "15m");
 
-  await page.mouse.move(weekBox.x + weekBox.width / 2, weekBox.y + weekBox.height / 2, { steps: 60 });
+  const midX = c2Box.x - 80;
+  const midY = c2Box.y + 110;
+  await page.mouse.move(midX, midY, { steps: 8 });
+  await page.mouse.move(midX - 4, midY + 2);
+  await page.mouse.move(weekBox.x + weekBox.width / 2, weekBox.y + weekBox.height / 2, { steps: 12 });
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "15m");
   await page.mouse.click(weekBox.x + weekBox.width / 2, weekBox.y + weekBox.height / 2);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 주$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
 
+  await selectMinute(minuteTrigger(page), { label: "5분" });
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
+  await page.mouse.move(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2, { steps: 10 });
+  await expect(minuteTrigger(page)).toHaveAttribute("data-value", "5m");
+
   await page.mouse.click(c2Box.x + c2Box.width / 2, c2Box.y + 180);
   await expect(page.locator('[data-dock-group="g2"]')).toHaveAttribute("data-active-cell", "");
-  await page.mouse.move(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2, { steps: 60 });
-  await expect(weekBtn).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2, { steps: 14 });
+  await expect(minuteTrigger(page)).toHaveAttribute("data-value", "5m");
   await page.mouse.click(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 월$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);

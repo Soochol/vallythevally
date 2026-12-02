@@ -6,7 +6,6 @@ import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
-import { hoverChartActivate } from "../../stores/chartHover";
 import { ladderDensity, ladderRateHidden, useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
 import { closeWindow } from "./manage";
@@ -112,10 +111,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
 
   const choose = (window: WindowState) => {
     touchWindow(window.id);
-    if (window.kind === "chart") {
-      hoverChartActivate();
-      useSelectionStore.getState().setActiveCell(window.id);
-    }
+    if (window.kind === "chart") useSelectionStore.getState().setActiveCell(window.id);
   };
   const toggleMaximize = (window: WindowState) => {
     gesture.cancel();

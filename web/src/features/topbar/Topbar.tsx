@@ -4,7 +4,7 @@ import { MockBadge } from "./MockBadge";
 import { keyCapsLabel, keyTitle, periodActionId, searchTitle } from "../../lib/hotkeys";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL, PERIODS, symbolSub } from "../../lib/symbol";
-import { hoverTopbarBoundary } from "../../stores/chartHover";
+import { hoverTopbarEnter } from "../../stores/chartHover";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
@@ -39,8 +39,7 @@ export function Topbar() {
       role="toolbar"
       aria-label="차트 도구 막대"
       className="desktop-topbar ui-island relative z-20 mx-[var(--island-gap)] mt-[var(--island-gap)] h-[var(--island-h)] flex-none rounded-l phone:hidden"
-      onPointerEnter={(event) => { if (event.pointerType !== "touch") hoverTopbarBoundary(event.clientY); }}
-      onPointerLeave={(event) => { if (event.pointerType !== "touch") hoverTopbarBoundary(event.clientY); }}
+      onPointerEnter={(event) => { if (event.pointerType !== "touch") hoverTopbarEnter(event.clientY); }}
     >
       <div className="topbar-zone" data-zone="app">
         <BrandLink />

@@ -12,7 +12,7 @@ import { groupOfWindow, listGroups } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { touchWindow, windowIdFromTarget } from "../../stores/activeWindow";
-import { resetChartHover } from "../../stores/chartHover";
+import { cancelChartHover, hoverChartActivate, installChartHoverTracker } from "../../stores/chartHover";
 import { useSelectionStore } from "../../stores/selection";
 import { useLadderDensity, useLadderRateShown, useUiStore } from "../../stores/ui";
 import { CanvasWorkspace } from "./CanvasWorkspace";
@@ -64,17 +64,21 @@ export function Workspace() {
   useEffect(() => {
     const element = root.current;
     if (!element) return;
+    const stopHoverTrack = installChartHoverTracker();
     const onPointerDown = (event: PointerEvent) => {
       const targetId = windowIdFromTarget(event.target);
       if (targetId !== null) touchWindow(targetId);
       const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();
       if (hoveredCell !== null && targetId !== hoveredCell) clearHoveredCell();
-      if (targetId === null || !useLayoutStore.getState().layout.windows.some((w) => w.id === targetId && w.kind === "chart")) {
-        resetChartHover();
-      }
+      const isChart = targetId !== null && useLayoutStore.getState().layout.windows.some((w) => w.id === targetId && w.kind === "chart");
+      if (isChart && event.pointerType !== "touch") hoverChartActivate(targetId, event.clientY);
+      else if (!isChart) cancelChartHover();
     };
     element.addEventListener("pointerdown", onPointerDown, true);
-    return () => element.removeEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      stopHoverTrack();
+      element.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, []);
 
   useEffect(() => {
