@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
-import { registerWatchWindow, resetActiveWindow, touchWindow } from "../../stores/activeWindow";
+import { registerListWindow, resetActiveWindow, touchWindow } from "../../stores/activeWindow";
 import { useBookReplayStore } from "../../stores/bookReplay";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -369,12 +369,14 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     }
   });
 
-  test("관심종목 활성 창, 표준 ARIA 위젯, Shift+KeyM에서는 복기 단축키가 가로채지 않는다", () => {
+  test("목록 활성 창(관심종목·순위), 표준 ARIA 위젯, Shift+KeyM에서는 복기 단축키가 가로채지 않는다", () => {
     stubReplayApis();
     const chart = prepareWorkspaceLayout();
     const fake = startActiveReplayWithFakeEngine(chart.id);
     const watchId = windowId("watch-0");
-    const unregisterWatch = registerWatchWindow(watchId);
+    const rankingId = windowId("ranking");
+    const unregisterWatch = registerListWindow(watchId);
+    const unregisterRanking = registerListWindow(rankingId);
 
     const view = renderWithProviders(
       <>
@@ -402,6 +404,12 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
       expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
       expect(fake.setMode).not.toHaveBeenCalled();
+
+      touchWindow(rankingId);
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowDown" })).toBe(true);
+      expect(fireEvent.keyDown(tickBar, { key: "ArrowUp" })).toBe(true);
+      expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(1);
+      expect(fake.setMode).not.toHaveBeenCalled();
       resetActiveWindow();
 
       for (const id of [
@@ -425,6 +433,7 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       expect(fake.togglePlay).not.toHaveBeenCalled();
     } finally {
       unregisterWatch();
+      unregisterRanking();
       view.unmount();
       view.client.clear();
     }
