@@ -4,7 +4,7 @@ import { installAxisProbe } from "./axis-probe";
 import { chartDisplayOptions, seedChartDisplay } from "./chart-display-fixture";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, expect, test, pollSaved } from "./harness";
-import { openCompare } from "./indicator-ui";
+import { openAdd, openCompare } from "./indicator-ui";
 import { selectOption } from "./select-option";
 
 declare global { interface Window { axisPaints: number } }
@@ -45,8 +45,7 @@ async function open(page: Page, scenario: Scenario, period = "D", shape: BarShap
 const plotted = (page: Page) => page.evaluate(() => window.chartProbe.chart.panes().flatMap((pane) => pane.getSeries()).filter((series) => series.data().length > 0).length);
 
 async function addIndicator(page: Page, label: string, name: string) {
-  await page.getByRole("button", { name: "지표", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  const dialog = await openAdd(page);
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill(label);
   const option = dialog.getByRole("option", { name: label, exact: true });
   if ((await option.getAttribute("aria-selected")) === "true") await dialog.getByRole("button", { name: `${label} 하나 더`, exact: true }).click();

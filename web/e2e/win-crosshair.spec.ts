@@ -7,6 +7,7 @@ import type { Period } from "../src/api/generated/Period";
 import { fromChartTime, toChartTime } from "../src/chart/time";
 import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
+import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 declare global {
@@ -136,20 +137,15 @@ for (const [source, follower, symbol] of [
 }
 
 const layoutButton = (page: Page) => page.getByRole("button", { name: /^레이아웃:/ });
-const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const settingsDialog = settingsPanel;
 const crosshairSwitch = (page: Page) => settingsDialog(page).getByRole("switch", { name: /^십자선 연동/ });
 const scopeGroup = (page: Page) => settingsDialog(page).getByRole("group", { name: "십자선 연동 범위", exact: true });
 
 async function openTimeSettings(page: Page) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true }).click();
-  await expect(settingsDialog(page)).toBeVisible();
-  await settingsDialog(page).getByRole("tab", { name: "시간", exact: true }).click();
+  await openChartSettings(page, "시간");
 }
 
-async function closeSettings(page: Page) {
-  await page.keyboard.press("Escape");
-  await expect(settingsDialog(page)).toHaveCount(0);
-}
+const closeSettings = closeChartSettings;
 
 type ScopeChart = { period: Period; symbol: string; link: LayoutWindow["link"] };
 

@@ -6,7 +6,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
-import { detailRegion } from "./indicator-ui";
+import { detailRegion, openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -168,8 +168,7 @@ test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "체결강도 & 체결속도", exact: true }).click();
   await dialog.getByRole("option", { name: "외국계 추정 순매수", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -333,8 +332,7 @@ test("매물대는 가시 구간 변경에 따라 VRVP POC·VAH·VAL이 갱신�
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "매물대 (Volume Profile)", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);

@@ -4,7 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
-import { detailRegion, rightPanel } from "./indicator-ui";
+import { detailRegion, openAdd, rightPanel } from "./indicator-ui";
 
 const VOLUME = { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } };
 const RSI = { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } };
@@ -167,8 +167,7 @@ test("겹치기를 켰다 끈 뒤 처음 값으로는 열 때의 패널 순서�
 
 test("하나 더로 넣은 거래량은 말풍선에서 겹치기를 켜면 가격 패널로 옮겨진다", async ({ page, scenario }) => {
   await open(page, scenario);
-  await page.getByRole("button", { name: "지표", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "지표 더하기" });
+  const dialog = await openAdd(page);
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("거래량");
   await dialog.getByRole("button", { name: "거래량 하나 더", exact: true }).click();
   await expect.poll(() => paneCount(page)).toBe(3);

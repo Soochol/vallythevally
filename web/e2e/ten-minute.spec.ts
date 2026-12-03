@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { SeriesKey } from "../src/api/bars";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
+import { openChartSettings } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { foldedMenuItems, mirror } from "./drawing-probe";
 
@@ -100,8 +101,8 @@ test.describe("데스크톱", () => {
 
       await pickDesktopVenue(page, "KRX");
       await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
-      await toolbar.getByRole("button", { name: "차트 설정", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "차트 설정", exact: true })).toBeInViewport({ ratio: 1 });
+      const panel = await openChartSettings(page, "봉 · 선");
+      await expect(panel).toBeInViewport({ ratio: 1 });
       await page.keyboard.press("Escape");
       await expect(toolbar.getByRole("button", { name: "차트 이미지 내려받기" })).toHaveCount(0);
       await expect(toolbar.getByRole("button", { name: "테마 바꾸기" })).toHaveCount(0);

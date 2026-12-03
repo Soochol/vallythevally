@@ -1,4 +1,5 @@
 import { selectMinute } from "./select-option";
+import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
 import { showOnAllPeriods } from "./drawing-probe";
 import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
@@ -68,9 +69,9 @@ test("drawings survive realtime updates, series replacement, resync and controll
   };
   await expectDrawing();
 
-  await page.getByRole("button", { name: "차트 설정", exact: true }).click();
-  await page.getByRole("dialog", { name: "차트 설정", exact: true }).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
-  await page.keyboard.press("Escape");
+  const settings = await openChartSettings(page, "봉 · 선");
+  await settings.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
+  await closeChartSettings(page);
   await pushPrice(scenario, page, 202_000, "100002");
   await expectDrawing();
 

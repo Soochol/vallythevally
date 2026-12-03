@@ -1,5 +1,6 @@
 import { november9BarAt } from "./fixtures/frames";
 import { selectMinute } from "./select-option";
+import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import type { Page } from "@playwright/test";
 import type { Drawing } from "../src/api/generated/Drawing";
 import { installFrameProbe } from "./frame-probe";
@@ -15,10 +16,10 @@ async function savedDrawings(scenario: Scenario): Promise<Drawing[]> {
 }
 
 const styleButton = (page: Page, label: string) =>
-  page.getByRole("dialog", { name: "차트 설정", exact: true }).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: label, exact: true });
+  settingsPanel(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: label, exact: true });
 
 async function styleMenu(page: Page) {
-  if (!(await styleButton(page, "라인").isVisible())) await page.getByRole("button", { name: "차트 설정", exact: true }).click();
+  if (!(await styleButton(page, "라인").isVisible())) await openChartSettings(page, "봉 · 선");
   await expect(styleButton(page, "라인")).toBeVisible();
 }
 

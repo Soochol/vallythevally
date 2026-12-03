@@ -2,7 +2,9 @@ import type { Page } from "@playwright/test";
 import type { QuoteDepthPage } from "../src/api/generated/QuoteDepthPage";
 import type { QuoteDepthSource } from "../src/api/generated/QuoteDepthSource";
 import { formatPrice, formatVolume } from "../src/lib/format";
+import { closeChartSettings, openChartSettings } from "./chart-settings-menu";
 import { cell, expect, test } from "./harness";
+import { openAdd } from "./indicator-ui";
 
 async function countHeatmapPixels(page: Page): Promise<{ ask: number; bid: number }> {
   return page.evaluate(() => {
@@ -86,8 +88,7 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
 
   const baseline = await countHeatmapPixels(page);
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "호가 잔량 히트맵", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
@@ -103,11 +104,9 @@ test("히트맵을 더하면 값이 보이고 기준을 바꾸면 그 기준으�
     return now.ask > baseline.ask + 100 && now.bid > baseline.bid + 100;
   }).toBe(true);
 
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true }).click();
-  const settings = page.getByRole("dialog", { name: "차트 설정", exact: true });
+  const settings = await openChartSettings(page, "봉 · 선");
   await settings.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
+  await closeChartSettings(page);
   await expect.poll(async () => {
     const now = await countHeatmapPixels(page);
     return now.ask > baseline.ask + 100 && now.bid > baseline.bid + 100;

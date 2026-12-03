@@ -3,7 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario } from "./harness";
-import { configButton, detailRegion, rightPanel } from "./indicator-ui";
+import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -90,7 +90,7 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   seed(scenario, [MA20]);
   await open(page);
   await expect(cell(page).locator("[data-indicator-add]")).toHaveCount(0);
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   await expect(addInput(page)).toBeFocused();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
   await kindOption(page, "RSI").click();
@@ -103,7 +103,7 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   await detailRegion(page, "RSI 14 설정").locator('input[data-field="period"]').fill("7");
   await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   await kindOption(page, "RSI").click();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
@@ -135,7 +135,7 @@ test("입력으로 숫자까지 적으면 Enter가 그 지표를 더하고 창�
 test("이동평균 기간 칩은 켜고 끄는 스위치이고, 하나 더는 같은 지표를 또 넣는다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   const chips = addDialog(page).getByRole("group", { name: "이동평균 기간" });
   await expect(chips.getByRole("button", { name: "이동평균 20", exact: true })).toHaveAttribute("aria-pressed", "true");
   await chips.getByRole("button", { name: "이동평균 60", exact: true }).click();
@@ -147,26 +147,27 @@ test("이동평균 기간 칩은 켜고 끄는 스위치이고, 하나 더는 �
   await pollSaved(() => specs(scenario).map((spec) => spec.kind)).toEqual(["ma", "ma"]);
 });
 
-test("위 막대의 지표 단추로 지표 더하기 창을 열고 닫으며, 범례에는 ＋지표 단추가 없다", async ({ page, scenario }) => {
+test("위 막대에는 지표 단추가 없고 단축키로 지표 더하기 창을 열고 닫으며, 범례에는 ＋지표 단추가 없다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await expect(cell(page).locator("[data-indicator-add]")).toHaveCount(0);
-  const button = toolbar(page).getByRole("button", { name: "지표", exact: true });
-  await expect(button).toContainText("1");
-  await button.click();
+  await expect(toolbar(page).getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
+  await cell(page).focus();
+  await page.keyboard.press("i");
   await expect(addDialog(page)).toBeVisible();
-  await expect(button).toHaveAttribute("aria-expanded", "true");
   await expect(kindOption(page, "이동평균")).toHaveAttribute("aria-selected", "true");
-  await button.click();
+  await page.keyboard.press("Escape");
   await expect(addDialog(page)).toBeHidden();
-  await button.click();
+  await cell(page).focus();
+  await page.keyboard.press("i");
   await expect(kindOption(page, "이동평균")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(addDialog(page)).toBeHidden();
   await row(page, "m20").locator("[data-indicator-edit]").click();
-  await expect(addDialog(page)).toBeHidden();
   await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
 });
 
-test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 막대 차트 단추는 같은 패널의 차트 설정 탭으로 전환한다", async ({ page, scenario }) => {
+test("차트 헤더 톱니가 우측 고정 패널을 열고 차트 설정 탭과 지표 탭 전환이 유지된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
@@ -174,17 +175,18 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 
   await headerToggle.click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
+  await expect(panel.getByRole("tab", { name: /^지표/ })).toContainText("1");
   await expect(panel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
-  await toolbar(page).getByRole("button", { name: "차트 설정", exact: true }).click();
+  await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "차트 설정", exact: true })).toHaveCount(0);
   await expect(panel.getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("aria-selected", "true");
   await panel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
   await pollSaved(() => settings(scenario).style).toBe("line");
-  await toolbar(page).getByRole("button", { name: "차트 설정", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "차트 설정", exact: true });
-  await expect(dialog.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await headerToggle.click();
+  await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
+  await expect(panel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합쳐진 패널의 Y축을 고른다", async ({ page, scenario }) => {
@@ -215,19 +217,24 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
 
   const raised = await resolvedRaised();
 
-  await toolbar(page).getByRole("button", { name: "차트 설정", exact: true }).click();
-  const cs = page.getByRole("dialog", { name: "차트 설정", exact: true });
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  const cs = rightPanel(page);
   await expect(cs).toBeVisible();
+  await cs.getByRole("tab", { name: "차트 설정", exact: true }).click();
   expect(await bg(cs)).toBe(raised);
   expect(await bg(cs.locator(".cs-dock-pills"))).toBe("rgba(0, 0, 0, 0)");
   expect(await bg(cs.locator(".cs-content"))).toBe("rgba(0, 0, 0, 0)");
   expect(await bg(cs.locator(".cs-foot-bar"))).toBe("rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await expect(cs).toBeHidden();
 
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   const ia = addDialog(page);
   await expect(ia).toBeVisible();
   expect(await bg(ia)).toBe(raised);
   expect(await bg(ia.locator(".ia-panel"))).toBe("rgba(0, 0, 0, 0)");
+  await page.keyboard.press("Escape");
+  await expect(ia).toBeHidden();
 
   await row(page, "m20").locator("[data-indicator-edit]").click();
   const panel = rightPanel(page);

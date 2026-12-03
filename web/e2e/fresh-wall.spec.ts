@@ -1,5 +1,6 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import { cell, expect, test } from "./harness";
+import { openAdd } from "./indicator-ui";
 
 test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸면 그 기준창으로 다시 받는다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
@@ -40,8 +41,7 @@ test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸
   await page.goto("/?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "새 호가 벽", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);

@@ -6,13 +6,12 @@ import { financialTest } from "./financial-update-helpers";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
+import { openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { openAdd } from "./indicator-ui";
 import { selectOption } from "./select-option";
 
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const settingsButton = (page: Page) => toolbar(page).getByRole("button", { name: "차트 설정", exact: true });
-const settingsPopover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
-const indicatorButton = (page: Page) => toolbar(page).getByRole("button", { name: "지표", exact: true });
-const commandDialog = (page: Page) => page.getByRole("dialog", { name: "지표 더하기", exact: true });
+const settingsPopover = settingsPanel;
 const colorWindow = (page: Page) => page.getByRole("dialog", { name: "선 색", exact: true });
 const legendRow = (page: Page, id: string) => cell(page).locator(`[data-indicator-row="${id}"]`);
 
@@ -34,16 +33,15 @@ async function open(page: Page, size: { width: number; height: number }) {
 
 const mainSeriesTypes = (page: Page) => page.evaluate(() => window.frameProbe.snapshot().filter((series) => series.data.length > 100).map((series) => series.type));
 
-test("1280x600에서 차트 설정 창은 단추 아래에 화면 안으로 다 들어오고 폭이 340px 이하이다", async ({ page }) => {
+test("1280x600에서 차트 설정 패널은 화면 안으로 다 들어오고 폭이 340px 이하이다", async ({ page }) => {
   await open(page, { width: 1280, height: 600 });
-  await settingsButton(page).click();
+  await openChartSettings(page, "봉 · 선");
   await expect(settingsPopover(page)).toBeVisible();
   const popover = (await settingsPopover(page).boundingBox())!;
-  const button = (await settingsButton(page).boundingBox())!;
   expect(popover.width).toBeLessThanOrEqual(340);
   expect(popover.x).toBeGreaterThanOrEqual(0);
   expect(popover.x + popover.width).toBeLessThanOrEqual(1280);
-  expect(popover.y).toBeGreaterThanOrEqual(button.y + button.height);
+  expect(popover.y).toBeGreaterThanOrEqual(0);
   expect(popover.y + popover.height).toBeLessThanOrEqual(600);
   const expectSegmentInside = async (groupName: "봉 모양" | "가격 축") => {
     const group = settingsPopover(page).getByRole("group", { name: groupName, exact: true });
@@ -63,22 +61,21 @@ test("1280x600에서 차트 설정 창은 단추 아래에 화면 안으로 다 
   await expect(settingsPopover(page).getByRole("region", { name: "시간", exact: true })).toBeInViewport();
 });
 
-test("차트 설정 창은 창 너비가 바뀌어도 단추 아래에서 화면 안에 머문다", async ({ page }) => {
+test("차트 설정 패널은 창 너비가 바뀌어도 화면 안에 머문다", async ({ page }) => {
   await open(page, { width: 1280, height: 900 });
-  await settingsButton(page).click();
+  await openChartSettings(page, "봉 · 선");
   await expect(settingsPopover(page)).toBeVisible();
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect.poll(async () => {
     const box = (await settingsPopover(page).boundingBox())!;
-    const button = (await settingsButton(page).boundingBox())!;
-    return box.x >= 0 && box.x + box.width <= 1000 && box.y >= button.y + button.height;
+    return box.x >= 0 && box.x + box.width <= 1000 && box.y >= 0 && box.y + box.height <= 900;
   }).toBe(true);
 });
 
-test("봉 모양을 바꾸면 팝오버가 열린 채 차트에 바로 반영된다", async ({ page }) => {
+test("봉 모양을 바꾸면 패널이 열린 채 차트에 바로 반영된다", async ({ page }) => {
   await open(page, { width: 1440, height: 900 });
   await expect.poll(() => mainSeriesTypes(page)).not.toContain("Line");
-  await settingsButton(page).click();
+  await openChartSettings(page, "봉 · 선");
   const style = settingsPopover(page).getByRole("group", { name: "봉 모양", exact: true });
   await style.getByRole("button", { name: "라인", exact: true }).click();
   await expect(settingsPopover(page)).toBeVisible();
@@ -89,16 +86,15 @@ test("봉 모양을 바꾸면 팝오버가 열린 채 차트에 바로 반영된
   await expect.poll(() => mainSeriesTypes(page)).not.toContain("Line");
 });
 
-test("지표 버튼은 화면 폭과 상관없이 같은 더하기 창을 단추 아래에 열고 흐림 필터와 저장용 적용 버튼 없이 주기 일괄 적용만 둔다", async ({ page }) => {
+test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고 흐림 필터와 저장용 적용 버튼 없이 주기 일괄 적용만 둔다", async ({ page }) => {
   for (const width of [1440, 1000]) {
     await open(page, { width, height: 900 });
-    await indicatorButton(page).click();
-    const dialog = commandDialog(page);
+    const dialog = await openAdd(page);
     await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
-    const button = (await indicatorButton(page).boundingBox())!;
     expect(box.width).toBeLessThanOrEqual(340);
-    expect(box.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(await dialog.evaluate((node) => getComputedStyle(node).backdropFilter)).toBe("none");
     await expect(dialog.getByRole("option", { name: "거래량", exact: true })).toHaveAttribute("aria-selected", "true");

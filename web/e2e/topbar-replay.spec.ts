@@ -740,7 +740,7 @@ for (const [width, expectedReplayW] of [[1280, 320], [1024, 240], [832, 224], [7
     const morphToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
 
     await expect(bar.locator(".mock-badge")).toBeVisible();
-    await expect(bar.locator(".topbar-pill-count")).toBeVisible();
+    await expect(bar.getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
     await expect(bar.locator('[data-zone="workspace"] .ui-badge')).toBeVisible();
 
     await replay.click();

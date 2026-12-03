@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -118,7 +119,7 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
 
 test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ page }, info) => {
   await open(page);
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   await page.keyboard.type("이평 20");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");

@@ -1,14 +1,23 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "./harness";
 
-const toolbar = (page: Page): Locator => page.getByRole("toolbar", { name: "차트 도구 막대" });
-
 export const addDialog = (page: Page): Locator => page.getByRole("dialog", { name: "지표 더하기", exact: true });
 export const addInput = (page: Page): Locator => addDialog(page).getByRole("combobox", { name: "지표·비교 찾기" });
 export const kindOption = (page: Page, label: string): Locator => addDialog(page).getByRole("option", { name: label, exact: true });
 
 export async function openAdd(page: Page): Promise<Locator> {
-  if (!(await addDialog(page).isVisible())) await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  if (!(await addDialog(page).isVisible())) {
+    const phoneIndicators = page.getByRole("button", { name: "지표", exact: true });
+    if (await phoneIndicators.isVisible()) {
+      await phoneIndicators.click();
+    } else {
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && (active.matches("input, textarea, select") || active.isContentEditable)) active.blur();
+      });
+      await page.keyboard.press("i");
+    }
+  }
   await expect(addDialog(page)).toBeVisible();
   return addDialog(page);
 }

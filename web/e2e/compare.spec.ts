@@ -4,6 +4,7 @@ import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { selectOption } from "./select-option";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { openChartSettings } from "./chart-settings-menu";
 import { openCompare } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030" });
@@ -352,8 +353,8 @@ for (const scale of ["normal", "log", "percent"] as const) {
     const [candles, line] = await pricePane();
     expect([candles, line].map((s) => [s!.scale, s!.visible, s!.compare])).toEqual([["right", true, false], ["right", true, true]]);
 
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true }).click();
-    const shapes = page.getByRole("dialog", { name: "차트 설정", exact: true }).getByRole("group", { name: "봉 모양" });
+    const settings = await openChartSettings(page, "봉 · 선");
+    const shapes = settings.getByRole("group", { name: "봉 모양" });
     for (const [name, type] of SHAPES) {
       await shapes.getByRole("button", { name, exact: true }).click();
       await expect(shapes.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");

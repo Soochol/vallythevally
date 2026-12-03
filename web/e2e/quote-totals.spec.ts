@@ -2,6 +2,7 @@ import type { QuoteTotalPoint } from "../src/api/generated/QuoteTotalPoint";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
 import { cell, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
+import { openAdd } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
@@ -62,8 +63,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await page.goto("/?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "총잔량", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
@@ -173,8 +173,7 @@ test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내
   await page.goto("/?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "총잔량", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);

@@ -134,19 +134,21 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   expect(settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
 });
 
-test("우측 패널이 열려 있으면 위 막대 지표·차트 단추가 패널 탭을 전환하고, 범례 ＋지표는 없으며, 좁은 칸에서는 --raised 오버레이로 열린다", async ({ page, scenario }) => {
+test("우측 패널이 열려 있으면 탭과 단축키로 패널 탭을 전환하고, 범례 ＋지표와 위 막대 알약은 없으며, 좁은 칸에서는 --raised 오버레이로 열린다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
+  await expect(toolbar(page).getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
   await expect(cell(page).locator("[data-indicator-add]")).toHaveCount(0);
   await chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
 
-  await toolbar(page).getByRole("button", { name: "차트 설정", exact: true }).click();
+  await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "차트 설정", exact: true })).toHaveCount(0);
   await expect(rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true })).toHaveAttribute("aria-selected", "true");
 
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await cell(page).focus();
+  await page.keyboard.press("i");
   await expect(page.getByRole("dialog", { name: "지표 더하기", exact: true })).toHaveCount(0);
   await expect(rightPanel(page).getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 

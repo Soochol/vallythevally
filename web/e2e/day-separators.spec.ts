@@ -5,7 +5,8 @@ import { type ChartSettings, DEFAULT_CHART_SETTINGS } from "../src/chart/setting
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 
-import { chooseSettingsMenu, openChartSettings } from "./chart-settings-menu";
+import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { openAdd } from "./indicator-ui";
 const KST = 32_400;
 const BARS_PER_DAY = 40;
 const DAYS = ["2026-11-04", "2026-11-05", "2026-11-06"];
@@ -19,7 +20,7 @@ const INK_CHANGED = 300;
 
 const saved = (scenario: Scenario) => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings as ChartSettings;
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const popover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const popover = settingsPanel;
 const daySwitch = (page: Page) => popover(page).getByRole("switch", { name: "날짜 구분선" });
 
 function openMinute(scenario: Scenario, settings: Partial<ChartSettings> = {}) {
@@ -41,12 +42,12 @@ async function setSwitch(page: Page, on: boolean) {
   await openChartSettings(page, "시간");
   if (await daySwitch(page).getAttribute("aria-checked") !== String(on)) await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", String(on));
+  await closeChartSettings(page);
   await afterPaint(page);
 }
 
 async function choosePeriod(page: Page, button: string, label: string) {
-  if (await popover(page).isVisible()) await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(popover(page)).toBeHidden();
+  await closeChartSettings(page);
   await toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: button, exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -142,15 +143,17 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await setSwitch(page, true);
+  await openChartSettings(page, "시간");
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", "true");
+  await closeChartSettings(page);
   await expectSeparatorsOnEveryPane(page, 2);
-  expect(saved(scenario).showDaySeparators).toBe(true);
+  await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
 });
 
 test("지표 패널을 더하면 새 패널에도 날짜 구분선을 긋는다", async ({ page, scenario }) => {
   openMinute(scenario, { showDaySeparators: true });
   await open(page);
-  await page.getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await dialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
   await dialog.getByRole("option", { name: "RSI", exact: true }).click();
@@ -164,7 +167,8 @@ test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창�
   openMinute(scenario);
   await page.setViewportSize({ width: 1024, height: 768 });
   await open(page);
-  await setSwitch(page, true);
+  await openChartSettings(page, "시간");
+  if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리에 세로선");
   for (const menu of ["봉 · 선", "축 · 눈금", "시간"] as const) {
     await chooseSettingsMenu(page, menu);

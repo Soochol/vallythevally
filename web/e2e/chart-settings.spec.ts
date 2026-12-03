@@ -5,7 +5,7 @@ import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, fixedWait } from "./harness";
 import { selectMinute } from "./select-option";
-import { chooseSettingsMenu, openChartSettings } from "./chart-settings-menu";
+import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
 const RIGHT_OFFSET = 6;
 
@@ -15,16 +15,12 @@ const shownBars = (page: Page) => page.evaluate(() => {
   return range && Math.round(range.to - range.from + 1);
 });
 const expectShownBars = (page: Page, bars: number) => expect.poll(() => shownBars(page)).toBe(bars + RIGHT_OFFSET);
-const settingsButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true });
-const popover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const settingsButton = (page: Page) => page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+const popover = settingsPanel;
 const barsGroup = (page: Page) => popover(page).getByRole("group", { name: "화면에 보이는 봉" });
 
 const openSettings = openChartSettings;
-
-async function closeSettings(page: Page) {
-  if (await popover(page).isVisible()) await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
-  await expect(popover(page)).toBeHidden();
-}
+const closeSettings = closeChartSettings;
 
 async function choosePeriod(page: Page, label: string) {
   await closeSettings(page);
@@ -41,41 +37,39 @@ async function open(page: Page) {
 
 const section = (page: Page, name: string) => popover(page).getByRole("region", { name, exact: true });
 
-test("위 막대의 차트 설정 버튼은 그 아래에 차트 설정 창을 연다", async ({ page }) => {
+test("위 막대에는 차트 개별 설정이 없고 차트 창 머리의 차트 설정 패널 버튼이 설정 탭을 연다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
+  const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+  await expect(bar.getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "지표", exact: true })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "차트 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "봉 모양", exact: true })).toHaveCount(0);
-  await settingsButton(page).click();
+  await openSettings(page, "봉 · 선");
   await expect(popover(page)).toBeVisible();
-  await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(settingsButton(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("dialog", { name: "지표 더하기" })).toHaveCount(0);
-  await expect(popover(page).getByRole("tablist", { name: "차트 설정 메뉴" })).toBeVisible();
+  const menuTabs = popover(page).getByRole("tablist", { name: "차트 설정 메뉴" });
+  await expect(menuTabs).toBeVisible();
   for (const name of ["봉 · 선", "축 · 눈금", "시간"]) {
-    await expect(popover(page).getByRole("tab", { name, exact: true })).toBeVisible();
+    await expect(menuTabs.getByRole("tab", { name, exact: true })).toBeVisible();
   }
-  await expect(popover(page).getByRole("tab")).toHaveCount(3);
+  await expect(menuTabs.getByRole("tab")).toHaveCount(3);
   await expect(section(page, "봉 · 선")).toBeVisible();
-  const pillButtons = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "차트 개별 설정", exact: true }).locator("button");
-  await expect(pillButtons).toHaveCount(2);
-  expect(await pillButtons.evaluateAll((buttons) => buttons.map((button) => button.querySelector(".topbar-label-lg")?.textContent))).toEqual(["지표", "차트"]);
   const box = (await popover(page).boundingBox())!;
-  const buttonBox = (await settingsButton(page).boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(340);
-  expect(box.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
-  expect(Math.abs(box.x - buttonBox.x)).toBeLessThanOrEqual(2);
   expect(box.y + box.height).toBeLessThanOrEqual(900);
 });
 
-test("차트 설정 창은 닫기 버튼·Esc·바깥 클릭 어느 것으로 닫아도 바꾼 설정이 남는다", async ({ page, scenario }) => {
+test("차트 설정 패널은 닫기 버튼·Esc 어느 것으로 닫아도 바꾼 설정이 남는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await openSettings(page);
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
   await pollSaved(() => saved(scenario).style).toBe("line");
-  await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover(page)).toBeHidden();
-  await expect(settingsButton(page)).toBeFocused();
-  await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(settingsButton(page)).toHaveAttribute("aria-pressed", "false");
   expect(saved(scenario).style).toBe("line");
 
   await openSettings(page);
@@ -84,14 +78,11 @@ test("차트 설정 창은 닫기 버튼·Esc·바깥 클릭 어느 것으로 �
   await page.keyboard.press("Escape");
   await expect(popover(page)).toBeHidden();
   await expect(settingsButton(page)).toBeFocused();
-  await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(settingsButton(page)).toHaveAttribute("aria-pressed", "false");
   expect(saved(scenario).style).toBe("area");
 
   await openSettings(page);
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "바", exact: true }).click();
-  await page.mouse.click(60, 500);
-  await expect(popover(page)).toBeHidden();
-  await expect(settingsButton(page)).toHaveAttribute("aria-expanded", "false");
   await pollSaved(() => saved(scenario).style).toBe("bar");
 });
 
@@ -108,7 +99,7 @@ test("메뉴 탭이 위에, 내용이 아래에 놓이고 각 구역에 이 칸 
   await page.keyboard.press("Escape");
   await expect(popover(page)).toBeHidden();
   await reload(page);
-  await settingsButton(page).click();
+  await openSettings(page);
   await expect(section(page, "봉 · 선")).toBeVisible();
 });
 
@@ -762,12 +753,13 @@ test("최고·최저 등락률을 고가·저가 대비로 바꾸면 꼬리표�
   await expect(extreme).toHaveAttribute("title", /화면 오른쪽 끝 봉 종가/);
   await extreme.click();
   await expect(extreme).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => saved(scenario).extremeBasis).toBe("extreme");
+  await closeSettings(page);
   const extremeTexts = [`최고 ${won(highBar.h)} (${pct(highBar.h, lastClose)})`, `최저 ${won(lowBar.l)} (${pct(lowBar.l, lastClose)})`];
   await expect(high).toHaveText(extremeTexts[0]!);
   await expect(low).toHaveText(extremeTexts[1]!);
   expect(extremeTexts[0]).toContain("(−");
   expect(extremeTexts[1]).toContain("(+");
-  await pollSaved(() => saved(scenario).extremeBasis).toBe("extreme");
 
   await reload(page);
   await expect(high).toHaveText(extremeTexts[0]!);

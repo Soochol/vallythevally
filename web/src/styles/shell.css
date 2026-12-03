@@ -13,14 +13,6 @@
 .desktop-topbar .topbar-zone>.ui-seg>.ui-seg-item { height:var(--ctl-m); min-width:var(--topbar-seg-min-w); padding-inline:var(--topbar-seg-px); border-radius:0; margin-bottom:0; }
 .desktop-topbar .tb-sep { margin-inline:0; }
 .desktop-topbar .topbar-more { display:none; }
-.topbar-settings-pill { display:inline-flex; align-items:center; height:var(--ctl-s); padding:var(--size-2); gap:var(--size-1); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-pill); background:var(--chart-bg); transition:border-color var(--dur-fast) var(--ease); }
-.topbar-settings-pill[data-open=true] { border-color:var(--accent); }
-.topbar-pill-btn { display:inline-flex; align-items:center; gap:var(--size-4); height:var(--size-20); padding:0 var(--size-8); border-radius:var(--r-pill); font-size:var(--fs-xs); font-weight:600; color:var(--text-2); transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.topbar-pill-btn:hover { background:var(--hover); color:var(--text); }
-.topbar-pill-btn[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
-.topbar-pill-div { width:var(--size-1); height:var(--size-12); background:var(--line); flex:none; }
-.topbar-pill-count { min-width:var(--size-14); height:var(--size-14); padding:0 var(--size-4); border-radius:var(--r-pill); background:var(--raised); color:var(--text); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; line-height:var(--size-14); text-align:center; }
-.topbar-pill-btn[aria-expanded=true] .topbar-pill-count { background:var(--accent); color:var(--accent-ink); }
 .app-brand { --brand-weight:800; display:flex; align-items:center; gap:var(--size-4); padding-right:var(--size-4); font-size:var(--fs-m); font-weight:var(--brand-weight); letter-spacing:-0.01em; }
 .app-brand svg { color:var(--accent); }
 .brand-wordmark { --brand-weight:800; font-weight:var(--brand-weight); letter-spacing:-0.01em; }
@@ -150,13 +142,11 @@
   .desktop-topbar .topbar-search-slot[data-replay="explore"] .shell-search, .desktop-topbar .topbar-search-slot[data-replay="tick"] .shell-search { flex:1 1 var(--size-84); min-width:var(--size-48); padding-inline:var(--size-8); gap:var(--size-5); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-zone > .ui-seg > .ui-seg-item { --topbar-seg-px:var(--size-5); --topbar-seg-min-w:var(--size-22); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .tb-btn { padding-inline:var(--size-5); }
-  .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-pill-btn { padding:0 var(--size-5); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) [data-layout-trigger] { max-width:var(--size-60); }
 }
 @media (width < 64rem) {
   .shell-search kbd, .desktop-topbar .topbar-label-lg, .topbar-clock-session { display:none; }
   .desktop-topbar .tb-btn { padding-inline:var(--size-6); }
-  .desktop-topbar .topbar-pill-btn { padding:0 var(--size-6); }
   .desktop-topbar .ui-badge.mock-badge { padding-inline:var(--size-4); }
   .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item { --topbar-seg-px:var(--size-5); }
   .desktop-topbar .topbar-search-slot { --slot-gap:var(--size-4); min-width:var(--size-140); }
@@ -175,7 +165,6 @@
   .desktop-topbar .topbar-fold { display:none; }
   .desktop-topbar .topbar-more { display:block; }
   .desktop-topbar .tb-btn { padding-inline:var(--size-5); }
-  .desktop-topbar .topbar-pill-btn { padding:0 var(--size-5); }
   .desktop-topbar .venue-picker { padding-inline:var(--size-2); gap:var(--size-2); }
   .desktop-topbar .topbar-zone > .ui-seg { gap:var(--size-2); }
   .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item { --topbar-seg-px:var(--size-4); --topbar-seg-min-w:var(--size-20); }
@@ -187,7 +176,6 @@
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-zone > .ui-seg { gap:var(--size-1); padding:var(--size-1); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-zone > .ui-seg > .ui-seg-item { --topbar-seg-px:var(--size-3); --topbar-seg-min-w:var(--size-18); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .tb-btn { padding-inline:var(--size-3); gap:var(--size-2); }
-  .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-pill-btn { padding:0 var(--size-3); gap:var(--size-2); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .ui-badge { padding-inline:var(--size-3); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) [data-layout-trigger] { max-width:var(--size-48); }
 }
