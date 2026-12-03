@@ -292,3 +292,37 @@ async fn pending_auth_block_persists_for_original_key_even_after_clear_or_rebind
     let reopened = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path, &lock)));
     assert!(reopened.halted().is_some_and(|halt| halt.is_8050()));
 }
+
+#[tokio::test]
+async fn disconnect_by_user_persists_even_when_non_auth_blocked_or_8050_halt_races() {
+    let (_dir, lock, file) = crate::kiwoom::token_file::testing::temp_token_file();
+    let path = file.path().to_owned();
+    let t0 = kst(d(9), 9, 0, 0);
+    let auth = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(file));
+    let (epoch, previous) = auth.mark_disconnected_in_memory().unwrap();
+    let non_8050 = crate::kiwoom::error::judge(
+        crate::kiwoom::api::Endpoint::ISSUE,
+        200,
+        r#"{"return_code":3,"return_msg":"[8005]Token이 유효하지 않습니다"}"#,
+    )
+    .unwrap_err();
+    let _ = auth.halt_in_memory(non_8050, t0);
+    auth.persist_disconnected_async(epoch, previous).await;
+    drop(auth);
+
+    let reopened = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path.clone(), &lock)));
+    assert!(reopened.kept_disconnected());
+
+    let (_dir2, lock2, file2) = crate::kiwoom::token_file::testing::temp_token_file();
+    let path2 = file2.path().to_owned();
+    let auth2 = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(file2));
+    let (epoch2, previous2) = auth2.mark_disconnected_in_memory().unwrap();
+    let pending = auth2.halt_in_memory(failure_8050(), t0).unwrap();
+    auth2.persist_disconnected_async(epoch2, previous2).await;
+    auth2.persist_auth_block_async(pending).await;
+    drop(auth2);
+
+    let reopened2 = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path2, &lock2)));
+    assert!(reopened2.kept_disconnected());
+    assert!(reopened2.halted().is_some_and(|halt| halt.is_8050()));
+}

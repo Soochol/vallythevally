@@ -67,7 +67,14 @@ impl AuthInner {
             }
             st.records()
         };
-        if let Err(e) = Self::save_records_payload(records) {
+        let write_result = match records {
+            Some((file, records)) => {
+                let merged = Self::merge_records_for_save(&file, records, false);
+                file.save(&merged)
+            }
+            None => Ok(()),
+        };
+        if let Err(e) = write_result {
             tracing::warn!(error = %e, "끊어 둔 기록을 파일에 쓰지 못했습니다. 다시 켜면 자동으로 연결합니다");
             let mut st = self.lock();
             if st.record_epoch == expected_epoch {

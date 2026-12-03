@@ -297,7 +297,6 @@ impl KiwoomAuth {
                 && st.auth_block.is_none()
             {
                 st.auth_block = Some(block.clone());
-                st.record_epoch = st.record_epoch.wrapping_add(1);
                 storage::restored_halt(&st)
             } else {
                 None
@@ -445,17 +444,13 @@ impl KiwoomAuth {
     }
 
     pub fn restore_halt(&self, halt: Halt) {
-        let restored = self.inner.halted.send_if_modified(|current| {
+        self.inner.halted.send_if_modified(|current| {
             let restore = current.is_none();
             if restore {
                 *current = Some(halt);
             }
             restore
         });
-        if restored {
-            let mut st = self.lock();
-            st.record_epoch = st.record_epoch.wrapping_add(1);
-        }
     }
 
     pub fn release_8050(&self) {
@@ -536,7 +531,6 @@ impl KiwoomAuth {
                 Some(detail) => {
                     let mut st = self.lock();
                     st.auth_block = Some(SavedAuthBlock { detail, credential: st.credentials.as_ref().map(|c| c.id.clone()), at: now.unix() });
-                    st.record_epoch = st.record_epoch.wrapping_add(1);
                     st.records().map(|(file, records)| PendingAuthBlock { file, records })
                 }
                 None => {
@@ -545,8 +539,6 @@ impl KiwoomAuth {
                 }
             }
         } else {
-            let mut st = self.lock();
-            st.record_epoch = st.record_epoch.wrapping_add(1);
             None
         };
         self.inner.halted.send_replace(Some(Halt::Rejected(failure)));

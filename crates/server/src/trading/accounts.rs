@@ -135,7 +135,7 @@ impl Accounts {
 
     async fn service_for(&self, id: &KeyId, serial: u64, lanes: impl FnOnce() -> Lanes) -> Arc<Trading> {
         if let Some((kept, service)) = self.services.lock().expect("계좌 서비스 잠금").get(id.as_str())
-            && *kept == serial
+            && serial <= *kept
         {
             return service.clone();
         }
@@ -147,7 +147,7 @@ impl Accounts {
         let stale = {
             let services = self.services.lock().expect("계좌 서비스 잠금");
             match services.get(id.as_str()) {
-                Some((kept, service)) if *kept == serial => return service.clone(),
+                Some((kept, service)) if serial <= *kept => return service.clone(),
                 Some(_) => true,
                 None => false,
             }
@@ -424,5 +424,68 @@ async fn follow_ring(accounts: std::sync::Weak<Accounts>, mut changes: watch::Re
     while changes.changed().await.is_ok() {
         let Some(accounts) = accounts.upgrade() else { return };
         accounts.sync().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use domain::KstDate;
+
+    use super::*;
+    use crate::api::{KiwoomEnvironment, MarginPolicy};
+    use crate::clock::kst;
+    use crate::config::Secret;
+    use crate::db::AppDb;
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::keys::Lane;
+    use crate::kiwoom::link::Link;
+    use crate::kiwoom::private_file::PrivateFile;
+    use crate::kiwoom::rest::testing::{FakeTransport, ok};
+    use crate::kiwoom::stream::KiwoomStream;
+    use crate::trading::switch::{ORDER_SWITCH_FILE_NAME, SwitchRecord};
+
+    #[tokio::test]
+    async fn stale_serial_lookup_keeps_readded_enabled_service_and_switch_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| ok(serde_json::json!({"return_code": 0}), None)));
+        let rest = KiwoomRest::with_send_spacing(Arc::new(fake), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone(), Duration::ZERO);
+        let symbols = Arc::new(SymbolDirectory::default());
+        let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let (stream, _desired) = KiwoomStream::detached();
+        let feed = stream.account_feed();
+        let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let source: Arc<dyn crate::market_source::MarketSource> = rest.clone().into();
+        let bars = Arc::new(crate::bars::BarService::new(source, symbols.clone(), clock.clone()));
+        let route = Arc::new(crate::market_source::route::FeatureRoute::new(rest.clone(), clock.clone()));
+        let screener = Arc::new(crate::screener::Screener::new(screener_store, crate::market_source::KiwoomHandle::routed(route), bars, symbols.clone(), clock.clone()));
+        let link = Link::new(rest.clone(), symbols.clone(), screener, clock.clone(), false);
+        let ring = Arc::new(KeyRing::unconfigured(Lane::market(rest.clone(), link, feed.clone())));
+        let path = dir.path().join("state").join(ORDER_SWITCH_FILE_NAME);
+        let store = SwitchStore::file(PrivateFile::new(path), KiwoomEnvironment::Real);
+        let accounts = Accounts::new(ring.clone(), rest, feed, clock, store, db, symbols);
+
+        let key = KeyId::numbered(1);
+        let enabled = SwitchRecord {
+            enabled: true,
+            salt: "salt1234".into(),
+            account_ref: Some("ref1234".into()),
+            account_tail: Some("78".into()),
+            legacy_product_tail: None,
+            confirm_won: None,
+            cap_won: None,
+            margin_policy: MarginPolicy::default(),
+        };
+        accounts.store.save_async(&key, &enabled).await.unwrap();
+        let current = accounts.service_for(&key, 2, || Lanes::Keyed { ring: ring.clone(), key: key.clone() }).await;
+        assert_eq!(accounts.store.load_async(&key).await.unwrap().map(|r| r.enabled), Some(true));
+
+        let returned = accounts.service_for(&key, 1, || Lanes::Keyed { ring: ring.clone(), key: key.clone() }).await;
+        assert!(Arc::ptr_eq(&current, &returned));
+        assert_eq!(accounts.store.load_async(&key).await.unwrap().map(|r| r.enabled), Some(true));
+        assert_eq!(accounts.services.lock().unwrap().get(key.as_str()).map(|(serial, _)| *serial), Some(2));
     }
 }

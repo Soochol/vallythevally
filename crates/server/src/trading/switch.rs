@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -177,6 +177,11 @@ impl SwitchStore {
     }
 
     fn read_records(&self) -> Result<BTreeMap<String, SwitchRecord>, FileError> {
+        let _writing = self.writing.lock().expect("스위치 쓰기 잠금");
+        self.read_records_locked()
+    }
+
+    fn read_records_locked(&self) -> Result<BTreeMap<String, SwitchRecord>, FileError> {
         match &self.backing {
             Backing::Memory(records) => Ok(records.lock().expect("주문 스위치 잠금").clone()),
             Backing::File { file, environment, .. } => {
@@ -186,10 +191,12 @@ impl SwitchStore {
                 {
                     return Ok(cached);
                 }
-                let Some(text) = file.read()? else {
+                let Some((mut opened, file_meta)) = file.open_read_only()? else {
                     self.store_cache(None, legacy_key, BTreeMap::new());
                     return Ok(BTreeMap::new());
                 };
+                let mut text = String::new();
+                opened.read_to_string(&mut text).map_err(|e| file.error(e))?;
                 let (stored, records): (KiwoomEnvironment, StoredRecords) = parse_stamped(&text).map_err(|e| file.error(format_args!("JSON {:?} 오류, {}번째 줄", e.classify(), e.line())))?;
                 let map = if stored != *environment {
                     BTreeMap::new()
@@ -199,8 +206,10 @@ impl SwitchStore {
                         StoredRecords::Legacy(record) => BTreeMap::from([(legacy_key.clone(), record)]),
                     }
                 };
-                if let StampProbe::Valid(stamp) = probe_stamp_sync(file.path(), file.dir()) {
-                    self.store_cache(stamp, legacy_key, map.clone());
+                if let Ok(dir_meta) = std::fs::metadata(file.dir())
+                    && let Some(stamp) = FileStamp::from_metadata(&file_meta, &dir_meta)
+                {
+                    self.store_cache(Some(stamp), legacy_key, map.clone());
                 }
                 Ok(map)
             }
@@ -322,7 +331,7 @@ impl SwitchStore {
             }
             Backing::File { file, environment, .. } => {
                 self.invalidate_cache();
-                let mut records = self.read_records()?;
+                let mut records = self.read_records_locked()?;
                 if let Some(stored) = file.stored_environment()?
                     && stored != *environment
                 {
@@ -561,5 +570,41 @@ mod tests {
         assert!(store.load_async(&key()).await.unwrap_err().to_string().contains("chmod 600"));
         open_up(&path, 0o600);
         assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(false)));
+    }
+
+    #[tokio::test]
+    async fn read_records_serializes_with_writing_and_never_poisons_stamp_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join(ORDER_SWITCH_FILE_NAME);
+        let store = Arc::new(SwitchStore::file(PrivateFile::new(path.clone()), KiwoomEnvironment::Real));
+        store.save_async(&key(), &record(true)).await.unwrap();
+        store.invalidate_cache();
+
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let holder_store = Arc::clone(&store);
+        let holder_path = path.clone();
+        let holder = std::thread::spawn(move || {
+            let _writing_guard = holder_store.writing.lock().unwrap();
+            let _ = locked_tx.send(());
+            let _ = release_rx.recv();
+            let external = SwitchStore::file(PrivateFile::new(holder_path), KiwoomEnvironment::Real);
+            external.save(&key(), &record(false)).unwrap();
+        });
+        locked_rx.await.unwrap();
+
+        let reader = tokio::spawn({
+            let store = Arc::clone(&store);
+            async move { store.load_async(&key()).await }
+        });
+        tokio::task::yield_now().await;
+        assert!(!reader.is_finished());
+
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+
+        assert_eq!(reader.await.unwrap().unwrap(), Some(record(false)));
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(false)));
+        assert_eq!(store.load(&key()).unwrap(), Some(record(false)));
     }
 }

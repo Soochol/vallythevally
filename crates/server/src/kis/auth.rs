@@ -199,7 +199,6 @@ impl KisAuth {
 
     pub fn halt(&self, failure: Failure) {
         let mut st = self.lock();
-        st.disconnect_seq = st.disconnect_seq.wrapping_add(1);
         let halt = st.halt.get_or_insert(Halt::Rejected(failure)).clone();
         self.0.halted.send_replace(Some(halt));
     }
@@ -619,5 +618,33 @@ mod tests {
         assert!(auth.needs_issue());
         assert_eq!(auth.token().await.err(), Some(AuthError::IssueDisabled));
         assert_eq!(auth.halted(), None);
+    }
+
+    #[tokio::test]
+    async fn disconnect_by_user_persists_even_when_halt_races_before_file_write() {
+        struct UnusedTransport;
+        impl Transport for UnusedTransport {
+            fn send(&self, _req: HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
+                Box::pin(async { Err(TransportError::refused()) })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("kis-token.json");
+        let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport: Arc<dyn Transport> = Arc::new(UnusedTransport);
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-f15".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-f15".into()),
+        };
+        let auth = KisAuth::new(credentials.clone(), path.clone(), transport.clone(), clock.clone());
+        let (seq, previous) = auth.mark_disconnected_in_memory().unwrap();
+        let failure = super::super::error::judge_market(401, r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#).unwrap();
+        auth.halt(failure);
+        auth.persist_disconnected_async(seq, previous).await;
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, path, transport, clock);
+        assert!(reopened.kept_disconnected());
     }
 }

@@ -117,6 +117,7 @@ struct State {
     verified: Option<Verified>,
 }
 
+#[derive(Clone)]
 pub(super) enum Lanes {
     Fixed { rest: KiwoomRest, feed: AccountFeed },
     Keyed { ring: Arc<KeyRing>, key: KeyId },
@@ -204,8 +205,8 @@ pub struct Trading {
     pub(super) clock: Clock,
     store: Arc<SwitchStore>,
     pub(super) key: KeyId,
-    state: Mutex<State>,
-    switch_lock: tokio::sync::Mutex<()>,
+    state: Arc<Mutex<State>>,
+    pub(super) switch_lock: Arc<tokio::sync::Mutex<()>>,
     pub(super) open: Arc<AtomicBool>,
     write: tokio::sync::Mutex<()>,
     changes: broadcast::Sender<AccountChanged>,
@@ -257,6 +258,16 @@ fn new_salt() -> String {
     hex(&bytes)
 }
 
+fn publish_open(open: &AtomicBool, lanes: &Lanes, enabled: bool) {
+    open.store(enabled, Ordering::SeqCst);
+    if let Some(feed) = lanes.feed() {
+        feed.set_wanted(enabled);
+    }
+    if let Some((notices, hts_id)) = lanes.notices() {
+        notices.want(hts_id.filter(|_| enabled));
+    }
+}
+
 pub const FIXED_KEY_ID: &str = "market";
 
 impl Trading {
@@ -282,8 +293,8 @@ impl Trading {
             clock,
             store,
             key,
-            state: Mutex::new(State::default()),
-            switch_lock: tokio::sync::Mutex::new(()),
+            state: Arc::new(Mutex::new(State::default())),
+            switch_lock: Arc::new(tokio::sync::Mutex::new(())),
             open: Arc::new(AtomicBool::new(false)),
             write: tokio::sync::Mutex::new(()),
             changes,
@@ -397,13 +408,7 @@ impl Trading {
     }
 
     fn publish(&self, enabled: bool) {
-        self.open.store(enabled, Ordering::SeqCst);
-        if let Some(feed) = self.lanes.feed() {
-            feed.set_wanted(enabled);
-        }
-        if let Some((notices, hts_id)) = self.lanes.notices() {
-            notices.want(hts_id.filter(|_| enabled));
-        }
+        publish_open(&self.open, &self.lanes, enabled);
     }
 
     async fn read<R: TradingRequest>(&self, req: &R, cont: Option<&ContKey>, priority: Priority) -> Result<Page<R::Response>, TradingError> {
@@ -532,18 +537,27 @@ impl Trading {
         let _write = self.write.lock().await;
         self.recent_open.forget();
         if !input.enabled {
-            let switch = self.switch_lock.lock().await;
-            let write_result = async {
-                let saved = self.record().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
-                if let Some(record) = saved.filter(|r| r.enabled) {
-                    self.save_record(&SwitchRecord { enabled: false, ..record }).await?;
-                }
-                Ok::<(), TradingError>(())
-            }
-            .await;
-            *self.lock() = State::default();
-            self.publish(false);
-            drop(switch);
+            let switch = Arc::clone(&self.switch_lock).lock_owned().await;
+            let store = Arc::clone(&self.store);
+            let key = self.key.clone();
+            let state = Arc::clone(&self.state);
+            let open = Arc::clone(&self.open);
+            let lanes = self.lanes.clone();
+            let write_result = tokio::task::spawn_blocking(move || {
+                let _switch = switch;
+                let result = (|| {
+                    let saved = store.load(&key).map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+                    if let Some(record) = saved.filter(|r| r.enabled) {
+                        store.save(&key, &SwitchRecord { enabled: false, ..record }).map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+                    }
+                    Ok::<(), TradingError>(())
+                })();
+                *state.lock().expect("계좌 상태 잠금") = State::default();
+                publish_open(&open, &lanes, false);
+                result
+            })
+            .await
+            .map_err(|e| TradingError::FileUnusable(format!("주문 스위치 파일 작업이 멈췄습니다: {e}")))?;
             write_result?;
             tracing::info!("주문 사용을 껐습니다");
             return Ok(self.status().await);
@@ -566,11 +580,22 @@ impl Trading {
             return Err(TradingError::SameAccount(alias));
         }
         let record = SwitchRecord { enabled: true, salt, account_ref: Some(account_ref.clone()), account_tail: Some(tail_of(number.expose())), legacy_product_tail: None, confirm_won, cap_won, margin_policy };
-        let switch = self.switch_lock.lock().await;
-        self.save_record(&record).await?;
-        *self.lock() = State { mismatch: false, verified: Some(Verified { number, account_ref, at: self.clock.now().unix() }) };
-        self.publish(true);
-        drop(switch);
+        let switch = Arc::clone(&self.switch_lock).lock_owned().await;
+        let store = Arc::clone(&self.store);
+        let key = self.key.clone();
+        let state = Arc::clone(&self.state);
+        let open = Arc::clone(&self.open);
+        let lanes = self.lanes.clone();
+        let verified = Verified { number, account_ref, at: self.clock.now().unix() };
+        tokio::task::spawn_blocking(move || {
+            let _switch = switch;
+            store.save(&key, &record).map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+            *state.lock().expect("계좌 상태 잠금") = State { mismatch: false, verified: Some(verified) };
+            publish_open(&open, &lanes, true);
+            Ok::<(), TradingError>(())
+        })
+        .await
+        .map_err(|e| TradingError::FileUnusable(format!("주문 스위치 파일 작업이 멈췄습니다: {e}")))??;
         tracing::info!("주문 사용을 켰습니다");
         Ok(self.status().await)
     }

@@ -464,7 +464,7 @@ struct Queue {
     lanes: [VecDeque<u64>; 5],
     jobs: HashMap<u64, Job>,
     by_key: HashMap<DedupeKey, u64>,
-    issue_waiters: Vec<oneshot::Sender<Result<TokenGen, KiwoomError>>>,
+    issue_waiters: Vec<(u64, oneshot::Sender<Result<TokenGen, KiwoomError>>)>,
     last_send: Option<Instant>,
     last_send_by_endpoint: HashMap<Endpoint, Instant>,
     windows: HashMap<WindowKey, SendWindow>,
@@ -517,6 +517,36 @@ impl Queue {
         for w in self.take_job_waiters(id) {
             let _ = w.send(result.clone());
         }
+    }
+
+    fn drain_all_issue_waiters(&mut self, outcome: &Result<TokenGen, KiwoomError>) {
+        for (_, w) in self.issue_waiters.drain(..) {
+            let _ = w.send(outcome.clone());
+        }
+    }
+
+    fn drain_issue_waiters_for(&mut self, expected_gen: u64, outcome: &Result<TokenGen, KiwoomError>) {
+        let mut remaining = Vec::new();
+        for (rebind_gen, w) in self.issue_waiters.drain(..) {
+            if rebind_gen == expected_gen {
+                let _ = w.send(outcome.clone());
+            } else {
+                remaining.push((rebind_gen, w));
+            }
+        }
+        self.issue_waiters = remaining;
+    }
+
+    fn fail_stale_issue_waiters(&mut self, current_gen: u64) {
+        let mut remaining = Vec::new();
+        for (rebind_gen, w) in self.issue_waiters.drain(..) {
+            if rebind_gen == current_gen {
+                remaining.push((rebind_gen, w));
+            } else {
+                let _ = w.send(Err(KiwoomError::NotConnected));
+            }
+        }
+        self.issue_waiters = remaining;
     }
 
     fn drop_abandoned(&mut self) {
@@ -749,7 +779,11 @@ impl KiwoomRest {
             return Err(KiwoomError::NotConnected);
         }
         let (tx, rx) = oneshot::channel();
-        self.0.lock().issue_waiters.push(tx);
+        {
+            let mut q = self.0.lock();
+            let rebind_gen = self.0.auth.rebind_gen();
+            q.issue_waiters.push((rebind_gen, tx));
+        }
         self.0.wake.notify_one();
         rx.await.unwrap_or_else(|_| Err(queue_gone(Endpoint::ISSUE)))
     }
@@ -910,29 +944,25 @@ impl Inner {
     fn next_step(&self) -> Step {
         let now_kst = self.clock.now();
         let mut q = self.lock();
+        let current_gen = self.auth.rebind_gen();
+        q.fail_stale_issue_waiters(current_gen);
         if *self.access.borrow() == Access::Closed {
             let err = KiwoomError::NotConnected;
             q.fail_queued(&err);
-            for w in q.issue_waiters.drain(..) {
-                let _ = w.send(Err(err.clone()));
-            }
+            q.drain_all_issue_waiters(&Err(err));
             return Step::Idle;
         }
         if let Some(halt) = self.auth.halted() {
             let err = KiwoomError::from(halt);
             q.fail_queued(&err);
-            for w in q.issue_waiters.drain(..) {
-                let _ = w.send(Err(err.clone()));
-            }
+            q.drain_all_issue_waiters(&Err(err));
             return Step::Idle;
         }
         q.drop_abandoned();
         let mut has_market = q.has_market_work();
         let market_needs_token = has_market && self.auth.needs_issue(now_kst);
         if let Some(err) = q.stopped(Endpoint::ISSUE).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
-            for w in q.issue_waiters.drain(..) {
-                let _ = w.send(Err(err.clone()));
-            }
+            q.drain_all_issue_waiters(&Err(err.clone()));
             if market_needs_token {
                 q.fail_queued(&err);
                 has_market = false;
@@ -941,9 +971,7 @@ impl Inner {
         if let Some(until) = self.auth.issue_blocked_until(now_kst).filter(|_| market_needs_token || !q.issue_waiters.is_empty()) {
             let err = KiwoomError::Gated { until, cause: GateCause::IssueInterval };
             tracing::warn!(%until, "마지막 토큰 발급 요청에서 10분이 지나지 않아 발급하지 않습니다");
-            for w in q.issue_waiters.drain(..) {
-                let _ = w.send(Err(err.clone()));
-            }
+            q.drain_all_issue_waiters(&Err(err.clone()));
             if market_needs_token {
                 q.fail_queued(&err);
                 has_market = false;
@@ -992,7 +1020,7 @@ impl Inner {
             }
             q.last_send = Some(now);
             self.record_send(&mut q, Endpoint::ISSUE, false, now, (None, None), false);
-            return Step::Issue { expected_rebind_gen: self.auth.rebind_gen() };
+            return Step::Issue { expected_rebind_gen: current_gen };
         }
         let blocked: Vec<(u64, bool)> = q
             .lanes
@@ -1181,17 +1209,38 @@ impl Inner {
         window.hold_until_oldest_leaves(oldest_at_send, Instant::now());
     }
 
+    fn abort_issue_if_rebound(&self, expected_rebind_gen: u64) -> bool {
+        if self.auth.rebind_gen() == expected_rebind_gen {
+            return false;
+        }
+        self.lock().drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+        true
+    }
+
+    fn aborted_issue_error(&self) -> KiwoomError {
+        self.auth.halted().map_or(KiwoomError::NotConnected, KiwoomError::from)
+    }
+
     async fn issue(&self, expected_rebind_gen: u64) {
         let access = self.access.subscribe();
         let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || *access.borrow() != Access::Closed).await {
             Ok(body) => {
-                if self.auth.rebind_gen() != expected_rebind_gen || *self.access.borrow() == Access::Closed || self.auth.halted().is_some() {
+                if self.abort_issue_if_rebound(expected_rebind_gen) {
+                    return;
+                }
+                if let Some(halt) = self.auth.halted() {
+                    (Err(KiwoomError::from(halt)), None)
+                } else if *self.access.borrow() == Access::Closed {
                     (Err(KiwoomError::NotConnected), None)
                 } else {
                     let started = Instant::now();
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
                     let mut q = self.lock();
+                    if self.auth.rebind_gen() != expected_rebind_gen {
+                        q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+                        return;
+                    }
                     match judged {
                         Ok(generation) => {
                             q.failed_once.remove(&Endpoint::ISSUE);
@@ -1208,7 +1257,13 @@ impl Inner {
                     }
                 }
             }
-            Err(BeginIssueError::NoKey | BeginIssueError::Aborted) => (Err(KiwoomError::NotConnected), None),
+            Err(BeginIssueError::Aborted) => {
+                if self.abort_issue_if_rebound(expected_rebind_gen) {
+                    return;
+                }
+                (Err(self.aborted_issue_error()), None)
+            }
+            Err(BeginIssueError::NoKey) => (Err(KiwoomError::NotConnected), None),
             Err(BeginIssueError::Halted(halt)) => (Err(KiwoomError::from(halt)), None),
             Err(BeginIssueError::IssueInterval(until)) => (Err(KiwoomError::Gated { until, cause: GateCause::IssueInterval }), None),
             Err(BeginIssueError::File(e)) => {
@@ -1220,12 +1275,14 @@ impl Inner {
             self.auth.persist_auth_block_async(pending).await;
         }
         let mut q = self.lock();
+        if self.auth.rebind_gen() != expected_rebind_gen {
+            q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
+            return;
+        }
         if let Err(e) = &outcome {
             q.fail_queued(e);
         }
-        for w in q.issue_waiters.drain(..) {
-            let _ = w.send(outcome.clone());
-        }
+        q.drain_issue_waiters_for(expected_rebind_gen, &outcome);
     }
 
     fn settle(&self, q: &mut Queue, failure: Failure) -> (KiwoomError, Option<PendingAuthBlock>) {
@@ -3616,5 +3673,92 @@ mod tests {
         let at = |sent: &[(String, u64)], body: &str| sent.iter().find(|(b, _)| b == body).unwrap().1;
         assert_eq!([at(&after, "b01"), at(&after, "c01")], [300, 600], "새 동작은 B와 C의 첫 쪽이 넣은 시각에 나간다");
         assert!(at(&before, "b01") >= 1050, "지금 동작은 B의 첫 쪽이 창이 빌 때까지 기다린다: {}ms", at(&before, "b01"));
+    }
+
+    #[tokio::test]
+    async fn issue_returns_stopped_when_halted_even_if_access_closed_concurrently() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| testing::token(1)));
+        let auth = KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None);
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
+        let rest = KiwoomRest::with_send_spacing(Arc::new(fake), auth, clock.clone(), Duration::ZERO);
+        rest.set_access(Access::Open);
+
+        let expected_gen = rest.auth().rebind_gen();
+        let failure = super::super::error::judge(
+            Endpoint::ISSUE,
+            200,
+            r#"{"return_code":3,"return_msg":"[8050]지정단말기 인증에 실패했습니다"}"#,
+        )
+        .unwrap_err();
+        let _ = rest.auth().halt_in_memory(failure, clock.now());
+        rest.set_access(Access::Closed);
+
+        let (tx, rx) = oneshot::channel();
+        rest.0.lock().issue_waiters.push((expected_gen, tx));
+        rest.0.issue(expected_gen).await;
+        assert!(matches!(rx.await.unwrap(), Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthBlocked));
+    }
+
+    struct GatedIssueTransport {
+        first_seen: tokio::sync::Notify,
+        first_reply: Mutex<Option<oneshot::Receiver<Result<HttpResponse, TransportError>>>>,
+        bodies: Mutex<Vec<String>>,
+    }
+
+    impl Transport for Arc<GatedIssueTransport> {
+        fn send(&self, req: HttpRequest) -> futures::future::BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            let body = req.body.expose().clone();
+            self.bodies.lock().unwrap().push(body.clone());
+            let gate = self.first_reply.lock().unwrap().take();
+            if let Some(rx) = gate {
+                self.first_seen.notify_one();
+                Box::pin(async move { rx.await.unwrap() })
+            } else {
+                let n = if body.contains("KEY-B") { 2 } else { 99 };
+                Box::pin(async move { testing::token(n) })
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_key_issue_response_after_rebind_does_not_wake_new_key_waiter() {
+        for first_response in [
+            testing::token(1),
+            status(500, json!({"return_code": 500, "return_msg": "server error"})),
+        ] {
+            let (tx, rx) = oneshot::channel();
+            let transport = Arc::new(GatedIssueTransport {
+                first_seen: tokio::sync::Notify::new(),
+                first_reply: Mutex::new(Some(rx)),
+                bodies: Mutex::new(Vec::new()),
+            });
+            let auth = KiwoomAuth::new(Secret::new("KEY-A".into()), Secret::new("SEC-A".into()), None);
+            let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
+            let rest = KiwoomRest::with_send_spacing(Arc::new(transport.clone()), auth, clock.clone(), Duration::ZERO);
+            rest.set_access(Access::Open);
+
+            let seen = transport.first_seen.notified();
+            let rest_a = rest.clone();
+            let task_a = tokio::spawn(async move { rest_a.issue_token().await });
+            seen.await;
+
+            rest.auth().rebind(Some((Secret::new("KEY-B".into()), Secret::new("SEC-B".into()), None)));
+            let rest_b = rest.clone();
+            let task_b = tokio::spawn(async move { rest_b.issue_token().await });
+            tokio::task::yield_now().await;
+
+            let _ = tx.send(first_response);
+
+            assert!(matches!(task_a.await.unwrap(), Err(KiwoomError::NotConnected)));
+            let gen_b = task_b.await.unwrap().unwrap();
+            assert_eq!(gen_b, TokenGen(1));
+            let (tok, current_gen) = rest.auth().current(clock.now()).unwrap();
+            assert_eq!(tok.expose(), "tok-2");
+            assert_eq!(current_gen, TokenGen(1));
+            let bodies = transport.bodies.lock().unwrap();
+            assert_eq!(bodies.len(), 2);
+            assert!(bodies[0].contains("KEY-A"));
+            assert!(bodies[1].contains("KEY-B"));
+        }
     }
 }
