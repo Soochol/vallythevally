@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { ExpectedPoint } from "../api/generated/ExpectedPoint";
 import type { FeedExpected } from "../api/generated/FeedExpected";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { ViDirection } from "../api/generated/ViDirection";
-import type { ViExpectedPoint } from "../api/generated/ViExpectedPoint";
 import type { ViState } from "../api/generated/ViState";
-import { viExpectedStore } from "./realtime";
+import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./expectedHistory";
+import { expectedHistoryStore } from "./realtime";
 import { serverNow, useServerClock } from "./serverClock";
-import { appendExpectedPoint, EMPTY_EXPECTED_POINTS, MAX_EXPECTED_POINTS } from "./viExpectedStore";
 
 export { appendExpectedPoint, MAX_EXPECTED_POINTS };
-export type { ViExpectedPoint };
+export type ViExpectedPoint = ExpectedPoint;
 
 export const VI_DURATION_SEC = 120;
 export const VI_LATE_WINDOW_ELAPSED_SEC = 105;
@@ -27,15 +27,16 @@ export interface ViTrapAlert {
 }
 
 export type ViViewState =
-  | { readonly kind: "inactive" }
+  | { readonly kind: "inactive"; readonly reason?: "cleared" | "released" }
   | {
       readonly kind: "active";
       readonly sessionKey: string;
       readonly trigger: ViState;
       readonly elapsedSec: number;
       readonly remainingSec: number;
-      readonly expectedSeries: readonly ViExpectedPoint[];
+      readonly expectedSeries: readonly ExpectedPoint[];
       readonly trapAlert: ViTrapAlert | null;
+      readonly coverageFrom?: UnixSeconds | null;
     };
 
 export function viSessionKey(code: SymbolCode, vi: ViState): string {
@@ -54,7 +55,7 @@ export function computeViTiming(trigger: ViState, nowSec: UnixSeconds): ViTiming
 }
 
 export function detectTrapAlert(
-  series: readonly ViExpectedPoint[],
+  series: readonly ExpectedPoint[],
   direction: ViDirection | null,
   elapsedSec: number,
   triggeredAt: UnixSeconds | null,
@@ -91,7 +92,7 @@ export interface ViViewInput {
   readonly sessionKey?: string;
   readonly vi: ViState | null;
   readonly nowSec: UnixSeconds;
-  readonly expectedSeries: readonly ViExpectedPoint[];
+  readonly expectedSeries: readonly ExpectedPoint[];
 }
 
 export function resolveViViewState({
@@ -100,7 +101,8 @@ export function resolveViViewState({
   nowSec,
   expectedSeries,
 }: ViViewInput): ViViewState {
-  if (vi === null || !vi.active) return { kind: "inactive" };
+  if (vi === null) return { kind: "inactive", reason: "cleared" };
+  if (!vi.active) return { kind: "inactive", reason: "released" };
   const { elapsedSec, remainingSec } = computeViTiming(vi, nowSec);
   const trapAlert = detectTrapAlert(expectedSeries, vi.direction, elapsedSec, vi.triggeredAt);
   return {
@@ -111,6 +113,7 @@ export function resolveViViewState({
     remainingSec,
     expectedSeries,
     trapAlert,
+    coverageFrom: expectedSeries[0]?.t ?? null,
   };
 }
 
@@ -137,10 +140,10 @@ export function useViSession(
   const triggeredAt = vi?.triggeredAt ?? null;
 
   const [nowSec, setNowSec] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
-  const subscribeExpected = useCallback((listener: () => void) => viExpectedStore.subscribe(code, listener), [code]);
+  const subscribeExpected = useCallback((listener: () => void) => expectedHistoryStore.subscribe(code, listener), [code]);
   const expectedSeries = useSyncExternalStore(
     subscribeExpected,
-    () => (trackingActive && vi !== null ? viExpectedStore.get(code, vi.market, vi.triggeredAt) : EMPTY_EXPECTED_POINTS),
+    () => (trackingActive && vi !== null ? expectedHistoryStore.get(code, vi.market, vi.triggeredAt) : EMPTY_EXPECTED_POINTS),
   );
 
   useEffect(() => {
@@ -151,15 +154,22 @@ export function useViSession(
   }, [visible, sessionKey, serverTimeOrigin]);
 
   useEffect(() => {
+    if (!trackingActive) return;
+    void expectedHistoryStore.hydrate(code, market);
+  }, [trackingActive, code, market, triggeredAt]);
+
+  useEffect(() => {
     if (!trackingActive || vi === null || expected === null) return;
     const now = Math.floor(serverNow(serverTimeOrigin) / 1000);
     setNowSec(now);
     const stamp = expectedAt ?? now;
-    viExpectedStore.record(code, market, triggeredAt, expected, stamp);
+    expectedHistoryStore.record(code, market, triggeredAt, expected, stamp);
   }, [trackingActive, code, market, triggeredAt, expected?.price, expected?.qty, expectedAt, serverTimeOrigin]);
 
   return useMemo(() => {
-    if (!visible || vi === null || sessionKey === null) return { kind: "inactive" };
+    if (!visible || vi === null || sessionKey === null) {
+      return { kind: "inactive", reason: vi === null ? "cleared" : "released" };
+    }
     return resolveViViewState({
       sessionKey,
       vi,

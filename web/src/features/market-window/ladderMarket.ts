@@ -43,6 +43,7 @@ export interface ResolvedLadderMarket {
   readonly pastRows: readonly LadderRow[];
   readonly expected: BookView["expected"];
   readonly activeVi: ViState | null;
+  readonly venueVi: ViState | null;
   readonly totals: StripTotals;
   readonly headPrice: number | null;
   readonly headPreviousClose: number | null;
@@ -53,7 +54,7 @@ export function viForExpected(venue: Venue, krxVi: ViState | null, nxtVi: ViStat
   if (venue === "krx") return krxVi;
   if (krxVi?.active) return krxVi;
   if (nxtVi?.active) return nxtVi;
-  return krxVi;
+  return krxVi ?? nxtVi;
 }
 
 export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMarket {
@@ -114,6 +115,7 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
     pastRows,
     expected,
     activeVi,
+    venueVi: expectedVi,
     totals,
     headPrice,
     headPreviousClose,

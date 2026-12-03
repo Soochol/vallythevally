@@ -11,9 +11,12 @@ test("시가 동시호가 08:55에 프레임과 지금이 모두 안에 있으�
   expect(visibleExpected(time, time, EXPECTED)).toEqual(EXPECTED);
 });
 
-test("08:49:59는 보이지 않는다", () => {
+test("08:49:59는 통합 보기에서 보이지 않고 KRX 보기에서는 08:30부터 보인다", () => {
   const time = at(WEDNESDAY, "08:49:59");
   expect(visibleExpected(time, time, EXPECTED)).toBeNull();
+  expect(visibleExpected(at(WEDNESDAY, "08:29:59"), at(WEDNESDAY, "08:29:59"), EXPECTED, null, "krx", true)).toBeNull();
+  expect(visibleExpected(at(WEDNESDAY, "08:30:00"), at(WEDNESDAY, "08:30:00"), EXPECTED, null, "krx", true)).toEqual(EXPECTED);
+  expect(visibleExpected(time, time, EXPECTED, null, "krx", true)).toEqual(EXPECTED);
 });
 
 test("09:00:00은 보이지 않는다", () => {

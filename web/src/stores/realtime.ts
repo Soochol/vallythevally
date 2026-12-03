@@ -17,8 +17,8 @@ import { receiveKiwoomLinkPush, receiveMarketSourcePush } from "./kiwoomLink";
 import { QuoteBook } from "./quoteBook";
 import { receiveSetupChanged } from "./setupChange";
 import { useUiStore } from "./ui";
+import { ExpectedHistoryStore } from "./expectedHistory";
 import { ViBook } from "./viBook";
-import { ViExpectedStore } from "./viExpectedStore";
 import { WhaleBook } from "./whaleBook";
 
 export const marketSocket = new MarketSocket({ url: () => sameOriginWsUrl(location), onKiwoomLink: receiveKiwoomLinkPush, onMarketSource: receiveMarketSourcePush, onAccount: receiveAccountPush, onSetupChanged: receiveSetupChanged, onCollectorDaemon: receiveCollectorDaemon });
@@ -70,7 +70,7 @@ export function startRealtime(mode: ServerModeKind): void {
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });
 export const viBook = new ViBook(marketSocket);
-export const viExpectedStore = new ViExpectedStore(marketSocket, viBook);
+export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBook);
 export const whaleBook = new WhaleBook(marketSocket);
 
 quoteBook.setVenue(useUiStore.getState().prefs.venue);

@@ -1,5 +1,6 @@
 //! 실시간(backend.md §5.3, §5.5): 구독 관리자와 `MarketHub` 액터.
 
+pub mod expected_history;
 pub mod hub;
 pub mod outbox;
 pub mod realtime_alert;
