@@ -118,21 +118,26 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
   const points = useMemo(() => sparklinePoints(trend, SPARK_WIDTH, SPARK_HEIGHT), [trend]);
   const buy = latest?.buyQty ?? 0;
   const sell = latest?.sellQty ?? 0;
+  const netText = withSign(net, formatQuantity(Math.abs(net)));
+  const amountText = withSign(amount, formatEokAmount(Math.abs(amount)));
+  const fallbackLabel = fallbackDate === null ? null : formatMonthDay(fallbackDate);
   return (
-    <div className="mw-head pg-head" data-direction={direction} title={`매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
+    <div className="mw-head pg-head" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
       <MarketSymbolName windowId={windowId} code={code} />
       <span className="mw-head-div" aria-hidden="true" />
       <span className="pg-net">
         <span className="pg-cap">순매수</span>
-        <b data-testid="program-net-qty">{withSign(net, formatQuantity(Math.abs(net)))}</b>
+        <b data-testid="program-net-qty">{netText}</b>
         <span className="pg-unit">주</span>
-        <span className="pg-amount" data-dir={amountDirection} data-testid="program-net-amount">{withSign(amount, formatEokAmount(Math.abs(amount)))}</span>
+        <span className="pg-amount" data-dir={amountDirection} data-testid="program-net-amount">{amountText}</span>
       </span>
       <span className="pg-totals">
         <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
       </span>
-      {fallbackDate !== null && (
-        <span className="pg-date" data-testid="program-fallback-date">{formatMonthDay(fallbackDate)} 마감</span>
+      {fallbackLabel !== null && (
+        <span className="pg-date" data-testid="program-fallback-date" title={`${fallbackLabel} 마감`}>
+          {fallbackLabel}<span className="pg-date-suffix"> 마감</span>
+        </span>
       )}
       <svg className="pg-spark" viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} preserveAspectRatio="none" role="img" aria-label="순매수 누적 추이" data-testid="program-trend">
         {points && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />}
@@ -160,6 +165,7 @@ const Table = memo(function Table({
   const widths = useWidestColumns(rows);
   const windowed = useWindowedRows(visible.length);
   const style = { "--pg-time": `${widths[0]}ch`, "--pg-price": `${widths[1]}ch` } as CSSProperties;
+  const truncatedText = droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다";
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
       <div className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></div>
@@ -167,7 +173,9 @@ const Table = memo(function Table({
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>
             line.kind === "gap" ? (
-              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" title="연결이 끊겼다 이어진 사이는 비어 있습니다">{line.time} 끊김 · 이 사이 비어 있음</div>
+              <div key={line.key} className="pg-gap" role="row" data-testid="program-gap" title={`${line.time} 끊김 · 연결이 끊겼다 이어진 사이는 비어 있습니다`}>
+                <span className="pg-gap-label">{line.time} 끊김<span className="pg-gap-detail"> · 이 사이 비어 있음</span></span>
+              </div>
             ) : (
               <div key={line.row.key} className="pg-tr" role="row" data-testid="program-row" data-source={line.row.source} data-bold={bold.has(line.row.key) ? "" : undefined} title={`${line.row.time} · 현재가 ${priceText(line.row)}`}>
                 <span role="cell" className="pg-time">{line.row.time}</span>
@@ -180,8 +188,8 @@ const Table = memo(function Table({
           )}
         </div>
         {(droppedLines > 0 || truncated) && (
-          <div className="pg-truncated" data-testid="program-truncated">
-            {droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다"}
+          <div className="pg-truncated" data-testid="program-truncated" title={truncatedText}>
+            <span className="pg-truncated-label">{truncatedText}</span>
           </div>
         )}
       </div>

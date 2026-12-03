@@ -347,7 +347,7 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
   await canvasWindow(page, "cell-0").evaluate((el) => { el.style.width = "280px"; });
   await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "300px"; });
   await canvasWindow(page, "book").evaluate((el) => { el.style.width = "220px"; });
-  await canvasWindow(page, "program").evaluate((el) => { el.style.width = "260px"; });
+  await canvasWindow(page, "program").evaluate((el) => { el.style.width = "200px"; });
   await canvasWindow(page, "brokers").evaluate((el) => { el.style.width = "360px"; });
 
   const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
