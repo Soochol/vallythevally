@@ -10,7 +10,7 @@ export function browserHubDeps(): HubDeps {
         if (typeof event.data === "string") on.text(event.data);
         else if (event.data instanceof ArrayBuffer) on.binary(event.data);
       };
-      ws.onclose = () => on.close();
+      ws.onclose = (event) => on.close(event.code, event.reason);
       return { send: (text) => ws.send(text), close: () => ws.close() };
     },
     now: () => Date.now(),

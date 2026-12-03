@@ -111,7 +111,6 @@ export class FakeFeedHub {
       const connection = new HubConnection(ticket, socket, (conn, message) => hub.onMessage(conn, message));
       hub.connections.push(connection);
       if (hub.rejectConnectionLimit) {
-        connection.sendText({ type: "closing", reason: "connection_limit" });
         connection.close(4029, "connection_limit");
       }
     });

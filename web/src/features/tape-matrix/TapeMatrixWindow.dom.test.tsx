@@ -61,6 +61,7 @@ test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구�
     previousClose: null,
     dayPrices: { open: null, high: null, low: null },
     connected: true,
+    downReason: null,
     rejected: null,
     snapshotFailed: false,
     retry,

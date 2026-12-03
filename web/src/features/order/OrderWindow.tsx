@@ -277,8 +277,8 @@ function OrderBody({
   const resolvedLadderDensity = useLadderDensity();
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const feedStatus = useMemo(
-    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince }),
-    [feed.connected, feed.rejected, market.downSince],
+    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }),
+    [feed.connected, feed.rejected, market.downSince, feed.downReason],
   );
 
   return (

@@ -310,6 +310,8 @@ test.describe("확장 실시간 채널", () => {
     await expect.poll(() => hub.connections.length).toBe(1);
     const down = page.getByTestId("trades-status-slot").getByTestId("feed-down");
     await expect(down).toBeVisible();
+    await expect(down).toContainText("동시 연결 상한 초과");
+    await expect(down).toContainText("60초마다 다시 시도");
 
     await page.clock.runFor(59_000);
     expect(hub.connections).toHaveLength(1);

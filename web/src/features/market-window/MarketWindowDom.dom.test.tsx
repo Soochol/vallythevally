@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { FeedEvent } from "../../api/socket";
 import { daySummaryQueryKey } from "../../api/userData";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
@@ -15,7 +16,7 @@ import { OrderWindow } from "../order/OrderWindow";
 import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
-import { feedRejectionText } from "./feedStatus";
+import { feedDownText, feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -931,4 +932,81 @@ test("체결창이 숨김에서 복귀해 테이프가 초기화된 뒤 다시 �
 
   client.clear();
   unmount();
+});
+
+test("feedDownText는 connection_limit 사유일 때 동시 연결 상한 초과 안내를 반환한다", () => {
+  expect(feedDownText(null)).toBe("실시간 끊김 · 다시 잇는 중");
+  expect(feedDownText(null, null)).toBe("실시간 끊김 · 다시 잇는 중");
+  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"))).toBe("실시간 끊김 · 10:00:05부터 · 다시 잇는 중");
+  expect(feedDownText(null, "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"), "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+});
+
+test("10호가창·호가주문창·체결창은 feed_link.reason이 connection_limit이면 전용 안내를 표시하고 복구 시 지운다", async () => {
+  setupOrderEnv();
+  const subscribers = new Map<string, { readonly kind: "book" | "trades"; readonly deliver: (event: FeedEvent) => void }>();
+  marketSocket.routeFeeds({
+    handles: (request) => request.kind === "book" || request.kind === "trades",
+    subscribe: (request, sub, handler) => {
+      if (request.kind === "book" || request.kind === "trades") subscribers.set(sub, { kind: request.kind, deliver: handler });
+      return () => {
+        subscribers.delete(sub);
+      };
+    },
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        ...s.layout.windows,
+        { id: windowId("book"), link: "a", kind: "book" },
+        { id: windowId("trades"), link: "a", kind: "trades" },
+      ],
+    },
+  }));
+  const { client, unmount } = renderWithProviders(
+    <>
+      <BookWindow id={windowId("book")} />
+      <OrderWindow id={windowId("order")} />
+      <TradesWindow id={windowId("trades")} />
+    </>,
+  );
+
+  try {
+    await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
+    await waitFor(() => {
+      const kinds = new Set([...subscribers.values()].map((entry) => entry.kind));
+      expect(kinds.has("book") && kinds.has("trades")).toBe(true);
+    });
+
+    await act(async () => {
+      for (const [sub, entry] of subscribers) {
+        entry.deliver({ type: "feed_link", sub, live: false, at: 1, reason: "connection_limit" });
+      }
+    });
+
+    const book = screen.getByTestId("book-window");
+    const order = screen.getByTestId("order-window");
+    const trades = screen.getByTestId("trades-window");
+    for (const win of [book, order, trades]) {
+      const down = await within(win).findByTestId("feed-down");
+      expect(down.getAttribute("data-tone")).toBe("warn");
+      expect(down.textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+    }
+
+    await act(async () => {
+      for (const [sub, entry] of subscribers) {
+        entry.deliver({ type: "feed_subscribed", sub, kind: entry.kind });
+      }
+    });
+
+    for (const win of [book, order, trades]) {
+      await waitFor(() => expect(within(win).queryByTestId("feed-down")).toBeNull());
+    }
+  } finally {
+    marketSocket.routeFeeds(null);
+    client.clear();
+    unmount();
+  }
 });
