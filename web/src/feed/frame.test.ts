@@ -1,17 +1,34 @@
 import { describe, expect, test } from "vitest";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import fixture from "./frames.fixture.json";
-import { FrameDecodeError, decodeFeedFrame, encodeFeedFrame } from "./frame";
+import {
+  FEED_HEADER_BYTES,
+  FrameDecodeError,
+  FrameEncodeError,
+  MAX_BROKER_CODE_BYTES,
+  MAX_BROKER_NAME_BYTES,
+  MAX_BROKER_ROWS,
+  MAX_PROGRAM_ROWS_PER_FRAME,
+  MAX_VI_ROWS_PER_FRAME,
+  decodeFeedFrame,
+  encodeFeedFrame,
+} from "./frame";
 
 const cases = fixture as { name: string; hex: string; frame: FeedFrame }[];
+const byName = (name: string) => cases.find((c) => c.name === name)!;
 
 const unhex = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const hex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 describe("허브 이진 프레임", () => {
   test.each(cases.map((c) => [c.name, c] as const))("%s는 Rust와 같은 바이트로 읽고 쓴다", (_, c) => {
-    expect(decodeFeedFrame(unhex(c.hex))).toEqual(c.frame);
+    const bytes = unhex(c.hex);
+    expect(decodeFeedFrame(bytes)).toEqual(c.frame);
     expect(hex(encodeFeedFrame(c.frame))).toBe(c.hex);
+    for (let cut = 0; cut < bytes.length; cut++) {
+      expect(() => decodeFeedFrame(bytes.subarray(0, cut))).toThrow(FrameDecodeError);
+    }
+    expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
   });
 
   test("ArrayBuffer 조각에서도 읽는다", () => {
@@ -25,7 +42,7 @@ describe("허브 이진 프레임", () => {
     const bytes = unhex(cases[0]!.hex);
     expect(() => decodeFeedFrame(bytes.subarray(0, bytes.length - 1))).toThrow(FrameDecodeError);
     expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
-    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 5], [3, 3]] as const) {
+    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 10], [3, 3]] as const) {
       const bad = Uint8Array.from(bytes);
       bad[at] = value;
       expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
@@ -33,9 +50,110 @@ describe("허브 이진 프레임", () => {
   });
 
   test("호가 단 수가 10을 넘으면 거절한다", () => {
-    const book = cases.find((c) => c.name === "book-snapshot-combined")!;
+    const book = byName("book-snapshot-combined");
     const bad = unhex(book.hex);
     bad[40] = 11;
     expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+  });
+
+  test("새 채널의 잘못된 태그와 플래그를 거절한다", () => {
+    const badIndex = unhex(byName("index-snapshot-combined").hex);
+    badIndex[FEED_HEADER_BYTES + 12] = 2;
+    expect(() => decodeFeedFrame(badIndex)).toThrow(FrameDecodeError);
+
+    const badProgramPrice = unhex(byName("program-snapshot-combined").hex);
+    badProgramPrice[FEED_HEADER_BYTES + 2 + 8] = 2;
+    expect(() => decodeFeedFrame(badProgramPrice)).toThrow(FrameDecodeError);
+
+    const brokersBytes = unhex(byName("brokers-snapshot-combined").hex);
+    const badForeign = Uint8Array.from(brokersBytes);
+    badForeign[badForeign.length - 18] = 2;
+    expect(() => decodeFeedFrame(badForeign)).toThrow(FrameDecodeError);
+    const badForeignChange = Uint8Array.from(brokersBytes);
+    badForeignChange[badForeignChange.length - 9] = 2;
+    expect(() => decodeFeedFrame(badForeignChange)).toThrow(FrameDecodeError);
+
+    const viBytes = unhex(byName("vi-delta-combined").hex);
+    for (const [offset, value] of [
+      [FEED_HEADER_BYTES, 2],
+      [FEED_HEADER_BYTES + 9, 0],
+      [FEED_HEADER_BYTES + 9, 3],
+      [FEED_HEADER_BYTES + 10, 2],
+      [FEED_HEADER_BYTES + 11, 3],
+      [FEED_HEADER_BYTES + 12, 0x10],
+    ] as const) {
+      const bad = Uint8Array.from(viBytes);
+      bad[offset] = value;
+      expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+    }
+  });
+
+  test("새 채널의 상한과 잘못된 문자열을 읽기와 쓰기 모두에서 거절한다", () => {
+    const badProgramCount = unhex(byName("program-snapshot-combined").hex);
+    new DataView(badProgramCount.buffer).setUint16(FEED_HEADER_BYTES, MAX_PROGRAM_ROWS_PER_FRAME + 1, true);
+    expect(() => decodeFeedFrame(badProgramCount)).toThrow(FrameDecodeError);
+
+    const brokersBytes = unhex(byName("brokers-snapshot-combined").hex);
+    for (const [offset, value] of [
+      [FEED_HEADER_BYTES + 8, MAX_BROKER_ROWS + 1],
+      [FEED_HEADER_BYTES + 9, MAX_BROKER_ROWS + 1],
+      [FEED_HEADER_BYTES + 10, MAX_BROKER_CODE_BYTES + 1],
+      [FEED_HEADER_BYTES + 11, 0x80],
+      [FEED_HEADER_BYTES + 14, MAX_BROKER_NAME_BYTES + 1],
+    ] as const) {
+      const bad = Uint8Array.from(brokersBytes);
+      bad[offset] = value;
+      expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+    }
+    const badUtf8 = Uint8Array.from(brokersBytes);
+    badUtf8[FEED_HEADER_BYTES + 15] = 0xff;
+    badUtf8[FEED_HEADER_BYTES + 16] = 0xfe;
+    expect(() => decodeFeedFrame(badUtf8)).toThrow(FrameDecodeError);
+
+    const viBytes = unhex(byName("vi-delta-combined").hex);
+    const badViCount = Uint8Array.from(viBytes);
+    new DataView(badViCount.buffer).setUint16(FEED_HEADER_BYTES + 1, MAX_VI_ROWS_PER_FRAME + 1, true);
+    expect(() => decodeFeedFrame(badViCount)).toThrow(FrameDecodeError);
+    const badViCode = Uint8Array.from(viBytes);
+    badViCode[FEED_HEADER_BYTES + 3] = 0xff;
+    expect(() => decodeFeedFrame(badViCode)).toThrow(FrameDecodeError);
+
+    const programRow = { atMs: 1, price: 100, sellQty: 1, sellAmountMw: 1, buyQty: 1, buyAmountMw: 1, netQty: 0, netQtyChange: 0, netAmountMw: 0, netAmountChangeMw: 0 };
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "program", data: Array.from({ length: MAX_PROGRAM_ROWS_PER_FRAME + 1 }, () => programRow) } })).toThrow(FrameEncodeError);
+
+    const brokerRow = { code: "001", name: "미래에셋", cumulativeQty: 1, changeQty: -1 };
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "brokers", data: { atMs: 1, sells: Array.from({ length: MAX_BROKER_ROWS + 1 }, () => brokerRow), buys: [], foreignNet: null, foreignChange: null } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "brokers", data: { atMs: 1, sells: [{ ...brokerRow, code: "123456789" }], buys: [], foreignNet: null, foreignChange: null } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "brokers", data: { atMs: 1, sells: [{ ...brokerRow, code: "한글" }], buys: [], foreignNet: null, foreignChange: null } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "brokers", data: { atMs: 1, sells: [{ ...brokerRow, name: "a".repeat(MAX_BROKER_NAME_BYTES + 1) }], buys: [], foreignNet: null, foreignChange: null } } })).toThrow(FrameEncodeError);
+
+    const viRow = { code: "005930", market: "krx" as const, active: true, direction: "up" as const, triggerPrice: 78500, base: 71000, triggeredAtMs: 1, releasedAtMs: null };
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 999, sequence: 1, body: { channel: "vi", data: { reset: true, rows: Array.from({ length: MAX_VI_ROWS_PER_FRAME + 1 }, () => viRow) } } })).toThrow(FrameEncodeError);
+    for (const code of ["00593", "0059301", "한글"]) {
+      expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 999, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [{ ...viRow, code }] } } })).toThrow(FrameEncodeError);
+    }
+
+    const bomFrame = {
+      kind: "snapshot" as const,
+      venue: "combined" as const,
+      symbol: 1,
+      sequence: 1,
+      body: {
+        channel: "brokers" as const,
+        data: {
+          atMs: 1_764_460_800_000,
+          sells: [{ code: "001", name: "\uFEFF키움증권", cumulativeQty: 10, changeQty: 1 }],
+          buys: [],
+          foreignNet: null,
+          foreignChange: null,
+        },
+      },
+    };
+    expect(decodeFeedFrame(encodeFeedFrame(bomFrame))).toEqual(bomFrame);
+
+    expect(() => encodeFeedFrame({ kind: "bogus" as never, venue: "combined", symbol: 1, sequence: 1, body: { channel: "after_hours", data: { atMs: 1, totalAsk: 0, totalBid: 0 } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "bogus" as never, symbol: 1, sequence: 1, body: { channel: "after_hours", data: { atMs: 1, totalAsk: 0, totalBid: 0 } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [{ atMs: 1, price: 1, quantity: 1, side: "bogus" as never, venue: "unknown" }] } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [{ ...viRow, market: "bogus" as never }] } } })).toThrow(FrameEncodeError);
   });
 });

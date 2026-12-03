@@ -103,6 +103,30 @@ const storedRect = (placement: CanvasPlacement, id: WindowId): Rect | undefined 
 
 const sameOrder = (a: readonly WindowId[], b: readonly WindowId[]): boolean => a.length === b.length && a.every((id, i) => id === b[i]);
 
+const sameOptionalOrder = (a: readonly WindowId[] | undefined, b: readonly WindowId[] | undefined): boolean => {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return sameOrder(a, b);
+};
+
+function pinnedSet(placement: CanvasPlacement): Set<WindowId> {
+  return new Set(placement.alwaysOnTop ?? []);
+}
+
+function partitionOrder(order: readonly WindowId[], pinned: ReadonlySet<WindowId>): { normal: WindowId[]; top: WindowId[]; order: WindowId[] } {
+  const normal: WindowId[] = [];
+  const top: WindowId[] = [];
+  for (const id of order) {
+    if (pinned.has(id)) top.push(id);
+    else normal.push(id);
+  }
+  return { normal, top, order: [...normal, ...top] };
+}
+
+export function isAlwaysOnTop(placement: CanvasPlacement, id: WindowId): boolean {
+  return placement.alwaysOnTop?.includes(id) ?? false;
+}
+
 export function fitCanvas(placement: CanvasPlacement | null, windows: readonly WindowRef[], area: Area): CanvasPlacement {
   if (!placement) {
     const { rects } = tidyWindows(windows, area);
@@ -118,23 +142,73 @@ export function fitCanvas(placement: CanvasPlacement | null, windows: readonly W
     if (listed.has(key) && drawable(rect)) rects.set(key, rect);
     else changed = true;
   }
-  const order = [...new Set(placement.order)].filter((id) => rects.has(id));
+  const rawOrder = [...new Set(placement.order)].filter((id) => rects.has(id));
   for (const { id, kind, ladderDensity } of windows) {
-    if (order.includes(id)) continue;
+    if (rawOrder.includes(id)) continue;
     if (!rects.has(id)) {
       const others = [...rects.values()].map((rect) => toPx(rect, area));
       rects.set(id, toRatio(placeNewWindow(kind, others, area, ladderDensity), area));
       changed = true;
     }
-    order.push(id);
+    rawOrder.push(id);
   }
-  return changed || !sameOrder(order, placement.order) ? { rects: Object.fromEntries(rects), order } : placement;
+  const pinned = new Set((placement.alwaysOnTop ?? []).filter((id) => rects.has(id)));
+  const { top, order } = partitionOrder(rawOrder, pinned);
+  const alwaysOnTop = top.length > 0 ? top : undefined;
+  if (!changed && sameOrder(order, placement.order) && sameOptionalOrder(alwaysOnTop, placement.alwaysOnTop)) return placement;
+  const next: CanvasPlacement = { rects: Object.fromEntries(rects), order };
+  return alwaysOnTop ? { ...next, alwaysOnTop } : next;
 }
 
 export function bringToFront(placement: CanvasPlacement, id: WindowId): CanvasPlacement {
   const { order } = placement;
-  if (order.at(-1) === id || !order.includes(id)) return placement;
-  return { ...placement, order: [...order.filter((other) => other !== id), id] };
+  if (!order.includes(id)) return placement;
+  const pinned = pinnedSet(placement);
+  const { normal, top } = partitionOrder(order, pinned);
+  const nextTop = pinned.has(id) ? [...top.filter((other) => other !== id), id] : top;
+  const nextNormal = pinned.has(id) ? normal : [...normal.filter((other) => other !== id), id];
+  const nextOrder = [...nextNormal, ...nextTop];
+  const nextAlwaysOnTop = nextTop.length > 0 ? nextTop : undefined;
+  if (sameOrder(nextOrder, order) && sameOptionalOrder(nextAlwaysOnTop, placement.alwaysOnTop)) return placement;
+  const { alwaysOnTop: _removed, ...rest } = placement;
+  return nextAlwaysOnTop ? { ...rest, order: nextOrder, alwaysOnTop: nextAlwaysOnTop } : { ...rest, order: nextOrder };
+}
+
+export function setAlwaysOnTop(placement: CanvasPlacement, id: WindowId, on: boolean): CanvasPlacement {
+  const { order } = placement;
+  if (!order.includes(id)) return placement;
+  const pinned = pinnedSet(placement);
+  const currentlyOn = pinned.has(id);
+  if (currentlyOn === on) {
+    const { top, order: normalized } = partitionOrder(order, pinned);
+    const alwaysOnTop = top.length > 0 ? top : undefined;
+    if (sameOrder(normalized, order) && sameOptionalOrder(alwaysOnTop, placement.alwaysOnTop)) return placement;
+    const { alwaysOnTop: _removed, ...rest } = placement;
+    return alwaysOnTop ? { ...rest, order: normalized, alwaysOnTop } : { ...rest, order: normalized };
+  }
+  if (on) {
+    pinned.add(id);
+    const normal = order.filter((other) => !pinned.has(other));
+    const top = [...order.filter((other) => other !== id && pinned.has(other)), id];
+    return { ...placement, order: [...normal, ...top], alwaysOnTop: top };
+  }
+  pinned.delete(id);
+  const normal = [...order.filter((other) => other !== id && !pinned.has(other)), id];
+  const top = order.filter((other) => pinned.has(other));
+  const { alwaysOnTop: _removed, ...rest } = placement;
+  return top.length > 0 ? { ...rest, order: [...normal, ...top], alwaysOnTop: top } : { ...rest, order: normal };
+}
+
+export function toggleAlwaysOnTop(placement: CanvasPlacement, id: WindowId): CanvasPlacement {
+  return setAlwaysOnTop(placement, id, !isAlwaysOnTop(placement, id));
+}
+
+export function windowLayers(placement: CanvasPlacement, maximized: WindowId | null = null): ReadonlyMap<WindowId, number> {
+  const { order } = partitionOrder(placement.order, pinnedSet(placement));
+  const layers = new Map<WindowId, number>();
+  order.forEach((id, index) => layers.set(id, index + 1));
+  if (maximized !== null && layers.has(maximized)) layers.set(maximized, order.length + 1);
+  return layers;
 }
 
 export function rectsForArea(placement: CanvasPlacement, windows: readonly WindowRef[], area: Area): Record<WindowId, Rect> {

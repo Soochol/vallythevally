@@ -300,32 +300,60 @@ test("리스트가 화면보다 길면 스테이지가 세로로 스크롤돼 �
 });
 
 async function scrollToolbarScroller(page: Page) {
-  return main(page).locator(".hm-toolbar").evaluate((bar) => {
+  return main(page).locator(".hm-sticky-head").evaluate((head) => {
     let scroller: Element = document.scrollingElement!;
-    for (let el = bar.parentElement; el; el = el.parentElement) {
+    for (let el = head.parentElement; el; el = el.parentElement) {
       const overflowY = getComputedStyle(el).overflowY;
       if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight) {
         scroller = el;
         break;
       }
     }
+    const overview = head.querySelector<HTMLElement>(".hm-overview")!;
+    const chips = head.querySelector<HTMLElement>(".hm-overview-chips")!;
+    const toolbar = head.querySelector<HTMLElement>(".hm-toolbar")!;
     const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
-    const restingOffset = bar.getBoundingClientRect().top - viewTop;
+    const restingOffset = head.getBoundingClientRect().top - viewTop;
+    const beforeOverviewTop = overview.getBoundingClientRect().top;
+    const beforeChipsTop = chips.getBoundingClientRect().top;
+    const beforeToolbarTop = toolbar.getBoundingClientRect().top;
     scroller.scrollTop = scroller.scrollHeight;
-    const rect = bar.getBoundingClientRect();
-    const xs = Array.from({ length: 9 }, (_, i) => rect.left + ((i + 1) * rect.width) / 10);
-    const ys = [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 2];
-    const hits = xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y)));
-    const alpha = Number(/rgba?\(([^)]+)\)/.exec(getComputedStyle(bar).backgroundColor)?.[1]?.split(",")[3] ?? "1");
-    return { scrolledPastBar: scroller.scrollTop - restingOffset, gap: Math.abs(rect.top - viewTop), coveredByBar: hits.every((hit) => hit !== null && bar.contains(hit)), alpha };
+    const rect = head.getBoundingClientRect();
+    const overviewRect = overview.getBoundingClientRect();
+    const chipsRect = chips.getBoundingClientRect();
+    const toolbarRect = toolbar.getBoundingClientRect();
+    const hitsOn = (el: HTMLElement) => {
+      const r = el.getBoundingClientRect();
+      const xs = Array.from({ length: 5 }, (_, i) => r.left + ((i + 1) * r.width) / 6);
+      const ys = [r.top + 2, r.top + r.height / 2, r.bottom - 2];
+      return xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y))).every((hit) => hit !== null && head.contains(hit));
+    };
+    const alphaOf = (el: Element) => Number(/rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor)?.[1]?.split(",")[3] ?? "1");
+    return {
+      scrolledPastBar: scroller.scrollTop - restingOffset,
+      restingOffset,
+      gap: Math.abs(rect.top - viewTop),
+      overviewShift: Math.abs(overviewRect.top - beforeOverviewTop),
+      chipsShift: Math.abs(chipsRect.top - beforeChipsTop),
+      toolbarShift: Math.abs(toolbarRect.top - beforeToolbarTop),
+      coveredByBar: hitsOn(overview) && hitsOn(toolbar),
+      alpha: Math.min(alphaOf(head), alphaOf(overview), alphaOf(toolbar)),
+    };
   });
 }
 
 async function expectToolbarPinned(page: Page) {
+  await expect(main(page).locator(".hm-overview")).toBeVisible();
+  await expect(main(page).locator(".hm-overview-chips")).toBeVisible();
   await expect(main(page).locator(".hm-toolbar")).toBeVisible();
   const pinned = await scrollToolbarScroller(page);
   expect(pinned.scrolledPastBar).toBeGreaterThan(40);
   expect(pinned.gap).toBeLessThanOrEqual(1);
+  if (pinned.restingOffset <= 1) {
+    expect(pinned.overviewShift).toBeLessThanOrEqual(1);
+    expect(pinned.chipsShift).toBeLessThanOrEqual(1);
+    expect(pinned.toolbarShift).toBeLessThanOrEqual(1);
+  }
   expect(pinned.coveredByBar).toBe(true);
   expect(pinned.alpha).toBe(1);
 }

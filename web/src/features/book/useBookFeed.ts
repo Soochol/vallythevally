@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -19,6 +20,7 @@ export interface BookFeed {
   readonly previousClose: number | null;
   readonly dayPrices: DayPrices;
   readonly connected: boolean;
+  readonly downReason: FeedCloseReason | null;
   readonly rejected: SubErrorCode | null;
   readonly snapshotFailed: boolean;
   readonly retry: () => void;
@@ -31,11 +33,12 @@ interface Live {
   readonly book: BookState;
   readonly afterHours: AfterHoursState | null;
   readonly linkLive: boolean;
+  readonly downReason: FeedCloseReason | null;
   readonly socketOpen: boolean;
   readonly rejected: SubErrorCode | null;
 }
 
-const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, socketOpen, rejected: null });
+const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
 
 const sameTarget = (state: Live, code: SymbolCode, venue: Venue) => state.code === code && state.venue === venue;
 
@@ -48,6 +51,7 @@ function alignSession(state: Live, code: SymbolCode, venue: Venue, epoch: number
     book: resumeBook(state.book),
     afterHours: resumeAfterHours(state.afterHours),
     linkLive: true,
+    downReason: null,
     rejected: null,
   };
 }
@@ -76,10 +80,13 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
         return book === state.book ? state : { ...state, book };
       });
       else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
-      else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.rejected === null ? state : { ...state, linkLive: true, rejected: null }));
-      else if (m.type === "feed_link") update((state) => (state.linkLive === m.live ? state : { ...state, linkLive: m.live }));
+      else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
+      else if (m.type === "feed_link") update((state) => {
+        const downReason = m.live ? null : (m.reason ?? null);
+        return state.linkLive === m.live && state.downReason === downReason ? state : { ...state, linkLive: m.live, downReason };
+      });
       else if (m.type === "sub_error") update((state) => (state.rejected === m.code ? state : { ...state, rejected: m.code }));
-      else if (m.type === "resync") update((state) => (state.rejected === null ? state : { ...state, rejected: null }));
+      else if (m.type === "resync") update((state) => (state.downReason === null && state.rejected === null ? state : { ...state, downReason: null, rejected: null }));
     });
     return () => {
       stopWatch();
@@ -128,6 +135,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   const book = matched ? live.book : EMPTY_BOOK;
   const afterHours = matched ? live.afterHours : null;
   const connected = matched ? live.socketOpen && live.linkLive : live.socketOpen;
+  const downReason = matched && !live.linkLive ? live.downReason : null;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
@@ -138,6 +146,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     previousClose: summary.data?.previousClose ?? null,
     dayPrices,
     connected,
+    downReason,
     rejected,
     snapshotFailed: snapshot.isError && book.phase === "empty",
     retry,

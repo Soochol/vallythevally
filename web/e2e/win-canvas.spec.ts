@@ -630,3 +630,55 @@ test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   }, { tx: probeBox.x + probeBox.width - 11, ty: probeBox.y + 1, rx: probeBox.x + probeBox.width - 1, ry: probeBox.y + 11 });
   expect(edgeProbe).toEqual({ topHandle: "n", rightHandle: "e" });
 });
+
+test("항상 위를 켠 창은 다른 일반 창을 눌러도 위에 머물고 끄면 일반 창 순서로 돌아간다", async ({ page, scenario }) => {
+  seedCanvas(scenario);
+  await page.goto("/");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+
+  const zIndexOf = (id: string) => frame(page, id).evaluate((el) => Number(el.style.zIndex));
+  const pinA = frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위" });
+  const pinWatch = frame(page, "watchlist").getByRole("button", { name: "관심종목 항상 위" });
+
+  const clickUncoveredCell1 = async () => {
+    const box = await boxOf(frame(page, "cell-1"));
+    await page.mouse.click(box.x + box.width - 40, box.y + box.height - 40);
+  };
+
+  await expect(pinA).toHaveAttribute("aria-pressed", "false");
+  await pinA.click();
+  await expect(frame(page, "cell-0")).toHaveAttribute("data-always-on-top", "");
+  await expect(frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위 해제" })).toHaveAttribute("aria-pressed", "true");
+  expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
+
+  await clickUncoveredCell1();
+  await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
+  expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
+
+  await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toEqual(["cell-0"]);
+  await page.reload();
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(frame(page, "cell-0")).toHaveAttribute("data-always-on-top", "");
+  expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
+
+  await pinWatch.click();
+  await expect(frame(page, "watchlist")).toHaveAttribute("data-always-on-top", "");
+  expect(await zIndexOf("watchlist")).toBeGreaterThan(await zIndexOf("cell-0"));
+  expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
+
+  await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
+  expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("watchlist"));
+  expect(await zIndexOf("watchlist")).toBeGreaterThan(await zIndexOf("cell-1"));
+
+  await frame(page, "watchlist").getByRole("button", { name: "관심종목 닫기" }).click();
+  await expect(frame(page, "watchlist")).toHaveCount(0);
+  await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toEqual(["cell-0"]);
+
+  await frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위 해제" }).click();
+  await expect(frame(page, "cell-0")).not.toHaveAttribute("data-always-on-top");
+  await expect(frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위" })).toHaveAttribute("aria-pressed", "false");
+  await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toBeUndefined();
+
+  await clickUncoveredCell1();
+  expect(await zIndexOf("cell-1")).toBeGreaterThan(await zIndexOf("cell-0"));
+});

@@ -2,6 +2,7 @@ use contract::device::{DeviceKeyBinding, DeviceKeyFingerprint, DevicePublicKey, 
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, EnvelopeError, EnvelopeNonce, KeyBundle, KeyBundleError, RecipientKeyId, SealPurpose, SealedEnvelope, TokenProof, VaultReturnKey, ENVELOPE_MAX_LIFETIME_SECS, GatewayKeyCertificate, GatewayPublicKey, RootPublicKey, RootSignature};
 use contract::feed::*;
 use contract::gateway::*;
+use contract::ingest::{DemandKey, MarketData};
 use contract::secret::SecretText;
 use contract::ticket::*;
 use contract::{Broker, DecodeError, EncodeError, SymbolCode};
@@ -66,6 +67,56 @@ fn frames() -> Vec<FeedFrame> {
                 bars: (0..MAX_MINUTE_BARS as i64).map(|i| MinuteBar { start_ms: 1_764_460_800_000 + i * MINUTE_MS, open: 71_000, high: 72_000, low: 70_000, close: 71_500, volume: u64::MAX - i as u64 }).collect(),
             }),
         },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(101),
+            sequence: Sequence(12),
+            body: FeedBody::Index(IndexState { at_ms: 1_764_460_800_000, level_centi: 254_321, change_centi: Some(-1_234), cumulative_volume: 456_789_012 }),
+        },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(7),
+            sequence: Sequence(13),
+            body: FeedBody::Program(vec![
+                ProgramRow { at_ms: 1_764_460_800_000, price: Some(71_500), sell_qty: 100, sell_amount_mw: 7, buy_qty: 200, buy_amount_mw: 14, net_qty: 100, net_qty_change: -50, net_amount_mw: 7, net_amount_change_mw: -3 },
+                ProgramRow { at_ms: 1_764_460_801_000, price: None, sell_qty: 0, sell_amount_mw: 0, buy_qty: 0, buy_amount_mw: 0, net_qty: -1, net_qty_change: -2, net_amount_mw: -3, net_amount_change_mw: -4 },
+            ]),
+        },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(7),
+            sequence: Sequence(14),
+            body: FeedBody::Brokers(BrokersState {
+                at_ms: 1_764_460_800_000,
+                sells: vec![BrokerRow { code: "001".to_owned(), name: "미래에셋".to_owned(), cumulative_qty: 120_000, change_qty: -4_500 }],
+                buys: vec![BrokerRow { code: "044".to_owned(), name: "JP모간".to_owned(), cumulative_qty: 230_000, change_qty: 8_200 }],
+                foreign_net: Some(-50_000),
+                foreign_change: Some(1_000),
+            }),
+        },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(7),
+            sequence: Sequence(15),
+            body: FeedBody::AfterHours(AfterHoursState { at_ms: 1_764_460_800_000, total_ask: 12_345, total_bid: 67_890 }),
+        },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(999),
+            sequence: Sequence(16),
+            body: FeedBody::Vi(ViFrame {
+                reset: true,
+                rows: vec![
+                    ViRow { code: "005930".to_owned(), market: ViMarket::Krx, active: true, direction: Some(ViDirection::Up), trigger_price: Some(78_500), base: Some(71_000), triggered_at_ms: Some(1_764_460_800_000), released_at_ms: None },
+                    ViRow { code: "000660".to_owned(), market: ViMarket::Nxt, active: false, direction: None, trigger_price: None, base: None, triggered_at_ms: None, released_at_ms: Some(1_764_460_920_000) },
+                ],
+            }),
+        },
     ]
 }
 
@@ -105,7 +156,7 @@ fn unknown_feed_tags_are_rejected() {
     let cases = [
         (0, 9, DecodeError::UnknownVersion(9)),
         (1, 7, DecodeError::UnknownTag { field: "kind", value: 7 }),
-        (2, 9, DecodeError::UnknownTag { field: "channel", value: 9 }),
+        (2, 10, DecodeError::UnknownTag { field: "channel", value: 10 }),
         (3, 9, DecodeError::UnknownTag { field: "venue", value: 9 }),
         (FEED_HEADER_BYTES + 2 + 16, 9, DecodeError::UnknownTag { field: "side", value: 9 }),
     ];
@@ -161,7 +212,73 @@ fn feed_control_messages_round_trip_as_json() {
     assert_eq!(serde_json::to_string(&serde_json::from_str::<FeedClientMessage>(subscribe).unwrap()).unwrap(), subscribe);
     let server = FeedServerMessage::Subscribed { channel: FeedChannel::Book, venue: FeedVenue::Krx, symbol: symbol("005930"), symbol_id: SymbolId(7), epoch: 3 };
     assert_eq!(serde_json::to_string(&server).unwrap(), r#"{"type":"subscribed","channel":"book","venue":"krx","symbol":"005930","symbolId":7,"epoch":3}"#);
+    let rejected = FeedServerMessage::Rejected { channel: FeedChannel::Program, venue: FeedVenue::Nxt, symbol: symbol("005930"), reason: FeedRejectReason::UnsupportedStream };
+    let rejected_text = serde_json::to_string(&rejected).unwrap();
+    assert_eq!(rejected_text, r#"{"type":"rejected","channel":"program","venue":"nxt","symbol":"005930","reason":"unsupported_stream"}"#);
+    assert_eq!(serde_json::from_str::<FeedServerMessage>(&rejected_text).unwrap(), rejected);
+    let closing = FeedServerMessage::Closing { reason: FeedCloseReason::ConnectionLimit };
+    let closing_text = serde_json::to_string(&closing).unwrap();
+    assert_eq!(closing_text, r#"{"type":"closing","reason":"connection_limit"}"#);
+    assert_eq!(serde_json::from_str::<FeedServerMessage>(&closing_text).unwrap(), closing);
     assert!(serde_json::from_str::<FeedClientMessage>(r#"{"type":"subscribe","channel":"book","venue":"krx","symbol":"005930;"}"#).is_err());
+}
+
+#[test]
+fn market_data_keys_bind_the_new_channels_to_combined_and_vi_all() {
+    let cases = [
+        (MarketData::Index { symbol: symbol("IDX:001"), state: IndexState { at_ms: 1, level_centi: 250_000, change_centi: None, cumulative_volume: 10 } }, DemandKey { symbol: symbol("IDX:001"), channel: FeedChannel::Index, venue: FeedVenue::Combined }),
+        (MarketData::Program { symbol: symbol("005930"), rows: vec![] }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::Program, venue: FeedVenue::Combined }),
+        (MarketData::Brokers { symbol: symbol("005930"), state: BrokersState { at_ms: 1, sells: vec![], buys: vec![], foreign_net: None, foreign_change: None } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::Brokers, venue: FeedVenue::Combined }),
+        (MarketData::AfterHours { symbol: symbol("005930"), state: AfterHoursState { at_ms: 1, total_ask: 1, total_bid: 2 } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined }),
+        (MarketData::Vi { reset: true, rows: vec![] }, DemandKey::vi()),
+    ];
+    for (data, expected) in cases {
+        assert_eq!(data.key(), expected);
+    }
+    assert_eq!(DemandKey::vi(), DemandKey { symbol: symbol(VI_STREAM_SYMBOL), channel: FeedChannel::Vi, venue: FeedVenue::Combined });
+}
+
+#[test]
+fn supported_stream_rules_reject_quote_and_validate_shapes() {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
+        for venue in FeedVenue::ALL {
+            assert!(is_supported_stream(channel, venue, &symbol("005930")));
+            assert!(!is_supported_stream(channel, venue, &symbol("IDX:001")));
+            assert!(!is_supported_stream(channel, venue, &symbol(VI_STREAM_SYMBOL)));
+        }
+    }
+    for venue in FeedVenue::ALL {
+        assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("005930")));
+        assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("IDX:001")));
+    }
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+        assert!(is_supported_stream(channel, FeedVenue::Combined, &symbol("005930")));
+        assert!(!is_supported_stream(channel, FeedVenue::Krx, &symbol("005930")));
+        assert!(!is_supported_stream(channel, FeedVenue::Nxt, &symbol("005930")));
+    }
+    assert!(is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &symbol("IDX:001")));
+    assert!(!is_supported_stream(FeedChannel::Index, FeedVenue::Krx, &symbol("IDX:001")));
+    assert!(is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &symbol(VI_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Vi, FeedVenue::Krx, &symbol(VI_STREAM_SYMBOL)));
+}
+
+#[test]
+fn broker_name_preserves_leading_utf8_bom() {
+    let frame = FeedFrame {
+        kind: FrameKind::Snapshot,
+        venue: FeedVenue::Combined,
+        symbol: SymbolId(1),
+        sequence: Sequence(1),
+        body: FeedBody::Brokers(BrokersState {
+            at_ms: 1_764_460_800_000,
+            sells: vec![BrokerRow { code: "001".into(), name: "\u{FEFF}키움증권".into(), cumulative_qty: 10, change_qty: 1 }],
+            buys: Vec::new(),
+            foreign_net: None,
+            foreign_change: None,
+        }),
+    };
+    let encoded = frame.to_bytes().unwrap();
+    assert_eq!(FeedFrame::decode(&encoded).unwrap(), frame);
 }
 
 fn account(byte: u8) -> AccountId {

@@ -814,7 +814,7 @@
   --mk-bar-bg: var(--glass-solid);
 }
 
-[data-style="glass"] .hm-toolbar {
+[data-style="glass"] .hm-pinned-scope {
   --hm-bar-bg: var(--glass-solid);
 }
 

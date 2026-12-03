@@ -4,7 +4,7 @@ import type { ClientMessage } from "./generated/ClientMessage";
 import type { ConnectionStatus } from "./generated/ConnectionStatus";
 import type { ServerMessage } from "./generated/ServerMessage";
 import type { Quote } from "./generated/Quote";
-import { type Connection, type Connect, type FeedEvent, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents } from "./socket";
+import { type Connection, type Connect, type FeedEvent, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents, type ViEvent } from "./socket";
 
 const LIVE: ConnectionStatus = { realtime: "live", since: 1_000, backfilling: false };
 const key: SeriesKey = { symbol: "005930", venue: "combined", period: "1m" };
@@ -359,5 +359,41 @@ describe("MarketSocket", () => {
     expect(routed).toEqual(["005930|1m|s1"]);
     expect(stopped).toBe(1);
     expect(last().sent).toEqual([{ type: "subscribe", sub: "s2", symbol: "005930", venue: "krx", period: "D" }]);
+  });
+
+  test("VI 경로를 꽂으면 등록된 onVi 구독자에 전달하고 소켓의 VI와 겹치지 않는다", () => {
+    const { socket, last } = setup();
+    socket.start();
+    last().receive(hello());
+    const heard: ViEvent[] = [];
+    const off = socket.onVi((event) => heard.push(event));
+    let emitRoute: ((event: ViEvent) => void) | null = null;
+    let starts = 0;
+    let stops = 0;
+    socket.routeVi({
+      subscribe: (emit) => {
+        starts++;
+        emitRoute = emit;
+        return () => stops++;
+      },
+    });
+    expect(starts).toBe(1);
+    const state = { symbol: "005930", market: "krx" as const, active: true, direction: "up" as const, triggerPrice: 77_000, base: 70_000, triggeredAt: 1_000, releasedAt: null };
+    last().receive({ type: "vi_snapshot", states: [state] });
+    last().receive({ type: "vi_update", state });
+    expect(heard).toEqual([]);
+
+    emitRoute!({ type: "vi_snapshot", states: [state] });
+    expect(heard).toEqual([{ type: "vi_snapshot", states: [state] }]);
+
+    off();
+    expect(stops).toBe(1);
+    const off2 = socket.onVi((event) => heard.push(event));
+    expect(starts).toBe(2);
+    socket.routeVi(null);
+    expect(stops).toBe(2);
+    last().receive({ type: "vi_update", state });
+    expect(heard).toEqual([{ type: "vi_snapshot", states: [state] }, { type: "vi_reset" }, { type: "vi_update", state }]);
+    off2();
   });
 });

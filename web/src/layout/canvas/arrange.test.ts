@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { windowId } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { bringToFront, fitCanvas, placeNewWindow, rectsForArea, tidyWindows } from "./arrange";
+import { bringToFront, fitCanvas, isAlwaysOnTop, placeNewWindow, rectsForArea, setAlwaysOnTop, tidyWindows, toggleAlwaysOnTop, windowLayers } from "./arrange";
 import { countOverlaps, minWindowSize, toPx, toRatio, type Area } from "./geometry";
 import { area, AREA, expectHeadInArea, expectInside, expectPlacementInvariants, expectRectClose, win, WINDOWS } from "./testing";
 
@@ -127,6 +127,98 @@ describe("맨 앞으로", () => {
   test("이미 맨 앞이거나 순서에 없는 창이면 같은 참조를 돌려준다", () => {
     expect(bringToFront(placement, id("c"))).toBe(placement);
     expect(bringToFront(placement, id("gone"))).toBe(placement);
+  });
+});
+
+describe("항상 위", () => {
+  const base: CanvasPlacement = {
+    rects: {
+      [id("a")]: ratio({ x: 0, y: 0, w: 400, h: 300 }),
+      [id("b")]: ratio({ x: 100, y: 50, w: 400, h: 300 }),
+      [id("c")]: ratio({ x: 200, y: 100, w: 400, h: 300 }),
+      [id("d")]: ratio({ x: 300, y: 150, w: 400, h: 300 }),
+    },
+    order: [id("a"), id("b"), id("c"), id("d")],
+  };
+
+  test("항상 위를 켜면 즉시 맨 앞으로 올라가고 일반 창을 앞으로 올려도 항상 위 창 아래에 머문다", () => {
+    const pinned = toggleAlwaysOnTop(base, id("a"));
+    expect(isAlwaysOnTop(pinned, id("a"))).toBe(true);
+    expect(pinned.alwaysOnTop).toEqual([id("a")]);
+    expect(pinned.order).toEqual([id("b"), id("c"), id("d"), id("a")]);
+
+    const raisedNormal = bringToFront(pinned, id("b"));
+    expect(raisedNormal.order).toEqual([id("c"), id("d"), id("b"), id("a")]);
+    expect(raisedNormal.alwaysOnTop).toEqual([id("a")]);
+    expect(bringToFront(raisedNormal, id("b"))).toBe(raisedNormal);
+
+    const layers = windowLayers(raisedNormal);
+    expect(layers.get(id("a"))!).toBeGreaterThan(layers.get(id("b"))!);
+    expect(layers.get(id("b"))!).toBeGreaterThan(layers.get(id("d"))!);
+  });
+
+  test("항상 위 창이 여러 개이면 그중 앞으로 올린 창이 항상 위 대역의 맨 앞에 선다", () => {
+    const one = setAlwaysOnTop(base, id("a"), true);
+    const two = setAlwaysOnTop(one, id("b"), true);
+    expect(two.order).toEqual([id("c"), id("d"), id("a"), id("b")]);
+    expect(two.alwaysOnTop).toEqual([id("a"), id("b")]);
+
+    const raisedA = bringToFront(two, id("a"));
+    expect(raisedA.order).toEqual([id("c"), id("d"), id("b"), id("a")]);
+    expect(raisedA.alwaysOnTop).toEqual([id("b"), id("a")]);
+
+    const raisedC = bringToFront(raisedA, id("c"));
+    expect(raisedC.order).toEqual([id("d"), id("c"), id("b"), id("a")]);
+    expect(raisedC.alwaysOnTop).toEqual([id("b"), id("a")]);
+
+    const layers = windowLayers(raisedC);
+    expect(layers.get(id("a"))!).toBeGreaterThan(layers.get(id("b"))!);
+    expect(layers.get(id("b"))!).toBeGreaterThan(layers.get(id("c"))!);
+    expect(layers.get(id("c"))!).toBeGreaterThan(layers.get(id("d"))!);
+  });
+
+  test("항상 위를 끄면 일반 창 대역의 맨 앞으로 복귀하고 빈 alwaysOnTop은 생략된다", () => {
+    const two = setAlwaysOnTop(setAlwaysOnTop(base, id("a"), true), id("b"), true);
+    const unpinnedB = toggleAlwaysOnTop(two, id("b"));
+    expect(unpinnedB.order).toEqual([id("c"), id("d"), id("b"), id("a")]);
+    expect(unpinnedB.alwaysOnTop).toEqual([id("a")]);
+
+    const unpinnedAll = toggleAlwaysOnTop(unpinnedB, id("a"));
+    expect(unpinnedAll.order).toEqual([id("c"), id("d"), id("b"), id("a")]);
+    expect(unpinnedAll.alwaysOnTop).toBeUndefined();
+    expect(Object.hasOwn(unpinnedAll, "alwaysOnTop")).toBe(false);
+
+    const raisedB = bringToFront(unpinnedAll, id("b"));
+    expect(raisedB.order).toEqual([id("c"), id("d"), id("a"), id("b")]);
+    const layers = windowLayers(raisedB);
+    expect(layers.get(id("b"))!).toBeGreaterThan(layers.get(id("a"))!);
+  });
+
+  test("창을 닫거나 새 창을 더할 때 fitCanvas가 alwaysOnTop을 정리하고 레이어 순서를 유지한다", () => {
+    const windows = [win("a", "chart"), win("b", "watchlist"), win("c", "screener")];
+    const start: CanvasPlacement = {
+      rects: { [id("a")]: base.rects[id("a")]!, [id("b")]: base.rects[id("b")]! },
+      order: [id("b"), id("a")],
+      alwaysOnTop: [id("a")],
+    };
+    const withNew = fitCanvas(start, windows, AREA);
+    expect(withNew.order).toEqual([id("b"), id("c"), id("a")]);
+    expect(withNew.alwaysOnTop).toEqual([id("a")]);
+
+    const closed = fitCanvas(withNew, [win("b", "watchlist"), win("c", "screener")], AREA);
+    expect(closed.order).toEqual([id("b"), id("c")]);
+    expect(closed.alwaysOnTop).toBeUndefined();
+    expect(Object.hasOwn(closed, "alwaysOnTop")).toBe(false);
+  });
+
+  test("최대화 창은 항상 위 창보다 위에 놓이되 안전한 z-index 범위를 유지한다", () => {
+    const pinned = setAlwaysOnTop(base, id("a"), true);
+    const layers = windowLayers(pinned, id("c"));
+    expect(layers.get(id("c"))).toBe(5);
+    expect(layers.get(id("a"))).toBe(4);
+    expect(layers.get(id("c"))!).toBeGreaterThan(layers.get(id("a"))!);
+    expect(layers.get(id("a"))!).toBeGreaterThan(layers.get(id("d"))!);
+    for (const value of layers.values()) expect(value).toBeLessThan(50);
   });
 });
 

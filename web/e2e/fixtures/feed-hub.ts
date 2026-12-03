@@ -5,6 +5,7 @@ import type { BrowserContext, Route } from "@playwright/test";
 import type { FeedClientMessage } from "../../src/api/generated/contract/FeedClientMessage";
 import type { FeedFrame } from "../../src/api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../../src/api/generated/contract/FeedServerMessage";
+import type { ViRow } from "../../src/api/generated/contract/ViRow";
 import { encodeFeedFrame } from "../../src/feed/frame";
 import type { StreamRef } from "../../src/feed/protocol";
 
@@ -38,8 +39,12 @@ export class HubConnection {
     this.write(0x2, Buffer.from(encodeFeedFrame(frame)));
   }
 
-  close(): void {
-    this.write(0x8, Buffer.from([0x03, 0xe8]));
+  close(code = 1000, reason = ""): void {
+    const text = Buffer.from(reason, "utf8");
+    const payload = Buffer.alloc(2 + text.length);
+    payload.writeUInt16BE(code, 0);
+    text.copy(payload, 2);
+    this.write(0x8, payload);
     this.socket.end();
   }
 
@@ -82,6 +87,7 @@ export class FakeFeedHub {
   readonly issued: string[] = [];
   readonly bindings: string[] = [];
   readonly epoch = 41;
+  rejectConnectionLimit = false;
   private readonly symbolIds = new Map<string, number>();
   private readonly rings = new Map<string, FeedFrame[]>();
 
@@ -102,7 +108,11 @@ export class FakeFeedHub {
       }
       const accept = createHash("sha1").update(`${request.headers["sec-websocket-key"]}${WS_GUID}`).digest("base64");
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-      hub.connections.push(new HubConnection(ticket, socket, (connection, message) => hub.onMessage(connection, message)));
+      const connection = new HubConnection(ticket, socket, (conn, message) => hub.onMessage(conn, message));
+      hub.connections.push(connection);
+      if (hub.rejectConnectionLimit) {
+        connection.close(4029, "connection_limit");
+      }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     return hub;
@@ -164,6 +174,9 @@ export class FakeFeedHub {
       this.issued.push(ticket);
       return json(route, 200, { ticket, audience: "rt", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: null });
     });
+    await context.routeWebSocket((url) => url.href.startsWith(this.url), (ws) => {
+      ws.connectToServer();
+    });
   }
 
   private onMessage(connection: HubConnection, message: FeedClientMessage): void {
@@ -184,9 +197,24 @@ export class FakeFeedHub {
       for (const frame of ring.slice(after)) connection.sendFrame(frame);
       return;
     }
-    const body: FeedFrame["body"] = last.body.channel === "trades" ? { channel: "trades", data: ring.flatMap((frame) => (frame.body.channel === "trades" ? frame.body.data : [])) } : last.body;
+    const body = snapshotBody(last.body, ring);
     connection.sendFrame({ ...last, kind: "snapshot", body });
   }
+}
+
+function snapshotBody(last: FeedFrame["body"], ring: readonly FeedFrame[]): FeedFrame["body"] {
+  if (last.channel === "trades") return { channel: "trades", data: ring.flatMap((frame) => (frame.body.channel === "trades" ? frame.body.data : [])) };
+  if (last.channel === "program") return { channel: "program", data: ring.flatMap((frame) => (frame.body.channel === "program" ? frame.body.data : [])) };
+  if (last.channel === "vi") {
+    const byKey = new Map<string, ViRow>();
+    for (const frame of ring) {
+      if (frame.body.channel !== "vi") continue;
+      if (frame.body.data.reset) byKey.clear();
+      for (const row of frame.body.data.rows) byKey.set(`${row.code}|${row.market}`, row);
+    }
+    return { channel: "vi", data: { reset: true, rows: [...byKey.values()] } };
+  }
+  return last;
 }
 
 const keyOf = (stream: StreamRef) => `${stream.channel}|${stream.venue}|${stream.symbol}`;
@@ -220,6 +248,12 @@ export async function showFeedHubMeta(context: BrowserContext, url: string): Pro
       observer.observe(document, { childList: true, subtree: true });
     }
   }, url);
+}
+
+export async function disableSharedWorker(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    Object.defineProperty(globalThis, "SharedWorker", { value: undefined, configurable: true });
+  });
 }
 
 export async function setVisible(page: { evaluate<T>(fn: (visible: boolean) => T, arg: boolean): Promise<T> }, visible: boolean): Promise<void> {
