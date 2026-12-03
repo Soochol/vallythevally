@@ -1,8 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ORDERS_QUERY_KEY } from "../api/system";
+import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flow";
+import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
+import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
@@ -10,6 +13,7 @@ import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 import type { VaultLocation } from "./config";
+import { publicWizardFacts } from "./vaultDriver";
 
 export const END_LEASE_ATTEMPTS = 3;
 
@@ -107,8 +111,30 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     }
   };
 
+  const closeDialog = useSelectionStore((s) => s.closeDialog);
+  const savedProgress = readWizardProgress();
+  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, null, null));
+
+  const launchWizard = () => {
+    closeDialog();
+    openKeyWizard();
+  };
+
   return (
     <div className="flex flex-col gap-3" data-testid="key-connect">
+      {status !== null && status.keys === 0 && (
+        <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line bg-surface p-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="text-m font-semibold">
+              {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음이라면 마법사로 차례대로 연결하세요"}
+            </h3>
+            <p className="text-s text-text-2">출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다.</p>
+          </div>
+          <button type="button" className="btn-primary" onClick={launchWizard}>
+            {pausedStep > 1 ? "이어서 하기" : "키 등록 마법사 열기"}
+          </button>
+        </section>
+      )}
       <iframe ref={frame} title="증권사 키 금고" src={vault.url} referrerPolicy="no-referrer" className="h-80 w-full rounded-m border border-line bg-surface" />
       <div className="flex items-center gap-3">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>

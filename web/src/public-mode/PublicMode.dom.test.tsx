@@ -9,9 +9,11 @@ import { useSelectionStore } from "../stores/selection";
 import { resetDomAfterEach } from "../test/domSetup";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
+import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
 import { PublicUnavailable } from "./PublicUnavailable";
 import { useServerModeStore } from "./serverMode";
+import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };
 
@@ -131,4 +133,40 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   await expect(getJson("/api/rankings-signed-out")).rejects.toMatchObject({ code: "signed_out" });
   expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
   expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
+});
+
+test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 4단계 마법사와 출구 IP를 표시한다", async () => {
+  sessionStorage.clear();
+  useWizardStore.getState().show();
+  const { client, unmount } = renderWithProviders(<PublicSetupWizard />);
+  expect(screen.getByText(/지금은 연결 단계가 없습니다/)).toBeTruthy();
+  unmount();
+
+  const vaultMeta = document.createElement("meta");
+  vaultMeta.name = "tikk-vault";
+  vaultMeta.content = "https://vault.tikk.test/vault.html";
+  const gwMeta = document.createElement("meta");
+  gwMeta.name = "tikk-gw";
+  gwMeta.content = "wss://gw.tikk.test/v1/gateway";
+  document.head.append(vaultMeta, gwMeta);
+
+  try {
+    stubFetch(({ pathname }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24", "203.0.113.25"], assignment: "register_all" } };
+      return { body: {} };
+    });
+
+    const rendered = renderWithProviders(<PublicSetupWizard />);
+    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
+    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    expect(screen.getByText("203.0.113.25")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(false);
+    rendered.client.clear();
+  } finally {
+    vaultMeta.remove();
+    gwMeta.remove();
+  }
+  client.clear();
 });

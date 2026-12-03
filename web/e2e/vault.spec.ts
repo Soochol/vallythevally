@@ -271,7 +271,13 @@ test("금고 되살리기 화면에서 비밀번호 분실 초기화를 누르�
 
   await sync.getByRole("button", { name: "이 기기로 되살리기" }).click();
   await frame.getByRole("button", { name: /동기화 금고 초기화/ }).click();
-  await expect(sync.getByRole("alert")).toContainText("동기화 금고 초기화를 요청했습니다");
+  const resetDialog = page.getByRole("alertdialog", { name: "동기화 금고를 초기화합니다" });
+  await expect(resetDialog).toBeVisible();
+  await expect(resetDialog).toContainText("남는 것");
+  await expect(resetDialog).toContainText("사라지는 것");
+  await resetDialog.getByRole("button", { name: "동기화 금고 초기화" }).click();
+  await expect(sync.getByTestId("vault-sync-status")).toHaveText("꺼짐");
+  expect(gateway.blob).toBeNull();
 
   await context.route(`${GATEWAY_ORIGIN}/v1/keys`, (route) => {
     if (route.request().method() === "OPTIONS") {
