@@ -17,7 +17,7 @@ export interface BookView {
 
 export type BookState =
   | { readonly phase: "empty" }
-  | { readonly phase: "snapshot"; readonly view: BookView }
+  | { readonly phase: "snapshot"; readonly view: BookView; readonly liveBaseline?: boolean }
   | { readonly phase: "live"; readonly view: BookView };
 
 export const EMPTY_BOOK: BookState = { phase: "empty" };
@@ -49,20 +49,79 @@ function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): U
   return kstMidnight + hours * 3600 + minutes * 60 + seconds - KST_OFFSET_SECONDS;
 }
 
+function hasLevels(view: BookView): boolean {
+  return view.asks.length > 0 || view.bids.length > 0;
+}
+
+function zeroChangeLevels(levels: readonly BookLevel[]): readonly BookLevel[] {
+  return levels.every((level) => level.change === 0) ? levels : withChange(null, levels);
+}
+
+function sameExpected(a: BookView["expected"], b: BookView["expected"]): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return a.price === b.price && a.qty === b.qty;
+}
+
+function retainPreviousLevels(previous: BookView, next: BookView): BookView {
+  if (hasLevels(next)) return next;
+  if (!hasLevels(previous)) {
+    return previous.t === next.t
+      && previous.totalAsk === next.totalAsk
+      && previous.totalBid === next.totalBid
+      && sameExpected(previous.expected, next.expected)
+      ? previous
+      : next;
+  }
+  const asks = zeroChangeLevels(previous.asks);
+  const bids = zeroChangeLevels(previous.bids);
+  if (asks === previous.asks && bids === previous.bids && previous.t === next.t && sameExpected(previous.expected, next.expected)) {
+    return previous;
+  }
+  return {
+    t: next.t,
+    asks,
+    bids,
+    totalAsk: previous.totalAsk,
+    totalBid: previous.totalBid,
+    expected: next.expected,
+  };
+}
+
+export function resumeBook(state: BookState): BookState {
+  if (state.phase === "empty") return state;
+  if (!hasLevels(state.view)) return EMPTY_BOOK;
+  const asks = zeroChangeLevels(state.view.asks);
+  const bids = zeroChangeLevels(state.view.bids);
+  const liveBaseline = state.phase === "live" || state.liveBaseline === true;
+  if (state.phase === "snapshot" && asks === state.view.asks && bids === state.view.bids && Boolean(state.liveBaseline) === liveBaseline) {
+    return state;
+  }
+  return {
+    phase: "snapshot",
+    view: asks === state.view.asks && bids === state.view.bids ? state.view : { ...state.view, asks, bids },
+    liveBaseline,
+  };
+}
+
 export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: UnixSeconds | null = null): BookState {
   if (state.phase === "live") return state;
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
-  return {
-    phase: "snapshot",
-    view: {
-      asks: withChange(null, book.asks),
-      bids: withChange(null, book.bids),
-      totalAsk: book.totalAskQuantity,
-      totalBid: book.totalBidQuantity,
-      expected,
-      t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
-    },
+  const next: BookView = {
+    asks: withChange(null, book.asks),
+    bids: withChange(null, book.bids),
+    totalAsk: book.totalAskQuantity,
+    totalBid: book.totalBidQuantity,
+    expected,
+    t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
   };
+  if (state.phase === "snapshot") {
+    const view = retainPreviousLevels(state.view, next);
+    if (view === state.view) return state;
+    const liveBaseline = hasLevels(next) ? false : state.liveBaseline === true;
+    return { phase: "snapshot", view, liveBaseline };
+  }
+  return { phase: "snapshot", view: next, liveBaseline: false };
 }
 
 function keepingBlankedDepths(previous: readonly RawLevel[] | null, frame: FeedBook["asks"], direction: 1 | -1): RawLevel[] {
@@ -79,23 +138,33 @@ function keepingBlankedDepths(previous: readonly RawLevel[] | null, frame: FeedB
 }
 
 export function acceptLive(state: BookState, book: FeedBook): BookState {
-  const previous = state.phase === "live" ? state.view : null;
-  return {
-    phase: "live",
-    view: {
-      t: book.t,
-      asks: withChange(previous?.asks ?? null, keepingBlankedDepths(previous?.asks ?? null, book.asks, 1)),
-      bids: withChange(previous?.bids ?? null, keepingBlankedDepths(previous?.bids ?? null, book.bids, -1)),
-      totalAsk: book.totalAskQty,
-      totalBid: book.totalBidQty,
-      expected: book.expected,
-    },
+  const previousLive = state.phase === "live" || (state.phase === "snapshot" && state.liveBaseline === true) ? state.view : null;
+  const next: BookView = {
+    t: book.t,
+    asks: withChange(previousLive?.asks ?? null, keepingBlankedDepths(previousLive?.asks ?? null, book.asks, 1)),
+    bids: withChange(previousLive?.bids ?? null, keepingBlankedDepths(previousLive?.bids ?? null, book.bids, -1)),
+    totalAsk: book.totalAskQty,
+    totalBid: book.totalBidQty,
+    expected: book.expected,
   };
+  if (!hasLevels(next)) {
+    if (state.phase === "empty") return { phase: "snapshot", view: next, liveBaseline: false };
+    const view = retainPreviousLevels(state.view, next);
+    if (state.phase === "live") return view === state.view ? state : { phase: "live", view };
+    const liveBaseline = hasLevels(view);
+    return view === state.view && Boolean(state.liveBaseline) === liveBaseline ? state : { phase: "snapshot", view, liveBaseline };
+  }
+  return { phase: "live", view: next };
 }
 
 export type AfterHoursState =
   | { readonly source: "snapshot"; readonly totals: AfterHoursTotals }
   | { readonly source: "live"; readonly totals: AfterHoursTotals };
+
+export function resumeAfterHours(state: AfterHoursState | null): AfterHoursState | null {
+  if (state === null || state.source === "snapshot") return state;
+  return { source: "snapshot", totals: state.totals };
+}
 
 export function acceptAfterHoursSnapshot(state: AfterHoursState | null, book: OrderBook, fetchedAt: UnixSeconds): AfterHoursState | null {
   if (state?.source === "live") return state;
