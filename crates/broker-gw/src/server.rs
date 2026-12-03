@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use contract::envelope::GatewayKeyCertificate;
-use contract::gateway::{ConnectRejected, GatewayCall, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
+use contract::gateway::{BrokerRefusal, ConnectRejected, GatewayCall, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
 use contract::ticket::{TicketId, TicketPublicKey};
 use serde::Deserialize;
 
@@ -124,8 +124,8 @@ fn origin_is(headers: &HeaderMap, expected: &str) -> bool {
     headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) == Some(expected)
 }
 
-fn rejected(status: StatusCode, code: GatewayErrorCode) -> (StatusCode, axum::Json<ConnectRejected>) {
-    (status, axum::Json(ConnectRejected { code }))
+fn rejected(status: StatusCode, code: GatewayErrorCode, refusal: Option<BrokerRefusal>) -> (StatusCode, axum::Json<ConnectRejected>) {
+    (status, axum::Json(ConnectRejected { code, refusal }))
 }
 
 fn with_vault_cors(mut response: Response, vault_origin: &str) -> Response {
@@ -168,15 +168,15 @@ async fn preflight<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'stati
     with_vault_cors(response, &gateway.config.vault_origin)
 }
 
-fn connect_status(error: ConnectError) -> (StatusCode, GatewayErrorCode) {
+fn connect_status(error: ConnectError) -> (StatusCode, GatewayErrorCode, Option<BrokerRefusal>) {
     match error {
-        ConnectError::KeyInUse => (StatusCode::CONFLICT, GatewayErrorCode::KeyInUse),
-        ConnectError::Busy => (StatusCode::TOO_MANY_REQUESTS, GatewayErrorCode::RateLimited),
-        ConnectError::Revoked => (StatusCode::CONFLICT, GatewayErrorCode::NotConnected),
-        ConnectError::CellFull => (StatusCode::SERVICE_UNAVAILABLE, GatewayErrorCode::CellFull),
-        ConnectError::InvalidKeys => (StatusCode::BAD_REQUEST, GatewayErrorCode::InvalidKeys),
-        ConnectError::WrongCell => (StatusCode::FORBIDDEN, GatewayErrorCode::Unknown),
-        ConnectError::Broker(code) => (StatusCode::BAD_GATEWAY, code),
+        ConnectError::KeyInUse => (StatusCode::CONFLICT, GatewayErrorCode::KeyInUse, None),
+        ConnectError::Busy => (StatusCode::TOO_MANY_REQUESTS, GatewayErrorCode::RateLimited, None),
+        ConnectError::Revoked => (StatusCode::CONFLICT, GatewayErrorCode::NotConnected, None),
+        ConnectError::CellFull => (StatusCode::SERVICE_UNAVAILABLE, GatewayErrorCode::CellFull, None),
+        ConnectError::InvalidKeys => (StatusCode::BAD_REQUEST, GatewayErrorCode::InvalidKeys, None),
+        ConnectError::WrongCell => (StatusCode::FORBIDDEN, GatewayErrorCode::Unknown, None),
+        ConnectError::Broker { code, refusal } => (StatusCode::BAD_GATEWAY, code, refusal),
     }
 }
 
@@ -196,7 +196,7 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
     }
     let ticket = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer "));
     let Some(ctx) = ticket.and_then(|ticket| gateway.tenant(ticket)) else {
-        return rejected(StatusCode::UNAUTHORIZED, GatewayErrorCode::BadSignature).into_response();
+        return rejected(StatusCode::UNAUTHORIZED, GatewayErrorCode::BadSignature, None).into_response();
     };
     let now_secs = gateway.now_secs();
     let opened = open_keys(&gateway.key, &gateway.replay, body, &ctx, now_secs);
@@ -205,7 +205,7 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
         Err(rejection) => {
             tracing::warn!(?rejection, "키 봉투를 받지 않았다");
             let code = if rejection == EnvelopeRejection::InvalidKeys { GatewayErrorCode::InvalidKeys } else { GatewayErrorCode::EnvelopeRejected };
-            return rejected(StatusCode::BAD_REQUEST, code).into_response();
+            return rejected(StatusCode::BAD_REQUEST, code, None).into_response();
         }
     };
     let return_key = bundle.token_return_key;
@@ -218,9 +218,9 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
             (StatusCode::OK, axum::Json(KeysAccepted { reply: connected.reply, sealed_tokens })).into_response()
         }
         Err(error) => {
-            let (status, code) = connect_status(error);
-            tracing::info!(?code, "키 연결을 거절했다");
-            rejected(status, code).into_response()
+            let (status, code, refusal) = connect_status(error);
+            tracing::info!(?code, ?refusal, "키 연결을 거절했다");
+            rejected(status, code, refusal).into_response()
         }
     }
 }
@@ -275,7 +275,7 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
 async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>, ctx: TenantCtx, mut socket: WebSocket) {
     let attached = gateway.cell.lock().expect("셀 잠금").attach(&ctx);
     let Some(reply) = attached else {
-        let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected })).await;
+        let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected, refusal: None })).await;
         close(&mut socket, NOT_CONNECTED_CLOSE, "not_connected").await;
         return;
     };
@@ -338,7 +338,7 @@ async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 's
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => tracing::warn!(skipped, "계좌 이벤트가 밀려 일부를 버렸다"),
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected })).await;
+                    let _ = socket.send(text(&ConnectRejected { code: GatewayErrorCode::NotConnected, refusal: None })).await;
                     close(&mut socket, NOT_CONNECTED_CLOSE, "not_connected").await;
                     break;
                 }

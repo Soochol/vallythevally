@@ -92,6 +92,13 @@ pub struct KisSent {
 pub struct SyntheticKis {
     pub sent: Mutex<Vec<KisSent>>,
     pub queued: Mutex<VecDeque<(u16, Option<String>, String)>>,
+    pub token_queued: Mutex<VecDeque<Reply>>,
+}
+
+impl SyntheticKis {
+    pub fn queue_token(&self, reply: Reply) {
+        self.token_queued.lock().unwrap().push_back(reply);
+    }
 }
 
 impl KisTransport for SyntheticKis {
@@ -101,7 +108,9 @@ impl KisTransport for SyntheticKis {
         let reply = if req.path == KIS_APPROVAL_PATH {
             (200, None, serde_json::json!({ "approval_key": "SYNTH-KIS-APPROVAL" }).to_string())
         } else if req.path == KIS_TOKEN_PATH {
-            (200, None, serde_json::json!({ "access_token": "SYNTH-KIS-TOKEN", "access_token_token_expired": "2099-12-31 23:59:59", "token_type": "Bearer", "expires_in": 86400 }).to_string())
+            self.token_queued.lock().unwrap().pop_front().unwrap_or_else(|| {
+                (200, None, serde_json::json!({ "access_token": "SYNTH-KIS-TOKEN", "access_token_token_expired": "2099-12-31 23:59:59", "token_type": "Bearer", "expires_in": 86400 }).to_string())
+            })
         } else {
             self.queued.lock().unwrap().pop_front().unwrap_or((500, None, "{}".to_owned()))
         };

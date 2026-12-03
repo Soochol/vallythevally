@@ -21,7 +21,15 @@
 | 409 | `not_connected` | 회수됐다 |
 | 429 | `rate_limited` | 같은 계정의 연결이 진행 중이다 |
 | 503 | `cell_full` | 셀이 다 찼다 |
-| 502 | 증권사 코드 | 토큰 발급이 실패했다 |
+| 502 | 증권사 코드 | 토큰 발급이 실패했다. 아래 표에 드는 거절은 `ConnectRejected.refusal`(`BrokerRefusal`)을 함께 싣고, 증권사 원 숫자 코드는 내보내지 않는다 |
+
+`502` 응답의 `ConnectRejected.refusal` 범주는 다음과 같다.
+
+| `refusal` | `code` | 경우 |
+|---|---|---|
+| `ip_not_registered` | `auth_blocked` | 키움 지정단말기·IP 미등록(8050) |
+| `key_rejected` | `auth_blocked` | 키움 8001·8002·8010·8030 등 그 밖의 인증 차단(`AuthBlocked`), 한투 인증 차단(`AuthBlocked`) |
+| `broker_down` | `broker_unavailable` | 키움 `Transient`·`Protocol`·5xx, 한투 5xx, 전송 실패·토큰 응답 해석 실패 |
 
 `gw` 입장권은 입구에서 한 번만 받는다(입장권 번호를 만료까지 기억). 계좌 WSS는 브라우저가 헤더를 실을 수 없어 입장권을 주소에 싣는데, 주소가 기록에 남아도 다시 쓸 수 없다. 봉투 일회용 값과 입장권 번호는 만료순 표에 두어, 들어올 때마다 만료된 것만 지운다. 봉투를 여는 동안에는 표를 잠그지 않는다.
 

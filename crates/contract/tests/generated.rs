@@ -100,6 +100,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<GatewayEvent>(),
         generated::<GatewayServerMessage>(),
         generated::<ConnectReply>(),
+        generated::<BrokerRefusal>(),
         generated::<ConnectRejected>(),
         generated::<DeviceKeyBinding>(),
         generated::<LoginProvider>(),
