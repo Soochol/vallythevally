@@ -169,7 +169,7 @@ export function conditionNeededBars(condition: BarCondition): number {
         return condition.length + (condition.test.kind === "cross" ? 1 : 0);
       case "ichimoku": {
         const warmup = Math.max(condition.conversion, condition.base, condition.spanB);
-        return warmup + (condition.test.kind === "cloud" ? Math.max(0, condition.displacement - 1) : 1);
+        return warmup + Math.max(0, condition.displacement - 1) + (condition.test.kind === "cross" ? 1 : 0);
       }
     }
   })();
@@ -393,37 +393,45 @@ export interface NextMinuteConfirm {
 }
 
 const REGULAR_OPEN_MIN = 9 * 60;
-const CLOSING_AUCTION_START_MIN = 15 * 60 + 20;
+const CONTINUOUS_END_MIN = 15 * 60 + 20;
 const CLOSING_AUCTION_BAR_MIN = 15 * 60 + 30;
+const REGULAR_SESSION_END_MIN = 15 * 60 + 31;
 const CONFIRM_MARGIN_SEC = 10;
 
-export function nextMinuteConfirm(basis: ScreenerMinuteBasis, asOf: KstDate, mode: MinuteBarMode): NextMinuteConfirm | null {
-  if (mode !== "confirmed" || basis.session !== "open") return null;
+function nextRegularMinuteStart(startMin: number, step: number): number | null {
+  const nextMin = startMin + step;
+  if (nextMin < CONTINUOUS_END_MIN) return nextMin;
+  const closingBucket = CLOSING_AUCTION_BAR_MIN - (CLOSING_AUCTION_BAR_MIN % step);
+  return startMin < closingBucket ? closingBucket : null;
+}
+
+export function nextMinuteConfirm(
+  basis: ScreenerMinuteBasis,
+  asOf: KstDate,
+  mode: MinuteBarMode,
+  collectedAtSec?: UnixSeconds,
+): NextMinuteConfirm | null {
+  if (mode !== "confirmed") return null;
+  const allowClosedPending = basis.session === "closed" && collectedAtSec !== undefined;
+  if (basis.session !== "open" && basis.session !== "closing_auction" && !allowClosedPending) return null;
   const todayMidnightSec = Math.floor(Date.parse(`${asOf}T00:00:00+09:00`) / 1000);
   let earliest: NextMinuteConfirm | null = null;
   for (const item of basis.periods) {
     if (!item.confirmed || !isMinutePeriod(item.period)) continue;
     const step = MINUTE_STEP[item.period];
-    let nextBarStart: UnixSeconds;
-    let confirmSec: UnixSeconds;
-    if (item.barStart < todayMidnightSec) {
-      nextBarStart = todayMidnightSec + REGULAR_OPEN_MIN * 60;
-      confirmSec = todayMidnightSec + (REGULAR_OPEN_MIN + step) * 60 + CONFIRM_MARGIN_SEC;
-    } else {
-      const startMin = Math.floor((item.barStart - todayMidnightSec) / 60);
-      const nextMin = startMin + step;
-      if (nextMin < CLOSING_AUCTION_START_MIN) {
-        nextBarStart = todayMidnightSec + nextMin * 60;
-        const endMin = Math.min(nextMin + step, CLOSING_AUCTION_START_MIN);
-        confirmSec = todayMidnightSec + endMin * 60 + CONFIRM_MARGIN_SEC;
-      } else if (startMin < CLOSING_AUCTION_BAR_MIN) {
-        nextBarStart = todayMidnightSec + CLOSING_AUCTION_BAR_MIN * 60;
-        confirmSec = todayMidnightSec + (CLOSING_AUCTION_BAR_MIN + 1) * 60 + CONFIRM_MARGIN_SEC;
-      } else {
-        continue;
-      }
-    }
-    const candidate: NextMinuteConfirm = { period: item.period, barStart: nextBarStart, confirmAtMs: confirmSec * 1000 };
+    const nextMin =
+      item.barStart < todayMidnightSec
+        ? REGULAR_OPEN_MIN
+        : nextRegularMinuteStart(Math.floor((item.barStart - todayMidnightSec) / 60), step);
+    if (nextMin === null) continue;
+    const endMin = Math.min(nextMin + step, REGULAR_SESSION_END_MIN);
+    const confirmSec = todayMidnightSec + endMin * 60 + CONFIRM_MARGIN_SEC;
+    if (allowClosedPending && collectedAtSec >= confirmSec) continue;
+    const candidate: NextMinuteConfirm = {
+      period: item.period,
+      barStart: todayMidnightSec + nextMin * 60,
+      confirmAtMs: confirmSec * 1000,
+    };
     if (earliest === null || candidate.confirmAtMs < earliest.confirmAtMs) earliest = candidate;
   }
   return earliest;

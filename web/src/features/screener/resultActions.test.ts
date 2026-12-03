@@ -6,6 +6,7 @@ import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layou
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { attachController } from "../grid/controllers";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -117,4 +118,26 @@ test("분봉 조건 결과 열기는 주기 따라가기가 켜졌을 때 대상
   useScreenerStore.getState().setFollowMinutePeriod(false);
   await openResult(query, "035420", null, { period: "15m" });
   expect(cell()).toMatchObject({ symbol: "035420", period: "D" });
+});
+
+test("과거 매칭 행은 날짜 점프를 호출하고 오늘 매칭 행(jumpDate=null)은 과거 날짜 보기를 해제한다", async () => {
+  const jumpToDate = vi.fn().mockResolvedValue("moved");
+  const returnToLive = vi.fn();
+  const detach = attachController(CELL, { jumpToDate, returnToLive } as unknown as Parameters<typeof attachController>[1]);
+  try {
+    const query = client();
+    query.setQueryData(["symbol", "000660"], symbol("000660"));
+    query.setQueryData(["symbol", "035420"], symbol("035420"));
+
+    await openResult(query, "000660", null, { period: "5m", jumpDate: "2026-11-06" });
+    await Promise.resolve();
+    expect(jumpToDate).toHaveBeenCalledWith("2026-11-06");
+    expect(returnToLive).not.toHaveBeenCalled();
+
+    await openResult(query, "035420", null, { period: "5m", jumpDate: null });
+    await Promise.resolve();
+    expect(returnToLive).toHaveBeenCalledTimes(1);
+  } finally {
+    detach();
+  }
 });

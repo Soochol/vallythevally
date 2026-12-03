@@ -7,11 +7,11 @@ import { chartWindows, isWindowLocked, type SymbolTarget, useLayoutStore, watche
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import type { WindowId } from "../../layout/kinds";
-import { jumpCellToDate } from "../jump/jumpDateAction";
+import { exitCellJumpMode, jumpCellToDate } from "../jump/jumpDateAction";
 
 export interface MinuteOpenSync {
   readonly period: MinuteScreenPeriod;
-  readonly jumpDate?: KstDate;
+  readonly jumpDate?: KstDate | null;
 }
 
 interface ResultOpen {
@@ -55,9 +55,9 @@ function targetChartIds(sender: WindowId | null, cellId: WindowId): WindowId[] {
   return chartWindows(layout).filter((w) => w.link === link && !isWindowLocked(w, lockedWindows)).map((w) => w.id);
 }
 
-function scheduleJump(chartId: WindowId, date: KstDate, seq: number) {
+function scheduleAfterOpen(seq: number, action: () => void) {
   const run = () => {
-    if (openSeq === seq) void jumpCellToDate(chartId, date);
+    if (openSeq === seq) action();
   };
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
   else void Promise.resolve().then(run);
@@ -80,7 +80,12 @@ export async function openResult(queryClient: QueryClient, code: SymbolCode, sen
   if (minuteSync && useScreenerStore.getState().followMinutePeriod) {
     for (const chartId of targetChartIds(sender, cellId)) {
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
-      if (minuteSync.jumpDate) scheduleJump(chartId, minuteSync.jumpDate, seq);
+      if (minuteSync.jumpDate) {
+        const jumpDate = minuteSync.jumpDate;
+        scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, jumpDate));
+      } else if (minuteSync.jumpDate === null) {
+        scheduleAfterOpen(seq, () => exitCellJumpMode(chartId));
+      }
     }
   }
   if (notice) toast(notice);

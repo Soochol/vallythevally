@@ -430,7 +430,7 @@ mod tests {
         let (feed, worker) = spawn(store, start_ms);
         opened.notified().await;
 
-        feed.offer(start_ms, &stock_frame("005930", "152000", 70000, 10));
+        feed.offer(start_ms, &stock_frame("005930", "151900", 70000, 10));
         tokio::time::advance(FLUSH_EVERY).await;
         appended.notified().await;
         assert_eq!(close_count.load(Ordering::SeqCst), 0);

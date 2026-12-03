@@ -6,7 +6,7 @@ use domain::{KstDate, KstTime, Period};
 
 use super::Observation;
 use super::minute::{
-    CONFIRM_MARGIN_SECS, CURRENT_CACHE_BUCKET_SECS, KRX_CONTINUOUS_END_MINUTE, KRX_OPEN_MINUTE, KRX_SESSION_END_MINUTE, MinuteCacheKey, MinuteContext,
+    CONFIRM_MARGIN_SECS, CURRENT_CACHE_BUCKET_SECS, ClosedEditionVersion, KRX_CONTINUOUS_END_MINUTE, KRX_OPEN_MINUTE, KRX_SESSION_END_MINUTE, MinuteCacheKey, MinuteContext,
     bucket_end_minute, today_midnight_unix,
 };
 use super::period::MinutePeriod;
@@ -196,15 +196,25 @@ impl DataVersion {
         }
         match &self.minute_basis {
             None => h.u8(0),
-            Some(MinuteCacheKey::Confirmed(periods)) => {
+            Some(MinuteCacheKey::Confirmed { periods, live_day, live_generation }) => {
                 h.u8(1);
                 h.u64(periods.len() as u64);
-                for &(period, bar_start) in periods {
-                    h.u8(screen_period_tag(period));
-                    h.i64(bar_start);
+                for item in periods {
+                    h.u8(screen_period_tag(item.period));
+                    h.i64(item.bar_start);
+                    h.u8(u8::from(item.confirmed));
+                    hash_closed_version(&mut h, &item.closed_version);
                 }
+                match live_day {
+                    None => h.u8(0),
+                    Some(day) => {
+                        h.u8(1);
+                        h.date(*day);
+                    }
+                }
+                h.opt_u64(*live_generation);
             }
-            Some(MinuteCacheKey::Current { time_bucket, book_day, has_bars }) => {
+            Some(MinuteCacheKey::Current { time_bucket, book_day, live_generation, closed_versions }) => {
                 h.u8(2);
                 h.i64(*time_bucket);
                 match book_day {
@@ -214,7 +224,12 @@ impl DataVersion {
                         h.date(*day);
                     }
                 }
-                h.u8(u8::from(*has_bars));
+                h.opt_u64(*live_generation);
+                h.u64(closed_versions.len() as u64);
+                for (period, version) in closed_versions {
+                    h.u8(screen_period_tag(*period));
+                    hash_closed_version(&mut h, version);
+                }
             }
         }
         match self.micro_live {
@@ -228,6 +243,16 @@ impl DataVersion {
         }
         h.u64(self.daily_micro_stamp);
         h.finish()
+    }
+}
+
+fn hash_closed_version(h: &mut Hasher, version: &ClosedEditionVersion) {
+    h.u64(version.days.len() as u64);
+    for stamp in &version.days {
+        h.date(stamp.date);
+        h.i64(stamp.written_at);
+        h.u32(stamp.stock_count);
+        h.u32(stamp.bar_count);
     }
 }
 
@@ -595,15 +620,51 @@ mod tests {
 
     #[test]
     fn data_version_and_rows_fingerprint_reflect_minute_basis_and_matched_at() {
+        use super::super::minute::ConfirmedPeriodKey;
+        use crate::shared_data::minute_closed::ClosedDayStamp;
+
         let day = sample_date();
         let snap = SnapshotId::for_test(day, kst(day, 10, 0, 0).unix(), kst(day, 10, 0, 1).unix());
         let basis = CollectionBasis { generation: 1, update_epoch: 1 };
-        let v_bar1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 9, 55, 0).unix())])), None, 0);
-        let v_bar2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 10, 0, 0).unix())])), None, 0);
+        let empty_ver = ClosedEditionVersion::default();
+        let sealed_ver = ClosedEditionVersion {
+            days: vec![ClosedDayStamp { date: day, written_at: 100, stock_count: 1, bar_count: 1 }],
+        };
+        let confirmed_key = |bar_start: i64, confirmed: bool, closed_version: ClosedEditionVersion, live_generation: Option<u64>| {
+            MinuteCacheKey::Confirmed {
+                periods: vec![ConfirmedPeriodKey { period: ScreenPeriod::M5, bar_start, confirmed, closed_version }],
+                live_day: Some(day),
+                live_generation,
+            }
+        };
+        let v_bar1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 9, 55, 0).unix(), true, empty_ver.clone(), Some(1))), None, 0);
+        let v_bar2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 10, 0, 0).unix(), true, empty_ver.clone(), Some(1))), None, 0);
+        let v_unconfirmed = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 9, 55, 0).unix(), false, empty_ver.clone(), Some(1))), None, 0);
+        let v_gen2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 9, 55, 0).unix(), true, empty_ver.clone(), Some(2))), None, 0);
+        let v_sealed = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 9, 55, 0).unix(), true, sealed_ver, Some(1))), None, 0);
         assert_ne!(v_bar1.fingerprint(), v_bar2.fingerprint());
+        assert_ne!(v_bar1.fingerprint(), v_unconfirmed.fingerprint());
+        assert_ne!(v_bar1.fingerprint(), v_gen2.fingerprint());
+        assert_ne!(v_bar1.fingerprint(), v_sealed.fingerprint());
 
-        let v_cur1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), has_bars: true }), None, 0);
-        let v_cur2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), has_bars: true }), None, 0);
+        let v_cur1 = DataVersion::for_shared(
+            basis,
+            day,
+            Observation::Current,
+            snap,
+            Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), live_generation: Some(1), closed_versions: vec![] }),
+            None,
+            0,
+        );
+        let v_cur2 = DataVersion::for_shared(
+            basis,
+            day,
+            Observation::Current,
+            snap,
+            Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), live_generation: Some(1), closed_versions: vec![] }),
+            None,
+            0,
+        );
         assert_ne!(v_cur1.fingerprint(), v_cur2.fingerprint());
         assert_ne!(v_bar1.fingerprint(), v_cur1.fingerprint());
 

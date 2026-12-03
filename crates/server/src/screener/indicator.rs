@@ -136,6 +136,7 @@ enum Test {
 }
 
 impl Test {
+    #[cfg(test)]
     fn operands(&self) -> Vec<Operand> {
         match self {
             Test::Placed(placed) => placed.iter().flat_map(|p| [p.value, p.of]).collect(),
@@ -273,18 +274,6 @@ impl Indicator {
             IchimokuTest::Cross { direction } => Test::Cross { line: Operand::Line(0, LineId::Conversion), of: Operand::Line(0, LineId::Base), direction },
         };
         Indicator::new(vec![Spec::Ichimoku { conversion, base, span_b, displacement }], test)
-    }
-
-    fn bars_ahead(&self, operand: Operand) -> usize {
-        match operand {
-            Operand::Line(k, id) => self.specs[k].shift_of(id).and_then(|shift| usize::try_from(shift).ok()).unwrap_or(0),
-            Operand::Price(_) | Operand::Level(_) => 0,
-        }
-    }
-
-    fn bars_read_before(&self) -> usize {
-        let ahead = self.test.operands().into_iter().map(|operand| self.bars_ahead(operand)).max().unwrap_or(0);
-        ahead + usize::from(self.test.reads_the_bar_before())
     }
 
     pub(super) fn bars_checked_before(&self) -> usize {
@@ -432,7 +421,7 @@ impl Indicator {
 
     pub(super) fn needed_bars(&self) -> i64 {
         let warmup = self.specs.iter().map(|spec| spec.warmup()).max().unwrap_or(1);
-        i64::try_from(warmup + self.bars_read_before()).unwrap_or(i64::MAX)
+        i64::try_from(warmup + self.bars_checked_before()).unwrap_or(i64::MAX)
     }
 
     #[cfg(test)]

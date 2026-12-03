@@ -161,3 +161,70 @@ test("공용 자료 없음과 수집 지연 오류를 분봉 전용 안내로 �
   await expect(panel(page).getByRole("alert")).toContainText("분봉 수집이 지연되고 있습니다");
   await expect(panel(page).getByRole("alert").getByRole("button", { name: "다시 시도" })).toBeVisible();
 });
+
+test("과거 분봉 매칭 행을 연 뒤 오늘 매칭 행을 열면 과거 날짜 보기가 해제되고 전년도 기준 봉 셀이 넘치지 않는다", async ({ scenario, screener, page }) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
+  });
+  const minuteScreen: Screen = {
+    id: "min-jump-reset",
+    name: "60분봉 돌파",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "60m", recentBars: 3, field: "high", n: 60 }],
+  };
+  scenario.documents.saveScreens({ screens: [minuteScreen], revision: 1 });
+  screener.showStatus(readyStatus());
+  const pastJumpAt = Date.parse("2026-10-28T15:30:00+09:00") / 1000;
+  const prevYearAt = Date.parse("2025-11-06T15:30:00+09:00") / 1000;
+  const base = resultRows(
+    [
+      ["110030", "가상분할", "2026-11-09"],
+      ["110035", "가상전자우", "2026-10-28"],
+      ["110040", "가상화학", "2025-11-06"],
+    ],
+    {
+      asOf: "2026-11-09",
+      universe: 2600,
+      excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0, minuteUncovered: 0 },
+      minuteBasis: {
+        session: "open",
+        periods: [{ period: "60m", barStart: MINUTE_AT_0950, confirmed: true }],
+      },
+    },
+  );
+  screener.showResult({
+    ...base,
+    rows: [
+      { ...base.rows[0]!, matchedAt: MINUTE_AT_0950 },
+      { ...base.rows[1]!, matchedAt: pastJumpAt },
+      { ...base.rows[2]!, matchedAt: prevYearAt },
+    ],
+  });
+
+  await page.goto("/");
+  await openScreener(page);
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(3);
+
+  const prevYearCell = rows(page).nth(2).getByTitle("2025/11/06 15:30");
+  await expect(prevYearCell).toBeVisible();
+  const overflow = await prevYearCell.evaluate((td) => {
+    const scroller = td.closest("[data-screener-scroll]") as HTMLElement;
+    const cellRect = td.getBoundingClientRect();
+    const scrollerRect = scroller.getBoundingClientRect();
+    return { textOverflow: td.scrollWidth > td.clientWidth + 1, beyondRight: cellRect.right > scrollerRect.right + 1 };
+  });
+  expect(overflow).toEqual({ textOverflow: false, beyondRight: false });
+
+  await rows(page).nth(1).getByRole("button").click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상전자우 통합 60분/);
+  await expect(page.locator("[data-jump-chip]")).toBeVisible();
+
+  await rows(page).nth(0).getByRole("button").click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 통합 60분/);
+  await expect(page.locator("[data-jump-chip]")).toBeHidden();
+});

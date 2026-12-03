@@ -16,7 +16,7 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { KINDS } from "../../chart/indicators/kinds";
-import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, isBarCondition, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
+import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
 const MAX_SCREEN_NAME = 40;
@@ -63,10 +63,20 @@ export interface ScreenDraft {
   minuteBars?: MinuteBarMode;
 }
 
+function draftHasMinuteConditions(conditions: readonly ConditionDraft[]): boolean {
+  return conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
+}
+
+function normalizeMinuteBars(draft: ScreenDraft): ScreenDraft {
+  if (draft.minuteBars === undefined || draftHasMinuteConditions(draft.conditions)) return draft;
+  const { minuteBars: _dropped, ...rest } = draft;
+  return rest;
+}
+
 export const draftMinuteBars = (draft: ScreenDraft): MinuteBarMode => draft.minuteBars ?? "confirmed";
 
 export function setMinuteBars(draft: ScreenDraft, mode: MinuteBarMode): ScreenDraft {
-  if (mode === "confirmed") {
+  if (mode === "confirmed" || !draftHasMinuteConditions(draft.conditions)) {
     const { minuteBars: _dropped, ...rest } = draft;
     return rest;
   }
@@ -306,7 +316,7 @@ export function draftOf(screen: Screen | null): ScreenDraft {
     conditions,
     markets: screen.markets,
     exclude: screen.exclude,
-    ...(screen.minuteBars === "current" ? { minuteBars: "current" } : {}),
+    ...(screen.minuteBars === "current" && draftHasMinuteConditions(conditions) ? { minuteBars: "current" } : {}),
   };
 }
 
@@ -317,11 +327,11 @@ export function addCondition(draft: ScreenDraft, period?: ScreenPeriod): ScreenD
 }
 
 export function removeCondition(draft: ScreenDraft, key: number): ScreenDraft {
-  return { ...draft, conditions: draft.conditions.filter((c) => c.key !== key) };
+  return normalizeMinuteBars({ ...draft, conditions: draft.conditions.filter((c) => c.key !== key) });
 }
 
 export function editCondition(draft: ScreenDraft, line: ConditionDraft): ScreenDraft {
-  return { ...draft, conditions: draft.conditions.map((c) => (c.key === line.key ? line : c)) };
+  return normalizeMinuteBars({ ...draft, conditions: draft.conditions.map((c) => (c.key === line.key ? line : c)) });
 }
 
 export function editNumber(line: ConditionDraft, field: FieldKey, value: string, period: ScreenPeriod): ConditionDraft {
@@ -356,7 +366,7 @@ function chosenLine({ key, period, recentBars }: ConditionDraft, choice: KindCho
 }
 
 export function changeKind(draft: ScreenDraft, key: number, choice: KindChoice): ScreenDraft {
-  return { ...draft, conditions: draft.conditions.map((c) => (c.key === key && kindChoiceOf(c) !== choice ? chosenLine(c, choice) : c)) };
+  return normalizeMinuteBars({ ...draft, conditions: draft.conditions.map((c) => (c.key === key && kindChoiceOf(c) !== choice ? chosenLine(c, choice) : c)) });
 }
 
 export function moveCondition(draft: ScreenDraft, key: number, by: -1 | 1): ScreenDraft {
@@ -645,7 +655,7 @@ export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Scree
         name: draft.name.trim(),
         markets: [...draft.markets],
         exclude: [...draft.exclude],
-        ...(draft.minuteBars === "current" ? { minuteBars: "current" } : {}),
+        ...(draft.minuteBars === "current" && hasMinuteConditions({ conditions }) ? { minuteBars: "current" } : {}),
         conditions,
       },
     };

@@ -78,7 +78,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
-    {editing && <EditorWindow draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} running={running} blocked={blocked} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} runControl={runControl} />}
+    {editing && <EditorWindow screenId={chosen.source.id} draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} running={running} blocked={blocked} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} runControl={runControl} />}
   </section>;
 }
 
@@ -87,6 +87,7 @@ function RunButton({ running, disabled, title = "실행 (Ctrl+Enter)", onRun }: 
 }
 
 interface WindowProps {
+  screenId: string;
   draft: ScreenDraft;
   section: RefObject<HTMLElement | null>;
   opener: RefObject<HTMLButtonElement | null>;
@@ -104,8 +105,9 @@ interface WindowProps {
   runControl?: ReactNode;
 }
 
-function EditorWindow({ draft, section, opener, flagged, nameError, canSave, busy, running, blocked, alerts, onChange, onClose, onSave, onRun, runControl }: WindowProps) {
+function EditorWindow({ screenId, draft, section, opener, flagged, nameError, canSave, busy, running, blocked, alerts, onChange, onClose, onSave, onRun, runControl }: WindowProps) {
   const body = useRef<HTMLDivElement>(null);
+  const [presetVersion, setPresetVersion] = useState(0);
   useLayoutEffect(() => {
     const invalid = flagged ? body.current?.parentElement?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
     (invalid ?? body.current)?.focus();
@@ -136,18 +138,21 @@ function EditorWindow({ draft, section, opener, flagged, nameError, canSave, bus
           type="button"
           disabled={busy}
           className="h-6 rounded-s bg-raised px-2 text-xs text-text-2 hover:bg-overlay hover:text-text disabled:opacity-40"
-          onClick={() => onChange((current) => {
-            const next = draftOf({ id: "", ...preset.screen });
-            const keepName = current.name.trim() !== "" && current.name.trim() !== "새 조건식" && !SCREENER_QUICK_PRESETS.some((p) => p.screen.name === current.name.trim());
-            return keepName ? { ...next, name: current.name } : next;
-          })}
+          onClick={() => {
+            setPresetVersion((version) => version + 1);
+            onChange((current) => {
+              const next = draftOf({ id: "", ...preset.screen });
+              const keepName = current.name.trim() !== "" && current.name.trim() !== "새 조건식" && !SCREENER_QUICK_PRESETS.some((p) => p.screen.name === current.name.trim());
+              return keepName ? { ...next, name: current.name } : next;
+            });
+          }}
         >
           {preset.label}
         </button>
       ))}
     </div>
     <div ref={body} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto pt-3 outline-none">
-      <SentenceFields draft={draft} locked={busy} onChange={onChange} />
+      <SentenceFields key={`${screenId}:${presetVersion}`} draft={draft} locked={busy} onChange={onChange} />
     </div>
     <footer className="flex flex-none items-center gap-2 border-t border-line px-3 py-2">
       <div className="min-w-0 flex-1 text-xs">

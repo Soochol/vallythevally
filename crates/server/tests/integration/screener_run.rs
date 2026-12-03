@@ -1486,7 +1486,7 @@ async fn the_ichimoku_cloud_of_a_bar_is_the_leading_spans_computed_displacement_
 #[tokio::test]
 async fn needed_bars_of_indicator_lines_follow_the_indicator_warmup_and_count_listed_too_short() {
     let days = fortnight();
-    let listed_cells = [9, 10, 11, 12];
+    let listed_cells = [9, 10, 11, 12, 13];
     let stocks = listed_cells.iter().enumerate().map(|(k, &cells)| stock(&format!("2000{}0", k + 1), priced(&days[days.len() - cells..], |i| 100 + (i as u64 * 7) % 5))).collect();
     let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
     let api = &session.api;
@@ -1520,18 +1520,18 @@ async fn needed_bars_of_indicator_lines_follow_the_indicator_warmup_and_count_li
         ("볼린저 밴드 밖은 warmup", bollinger(json!({"kind": "outside", "side": "below"})), warmup(bollinger_spec.clone())),
         ("볼린저 밴드 교차는 warmup + 1", bollinger(json!({"kind": "cross", "band": "upper", "direction": "up"})), cross(bollinger_spec)),
         ("일목 구름은 warmup + displacement − 1", ichimoku(json!({"kind": "cloud", "side": "above"})), warmup(ichimoku_spec.clone()) + 2),
-        ("일목 전환선·기준선 교차는 warmup + 1", ichimoku(with("cross", &up)), cross(ichimoku_spec)),
+        ("일목 전환선·기준선 교차는 warmup + displacement", ichimoku(with("cross", &up)), warmup(ichimoku_spec) + 3),
         (
             "M은 필요한 봉 수를 바꾸지 않는다",
             indicator("rsi", "D", 5, json!({"length": 9, "test": {"kind": "breakout", "value": 50.0, "direction": "up"}})),
             cross(Spec::Rsi { period: 9, signal: None }),
         ),
     ];
-    assert_eq!(cases.iter().map(|(_, _, needed)| *needed).collect::<Vec<_>>(), [10, 10, 11, 11, 10, 11, 10, 11, 11, 10, 11, 10, 11, 12, 11, 11], "상장 칸 9~12인 종목들이 경계를 가른다");
+    assert_eq!(cases.iter().map(|(_, _, needed)| *needed).collect::<Vec<_>>(), [10, 10, 11, 11, 10, 11, 10, 11, 11, 10, 11, 10, 11, 12, 13, 11], "상장 칸 9~13인 종목들이 경계를 가른다");
     for (case, condition, needed) in cases {
         let too_short = listed_cells.iter().filter(|&&cells| cells < needed).count() as u32;
         let result = api.result(&every(vec![condition])).await;
-        assert_eq!((result["universe"].clone(), result["excluded"].clone()), (json!(4), excluded(too_short, 0)), "{case}: 필요한 봉 {needed}칸");
+        assert_eq!((result["universe"].clone(), result["excluded"].clone()), (json!(listed_cells.len()), excluded(too_short, 0)), "{case}: 필요한 봉 {needed}칸");
     }
 }
 
@@ -1620,7 +1620,7 @@ async fn a_candidate_bar_and_the_bar_before_a_cross_need_every_line_of_the_indic
         (
             "일목 교차의 선행스팬은 displacement−1봉 앞에서 계산한 값이라, 그 봉과 직전 봉에서 4봉 앞의 선행스팬 B가 있어야 한다",
             json!({"kind": "ichimoku", "conversion": 1, "base": 2, "spanB": 2, "displacement": 5, "test": {"kind": "cross", "direction": "up"}}),
-            0,
+            1,
             today(),
             vec![hit("200020", days[14]), hit("200050", days[6])],
         ),

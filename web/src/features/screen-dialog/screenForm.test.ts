@@ -498,3 +498,34 @@ test("분봉 조건은 보관 봉 수 상한을 넘으면 차단하고, 분봉 �
   const checkedConfirmed = checkDraft(backConfirmed, "m1", []);
   expect(checkedConfirmed.ok && checkedConfirmed.screen.minuteBars).toBeUndefined();
 });
+
+test("분봉 조건을 모두 일봉·비봉 조건으로 되돌리거나 지우면 minuteBars가 초기화된다", () => {
+  const dailyScreen: Screen = {
+    id: "d1",
+    name: "일봉 신고가",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 200 }],
+  };
+  const initial = draftOf(dailyScreen);
+  const asMinute = editCondition(initial, { ...initial.conditions[0]!, period: "5m" });
+  const withCurrent = setMinuteBars(asMinute, "current");
+  expect(withCurrent.minuteBars).toBe("current");
+
+  const revertedToDaily = editCondition(withCurrent, { ...withCurrent.conditions[0]!, period: "D" });
+  expect(revertedToDaily.minuteBars).toBeUndefined();
+  expect(JSON.stringify(revertedToDaily)).toBe(JSON.stringify(initial));
+  const checkedReverted = checkDraft(revertedToDaily, "d1", []);
+  expect(checkedReverted.ok && checkedReverted.screen.minuteBars).toBeUndefined();
+
+  const removed = removeCondition(withCurrent, withCurrent.conditions[0]!.key);
+  expect(removed.minuteBars).toBeUndefined();
+
+  const changedToCap = changeKind(withCurrent, withCurrent.conditions[0]!.key, "market_cap");
+  expect(changedToCap.minuteBars).toBeUndefined();
+
+  const leakedSaved: Screen = { ...dailyScreen, minuteBars: "current" };
+  expect(draftOf(leakedSaved).minuteBars).toBeUndefined();
+  const checkedLeaked = checkDraft({ ...initial, minuteBars: "current" }, "d1", []);
+  expect(checkedLeaked.ok && checkedLeaked.screen.minuteBars).toBeUndefined();
+});
