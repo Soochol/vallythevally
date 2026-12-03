@@ -40,6 +40,8 @@ import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import { useShownSettings } from "../indicator-command/preview";
 import { AxisMode } from "./AxisMode";
 import { DrawingOverlay } from "../drawings/DrawingOverlay";
+import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
+import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { attachController } from "./controllers";
 import type { WindowId } from "../../layout/kinds";
@@ -305,6 +307,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
       {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
+      <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
+      <SimilarNavBar cellId={cellId} />
       {showLoading && <div role="status" aria-label="차트 불러오는 중" className="chart-loading-cover pointer-events-none absolute inset-0 z-[15] grid place-items-center"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
       {olderError && (
         <div

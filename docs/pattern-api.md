@@ -113,3 +113,14 @@ HTTP 200으로 `PatternSimilarResponse`를 돌려준다.
 ## 공개 리스너
 
 공개 리스너에도 `POST /api/patterns/similar`를 연다. 로그인한 계정만 호출할 수 있으며, 계정 단위로 취소 레인을 분리한다. 키움 API는 호출하지 않는다.
+
+## 저장 패턴 셋업 문서 `/api/setup/similar-patterns`
+
+`DocumentKind::SimilarPattern`(`"similar_pattern"`)으로 내 패턴 라이브러리를 저장·동기화한다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)). 운영자 리스너와 공개 리스너(로그인 필수) 모두 같은 경로를 제공한다.
+
+| 경로 | 응답 |
+|---|---|
+| `GET /api/setup/similar-patterns` | `SimilarPatternSummary[]` (수정 시각 내림차순) |
+| `GET /api/setup/similar-patterns/{id}` | `SimilarPattern` (없으면 404 `not_found`) |
+| `PUT /api/setup/similar-patterns/{id}` | `SimilarPatternInput` 저장 후 `SimilarPattern` 반환 (본문 한도 64KB, 계정당 최대 200개, 구 revision은 409 `stale_revision`) |
+| `DELETE /api/setup/similar-patterns/{id}` | 204 No Content (삭제 표시로 동기화) |

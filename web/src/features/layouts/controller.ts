@@ -19,6 +19,7 @@ import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
 import { toWireWindow } from "../../persist/layoutWire";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
+import { clearSimilarMirror } from "../../stores/similar";
 import { useUiStore } from "../../stores/ui";
 import { useIndicatorPreview } from "../indicator-command/preview";
 
@@ -80,6 +81,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     clearUnsaved("layout", Number.MAX_SAFE_INTEGER, layoutPath(pending.id));
     clearGroupSymbols(pending.id);
     clearBrokerBoardScopes(pending.id);
+    clearSimilarMirror(pending.id);
     deps.install(pending.next);
     await afterMutation();
   };

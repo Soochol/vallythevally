@@ -78,6 +78,11 @@ impl Machine {
         for summary in strategy_list.as_array().unwrap() {
             strategies.push(self.get(&format!("/api/strategies/{}", summary["id"].as_str().unwrap())).await.1);
         }
+        let (_, similar_list) = self.get("/api/setup/similar-patterns").await;
+        let mut similar_patterns = vec![similar_list.clone()];
+        for summary in similar_list.as_array().unwrap() {
+            similar_patterns.push(self.get(&format!("/api/setup/similar-patterns/{}", summary["id"].as_str().unwrap())).await.1);
+        }
         let mut drawings = Vec::new();
         for symbol in SYMBOLS {
             drawings.push(self.get(&format!("/api/drawings?symbol={symbol}")).await.1);
@@ -91,6 +96,7 @@ impl Machine {
             "drawings": drawings,
             "heatmapThemes": self.get("/api/heatmap/themes").await.1,
             "strategies": strategies,
+            "similarPatterns": similar_patterns,
         })
     }
 }
@@ -140,6 +146,32 @@ async fn fill(machine: &Machine) {
     let run = json!({"cagr": 12.5, "maxDrawdown": -18.25, "sharpe": 1.1, "trades": 42, "generation": 7, "ranAt": 1_794_152_000});
     machine.saved("/api/strategies/ST1", &json!({"id": "ST1", "name": "60일 신고가", "source": "strategy(\"60일 신고가\")\nbuy(when=close > shift(highest(high, 60), 1))\nstop_loss(8)\n", "lastRun": run, "revision": 1_794_152_040_010_i64})).await;
     machine.saved("/api/strategies/ST2", &json!({"id": "ST2", "name": "작성 중", "source": "buy(when=smaa(close, 5) > close)\n", "lastRun": null, "revision": 1_794_152_040_011_i64})).await;
+    let feat = json!({"body": 0.6, "upperTail": 0.2, "lowerTail": 0.1, "gap": 0.05, "volRatio": 0.3, "ma5Dist": 0.4, "ma20Dist": 0.8, "dir": "up"});
+    let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
+    let bar = json!({"date": "2026-10-01", "open": 10000.0, "high": 10400.0, "low": 9900.0, "close": 10300.0, "volume": 100000, "ma5": 10100.0, "ma20": 9800.0, "ma60": 9400.0, "atr20": 300.0, "vma20": 90000.0});
+    machine.saved("/api/setup/similar-patterns/SP1", &json!({
+        "id": "SP1",
+        "name": "눌림목 20선 지지",
+        "memo": "정배열 눌림 뒤 반등",
+        "tags": ["정배열", "20선 지지"],
+        "ref": {
+            "code": "005930",
+            "name": "삼성전자",
+            "start": "2026-10-01",
+            "end": "2026-10-05",
+            "market": "kospi",
+            "barCount": 3,
+            "features": [feat, feat, feat],
+            "frame": frame,
+            "bars": [bar, bar, bar],
+            "coreStartIndex": 0
+        },
+        "filters": {"align": true, "pos": false, "dtw": false, "vol": "off", "slope": "off", "slope60": false, "barPosition": false, "dir": "all", "period": "all", "scope": "all"},
+        "bookmarks": [{"code": "000660", "end": "2026-08-27", "score": 84.5}],
+        "snapshot": [],
+        "savedLastDay": "2026-10-05",
+        "revision": 1_794_152_040_012_i64
+    })).await;
 }
 
 fn documents_of(bundle: &Value, kind: &str) -> Vec<Value> {
@@ -164,7 +196,7 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     let parsed: Bundle = serde_json::from_value(bundle.clone()).unwrap();
     parsed.check().unwrap();
     let counts: Vec<_> = DocumentKind::ALL.iter().map(|kind| documents_of(&bundle, kind.wire_name()).len()).collect();
-    assert_eq!(counts, [1, 1, 1, 3, 3, 1, 2], "관심종목·조건식·화면 상태 하나씩, 기본 레이아웃과 둘, 드로잉 셋(모든 종목), 테마 하나, 전략 둘");
+    assert_eq!(counts, [1, 1, 1, 3, 3, 1, 2, 1], "관심종목·조건식·화면 상태 하나씩, 기본 레이아웃과 둘, 드로잉 셋(모든 종목), 테마 하나, 전략 둘, 유사 패턴 하나");
     let strategy = &documents_of(&bundle, "strategy")[0];
     assert_eq!(strategy["body"].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "lastRun", "name", "source", "updatedAt"], "전략 본문은 이름·코드·마지막 실행 요약뿐이다");
     assert_eq!(want["strategies"][0].as_array().unwrap().iter().map(|s| (s["id"].clone(), s["compiles"].clone())).collect::<Vec<_>>(), [(json!("ST1"), json!(true)), (json!("ST2"), json!(false))], "오류가 있는 코드도 저장하고 목록이 표시한다");
@@ -172,7 +204,7 @@ async fn an_exported_setup_imports_into_an_empty_database_with_every_response_eq
     assert!(ui_state["body"].get("revision").is_none() && ui_state["revision"] == 1_794_152_040_005_i64, "{ui_state}");
 
     let (status, answer) = into.import(&bundle).await;
-    assert_eq!((status, &answer["documents"]), (200, &json!(12)), "{answer}");
+    assert_eq!((status, &answer["documents"]), (200, &json!(13)), "{answer}");
     let got = into.snapshot().await;
     assert_eq!(got, want);
     assert_eq!(got["drawings"][0][0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
@@ -381,7 +413,7 @@ async fn the_bundle_never_carries_kiwoom_keys_tokens_the_registered_ip_or_the_op
         assert!(!text.contains(secret), "묶음에 {secret}이 있다");
     }
     let kinds: std::collections::BTreeSet<&str> = bundle["documents"].as_array().unwrap().iter().map(|d| d["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "strategy", "ui_state", "watchlists"].into());
+    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "similar_pattern", "strategy", "ui_state", "watchlists"].into());
     let logs = machine.server.stop().await;
     assert!(!logs.contains(APP_SECRET) && !logs.contains(DART_KEY), "로그에 비밀값이 있다");
 }

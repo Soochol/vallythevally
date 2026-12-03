@@ -28,7 +28,7 @@
   --cmp-1: #F2B866; --cmp-2: #EE9DD0; --cmp-3: #6EC7D8;
   --link-a: #B9A6FF; --link-b: #5ED4E8; --link-c: #E88AE0;
   --link-d: #F59047; --link-e: #B5C07C; --link-f: #DEBDBA; --link-g: #64F7DE; --link-h: #DED2BA; --link-i: #BAD2DE; --link-j: #CA91A4;
-  --draw: #FFE100; --cloud-up: rgba(255, 114, 114, 0.10); --cloud-down: rgba(111, 171, 255, 0.10);
+  --draw: #FFE100; --case: var(--link-d); --case-soft: color-mix(in srgb, var(--link-d) 16%, transparent); --cloud-up: rgba(255, 114, 114, 0.10); --cloud-down: rgba(111, 171, 255, 0.10);
   --shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 18px 48px rgba(0, 0, 0, 0.56); --scrim: rgba(6, 6, 6, 0.72);
   --shadow-s: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 4px 14px rgba(0, 0, 0, 0.42); --scrim-nested: rgba(6, 6, 6, 0.5);
   --seg-shadow: none; --card-shadow: none; --active-card-shadow: none;
@@ -112,7 +112,7 @@
   --cmp-1: #965300; --cmp-2: #9E2B6B; --cmp-3: #0F6C80;
   --link-a: #4338B0; --link-b: #0A6D80; --link-c: #B82975;
   --link-d: #A84E0E; --link-e: #576321; --link-f: #8C4A47; --link-g: #0B7062; --link-h: #6E5B3A; --link-i: #335E75; --link-j: #85385A;
-  --draw: #330000; --cloud-up: rgba(182, 30, 49, 0.10); --cloud-down: rgba(20, 83, 189, 0.10);
+  --draw: #330000; --case: #8C3C00; --case-soft: color-mix(in srgb, #8C3C00 12%, transparent); --cloud-up: rgba(182, 30, 49, 0.10); --cloud-down: rgba(20, 83, 189, 0.10);
   --shadow: 0 0 0 1px rgba(20, 20, 18, 0.16), 0 18px 44px rgba(20, 20, 18, 0.14); --scrim: rgba(20, 20, 18, 0.38);
   --shadow-s: 0 0 0 1px rgba(20, 20, 18, 0.14), 0 4px 12px rgba(20, 20, 18, 0.10); --scrim-nested: rgba(20, 20, 18, 0.25);
   --glass: rgba(244, 242, 237, 0.88); --glass-solid: #ECEAE3; --glass-blur: blur(16px);
