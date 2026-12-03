@@ -1,13 +1,11 @@
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore, type ChartWindowState, type SimilarWindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useSimilarStore } from "../../stores/similar";
+import { isChartLinkedToSimilar, useSimilarStore } from "../../stores/similar";
+
+export { isChartLinkedToSimilar };
 
 type WorkspaceLayout = ReturnType<typeof useLayoutStore.getState>["layout"];
-
-export function isChartLinkedToSimilar(chart: ChartWindowState, sim: SimilarWindowState): boolean {
-  return (chart.link !== null && sim.link === chart.link) || sim.link === null;
-}
 
 export function findSimilarWindowForCell(layout: WorkspaceLayout, cellId: WindowId): SimilarWindowState | null {
   const chart = chartWindows(layout).find((c) => c.id === cellId);
@@ -33,21 +31,18 @@ export function findTargetChartForSimilar(
     if (explicit) return explicit;
   }
   const simWin = layout.windows.find((w): w is SimilarWindowState => w.id === winId && w.kind === "similar");
-  if (simWin && simWin.link !== null) {
-    const linked = charts.find((c) => c.link === simWin.link);
-    if (linked) return linked;
-  }
+  const isEligible = (chart: ChartWindowState) => !simWin || isChartLinkedToSimilar(chart, simWin);
+
   const entry = useSimilarStore.getState().windows[winId];
   if (entry) {
     const nav = entry.nav;
-    if (nav.kind === "case") {
+    if (nav.kind === "case" || (nav.kind === "free" && !nav.dismissed)) {
       const target = charts.find((c) => c.id === nav.cellId);
-      if (target) return target;
+      if (target && isEligible(target)) return target;
     }
-    if (nav.kind === "free" && !nav.dismissed) {
-      const target = charts.find((c) => c.id === nav.cellId);
-      if (target) return target;
-    }
+  }
+  if (simWin && simWin.link !== null) {
+    return charts.find((c) => c.link === simWin.link) ?? null;
   }
   const activeCell = useSelectionStore.getState().activeCell;
   return charts.find((c) => c.id === activeCell) ?? charts[0] ?? null;

@@ -3,7 +3,6 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
 import type { SavedPatternBookmark } from "../../api/generated/SavedPatternBookmark";
 import type { SavedPatternRef } from "../../api/generated/SavedPatternRef";
-import type { SavedPatternSnapshotItem } from "../../api/generated/SavedPatternSnapshotItem";
 import type { SimilarPattern } from "../../api/generated/SimilarPattern";
 import type { SimilarPatternInput } from "../../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../../api/generated/SimilarPatternSummary";
@@ -18,9 +17,11 @@ import { isPublicMode } from "../../public-mode/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore, type ToastUndo } from "../../stores/selection";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { useSimilarStore, type SearchSession } from "../../stores/similar";
-import { caseKeyOf, lastBarLabelOf, suggestedTagsOf, toMiniBars, type CaseKey } from "./explain";
+import { buildSavedSnapshotFromSession, useSimilarStore, type SearchSession } from "../../stores/similar";
+import { caseKeyOf, suggestedTagsOf, type CaseKey } from "./explain";
 import { isSimilarWindowFilters } from "./similarShape";
+
+export { buildSavedSnapshotFromSession };
 
 export const LOCAL_LIBRARY_KEY = "vally:similar:localLibrary:v1";
 const LAST_OPENED_KEY = "vally:similar:lastOpened:v1";
@@ -173,62 +174,6 @@ export function suggestTagsForSession(session: SearchSession): string[] {
   const base = suggestedTagsOf(session.reference);
   const extra = session.filters.dtw ? ["속도 유연"] : [];
   return normalizeTags([...base, ...extra]).slice(0, 5);
-}
-
-function matchToSnapshotItem(match: PatternMatchItem, session: SearchSession): SavedPatternSnapshotItem {
-  const key = caseKeyOf(match.code, match.end);
-  const extra = session.extraMeta[key];
-  const miniBars =
-    match.bars.length > 0
-      ? toMiniBars(match.bars, match.coreStartIndex)
-      : extra?.miniBars
-        ? [...extra.miniBars]
-        : [];
-  const lastBarLabel =
-    match.bars.length > 0 ? lastBarLabelOf(match.bars) : (extra?.lastBarLabel ?? null);
-  return {
-    code: match.code,
-    name: match.name,
-    start: match.start,
-    end: match.end,
-    score: match.score,
-    components: match.components,
-    dtwShift: match.dtwShift,
-    dirMismatches: match.dirMismatches,
-    frame: match.frame,
-    coreStartIndex: match.coreStartIndex,
-    lastBarLabel,
-    miniBars,
-  };
-}
-
-export function buildSavedSnapshotFromSession(session: SearchSession): SavedPatternSnapshotItem[] {
-  const bookmarkSet = new Set<CaseKey>(session.bookmarks.slice(0, MAX_PATTERN_BOOKMARKS));
-  const snapshot: SavedPatternSnapshotItem[] = [];
-  const included = new Set<CaseKey>();
-
-  const pushIfNew = (m: PatternMatchItem) => {
-    if (snapshot.length >= MAX_SNAPSHOT_ITEMS) return;
-    const key = caseKeyOf(m.code, m.end);
-    if (included.has(key)) return;
-    included.add(key);
-    snapshot.push(matchToSnapshotItem(m, session));
-  };
-
-  for (const m of session.matches) {
-    if (bookmarkSet.has(caseKeyOf(m.code, m.end))) pushIfNew(m);
-  }
-  for (const m of session.savedExtras) {
-    if (bookmarkSet.has(caseKeyOf(m.code, m.end))) pushIfNew(m);
-  }
-  for (const m of session.matches) {
-    pushIfNew(m);
-  }
-  for (const m of session.savedExtras) {
-    pushIfNew(m);
-  }
-
-  return snapshot;
 }
 
 export function buildSimilarPatternInput(

@@ -379,6 +379,8 @@ pub(crate) fn serialize_without_revision(value: &impl Serialize) -> Result<serde
     Ok(parsed)
 }
 
+const MAX_SIMILAR_PATTERN_REVISION: i64 = (1_i64 << 53) - 1;
+
 pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) -> Result<(), Refusal> {
     if !DocumentKind::SimilarPattern.accepts_id(path_id) {
         return Err(invalid(format!("패턴 id는 영문자·숫자·`-`·`_`로 1~64바이트여야 합니다: {path_id}")));
@@ -386,8 +388,8 @@ pub(crate) fn check_similar_pattern(path_id: &str, input: &SimilarPatternInput) 
     if input.id != path_id {
         return Err(invalid(format!("주소의 id({path_id})와 본문의 id({})가 다릅니다", input.id)));
     }
-    if input.revision.0 < 0 {
-        return Err(invalid(format!("revision은 0 이상이어야 합니다: {}", input.revision.0)));
+    if input.revision.0 < 0 || input.revision.0 > MAX_SIMILAR_PATTERN_REVISION {
+        return Err(invalid(format!("revision은 0..={MAX_SIMILAR_PATTERN_REVISION} 범위여야 합니다: {}", input.revision.0)));
     }
     let name = input.name.trim();
     if name.is_empty() || name != input.name || name.contains('\0') || name.chars().count() > MAX_SIMILAR_PATTERN_NAME_CHARS {
@@ -715,11 +717,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deleting_max_revision_pattern_does_not_overflow() {
+    async fn out_of_range_revision_is_refused_and_delete_clears_push_refusals() {
+        assert!(matches!(check_similar_pattern("MAX-REV", &sample_input("MAX-REV", i64::MAX)), Err(Refusal::Invalid(_))));
+        assert_eq!(check_similar_pattern("SAFE-REV", &sample_input("SAFE-REV", MAX_SIMILAR_PATTERN_REVISION)), Ok(()));
         let (_dir, db) = db().await;
-        upsert_similar_pattern(&db, sample_input("MAX-REV", i64::MAX), UnixSeconds(100)).await.unwrap();
-        delete_similar_pattern_by_id(&db, "MAX-REV", UnixSeconds(200)).await.unwrap();
-        assert_eq!(get_similar_pattern(&db, "MAX-REV").await.unwrap(), None);
+        upsert_similar_pattern(&db, sample_input("SAFE-REV", MAX_SIMILAR_PATTERN_REVISION), UnixSeconds(100)).await.unwrap();
+        upsert_similar_pattern(&db, sample_input("REFUSED-1", 50), UnixSeconds(100)).await.unwrap();
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            sync_log::refuse(&mut tx, DocumentKind::SimilarPattern, "REFUSED-1", 50, sync_log::Direction::Push, "상한 초과").await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        delete_similar_pattern_by_id(&db, "SAFE-REV", UnixSeconds(200)).await.unwrap();
+        assert_eq!(get_similar_pattern(&db, "SAFE-REV").await.unwrap(), None);
+        let mut conn = db.read().acquire().await.unwrap();
+        let pending = sync_log::pending(&mut conn).await.unwrap();
+        let sim_pending: Vec<_> = pending.iter().filter(|e| e.kind == DocumentKind::SimilarPattern).collect();
+        assert_eq!(sim_pending.len(), 2);
+        assert!(pending[0].deleted && pending[0].id == "SAFE-REV" && pending[0].revision == MAX_SIMILAR_PATTERN_REVISION + 1);
+        assert!(!sim_pending[1].deleted && sim_pending[1].id == "REFUSED-1");
     }
 
     #[tokio::test]

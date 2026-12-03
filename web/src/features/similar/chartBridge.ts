@@ -1,4 +1,3 @@
-import type { Logical } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
@@ -32,13 +31,13 @@ export function findDateIndices(
 export function logicalIndexAtX(snapshot: ChartViewportSnapshot, localX: number): number | null {
   if (snapshot.bars.length === 0) return null;
   const plotX = localX - snapshot.plotRect.left;
-  const logical = snapshot.timeScale.coordinateToLogical(plotX);
+  const logical = snapshot.xToLogical(plotX);
   if (logical === null || !Number.isFinite(logical)) return null;
   return Math.max(0, Math.min(snapshot.bars.length - 1, Math.round(logical)));
 }
 
 export function xForLogicalIndex(snapshot: ChartViewportSnapshot, index: number): number | null {
-  const coord = snapshot.timeScale.logicalToCoordinate(index as Logical);
+  const coord = snapshot.logicalToX(index);
   return coord !== null && Number.isFinite(coord) ? coord + snapshot.plotRect.left : null;
 }
 

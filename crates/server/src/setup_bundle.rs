@@ -11,14 +11,14 @@ use domain::Symbol;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, MAX_SIMILAR_PATTERNS, SINGLETON_ID};
+use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, SINGLETON_ID};
 
 use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, UnixSeconds, Watchlists};
 use crate::db::AppDb;
 use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
 use crate::drawings::{self, DrawingError};
 use crate::http::{ApiFailure, AppState};
-use crate::similar_patterns::{self, SimilarPattern, check_similar_pattern, limit_reached_message};
+use crate::similar_patterns::{self, SimilarPattern, check_similar_pattern};
 use crate::strategies::{self, Strategy, check_strategy};
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
 use crate::user_routes::read_json;
@@ -231,9 +231,6 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
     if layouts.is_empty() {
         return Err(ApiFailure::bad_request("묶음에 layout 문서가 하나도 없습니다"));
     }
-    if similar_patterns.len() > MAX_SIMILAR_PATTERNS {
-        return Err(ApiFailure::bad_request(limit_reached_message()));
-    }
     Ok(Checked { setup: Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns }, nxt })
 }
 
@@ -293,7 +290,7 @@ async fn replace_all(db: &AppDb, setup: &Setup, now: UnixSeconds) -> Result<(), 
     replace_all_in(&mut tx, setup, now).await?;
     let owned: Option<i64> = sqlx::query_scalar("SELECT 1 FROM local_owner WHERE singleton = 1").fetch_optional(&mut *tx).await.map_err(internal)?;
     if owned.is_some() {
-        sync_log::raise_revisions(&mut tx, now.millis().max(newest_known.map_or(0, |newest| newest + 1))).await.map_err(internal)?;
+        sync_log::raise_revisions(&mut tx, now.millis().max(newest_known.map_or(0, |newest| newest.saturating_add(1)))).await.map_err(internal)?;
     }
     tx.commit().await.map_err(internal)?;
     Ok(())

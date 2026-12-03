@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bar } from "../../api/generated/Bar";
 import type { PatternSimilarResponse } from "../../api/generated/PatternSimilarResponse";
 import * as api from "../../api/similarPatterns";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
+import { attachController } from "../grid/controllers";
+import { findTargetChartForSimilar } from "./linkedSimilar";
 import {
+  applyPendingFocus,
   installSimilarLayoutWatcher,
+  jumpChartToRange,
   navigateStepCase,
   navigateToCase,
   navigateToRef,
@@ -166,5 +171,91 @@ describe("similar navigate state machine", () => {
       resume: { kind: "ref" },
       cellId: firstChart.id,
     });
+  });
+
+  it("jumps to pending.start when range straddles bars[0] with older bars, clears pendingFocus on layout switch, dismisses other free bars on navigateToRef, and respects link changes", async () => {
+    const makeBar = (iso: string): Bar => ({
+      t: Math.floor(Date.parse(`${iso}T09:00:00+09:00`) / 1000),
+      o: 100,
+      h: 110,
+      l: 95,
+      c: 105,
+      v: 1000,
+    });
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "000660" });
+    layout.setPeriod(firstChart.id, "D");
+
+    let currentBars: Bar[] = [makeBar("2026-09-09"), makeBar("2026-09-10"), makeBar("2026-09-11")];
+    let hasOlder = true;
+    const focusVisibleRange = vi.fn();
+    const jumpToDate = vi.fn(async (date: string) => {
+      if (date <= "2026-09-07") {
+        currentBars = [
+          makeBar("2026-09-07"),
+          makeBar("2026-09-08"),
+          ...currentBars,
+        ];
+        hasOlder = false;
+      }
+      return "moved" as const;
+    });
+    const unregister = attachController(firstChart.id, {
+      viewportSnapshot: () => ({
+        bars: currentBars,
+        hasOlderBars: hasOlder,
+        venue: null,
+        symbol: "000660",
+        period: "D",
+        ready: true,
+        plotRect: { left: 0, top: 0, width: 400, height: 300 },
+        barSpacing: 8,
+        xToLogical: (x: number) => x / 8,
+        logicalToX: (i: number) => i * 8,
+      }),
+      focusVisibleRange,
+      jumpToDate,
+    } as never);
+    try {
+      expect(jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10)).toBe(true);
+      await vi.waitFor(() => {
+        expect(jumpToDate).toHaveBeenCalledWith("2026-09-07");
+        expect(focusVisibleRange).toHaveBeenCalledTimes(1);
+      });
+
+      hasOlder = true;
+      currentBars = [makeBar("2026-09-09")];
+      jumpToDate.mockClear();
+      focusVisibleRange.mockClear();
+      useLayoutStore.getState().setSymbol(firstChart.id, { code: "005930" });
+      jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10);
+      useSimilarStore.getState().switchLayout("other-layout");
+      expect(applyPendingFocus(firstChart.id)).toBe(false);
+    } finally {
+      unregister();
+    }
+
+    useLayoutStore.setState({ layout: DEFAULT_LAYOUT, lockedWindows: [], groupSymbols: {} });
+    const sim1 = useLayoutStore.getState().openWindow("similar")!;
+    const sim2 = useLayoutStore.getState().openWindow("similar")!;
+    const chart0 = chartWindows(useLayoutStore.getState().layout)[0]!;
+    await useSimilarStore.getState().searchByBars(sim1, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
+    await useSimilarStore.getState().searchByBars(sim2, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
+    expect(navigateToCase(sim1, "000660@2026-09-11", chart0.id)).toBe(true);
+    expect(navigateToCase(sim2, "035420@2026-08-14", chart0.id)).toBe(true);
+    expect(navigateToRef(sim2, chart0.id)).toBe(true);
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toMatchObject({ kind: "free", dismissed: true });
+
+    const curLayout = useLayoutStore.getState().layout;
+    useLayoutStore.setState({
+      layout: {
+        ...curLayout,
+        windows: curLayout.windows.map((w) =>
+          w.id === sim1 ? { ...w, link: "a" } : w.kind === "chart" ? { ...w, link: "b" } : w,
+        ),
+      },
+    });
+    expect(findTargetChartForSimilar(sim1)).toBeNull();
   });
 });

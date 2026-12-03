@@ -8,7 +8,7 @@ import { DEFAULT_SIMILAR_FILTERS } from "../features/similar/explain";
 import { buildSimilarPatternInput } from "../features/similar/libraryStore";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "./layout";
-import { parsePersistedMirror, useSimilarStore, visibleMatchesOf } from "./similar";
+import { clearSimilarMirror, parsePersistedMirror, useSimilarStore, visibleMatchesOf } from "./similar";
 
 const bar: PatternBar = {
   date: "2026-10-05",
@@ -322,5 +322,149 @@ describe("similar store", () => {
     const updated = useSimilarStore.getState().windows[win]!.session!;
     expect(updated.savedExtras.map((m) => `${m.code}@${m.end}`)).toContain("999999@2026-08-01");
     expect(updated.savedExtras.find((m) => m.code === "999999")?.score).toBe(91);
+  });
+
+  it("prevents zombie mirror restore without similar windows, cancels pending mirror on delete, isolates unconfirmed filters, preserves bookmark dirty on rollback, keeps savedExtras across repeated filter changes after delete, and clears market on non-refine searchByFeatures", async () => {
+    const sessionMap = new Map<string, string>();
+    const fakeSessionStorage: Storage = {
+      get length() { return sessionMap.size; },
+      clear: () => sessionMap.clear(),
+      getItem: (k) => sessionMap.get(k) ?? null,
+      key: (i) => [...sessionMap.keys()][i] ?? null,
+      removeItem: (k) => { sessionMap.delete(k); },
+      setItem: (k, v) => { sessionMap.set(k, v); },
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        sessionStorage: fakeSessionStorage,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      configurable: true,
+    });
+    try {
+      const spy = vi.spyOn(api, "searchSimilarPatterns");
+      const layoutA = {
+        ...structuredClone(DEFAULT_LAYOUT),
+        id: "lay-iso-a",
+        windows: [...structuredClone(DEFAULT_LAYOUT).windows, { id: win, link: "a" as const, kind: "similar" as const }],
+      };
+      const layoutNoSim = {
+        ...structuredClone(DEFAULT_LAYOUT),
+        id: "lay-iso-nosim",
+        windows: structuredClone(DEFAULT_LAYOUT).windows.filter((w) => w.kind !== "similar"),
+      };
+      sessionMap.set(
+        "vally:similar:v1:lay-iso-nosim",
+        JSON.stringify({
+          windows: {
+            [win]: {
+              session: {
+                id: "zombie",
+                reference: makeResponse("005930", "2026-10-05", []).reference,
+                market: null,
+                filters: DEFAULT_SIMILAR_FILTERS,
+                matches: [],
+                scanned: { total: 1, passedFrame: 1, aboveMinScore: 0 },
+                generation: 1,
+                lastDay: "2026-10-05",
+                elapsedMs: 1,
+                cached: false,
+                cursorKey: null,
+                scrollTop: 0,
+                bookmarks: [],
+                sort: "score",
+                starredOnly: false,
+                libId: null,
+                libName: null,
+                dirty: false,
+                snapshotOf: null,
+                newAfterDay: null,
+                savedExtras: [],
+                extraMeta: {},
+              },
+              history: [],
+              nav: { kind: "ref" },
+            },
+          },
+        }),
+      );
+      useLayoutStore.setState({ layout: layoutNoSim });
+      expect(useSimilarStore.getState().windows[win]).toBeUndefined();
+
+      useLayoutStore.setState({ layout: layoutA });
+      spy.mockResolvedValueOnce(
+        makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+      );
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      clearSimilarMirror("lay-iso-a");
+      useSimilarStore.getState().switchLayout("lay-iso-nosim");
+      expect(sessionMap.has("vally:similar:v1:lay-iso-a")).toBe(false);
+
+      useLayoutStore.setState({ layout: layoutA });
+      spy.mockResolvedValueOnce(
+        makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+      );
+      await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+      const s1 = useSimilarStore.getState().windows[win]!.session!;
+      useSimilarStore.getState().markSaved(win, s1.id, "pat-dirty", "저장패턴", "2026-10-05");
+
+      let rejectFilter!: (err: unknown) => void;
+      spy.mockImplementationOnce(() => new Promise((_res, rej) => { rejectFilter = rej; }));
+      const pendingFilter = useSimilarStore.getState().updateFilters(win, { dtw: true });
+      useSimilarStore.getState().toggleBookmark(win, "000660@2024-07-31");
+      rejectFilter(new ApiRequestError("conflict", "취소됨"));
+      await pendingFilter;
+      expect(useSimilarStore.getState().windows[win]!.session!.filters.dtw).toBe(false);
+      expect(useSimilarStore.getState().windows[win]!.session!.dirty).toBe(true);
+
+      let resolveIgnored!: (v: PatternSimilarResponse) => void;
+      spy.mockImplementationOnce(() => new Promise((r) => { resolveIgnored = r; }));
+      const pendingOpt = useSimilarStore.getState().updateFilters(win, { pos: true });
+      spy.mockResolvedValueOnce(makeResponse("000660", "2026-10-10", []));
+      await useSimilarStore.getState().searchByBars(win, { code: "000660", start: "2026-10-06", end: "2026-10-10" });
+      resolveIgnored(makeResponse("005930", "2026-10-05", []));
+      await pendingOpt;
+      expect(spy.mock.calls.at(-1)?.[0]?.filters?.pos).toBe(false);
+      expect(useSimilarStore.getState().windows[win]!.history[0]?.filters.pos).toBe(false);
+
+      const snapSession = {
+        ...useSimilarStore.getState().windows[win]!.session!,
+        matches: [makeMatch("999999", "보존종목", "2026-08-01", 91)],
+        bookmarks: ["999999@2026-08-01" as const],
+      };
+      const savedDoc = {
+        ...buildSimilarPatternInput(snapSession, { id: "pat-del-snap", name: "삭제스냅", memo: "", tags: [], revision: 1 }),
+        updatedAt: 1000,
+      };
+      useSimilarStore.getState().loadSavedPattern(win, savedDoc);
+      useSimilarStore.getState().detachDeletedLibraryPattern("pat-del-snap");
+      spy.mockResolvedValueOnce(makeResponse("000660", "2026-10-10", [makeMatch("035420", "NAVER", "2026-08-27", 80)]));
+      await useSimilarStore.getState().updateFilters(win, { dtw: true });
+      spy.mockResolvedValueOnce(makeResponse("000660", "2026-10-10", [makeMatch("035420", "NAVER", "2026-08-27", 80)]));
+      await useSimilarStore.getState().updateFilters(win, { align: false });
+      expect(useSimilarStore.getState().windows[win]!.session!.savedExtras.map((m) => m.code)).toContain("999999");
+
+      useSimilarStore.setState((s) => ({
+        windows: {
+          ...s.windows,
+          [win]: {
+            ...s.windows[win]!,
+            session: { ...s.windows[win]!.session!, market: "kosdaq" },
+          },
+        },
+      }));
+      spy.mockResolvedValueOnce(makeResponse("005930", "2026-10-05", []));
+      await useSimilarStore.getState().searchByFeatures(win, {
+        code: "005930",
+        market: null,
+        bars: makeResponse("005930", "2026-10-05", []).reference.features,
+        frame: makeResponse("005930", "2026-10-05", []).reference.frame,
+      });
+      expect(useSimilarStore.getState().windows[win]!.session!.market).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    }
   });
 });

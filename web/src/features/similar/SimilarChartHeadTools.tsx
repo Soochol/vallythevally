@@ -1,4 +1,5 @@
 import type { WindowId } from "../../layout/kinds";
+import { useDrawingSession } from "../../stores/drawingSession";
 import { useSimilarStore } from "../../stores/similar";
 import { useSimilarWindowForCell } from "./linkedSimilar";
 import { runRecentFiveSearch } from "./SimilarWindow";
@@ -26,7 +27,10 @@ export function SimilarChartHeadTools({ cellId }: SimilarChartHeadToolsProps) {
         aria-pressed={selectMode}
         title="켜진 동안 차트를 좌우로 끌어 3~15봉 선택 (꺼진 상태에서도 Shift+끌기 가능)"
         onPointerDown={(e) => e.stopPropagation()}
-        onClick={() => toggleSelectMode(cellId)}
+        onClick={() => {
+          const next = toggleSelectMode(cellId);
+          if (next) useDrawingSession.getState().setTool(cellId, null);
+        }}
       >
         구간 선택
       </button>

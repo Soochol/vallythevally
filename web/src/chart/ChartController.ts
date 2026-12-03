@@ -5,8 +5,8 @@ import {
   type DeepPartial,
   type IChartApi,
   type IRange,
-  type ITimeScaleApi,
   LineStyle,
+  type Logical,
   MismatchDirection,
   PriceScaleMode,
   type TickMarkType,
@@ -209,7 +209,8 @@ export interface ChartViewportSnapshot {
     readonly height: number;
   };
   readonly barSpacing: number;
-  readonly timeScale: ITimeScaleApi<Time>;
+  readonly xToLogical: (plotX: number) => number | null;
+  readonly logicalToX: (index: number) => number | null;
 }
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
@@ -1014,7 +1015,7 @@ export class ChartController {
 
   viewportSnapshot(): ChartViewportSnapshot | null {
     if (this.disposed) return null;
-    const pane = this.paneBounds()[0] ?? { top: 0, height: this.el.clientHeight };
+    const pane = this.lastNotifiedPaneBounds[0] ?? { top: 0, height: this.chart.panes()[0]?.getHeight() ?? 0 };
     const timeScale = this.chart.timeScale();
     const spacing = timeScale.options().barSpacing;
     return {
@@ -1031,7 +1032,14 @@ export class ChartController {
         height: pane.height,
       },
       barSpacing: Number.isFinite(spacing) && spacing > 0 ? spacing : 8,
-      timeScale,
+      xToLogical: (plotX) => {
+        const logical = timeScale.coordinateToLogical(plotX);
+        return logical !== null && Number.isFinite(logical) ? logical : null;
+      },
+      logicalToX: (index) => {
+        const coord = timeScale.logicalToCoordinate(index as Logical);
+        return coord !== null && Number.isFinite(coord) ? coord : null;
+      },
     };
   }
 
@@ -1373,6 +1381,7 @@ export class ChartController {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
+    this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {
@@ -2455,6 +2464,7 @@ export class ChartController {
     if (this.paneBoundsChanged(panes)) {
       this.lastNotifiedPaneBounds = panes;
       this.notifyDrawingTargets();
+      this.notifyViewport();
     }
     return true;
   }

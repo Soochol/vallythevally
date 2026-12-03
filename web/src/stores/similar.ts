@@ -5,9 +5,7 @@ import type { PatternBarFeature } from "../api/generated/PatternBarFeature";
 import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternReferenceInput } from "../api/generated/PatternReferenceInput";
 import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
-import type { PatternSearchStats } from "../api/generated/PatternSearchStats";
 import type { PatternTrendFrame } from "../api/generated/PatternTrendFrame";
-import type { SavedMiniBar } from "../api/generated/SavedMiniBar";
 import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnapshotItem";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarPattern } from "../api/generated/SimilarPattern";
@@ -16,98 +14,71 @@ import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
 import type { WindowId } from "../layout/kinds";
-import { useLayoutStore } from "./layout";
+import { useLayoutStore, type SimilarWindowState } from "./layout";
 import {
   clearSimilarMirror,
   flushPendingMirror,
   hydrateFromSessionStorage,
-  MAX_SIMILAR_HISTORY,
   parsePersistedMirror,
   scheduleMirrorWrite,
-  snapshotItemsFromSession,
-  snapshotItemToMatch,
 } from "./similarMirror";
+import {
+  buildSavedSnapshotFromSession,
+  EMPTY_SIMILAR_ENTRY,
+  isChartLinkedToSimilar,
+  MAX_SIMILAR_HISTORY,
+  snapshotItemToMatch,
+  visibleMatchesOf,
+  type SavedExtraMeta,
+  type SearchSession,
+  type SimilarNav,
+  type SimilarResume,
+  type SimilarSort,
+  type SimilarWindowEntry,
+  type SnapshotContext,
+  type VisibleMatchRow,
+} from "./similarTypes";
 
-export { clearSimilarMirror, parsePersistedMirror, snapshotItemToMatch };
+export {
+  buildSavedSnapshotFromSession,
+  clearSimilarMirror,
+  EMPTY_SIMILAR_ENTRY,
+  isChartLinkedToSimilar,
+  parsePersistedMirror,
+  snapshotItemToMatch,
+  visibleMatchesOf,
+};
+export type {
+  SavedExtraMeta,
+  SearchSession,
+  SimilarNav,
+  SimilarResume,
+  SimilarSort,
+  SimilarWindowEntry,
+  SnapshotContext,
+  VisibleMatchRow,
+};
 
-export type SimilarSort = "score" | "recent";
-
-export interface SavedExtraMeta {
-  readonly lastBarLabel: string | null;
-  readonly miniBars: readonly SavedMiniBar[];
-}
-
-export interface SnapshotContext {
-  readonly id: string;
-  readonly savedLastDay: KstDate | null;
-  readonly savedAt: number;
-}
-
-export interface SearchSession {
-  readonly id: string;
-  readonly reference: PatternReferenceSummary;
-  readonly market: Market | null;
+interface FilterRollbackBaseline {
+  readonly sessionId: string;
   readonly filters: SimilarWindowFilters;
-  readonly matches: readonly PatternMatchItem[];
-  readonly scanned: PatternSearchStats;
-  readonly generation: number;
-  readonly lastDay: KstDate | null;
-  readonly elapsedMs: number;
-  readonly cached: boolean;
-  readonly cursorKey: CaseKey | null;
-  readonly scrollTop: number;
-  readonly bookmarks: readonly CaseKey[];
-  readonly sort: SimilarSort;
-  readonly starredOnly: boolean;
-  readonly libId: string | null;
-  readonly libName: string | null;
-  readonly dirty: boolean;
-  readonly snapshotOf: SnapshotContext | null;
-  readonly newAfterDay: KstDate | null;
-  readonly savedExtras: readonly PatternMatchItem[];
-  readonly extraMeta: Readonly<Record<CaseKey, SavedExtraMeta>>;
+  dirty: boolean;
+  dirtyFromOtherEdit: boolean;
 }
-
-export type SimilarResume = { readonly kind: "ref" } | { readonly kind: "case"; readonly key: CaseKey };
-
-export type SimilarNav =
-  | { readonly kind: "ref" }
-  | { readonly kind: "case"; readonly key: CaseKey; readonly cellId: WindowId }
-  | { readonly kind: "free"; readonly resume: SimilarResume | null; readonly cellId: WindowId; readonly dismissed?: boolean };
-
-export interface SimilarWindowEntry {
-  readonly session: SearchSession | null;
-  readonly history: readonly SearchSession[];
-  readonly nav: SimilarNav;
-  readonly status: "idle" | "loading" | "error";
-  readonly error: string | null;
-}
-
-export interface VisibleMatchRow {
-  readonly match: PatternMatchItem;
-  readonly key: CaseKey;
-  readonly rank: number;
-  readonly bookmarked: boolean;
-  readonly isNew: boolean;
-  readonly isSavedOnly: boolean;
-  readonly extraMeta: SavedExtraMeta | null;
-}
-
-const MAX_HISTORY = MAX_SIMILAR_HISTORY;
-
-export const EMPTY_SIMILAR_ENTRY: SimilarWindowEntry = Object.freeze({
-  session: null,
-  history: [],
-  nav: { kind: "ref" as const },
-  status: "idle" as const,
-  error: null,
-});
 
 const controllers = new Map<WindowId, AbortController>();
 const requestSeq = new Map<WindowId, number>();
-const filterRollbackBaseline = new Map<WindowId, { readonly sessionId: string; readonly filters: SimilarWindowFilters; readonly dirty: boolean }>();
+const filterRollbackBaseline = new Map<WindowId, FilterRollbackBaseline>();
+const layoutSwitchListeners = new Set<() => void>();
 let sessionCounter = 0;
 let activeMirrorLayoutId: string = useLayoutStore.getState().layout.id;
+
+export function onSimilarLayoutSwitch(listener: () => void): () => void {
+  layoutSwitchListeners.add(listener);
+  return () => {
+    layoutSwitchListeners.delete(listener);
+  };
+}
 
 function scheduleActiveMirror(windows: Record<WindowId, SimilarWindowEntry>): void {
   scheduleMirrorWrite(activeMirrorLayoutId, windows);
@@ -125,57 +96,7 @@ function sameRefIdentity(a: PatternReferenceSummary, b: PatternReferenceSummary)
 function pushHistory(history: readonly SearchSession[], prev: SearchSession | null): SearchSession[] {
   if (!prev) return [...history];
   const deduped = history.filter((item) => !sameRefIdentity(item.reference, prev.reference));
-  return [prev, ...deduped].slice(0, MAX_HISTORY);
-}
-
-export function visibleMatchesOf(session: SearchSession): { rows: VisibleMatchRow[]; cursorIndex: number } {
-  const bookmarkSet = new Set<CaseKey>(session.bookmarks);
-  const sortList = (list: readonly PatternMatchItem[]): PatternMatchItem[] => {
-    const copy = [...list];
-    if (session.sort === "recent") {
-      copy.sort((a, b) => (b.end > a.end ? 1 : b.end < a.end ? -1 : b.score - a.score));
-    } else {
-      copy.sort((a, b) => b.score - a.score || (b.end > a.end ? 1 : b.end < a.end ? -1 : 0));
-    }
-    return copy;
-  };
-
-  const primary = sortList(session.matches).filter((m) => !session.starredOnly || bookmarkSet.has(caseKeyOf(m.code, m.end)));
-  const seen = new Set<CaseKey>(primary.map((m) => caseKeyOf(m.code, m.end)));
-  const extras = sortList(session.savedExtras).filter((m) => {
-    const k = caseKeyOf(m.code, m.end);
-    if (seen.has(k)) return false;
-    return !session.starredOnly || bookmarkSet.has(k);
-  });
-
-  const rows: VisibleMatchRow[] = [];
-  for (const m of primary) {
-    const key = caseKeyOf(m.code, m.end);
-    rows.push({
-      match: m,
-      key,
-      rank: rows.length + 1,
-      bookmarked: bookmarkSet.has(key),
-      isNew: session.newAfterDay !== null && m.end > session.newAfterDay,
-      isSavedOnly: false,
-      extraMeta: session.extraMeta[key] ?? null,
-    });
-  }
-  for (const m of extras) {
-    const key = caseKeyOf(m.code, m.end);
-    rows.push({
-      match: m,
-      key,
-      rank: rows.length + 1,
-      bookmarked: bookmarkSet.has(key),
-      isNew: false,
-      isSavedOnly: true,
-      extraMeta: session.extraMeta[key] ?? null,
-    });
-  }
-
-  const cursorIndex = session.cursorKey ? rows.findIndex((r) => r.key === session.cursorKey) : -1;
-  return { rows, cursorIndex };
+  return [prev, ...deduped].slice(0, MAX_SIMILAR_HISTORY);
 }
 
 function cancelInFlight(winId: WindowId): number {
@@ -235,6 +156,7 @@ interface SimilarStoreState {
   restoreHistoryAt(winId: WindowId, index: number): SearchSession | null;
   setNav(winId: WindowId, nav: SimilarNav): void;
   markCellFree(cellId: WindowId, prevSymbol?: string, exceptWinId?: WindowId): void;
+  dismissOtherBarsOnCell(cellId: WindowId, exceptWinId: WindowId): void;
   dismissFreeBar(winId: WindowId): void;
   setSelectMode(cellId: WindowId, active: boolean): void;
   toggleSelectMode(cellId: WindowId): boolean;
@@ -278,6 +200,43 @@ function resolveRefinedNav(
   };
 }
 
+function pruneSelectModeByCell(
+  selectModeByCell: Record<WindowId, boolean>,
+  liveSimilars: readonly SimilarWindowState[],
+): { readonly changed: boolean; readonly next: Record<WindowId, boolean> } {
+  const layout = useLayoutStore.getState().layout;
+  let changed = false;
+  const next: Record<WindowId, boolean> = { ...selectModeByCell };
+  for (const [cellId, active] of Object.entries(next) as [WindowId, boolean][]) {
+    if (!active) continue;
+    const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
+    const hasLink =
+      chart !== undefined &&
+      chart.kind === "chart" &&
+      liveSimilars.some((sim) => isChartLinkedToSimilar(chart, sim));
+    if (!hasLink) {
+      next[cellId] = false;
+      changed = true;
+    }
+  }
+  return { changed, next };
+}
+
+function applyBaselineRollback(winId: WindowId, prev: SimilarWindowEntry): SimilarWindowEntry {
+  const baseline = filterRollbackBaseline.get(winId);
+  if (!baseline) return prev;
+  filterRollbackBaseline.delete(winId);
+  if (!prev.session || prev.session.id !== baseline.sessionId) return prev;
+  return {
+    ...prev,
+    session: {
+      ...prev.session,
+      filters: baseline.filters,
+      dirty: baseline.dirty || baseline.dirtyFromOtherEdit,
+    },
+  };
+}
+
 export const useSimilarStore = create<SimilarStoreState>((set, get) => {
   const commit = (winId: WindowId, updater: (prev: SimilarWindowEntry) => SimilarWindowEntry) => {
     set((s) => {
@@ -288,6 +247,11 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       scheduleActiveMirror(windows);
       return { windows };
     });
+  };
+
+  const revertUnconfirmedFilters = (winId: WindowId) => {
+    if (!filterRollbackBaseline.has(winId)) return;
+    commit(winId, (prev) => applyBaselineRollback(winId, prev));
   };
 
   const runSearch = async (
@@ -305,21 +269,6 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     controllers.set(winId, controller);
 
     commit(winId, (prev) => ({ ...prev, status: "loading", error: null }));
-
-    const rollbackOptimisticFilters = (prev: SimilarWindowEntry): SimilarWindowEntry => {
-      const baseline = filterRollbackBaseline.get(winId);
-      if (!baseline) return prev;
-      filterRollbackBaseline.delete(winId);
-      if (!prev.session || prev.session.id !== baseline.sessionId) return prev;
-      return {
-        ...prev,
-        session: {
-          ...prev.session,
-          filters: baseline.filters,
-          dirty: baseline.dirty,
-        },
-      };
-    };
 
     try {
       const res = await searchSimilarPatterns(
@@ -361,11 +310,11 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         return null;
       }
       if (err instanceof ApiRequestError && err.code === "conflict") {
-        commit(winId, (prev) => ({ ...rollbackOptimisticFilters(prev), status: "idle" }));
+        commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "idle" }));
         return null;
       }
       const message = err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
-      commit(winId, (prev) => ({ ...rollbackOptimisticFilters(prev), status: "error", error: message }));
+      commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "error", error: message }));
       return null;
     } finally {
       if (controllers.get(winId) === controller) controllers.delete(winId);
@@ -377,9 +326,10 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     selectModeByCell: {},
 
     searchByBars: async (winId, ref, opts = {}) => {
+      const refine = opts.refine ?? false;
+      if (!refine) revertUnconfirmedFilters(winId);
       const prevEntry = entryOf(get().windows, winId);
       const filters = opts.filters ?? prevEntry.session?.filters ?? DEFAULT_SIMILAR_FILTERS;
-      const refine = opts.refine ?? false;
       const keepBookmarks = opts.keepBookmarks ?? refine;
       return runSearch(
         winId,
@@ -419,9 +369,10 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     searchByFeatures: async (winId, input, opts = {}) => {
+      const refine = opts.refine ?? false;
+      if (!refine) revertUnconfirmedFilters(winId);
       const prevEntry = entryOf(get().windows, winId);
       const filters = opts.filters ?? prevEntry.session?.filters ?? DEFAULT_SIMILAR_FILTERS;
-      const refine = opts.refine ?? false;
       const refPayload: PatternReferenceInput = {
         kind: "features",
         ...(input.code ? { code: input.code } : {}),
@@ -475,7 +426,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         const session: SearchSession = {
           id: refine && prior ? prior.id : nextSessionId(),
           reference,
-          market: input.market ?? prior?.market ?? null,
+          market: input.market ?? (refine && prior ? prior.market : null),
           filters,
           matches: res.matches,
           scanned: res.scanned,
@@ -502,6 +453,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
 
     loadSavedPattern: (winId, pattern) => {
       cancelInFlight(winId);
+      revertUnconfirmedFilters(winId);
       const extraMeta: Record<CaseKey, SavedExtraMeta> = {};
       const matches: PatternMatchItem[] = pattern.snapshot.map((item) => {
         const key = caseKeyOf(item.code, item.end);
@@ -558,6 +510,11 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     markSaved: (winId, expectedSessionId, libId, libName, savedLastDay, savedAt) => {
+      const baseline = filterRollbackBaseline.get(winId);
+      if (baseline && baseline.sessionId === expectedSessionId) {
+        baseline.dirty = false;
+        baseline.dirtyFromOtherEdit = false;
+      }
       commit(winId, (prev) => {
         if (!prev.session || prev.session.id !== expectedSessionId) return prev;
         const nextSnapshotOf = prev.session.snapshotOf
@@ -615,6 +572,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           sessionId: session.id,
           filters: session.filters,
           dirty: session.dirty,
+          dirtyFromOtherEdit: false,
         });
       }
       const nextFilters: SimilarWindowFilters = { ...session.filters, ...patch };
@@ -630,10 +588,17 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         };
       });
       const ref = session.reference;
-      if (session.libId !== null || session.snapshotOf !== null || !ref.code || !ref.start || !ref.end) {
+      if (
+        session.libId !== null ||
+        session.snapshotOf !== null ||
+        session.savedExtras.length > 0 ||
+        !ref.code ||
+        !ref.start ||
+        !ref.end
+      ) {
         const preservedSnapshot =
           session.snapshotOf !== null || session.savedExtras.length > 0 || session.bookmarks.length > 0
-            ? snapshotItemsFromSession(session)
+            ? buildSavedSnapshotFromSession(session)
             : undefined;
         return get().searchByFeatures(
           winId,
@@ -716,6 +681,12 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           return prev;
         }
         added = !exists;
+        if (prev.session.libId !== null) {
+          const baseline = filterRollbackBaseline.get(winId);
+          if (baseline && baseline.sessionId === prev.session.id) {
+            baseline.dirtyFromOtherEdit = true;
+          }
+        }
         const bookmarks = exists
           ? prev.session.bookmarks.filter((k) => k !== key)
           : [...prev.session.bookmarks, key];
@@ -748,12 +719,13 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     swapWithPreviousHistory: (winId) => {
       let restored: SearchSession | null = null;
       cancelInFlight(winId);
+      revertUnconfirmedFilters(winId);
       commit(winId, (prev) => {
         if (prev.history.length === 0) return prev;
         const [first, ...rest] = prev.history;
         if (!first) return prev;
         restored = first;
-        const nextHistory = prev.session ? [prev.session, ...rest].slice(0, MAX_HISTORY) : rest;
+        const nextHistory = prev.session ? [prev.session, ...rest].slice(0, MAX_SIMILAR_HISTORY) : rest;
         return {
           ...prev,
           session: first,
@@ -769,12 +741,13 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     restoreHistoryAt: (winId, index) => {
       let restored: SearchSession | null = null;
       cancelInFlight(winId);
+      revertUnconfirmedFilters(winId);
       commit(winId, (prev) => {
         const picked = prev.history[index];
         if (!picked) return prev;
         restored = picked;
         const remaining = prev.history.filter((_, i) => i !== index);
-        const nextHistory = prev.session ? [prev.session, ...remaining].slice(0, MAX_HISTORY) : remaining;
+        const nextHistory = prev.session ? [prev.session, ...remaining].slice(0, MAX_SIMILAR_HISTORY) : remaining;
         return {
           ...prev,
           session: picked,
@@ -829,6 +802,32 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       });
     },
 
+    dismissOtherBarsOnCell: (cellId, exceptWinId) => {
+      set((s) => {
+        let changed = false;
+        const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
+        for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
+          if (id === exceptWinId || !entry.session) continue;
+          if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
+            nextWindows[id] = {
+              ...entry,
+              nav: { kind: "free", resume: { kind: "case", key: entry.nav.key }, cellId, dismissed: true },
+            };
+            changed = true;
+          } else if (entry.nav.kind === "free" && entry.nav.cellId === cellId && !entry.nav.dismissed) {
+            nextWindows[id] = {
+              ...entry,
+              nav: { ...entry.nav, dismissed: true },
+            };
+            changed = true;
+          }
+        }
+        if (!changed) return s;
+        scheduleActiveMirror(nextWindows);
+        return { windows: nextWindows };
+      });
+    },
+
     dismissFreeBar: (winId) => {
       commit(winId, (prev) => {
         if (prev.nav.kind !== "free") return prev;
@@ -859,25 +858,14 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           delete windows[winId];
           scheduleActiveMirror(windows);
         }
-        const layout = useLayoutStore.getState().layout;
-        const remainingSimilars = layout.windows.filter((w) => w.kind === "similar" && w.id !== winId);
-        let selectChanged = false;
-        const nextSelect = { ...s.selectModeByCell };
-        for (const [cellId, active] of Object.entries(nextSelect) as [WindowId, boolean][]) {
-          if (!active) continue;
-          const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
-          const hasLink =
-            chart !== undefined &&
-            remainingSimilars.some((sim) => (chart.link !== null && sim.link === chart.link) || sim.link === null);
-          if (!hasLink) {
-            nextSelect[cellId] = false;
-            selectChanged = true;
-          }
-        }
-        if (!hadWindow && !selectChanged) return s;
+        const remainingSimilars = useLayoutStore
+          .getState()
+          .layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar" && w.id !== winId);
+        const pruned = pruneSelectModeByCell(s.selectModeByCell, remainingSimilars);
+        if (!hadWindow && !pruned.changed) return s;
         return {
           ...(hadWindow ? { windows } : {}),
-          ...(selectChanged ? { selectModeByCell: nextSelect } : {}),
+          ...(pruned.changed ? { selectModeByCell: pruned.next } : {}),
         };
       });
     },
@@ -891,6 +879,9 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         cancelInFlight(id);
       }
       filterRollbackBaseline.clear();
+      for (const listener of layoutSwitchListeners) {
+        listener();
+      }
       activeMirrorLayoutId = layoutId;
       const hydrated = hydrateFromSessionStorage(layoutId);
       const validIds = new Set(
@@ -898,7 +889,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       );
       const filtered: Record<WindowId, SimilarWindowEntry> = {};
       for (const [id, entry] of Object.entries(hydrated) as [WindowId, SimilarWindowEntry][]) {
-        if (validIds.size === 0 || validIds.has(id)) {
+        if (validIds.has(id)) {
           filtered[id] = entry;
         }
       }
@@ -906,36 +897,27 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     reconcileWithLayout: () => {
-      const layout = useLayoutStore.getState().layout;
-      const liveSimilars = layout.windows.filter((w) => w.kind === "similar");
+      const liveSimilars = useLayoutStore
+        .getState()
+        .layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar");
       set((s) => {
-        let selectChanged = false;
-        const nextSelect: Record<WindowId, boolean> = { ...s.selectModeByCell };
-        for (const [cellId, active] of Object.entries(nextSelect) as [WindowId, boolean][]) {
-          if (!active) continue;
-          const chart = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
-          const hasLink =
-            chart !== undefined &&
-            liveSimilars.some((sim) => (chart.link !== null && sim.link === chart.link) || sim.link === null);
-          if (!hasLink) {
-            nextSelect[cellId] = false;
-            selectChanged = true;
-          }
-        }
-        if (!selectChanged) return s;
-        return { selectModeByCell: nextSelect };
+        const pruned = pruneSelectModeByCell(s.selectModeByCell, liveSimilars);
+        if (!pruned.changed) return s;
+        return { selectModeByCell: pruned.next };
       });
     },
   };
 });
 
 let lastObservedLayoutId = useLayoutStore.getState().layout.id;
+let lastObservedLayoutSession = useLayoutStore.getState().session;
 let lastObservedSimilarIds = new Set(
   useLayoutStore.getState().layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
 );
 useLayoutStore.subscribe((state) => {
-  if (state.layout.id !== lastObservedLayoutId) {
+  if (state.layout.id !== lastObservedLayoutId || state.session !== lastObservedLayoutSession) {
     lastObservedLayoutId = state.layout.id;
+    lastObservedLayoutSession = state.session;
     lastObservedSimilarIds = new Set(
       state.layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
     );

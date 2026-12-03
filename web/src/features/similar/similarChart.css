@@ -55,7 +55,7 @@
   border: 1.5px solid var(--accent);
   background: var(--accent-soft);
   border-radius: var(--r-s);
-  pointer-events: auto;
+  pointer-events: none;
   cursor: grab;
   user-select: none;
 }
@@ -102,7 +102,7 @@
   background: var(--accent);
   border: 1px solid var(--accent-ink);
   cursor: ew-resize;
-  pointer-events: auto;
+  pointer-events: none;
   box-shadow: var(--shadow-s);
 }
 
@@ -114,9 +114,9 @@
   right: -5px;
 }
 
-.sim-chart-overlay[data-drawing-busy="true"] .sim-sel-box,
-.sim-chart-overlay[data-drawing-busy="true"] .sim-sel-handle {
-  pointer-events: none;
+.sim-chart-overlay[data-select-mode="true"]:not([data-drawing-busy="true"]) .sim-sel-box,
+.sim-chart-overlay[data-select-mode="true"]:not([data-drawing-busy="true"]) .sim-sel-handle {
+  pointer-events: auto;
 }
 
 .sim-onboarding-pill {

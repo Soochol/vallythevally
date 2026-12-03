@@ -81,7 +81,8 @@ function computeBox(snapshot: ChartViewportSnapshot, startIdx: number, endIdx: n
 
 function isDrawingBusy(cellId: WindowId): boolean {
   const state = useDrawingSession.getState();
-  return state.tool !== null || state.mode !== null || cellDrawing(state, cellId).editor !== null;
+  const drawing = cellDrawing(state, cellId);
+  return state.tool !== null || state.mode !== null || drawing.editor !== null || drawing.selected.length > 0;
 }
 
 function computeAfterFlowBox(
@@ -145,9 +146,10 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     () => findActiveCaseEntry(similarWindows, layoutIds, cellId),
     [similarWindows, layoutIds, cellId],
   );
-  const drawingBusy = useDrawingSession(
-    (s) => s.tool !== null || s.mode !== null || cellDrawing(s, cellId).editor !== null,
-  );
+  const drawingBusy = useDrawingSession((s) => {
+    const drawing = cellDrawing(s, cellId);
+    return s.tool !== null || s.mode !== null || drawing.editor !== null || drawing.selected.length > 0;
+  });
   const [draft, setDraft] = useState<DraftSelection | null>(null);
   const [, bumpViewport] = useReducer((n: number) => n + 1, 0);
   const [dismissedOnboarding, setDismissedOnboarding] = useState<boolean>(readOnboardingDismissed);
@@ -429,7 +431,9 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     originStart: number,
     originEnd: number,
   ) => {
-    if (!simWin || e.button !== 0 || !ctl || !snap || !hostRef.current || isDrawingBusy(cellId)) return;
+    if (!simWin || e.button !== 0 || !ctl || !snap || !hostRef.current) return;
+    if (!selectMode && !e.shiftKey) return;
+    if (isDrawingBusy(cellId)) return;
     e.preventDefault();
     e.stopPropagation();
     dismissOnboarding();

@@ -1,14 +1,10 @@
-import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
-import type { SavedPatternSnapshotItem } from "../api/generated/SavedPatternSnapshotItem";
-import { caseKeyOf, lastBarLabelOf, toMiniBars, type CaseKey } from "../features/similar/explain";
 import { isSimilarWindowFilters } from "../features/similar/similarShape";
 import type { WindowId } from "../layout/kinds";
 import { isRecord } from "../lib/shape";
-import type { SearchSession, SimilarNav, SimilarWindowEntry } from "./similar";
+import { MAX_SIMILAR_HISTORY, type SearchSession, type SimilarNav, type SimilarWindowEntry } from "./similarTypes";
 
 const SESSION_STORAGE_PREFIX = "vally:similar:v1:";
 const LEGACY_SESSION_STORAGE_KEY = "vally:similar:v1";
-export const MAX_SIMILAR_HISTORY = 5;
 const MIRROR_DEBOUNCE_MS = 200;
 
 interface PersistedMirror {
@@ -26,7 +22,18 @@ function mirrorKeyFor(layoutId: string): string {
   return `${SESSION_STORAGE_PREFIX}${layoutId}`;
 }
 
+let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingMirror: { readonly layoutId: string; readonly windows: Record<WindowId, SimilarWindowEntry> } | null = null;
+let flushListenerBound = false;
+
 export function clearSimilarMirror(layoutId: string): void {
+  if (pendingMirror?.layoutId === layoutId) {
+    if (mirrorTimer !== null) {
+      clearTimeout(mirrorTimer);
+      mirrorTimer = null;
+    }
+    pendingMirror = null;
+  }
   if (typeof window === "undefined") return;
   try {
     window.sessionStorage.removeItem(mirrorKeyFor(layoutId));
@@ -100,10 +107,6 @@ export function hydrateFromSessionStorage(layoutId: string): Record<WindowId, Si
   }
 }
 
-let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingMirror: { readonly layoutId: string; readonly windows: Record<WindowId, SimilarWindowEntry> } | null = null;
-let flushListenerBound = false;
-
 function writeMirrorNow(layoutId: string, windows: Record<WindowId, SimilarWindowEntry>): void {
   if (typeof window === "undefined") return;
   try {
@@ -149,61 +152,4 @@ export function scheduleMirrorWrite(layoutId: string, windows: Record<WindowId, 
   mirrorTimer = setTimeout(() => {
     flushPendingMirror();
   }, MIRROR_DEBOUNCE_MS);
-}
-
-export function snapshotItemToMatch(item: SavedPatternSnapshotItem): PatternMatchItem {
-  return {
-    code: item.code,
-    name: item.name,
-    start: item.start,
-    end: item.end,
-    score: item.score,
-    components: item.components,
-    dtwShift: item.dtwShift,
-    dirMismatches: item.dirMismatches,
-    frame: item.frame,
-    bars: [],
-    coreStartIndex: item.coreStartIndex,
-  };
-}
-
-export function snapshotItemsFromSession(session: SearchSession): SavedPatternSnapshotItem[] {
-  const bookmarkSet = new Set<CaseKey>(session.bookmarks.slice(0, 30));
-  const out: SavedPatternSnapshotItem[] = [];
-  const included = new Set<CaseKey>();
-  const push = (match: PatternMatchItem) => {
-    if (out.length >= 30) return;
-    const key = caseKeyOf(match.code, match.end);
-    if (included.has(key)) return;
-    included.add(key);
-    const extra = session.extraMeta[key];
-    out.push({
-      code: match.code,
-      name: match.name,
-      start: match.start,
-      end: match.end,
-      score: match.score,
-      components: match.components,
-      dtwShift: match.dtwShift,
-      dirMismatches: match.dirMismatches,
-      frame: match.frame,
-      coreStartIndex: match.coreStartIndex,
-      lastBarLabel: match.bars.length > 0 ? lastBarLabelOf(match.bars) : (extra?.lastBarLabel ?? null),
-      miniBars:
-        match.bars.length > 0
-          ? toMiniBars(match.bars, match.coreStartIndex)
-          : extra?.miniBars
-            ? [...extra.miniBars]
-            : [],
-    });
-  };
-  for (const m of session.matches) {
-    if (bookmarkSet.has(caseKeyOf(m.code, m.end))) push(m);
-  }
-  for (const m of session.savedExtras) {
-    if (bookmarkSet.has(caseKeyOf(m.code, m.end))) push(m);
-  }
-  for (const m of session.matches) push(m);
-  for (const m of session.savedExtras) push(m);
-  return out;
 }

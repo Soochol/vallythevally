@@ -91,21 +91,29 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     }
   }, [entry.session, entry.nav.kind, id, layoutId]);
 
+  const hasSession = entry.session !== null;
+  const lastRefCode = win?.lastRef?.code ?? null;
+  const lastRefStart = win?.lastRef?.start ?? null;
+  const lastRefEnd = win?.lastRef?.end ?? null;
+  const lastRefFiltersRef = useRef(win?.filters);
+  lastRefFiltersRef.current = win?.filters;
+
   useEffect(() => {
-    if (entry.session || entry.status === "loading") return;
-    const lastRef = win?.lastRef;
-    if (!lastRef) return;
-    const key = `${layoutId}:${lastRef.code}@${lastRef.start}:${lastRef.end}`;
+    if (hasSession || !lastRefCode || !lastRefStart || !lastRefEnd) return;
+    const currentEntry = useSimilarStore.getState().windows[id];
+    if (currentEntry?.session || currentEntry?.status === "loading") return;
+    const key = `${layoutId}:${lastRefCode}@${lastRefStart}:${lastRefEnd}`;
     if (restoredRefKey.current === key) return;
     restoredRefKey.current = key;
     restoreRetriesRef.current = 0;
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const filters = win?.filters ?? DEFAULT_SIMILAR_FILTERS;
+    const refToRestore = { code: lastRefCode, start: lastRefStart, end: lastRefEnd };
+    const filters = lastRefFiltersRef.current ?? DEFAULT_SIMILAR_FILTERS;
 
     const attempt = async () => {
-      const result = await searchByBars(id, lastRef, { filters });
+      const result = await searchByBars(id, refToRestore, { filters });
       if (cancelled || result !== null) return;
       const latest = useSimilarStore.getState().windows[id];
       if (latest?.session || latest?.status === "error" || latest?.status === "loading") return;
@@ -124,7 +132,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [entry.session, entry.status, id, layoutId, searchByBars, win?.filters, win?.lastRef]);
+  }, [hasSession, id, layoutId, lastRefCode, lastRefEnd, lastRefStart, searchByBars]);
 
   const view = useMemo(
     () => (entry.session ? visibleMatchesOf(entry.session) : { rows: [] as VisibleMatchRow[], cursorIndex: -1 }),
