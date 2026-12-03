@@ -4,13 +4,18 @@ use std::sync::{Arc, Mutex, RwLock};
 use domain::{KstDate, StockCode};
 use indicators::{Folded, Memory};
 
-use crate::api::{BarField, Extreme, MinuteBarMode};
+use crate::api::{BarField, Extreme, MinuteBarMode, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::Indicator;
-use crate::screener::line::{Cell, Kind, Line, extreme_field, near, stored_exponent, within};
+use crate::screener::line::{
+    Cell, Kind, Line, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, extreme_field, kst_day_index, near, quote_wall_matches, stored_exponent, totals_state, within,
+};
 use crate::screener::memory::fold::{KindKey, PreviewBuf, build_bar_input, max_positive_shift};
-use crate::screener::minute::{ClosedPeriodEdition, CompactMinuteBar, MinuteContext, is_today_bar_confirmed, today_midnight_unix};
+use crate::screener::minute::{
+    ClosedPeakColumns, ClosedPeriodEdition, ClosedTotalColumns, CompactMinuteBar, MinuteContext, is_today_bar_confirmed_with_quotes, today_midnight_unix,
+};
 use crate::screener::period::MinutePeriod;
+use crate::shared_data::{KrxStockQuoteCells, QuoteCell};
 
 pub(in crate::screener) const DEFAULT_MINUTE_FOLD_CACHE_BYTES: usize = 128 * 1024 * 1024;
 
@@ -28,19 +33,16 @@ fn compact_field(bar: &CompactMinuteBar, field: BarField) -> u128 {
 #[derive(Clone, Copy)]
 pub(in crate::screener) struct MinuteBarsView<'a> {
     closed: Option<(&'a ClosedPeriodEdition, usize, usize)>,
+    closed_peaks: Option<&'a ClosedPeakColumns>,
+    closed_totals: Option<&'a ClosedTotalColumns>,
     today: &'a [CompactMinuteBar],
+    today_quotes: Option<&'a KrxStockQuoteCells>,
+    period_index: usize,
+    include_current_quotes: bool,
     today_midnight: i64,
 }
 
 impl<'a> MinuteBarsView<'a> {
-    pub(in crate::screener) fn new(
-        closed: Option<(&'a ClosedPeriodEdition, usize, usize)>,
-        today: &'a [CompactMinuteBar],
-        today_midnight: i64,
-    ) -> MinuteBarsView<'a> {
-        MinuteBarsView { closed, today, today_midnight }
-    }
-
     pub(in crate::screener) fn len(&self) -> usize {
         self.closed_len() + self.today.len()
     }
@@ -68,14 +70,97 @@ impl<'a> MinuteBarsView<'a> {
             compact_field(&self.today[i - c_len], field)
         }
     }
+
+    fn open_won_at(&self, i: usize) -> u32 {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let (ed, start, _) = self.closed.unwrap();
+            ed.open_won_at(start + i)
+        } else {
+            self.today[i - c_len].open_won
+        }
+    }
+
+    fn high_won_at(&self, i: usize) -> u32 {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let (ed, start, _) = self.closed.unwrap();
+            ed.high_won_at(start + i)
+        } else {
+            self.today[i - c_len].high_won
+        }
+    }
+
+    fn low_won_at(&self, i: usize) -> u32 {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let (ed, start, _) = self.closed.unwrap();
+            ed.low_won_at(start + i)
+        } else {
+            self.today[i - c_len].low_won
+        }
+    }
+
+    fn close_won_at(&self, i: usize) -> u32 {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let (ed, start, _) = self.closed.unwrap();
+            ed.close_won_at(start + i)
+        } else {
+            self.today[i - c_len].close_won
+        }
+    }
+
+    fn peak_at(&self, i: usize, side: QuoteWallSide) -> (u32, u32) {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let Some((_, start, _)) = self.closed else { return (0, 0) };
+            let Some(peaks) = self.closed_peaks else { return (0, 0) };
+            let idx = start + i;
+            match side {
+                QuoteWallSide::Ask => (peaks.ask_price_won[idx], peaks.ask_qty[idx]),
+                QuoteWallSide::Bid => (peaks.bid_price_won[idx], peaks.bid_qty[idx]),
+            }
+        } else {
+            let Some(quotes) = self.today_quotes else { return (0, 0) };
+            let cell = quotes.cell_at(self.period_index, self.today[i - c_len].minute, self.include_current_quotes);
+            match side {
+                QuoteWallSide::Ask => (cell.ask_price_won, cell.ask_qty),
+                QuoteWallSide::Bid => (cell.bid_price_won, cell.bid_qty),
+            }
+        }
+    }
+
+    fn totals_at(&self, i: usize) -> (u32, u32) {
+        let c_len = self.closed_len();
+        if i < c_len {
+            let Some((_, start, _)) = self.closed else { return (0, 0) };
+            let Some(totals) = self.closed_totals else { return (0, 0) };
+            let idx = start + i;
+            (totals.tot_ask[idx], totals.tot_bid[idx])
+        } else {
+            let Some(quotes) = self.today_quotes else { return (0, 0) };
+            let cell = quotes.cell_at(self.period_index, self.today[i - c_len].minute, self.include_current_quotes);
+            (cell.tot_ask, cell.tot_bid)
+        }
+    }
+
+    fn quote_cell_at_today_index(&self, today_idx: usize) -> QuoteCell {
+        let Some(quotes) = self.today_quotes else { return QuoteCell::EMPTY };
+        quotes.cell_at(self.period_index, self.today[today_idx].minute, self.include_current_quotes)
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(in crate::screener) struct StockMinuteSlices<'a> {
     pub(in crate::screener) closed: Option<(&'a ClosedPeriodEdition, usize, usize)>,
+    pub(in crate::screener) closed_peaks: Option<&'a ClosedPeakColumns>,
+    pub(in crate::screener) closed_totals: Option<&'a ClosedTotalColumns>,
     pub(in crate::screener) today_confirmed: &'a [CompactMinuteBar],
     pub(in crate::screener) today_unconfirmed: &'a [CompactMinuteBar],
     pub(in crate::screener) today_all: &'a [CompactMinuteBar],
+    pub(in crate::screener) today_quotes: Option<&'a KrxStockQuoteCells>,
+    pub(in crate::screener) period_index: usize,
     pub(in crate::screener) today_midnight: i64,
     pub(in crate::screener) cutoff_unix: Option<i64>,
 }
@@ -97,6 +182,15 @@ impl<'a> StockMinuteSlices<'a> {
             let hi = starts.partition_point(|&s| s < today_midnight);
             (lo < hi).then_some((ed, range.start + lo, hi - lo))
         });
+        let closed_bundle = ctx.closed_quotes_for(period);
+        let closed_peaks = closed_bundle.and_then(|b| b.peaks.as_deref());
+        let closed_totals = closed_bundle.and_then(|b| b.totals.as_deref());
+        let today_quotes = ctx
+            .quote_live
+            .as_ref()
+            .filter(|q| q.day == Some(ctx.today))
+            .and_then(|q| q.stocks.get(code).map(Arc::as_ref));
+        let quote_watermark = ctx.quote_watermark_minute();
         let (today_confirmed, today_unconfirmed, today_all) = if ctx.include_today_bars() {
             let bars = ctx.live.bars(code, period.index());
             let start_lo = match cutoff_unix {
@@ -106,7 +200,9 @@ impl<'a> StockMinuteSlices<'a> {
                 _ => 0,
             };
             let eligible = &bars[start_lo..];
-            let confirmed_end = eligible.partition_point(|b| is_today_bar_confirmed(ctx.today, b.minute, period, ctx.now));
+            let confirmed_end = eligible.partition_point(|b| {
+                is_today_bar_confirmed_with_quotes(ctx.today, b.minute, period, ctx.now, quote_watermark, ctx.requires_quotes)
+            });
             match ctx.mode {
                 MinuteBarMode::Confirmed => (&eligible[..confirmed_end], &eligible[0..0], &eligible[..confirmed_end]),
                 MinuteBarMode::Current => (&eligible[..confirmed_end], &eligible[confirmed_end..], eligible),
@@ -114,7 +210,18 @@ impl<'a> StockMinuteSlices<'a> {
         } else {
             (&[][..], &[][..], &[][..])
         };
-        StockMinuteSlices { closed, today_confirmed, today_unconfirmed, today_all, today_midnight, cutoff_unix }
+        StockMinuteSlices {
+            closed,
+            closed_peaks,
+            closed_totals,
+            today_confirmed,
+            today_unconfirmed,
+            today_all,
+            today_quotes,
+            period_index: period.index(),
+            today_midnight,
+            cutoff_unix,
+        }
     }
 
     pub(in crate::screener) fn total_len(&self) -> usize {
@@ -125,12 +232,25 @@ impl<'a> StockMinuteSlices<'a> {
         self.closed.map_or(0, |(_, _, len)| len)
     }
 
+    fn view(&self, today: &'a [CompactMinuteBar], include_current_quotes: bool) -> MinuteBarsView<'a> {
+        MinuteBarsView {
+            closed: self.closed,
+            closed_peaks: self.closed_peaks,
+            closed_totals: self.closed_totals,
+            today,
+            today_quotes: self.today_quotes,
+            period_index: self.period_index,
+            include_current_quotes,
+            today_midnight: self.today_midnight,
+        }
+    }
+
     fn confirmed_view(&self) -> MinuteBarsView<'a> {
-        MinuteBarsView::new(self.closed, self.today_confirmed, self.today_midnight)
+        self.view(self.today_confirmed, false)
     }
 
     fn full_view(&self) -> MinuteBarsView<'a> {
-        MinuteBarsView::new(self.closed, self.today_all, self.today_midnight)
+        self.view(self.today_all, true)
     }
 }
 
@@ -139,19 +259,25 @@ pub(in crate::screener) struct MinuteFoldKey {
     daily_generation: u64,
     today: KstDate,
     recent_scope: Option<u64>,
+    quote_version_hash: u64,
     kind: KindKey,
 }
 
 impl MinuteFoldKey {
-    pub(in crate::screener) fn of(daily_generation: u64, today: KstDate, line: &Line) -> MinuteFoldKey {
+    pub(in crate::screener) fn of(daily_generation: u64, today: KstDate, quote_version_hash: u64, line: &Line) -> MinuteFoldKey {
         let recent_scope = match &line.kind {
             Kind::Indicator(ind) if !ind.all_bounded_memory() => None,
             _ => Some(u64::from(line.recent_bars)),
+        };
+        let effective_quote_hash = match &line.kind {
+            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } => quote_version_hash,
+            _ => 0,
         };
         MinuteFoldKey {
             daily_generation,
             today,
             recent_scope,
+            quote_version_hash: effective_quote_hash,
             kind: KindKey::of(&line.kind),
         }
     }
@@ -162,12 +288,13 @@ enum StockKindState {
     Extreme(VecDeque<usize>),
     Surge(u128),
     Indicator(Vec<Folded>),
+    QuoteTotals(QuoteTotalsState),
 }
 
 impl StockKindState {
     fn heap_bytes(&self) -> usize {
         match self {
-            StockKindState::Plain | StockKindState::Surge(_) => 0,
+            StockKindState::Plain | StockKindState::Surge(_) | StockKindState::QuoteTotals(_) => 0,
             StockKindState::Extreme(window) => window.capacity() * size_of::<usize>(),
             StockKindState::Indicator(folded) => {
                 folded.iter().map(Folded::bytes).sum::<usize>()
@@ -182,8 +309,21 @@ struct StockMinuteFold {
     closed_len: usize,
     confirmed_today: usize,
     last_today_bar: Option<CompactMinuteBar>,
+    last_today_quote: QuoteCell,
     last_hit: Option<(u32, Cell)>,
     state: StockKindState,
+}
+
+fn is_quote_line(line: &Line) -> bool {
+    matches!(line.kind, Kind::QuoteWall { .. } | Kind::QuoteTotals { .. })
+}
+
+fn last_confirmed_quote(line: &Line, slices: &StockMinuteSlices<'_>) -> QuoteCell {
+    if !is_quote_line(line) || slices.today_confirmed.is_empty() {
+        return QuoteCell::EMPTY;
+    }
+    let view = slices.confirmed_view();
+    view.quote_cell_at_today_index(slices.today_confirmed.len() - 1)
 }
 
 impl StockMinuteFold {
@@ -191,20 +331,22 @@ impl StockMinuteFold {
         self.state.heap_bytes()
     }
 
-    fn is_up_to_date(&self, slices: &StockMinuteSlices<'_>) -> bool {
+    fn is_up_to_date(&self, line: &Line, slices: &StockMinuteSlices<'_>) -> bool {
         self.cutoff_unix == slices.cutoff_unix
             && self.closed_len == slices.closed_len()
             && self.confirmed_today == slices.today_confirmed.len()
             && (self.confirmed_today == 0
-                || self.last_today_bar == Some(slices.today_confirmed[self.confirmed_today - 1]))
+                || (self.last_today_bar == Some(slices.today_confirmed[self.confirmed_today - 1])
+                    && self.last_today_quote == last_confirmed_quote(line, slices)))
     }
 
-    fn can_advance(&self, slices: &StockMinuteSlices<'_>) -> bool {
+    fn can_advance(&self, line: &Line, slices: &StockMinuteSlices<'_>) -> bool {
         self.cutoff_unix == slices.cutoff_unix
             && self.closed_len == slices.closed_len()
             && slices.today_confirmed.len() >= self.confirmed_today
             && (self.confirmed_today == 0
-                || self.last_today_bar == Some(slices.today_confirmed[self.confirmed_today - 1]))
+                || (self.last_today_bar == Some(slices.today_confirmed[self.confirmed_today - 1])
+                    && self.last_today_quote == last_confirmed_quote_at(line, slices, self.confirmed_today - 1)))
     }
 
     fn build(line: &Line, slices: &StockMinuteSlices<'_>) -> StockMinuteFold {
@@ -253,12 +395,28 @@ impl StockMinuteFold {
                 (hit, StockKindState::Plain)
             }
             Kind::Indicator(ref ind) => build_indicator(&view, len, ind, recent_bars),
+            Kind::QuoteWall { side, basis, test, min_wall_won } => {
+                let recent = len.saturating_sub(recent_bars);
+                let start = match basis {
+                    QuoteWallBasis::Same => recent,
+                    QuoteWallBasis::Previous => recent.max(1),
+                };
+                let hit = (start..len)
+                    .rev()
+                    .find(|&i| quote_wall_at(&view, i, side, basis, test, min_wall_won))
+                    .map(|i| (i as u32, view.cell_at(i)));
+                (hit, StockKindState::Plain)
+            }
+            Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
+                build_quote_totals(&view, len, mode, min_ratio, min_total_won, recent_bars)
+            }
         };
         StockMinuteFold {
             cutoff_unix: slices.cutoff_unix,
             closed_len,
             confirmed_today,
             last_today_bar,
+            last_today_quote: last_confirmed_quote(line, slices),
             last_hit,
             state,
         }
@@ -355,10 +513,31 @@ impl StockMinuteFold {
                     }
                 }
             }
+            (Kind::QuoteWall { side, basis, test, min_wall_won }, StockKindState::Plain) => {
+                let start = match basis {
+                    QuoteWallBasis::Same => old_len,
+                    QuoteWallBasis::Previous => old_len.max(1),
+                };
+                for i in start..new_len {
+                    if quote_wall_at(&view, i, *side, *basis, *test, *min_wall_won) {
+                        self.last_hit = Some((i as u32, view.cell_at(i)));
+                    }
+                }
+            }
+            (Kind::QuoteTotals { mode, min_ratio, min_total_won }, StockKindState::QuoteTotals(state)) => {
+                for i in old_len..new_len {
+                    let (tot_ask, tot_bid) = view.totals_at(i);
+                    let bar_state = totals_state(tot_ask, tot_bid, view.close_won_at(i), *min_ratio, *min_total_won);
+                    if state.step(kst_day_index(view.cell_at(i)), bar_state, *mode) {
+                        self.last_hit = Some((i as u32, view.cell_at(i)));
+                    }
+                }
+            }
             _ => unreachable!(),
         }
         self.confirmed_today = slices.today_confirmed.len();
         self.last_today_bar = slices.today_confirmed.last().copied();
+        self.last_today_quote = last_confirmed_quote(line, slices);
     }
 
     fn evaluate(&self, line: &Line, slices: &StockMinuteSlices<'_>, buf: &mut PreviewBuf) -> Option<Cell> {
@@ -550,9 +729,99 @@ impl StockMinuteFold {
                     hit
                 }
             }
+            (Kind::QuoteWall { side, basis, test, min_wall_won }, StockKindState::Plain) => {
+                let start = match basis {
+                    QuoteWallBasis::Same => confirmed_len.max(recent),
+                    QuoteWallBasis::Previous => confirmed_len.max(recent).max(1),
+                };
+                (start..confirmed_len + unconfirmed_len)
+                    .rev()
+                    .find(|&i| quote_wall_at(full, i, *side, *basis, *test, *min_wall_won))
+                    .map(|i| full.cell_at(i))
+            }
+            (Kind::QuoteTotals { mode, min_ratio, min_total_won }, StockKindState::QuoteTotals(state)) => {
+                let mut tmp = *state;
+                let mut hit = None;
+                for i in confirmed_len..confirmed_len + unconfirmed_len {
+                    let (tot_ask, tot_bid) = full.totals_at(i);
+                    let bar_state = totals_state(tot_ask, tot_bid, full.close_won_at(i), *min_ratio, *min_total_won);
+                    if tmp.step(kst_day_index(full.cell_at(i)), bar_state, *mode) && i >= recent {
+                        hit = Some(full.cell_at(i));
+                    }
+                }
+                hit
+            }
             _ => unreachable!(),
         }
     }
+}
+
+fn last_confirmed_quote_at(line: &Line, slices: &StockMinuteSlices<'_>, today_idx: usize) -> QuoteCell {
+    if !is_quote_line(line) || today_idx >= slices.today_confirmed.len() {
+        return QuoteCell::EMPTY;
+    }
+    let view = slices.confirmed_view();
+    view.quote_cell_at_today_index(today_idx)
+}
+
+fn quote_wall_at(
+    view: &MinuteBarsView<'_>,
+    i: usize,
+    side: QuoteWallSide,
+    basis: QuoteWallBasis,
+    test: QuoteWallTest,
+    min_wall_won: Option<u64>,
+) -> bool {
+    let peak_idx = match basis {
+        QuoteWallBasis::Same => i,
+        QuoteWallBasis::Previous => i - 1,
+    };
+    let (peak_price_won, peak_qty) = view.peak_at(peak_idx, side);
+    quote_wall_matches(
+        side,
+        test,
+        min_wall_won,
+        QuoteWallBar {
+            open_won: view.open_won_at(i),
+            high_won: view.high_won_at(i),
+            low_won: view.low_won_at(i),
+        },
+        QuoteWallPeak { price_won: peak_price_won, qty: peak_qty },
+    )
+}
+
+fn build_quote_totals(
+    view: &MinuteBarsView<'_>,
+    len: usize,
+    mode: QuoteTotalsMode,
+    min_ratio: Option<Decimal>,
+    min_total_won: Option<u64>,
+    recent_bars: usize,
+) -> (Option<(u32, Cell)>, StockKindState) {
+    let mut state = QuoteTotalsState::default();
+    if len == 0 {
+        return (None, StockKindState::QuoteTotals(state));
+    }
+    let recent = len.saturating_sub(recent_bars);
+    let needs_day_prefix = matches!(mode, QuoteTotalsMode::ToBuy | QuoteTotalsMode::ToSell);
+    let mut scan_start = recent;
+    if needs_day_prefix && scan_start > 0 {
+        let target_day = kst_day_index(view.cell_at(scan_start));
+        while scan_start > 0 && kst_day_index(view.cell_at(scan_start - 1)) == target_day {
+            scan_start -= 1;
+        }
+    }
+    let mut last = None;
+    for i in scan_start..len {
+        let cell = view.cell_at(i);
+        let (tot_ask, tot_bid) = view.totals_at(i);
+        let bar_state = totals_state(tot_ask, tot_bid, view.close_won_at(i), min_ratio, min_total_won);
+        let matched = state.step(kst_day_index(cell), bar_state, mode);
+        if i >= recent && matched {
+            last = Some((i as u32, cell));
+        }
+    }
+    (last, StockKindState::QuoteTotals(state))
 }
 
 fn push_extreme_window(
@@ -726,7 +995,7 @@ impl MinuteLineFold {
             let guard = self.stocks.read().expect("분봉 접기 읽기 잠금");
             for (pos, &(stock, slices)) in requests.iter().enumerate() {
                 if let Some(fold) = guard.slots.get(stock).and_then(Option::as_ref)
-                    && fold.is_up_to_date(&slices)
+                    && fold.is_up_to_date(line, &slices)
                 {
                     results[pos] = fold.evaluate(line, &slices, buf);
                 } else {
@@ -749,7 +1018,7 @@ impl MinuteLineFold {
                 let slot = &mut guard.slots[stock];
                 let old_bytes = slot.as_ref().map_or(0, StockMinuteFold::heap_bytes);
                 match slot {
-                    Some(existing) if existing.can_advance(&slices) => {
+                    Some(existing) if existing.can_advance(line, &slices) => {
                         existing.advance(line, &slices);
                     }
                     _ => {
@@ -821,10 +1090,11 @@ impl MinuteFoldCache {
         &self,
         daily_generation: u64,
         today: KstDate,
+        quote_version_hash: u64,
         line: &Line,
         stock_count: usize,
     ) -> (MinuteFoldKey, Arc<MinuteLineFold>) {
-        let key = MinuteFoldKey::of(daily_generation, today, line);
+        let key = MinuteFoldKey::of(daily_generation, today, quote_version_hash, line);
         let mut guard = self.inner.lock().expect("분봉 접기 캐시 잠금");
         guard.tick += 1;
         let tick = guard.tick;
@@ -969,7 +1239,10 @@ mod tests {
             today,
             live,
             closed: vec![(MinutePeriod::M5, closed)],
-            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![] },
+            requires_quotes: false,
+            quote_live: None,
+            closed_quotes: Vec::new(),
+            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
         }
     }
 
@@ -985,7 +1258,7 @@ mod tests {
             kind: Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Ema, 3, Side::Above).unwrap()),
         };
         let mut buf = PreviewBuf::default();
-        let (_, entry) = closed.fold_cache().get_or_create(1, today, &line, 1);
+        let (_, entry) = closed.fold_cache().get_or_create(1, today, 0, &line, 1);
 
         let snap1 = live_snapshot(today, code, &[(540, 10_000.0, 1_000), (545, 11_000.0, 1_000)]);
         let ctx_conf = make_ctx(today, time(today, 9, 6, 0), MinuteBarMode::Confirmed, snap1.clone(), closed.clone());
@@ -1034,28 +1307,28 @@ mod tests {
         let one_bytes = probe.bytes();
         let cache = MinuteFoldCache::with_max_bytes(one_bytes * 2 + 64);
 
-        let (k1, e1) = cache.get_or_create(1, today, &make_line(10), 10);
+        let (k1, e1) = cache.get_or_create(1, today, 0, &make_line(10), 10);
         let _ = e1.evaluate_batch(&make_line(10), &[(0, slices)], &mut buf);
         cache.record_bytes(&k1, &e1);
 
-        let (k2, e2) = cache.get_or_create(1, today, &make_line(12), 10);
+        let (k2, e2) = cache.get_or_create(1, today, 0, &make_line(12), 10);
         let _ = e2.evaluate_batch(&make_line(12), &[(0, slices)], &mut buf);
         cache.record_bytes(&k2, &e2);
         assert_eq!(cache.entry_count(), 2);
 
-        let (_, e1_again) = cache.get_or_create(1, today, &make_line(10), 10);
+        let (_, e1_again) = cache.get_or_create(1, today, 0, &make_line(10), 10);
         assert!(Arc::ptr_eq(&e1, &e1_again));
 
-        let (k3, e3) = cache.get_or_create(1, today, &make_line(14), 10);
+        let (k3, e3) = cache.get_or_create(1, today, 0, &make_line(14), 10);
         let _ = e3.evaluate_batch(&make_line(14), &[(0, slices)], &mut buf);
         cache.record_bytes(&k3, &e3);
         assert_eq!(cache.entry_count(), 2);
         assert!(cache.used_bytes() <= one_bytes * 2 + 64);
 
-        let (_, e1_kept) = cache.get_or_create(1, today, &make_line(10), 10);
+        let (_, e1_kept) = cache.get_or_create(1, today, 0, &make_line(10), 10);
         assert!(Arc::ptr_eq(&e1, &e1_kept));
         assert!(e1_kept.bytes() > 0);
-        let (_, e2_rebuilt) = cache.get_or_create(1, today, &make_line(12), 10);
+        let (_, e2_rebuilt) = cache.get_or_create(1, today, 0, &make_line(12), 10);
         assert!(!Arc::ptr_eq(&e2, &e2_rebuilt));
     }
 
@@ -1098,10 +1371,13 @@ mod tests {
             today,
             live: snap,
             closed: vec![(MinutePeriod::M1, closed.clone())],
-            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![] },
+            requires_quotes: false,
+            quote_live: None,
+            closed_quotes: Vec::new(),
+            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
         };
         let mut buf = PreviewBuf::default();
-        let (_, entry) = closed.fold_cache().get_or_create(1, today, &line, 1);
+        let (_, entry) = closed.fold_cache().get_or_create(1, today, 0, &line, 1);
 
         let no_cut = StockMinuteSlices::of(Some(&closed), &ctx, MinutePeriod::M1, &code, None);
         assert_eq!((no_cut.today_confirmed.len(), no_cut.today_unconfirmed.len()), (1, 2));
@@ -1123,7 +1399,7 @@ mod tests {
             recent_bars: RecentBars::try_from(1).unwrap(),
             kind: Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Ema, 5, Side::Above).unwrap()),
         };
-        let (_, ema_entry) = closed.fold_cache().get_or_create(1, today, &ema_line, 1);
+        let (_, ema_entry) = closed.fold_cache().get_or_create(1, today, 0, &ema_line, 1);
         let res_ema_no_cut = ema_entry.evaluate_batch(&ema_line, &[(0, no_cut)], &mut buf);
         assert_eq!(res_ema_no_cut, vec![None]);
         let res_ema_cut_d2 = ema_entry.evaluate_batch(&ema_line, &[(0, cut_d2)], &mut buf);

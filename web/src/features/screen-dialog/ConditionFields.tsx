@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { Select } from "../menu/Select";
 import { CloseIcon, PlusIcon } from "../icons";
-import { NumberToken } from "../screener/NumberToken";
+import { MINUTE_PERIOD_SELECT_OPTIONS, NumberToken, PERIOD_SELECT_OPTIONS } from "../screener/NumberToken";
 import type { BarField } from "../../api/generated/BarField";
 import type { BollingerBand } from "../../api/generated/BollingerBand";
 import type { Direction } from "../../api/generated/Direction";
@@ -10,11 +10,15 @@ import type { MaMethod } from "../../api/generated/MaMethod";
 import type { MaOrder } from "../../api/generated/MaOrder";
 import type { MacdTest } from "../../api/generated/MacdTest";
 import type { PriceField } from "../../api/generated/PriceField";
+import type { QuoteTotalsMode } from "../../api/generated/QuoteTotalsMode";
+import type { QuoteWallBasis } from "../../api/generated/QuoteWallBasis";
+import type { QuoteWallSide } from "../../api/generated/QuoteWallSide";
+import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
-import { addMaLine, removeMaLine, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
+import { addMaLine, removeMaLine, setQuoteTotalsMode, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 
 export interface LineUi {
   label: string;
@@ -64,6 +68,10 @@ const ICHIMOKU_TESTS: Options<"cloud" | "cross"> = [
   ["cloud", "구름"],
   ["cross", "전환선"],
 ];
+const QUOTE_WALL_SIDES = optionsOf<QuoteWallSide>(QUOTE_WALL_SIDE_LABEL, ["ask", "bid"]);
+const QUOTE_WALL_BASES = optionsOf<QuoteWallBasis>(QUOTE_WALL_BASIS_LABEL, ["same", "previous"]);
+const QUOTE_WALL_TESTS = optionsOf<QuoteWallTest>(QUOTE_WALL_TEST_LABEL, ["fresh_reach", "reach", "break"]);
+const QUOTE_TOTALS_MODES = optionsOf<QuoteTotalsMode>(QUOTE_TOTALS_MODE_LABEL, ["buy_dominant", "sell_dominant", "to_buy", "to_sell"]);
 
 export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value };
 const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS };
@@ -94,6 +102,10 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
   minMillionWon: "최소",
   maxMillionWon: "최대",
   minCount: "횟수",
+  period: "봉 주기",
+  minWallEok: "최소 벽 금액",
+  minRatio: "우위 배수",
+  minTotalEok: "최소 총잔량",
 };
 const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> } = {
   new_high: { n: "신고가 기간" },
@@ -133,6 +145,8 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   program_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
   whale_net_buy: { days: ["1", "3", "5", "10", "20"], minMillionWon: ["100", "500", "1000", "5000"], maxMillionWon: ["-1000", "-100", "0", "1000"] },
   vi_triggered: { days: ["1", "3", "5", "10", "20"], minCount: ["1", "2", "3", "5"] },
+  quote_wall: { minWallEok: ["0.5", "1", "3", "5", "10"] },
+  quote_totals: { minRatio: ["1.2", "1.5", "2", "3"], minTotalEok: ["5", "10", "30", "50", "100"] },
 };
 const BAR_COUNT_FIELDS: ReadonlySet<FieldKey> = new Set(["n", "back"]);
 const MA_FIELDS: ReadonlySet<KindChoice> = new Set(["ma_position", "ma_alignment", "ma_cross"]);
@@ -167,7 +181,10 @@ export function NumberBox({ ui, field, value, onChange }: NumberProps) {
   const name = fieldName(ui.kind, field);
   const { values, periodic } = presetsOf(ui.kind, field);
   const period = ui.numberPeriod.value;
-  return <NumberToken label={`${ui.label} ${name}`} meaning={periodic ? `${name} (${UNIT[period]} 단위 봉 개수)` : name} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined}
+  const periodOptions = ui.kind !== "volume_high" && ui.kind !== "traded_value_high" && isMinuteOnlyKind(ui.kind)
+    ? MINUTE_PERIOD_SELECT_OPTIONS
+    : PERIOD_SELECT_OPTIONS;
+  return <NumberToken label={`${ui.label} ${name}`} meaning={periodic ? `${name} (${UNIT[period]} 단위 봉 개수)` : name} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}
     onChange={(next, nextPeriod) => { if (periodic && nextPeriod) ui.numberPeriod.apply(field, next, nextPeriod); else onChange(next); }} />;
 }
 
@@ -455,6 +472,36 @@ export function KindFields({ ui, line, onChange }: KindProps) {
         <Word>{number("days", line.days, (days) => onChange({ ...line, days }))}일</Word>
         <Word>{number("minCount", line.minCount, (minCount) => onChange({ ...line, minCount }))}회</Word>
         <span>이상이다</span>
+      </>;
+    case "quote_wall":
+      return <>
+        <Choice label={choice("기준 봉")} value={line.basis} options={QUOTE_WALL_BASES} onChange={(basis) => onChange({ ...line, basis })} />
+        <Choice label={choice("방향")} value={line.side} options={QUOTE_WALL_SIDES} onChange={(side) => onChange({ ...line, side })} />
+        <span>에</span>
+        <Word><Choice label={choice("판정")} value={line.test} options={QUOTE_WALL_TESTS} onChange={(test) => onChange({ ...line, test })} />한</Word>
+        <button type="button" aria-label={choice("최소 벽 금액 사용")} aria-pressed={line.minWallEnabled} className="ui-chip" onClick={() => onChange({ ...line, minWallEnabled: !line.minWallEnabled })}>
+          최소 벽 금액
+        </button>
+        {line.minWallEnabled && (
+          <Word>{number("minWallEok", line.minWallEok, (minWallEok) => onChange({ ...line, minWallEok }))}억 원 이상</Word>
+        )}
+      </>;
+    case "quote_totals":
+      return <>
+        <span>총잔량이</span>
+        <Word><Choice label={choice("모드")} value={line.mode} options={QUOTE_TOTALS_MODES} onChange={(mode) => onChange(setQuoteTotalsMode(line, mode))} />{line.mode === "to_buy" || line.mode === "to_sell" ? "한" : "인"}</Word>
+        <button type="button" aria-label={choice("배수 필터 사용")} aria-pressed={line.minRatioEnabled} className="ui-chip" onClick={() => onChange({ ...line, minRatioEnabled: !line.minRatioEnabled })}>
+          배수
+        </button>
+        {line.minRatioEnabled && (
+          <Word>{number("minRatio", line.minRatio, (minRatio) => onChange({ ...line, minRatio }))}배 이상</Word>
+        )}
+        <button type="button" aria-label={choice("최소 총잔량 사용")} aria-pressed={line.minTotalEnabled} className="ui-chip" onClick={() => onChange({ ...line, minTotalEnabled: !line.minTotalEnabled })}>
+          최소 총잔량
+        </button>
+        {line.minTotalEnabled && (
+          <Word>{number("minTotalEok", line.minTotalEok, (minTotalEok) => onChange({ ...line, minTotalEok }))}억 원 이상</Word>
+        )}
       </>;
   }
 }

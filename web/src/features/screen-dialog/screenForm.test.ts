@@ -124,11 +124,18 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     program_net_buy: { kind: "program_net_buy", days: 5, minMillionWon: 1000, maxMillionWon: null },
     whale_net_buy: { kind: "whale_net_buy", days: 5, minMillionWon: 500, maxMillionWon: null },
     vi_triggered: { kind: "vi_triggered", days: 5, minCount: 1 },
+    quote_wall: { kind: "quote_wall", period: "5m", recentBars: 3, side: "ask", basis: "same", test: "fresh_reach", minWallWon: 100_000_000 },
+    quote_totals: { kind: "quote_totals", period: "5m", recentBars: 3, mode: "buy_dominant", minRatio: null, minTotalWon: null },
   };
   for (const kind of Object.keys(expected) as ConditionKind[]) {
     const changed = changeKind(start, 0, kind);
     expect(conditionOf(firstLine(changed))).toEqual(expected[kind]);
-    expect(conditionOf(firstLine(changeKind(changed, 0, "new_high")))).toEqual(expected.new_high);
+    const reverted = conditionOf(firstLine(changeKind(changed, 0, "new_high")));
+    const expectedReverted =
+      kind === "quote_wall" || kind === "quote_totals"
+        ? { kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 }
+        : expected.new_high;
+    expect(reverted).toEqual(expectedReverted);
   }
 });
 
@@ -160,13 +167,14 @@ test("신고가 값으로 거래량·거래대금을 골라 저장한 줄은 신
   expect(checkCondition({ ...draft.conditions[2]!, recentBars: "13" }).ok).toBe(true);
 });
 
-test("종류 메뉴는 가격, 거래, 이동평균, 보조지표, 수급·미시, 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
+test("종류 메뉴는 가격, 거래, 이동평균, 보조지표, 수급·미시, 호가 (분봉), 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
   expect(KIND_GROUPS.map((g) => [g.label, g.kinds])).toEqual([
     ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme"]],
     ["거래", ["volume_high", "traded_value_high", "surge", "volume_percent"]],
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
     ["보조지표", ["rsi", "macd", "stochastic", "bollinger", "ichimoku"]],
     ["수급·미시", ["program_net_buy", "whale_net_buy", "vi_triggered"]],
+    ["호가 (분봉)", ["quote_wall", "quote_totals"]],
     ["종목", ["market_cap"]],
   ]);
 });
@@ -528,4 +536,51 @@ test("분봉 조건을 모두 일봉·비봉 조건으로 되돌리거나 지우
   expect(draftOf(leakedSaved).minuteBars).toBeUndefined();
   const checkedLeaked = checkDraft({ ...initial, minuteBars: "current" }, "d1", []);
   expect(checkedLeaked.ok && checkedLeaked.screen.minuteBars).toBeUndefined();
+});
+
+test("호가벽 도달과 호가 총잔량 우위는 분봉으로 자동 전환되고 필터 ON/OFF·검증·복원을 지원한다", () => {
+  const wallDraft = changeKind(oneLine(), 0, "quote_wall");
+  const wallLine = firstLine(wallDraft);
+  expect(wallLine.period).toBe("5m");
+  expect(conditionOf(wallLine)).toEqual({
+    kind: "quote_wall",
+    period: "5m",
+    recentBars: 1,
+    side: "ask",
+    basis: "same",
+    test: "fresh_reach",
+    minWallWon: 100_000_000,
+  });
+  expect(errorsIn({ ...wallLine, period: "D" })).toEqual({ period: "분봉 주기에서만 쓸 수 있습니다" });
+  if (wallLine.kind !== "quote_wall") throw new Error("quote_wall이어야 한다");
+  expect(errorsIn({ ...wallLine, minWallEok: "0" })).toEqual({ minWallEok: "0보다 큰 수를 넣으세요" });
+  expect(conditionOf({ ...wallLine, minWallEnabled: false, minWallEok: "0" })).toMatchObject({ minWallWon: null });
+
+  const totalsDraft = changeKind(oneLine(), 0, "quote_totals");
+  const totalsLine = firstLine(totalsDraft);
+  expect(totalsLine.period).toBe("5m");
+  expect(conditionOf(totalsLine)).toEqual({
+    kind: "quote_totals",
+    period: "5m",
+    recentBars: 1,
+    mode: "buy_dominant",
+    minRatio: null,
+    minTotalWon: null,
+  });
+  if (totalsLine.kind !== "quote_totals") throw new Error("quote_totals여야 한다");
+  expect(errorsIn({ ...totalsLine, period: "W" })).toEqual({ period: "분봉 주기에서만 쓸 수 있습니다" });
+  expect(errorsIn({ ...totalsLine, minRatioEnabled: true, minRatio: "0.8" })).toEqual({ minRatio: "1 이상의 수를 넣으세요" });
+  expect(errorsIn({ ...totalsLine, minTotalEnabled: true, minTotalEok: "0" })).toEqual({ minTotalEok: "0보다 큰 수를 넣으세요" });
+
+  const saved: Screen = {
+    id: "quote-saved",
+    name: "호가 조건",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "quote_wall", period: "15m", recentBars: 2, side: "bid", basis: "previous", test: "break", minWallWon: 300_000_000 },
+      { kind: "quote_totals", period: "5m", recentBars: 1, mode: "to_buy", minRatio: 1.5, minTotalWon: 1_000_000_000 },
+    ],
+  };
+  expect(draftOf(saved).conditions.map(conditionOf)).toEqual(saved.conditions);
 });

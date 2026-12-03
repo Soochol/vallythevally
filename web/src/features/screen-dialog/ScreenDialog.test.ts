@@ -136,13 +136,14 @@ test("잘못된 칸은 그 칸에 표시되고 줄 아래에 칸 이름과 이�
 test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 종류 낱말이 지금 종류다", () => {
   const markup = markupOf(addCondition(draftOf(null)));
   const groups = KIND_GROUPS.map((group) => [group.label, conditionChoices("").filter((choice) => choice.group === group.label).map((choice) => choice.label)]);
-  expect(conditionChoices("")).toHaveLength(21);
+  expect(conditionChoices("")).toHaveLength(23);
   expect(groups).toEqual([
     ["가격", ["신고가", "신저가", "값 범위", "등락률", "고점·저점 거리"]],
     ["거래", ["신고거래량", "신고거래대금", "거래 급증", "거래량 %"]],
     ["이동평균", ["이평 위치", "이평 배열", "이평 교차"]],
     ["보조지표", ["RSI", "MACD", "스토캐스틱", "볼린저 밴드", "일목균형표"]],
     ["수급·미시", ["프로그램 순매수", "고래 순매수", "VI 발동 이력"]],
+    ["호가 (분봉)", ["호가벽 도달", "호가 총잔량 우위"]],
     ["종목", ["시가총액"]],
   ]);
   expect(markup).toMatch(new RegExp(`aria-label="조건 1 종류"[^>]*>${CHOICE_LABEL.new_high}<svg`));
@@ -176,12 +177,13 @@ test("분봉 조건 줄은 최근 기간에 분봉 단위와 보관 봉 안내, 
   expect(lockedMarkup).toContain('<fieldset disabled=""');
 });
 
-test("모든 봉 조건과 거래 신고 항목은 최근 기간을 세부 값 앞에 두고 D/W/M 단위를 붙이며 도움말은 맨 아래 한 번이다", () => {
+test("모든 봉 조건과 거래 신고 항목은 최근 기간을 세부 값 앞에 두고 봉 단위를 붙이며 도움말은 맨 아래 한 번이다", () => {
   for (const { kinds } of KIND_GROUPS) {
     for (const kind of kinds) {
       const picked = changeKind(addCondition(draftOf(null)), 0, kind);
-      for (const period of ["D", "W", "M"] as const) {
-        const line = picked.conditions[0]!;
+      const line = picked.conditions[0]!;
+      const periods = line.kind === "quote_wall" || line.kind === "quote_totals" ? (["1m", "5m", "15m"] as const) : (["D", "W", "M"] as const);
+      for (const period of periods) {
         const markup = markupOf(editCondition(picked, { ...line, period, recentBars: "260" }));
         const labels = labelsIn(markup).filter((label) => label.startsWith("조건 1 "));
         if (!isBarKind(line.kind)) {
@@ -190,7 +192,8 @@ test("모든 봉 조건과 거래 신고 항목은 최근 기간을 세부 값 �
         } else {
           expect(labels.slice(1, 4)).toEqual(["조건 1 종류", "조건 1 봉 주기", "조건 1 최근 기간"]);
           expect(tokenOf(markup, "조건 1 최근 기간")).toBe("260");
-          expect(markup).toMatch(new RegExp(`>260</button>${period === "D" ? "일" : period === "W" ? "주" : "개월"}</span><span>이내에</span>`));
+          const unit = period === "D" ? "일" : period === "W" ? "주" : period === "M" ? "개월" : `봉\\(${period.slice(0, -1)}분\\)`;
+          expect(markup).toMatch(new RegExp(`>260</button>${unit}</span><span>이내에</span>`));
         }
         expect([...markup.matchAll(/마지막 봉을 포함한 실제 봉 개수입니다/g)]).toHaveLength(1);
       }

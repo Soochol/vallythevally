@@ -1,0 +1,137 @@
+import type { Screen } from "../src/api/generated/Screen";
+import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
+import { parseChartSettings } from "../src/chart/settings";
+import { readyStatus, resultRows } from "./fixtures/screener";
+import { cell, expect, test } from "./screener-harness";
+import { editor, openScreener, panel, results, rows, runButton, savedTo } from "./screener-page";
+import { addCondition, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
+import { selectOption } from "./select-option";
+
+const MINUTE_AT_0950 = Date.parse("2026-11-09T09:50:00+09:00") / 1000;
+const WATERMARK_AT_0954 = Date.parse("2026-11-09T09:54:00+09:00") / 1000;
+
+function quoteResult(): ScreenerResult {
+  const base = resultRows([["110030", "가상분할", "2026-11-09"]], {
+    asOf: "2026-11-09",
+    universe: 2600,
+    excluded: { listedTooShort: 0, historyShort: 1, unconfirmed: 0, minuteUncovered: 100 },
+    minuteBasis: {
+      session: "open",
+      periods: [{ period: "5m", barStart: MINUTE_AT_0950, confirmed: true }],
+      quoteWatermark: WATERMARK_AT_0954,
+    },
+  });
+  return {
+    ...base,
+    rows: [{ ...base.rows[0]!, matchedAt: MINUTE_AT_0950 }],
+  };
+}
+
+test("호가벽 도달과 호가 총잔량 우위 조건을 편집·검증·저장하고 토글과 15:30 안내를 표시한다", async ({ scenario, screener, page }) => {
+  screener.showStatus(readyStatus());
+  await page.goto("/");
+  await openScreener(page);
+
+  await panel(page).getByRole("button", { name: "새 조건식" }).click();
+  const dialog = editor(page, "새 조건식");
+  await renameScreen(dialog, "호가벽+총잔량");
+
+  await addCondition(dialog, "호가벽 도달");
+
+  await expect(dialog.getByRole("combobox", { name: "조건 1 봉 주기" })).toHaveAttribute("data-value", "5m");
+  await expect(dialog.getByText("KRX 호가 · 가격대마다 최댓값(priceMax) 기준")).toBeVisible();
+  await expect(dialog.getByText(/1,900\/2,635/)).toHaveCount(0);
+
+  const minWallToggle = dialog.getByRole("button", { name: "조건 1 최소 벽 금액 사용" });
+  await expect(minWallToggle).toHaveAttribute("aria-pressed", "true");
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최소 벽 금액", exact: true }), "3");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 1 기준 봉" }), "previous");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 1 판정" }), "break");
+
+  await addCondition(dialog, "호가 총잔량 우위");
+  await expect(dialog.getByText(/15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다/)).toBeVisible();
+
+  const ratioToggle = dialog.getByRole("button", { name: "조건 2 배수 필터 사용" });
+  await expect(ratioToggle).toHaveAttribute("aria-pressed", "false");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 2 모드" }), "to_buy");
+  await expect(ratioToggle).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "조건 2 우위 배수", exact: true })).toHaveText("1.5");
+
+  await fillNumber(dialog.getByRole("button", { name: "조건 2 우위 배수", exact: true }), "0.5");
+  await expect(dialog.getByRole("alert")).toContainText("1 이상의 수를 넣으세요");
+  await fillNumber(dialog.getByRole("button", { name: "조건 2 우위 배수", exact: true }), "2");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+  const totalToggle = dialog.getByRole("button", { name: "조건 2 최소 총잔량 사용" });
+  await totalToggle.click();
+  await expect(totalToggle).toHaveAttribute("aria-pressed", "true");
+  await fillNumber(dialog.getByRole("button", { name: "조건 2 최소 총잔량", exact: true }), "5");
+
+  const saved = savedTo(page, "/api/screens");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  await savedEditor(dialog);
+
+  const stored = scenario.documents.screens().screens[0]!;
+  expect(stored.conditions).toEqual([
+    {
+      kind: "quote_wall",
+      period: "5m",
+      recentBars: 1,
+      side: "ask",
+      basis: "previous",
+      test: "break",
+      minWallWon: 300_000_000,
+    },
+    {
+      kind: "quote_totals",
+      period: "5m",
+      recentBars: 1,
+      mode: "to_buy",
+      minRatio: 2,
+      minTotalWon: 500_000_000,
+    },
+  ]);
+});
+
+test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(잔량 단위) 지표로 차트를 연다", async ({ scenario, screener, page }) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
+  });
+  const quoteScreen: Screen = {
+    id: "qt-5m",
+    name: "총잔량 전환",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "quote_totals", period: "5m", recentBars: 1, mode: "to_buy", minRatio: 1.5, minTotalWon: null },
+    ],
+  };
+  scenario.documents.saveScreens({ screens: [quoteScreen], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(quoteResult());
+
+  await page.goto("/");
+  await openScreener(page);
+
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(results(page).locator("[data-quote-watermark]")).toContainText("호가 기준 09:54까지");
+
+  const quoteTotalsReq = page.waitForRequest((req) => {
+    const url = new URL(req.url());
+    return url.pathname === "/api/symbols/110030/quote-totals" && url.searchParams.get("venue") === "krx";
+  });
+  await rows(page).nth(0).getByRole("button").click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 KRX 5분/);
+  await quoteTotalsReq;
+
+  await expect.poll(() => {
+    const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
+    const totalsInd = chart ? parseChartSettings(chart.chartSettings).indicators.find((ind) => ind.spec.kind === "quoteTotals") : undefined;
+    return totalsInd ? { spec: totalsInd.spec, visible: totalsInd.visible } : null;
+  }).toEqual({ spec: { kind: "quoteTotals", unit: "shares" }, visible: true });
+});

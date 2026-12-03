@@ -13,6 +13,10 @@ import type { Market } from "../api/generated/Market";
 import type { MinuteBarMode } from "../api/generated/MinuteBarMode";
 import type { MinutePeriodBasis } from "../api/generated/MinutePeriodBasis";
 import type { MinuteSession } from "../api/generated/MinuteSession";
+import type { QuoteTotalsMode } from "../api/generated/QuoteTotalsMode";
+import type { QuoteWallBasis } from "../api/generated/QuoteWallBasis";
+import type { QuoteWallSide } from "../api/generated/QuoteWallSide";
+import type { QuoteWallTest } from "../api/generated/QuoteWallTest";
 import type { RefetchMismatch } from "../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
@@ -103,6 +107,17 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   program_net_buy: "프로그램 순매수",
   whale_net_buy: "고래 순매수",
   vi_triggered: "VI 발동 이력",
+  quote_wall: "호가벽 도달",
+  quote_totals: "호가 총잔량 우위",
+};
+export const QUOTE_WALL_SIDE_LABEL: Record<QuoteWallSide, string> = { ask: "매도벽", bid: "매수벽" };
+export const QUOTE_WALL_BASIS_LABEL: Record<QuoteWallBasis, string> = { same: "같은 봉", previous: "직전 봉" };
+export const QUOTE_WALL_TEST_LABEL: Record<QuoteWallTest, string> = { fresh_reach: "다가와 도달", reach: "도달", break: "돌파" };
+export const QUOTE_TOTALS_MODE_LABEL: Record<QuoteTotalsMode, string> = {
+  buy_dominant: "매수 우위",
+  sell_dominant: "매도 우위",
+  to_buy: "매도→매수 전환",
+  to_sell: "매수→매도 전환",
 };
 export const MARKET_LABEL: Record<Market, string> = { kospi: "코스피", kosdaq: "코스닥" };
 export const MA_METHOD_LABEL: Record<MaMethod, string> = { sma: "단순", ema: "지수" };
@@ -123,6 +138,15 @@ export type BarCondition = Exclude<Condition, { kind: NonBarKind }>;
 
 export const isBarKind = (kind: ConditionKind): boolean => !NON_BAR_KINDS.has(kind);
 export const isBarCondition = (condition: Condition): condition is BarCondition => !NON_BAR_KINDS.has(condition.kind);
+
+const MINUTE_ONLY_KINDS: ReadonlySet<ConditionKind> = new Set(["quote_wall", "quote_totals"]);
+export const isMinuteOnlyKind = (kind: ConditionKind): boolean => MINUTE_ONLY_KINDS.has(kind);
+
+export const hasQuoteWallConditions = (screen: Pick<Screen, "conditions">): boolean =>
+  screen.conditions.some((condition) => condition.kind === "quote_wall");
+
+export const hasQuoteTotalsConditions = (screen: Pick<Screen, "conditions">): boolean =>
+  screen.conditions.some((condition) => condition.kind === "quote_totals");
 
 export const screenPeriod = (screen: Screen): ScreenPeriod => screen.conditions.find(isBarCondition)?.period ?? "D";
 
@@ -171,6 +195,10 @@ export function conditionNeededBars(condition: BarCondition): number {
         const warmup = Math.max(condition.conversion, condition.base, condition.spanB);
         return warmup + Math.max(0, condition.displacement - 1) + (condition.test.kind === "cross" ? 1 : 0);
       }
+      case "quote_wall":
+        return condition.basis === "previous" ? 2 : 1;
+      case "quote_totals":
+        return condition.mode === "to_buy" || condition.mode === "to_sell" ? 2 : 1;
     }
   })();
   return Math.max(1, base) + Math.max(0, condition.recentBars - 1);
@@ -335,6 +363,32 @@ function claimOf(condition: BarCondition): Claim {
       if (test.kind === "cloud") return { state: `${subject("종가")} ${ichimoku} 구름 ${SIDE_LABEL[test.side]}` };
       return { event: `${ichimoku} ${subject("전환선")} 기준선을 ${DIRECTION_LABEL[test.direction]} 교차` };
     }
+    case "quote_wall": {
+      const price = condition.side === "ask" ? "고가" : "저가";
+      const wallLabel = condition.side === "ask" ? "매도 최대 잔량 가격" : "매수 최대 잔량 가격";
+      const minFilter = condition.minWallWon !== null ? `(${eokWon(condition.minWallWon)} 이상)` : "";
+      const target = `${condition.basis === "previous" ? "직전 봉 " : ""}${wallLabel}${minFilter}`;
+      if (condition.test === "break") return { event: `${subject(price)} ${object(target)} 돌파` };
+      if (condition.test === "reach") return { event: `${subject(price)} ${target}에 도달` };
+      return { event: `${subject(price)} ${target}에 다가와 도달` };
+    }
+    case "quote_totals": {
+      const qualifiers = [
+        condition.minRatio !== null ? `${decimal(condition.minRatio)}배 이상` : null,
+        condition.minTotalWon !== null ? `총잔량 ${eokWon(condition.minTotalWon)} 이상` : null,
+      ].filter((part): part is string => part !== null);
+      const detail = qualifiers.length > 0 ? `(${qualifiers.join(" · ")})` : "";
+      switch (condition.mode) {
+        case "buy_dominant":
+          return { state: `호가 총잔량이 매수 우위${detail}` };
+        case "sell_dominant":
+          return { state: `호가 총잔량이 매도 우위${detail}` };
+        case "to_buy":
+          return { event: `호가 총잔량이 매도 우위에서 매수 우위${detail}로 전환` };
+        case "to_sell":
+          return { event: `호가 총잔량이 매수 우위에서 매도 우위${detail}로 전환` };
+      }
+    }
   }
 }
 
@@ -384,6 +438,10 @@ export function minutePeriodBadge(item: MinutePeriodBasis, session: MinuteSessio
   const name = PERIOD_NAME[item.period];
   if (session === "pre_open" || session === "closed" || session === "holiday") return `${name} ${text} 기준`;
   return item.confirmed ? `${name} ${text} 확정` : `${name} ${text} 진행 중`;
+}
+
+export function quoteWatermarkBadge(watermark: UnixSeconds, asOf: KstDate): string {
+  return `호가 기준 ${formatMinuteStamp(watermark, asOf).text}까지`;
 }
 
 export interface NextMinuteConfirm {

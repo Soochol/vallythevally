@@ -11,12 +11,16 @@ import type { MacdTest } from "../../api/generated/MacdTest";
 import type { Market } from "../../api/generated/Market";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { PriceField } from "../../api/generated/PriceField";
+import type { QuoteTotalsMode } from "../../api/generated/QuoteTotalsMode";
+import type { QuoteWallBasis } from "../../api/generated/QuoteWallBasis";
+import type { QuoteWallSide } from "../../api/generated/QuoteWallSide";
+import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { KINDS } from "../../chart/indicators/kinds";
-import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
+import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
 const MAX_SCREEN_NAME = 40;
@@ -49,7 +53,9 @@ export type KindFields =
   | { kind: "market_cap"; min: string; max: string }
   | { kind: "program_net_buy"; days: string; minMillionWon: string; maxMillionWon: string }
   | { kind: "whale_net_buy"; days: string; minMillionWon: string; maxMillionWon: string }
-  | { kind: "vi_triggered"; days: string; minCount: string };
+  | { kind: "vi_triggered"; days: string; minCount: string }
+  | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
+  | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string };
 
 type FieldsOf<K extends ConditionKind> = Extract<KindFields, { kind: K }>;
 
@@ -109,7 +115,11 @@ export type FieldKey =
   | "days"
   | "minMillionWon"
   | "maxMillionWon"
-  | "minCount";
+  | "minCount"
+  | "period"
+  | "minWallEok"
+  | "minRatio"
+  | "minTotalEok";
 
 export type ConditionErrors = Partial<Record<FieldKey, string>>;
 
@@ -154,6 +164,7 @@ export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[]
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
   { label: "보조지표", kinds: ["rsi", "macd", "stochastic", "bollinger", "ichimoku"] },
   { label: "수급·미시", kinds: ["program_net_buy", "whale_net_buy", "vi_triggered"] },
+  { label: "호가 (분봉)", kinds: ["quote_wall", "quote_totals"] },
   { label: "종목", kinds: ["market_cap"] },
 ];
 
@@ -194,6 +205,8 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   program_net_buy: { kind: "program_net_buy", days: "5", minMillionWon: "1000", maxMillionWon: "" },
   whale_net_buy: { kind: "whale_net_buy", days: "5", minMillionWon: "500", maxMillionWon: "" },
   vi_triggered: { kind: "vi_triggered", days: "5", minCount: "1" },
+  quote_wall: { kind: "quote_wall", side: "ask", basis: "same", test: "fresh_reach", minWallEnabled: true, minWallEok: "1" },
+  quote_totals: { kind: "quote_totals", mode: "buy_dominant", minRatioEnabled: false, minRatio: "1.5", minTotalEnabled: false, minTotalEok: "10" },
 };
 
 type Decimal = { sign: string; digits: string; point: number };
@@ -293,6 +306,24 @@ function fieldsOf(condition: Condition): KindFields {
       return { kind: "whale_net_buy", days: text(condition.days), minMillionWon: boundText(condition.minMillionWon), maxMillionWon: boundText(condition.maxMillionWon) };
     case "vi_triggered":
       return { kind: "vi_triggered", days: text(condition.days), minCount: text(condition.minCount) };
+    case "quote_wall":
+      return {
+        kind: "quote_wall",
+        side: condition.side,
+        basis: condition.basis,
+        test: condition.test,
+        minWallEnabled: condition.minWallWon !== null,
+        minWallEok: condition.minWallWon !== null ? numberText(condition.minWallWon, EOK_PLACES) : DEFAULTS.quote_wall.minWallEok,
+      };
+    case "quote_totals":
+      return {
+        kind: "quote_totals",
+        mode: condition.mode,
+        minRatioEnabled: condition.minRatio !== null,
+        minRatio: condition.minRatio !== null ? numberText(condition.minRatio) : DEFAULTS.quote_totals.minRatio,
+        minTotalEnabled: condition.minTotalWon !== null,
+        minTotalEok: condition.minTotalWon !== null ? numberText(condition.minTotalWon, EOK_PLACES) : DEFAULTS.quote_totals.minTotalEok,
+      };
   }
 }
 
@@ -362,7 +393,23 @@ function chosenLine({ key, period, recentBars }: ConditionDraft, choice: KindCho
     if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };
     return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
   }
-  return { key, period, recentBars, ...defaultFieldsForPeriod(choice, period) };
+  const nextPeriod = isMinuteOnlyKind(choice) && !isMinutePeriod(period) ? "5m" : period;
+  return { key, period: nextPeriod, recentBars, ...defaultFieldsForPeriod(choice, nextPeriod) };
+}
+
+export function setQuoteTotalsMode(
+  line: Extract<ConditionDraft, { kind: "quote_totals" }>,
+  mode: QuoteTotalsMode,
+): Extract<ConditionDraft, { kind: "quote_totals" }> {
+  const wasFlip = line.mode === "to_buy" || line.mode === "to_sell";
+  const nextFlip = mode === "to_buy" || mode === "to_sell";
+  if (wasFlip === nextFlip) return { ...line, mode };
+  return {
+    ...line,
+    mode,
+    minRatioEnabled: nextFlip,
+    minRatio: line.minRatio.trim() === "" ? DEFAULTS.quote_totals.minRatio : line.minRatio,
+  };
 }
 
 export function changeKind(draft: ScreenDraft, key: number, choice: KindChoice): ScreenDraft {
@@ -492,6 +539,8 @@ function lookbackFieldKey(condition: BarCondition): FieldKey {
       return "spanB";
     case "value_range":
     case "volume_percent":
+    case "quote_wall":
+    case "quote_totals":
       return "recentBars";
   }
 }
@@ -605,6 +654,46 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
       const days = r.count("days", line.days, MAX_MICRO_DAYS);
       const minCount = r.count("minCount", line.minCount);
       return { reader: r, condition: { kind: "vi_triggered", days, minCount } };
+    }
+    case "quote_wall": {
+      if (!isMinutePeriod(period)) r.fail("period", "분봉 주기에서만 쓸 수 있습니다");
+      let minWallWon: number | null = null;
+      if (line.minWallEnabled) {
+        const won = r.number("minWallEok", line.minWallEok, "positive", EOK_PLACES);
+        if (r.fine("minWallEok")) {
+          const rounded = Math.round(won);
+          if (rounded < 1) r.fail("minWallEok", "0보다 큰 수를 넣으세요");
+          else minWallWon = rounded;
+        }
+      }
+      return {
+        reader: r,
+        condition: { kind: "quote_wall", period, recentBars: recentBars(), side: line.side, basis: line.basis, test: line.test, minWallWon },
+      };
+    }
+    case "quote_totals": {
+      if (!isMinutePeriod(period)) r.fail("period", "분봉 주기에서만 쓸 수 있습니다");
+      let minRatio: number | null = null;
+      if (line.minRatioEnabled) {
+        const ratio = r.number("minRatio", line.minRatio, "positive");
+        if (r.fine("minRatio")) {
+          if (ratio < 1) r.fail("minRatio", "1 이상의 수를 넣으세요");
+          else minRatio = ratio;
+        }
+      }
+      let minTotalWon: number | null = null;
+      if (line.minTotalEnabled) {
+        const won = r.number("minTotalEok", line.minTotalEok, "positive", EOK_PLACES);
+        if (r.fine("minTotalEok")) {
+          const rounded = Math.round(won);
+          if (rounded < 1) r.fail("minTotalEok", "0보다 큰 수를 넣으세요");
+          else minTotalWon = rounded;
+        }
+      }
+      return {
+        reader: r,
+        condition: { kind: "quote_totals", period, recentBars: recentBars(), mode: line.mode, minRatio, minTotalWon },
+      };
     }
   }
 }

@@ -57,7 +57,7 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(21);
+  expect(conditionChoices("")).toHaveLength(23);
   expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
   expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
   expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "traded_value_high", "surge", "volume_percent"]);
@@ -67,6 +67,9 @@ test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 
   expect(conditionChoices("프로그램").map((choice) => choice.kind)).toEqual(["program_net_buy"]);
   expect(conditionChoices("고래").map((choice) => choice.kind)).toEqual(["whale_net_buy"]);
   expect(conditionChoices("VI").map((choice) => choice.kind)).toEqual(["vi_triggered"]);
+  expect(conditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals"]);
+  expect(conditionChoices("호가벽").map((choice) => choice.kind)).toEqual(["quote_wall"]);
+  expect(conditionChoices("총잔량").map((choice) => choice.kind)).toEqual(["quote_totals"]);
   expect(conditionChoices("없는 조건")).toEqual([]);
 });
 

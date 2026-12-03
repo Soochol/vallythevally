@@ -3004,6 +3004,9 @@ pub struct MinutePeriodBasis {
 pub struct ScreenerMinuteBasis {
     pub session: MinuteSession,
     pub periods: Vec<MinutePeriodBasis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quote_watermark: Option<UnixSeconds>,
 }
 
 fn is_zero_u32(value: &u32) -> bool {
@@ -3128,6 +3131,41 @@ pub enum IchimokuTest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
+pub enum QuoteWallSide {
+    Ask,
+    Bid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuoteWallBasis {
+    Same,
+    Previous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuoteWallTest {
+    FreshReach,
+    Reach,
+    Break,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuoteTotalsMode {
+    BuyDominant,
+    SellDominant,
+    ToBuy,
+    ToSell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum ExcludeKind {
     Etf,
     Preferred,
@@ -3189,6 +3227,26 @@ pub enum Condition {
     ProgramNetBuy { days: u32, min_million_won: Bound, max_million_won: Bound },
     WhaleNetBuy { days: u32, min_million_won: Bound, max_million_won: Bound },
     ViTriggered { days: u32, min_count: u32 },
+    QuoteWall {
+        period: ScreenPeriod,
+        recent_bars: RecentBars,
+        side: QuoteWallSide,
+        basis: QuoteWallBasis,
+        test: QuoteWallTest,
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        min_wall_won: Option<u64>,
+    },
+    QuoteTotals {
+        period: ScreenPeriod,
+        recent_bars: RecentBars,
+        mode: QuoteTotalsMode,
+        #[serde(default)]
+        min_ratio: Option<f64>,
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        min_total_won: Option<u64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -4604,6 +4662,7 @@ mod tests {
             minute_basis: Some(ScreenerMinuteBasis {
                 session: MinuteSession::Open,
                 periods: vec![MinutePeriodBasis { period: ScreenPeriod::M5, bar_start: UnixSeconds(1_796_260_800), confirmed: true }],
+                quote_watermark: None,
             }),
             rows: vec![ScreenerRow {
                 symbol: SymbolCode("005930".into()),

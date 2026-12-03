@@ -5,6 +5,7 @@ import { DEFAULT_WATCHLISTS } from "../../lib/watchlist";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { attachController } from "../grid/controllers";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
@@ -21,6 +22,7 @@ beforeEach(() => {
   useLayoutStore.getState().setPeriod(CELL, "W");
   useSelectionStore.setState({ activeCell: CELL, phoneTab: "screener", toast: null });
   useScreenerStore.setState({ followMinutePeriod: true });
+  useUiStore.getState().setVenue("combined");
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -140,4 +142,24 @@ test("과거 매칭 행은 날짜 점프를 호출하고 오늘 매칭 행(jumpD
   } finally {
     detach();
   }
+});
+
+test("총잔량 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 총잔량 지표를 잔량(주식 수) 단위로 켠다", async () => {
+  const query = client();
+  query.setQueryData(["symbol", "000660"], symbol("000660"));
+  query.setQueryData(["symbol", "035420"], symbol("035420"));
+
+  await openResult(query, "000660", null, { period: "5m", venue: "krx", quoteTotalsShares: true });
+  expect(useUiStore.getState().prefs.venue).toBe("krx");
+  expect(cell()).toMatchObject({ symbol: "000660", period: "5m" });
+  const added = cell().chartSettings.indicators.find((ind) => ind.spec.kind === "quoteTotals");
+  expect(added?.spec).toEqual({ kind: "quoteTotals", unit: "shares" });
+  expect(added?.visible).toBe(true);
+
+  useLayoutStore.getState().updateIndicator(CELL, added!.id, { spec: { kind: "quoteTotals", unit: "density" }, visible: false });
+  await openResult(query, "035420", null, { period: "15m", venue: "krx", quoteTotalsShares: true });
+  const updated = cell().chartSettings.indicators.filter((ind) => ind.spec.kind === "quoteTotals");
+  expect(updated).toHaveLength(1);
+  expect(updated[0]!.spec).toEqual({ kind: "quoteTotals", unit: "shares" });
+  expect(updated[0]!.visible).toBe(true);
 });

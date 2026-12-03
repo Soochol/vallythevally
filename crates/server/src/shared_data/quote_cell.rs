@@ -8,7 +8,7 @@ use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use super::format::{Broker, DataKind, Envelope, FEED_EXTENSION, FORMAT_VERSION, Header, SourceKey};
-use super::minute_closed::{ClosedMinutePeriod, closed_day_dir, closed_root};
+use super::minute_closed::{ClosedDayStamp, ClosedMinutePeriod, closed_day_dir, closed_root};
 use super::quote_minutes::{CurrentQuotes, LevelQty, QuoteMinute};
 use super::symbol_flow::complete_jsonl_prefix;
 use super::write::{FeedWriter, write_snapshot_at};
@@ -840,6 +840,47 @@ pub fn available_closed_quote_days(shared_dir: &Path, period: ClosedMinutePeriod
     }
     days.sort();
     Ok(days)
+}
+
+pub fn read_closed_quote_day_stamp(shared_dir: &Path, date: KstDate, period: ClosedMinutePeriod) -> io::Result<Option<ClosedDayStamp>> {
+    let path = closed_quote_path(shared_dir, &date.yyyymmdd(), period);
+    let mut file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let file_len = usize::try_from(file.metadata()?.len()).map_err(|_| invalid_data("닫힌 호가 셀 파일 크기가 넘칩니다"))?;
+    if file_len < HEADER_LEN {
+        return Err(invalid_data("닫힌 호가 셀 머리가 짧습니다"));
+    }
+    let mut header_bytes = [0u8; HEADER_LEN];
+    file.read_exact(&mut header_bytes)?;
+    let header = parse_header(&header_bytes, file_len)?;
+    if header.date != date || header.period != period {
+        return Err(invalid_data("닫힌 호가 셀 파일의 날짜 또는 주기가 경로와 다릅니다"));
+    }
+    Ok(Some(ClosedDayStamp {
+        date: header.date,
+        written_at: header.written_at,
+        stock_count: u32::try_from(header.stock_count).unwrap_or(u32::MAX),
+        bar_count: u32::try_from(header.bar_count).unwrap_or(u32::MAX),
+    }))
+}
+
+pub fn quote_period_stamps_before(shared_dir: &Path, period: ClosedMinutePeriod, before: KstDate) -> io::Result<Vec<ClosedDayStamp>> {
+    let mut dates = available_closed_quote_days(shared_dir, period)?;
+    dates.retain(|day| *day < before);
+    let retain = period.retain_days();
+    if dates.len() > retain {
+        dates = dates.split_off(dates.len() - retain);
+    }
+    let mut stamps = Vec::with_capacity(dates.len());
+    for date in dates {
+        if let Ok(Some(stamp)) = read_closed_quote_day_stamp(shared_dir, date, period) {
+            stamps.push(stamp);
+        }
+    }
+    Ok(stamps)
 }
 
 pub fn read_closed_quote_period(

@@ -60,7 +60,7 @@ export function screenerScenario(scenario: Scenario, options: { status?: Screene
   });
   scenario.on("/api/screener/update", () => { status = clone(update); return { body: clone(status) }; });
   scenario.on("/api/screener/update/cancel", () => { status = clone(cancel); return { body: clone(status) }; });
-  scenario.on((url) => /^\/api\/symbols\/(110|120)/.test(url.pathname), request => ({ body: symbolInfo(decodeURIComponent(new URL(request.url()).pathname.slice("/api/symbols/".length))) }));
+  scenario.on((url) => /^\/api\/symbols\/(110|120)[^/]*$/.test(url.pathname), request => ({ body: symbolInfo(decodeURIComponent(new URL(request.url()).pathname.slice("/api/symbols/".length))) }));
   scenario.on((url) => url.pathname === "/api/bars" && /^(110|120)/.test(url.searchParams.get("symbol") ?? ""), request => {
     const query = new URL(request.url()).searchParams;
     const periods: Period[] = ["D", "W", "M", "Q", "Y", "1m", "3m", "5m", "10m", "15m", "30m", "60m"];

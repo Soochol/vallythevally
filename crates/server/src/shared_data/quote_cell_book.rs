@@ -1,0 +1,685 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::UNIX_EPOCH;
+
+use domain::{KstDate, StockCode};
+
+use super::format::{DataKind, FEED_EXTENSION, FORMAT_VERSION, Header, file_identity};
+use super::minute_closed::ClosedMinutePeriod;
+use super::quote_cell::{
+    CurrentQuoteCellEntry, QUOTE_CELL_CURRENT_FILE, QuoteCell, QuoteCellFeedLine, SCREENER_QUOTE_MAX_MINUTE,
+    aggregate_quote_cells, fold_quote_cell, merge_minute_quote_cell, read_live_quote_cell_current,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KrxStockQuoteCells {
+    finished: [Vec<(u16, QuoteCell)>; 7],
+    current_overrides: [Vec<(u16, QuoteCell)>; 7],
+}
+
+impl KrxStockQuoteCells {
+    pub fn of_finished(minutes: &BTreeMap<u16, QuoteCell>) -> Option<KrxStockQuoteCells> {
+        if minutes.values().all(|cell| cell.normalized().is_empty()) {
+            return None;
+        }
+        let finished = std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], minutes));
+        if finished.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let current_overrides = std::array::from_fn(|_| Vec::new());
+        Some(KrxStockQuoteCells { finished, current_overrides })
+    }
+
+    fn build(
+        merged_finished: &BTreeMap<u16, (u32, QuoteCell)>,
+        current_entries: &[CurrentQuoteCellEntry],
+    ) -> Option<KrxStockQuoteCells> {
+        let finished_valid: BTreeMap<u16, QuoteCell> = merged_finished
+            .iter()
+            .filter_map(|(&minute, &(_, cell))| (!cell.is_empty()).then_some((minute, cell)))
+            .collect();
+        let finished = std::array::from_fn(|idx| aggregate_quote_cells(ClosedMinutePeriod::ALL[idx], &finished_valid));
+
+        if current_entries.is_empty() {
+            if finished.iter().all(Vec::is_empty) {
+                return None;
+            }
+            return Some(KrxStockQuoteCells {
+                finished,
+                current_overrides: std::array::from_fn(|_| Vec::new()),
+            });
+        }
+
+        let mut merged_with_current = merged_finished.clone();
+        let mut touched_minutes: Vec<u16> = Vec::with_capacity(current_entries.len());
+        for entry in current_entries {
+            if entry.m >= SCREENER_QUOTE_MAX_MINUTE {
+                continue;
+            }
+            let incoming = (entry.c, entry.cell());
+            merged_with_current
+                .entry(entry.m)
+                .and_modify(|existing| *existing = merge_minute_quote_cell(*existing, incoming))
+                .or_insert(incoming);
+            touched_minutes.push(entry.m);
+        }
+
+        let current_overrides: [Vec<(u16, QuoteCell)>; 7] = std::array::from_fn(|idx| {
+            let step = ClosedMinutePeriod::ALL[idx].minutes();
+            let mut buckets: Vec<u16> = touched_minutes.iter().map(|&m| m - (m % step)).collect();
+            buckets.sort_unstable();
+            buckets.dedup();
+            buckets
+                .into_iter()
+                .map(|bucket| {
+                    let end = bucket.saturating_add(step);
+                    let mut acc = QuoteCell::EMPTY;
+                    for (_, &(_, cell)) in merged_with_current.range(bucket..end) {
+                        if !cell.is_empty() {
+                            acc = fold_quote_cell(acc, cell);
+                        }
+                    }
+                    (bucket, acc)
+                })
+                .collect()
+        });
+
+        if finished.iter().all(Vec::is_empty) && current_overrides.iter().all(|v| v.iter().all(|(_, c)| c.is_empty())) {
+            return None;
+        }
+        Some(KrxStockQuoteCells { finished, current_overrides })
+    }
+
+    pub fn cell_at(&self, period_index: usize, minute: u16, include_current: bool) -> QuoteCell {
+        if include_current {
+            for &(bucket, cell) in &self.current_overrides[period_index] {
+                if bucket == minute {
+                    return cell;
+                }
+            }
+        }
+        let slice = &self.finished[period_index];
+        match slice.binary_search_by_key(&minute, |&(m, _)| m) {
+            Ok(pos) => slice[pos].1,
+            Err(_) => QuoteCell::EMPTY,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct KrxQuoteCellSnapshot {
+    pub day: Option<KstDate>,
+    pub generation: u64,
+    pub watermark_minute: Option<u16>,
+    pub latest_sec: Option<u32>,
+    pub stocks: Arc<HashMap<StockCode, Arc<KrxStockQuoteCells>>>,
+}
+
+impl KrxQuoteCellSnapshot {
+    pub fn cell_at(&self, code: &StockCode, period_index: usize, minute: u16, include_current: bool) -> QuoteCell {
+        self.stocks.get(code).map_or(QuoteCell::EMPTY, |stock| stock.cell_at(period_index, minute, include_current))
+    }
+}
+
+struct Tail {
+    identity: u64,
+    offset: u64,
+    head: Vec<u8>,
+    rejected: bool,
+}
+
+impl Tail {
+    fn fresh() -> Tail {
+        Tail { identity: 0, offset: 0, head: Vec::new(), rejected: false }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    identity: u64,
+    len: u64,
+    modified_nanos: u128,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Option<FileStamp> {
+        let meta = fs::metadata(path).ok()?;
+        let modified_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        Some(FileStamp { identity: file_identity(&meta), len: meta.len(), modified_nanos })
+    }
+}
+
+#[derive(Default)]
+struct KeyQuoteCells {
+    tail: Option<Tail>,
+    finished: HashMap<StockCode, BTreeMap<u16, (u32, QuoteCell)>>,
+    max_finished_minute: Option<u16>,
+    max_finished_sec: Option<u32>,
+    current_stamp: Option<FileStamp>,
+    current: HashMap<StockCode, CurrentQuoteCellEntry>,
+    max_current_sec: Option<u32>,
+}
+
+impl KeyQuoteCells {
+    fn recompute_finished_bounds(&mut self) {
+        self.max_finished_minute = None;
+        self.max_finished_sec = None;
+        for minutes in self.finished.values() {
+            if let Some((&last_min, _)) = minutes.iter().next_back() {
+                self.max_finished_minute = Some(self.max_finished_minute.map_or(last_min, |prev| prev.max(last_min)));
+            }
+            for &(close_sec, _) in minutes.values() {
+                self.max_finished_sec = Some(self.max_finished_sec.map_or(close_sec, |prev| prev.max(close_sec)));
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Reading {
+    day: Option<KstDate>,
+    keys: BTreeMap<String, KeyQuoteCells>,
+}
+
+#[derive(Default)]
+struct Published {
+    day: Option<KstDate>,
+    generation: u64,
+    watermark_minute: Option<u16>,
+    latest_sec: Option<u32>,
+    stocks: Arc<HashMap<StockCode, Arc<KrxStockQuoteCells>>>,
+}
+
+pub struct QuoteCellBook {
+    reading: Mutex<Reading>,
+    published: RwLock<Published>,
+    errors: AtomicU64,
+}
+
+impl Default for QuoteCellBook {
+    fn default() -> Self {
+        QuoteCellBook::new()
+    }
+}
+
+impl QuoteCellBook {
+    pub fn new() -> QuoteCellBook {
+        QuoteCellBook {
+            reading: Mutex::new(Reading::default()),
+            published: RwLock::new(Published::default()),
+            errors: AtomicU64::new(0),
+        }
+    }
+
+    pub fn errors(&self) -> u64 {
+        self.errors.load(Ordering::Relaxed)
+    }
+
+    pub fn day(&self) -> Option<KstDate> {
+        self.published.read().unwrap_or_else(|e| e.into_inner()).day
+    }
+
+    pub fn snapshot(&self) -> KrxQuoteCellSnapshot {
+        let published = self.published.read().unwrap_or_else(|e| e.into_inner());
+        KrxQuoteCellSnapshot {
+            day: published.day,
+            generation: published.generation,
+            watermark_minute: published.watermark_minute,
+            latest_sec: published.latest_sec,
+            stocks: published.stocks.clone(),
+        }
+    }
+
+    pub fn publish_cells(
+        &self,
+        day: KstDate,
+        watermark_minute: Option<u16>,
+        stocks: impl IntoIterator<Item = (StockCode, BTreeMap<u16, QuoteCell>)>,
+    ) {
+        self.publish_cells_with_current(day, watermark_minute, stocks, std::iter::empty());
+    }
+
+    pub fn publish_cells_with_current(
+        &self,
+        day: KstDate,
+        watermark_minute: Option<u16>,
+        stocks: impl IntoIterator<Item = (StockCode, BTreeMap<u16, QuoteCell>)>,
+        current: impl IntoIterator<Item = (StockCode, CurrentQuoteCellEntry)>,
+    ) {
+        let mut by_stock: HashMap<StockCode, BTreeMap<u16, (u32, QuoteCell)>> = HashMap::new();
+        for (code, minutes) in stocks {
+            let entry = by_stock.entry(code).or_default();
+            for (minute, cell) in minutes {
+                if minute < SCREENER_QUOTE_MAX_MINUTE {
+                    entry.insert(minute, (u32::from(minute) * 60 + 59, cell.normalized()));
+                }
+            }
+        }
+        let mut current_map: HashMap<StockCode, Vec<CurrentQuoteCellEntry>> = HashMap::new();
+        let mut latest_sec = watermark_minute.map(|wm| u32::from(wm) * 60);
+        for (code, entry) in current {
+            latest_sec = Some(latest_sec.map_or(entry.c, |prev| prev.max(entry.c)));
+            current_map.entry(code).or_default().push(entry);
+            by_stock.entry(code).or_default();
+        }
+        let mut map = HashMap::new();
+        for (code, finished) in by_stock {
+            let entries = current_map.get(&code).map_or(&[][..], Vec::as_slice);
+            if let Some(built) = KrxStockQuoteCells::build(&finished, entries) {
+                map.insert(code, Arc::new(built));
+            }
+        }
+        let mut published = self.published.write().unwrap_or_else(|e| e.into_inner());
+        published.day = Some(day);
+        published.generation = published.generation.wrapping_add(1);
+        published.watermark_minute = watermark_minute;
+        published.latest_sec = latest_sec;
+        published.stocks = Arc::new(map);
+    }
+
+    pub fn poll(&self, dir: &Path) {
+        let Some((day, folder)) = newest_day_folder(dir) else { return };
+        let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
+        let mut changed: HashSet<StockCode> = HashSet::new();
+        let mut bounds_changed = false;
+        let day_changed = reading.day != Some(day);
+        if day_changed {
+            *reading = Reading { day: Some(day), keys: BTreeMap::new() };
+        }
+
+        let key_names = discover_key_names(&folder);
+        let vanished: Vec<String> = reading.keys.keys().filter(|name| !key_names.contains(*name)).cloned().collect();
+        for name in vanished {
+            if let Some(gone) = reading.keys.remove(&name) {
+                changed.extend(gone.finished.into_keys());
+                changed.extend(gone.current.into_keys());
+                bounds_changed = true;
+            }
+        }
+
+        for key_name in key_names {
+            let key_state = reading.keys.entry(key_name.clone()).or_default();
+            let feed_path = folder.join(format!("{key_name}.{FEED_EXTENSION}"));
+            if feed_path.is_file() {
+                let tail = key_state.tail.get_or_insert_with(Tail::fresh);
+                if let Some((reset, lines)) = read_tail(&feed_path, tail, &self.errors) {
+                    if reset {
+                        changed.extend(key_state.finished.drain().map(|(code, _)| code));
+                        key_state.max_finished_minute = None;
+                        key_state.max_finished_sec = None;
+                        bounds_changed = true;
+                    }
+                    for line in lines {
+                        if line.m >= SCREENER_QUOTE_MAX_MINUTE {
+                            continue;
+                        }
+                        let Ok(code) = StockCode::parse(&line.s) else {
+                            continue;
+                        };
+                        let incoming = (line.c, line.cell());
+                        key_state
+                            .finished
+                            .entry(code)
+                            .or_default()
+                            .entry(line.m)
+                            .and_modify(|existing| *existing = merge_minute_quote_cell(*existing, incoming))
+                            .or_insert(incoming);
+                        key_state.max_finished_minute = Some(key_state.max_finished_minute.map_or(line.m, |prev| prev.max(line.m)));
+                        key_state.max_finished_sec = Some(key_state.max_finished_sec.map_or(line.c, |prev| prev.max(line.c)));
+                        changed.insert(code);
+                        bounds_changed = true;
+                    }
+                }
+            } else if key_state.tail.is_some() {
+                key_state.tail = None;
+                changed.extend(key_state.finished.drain().map(|(code, _)| code));
+                key_state.max_finished_minute = None;
+                key_state.max_finished_sec = None;
+                bounds_changed = true;
+            }
+
+            let current_path = folder.join(&key_name).join(QUOTE_CELL_CURRENT_FILE);
+            let stamp = FileStamp::of(&current_path);
+            if stamp != key_state.current_stamp {
+                key_state.current_stamp = stamp;
+                changed.extend(key_state.current.drain().map(|(code, _)| code));
+                key_state.max_current_sec = None;
+                if stamp.is_some() {
+                    match read_live_quote_cell_current(&current_path) {
+                        Ok(Some(snapshot)) => {
+                            for (symbol, entry) in snapshot.cells {
+                                if entry.m >= SCREENER_QUOTE_MAX_MINUTE {
+                                    continue;
+                                }
+                                let Ok(code) = StockCode::parse(&symbol) else {
+                                    continue;
+                                };
+                                key_state.max_current_sec = Some(key_state.max_current_sec.map_or(entry.c, |prev| prev.max(entry.c)));
+                                key_state.current.insert(code, entry);
+                                changed.insert(code);
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            self.errors.fetch_add(1, Ordering::Relaxed);
+                            tracing::warn!(path = %current_path.display(), %error, "장중 호가 셀 진행 파일을 읽지 못했습니다");
+                        }
+                    }
+                }
+                bounds_changed = true;
+            }
+        }
+
+        if changed.is_empty() && !day_changed && !bounds_changed {
+            return;
+        }
+
+        for key_state in reading.keys.values_mut() {
+            if key_state.max_finished_minute.is_none() && !key_state.finished.is_empty() {
+                key_state.recompute_finished_bounds();
+            }
+        }
+
+        let rebuilt: Vec<(StockCode, Option<Arc<KrxStockQuoteCells>>)> = changed
+            .into_iter()
+            .map(|code| {
+                let merged_finished = merged_finished_for_stock(&reading.keys, &code);
+                let current_entries: Vec<CurrentQuoteCellEntry> = reading
+                    .keys
+                    .values()
+                    .filter_map(|key| key.current.get(&code).copied())
+                    .collect();
+                (code, KrxStockQuoteCells::build(&merged_finished, &current_entries).map(Arc::new))
+            })
+            .collect();
+
+        let watermark_minute = compute_watermark_minute(&reading.keys);
+        let latest_sec = reading
+            .keys
+            .values()
+            .flat_map(|key| [key.max_finished_sec, key.max_current_sec])
+            .flatten()
+            .max();
+
+        let mut published = self.published.write().unwrap_or_else(|e| e.into_inner());
+        let next_gen = published.generation.wrapping_add(1);
+        if day_changed {
+            *published = Published {
+                day: Some(day),
+                generation: next_gen,
+                watermark_minute,
+                latest_sec,
+                stocks: Arc::new(HashMap::new()),
+            };
+        } else {
+            published.generation = next_gen;
+            published.watermark_minute = watermark_minute;
+            published.latest_sec = latest_sec;
+        }
+        let stock_map = Arc::make_mut(&mut published.stocks);
+        for (code, built) in rebuilt {
+            match built {
+                Some(cells) => {
+                    stock_map.insert(code, cells);
+                }
+                None => {
+                    stock_map.remove(&code);
+                }
+            }
+        }
+    }
+}
+
+fn merged_finished_for_stock(
+    keys: &BTreeMap<String, KeyQuoteCells>,
+    code: &StockCode,
+) -> BTreeMap<u16, (u32, QuoteCell)> {
+    let mut merged: BTreeMap<u16, (u32, QuoteCell)> = BTreeMap::new();
+    for minutes in keys.values().filter_map(|key| key.finished.get(code)) {
+        for (&minute, &incoming) in minutes {
+            merged
+                .entry(minute)
+                .and_modify(|existing| *existing = merge_minute_quote_cell(*existing, incoming))
+                .or_insert(incoming);
+        }
+    }
+    merged
+}
+
+fn compute_watermark_minute(keys: &BTreeMap<String, KeyQuoteCells>) -> Option<u16> {
+    let mut stock_latest_minute: HashMap<StockCode, u16> = HashMap::new();
+    for key in keys.values() {
+        for (&code, minutes) in &key.finished {
+            if let Some((&last_min, _)) = minutes.iter().next_back() {
+                stock_latest_minute
+                    .entry(code)
+                    .and_modify(|prev| *prev = (*prev).max(last_min))
+                    .or_insert(last_min);
+            }
+        }
+    }
+    let mut min_watermark: Option<u16> = None;
+    for key in keys.values() {
+        let Some(key_max) = key.max_finished_minute else {
+            continue;
+        };
+        let still_active = key.finished.iter().any(|(code, minutes)| {
+            minutes
+                .iter()
+                .next_back()
+                .is_some_and(|(&last_min, _)| stock_latest_minute.get(code).is_none_or(|&global_max| last_min >= global_max))
+        });
+        if !still_active {
+            continue;
+        }
+        let wm = key_max.saturating_add(1);
+        min_watermark = Some(min_watermark.map_or(wm, |prev| prev.min(wm)));
+    }
+    min_watermark
+}
+
+fn newest_day_folder(dir: &Path) -> Option<(KstDate, PathBuf)> {
+    let entries = fs::read_dir(dir.join(DataKind::QuoteCellLive.folder())).ok()?;
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let day = KstDate::parse_yyyymmdd(entry.file_name().to_str()?)?;
+            Some((day, entry.path()))
+        })
+        .max_by_key(|(day, _)| *day)
+}
+
+fn discover_key_names(folder: &Path) -> BTreeSet<String> {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return BTreeSet::new();
+    };
+    let suffix = format!(".{FEED_EXTENSION}");
+    let mut names = BTreeSet::new();
+    for entry in entries.filter_map(Result::ok) {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if let Some(stem) = name.strip_suffix(&suffix) {
+            if !stem.is_empty() && path.is_file() {
+                names.insert(stem.to_owned());
+            }
+        } else if path.is_dir() && path.join(QUOTE_CELL_CURRENT_FILE).is_file() {
+            names.insert(name);
+        }
+    }
+    names
+}
+
+fn head_matches(file: &mut File, head: &[u8]) -> bool {
+    let mut seen = vec![0; head.len()];
+    file.seek(SeekFrom::Start(0)).and_then(|_| file.read_exact(&mut seen)).is_ok() && seen == head
+}
+
+fn header_problem(line: &[u8]) -> Option<String> {
+    let header: Header = match serde_json::from_slice(line) {
+        Ok(header) => header,
+        Err(e) => return Some(e.to_string()),
+    };
+    if header.format_version != FORMAT_VERSION {
+        return Some(format!("모르는 형식 버전 {}", header.format_version));
+    }
+    (header.kind != DataKind::QuoteCellLive).then(|| "폴더와 자료 종류가 다릅니다".to_owned())
+}
+
+fn read_tail(path: &Path, tail: &mut Tail, errors: &AtomicU64) -> Option<(bool, Vec<QuoteCellFeedLine>)> {
+    let mut file = File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let (len, identity) = (meta.len(), file_identity(&meta));
+    let reset = tail.identity != identity || len < tail.offset || !head_matches(&mut file, &tail.head);
+    if reset {
+        *tail = Tail { identity, ..Tail::fresh() };
+    }
+    if tail.rejected || len == tail.offset {
+        return reset.then(|| (true, Vec::new()));
+    }
+    let mut chunk = Vec::new();
+    file.seek(SeekFrom::Start(tail.offset)).and_then(|_| file.read_to_end(&mut chunk)).ok()?;
+    let complete = chunk.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let mut lines = Vec::new();
+    let mut header_pending = tail.offset == 0;
+    let mut line_end = 0;
+    for raw in chunk[..complete].split(|b| *b == b'\n') {
+        line_end += raw.len() + 1;
+        if raw.is_empty() {
+            continue;
+        }
+        if header_pending {
+            header_pending = false;
+            tail.head = chunk[..line_end].to_vec();
+            if let Some(reason) = header_problem(raw) {
+                errors.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(path = %path.display(), %reason, "장중 호가 셀 파일의 머리를 읽지 못했습니다");
+                tail.rejected = true;
+                return Some((reset, Vec::new()));
+            }
+            continue;
+        }
+        match serde_json::from_slice::<QuoteCellFeedLine>(raw) {
+            Ok(line) => lines.push(line),
+            Err(e) => {
+                errors.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(path = %path.display(), error = %e, "장중 호가 셀 파일의 줄을 건너뜁니다");
+            }
+        }
+    }
+    tail.offset += complete as u64;
+    Some((reset, lines))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared_data::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter};
+
+    fn day(y: i32, m: u8, d: u8) -> KstDate {
+        KstDate::new(y, m, d).unwrap()
+    }
+
+    fn cell(ask_p: u32, ask_q: u32, bid_p: u32, bid_q: u32, tot_ask: u32, tot_bid: u32) -> QuoteCell {
+        QuoteCell {
+            ask_price_won: ask_p,
+            ask_qty: ask_q,
+            bid_price_won: bid_p,
+            bid_qty: bid_q,
+            tot_ask,
+            tot_bid,
+        }
+    }
+
+    #[test]
+    fn tails_finished_feed_and_current_snapshot_and_computes_watermark() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let code_a = StockCode::parse("005930").unwrap();
+        let code_b = StockCode::parse("000660").unwrap();
+
+        let mut w1 = LiveQuoteCellWriter::open(dir.path(), &date, "k1", 100).unwrap();
+        let mut w2 = LiveQuoteCellWriter::open(dir.path(), &date, "k2", 100).unwrap();
+        w1.append_cell("005930", 540, 540 * 60 + 50, cell(70_000, 2_000, 69_900, 1_000, 5_000, 4_000)).unwrap();
+        w1.append_cell("005930", 541, 541 * 60 + 50, cell(70_100, 3_000, 70_000, 1_500, 6_000, 8_000)).unwrap();
+        w2.append_cell("000660", 540, 540 * 60 + 55, cell(200_000, 500, 199_500, 400, 2_000, 3_000)).unwrap();
+
+        let mut cur = CurrentQuoteCells::default();
+        cur.cells.insert("005930".into(), CurrentQuoteCellEntry::new(542, 542 * 60 + 20, cell(70_200, 5_000, 70_100, 2_500, 7_000, 9_500)));
+        w1.write_current(&cur, 200).unwrap();
+
+        let book = QuoteCellBook::new();
+        book.poll(dir.path());
+
+        let snap = book.snapshot();
+        assert_eq!(snap.day, Some(d));
+        assert_eq!(snap.watermark_minute, Some(541));
+        assert_eq!(snap.cell_at(&code_a, 0, 540, false), cell(70_000, 2_000, 69_900, 1_000, 5_000, 4_000));
+        assert_eq!(snap.cell_at(&code_a, 0, 541, false), cell(70_100, 3_000, 70_000, 1_500, 6_000, 8_000));
+        assert_eq!(snap.cell_at(&code_a, 0, 542, false), QuoteCell::EMPTY);
+        assert_eq!(snap.cell_at(&code_a, 0, 542, true), cell(70_200, 5_000, 70_100, 2_500, 7_000, 9_500));
+        assert_eq!(snap.cell_at(&code_a, 2, 540, false), cell(70_100, 3_000, 70_000, 1_500, 6_000, 8_000));
+        assert_eq!(snap.cell_at(&code_a, 2, 540, true), cell(70_200, 5_000, 70_100, 2_500, 7_000, 9_500));
+        assert_eq!(snap.cell_at(&code_b, 0, 540, false), cell(200_000, 500, 199_500, 400, 2_000, 3_000));
+
+        w2.append_cell("000660", 541, 541 * 60 + 55, QuoteCell::EMPTY).unwrap();
+        book.poll(dir.path());
+        let snap2 = book.snapshot();
+        assert_eq!(snap2.watermark_minute, Some(542));
+        assert_eq!(snap2.cell_at(&code_b, 0, 541, false), QuoteCell::EMPTY);
+    }
+
+    #[test]
+    fn handover_merges_boundary_minute_by_close_sec_and_unblocks_watermark() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let code = StockCode::parse("005930").unwrap();
+
+        let mut old_key = LiveQuoteCellWriter::open(dir.path(), &date, "k1", 100).unwrap();
+        let mut spare_key = LiveQuoteCellWriter::open(dir.path(), &date, "spare1", 100).unwrap();
+        old_key.append_cell("005930", 540, 540 * 60 + 20, cell(70_000, 4_000, 69_900, 1_000, 5_000, 4_000)).unwrap();
+        spare_key.append_cell("005930", 540, 540 * 60 + 50, cell(70_100, 2_000, 70_000, 3_000, 6_000, 9_000)).unwrap();
+        spare_key.append_cell("005930", 541, 541 * 60 + 50, cell(70_200, 1_000, 70_100, 1_000, 3_000, 2_000)).unwrap();
+
+        let book = QuoteCellBook::new();
+        book.poll(dir.path());
+        let snap = book.snapshot();
+
+        assert_eq!(snap.cell_at(&code, 0, 540, false), cell(70_000, 4_000, 70_000, 3_000, 6_000, 9_000));
+        assert_eq!(snap.watermark_minute, Some(542));
+    }
+
+    #[test]
+    fn handover_later_invalid_minute_clears_earlier_key_cell() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let code = StockCode::parse("005930").unwrap();
+
+        let mut old_key = LiveQuoteCellWriter::open(dir.path(), &date, "k1", 100).unwrap();
+        let mut spare_key = LiveQuoteCellWriter::open(dir.path(), &date, "spare1", 100).unwrap();
+        old_key.append_cell("005930", 540, 540 * 60 + 20, cell(70_000, 4_000, 69_900, 1_000, 5_000, 4_000)).unwrap();
+        spare_key.append_cell("005930", 540, 540 * 60 + 55, QuoteCell::EMPTY).unwrap();
+
+        let book = QuoteCellBook::new();
+        book.poll(dir.path());
+        let snap = book.snapshot();
+
+        assert_eq!(snap.cell_at(&code, 0, 540, false), QuoteCell::EMPTY);
+        assert_eq!(snap.watermark_minute, Some(541));
+    }
+}

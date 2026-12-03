@@ -744,6 +744,14 @@ _Avoid_: 맞은 시각, 분봉 타임스탬프
 `ScreenPeriod`의 1·3·5·10·15·30·60분 주기로 판정하는 스크리너 조건. 기본으로 **확정 봉**까지 보며 조건식 옵션(`minuteBars`)으로 **현재 봉** 포함을 고른다. KRX 1분봉 공용 자료를 원천으로 쓰고 보통주·우선주 외 미수집 종목은 `분봉 미수집`으로 따로 센다([ADR 0068](docs/adr/0068-screener-minute-bars-from-collector-closed-editions-and-live-book.md)).
 _Avoid_: 장중 조건, 인트라데이 조건
 
+**호가벽 도달**:
+KRX 분봉의 가격대마다 최댓값(`priceMax`) 매도·매수 최대 잔량 가격에 같은 봉 또는 직전 봉 기준으로 고가·저가가 다가와 도달하거나 도달·돌파했는지 판정하는 분봉 전용 스크리너 조건(`quote_wall`). 최소 벽 금액(원) 필터를 켜고 끌 수 있으며 피크가 없는 과거 봉은 거짓으로 본다([ADR 0072](docs/adr/0072-screener-quote-wall-peaks.md)).
+_Avoid_: 매물대 돌파, 호가 피크 터치
+
+**호가 총잔량 우위**:
+KRX 분봉의 매수·매도 총잔량(주식 수) 우위 또는 당일 안의 우위 전환을 판정하는 분봉 전용 스크리너 조건(`quote_totals`). 전환은 같은 날 마지막 판정 가능 봉과 비교해 중간 중립·동률·VI·결측 봉을 건너뛰며, `15:30` 마감 동시호가 봉은 총잔량이 없어 거짓으로 본다([ADR 0072](docs/adr/0072-screener-quote-wall-peaks.md)).
+_Avoid_: 잔량 비율 조건, 매수세 전환
+
 **닫힌 날 분봉 판**:
 수집기가 마감한 관측일의 KRX 1분봉을 1·3·5·10·15·30·60분 주기별 이진 파일(`minute-closed/<YYYYMMDD>/<주기>.bin`)로 묶어 공용 자료 폴더에 게시한 자료. 주기마다 약 780봉을 보관하고 서버는 실행에 쓰는 주기만 지연 적재한다([ADR 0068](docs/adr/0068-screener-minute-bars-from-collector-closed-editions-and-live-book.md)).
 _Avoid_: 분봉 스냅샷, 분봉 아카이브, 분봉 캐시

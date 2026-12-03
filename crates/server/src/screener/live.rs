@@ -7,7 +7,7 @@ use domain::{KstDate, KstTime, Period};
 use super::Observation;
 use super::minute::{
     CONFIRM_MARGIN_SECS, CURRENT_CACHE_BUCKET_SECS, ClosedEditionVersion, KRX_CONTINUOUS_END_MINUTE, KRX_OPEN_MINUTE, KRX_SESSION_END_MINUTE, MinuteCacheKey, MinuteContext,
-    bucket_end_minute, today_midnight_unix,
+    QuoteCacheVersion, bucket_end_minute, has_bar_waiting_for_quote_watermark, today_midnight_unix,
 };
 use super::period::MinutePeriod;
 use super::shared::SnapshotId;
@@ -196,7 +196,7 @@ impl DataVersion {
         }
         match &self.minute_basis {
             None => h.u8(0),
-            Some(MinuteCacheKey::Confirmed { periods, live_day, live_generation }) => {
+            Some(MinuteCacheKey::Confirmed { periods, live_day, live_generation, quote_version }) => {
                 h.u8(1);
                 h.u64(periods.len() as u64);
                 for item in periods {
@@ -213,8 +213,9 @@ impl DataVersion {
                     }
                 }
                 h.opt_u64(*live_generation);
+                hash_quote_cache_version(&mut h, quote_version.as_ref());
             }
-            Some(MinuteCacheKey::Current { time_bucket, book_day, live_generation, closed_versions }) => {
+            Some(MinuteCacheKey::Current { time_bucket, book_day, live_generation, closed_versions, quote_version }) => {
                 h.u8(2);
                 h.i64(*time_bucket);
                 match book_day {
@@ -230,6 +231,7 @@ impl DataVersion {
                     h.u8(screen_period_tag(*period));
                     hash_closed_version(&mut h, version);
                 }
+                hash_quote_cache_version(&mut h, quote_version.as_ref());
             }
         }
         match self.micro_live {
@@ -253,6 +255,22 @@ fn hash_closed_version(h: &mut Hasher, version: &ClosedEditionVersion) {
         h.i64(stamp.written_at);
         h.u32(stamp.stock_count);
         h.u32(stamp.bar_count);
+    }
+}
+
+fn hash_quote_cache_version(h: &mut Hasher, version: Option<&QuoteCacheVersion>) {
+    match version {
+        None => h.u8(0),
+        Some(qv) => {
+            h.u8(1);
+            h.opt_u32(qv.watermark_minute.map(u32::from));
+            h.opt_u64(qv.live_generation);
+            h.u64(qv.closed_versions.len() as u64);
+            for (period, closed) in &qv.closed_versions {
+                h.u8(screen_period_tag(*period));
+                hash_closed_version(h, closed);
+            }
+        }
     }
 }
 
@@ -329,6 +347,7 @@ pub(super) fn rows_fingerprint(result: &ScreenerResult) -> u64 {
                 h.i64(item.bar_start.0);
                 h.u8(u8::from(item.confirmed));
             }
+            h.opt_i64(basis.quote_watermark.map(|ts| ts.0));
         }
     }
     h.u64(result.rows.len() as u64);
@@ -377,6 +396,9 @@ fn next_period_confirm_unix(today: KstDate, period: MinutePeriod, now: KstTime) 
 fn next_minute_confirm_unix(minute: &MinuteContext, now: KstTime) -> Option<i64> {
     if minute.session == MinuteSession::Holiday {
         return None;
+    }
+    if has_bar_waiting_for_quote_watermark(minute) {
+        return Some(now.unix() + SNAPSHOT_RETRY_BACKOFF_SECS);
     }
     minute
         .basis
@@ -635,6 +657,7 @@ mod tests {
                 periods: vec![ConfirmedPeriodKey { period: ScreenPeriod::M5, bar_start, confirmed, closed_version }],
                 live_day: Some(day),
                 live_generation,
+                quote_version: None,
             }
         };
         let v_bar1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(confirmed_key(kst(day, 9, 55, 0).unix(), true, empty_ver.clone(), Some(1))), None, 0);
@@ -652,7 +675,7 @@ mod tests {
             day,
             Observation::Current,
             snap,
-            Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), live_generation: Some(1), closed_versions: vec![] }),
+            Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), live_generation: Some(1), closed_versions: vec![], quote_version: None }),
             None,
             0,
         );
@@ -661,7 +684,7 @@ mod tests {
             day,
             Observation::Current,
             snap,
-            Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), live_generation: Some(1), closed_versions: vec![] }),
+            Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), live_generation: Some(1), closed_versions: vec![], quote_version: None }),
             None,
             0,
         );
@@ -678,6 +701,7 @@ mod tests {
         r3.minute_basis = Some(crate::api::ScreenerMinuteBasis {
             session: MinuteSession::Open,
             periods: vec![crate::api::MinutePeriodBasis { period: ScreenPeriod::M5, bar_start: UnixSeconds(kst(day, 9, 55, 0).unix()), confirmed: true }],
+            quote_watermark: None,
         });
         assert_ne!(rows_fingerprint(&r1), rows_fingerprint(&r3));
     }
@@ -696,9 +720,13 @@ mod tests {
             today: day,
             live: KrxMinuteSnapshot { day: Some(day), generation: 1, latest_sec: Some(10 * 3600), stocks: Arc::new(HashMap::new()) },
             closed: Vec::new(),
+            requires_quotes: false,
+            quote_live: None,
+            closed_quotes: Vec::new(),
             basis: crate::api::ScreenerMinuteBasis {
                 session,
                 periods: vec![crate::api::MinutePeriodBasis { period: ScreenPeriod::M5, bar_start: UnixSeconds(kst(day, 9, 55, 0).unix()), confirmed: mode == MinuteBarMode::Confirmed }],
+                quote_watermark: None,
             },
         };
 

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec};
 
-use crate::api::{BarField, Extreme};
+use crate::api::{BarField, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{Cell, Kind, Line, extreme_field, natural_value, near, stored_exponent, within};
@@ -110,6 +110,37 @@ fn decimal_key(d: Decimal) -> String {
     format!("{d:?}")
 }
 
+fn quote_wall_side_key(side: QuoteWallSide) -> u8 {
+    match side {
+        QuoteWallSide::Ask => 0,
+        QuoteWallSide::Bid => 1,
+    }
+}
+
+fn quote_wall_basis_key(basis: QuoteWallBasis) -> u8 {
+    match basis {
+        QuoteWallBasis::Same => 0,
+        QuoteWallBasis::Previous => 1,
+    }
+}
+
+fn quote_wall_test_key(test: QuoteWallTest) -> u8 {
+    match test {
+        QuoteWallTest::FreshReach => 0,
+        QuoteWallTest::Reach => 1,
+        QuoteWallTest::Break => 2,
+    }
+}
+
+fn quote_totals_mode_key(mode: QuoteTotalsMode) -> u8 {
+    match mode {
+        QuoteTotalsMode::BuyDominant => 0,
+        QuoteTotalsMode::SellDominant => 1,
+        QuoteTotalsMode::ToBuy => 2,
+        QuoteTotalsMode::ToSell => 3,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum KindKey {
     NewExtreme(u8, u8, u32),
@@ -119,6 +150,8 @@ pub(crate) enum KindKey {
     Surge(u8, u32, String),
     VolumePercent(String),
     Indicator(IndicatorKey),
+    QuoteWall(u8, u8, u8, Option<u64>),
+    QuoteTotals(u8, Option<String>, Option<u64>),
 }
 
 impl KindKey {
@@ -131,6 +164,12 @@ impl KindKey {
             Kind::Surge { field, n, times } => KindKey::Surge(bar_field_key(field), n, decimal_key(times)),
             Kind::VolumePercent { min_pct } => KindKey::VolumePercent(decimal_key(min_pct)),
             Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
+            Kind::QuoteWall { side, basis, test, min_wall_won } => {
+                KindKey::QuoteWall(quote_wall_side_key(side), quote_wall_basis_key(basis), quote_wall_test_key(test), min_wall_won)
+            }
+            Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
+                KindKey::QuoteTotals(quote_totals_mode_key(mode), min_ratio.map(decimal_key), min_total_won)
+            }
         }
     }
 }
@@ -529,6 +568,7 @@ impl LineFold {
                 LineFold::Plain { last_hits }
             }
             Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
+            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
         }
     }
 
