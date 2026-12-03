@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use super::archive::CLOSE_AFTER_MS_OF_DAY;
 use super::read::{RawTick, mentions_minute_type, read_ticks};
 use super::state::{Applied, Day};
 use super::store::MinuteStore;
@@ -95,6 +96,10 @@ pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn MinuteStore>>,
     day: Option<Day>,
     as_of_ms: i64,
+    started_now_ms: i64,
+    started_at: tokio::time::Instant,
+    closed_date: Option<u32>,
+    dirty_since_close: bool,
     stats: Arc<MinuteStats>,
 }
 
@@ -122,7 +127,21 @@ async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn MinuteStore>, sta
 
 impl Aggregator {
     pub(crate) fn new(store: Box<dyn MinuteStore>, now_ms: i64, stats: Arc<MinuteStats>) -> Aggregator {
-        Aggregator { store: BlockingStore::new(store), day: None, as_of_ms: now_ms, stats }
+        Aggregator {
+            store: BlockingStore::new(store),
+            day: None,
+            as_of_ms: now_ms,
+            started_now_ms: now_ms,
+            started_at: tokio::time::Instant::now(),
+            closed_date: None,
+            dirty_since_close: false,
+            stats,
+        }
+    }
+
+    fn effective_now_ms(&self) -> i64 {
+        let elapsed_ms = self.started_at.elapsed().as_millis().min(i64::MAX as u128) as i64;
+        self.as_of_ms.max(self.started_now_ms.saturating_add(elapsed_ms))
     }
 
     async fn with_store<T: Send + 'static>(&mut self, work: impl FnOnce(&mut dyn MinuteStore) -> T + Send + 'static) -> Option<T> {
@@ -143,15 +162,29 @@ impl Aggregator {
             None => Vec::new(),
         };
         self.day = Some(Day::resumed(date, bars));
+        self.closed_date = None;
+        self.dirty_since_close = false;
+        let written_at = self.effective_now_ms().div_euclid(1000);
+        if let Some(Err(error)) = self.with_store(move |store| store.backfill_and_prune(date, written_at)).await {
+            tracing::warn!(%error, date, "지난 닫힌 분봉을 메우거나 정리하지 못했습니다");
+            MinuteStats::add(&self.stats.store_errors, 1);
+        }
     }
 
     pub(crate) async fn prepare_day(&mut self, recv_ms: i64) {
-        let date = KstTime::from_unix_ms(recv_ms).date;
-        if self.day.as_ref().is_none_or(|day| day.date() != date) {
-            self.flush().await;
-            self.open_day(date).await;
-        }
         self.as_of_ms = self.as_of_ms.max(recv_ms);
+        let new_date = KstTime::from_unix_ms(recv_ms).date;
+        let prev_date = self.day.as_ref().map(Day::date);
+        if prev_date != Some(new_date) {
+            self.flush().await;
+            if let Some(prev) = prev_date
+                && prev < new_date
+                && (self.closed_date != Some(prev) || self.dirty_since_close)
+            {
+                self.close_day(prev).await;
+            }
+            self.open_day(new_date).await;
+        }
     }
 
     pub(crate) fn apply_tick(&mut self, tick: &RawTick<'_>) {
@@ -197,26 +230,58 @@ impl Aggregator {
             return;
         };
         let bars = day.dirty_bars();
-        if bars.is_empty() {
-            return;
-        }
-        let (date, as_of, count) = (day.date(), self.as_of_ms.div_euclid(1000), bars.len() as u64);
-        match self.with_store(move |store| store.append(date, &bars, as_of)).await {
-            Some(Ok(())) => {
-                MinuteStats::add(&self.stats.lines, count);
-                if let Some(day) = self.day.as_mut() {
-                    day.settle();
+        if !bars.is_empty() {
+            let (date, as_of, count) = (day.date(), self.as_of_ms.div_euclid(1000), bars.len() as u64);
+            match self.with_store(move |store| store.append(date, &bars, as_of)).await {
+                Some(Ok(())) => {
+                    MinuteStats::add(&self.stats.lines, count);
+                    if let Some(day) = self.day.as_mut() {
+                        day.settle();
+                    }
+                    self.dirty_since_close = true;
                 }
+                Some(Err(error)) => {
+                    tracing::warn!(%error, date, "분봉을 파일에 덧붙이지 못했습니다. 다음 5초에 다시 시도합니다");
+                    MinuteStats::add(&self.stats.store_errors, 1);
+                }
+                None => {}
+            }
+        }
+        self.maybe_close_after_market().await;
+    }
+
+    async fn close_day(&mut self, date: u32) {
+        let written_at = self.effective_now_ms().div_euclid(1000);
+        match self.with_store(move |store| store.close_day(date, written_at)).await {
+            Some(Ok(())) => {
+                self.closed_date = Some(date);
+                self.dirty_since_close = false;
             }
             Some(Err(error)) => {
-                tracing::warn!(%error, date, "분봉을 파일에 덧붙이지 못했습니다. 다음 5초에 다시 시도합니다");
+                tracing::warn!(%error, date, "닫힌 분봉 파일을 쓰지 못했습니다");
                 MinuteStats::add(&self.stats.store_errors, 1);
             }
             None => {}
         }
     }
 
+    async fn maybe_close_after_market(&mut self) {
+        let Some(day_date) = self.day.as_ref().map(Day::date) else {
+            return;
+        };
+        let now_kst = KstTime::from_unix_ms(self.effective_now_ms());
+        let past_close = now_kst.date > day_date
+            || (now_kst.date == day_date && now_kst.ms_of_day >= CLOSE_AFTER_MS_OF_DAY);
+        if !past_close {
+            return;
+        }
+        if self.closed_date != Some(day_date) || self.dirty_since_close {
+            self.close_day(day_date).await;
+        }
+    }
+
     pub(crate) async fn finish(&mut self) {
+        self.maybe_close_after_market().await;
         if let Some(Err(error)) = self.with_store(|store| store.finish()).await {
             tracing::warn!(%error, "분봉 파일을 동기화하지 못했습니다");
         }
@@ -234,5 +299,186 @@ impl Aggregator {
             store_errors = stats.store_errors.load(Ordering::Relaxed),
             "분봉 집계 누계"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::sync::atomic::AtomicUsize;
+
+    use domain::{KstDate, KstTime as DomainKstTime, TimeOfDay};
+    use server::shared_data::{
+        ClosedMinutePeriod, DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, minute_closed,
+        minute_path,
+    };
+    use tokio::sync::Notify;
+
+    use super::*;
+    use crate::protocol::KeyName;
+    use crate::shared::minute::FileMinuteStore;
+
+    fn kst_ms(ymd: &str, h: u32, m: u32, s: u32) -> i64 {
+        let date = KstDate::parse_yyyymmdd(ymd).unwrap();
+        let tod = TimeOfDay::hms(h, m, s).unwrap();
+        DomainKstTime::from_kst_civil(date, tod).unix() * 1000
+    }
+
+    fn stock_frame(code: &str, hhmmss: &str, price: u32, qty: u32) -> Utf8Bytes {
+        Utf8Bytes::from(format!(
+            r#"{{"trnm":"REAL","data":[{{"type":"0B","item":"{code}_AL","values":{{"20":"{hhmmss}","10":"{price}","15":"{qty}","9081":"KRX"}}}}]}}"#
+        ))
+    }
+
+    struct TrackedStore {
+        inner: FileMinuteStore,
+        opened: Arc<Notify>,
+        appended: Arc<Notify>,
+        closed: Arc<Notify>,
+        close_count: Arc<AtomicUsize>,
+    }
+
+    impl MinuteStore for TrackedStore {
+        fn load(&mut self, date: u32) -> io::Result<Vec<MinuteBar>> {
+            self.inner.load(date)
+        }
+
+        fn append(&mut self, date: u32, bars: &[MinuteBar], as_of: i64) -> io::Result<()> {
+            let result = self.inner.append(date, bars, as_of);
+            self.appended.notify_one();
+            result
+        }
+
+        fn finish(&mut self) -> io::Result<()> {
+            self.inner.finish()
+        }
+
+        fn close_day(&mut self, date: u32, written_at: i64) -> io::Result<()> {
+            let result = self.inner.close_day(date, written_at);
+            self.close_count.fetch_add(1, Ordering::SeqCst);
+            self.closed.notify_one();
+            result
+        }
+
+        fn backfill_and_prune(&mut self, today: u32, written_at: i64) -> io::Result<()> {
+            let result = self.inner.backfill_and_prune(today, written_at);
+            self.opened.notify_one();
+            result
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn aggregator_backfills_past_days_on_startup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let prev = KstDate::new(2026, 11, 22).unwrap();
+        let header = Header::new(DataKind::Minute, prev, 1_795_300_000, 1_795_300_000, Vec::new());
+        let mut writer = FeedWriter::open_at(&minute_path(&shared, "20261122", "k1"), header).unwrap();
+        writer
+            .append(&MinuteBar {
+                symbol: "005930".to_owned(),
+                instrument: MinuteInstrument::Stock,
+                venue: Some(MinuteVenue::Krx),
+                minute: 540,
+                open: 70000.0,
+                high: 70500.0,
+                low: 69900.0,
+                close: 70200.0,
+                volume: 10,
+                value: 702_000,
+                trades: 1,
+                first_sec: 32401,
+                last_sec: 32410,
+            })
+            .unwrap();
+        writer.sync().unwrap();
+
+        let store = Box::new(FileMinuteStore::new(shared.clone(), KeyName::parse("k1").unwrap()));
+        let mut agg = Aggregator::new(store, kst_ms("20261123", 9, 0, 0), Arc::new(MinuteStats::default()));
+        agg.open_day(20261123).await;
+        agg.finish().await;
+
+        let loaded = minute_closed::read_period(&shared, ClosedMinutePeriod::M1).unwrap();
+        assert_eq!(loaded.days.len(), 1);
+        assert_eq!(loaded.days[0].date, prev);
+        assert_eq!(loaded.days[0].stock_bars("005930").count(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closes_after_20_00_kst_via_virtual_clock_and_recloses_on_late_tick() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let start_ms = kst_ms("20261123", 19, 59, 50);
+        let opened = Arc::new(Notify::new());
+        let appended = Arc::new(Notify::new());
+        let closed = Arc::new(Notify::new());
+        let close_count = Arc::new(AtomicUsize::new(0));
+        let store = Box::new(TrackedStore {
+            inner: FileMinuteStore::new(shared.clone(), KeyName::parse("k1").unwrap()),
+            opened: opened.clone(),
+            appended: appended.clone(),
+            closed: closed.clone(),
+            close_count: close_count.clone(),
+        });
+        let (feed, worker) = spawn(store, start_ms);
+        opened.notified().await;
+
+        feed.offer(start_ms, &stock_frame("005930", "152000", 70000, 10));
+        tokio::time::advance(FLUSH_EVERY).await;
+        appended.notified().await;
+        assert_eq!(close_count.load(Ordering::SeqCst), 0);
+        assert!(minute_closed::available_days(&shared, ClosedMinutePeriod::M1).unwrap().is_empty());
+
+        tokio::time::advance(FLUSH_EVERY).await;
+        closed.notified().await;
+        assert_eq!(close_count.load(Ordering::SeqCst), 1);
+        let first_close = minute_closed::read_period(&shared, ClosedMinutePeriod::M1).unwrap();
+        assert_eq!(first_close.days.len(), 1);
+        assert_eq!(first_close.days[0].stock_bars("005930").count(), 1);
+
+        tokio::time::advance(FLUSH_EVERY).await;
+        tokio::task::yield_now().await;
+        assert_eq!(close_count.load(Ordering::SeqCst), 1);
+
+        feed.offer(kst_ms("20261123", 20, 0, 8), &stock_frame("005930", "153000", 71000, 20));
+        tokio::time::advance(FLUSH_EVERY).await;
+        closed.notified().await;
+        assert_eq!(close_count.load(Ordering::SeqCst), 2);
+        let second_close = minute_closed::read_period(&shared, ClosedMinutePeriod::M1).unwrap();
+        assert_eq!(second_close.days.len(), 1);
+        assert_eq!(second_close.days[0].stock_bars("005930").count(), 2);
+
+        drop(feed);
+        worker.finish().await;
+        assert_eq!(close_count.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn date_rollover_closes_previous_day_before_opening_new_day() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().to_path_buf();
+        let store = Box::new(FileMinuteStore::new(shared.clone(), KeyName::parse("k1").unwrap()));
+        let mut agg = Aggregator::new(store, kst_ms("20261123", 15, 0, 0), Arc::new(MinuteStats::default()));
+        agg.open_day(20261123).await;
+
+        agg.take(Frame {
+            recv_ms: kst_ms("20261123", 15, 1, 0),
+            text: stock_frame("005930", "150100", 70000, 10),
+        })
+        .await;
+        assert!(minute_closed::available_days(&shared, ClosedMinutePeriod::M1).unwrap().is_empty());
+
+        agg.take(Frame {
+            recv_ms: kst_ms("20261124", 9, 0, 1),
+            text: stock_frame("005930", "090001", 72000, 5),
+        })
+        .await;
+        agg.flush().await;
+        agg.finish().await;
+
+        let closed = minute_closed::read_period(&shared, ClosedMinutePeriod::M1).unwrap();
+        assert_eq!(closed.days.len(), 1);
+        assert_eq!(closed.days[0].date, KstDate::new(2026, 11, 23).unwrap());
+        assert_eq!(closed.days[0].stock_bars("005930").map(|bar| bar.close).collect::<Vec<_>>(), vec![70000]);
     }
 }
