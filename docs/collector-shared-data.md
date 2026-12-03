@@ -160,6 +160,7 @@ TR 줄:
   - 읽는 쪽(`decode_day`)은 할당 전에 길이를 먼저 검사해 잘림·꼬리 바이트·범위 넘침·시각 정렬/주기 어긋남·잘못된 OHLC를 거절한다.
 - **마감·원자적 게시·잠금**:
   - 모든 마감·보충·정리는 `minute-closed/.lock`에 배타 `flock`을 잡아 여러 `collect` 자식이 경합하지 않게 한다.
+  - 유효한 KRX 종목 1분봉이 하나도 없는 날은 빈 `minute-closed/<YYYYMMDD>` 폴더를 만들지 않는다(휴장일이나 지수 전용 자료가 1분봉 2일 보관 창을 차지하지 않게 한다).
   - 7개 주기 파일을 `minute-closed/.<YYYYMMDD>.tmp-<pid>`에 모두 쓰고 `fsync`한 뒤 `swap_directory`(교체 접미사 `.old-`)로 `minute-closed/<YYYYMMDD>`에 원자적으로 게시한다.
   - `Aggregator`는 KST 20:00 이후(`CLOSE_AFTER_MS_OF_DAY`) 첫 flush 또는 종료 때 그날을 닫고, 20:00 뒤에 늦은 체결이 오면 다시 닫아 덮어쓴다. 날짜가 넘어갈 때도 이전 날을 먼저 닫은 뒤 새 날을 연다.
   - 새 날을 열 때(`open_day`) 중단된 교체 폴더와 낡은 `.tmp-*`를 정리하고, `minute/`와 `minute-closed/` 합집합의 최근 111일 창 안에서 아직 닫히지 않은 지난 날(`day < today`)을 오름차순으로 보충 마감한다.

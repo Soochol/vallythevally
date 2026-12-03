@@ -172,11 +172,11 @@ impl Aggregator {
     }
 
     pub(crate) async fn prepare_day(&mut self, recv_ms: i64) {
-        self.as_of_ms = self.as_of_ms.max(recv_ms);
         let new_date = KstTime::from_unix_ms(recv_ms).date;
         let prev_date = self.day.as_ref().map(Day::date);
         if prev_date != Some(new_date) {
-            self.flush().await;
+            self.flush_dirty().await;
+            self.as_of_ms = self.as_of_ms.max(recv_ms);
             if let Some(prev) = prev_date
                 && prev < new_date
                 && (self.closed_date != Some(prev) || self.dirty_since_close)
@@ -184,6 +184,8 @@ impl Aggregator {
                 self.close_day(prev).await;
             }
             self.open_day(new_date).await;
+        } else {
+            self.as_of_ms = self.as_of_ms.max(recv_ms);
         }
     }
 
@@ -226,28 +228,33 @@ impl Aggregator {
     }
 
     pub(crate) async fn flush(&mut self) {
+        self.flush_dirty().await;
+        self.maybe_close_after_market().await;
+    }
+
+    async fn flush_dirty(&mut self) {
         let Some(day) = self.day.as_ref() else {
             return;
         };
         let bars = day.dirty_bars();
-        if !bars.is_empty() {
-            let (date, as_of, count) = (day.date(), self.as_of_ms.div_euclid(1000), bars.len() as u64);
-            match self.with_store(move |store| store.append(date, &bars, as_of)).await {
-                Some(Ok(())) => {
-                    MinuteStats::add(&self.stats.lines, count);
-                    if let Some(day) = self.day.as_mut() {
-                        day.settle();
-                    }
-                    self.dirty_since_close = true;
-                }
-                Some(Err(error)) => {
-                    tracing::warn!(%error, date, "분봉을 파일에 덧붙이지 못했습니다. 다음 5초에 다시 시도합니다");
-                    MinuteStats::add(&self.stats.store_errors, 1);
-                }
-                None => {}
-            }
+        if bars.is_empty() {
+            return;
         }
-        self.maybe_close_after_market().await;
+        let (date, as_of, count) = (day.date(), self.as_of_ms.div_euclid(1000), bars.len() as u64);
+        match self.with_store(move |store| store.append(date, &bars, as_of)).await {
+            Some(Ok(())) => {
+                MinuteStats::add(&self.stats.lines, count);
+                if let Some(day) = self.day.as_mut() {
+                    day.settle();
+                }
+                self.dirty_since_close = true;
+            }
+            Some(Err(error)) => {
+                tracing::warn!(%error, date, "분봉을 파일에 덧붙이지 못했습니다. 다음 5초에 다시 시도합니다");
+                MinuteStats::add(&self.stats.store_errors, 1);
+            }
+            None => {}
+        }
     }
 
     async fn close_day(&mut self, date: u32) {

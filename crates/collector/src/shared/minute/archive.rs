@@ -58,7 +58,7 @@ pub fn backfill_missing_days(shared_dir: &Path, today: u32, written_at: i64) -> 
     let _lock = ArchiveLock::acquire(shared_dir)?;
     let root = closed_root(shared_dir);
     recover_interrupted_dir_swaps(&root, REPLACED_SUFFIX, None)?;
-    clean_stale_temp_dirs(&root)?;
+    remove_matching_entries(&root, |name| name.starts_with('.') && name.contains(".tmp-"))?;
 
     let existing_closed = list_date_dirs(&root)?;
     let minute_root = shared_dir.join(DataKind::Minute.folder());
@@ -151,6 +151,18 @@ pub fn prune_archives(shared_dir: &Path, today: u32) -> io::Result<PruneReport> 
 fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at: i64) -> io::Result<CloseOutcome> {
     let date_str = kst_date.yyyymmdd();
     let read = read_krx_minute_day(shared_dir, &date_str)?;
+    let m1_bars = aggregate_day(kst_date, ClosedMinutePeriod::M1, &read.bars, written_at);
+    let stocks = m1_bars.symbols.len();
+    let bars_m1 = m1_bars.bar_count();
+    if bars_m1 == 0 {
+        return Ok(CloseOutcome {
+            date,
+            stocks: 0,
+            bars_m1: 0,
+            skipped_lines: read.skipped_lines,
+            skipped_files: read.skipped_files,
+        });
+    }
 
     let root = closed_root(shared_dir);
     fs::create_dir_all(&root)?;
@@ -158,29 +170,24 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
     remove_if_exists(&temp_dir)?;
     fs::create_dir(&temp_dir)?;
 
-    let write_result = (|| -> io::Result<(usize, usize)> {
-        let mut stocks = 0usize;
-        let mut bars_m1 = 0usize;
+    let write_result = (|| -> io::Result<()> {
+        write_period_file(&temp_dir, &m1_bars)?;
         for period in ClosedMinutePeriod::ALL {
-            let day_bars = aggregate_day(kst_date, period, &read.bars, written_at);
             if period == ClosedMinutePeriod::M1 {
-                stocks = day_bars.symbols.len();
-                bars_m1 = day_bars.bar_count();
+                continue;
             }
-            let encoded = encode_day(&day_bars);
-            let mut file = File::create(temp_dir.join(period.file_name()))?;
-            file.write_all(&encoded)?;
-            file.sync_all()?;
+            let day_bars = aggregate_day(kst_date, period, &read.bars, written_at);
+            write_period_file(&temp_dir, &day_bars)?;
         }
         let published = root.join(&date_str);
         let replaced_prefix = format!("{date_str}{REPLACED_SUFFIX}");
         swap_directory(&temp_dir, &published, &replaced_prefix)?;
-        clean_replaced_for_date(&root, &replaced_prefix)?;
-        Ok((stocks, bars_m1))
+        remove_matching_entries(&root, |name| name.starts_with(&replaced_prefix))?;
+        Ok(())
     })();
 
     match write_result {
-        Ok((stocks, bars_m1)) => Ok(CloseOutcome {
+        Ok(()) => Ok(CloseOutcome {
             date,
             stocks,
             bars_m1,
@@ -194,10 +201,22 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
     }
 }
 
+fn write_period_file(temp_dir: &Path, day_bars: &server::shared_data::ClosedDayBars) -> io::Result<()> {
+    let encoded = encode_day(day_bars);
+    let mut file = File::create(temp_dir.join(day_bars.period.file_name()))?;
+    file.write_all(&encoded)?;
+    file.sync_all()
+}
+
 struct ReadMinuteDay {
     bars: BTreeMap<String, BTreeMap<u16, MinuteBar>>,
     skipped_lines: usize,
     skipped_files: usize,
+}
+
+struct ReadMinuteFile {
+    bars: HashMap<(String, u16), MinuteBar>,
+    skipped_lines: usize,
 }
 
 fn read_krx_minute_day(shared_dir: &Path, date_str: &str) -> io::Result<ReadMinuteDay> {
@@ -208,85 +227,76 @@ fn read_krx_minute_day(shared_dir: &Path, date_str: &str) -> io::Result<ReadMinu
     let mut skipped_files = 0usize;
 
     for path in paths {
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                tracing::warn!(%error, path = %path.display(), "분봉 JSONL 파일을 읽지 못해 건너뜁니다");
-                skipped_files += 1;
-                continue;
-            }
-        };
-        let complete = complete_jsonl_prefix(&bytes);
-        let mut header_seen = false;
-        let mut header_valid = false;
-        let mut file_latest: HashMap<(String, u16), MinuteBar> = HashMap::new();
-
-        for line in complete.split(|b| *b == b'\n') {
-            if line.is_empty() {
-                continue;
-            }
-            if !header_seen {
-                header_seen = true;
-                match serde_json::from_slice::<Header>(line) {
-                    Ok(header) if header.format_version == FORMAT_VERSION && header.kind == DataKind::Minute => {
-                        header_valid = true;
-                    }
-                    Ok(header) => {
-                        tracing::warn!(
-                            path = %path.display(),
-                            version = header.format_version,
-                            kind = ?header.kind,
-                            "분봉 파일 머리가 맞지 않아 건너뜁니다"
-                        );
-                        skipped_files += 1;
-                        break;
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, path = %path.display(), "분봉 파일 머리를 읽지 못해 건너뜁니다");
-                        skipped_files += 1;
-                        break;
+        match read_krx_minute_file(&path) {
+            Some(file) => {
+                skipped_lines += file.skipped_lines;
+                for ((symbol, minute), bar) in file.bars {
+                    let symbol_bars = merged.entry(symbol).or_default();
+                    match symbol_bars.get_mut(&minute) {
+                        Some(existing) => {
+                            if let Some(both) = existing.merged_with(&bar) {
+                                *existing = both;
+                            }
+                        }
+                        None => {
+                            symbol_bars.insert(minute, bar);
+                        }
                     }
                 }
-                continue;
             }
-            match serde_json::from_slice::<MinuteBar>(line) {
-                Ok(bar) => {
-                    if bar.instrument == MinuteInstrument::Stock && bar.venue == Some(MinuteVenue::Krx) {
-                        file_latest.insert((bar.symbol.clone(), bar.minute), bar);
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, path = %path.display(), "깨진 분봉 줄을 건너뜁니다");
-                    skipped_lines += 1;
-                }
-            }
-        }
-
-        if !header_seen {
-            tracing::warn!(path = %path.display(), "빈 분봉 파일을 건너뜁니다");
-            skipped_files += 1;
-            continue;
-        }
-        if !header_valid {
-            continue;
-        }
-
-        for ((symbol, minute), bar) in file_latest {
-            let symbol_bars = merged.entry(symbol).or_default();
-            match symbol_bars.get_mut(&minute) {
-                Some(existing) => {
-                    if let Some(both) = existing.merged_with(&bar) {
-                        *existing = both;
-                    }
-                }
-                None => {
-                    symbol_bars.insert(minute, bar);
-                }
-            }
+            None => skipped_files += 1,
         }
     }
 
     Ok(ReadMinuteDay { bars: merged, skipped_lines, skipped_files })
+}
+
+fn read_krx_minute_file(path: &Path) -> Option<ReadMinuteFile> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "분봉 JSONL 파일을 읽지 못해 건너뜁니다");
+            return None;
+        }
+    };
+    let complete = complete_jsonl_prefix(&bytes);
+    let mut lines = complete.split(|b| *b == b'\n').filter(|line| !line.is_empty());
+    let Some(header_line) = lines.next() else {
+        tracing::warn!(path = %path.display(), "빈 분봉 파일을 건너뜁니다");
+        return None;
+    };
+    match serde_json::from_slice::<Header>(header_line) {
+        Ok(header) if header.format_version == FORMAT_VERSION && header.kind == DataKind::Minute => {}
+        Ok(header) => {
+            tracing::warn!(
+                path = %path.display(),
+                version = header.format_version,
+                kind = ?header.kind,
+                "분봉 파일 머리가 맞지 않아 건너뜁니다"
+            );
+            return None;
+        }
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "분봉 파일 머리를 읽지 못해 건너뜁니다");
+            return None;
+        }
+    }
+
+    let mut file_latest: HashMap<(String, u16), MinuteBar> = HashMap::new();
+    let mut skipped_lines = 0usize;
+    for line in lines {
+        match serde_json::from_slice::<MinuteBar>(line) {
+            Ok(bar) if bar.instrument == MinuteInstrument::Stock && bar.venue == Some(MinuteVenue::Krx) => {
+                file_latest.insert((bar.symbol.clone(), bar.minute), bar);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "깨진 분봉 줄을 건너뜁니다");
+                skipped_lines += 1;
+            }
+        }
+    }
+    Some(ReadMinuteFile { bars: file_latest, skipped_lines })
 }
 
 fn sorted_jsonl_files(day_dir: &Path) -> io::Result<Vec<PathBuf>> {
@@ -334,7 +344,7 @@ fn list_date_dirs(parent: &Path) -> io::Result<BTreeSet<u32>> {
     Ok(dates)
 }
 
-fn clean_stale_temp_dirs(root: &Path) -> io::Result<()> {
+fn remove_matching_entries(root: &Path, mut matches: impl FnMut(&str) -> bool) -> io::Result<()> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -344,24 +354,7 @@ fn clean_stale_temp_dirs(root: &Path) -> io::Result<()> {
         let entry = entry?;
         let file_name = entry.file_name();
         let Some(name) = file_name.to_str() else { continue };
-        if name.starts_with('.') && name.contains(".tmp-") {
-            remove_if_exists(&entry.path())?;
-        }
-    }
-    Ok(())
-}
-
-fn clean_replaced_for_date(root: &Path, replaced_prefix: &str) -> io::Result<()> {
-    let entries = match fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    for entry in entries {
-        let entry = entry?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else { continue };
-        if name.starts_with(replaced_prefix) {
+        if matches(name) {
             remove_if_exists(&entry.path())?;
         }
     }
@@ -653,5 +646,31 @@ mod tests {
         assert!(minute_root.join(unclosed_mid.to_string()).is_dir());
         assert!(!minute_root.join(date_u32(start.add_days(total_days - 7)).to_string()).exists());
         assert!(!minute_root.join(ancient_unclosed.to_string()).exists());
+    }
+
+    #[test]
+    fn closing_day_without_valid_krx_bars_does_not_create_empty_closed_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path();
+        let missing_day = 20261122u32;
+        let index_only_day = 20261123u32;
+
+        let missing = close_day(shared, missing_day, 100).unwrap();
+        assert_eq!(missing, CloseOutcome { date: missing_day, stocks: 0, bars_m1: 0, skipped_lines: 0, skipped_files: 0 });
+        assert!(!closed_root(shared).join(missing_day.to_string()).exists());
+
+        write_jsonl(
+            shared,
+            index_only_day,
+            "k1",
+            &[
+                bar("001", MinuteInstrument::Index, None, 540, [2650.0; 4], (100, 1_000_000), (32401, 32420)),
+                bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Nxt), 540, [70000.0; 4], (5, 350_000), (32401, 32420)),
+            ],
+            None,
+        );
+        let non_krx = close_day(shared, index_only_day, 200).unwrap();
+        assert_eq!(non_krx, CloseOutcome { date: index_only_day, stocks: 0, bars_m1: 0, skipped_lines: 0, skipped_files: 0 });
+        assert!(!closed_root(shared).join(index_only_day.to_string()).exists());
     }
 }
