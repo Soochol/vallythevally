@@ -5,7 +5,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import { openPhoneMoreItem } from "./phone";
 import { cell, chartOf, expect, test } from "./screener-harness";
 import { closeEditorWindow, expandEditor, renameScreen, sentenceEditor } from "./sentence-editor";
-import { openResultDetails, openScreener, panel, results, rowOf, rows, runButton, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openResultDetails, openScreener, panel, results, rowOf, rows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
 
 
 const screen: Screen = {
@@ -88,7 +88,7 @@ for (const { width, height } of surfaces) {
     await page.goto("/");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
+    await waitForUpdateToFinish(page);
     await runButton(page).click();
     await expect(rows(page)).toHaveCount(10);
     await openResultDetails(page);
@@ -157,9 +157,8 @@ for (const { width, height } of surfaces) {
     await expect(menuToggle).toBeFocused();
     await runButton(page).scrollIntoViewIfNeeded();
     await expect(runButton(page)).toBeInViewport();
-    await expect(storeLine(page)).toBeInViewport();
+    await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
     await expect(results(page).getByRole("button", { name: /^현재가 순으로 정렬/ })).toBeEnabled();
-    await storeLine(page).getByRole("button", { name: "업데이트", exact: true }).click({ trial: true });
     await results(page).getByRole("button", { name: /^현재가 순으로 정렬/ }).click();
     await expect(results(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true })).toHaveAttribute("aria-sort", "descending");
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -187,7 +186,7 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     await page.goto("/");
     await openPanel(page, width!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
+    await waitForUpdateToFinish(page);
     await runButton(page).click();
     await expect(rows(page)).toHaveCount(10);
     await openResultDetails(page);

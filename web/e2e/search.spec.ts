@@ -245,7 +245,7 @@ test.describe("검색에서 스크리너 실행", () => {
     await expect(cell(page)).toBeVisible();
     await expect(cell(page)).toHaveAttribute("aria-label", chartLabel!);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
+    await waitForUpdateToFinish(page);
     await activateWindow(page, "관심종목");
     await page.keyboard.press("/");
     await dialog.getByRole("combobox").fill("> 스크리너");

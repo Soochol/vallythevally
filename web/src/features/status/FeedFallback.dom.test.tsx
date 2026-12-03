@@ -18,6 +18,7 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { MarketPage } from "../market-page/MarketPage";
 import { RankingWindow } from "../ranking/RankingWindow";
 import { ScreenerPanel } from "../screener/ScreenerPanel";
+import { ScreenerStorageSection } from "../system-settings/ScreenerStorageSection";
 
 const CONNECTED_KIWOOM: KiwoomLinkStatus = {
   environment: "real",
@@ -124,7 +125,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
 
   const { client } = renderWithProviders(
     <Routes>
-      <Route path="/" element={<><RankingWindow id={windowId("rk-1")} /><ScreenerPanel id={null} /></>} />
+      <Route path="/" element={<><RankingWindow id={windowId("rk-1")} /><ScreenerPanel id={null} /><ScreenerStorageSection /></>} />
     </Routes>,
   );
 
@@ -165,6 +166,7 @@ test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순�
       <MarketPage />
       <RankingWindow id={windowId("rk-1")} />
       <ScreenerPanel id={null} />
+      <ScreenerStorageSection />
     </>,
   );
 

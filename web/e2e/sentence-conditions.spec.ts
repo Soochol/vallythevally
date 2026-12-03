@@ -11,7 +11,7 @@ test("문장형 숫자 팝오버를 적용한 미저장 조건식을 실행하�
   await page.goto("/");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
   await panel(page).getByRole("button", { name: "새 조건식", exact: true }).click();
   const editor = sentenceEditor(page);
   await renameScreen(editor, "저장 전 문장 실행");

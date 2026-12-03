@@ -7,7 +7,7 @@ import { anyMarketOverviewCall, marketOverviewCalls, serveMarketRankings } from 
 import { rankingCalls, serveRankings } from "./fixtures/ranking-data";
 import { readyStatus } from "./fixtures/screener";
 import { DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
-import { openScreener, panel as screenerPanel, results, rows as resultRows, runButton, storeLine } from "./screener-page";
+import { openDataStorageSettings, openScreener, panel as screenerPanel, results, rows as resultRows, runButton, storageSection } from "./screener-page";
 import { test as screenerTest } from "./screener-harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -197,12 +197,16 @@ screenerTest.describe("스크리너 갱신", () => {
     scenario.documents.saveScreens({ screens: [{ id: "high", name: "고점", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 60, recentBars: 1 }] }], revision: 1 });
     await page.goto("/");
     await openScreener(page);
-    const update = storeLine(page).getByRole("button", { name: /^업데이트/ });
-    await expect(update).toBeDisabled();
-    await expect(update).toHaveAttribute("title", "키움 키가 있어야 갱신합니다");
+    await expect(screenerPanel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
     await runButton(page).click();
     await expect(results(page)).toHaveAttribute("aria-busy", "false");
     await expect(resultRows(page).first()).toBeVisible();
+
+    await openDataStorageSettings(page);
+    const update = storageSection(page).getByRole("button", { name: /^업데이트/ });
+    await expect(update).toBeDisabled();
+    await expect(update).toHaveAttribute("title", "키움 키가 있어야 갱신합니다");
+    await expect(storageSection(page)).toContainText("키움 키가 있어야 갱신합니다");
 
     scenario.live.source(KIS_SOURCE_KIWOOM_FEED);
     await expect(update).toBeEnabled();

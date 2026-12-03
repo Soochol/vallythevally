@@ -168,7 +168,7 @@ test("관심종목 창이 둘이면 마지막으로 누른 창의 목록만 움�
 
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
   await runButton(page).click();
   await expect(resultRows(page)).toHaveCount(result.rows.length);
 

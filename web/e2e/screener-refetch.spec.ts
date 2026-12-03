@@ -3,7 +3,7 @@ import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
 import { EMPTY_REFETCH_STATUS } from "../src/lib/screener";
 import { highResult, readyStatus, resultRows } from "./fixtures/screener";
 import { expect, test } from "./screener-harness";
-import { openScreener, panel, results, rows, runButton, storeLine, updateBand } from "./screener-page";
+import { openDataStorageSettings, openScreener, panel, results, rows, runButton, storageSection, systemSettingsDialog, updateBand } from "./screener-page";
 
 const SCREEN: Screen = {
   id: "refetch-e2e",
@@ -96,7 +96,11 @@ test("재조회 후 불일치 지속 종목은 비차단 Amber 스트립으로 �
   await page.goto("/");
   await openScreener(page);
   await expect(updateBand(page)).toBeHidden();
-  await expect(storeLine(page)).toContainText("확인 안 됨 1종목 (불일치 지속 1종목)");
+  await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
+  await openDataStorageSettings(page);
+  await expect(storageSection(page)).toContainText("확인 안 됨 1종목 (불일치 지속 1종목)");
+  await page.keyboard.press("Escape");
+  await expect(systemSettingsDialog(page)).toBeHidden();
 
   await runButton(page).click();
   await expect(rows(page)).toHaveCount(2);

@@ -10,7 +10,9 @@ import type { KiwoomUsageTr } from "../../api/generated/KiwoomUsageTr";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
+import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
+import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
@@ -164,6 +166,19 @@ function setupApi(overrides: {
     if (req.pathname === "/api/system/kiwoom/keys") return { body: keys };
     if (req.pathname === "/api/system/orders") return { body: orders };
     if (req.pathname === "/api/system/kiwoom/usage") return { body: usage };
+    if (req.pathname === "/api/screener/status") {
+      return {
+        body: {
+          lastDay: null,
+          needDay: null,
+          todayAvailable: false,
+          fullHistory: { done: 0, total: 0 },
+          unconfirmed: 0,
+          update: null,
+          refetch: EMPTY_REFETCH_STATUS,
+        } satisfies ScreenerStatus,
+      };
+    }
     return { body: {} };
   });
 

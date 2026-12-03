@@ -162,7 +162,7 @@ test("스크리너 결과가 있어도 관심종목을 누른 뒤 방향키는 �
   await open(page);
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
   await runButton(page).click();
   await expect(resultRows(page)).toHaveCount(result.rows.length);
   await pressHead(page, 3);
