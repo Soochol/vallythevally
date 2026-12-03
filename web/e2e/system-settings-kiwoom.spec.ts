@@ -98,6 +98,16 @@ test.describe("1440×900", () => {
     await shot(page, "kiwoom-1440x900-connected.png");
   });
 
+  test("로그인 상태에서 키가 없으면 설정 창에서 키 등록 마법사를 열 수 있다", async ({ page, scenario }) => {
+    scenario.live.account = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: 1_762_650_000, sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
+    scenario.live.kiwoomLink = NO_KEY;
+    await openKiwoom(page);
+    const callout = panel(page).getByTestId("kiwoom-wizard-callout");
+    await expect(callout).toBeVisible();
+    await callout.getByRole("button", { name: "키 등록 마법사 열기" }).click();
+    await expect(page.getByRole("dialog", { name: "처음 설정", exact: true })).toBeVisible();
+  });
+
   test("한투 계좌 추가 시 잔고 확인과 주문 사용 켜기로 바로 이동", async ({ page, scenario }) => {
     const kiwoomKey = () => keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true });
     const kisKey = (patch: Partial<KiwoomKey> = {}, link: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, appKeyTail: "KIS1" }) => keyEntry("kis1", "한투 1", link, { broker: "kis", ...patch });
