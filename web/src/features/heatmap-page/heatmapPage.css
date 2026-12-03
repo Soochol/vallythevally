@@ -259,7 +259,6 @@
 .hm-list-rate[data-side="down"] { color: var(--down); }
 .hm-list-rate[data-side="flat"], .hm-list-rate[data-side="none"] { color: var(--text-3); font-weight: 400; }
 .hm-list-traded { text-align: right; font-size: var(--fs-row-sub); font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-list-name[data-lead]::after { content: "대장"; margin-left: var(--size-4); padding: 0 var(--size-3); border: var(--size-1) solid var(--line-strong); border-radius: var(--r-s); color: var(--text-2); font-size: var(--fs-row-note); font-weight: 700; vertical-align: var(--size-1); }
 
 .hm-list-row[data-variant="chip"] { grid-template-columns: var(--size-10) minmax(var(--size-54), 1fr) var(--size-60) var(--size-60) var(--size-54); column-gap: var(--size-6); }
 .hm-list-row[data-variant="chip"] .hm-list-rate { justify-self: end; min-width: var(--size-54); padding: 0 var(--size-4); border-radius: var(--r-s); }

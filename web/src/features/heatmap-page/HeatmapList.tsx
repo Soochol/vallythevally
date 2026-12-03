@@ -49,7 +49,6 @@ interface RowProps {
   row: SnapshotRow;
   variant?: RowVariant;
   range?: HeatmapSettings["range"];
-  leader?: boolean;
   sharePercent?: number | null;
   desktop?: boolean;
   dndEnabled: boolean;
@@ -84,7 +83,6 @@ export const ListRow = memo(function ListRow({
   row,
   variant = "plain",
   range,
-  leader = false,
   sharePercent = null,
   desktop = true,
   dndEnabled,
@@ -208,7 +206,7 @@ export const ListRow = memo(function ListRow({
       >
         {variant === "stacked" ? (
           <>
-            <span className="hm-list-name" data-lead={leader ? "" : undefined}>{row.name}</span>
+            <span className="hm-list-name">{row.name}</span>
             {rateMarks}
             <span className="hm-list-meta">
               <span className="hm-list-code">{row.code}</span>
@@ -222,7 +220,7 @@ export const ListRow = memo(function ListRow({
             <span className="hm-list-row-grip" aria-hidden="true">
               <GripIcon size={11} />
             </span>
-            <span className="hm-list-name" data-lead={leader ? "" : undefined}>{row.name}</span>
+            <span className="hm-list-name">{row.name}</span>
             {priceMarks}
             {rateMarks}
             <span className="hm-list-traded">
@@ -481,7 +479,6 @@ const ListGroup = memo(function ListGroup({
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
   const weightedSide = weighted === null ? "none" : rateSide(weighted);
   const intensity = rateIntensityLevel(weighted, range);
-  const leaderCode = layout === "chip" ? summary?.leader ?? null : null;
   const maxTraded = useMemo(() => Math.max(0, ...rows.map((row) => row.tradedMillionWon ?? 0)), [rows]);
   const shareOf = (row: SnapshotRow) => {
     if (layout !== "chip" || row.tradedMillionWon === null || maxTraded <= 0) return null;
@@ -740,7 +737,6 @@ const ListGroup = memo(function ListGroup({
                   row={row}
                   variant={layout}
                   range={range}
-                  leader={row.code === leaderCode}
                   sharePercent={shareOf(row)}
                   desktop={desktop}
                   dndEnabled={dndEnabled}

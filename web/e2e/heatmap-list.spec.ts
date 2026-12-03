@@ -64,8 +64,6 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   const calmHead = await headBackground("지주");
   expect(calmHead.backgroundColor).toBe(calmHead.surfaceBg);
   await expect(listGroup(page, "반도체").locator(".hm-list-rate[data-level]").first()).toHaveAttribute("data-level", "3");
-  await expect(row(page, "005930").locator(".hm-list-name")).toHaveAttribute("data-lead", "");
-  await expect(row(page, "000660").locator(".hm-list-name")).not.toHaveAttribute("data-lead");
   expect(await row(page, "005930").locator(".hm-list-share").evaluate((el) => el.style.width)).toBe("100%");
   expect(await row(page, "000660").locator(".hm-list-share").evaluate((el) => el.style.width)).toBe("67%");
 
