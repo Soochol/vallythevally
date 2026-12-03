@@ -12,6 +12,11 @@ export const formatEok = (eok: number): string => {
 
 export const signedEok = (eok: number): string => (eok > 0 ? "+" : "") + formatEok(eok);
 
+export const exactSignedEok = (eok: number): string => {
+  const sign = eok > 0 ? "+" : eok < 0 ? MINUS : "";
+  return `${sign}${whole.format(Math.abs(eok))}억 원`;
+};
+
 export const formatLevel = (level: number): string => twoDecimals.format(level);
 
 export const signedRate = (rate: number): string => `${rate > 0 ? "+" : rate < 0 ? MINUS : ""}${twoDecimals.format(Math.abs(rate))}%`;

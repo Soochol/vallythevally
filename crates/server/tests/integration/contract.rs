@@ -462,6 +462,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewIntradayFlow>(),
         generated::<MarketOverviewIntradayPoint>(),
         generated::<MarketOverviewInvestorDay>(),
+        generated::<MarketOverviewInvestorFlow>(),
         generated::<MarketOverviewMaHistoryPoint>(),
         generated::<MarketOverviewMaThrust>(),
         generated::<MarketOverviewOrderbookStock>(),

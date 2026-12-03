@@ -34,7 +34,28 @@ const index = (market: Market): Wire<MarketOverviewIndexCard> => ({
       ? { code: "001", name: NAMES.kospi, level: MARKET_INDEX_LEVEL.kospi, changeRate: 0.85, breadth: { rising: 520, flat: 60, falling: 310, upperLimit: 3, lowerLimit: 1 }, tradeValueEok: 85_000, volatility: { level: 18.4, changeRate: -1.2 } }
       : { code: "101", name: NAMES.kosdaq, level: MARKET_INDEX_LEVEL.kosdaq, changeRate: -0.3, breadth: { rising: 800, flat: 80, falling: 900, upperLimit: 5, lowerLimit: 2 }, tradeValueEok: 60_000, volatility: null },
   ),
+  investors: part(
+    market === "kospi"
+      ? { individualEok: -15_600, foreignEok: 12_480, institutionEok: 3_120 }
+      : { individualEok: 640, foreignEok: -640, institutionEok: 0 },
+  ),
 });
+
+export const indexCardWithInvestors = (
+  market: Market,
+  investors: Wire<MarketOverviewIndexCard>["investors"],
+  phase: Wire<MarketOverviewIndexCard>["context"]["phase"] = "regular",
+): Wire<MarketOverviewIndexCard> => {
+  const card = index(market);
+  const next: Wire<MarketOverviewIndexCard> = {
+    context: { ...card.context, phase },
+    index: card.index,
+  };
+  if (investors !== undefined) {
+    next.investors = investors;
+  }
+  return next;
+};
 
 export const indexCardWithoutBreadth = (market: Market): Wire<MarketOverviewIndexCard> => {
   const card = index(market);
