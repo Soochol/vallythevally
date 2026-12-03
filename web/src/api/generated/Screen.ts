@@ -2,5 +2,6 @@
 import type { Condition } from "./Condition";
 import type { ExcludeKind } from "./ExcludeKind";
 import type { Market } from "./Market";
+import type { MinuteBarMode } from "./MinuteBarMode";
 
-export type Screen = { id: string, name: string, markets: Array<Market>, exclude: Array<ExcludeKind>, conditions: Array<Condition>, };
+export type Screen = { id: string, name: string, markets: Array<Market>, exclude: Array<ExcludeKind>, conditions: Array<Condition>, minuteBars?: MinuteBarMode, };

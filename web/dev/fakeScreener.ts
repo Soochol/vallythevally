@@ -33,8 +33,8 @@ const FAILING_SHARE = 0.4;
 const BEHIND_DAYS = 2;
 const ONE_PAGE_DAYS = 600;
 const CLOSE_HOUR_KST = 20;
-const BARS_PER_YEAR: Record<ScreenPeriod, number> = { D: 250, W: 52, M: 12 };
-const DAYS_PER_BAR: Record<ScreenPeriod, number> = { D: 1, W: 5, M: 21 };
+const BARS_PER_YEAR: Record<ScreenPeriod, number> = { "1m": 95_250, "3m": 32_000, "5m": 19_250, "10m": 9_750, "15m": 6_750, "30m": 3_500, "60m": 1_750, D: 250, W: 52, M: 12 };
+const DAYS_PER_BAR: Record<ScreenPeriod, number> = { "1m": 1, "3m": 1, "5m": 1, "10m": 1, "15m": 1, "30m": 1, "60m": 1, D: 1, W: 5, M: 21 };
 const EXCLUDED_KIND: Partial<Record<ExcludeKind, SymbolKind>> = { etf: "etf", preferred: "preferred", reit: "reit", etn: "etn", infrastructure: "infrastructure", mutual_fund: "mutualFund" };
 const KIWOOM_DOWN: ApiErrorBody = {
   code: "kiwoom_unavailable",
@@ -67,7 +67,8 @@ function barStart(period: ScreenPeriod, asOf: KstDate, barsAgo: number): KstDate
   if (period === "D") return observationDaysBefore(asOf, barsAgo);
   const date = new Date(msOf(asOf));
   if (period === "W") return isoOf(msOf(asOf) - (((date.getUTCDay() + 6) % 7) + 7 * barsAgo) * DAY_MS);
-  return isoOf(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - barsAgo, 1));
+  if (period === "M") return isoOf(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - barsAgo, 1));
+  return asOf;
 }
 
 const ok = (body: unknown): Reply => ({ status: 200, body });

@@ -6,6 +6,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import {
+  hasMinuteConditions,
   matchedDateText,
   nextSort,
   SCREENER_COLUMN_LABEL,
@@ -231,9 +232,9 @@ const ResultRow = memo(function ResultRow({
             </td>
           );
         }
-        const matched = matchedDateText(screen, row.matchedDate, asOf);
+        const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
         return (
-          <td key={col} className={`${pad} text-right text-row ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+          <td key={col} className={`${pad} whitespace-nowrap text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
             {matched.text}
           </td>
         );
@@ -371,12 +372,13 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
     [rows, extraColumns, hiddenAutoColumns],
   );
   const activeExtra = fittedExtra ?? computedExtra;
+  const isMinuteResult = hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined);
   const columns: { key: ResultSortKey; label: string }[] = useMemo(
     () => [
       ...BASE_COLUMNS,
-      ...activeExtra.map((key) => ({ key, label: SCREENER_COLUMN_LABEL[key] })),
+      ...activeExtra.map((key) => ({ key, label: key === "matchedDate" && isMinuteResult ? "기준 봉" : SCREENER_COLUMN_LABEL[key] })),
     ],
-    [activeExtra],
+    [activeExtra, isMinuteResult],
   );
   const maxes = useMemo<ColumnMaxes>(() => {
     let traded = 0;

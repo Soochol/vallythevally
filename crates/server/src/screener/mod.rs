@@ -5,6 +5,8 @@ mod line;
 mod market_cap;
 pub mod memory;
 mod micro;
+pub mod minute;
+pub mod period;
 mod rules;
 mod shared;
 pub mod store;
@@ -36,6 +38,7 @@ use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
 use setup::JSON_LIMIT;
 use memory::{Edition, Memory};
+use minute::{ClosedMinuteProvider, MinuteBasisInput, MinuteContext, MinuteEditionCache, build_minute_context, check_minute_freshness, minute_session};
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
 pub use shared::ReuseCounts;
 use shared::{ResultKey, SharedQuotes, screen_key};
@@ -171,11 +174,13 @@ struct Judging {
     now: KstTime,
     basis: CollectionBasis,
     from_shared_data_only: bool,
+    minute: Option<MinuteContext>,
 }
 
 pub struct Screener {
     store: Arc<Store>,
     memory: Memory,
+    minute_cache: Arc<MinuteEditionCache>,
     summaries: Arc<SummaryCollector>,
     shared: OnceLock<SharedQuotes>,
     daily_micro_dir: OnceLock<PathBuf>,
@@ -197,6 +202,7 @@ impl Screener {
         Screener {
             store: Arc::new(store),
             memory: Memory::default(),
+            minute_cache: Arc::new(MinuteEditionCache::default()),
             summaries: SummaryCollector::new(kiwoom.clone(), clock.clone()),
             shared: OnceLock::new(),
             daily_micro_dir: OnceLock::new(),
@@ -236,9 +242,15 @@ impl Screener {
     }
 
     pub fn read_shared_snapshots(&self, data: Arc<crate::shared_data::SharedData>, stale_limit: Duration) {
-        if self.shared.set(SharedQuotes::new(data, stale_limit)).is_err() {
+        if self.shared.set(SharedQuotes::new(data.clone(), stale_limit)).is_err() {
             tracing::warn!("스크리너가 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");
+        } else {
+            self.minute_cache.set_provider(Arc::new(minute::DiskClosedMinuteProvider::new(data)));
         }
+    }
+
+    pub fn set_closed_minute_provider(&self, provider: Arc<dyn ClosedMinuteProvider>) {
+        self.minute_cache.set_provider(provider);
     }
 
     pub fn read_daily_micro(&self, shared_dir: PathBuf) {
@@ -723,6 +735,9 @@ impl Screener {
         if let Some(shared) = self.shared.get() {
             return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only }).await;
         }
+        if screen.has_minute_lines() {
+            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 수집 공용 자료가 있는 서버에서만 됩니다"));
+        }
         let (generation, codes) = self.with_store(Store::collection_targets).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
@@ -732,7 +747,7 @@ impl Screener {
             CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             error => data_changed(error.to_string()),
         })?;
-        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only }).await
+        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None }).await
     }
 
     async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun) -> Result<ScreenerResult, ApiFailure> {
@@ -747,14 +762,34 @@ impl Screener {
         if observation == Observation::Current && !Period::Day.bucket(now).is_confirmed_at(now) {
             shared.refuse_if_stale(&snapshot, now)?;
         }
+        let (minute_ctx, minute_key) = if screen.has_minute_lines() {
+            let session = minute_session(now, observation);
+            let live = shared.minutes().krx_snapshot();
+            check_minute_freshness(session, now.kst_date(), &live, now)?;
+            let periods = screen.minute_periods();
+            let cache = self.minute_cache.clone();
+            let today = now.kst_date();
+            let load_periods = periods.clone();
+            let closed = tokio::task::spawn_blocking(move || -> Result<Vec<_>, String> {
+                load_periods.into_iter().map(|p| cache.get_or_load(p, today, now).map(|e| (p, e))).collect()
+            })
+            .await
+            .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}")))?
+            .map_err(|e| ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}")))?;
+            let input = MinuteBasisInput { mode: screen.minute_bars, session, today, previous_day: need_day, now };
+            let (ctx, key) = build_minute_context(&periods, input, live, closed);
+            (Some(ctx), Some(key))
+        } else {
+            (None, None)
+        };
         let basis = CollectionBasis { generation, update_epoch };
-        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation));
+        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation, minute_key));
         let mut judged_here = false;
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
                 let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
-                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
+                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only, minute: minute_ctx }).await.map(Arc::new)
             })
             .await?;
         shared.count(judged_here);
@@ -762,7 +797,7 @@ impl Screener {
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
-        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only } = judging;
+        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
         let edition_generation = edition.generation();
         let me = self.clone();
@@ -806,7 +841,7 @@ impl Screener {
             } else {
                 (edition, generation, false)
             };
-            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store)?;
+            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store, minute.as_ref())?;
             if me.store.generation() != expected_gen || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
                 return Err(data_changed("판정 중 날짜나 확정 이력이 바뀌었습니다. 다시 실행하세요"));
             }

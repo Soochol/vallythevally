@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use domain::KstDate;
+use domain::{KstDate, StockCode};
 use serde::{Deserialize, Serialize};
 
 use super::format::{DataKind, FEED_EXTENSION, FORMAT_VERSION, Header};
+use crate::screener::minute::{KrxMinuteSnapshot, KrxStockMinutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -196,7 +197,10 @@ struct Reading {
 #[derive(Default)]
 struct Published {
     day: Option<KstDate>,
+    generation: u64,
+    latest_krx_sec: Option<u32>,
     cells: HashMap<MinuteSeries, Arc<MinuteCells>>,
+    krx_stocks: Arc<HashMap<StockCode, Arc<KrxStockMinutes>>>,
 }
 
 pub struct MinuteBook {
@@ -272,6 +276,32 @@ impl MinuteBook {
         seen_any.then_some((day, krx, nxt))
     }
 
+    pub fn krx_snapshot(&self) -> KrxMinuteSnapshot {
+        let published = self.published.read().unwrap_or_else(|e| e.into_inner());
+        KrxMinuteSnapshot {
+            day: published.day,
+            generation: published.generation,
+            latest_sec: published.latest_krx_sec,
+            stocks: published.krx_stocks.clone(),
+        }
+    }
+
+    pub fn publish_krx_bars(&self, day: KstDate, stocks: impl IntoIterator<Item = (StockCode, BTreeMap<u16, MinuteBar>)>) {
+        let mut map = HashMap::new();
+        let mut latest_sec: Option<u32> = None;
+        for (code, minutes) in stocks {
+            if let Some(built) = KrxStockMinutes::of_minutes(&minutes) {
+                latest_sec = Some(latest_sec.map_or(built.last_sec, |prev| prev.max(built.last_sec)));
+                map.insert(code, Arc::new(built));
+            }
+        }
+        let mut published = self.published.write().unwrap_or_else(|e| e.into_inner());
+        published.day = Some(day);
+        published.generation = published.generation.wrapping_add(1);
+        published.latest_krx_sec = latest_sec;
+        published.krx_stocks = Arc::new(map);
+    }
+
     pub fn poll(&self, dir: &Path) {
         let Some((day, folder)) = newest_day_folder(dir) else { return };
         let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
@@ -303,20 +333,58 @@ impl MinuteBook {
         if changed.is_empty() && !day_changed {
             return;
         }
-        let rebuilt: Vec<(MinuteSeries, Option<Arc<MinuteCells>>)> = changed.into_iter().map(|series| {
+        struct RebuiltSeries {
+            series: MinuteSeries,
+            cells: Option<Arc<MinuteCells>>,
+            krx: Option<(StockCode, Option<Arc<KrxStockMinutes>>)>,
+        }
+        let rebuilt: Vec<RebuiltSeries> = changed.into_iter().map(|series| {
             let merged = merged_minutes(&reading.files, &series);
             let cells = (!merged.is_empty()).then(|| Arc::new(MinuteCells::of_minutes(&merged)));
-            (series, cells)
+            let krx = (series.instrument == MinuteInstrument::Stock && series.venue == Some(MinuteVenue::Krx))
+                .then(|| StockCode::parse(&series.symbol).ok())
+                .flatten()
+                .map(|code| (code, KrxStockMinutes::of_minutes(&merged).map(Arc::new)));
+            RebuiltSeries { series, cells, krx }
         }).collect();
         let mut published = self.published.write().unwrap_or_else(|e| e.into_inner());
+        let next_gen = published.generation.wrapping_add(1);
         if day_changed {
-            *published = Published { day: Some(day), cells: HashMap::new() };
-        }
-        for (series, cells) in rebuilt {
-            match cells {
-                Some(cells) => published.cells.insert(series, cells),
-                None => published.cells.remove(&series),
+            *published = Published {
+                day: Some(day),
+                generation: next_gen,
+                latest_krx_sec: None,
+                cells: HashMap::new(),
+                krx_stocks: Arc::new(HashMap::new()),
             };
+        } else {
+            published.generation = next_gen;
+        }
+        let mut removed_krx = false;
+        let Published { cells: published_cells, krx_stocks, latest_krx_sec, .. } = &mut *published;
+        let krx_map = Arc::make_mut(krx_stocks);
+        for item in rebuilt {
+            match item.cells {
+                Some(cells) => published_cells.insert(item.series, cells),
+                None => published_cells.remove(&item.series),
+            };
+            if let Some((code, krx_bars)) = item.krx {
+                match krx_bars {
+                    Some(bars) => {
+                        let sec = bars.last_sec;
+                        krx_map.insert(code, bars);
+                        *latest_krx_sec = Some(latest_krx_sec.map_or(sec, |prev| prev.max(sec)));
+                    }
+                    None => {
+                        if krx_map.remove(&code).is_some() {
+                            removed_krx = true;
+                        }
+                    }
+                }
+            }
+        }
+        if removed_krx {
+            *latest_krx_sec = krx_map.values().map(|s| s.last_sec).max();
         }
     }
 }
@@ -516,5 +584,57 @@ mod tests {
     #[test]
     fn the_path_is_a_day_folder_with_one_file_per_key() {
         assert_eq!(minute_path(Path::new("/shared"), "20261123", "collect-01"), Path::new("/shared/minute/20261123/collect-01.jsonl"));
+    }
+
+    #[test]
+    fn krx_snapshot_aggregates_all_seven_periods_and_skips_nxt_and_off_session() {
+        use crate::screener::minute::CompactMinuteBar;
+        let tmp = tempfile::tempdir().unwrap();
+        let today = KstDate::new(2026, 11, 23).unwrap();
+        let book = MinuteBook::new();
+        let make = |minute: u16, open: f64, high: f64, low: f64, close: f64, volume: i64, value: i64, last_sec: u32, venue: MinuteVenue| MinuteBar {
+            symbol: "005930".into(),
+            instrument: MinuteInstrument::Stock,
+            venue: Some(venue),
+            minute,
+            open,
+            high,
+            low,
+            close,
+            volume,
+            value,
+            trades: 1,
+            first_sec: u32::from(minute) * 60,
+            last_sec,
+        };
+        write_file(
+            tmp.path(),
+            "k1",
+            &[
+                make(480, 70_000.0, 70_100.0, 69_900.0, 70_000.0, 50, 3_500_000, 480 * 60 + 5, MinuteVenue::Krx),
+                make(540, 70_000.0, 70_500.0, 69_800.0, 70_200.0, 100, 7_020_000, 540 * 60 + 50, MinuteVenue::Krx),
+                make(542, 70_200.0, 71_000.0, 70_100.0, 70_800.0, 200, 14_160_000, 542 * 60 + 40, MinuteVenue::Krx),
+                make(545, 70_800.0, 70_900.0, 70_400.0, 70_600.0, 150, 10_590_000, 545 * 60 + 30, MinuteVenue::Krx),
+                make(900, 71_000.0, 71_500.0, 70_900.0, 71_200.0, 300, 21_360_000, 900 * 60 + 20, MinuteVenue::Krx),
+                make(930, 71_500.0, 71_500.0, 71_500.0, 71_500.0, 500, 35_750_000, 930 * 60 + 5, MinuteVenue::Krx),
+                make(540, 80_000.0, 80_000.0, 80_000.0, 80_000.0, 999, 79_920_000, 540 * 60 + 59, MinuteVenue::Nxt),
+            ],
+        );
+        book.poll(tmp.path());
+        let snap = book.krx_snapshot();
+        assert_eq!(snap.day, Some(today));
+        assert_eq!(snap.generation, 1);
+        assert_eq!(snap.latest_sec, Some(930 * 60 + 5));
+        let code = StockCode::parse("005930").unwrap();
+        assert_eq!(snap.bars(&code, 0).len(), 5);
+        let m5 = snap.bars(&code, 2);
+        assert_eq!(m5.len(), 4);
+        assert_eq!(m5[0], CompactMinuteBar { minute: 540, open_won: 70_000, high_won: 71_000, low_won: 69_800, close_won: 70_800, volume: 300, value_won: 21_180_000 });
+        assert_eq!(m5[1].minute, 545);
+        assert_eq!(m5[2].minute, 900);
+        assert_eq!(m5[3].minute, 930);
+        let m60 = snap.bars(&code, 6);
+        assert_eq!(m60.len(), 2);
+        assert_eq!(m60[1], CompactMinuteBar { minute: 900, open_won: 71_000, high_won: 71_500, low_won: 70_900, close_won: 71_500, volume: 800, value_won: 57_110_000 });
     }
 }

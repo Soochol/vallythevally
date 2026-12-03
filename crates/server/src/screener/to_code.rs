@@ -1,3 +1,4 @@
+use super::period::{is_minute, period_name};
 use crate::api::{BarField, Bound, BollingerBand, BollingerTest, Condition, Direction, Extreme, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Screen, ScreenPeriod, Side, StochasticTest, SurgeField};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,14 +62,6 @@ fn within(value: &str, min: Bound, max: Bound) -> String {
         parts.push(format!("{value} <= {}", number(hi)));
     }
     parts.join(" and ")
-}
-
-fn period_name(period: ScreenPeriod) -> &'static str {
-    match period {
-        ScreenPeriod::Day => "일봉",
-        ScreenPeriod::Week => "주봉",
-        ScreenPeriod::Month => "월봉",
-    }
 }
 
 fn kind_name(condition: &Condition) -> &'static str {
@@ -142,6 +135,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     match period_of(condition) {
         None => return Err(format!("{name} 조건은 그 계열을 저장소에 더하기 전(PR 16)에는 전략 코드로 옮길 수 없습니다")),
         Some(ScreenPeriod::Day) => {}
+        Some(period) if is_minute(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 전략 코드 변환은 일봉 조건만 지원합니다", period_name(period))),
         Some(period) => return Err(format!("{} {name} 조건은 옮기지 않습니다. 스크리너는 진행 중인 {}으로 판정하고 전략 코드의 tf()는 끝난 봉만 보므로 같은 종목을 고르지 않습니다", period_name(period), period_name(period))),
     }
     Ok(match condition {
@@ -293,7 +287,7 @@ mod tests {
         let stocks: BTreeMap<_, _> = edition.stock_codes().map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) })).collect();
         let batch = SummaryBatch { id: CollectionId::next(), basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 }, target: stored_day.add_days(1), broker: Broker::Kiwoom, venue: Venue::Krx, started_at: at, completed_at: at, stocks };
         let runnable = parse_screen(screen).unwrap();
-        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
+        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, None).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
         result.rows.iter().map(|row| row.symbol.0.clone()).collect()
     }
 
@@ -421,6 +415,7 @@ mod tests {
     fn conditions_that_need_later_features_are_named_and_left_out() {
         let screen: Screen = serde_json::from_value(json!({"id": "S1", "name": "가\"나", "markets": ["kosdaq"], "exclude": [], "conditions": [
             {"kind": "new_high", "period": "W", "recentBars": 1, "field": "close", "n": 5},
+            {"kind": "surge", "period": "5m", "recentBars": 2, "field": "volume", "n": 20, "times": 3.0},
             {"kind": "market_cap", "min": 1e11, "max": null},
             {"kind": "program_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
             {"kind": "whale_net_buy", "days": 5, "minMillionWon": 100.0, "maxMillionWon": null},
@@ -429,9 +424,10 @@ mod tests {
         ]})).unwrap();
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
-        assert_eq!(converted.unsupported.len(), 5, "{:?}", converted.unsupported);
+        assert_eq!(converted.unsupported.len(), 6, "{:?}", converted.unsupported);
         assert!(converted.unsupported[0].contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", converted.unsupported[0]);
-        assert!(converted.unsupported[1].contains("시가총액"));
+        assert!(converted.unsupported[1].contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", converted.unsupported[1]);
+        assert!(converted.unsupported[2].contains("시가총액"));
         assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         script::compile(&converted.source).unwrap();
         let empty = convert(&screen_of_nothing());

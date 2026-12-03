@@ -13,7 +13,7 @@ import type { PriceField } from "../../api/generated/PriceField";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PERIOD_NAME, PREV_BAR_COMPARE, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, removeMaLine, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 
 export interface LineUi {
@@ -26,7 +26,6 @@ export interface LineUi {
 type Options<T extends string> = readonly (readonly [T, string])[];
 const optionsOf = <T extends string>(labels: Record<T, string>, values: readonly T[]): Options<T> => values.map((v) => [v, labels[v]] as const);
 
-export const PERIODS = optionsOf<ScreenPeriod>(PERIOD_NAME, ["D", "W", "M"]);
 const BAR_FIELDS = optionsOf<BarField>(FIELD_LABEL, ["open", "high", "low", "close", "volume", "traded_value"]);
 const PRICE_FIELDS = optionsOf<PriceField>(FIELD_LABEL, ["open", "high", "low", "close"]);
 const SURGE_FIELDS = optionsOf<SurgeField>(FIELD_LABEL, ["volume", "traded_value"]);
@@ -117,8 +116,10 @@ export function fieldName(kind: KindChoice, key: FieldKey): string {
   return KIND_FIELD_NAME[kind]?.[key] ?? FIELD_NAME[key];
 }
 
-const BAR_COUNTS: Record<ScreenPeriod, readonly string[]> = { D: ["5", "20", "60", "120", "250"], W: ["4", "13", "26", "52"], M: ["3", "6", "12", "24"] };
-const RECENT_BARS: Record<ScreenPeriod, readonly string[]> = { D: ["1", "3", "5", "10", "20"], W: ["1", "2", "4", "8"], M: ["1", "2", "3", "6"] };
+const MINUTE_BAR_COUNTS = ["5", "10", "20", "60", "120"] as const;
+const MINUTE_RECENT_BARS = ["1", "2", "3", "6", "12"] as const;
+const BAR_COUNTS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_BAR_COUNTS, "3m": MINUTE_BAR_COUNTS, "5m": MINUTE_BAR_COUNTS, "10m": MINUTE_BAR_COUNTS, "15m": MINUTE_BAR_COUNTS, "30m": MINUTE_BAR_COUNTS, "60m": MINUTE_BAR_COUNTS, D: ["5", "20", "60", "120", "250"], W: ["4", "13", "26", "52"], M: ["3", "6", "12", "24"] };
+const RECENT_BARS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_RECENT_BARS, "3m": MINUTE_RECENT_BARS, "5m": MINUTE_RECENT_BARS, "10m": MINUTE_RECENT_BARS, "15m": MINUTE_RECENT_BARS, "30m": MINUTE_RECENT_BARS, "60m": MINUTE_RECENT_BARS, D: ["1", "3", "5", "10", "20"], W: ["1", "2", "4", "8"], M: ["1", "2", "3", "6"] };
 const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly string[]>> } = {
   rsi: { length: ["9", "14", "21"], min: ["20", "30", "50"], max: ["50", "70", "80"], value: ["30", "50", "70"] },
   macd: { fast: ["5", "12"], slow: ["26", "35"], signal: ["5", "9"] },
