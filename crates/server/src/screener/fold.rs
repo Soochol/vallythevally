@@ -4,18 +4,19 @@ use std::sync::{Arc, Mutex};
 
 use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec};
 
-use crate::api::{BarField, Extreme, ScreenPeriod};
+use crate::api::{BarField, Extreme};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{Cell, Kind, Line, extreme_field, natural_value, near, stored_exponent, within};
 use crate::screener::memory::{Bar, Edition, PeriodBars};
+use crate::screener::period::CalendarPeriod;
 
 pub(crate) const DEFAULT_FOLD_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct PreviewBuf {
-    previews: Vec<StepValues>,
-    scratch: PreviewScratch,
+    pub(crate) previews: Vec<StepValues>,
+    pub(crate) scratch: PreviewScratch,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -72,9 +73,9 @@ impl ActiveBar {
     }
 }
 
-fn build_bar_input(t: Cell, mask: u8, get: impl Fn(BarField) -> u128) -> BarInput {
+pub(crate) fn build_bar_input(t: Cell, mask: u8, get: impl Fn(BarField) -> u128) -> BarInput {
     let read = |bit: u8, field: BarField| {
-        if mask & bit != 0 { natural_value(field, get(field)) } else { 0.0 }
+        if mask & bit != 0 { natural_value(field, get(field), false) } else { 0.0 }
     };
     BarInput {
         t,
@@ -86,11 +87,11 @@ fn build_bar_input(t: Cell, mask: u8, get: impl Fn(BarField) -> u128) -> BarInpu
     }
 }
 
-fn period_key(period: ScreenPeriod) -> u8 {
+fn period_key(period: CalendarPeriod) -> u8 {
     match period {
-        ScreenPeriod::Day => 0,
-        ScreenPeriod::Week => 1,
-        ScreenPeriod::Month => 2,
+        CalendarPeriod::Day => 0,
+        CalendarPeriod::Week => 1,
+        CalendarPeriod::Month => 2,
     }
 }
 
@@ -110,7 +111,7 @@ fn decimal_key(d: Decimal) -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum KindKey {
+pub(crate) enum KindKey {
     NewExtreme(u8, u8, u32),
     ValueRange(u8, Option<String>, Option<String>),
     Change(u32, Option<String>, Option<String>),
@@ -121,7 +122,7 @@ enum KindKey {
 }
 
 impl KindKey {
-    fn of(kind: &Kind) -> KindKey {
+    pub(crate) fn of(kind: &Kind) -> KindKey {
         match *kind {
             Kind::NewExtreme { extreme, field, n } => KindKey::NewExtreme(extreme_key(extreme), bar_field_key(field), n),
             Kind::ValueRange { field, min, max } => KindKey::ValueRange(bar_field_key(field), min.map(decimal_key), max.map(decimal_key)),
@@ -143,7 +144,7 @@ pub(crate) struct FoldKey {
 }
 
 impl FoldKey {
-    pub(crate) fn of(period: ScreenPeriod, split_open_bucket: bool, line: &Line) -> FoldKey {
+    pub(crate) fn of(period: CalendarPeriod, split_open_bucket: bool, line: &Line) -> FoldKey {
         let recent_scope = match &line.kind {
             Kind::Indicator(ind) if !ind.all_bounded_memory() => None,
             _ => Some(u64::from(line.recent_bars)),
@@ -178,7 +179,7 @@ pub(crate) enum LineFold {
 
 pub(crate) fn closed_range_of(
     edition: &Edition,
-    period: ScreenPeriod,
+    period: CalendarPeriod,
     split_open_bucket: bool,
     stock: usize,
 ) -> Range<usize> {
@@ -199,7 +200,7 @@ fn bar_input_at(bars: &PeriodBars, abs: usize, t: Cell, mask: u8) -> BarInput {
     build_bar_input(t, mask, |field| bars.column(field).at(abs))
 }
 
-fn max_positive_shift(spec: &ValidSpec) -> usize {
+pub(crate) fn max_positive_shift(spec: &ValidSpec) -> usize {
     spec.lines()
         .into_iter()
         .filter_map(|id| spec.shift_of(id))
@@ -226,7 +227,7 @@ fn tail_extreme(col: &crate::screener::memory::Column, range: Range<usize>, n: u
 
 fn build_new_extreme(
     edition: &Edition,
-    period: ScreenPeriod,
+    period: CalendarPeriod,
     split_open_bucket: bool,
     extreme: Extreme,
     field: BarField,
@@ -278,7 +279,7 @@ fn build_new_extreme(
 
 fn build_near_extreme(
     edition: &Edition,
-    period: ScreenPeriod,
+    period: CalendarPeriod,
     split_open_bucket: bool,
     extreme: Extreme,
     n: u32,
@@ -334,7 +335,7 @@ fn build_near_extreme(
 
 fn build_surge(
     edition: &Edition,
-    period: ScreenPeriod,
+    period: CalendarPeriod,
     split_open_bucket: bool,
     field: BarField,
     n: u32,
@@ -382,7 +383,7 @@ fn build_surge(
 
 fn build_indicator(
     edition: &Edition,
-    period: ScreenPeriod,
+    period: CalendarPeriod,
     split_open_bucket: bool,
     ind: &Indicator,
     recent_bars: usize,
@@ -461,7 +462,7 @@ fn build_indicator(
 }
 
 impl LineFold {
-    pub(crate) fn build(edition: &Edition, period: ScreenPeriod, split_open_bucket: bool, line: &Line) -> LineFold {
+    pub(crate) fn build(edition: &Edition, period: CalendarPeriod, split_open_bucket: bool, line: &Line) -> LineFold {
         let recent_bars = usize::try_from(u64::from(line.recent_bars)).unwrap_or(usize::MAX);
         let bars = edition.bars(period);
         let stocks = edition.stocks.len();
@@ -481,7 +482,7 @@ impl LineFold {
                     let recent = len.saturating_sub(recent_bars);
                     *hit_slot = (recent..len)
                         .rev()
-                        .find(|&i| within(Exact::new(false, col.at(range.start + i), stored_exponent(field)), min, max, 1))
+                        .find(|&i| within(Exact::new(false, col.at(range.start + i), stored_exponent(line.period, field)), min, max, 1))
                         .map(|i| i as u32);
                 }
                 LineFold::Plain { last_hits }
@@ -540,8 +541,9 @@ impl LineFold {
         active: Option<(Cell, ActiveBar)>,
         buf: &mut PreviewBuf,
     ) -> Option<Cell> {
-        let bars = edition.bars(line.period);
-        let closed_range = closed_range_of(edition, line.period, split_open_bucket, stock);
+        let period = CalendarPeriod::of(line.period).expect("달력 주기");
+        let bars = edition.bars(period);
+        let closed_range = closed_range_of(edition, period, split_open_bucket, stock);
         let closed_len = closed_range.len();
         let total_len = closed_len + usize::from(active.is_some());
         if total_len == 0 {
@@ -609,7 +611,7 @@ impl LineFold {
                 near(*extreme, active_bar.field(BarField::Close), best, *within_pct)
             }
             (Kind::ValueRange { field, min, max }, LineFold::Plain { .. }) => {
-                within(Exact::new(false, active_bar.field(*field), stored_exponent(*field)), *min, *max, 1)
+                within(Exact::new(false, active_bar.field(*field), stored_exponent(line.period, *field)), *min, *max, 1)
             }
             (Kind::Change { back, min_pct, max_pct }, LineFold::Plain { .. }) => {
                 let back = *back as usize;
@@ -715,7 +717,7 @@ impl FoldCache {
     pub(crate) fn get_or_build(
         &self,
         edition: &Edition,
-        period: ScreenPeriod,
+        period: CalendarPeriod,
         split_open_bucket: bool,
         line: &Line,
     ) -> Arc<LineFold> {
@@ -776,7 +778,7 @@ mod tests {
     use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
 
     use super::*;
-    use crate::api::{Market, RecentBars};
+    use crate::api::{Market, RecentBars, ScreenPeriod};
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::store::{DayBar, Store, Write};
 
@@ -828,25 +830,25 @@ mod tests {
             recent_bars: RecentBars::try_from(5).unwrap(),
             kind: Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n },
         };
-        let one_size = LineFold::build(&edition, ScreenPeriod::Day, false, &line(5)).bytes();
+        let one_size = LineFold::build(&edition, CalendarPeriod::Day, false, &line(5)).bytes();
         let cache = FoldCache::with_max_bytes(one_size * 2);
 
-        let a = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
-        let b = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(10));
+        let a = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(5));
+        let b = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(10));
         assert_eq!(cache.entry_count(), 2);
         assert_eq!(cache.used_bytes(), one_size * 2);
 
-        let a_again = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
+        let a_again = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(5));
         assert!(Arc::ptr_eq(&a, &a_again));
 
-        let _c = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(15));
+        let _c = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(15));
         assert_eq!(cache.entry_count(), 2);
         assert!(cache.used_bytes() <= one_size * 2);
 
-        let a_kept = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
+        let a_kept = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(5));
         assert!(Arc::ptr_eq(&a, &a_kept));
 
-        let b_rebuilt = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(10));
+        let b_rebuilt = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line(10));
         assert!(!Arc::ptr_eq(&b, &b_rebuilt));
     }
 
@@ -859,8 +861,8 @@ mod tests {
             kind: Kind::ValueRange { field: BarField::Close, min: None, max: None },
         };
         let cache = FoldCache::with_max_bytes(1);
-        let first = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line);
-        let second = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line);
+        let first = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line);
+        let second = cache.get_or_build(&edition, CalendarPeriod::Day, false, &line);
         assert_eq!(cache.entry_count(), 0);
         assert_eq!(cache.used_bytes(), 0);
         assert!(!Arc::ptr_eq(&first, &second));

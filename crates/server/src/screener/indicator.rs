@@ -324,6 +324,15 @@ impl Indicator {
     }
 
     pub(super) fn eval_confirmed(&self, folded: &[Folded], bars: &PeriodBars, abs: usize, has_prev: bool) -> bool {
+        self.eval_confirmed_with(folded, has_prev, |bf, offset| bars.column(bf).at(abs - offset))
+    }
+
+    pub(super) fn eval_confirmed_with(
+        &self,
+        folded: &[Folded],
+        has_prev: bool,
+        price_at: impl Fn(BarField, usize) -> u128,
+    ) -> bool {
         let every_line = |offset: usize| {
             folded.iter().all(|f| {
                 f.lines().all(|(id, shift)| {
@@ -339,7 +348,10 @@ impl Indicator {
             return false;
         }
         let at = |operand: Operand, offset: usize| match operand {
-            Operand::Price(field) => natural_value(price_field(field), bars.column(price_field(field)).at(abs - offset)),
+            Operand::Price(field) => {
+                let bf = price_field(field);
+                natural_value(bf, price_at(bf, offset), false)
+            }
             Operand::Line(k, id) => {
                 let Some(shift) = folded[k].line_shift(id) else { return f64::NAN };
                 let Ok(back) = usize::try_from(offset as i64 + i64::from(shift)) else { return f64::NAN };
@@ -359,6 +371,18 @@ impl Indicator {
         active: &ActiveBar,
         has_prev: bool,
     ) -> bool {
+        self.eval_preview_with(folded, previews, has_prev, |bf, offset| {
+            if offset == 0 { active.field(bf) } else { bars.column(bf).at(closed_end - offset) }
+        })
+    }
+
+    pub(super) fn eval_preview_with(
+        &self,
+        folded: &[Folded],
+        previews: &[StepValues],
+        has_prev: bool,
+        price_at: impl Fn(BarField, usize) -> u128,
+    ) -> bool {
         let every_line = |offset: usize| {
             folded.iter().zip(previews).all(|(f, preview)| {
                 f.lines().all(|(id, shift)| {
@@ -377,8 +401,7 @@ impl Indicator {
         let at = |operand: Operand, offset: usize| match operand {
             Operand::Price(field) => {
                 let bf = price_field(field);
-                let stored = if offset == 0 { active.field(bf) } else { bars.column(bf).at(closed_end - offset) };
-                natural_value(bf, stored)
+                natural_value(bf, price_at(bf, offset), false)
             }
             Operand::Line(k, id) => {
                 let Some(shift) = folded[k].line_shift(id) else { return f64::NAN };

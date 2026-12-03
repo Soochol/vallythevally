@@ -3,19 +3,26 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 use domain::{Bucket, KstDate, KstTime, Period, Price, StockCode, TimeOfDay};
-
-use super::memory::{Bar, Edition};
+use super::memory::fold::{ActiveBar, LineFold, PreviewBuf};
+use super::memory::{Bar, Edition, PeriodBars};
 use super::micro::MicroRule;
 use super::summary::{MissingSummary, SummaryBatch};
 use super::Observation;
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::KrxSummaryValues;
-use super::line::{Cell, Line, Series};
-use super::minute::{MinuteContext, is_today_bar_confirmed, today_midnight_unix};
+use super::line::{Cell, Kind, Line};
+#[cfg(test)]
+use super::line::Series;
+use super::minute::fold::{StockMinuteSlices, evaluate_uncached};
+use super::minute::MinuteContext;
+#[cfg(test)]
+use super::minute::{is_today_bar_confirmed, today_midnight_unix};
 use super::period::{CalendarPeriod, MinutePeriod};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
-use crate::api::{self, BarField, ExcludeKind, MinuteBarMode, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
+use crate::api::{self, BarField, ExcludeKind, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
+#[cfg(test)]
+use crate::api::MinuteBarMode;
 use crate::shared_data::{DailyMicroLive, kst_date_yyyymmdd};
 
 const NON_COLLECTED_MINUTE_EXCLUDES: [ExcludeKind; 5] = [
@@ -27,8 +34,10 @@ const NON_COLLECTED_MINUTE_EXCLUDES: [ExcludeKind; 5] = [
 ];
 
 pub(super) struct Cells {
-    buckets: Vec<Bucket>,
+    start_days: Vec<KstDate>,
+    end_days: Vec<KstDate>,
     first_observation_days: Vec<KstDate>,
+    last_bucket: Option<Bucket>,
     pub(super) of_day: Vec<Cell>,
 }
 
@@ -38,60 +47,117 @@ fn midnight(day: KstDate) -> KstTime {
 
 impl Cells {
     pub(super) fn new(period: Period, days: &[KstDate]) -> Cells {
-        let mut buckets: Vec<Bucket> = Vec::new();
+        let mut start_days = Vec::new();
+        let mut end_days = Vec::new();
         let mut first_observation_days = Vec::new();
+        let mut last_bucket: Option<Bucket> = None;
         let mut of_day = Vec::with_capacity(days.len());
         for &day in days {
             let bucket = period.bucket(midnight(day));
-            if buckets.last() != Some(&bucket) {
-                buckets.push(bucket);
+            if last_bucket != Some(bucket) {
+                last_bucket = Some(bucket);
+                start_days.push(bucket.start().kst_date());
+                end_days.push(bucket.end().kst_date());
                 first_observation_days.push(day);
             }
-            of_day.push(buckets.len() as Cell - 1);
+            of_day.push(start_days.len() as Cell - 1);
         }
-        Cells { buckets, first_observation_days, of_day }
+        Cells { start_days, end_days, first_observation_days, last_bucket, of_day }
+    }
+
+    pub(super) fn last_cell_u32(&self) -> Option<u32> {
+        self.start_days.len().checked_sub(1).map(|i| i as u32)
+    }
+
+    fn view<'a>(&'a self, period: Period, extra_day: Option<KstDate>) -> CalendarView<'a> {
+        let extra = extra_day.and_then(|day| {
+            let bucket = period.bucket(midnight(day));
+            (self.last_bucket != Some(bucket)).then(|| (bucket.start().kst_date(), bucket.end().kst_date(), day))
+        });
+        CalendarView { base: self, extra }
+    }
+}
+
+struct CalendarView<'a> {
+    base: &'a Cells,
+    extra: Option<(KstDate, KstDate, KstDate)>,
+}
+
+impl CalendarView<'_> {
+    fn len(&self) -> usize {
+        self.base.start_days.len() + usize::from(self.extra.is_some())
     }
 
     fn as_of(&self) -> Cell {
-        self.buckets.len() as Cell - 1
+        self.len() as Cell - 1
+    }
+
+    fn first_start_day(&self) -> Option<KstDate> {
+        self.base.start_days.first().copied().or_else(|| self.extra.map(|(start, _, _)| start))
     }
 
     fn at_or_after(&self, day: KstDate) -> Cell {
-        self.buckets.partition_point(|b| b.end() <= midnight(day)) as Cell
+        if self.base.end_days.last().is_some_and(|&end| end <= day) {
+            return if self.extra.is_some_and(|(_, end, _)| end <= day) {
+                self.len() as Cell
+            } else {
+                self.base.end_days.len() as Cell
+            };
+        }
+        self.base.end_days.partition_point(|&end| end <= day) as Cell
     }
 
     fn of_listing(&self, day: KstDate) -> Option<Cell> {
-        self.buckets.first().filter(|first| first.start() <= midnight(day)).map(|_| self.at_or_after(day))
+        self.first_start_day().filter(|&first| first <= day).map(|_| self.at_or_after(day))
     }
 
     fn start_of(&self, stock: &Stock<'_>) -> Option<Cell> {
-        let first_stored_cell = stock.first_stored_day.map(|d| self.at_or_after(d));
         let listed = stock.listed_on.and_then(|d| self.of_listing(d));
-        if stock.complete { listed.max(first_stored_cell) } else { listed }
+        if stock.complete {
+            let first_stored_cell = stock.first_stored_day.map(|d| self.at_or_after(d));
+            listed.max(first_stored_cell)
+        } else {
+            listed
+        }
     }
 
     fn start_day(&self, cell: Cell) -> KstDate {
-        self.buckets[cell as usize].start().kst_date()
+        let idx = cell as usize;
+        if idx < self.base.start_days.len() {
+            self.base.start_days[idx]
+        } else {
+            self.extra.expect("추가 달력 칸").0
+        }
     }
 
     fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
-        usize::try_from(cell).ok().and_then(|c| self.first_observation_days.get(c)).copied()
+        let idx = usize::try_from(cell).ok()?;
+        if idx < self.base.first_observation_days.len() {
+            Some(self.base.first_observation_days[idx])
+        } else if idx == self.base.first_observation_days.len() {
+            self.extra.map(|(_, _, obs)| obs)
+        } else {
+            None
+        }
     }
 }
 
-struct Calendars {
-    day: Cells,
-    week: Cells,
-    month: Cells,
+struct Calendars<'a> {
+    day: CalendarView<'a>,
+    week: CalendarView<'a>,
+    month: CalendarView<'a>,
 }
 
-impl Calendars {
-    fn new(days: Vec<KstDate>) -> Calendars {
-        let (day, week, month) = (Cells::new(Period::Day, &days), Cells::new(Period::Week, &days), Cells::new(Period::Month, &days));
-        Calendars { day, week, month }
+impl<'a> Calendars<'a> {
+    fn for_edition(edition: &'a Edition, extra_day: Option<KstDate>) -> Calendars<'a> {
+        Calendars {
+            day: edition.base_cells(CalendarPeriod::Day).view(Period::Day, extra_day),
+            week: edition.base_cells(CalendarPeriod::Week).view(Period::Week, extra_day),
+            month: edition.base_cells(CalendarPeriod::Month).view(Period::Month, extra_day),
+        }
     }
 
-    fn of(&self, period: CalendarPeriod) -> &Cells {
+    fn of(&self, period: CalendarPeriod) -> &CalendarView<'a> {
         match period {
             CalendarPeriod::Day => &self.day,
             CalendarPeriod::Week => &self.week,
@@ -121,7 +187,8 @@ enum Standing {
     Judged,
 }
 
-fn standing(line: &Line, stock: &Stock<'_>, cells: &Cells, series: &Series) -> Standing {
+#[cfg(test)]
+fn standing(line: &Line, stock: &Stock<'_>, cells: &CalendarView<'_>, series: &Series) -> Standing {
     let start = cells.start_of(stock);
     if start.is_some_and(|s| cells.as_of() - s + 1 < line.needed_bars()) {
         return Standing::ListedTooShort;
@@ -138,18 +205,66 @@ fn standing(line: &Line, stock: &Stock<'_>, cells: &Cells, series: &Series) -> S
     if covered { Standing::Judged } else { Standing::HistoryShort }
 }
 
+fn standing_direct(
+    line: &Line,
+    stock: &Stock<'_>,
+    cells: &CalendarView<'_>,
+    start: Option<Cell>,
+    closed_cells: &[u32],
+    active_cell: Option<Cell>,
+) -> Standing {
+    if start.is_some_and(|s| cells.as_of() - s + 1 < line.needed_bars()) {
+        return Standing::ListedTooShort;
+    }
+    let total_len = closed_cells.len() + usize::from(active_cell.is_some());
+    let stored_from_listing = stock.first_stored_day.zip(stock.listed_on).is_some_and(|(stored, listed)| stored <= listed);
+    if stock.complete || stored_from_listing {
+        return if (total_len as i64) < line.needed_bars() { Standing::ListedTooShort } else { Standing::Judged };
+    }
+    let needed = (u64::from(line.recent_bars) - 1) + line.needed_bars() as u64;
+    let Some(first_idx) = (total_len as u64).checked_sub(needed) else {
+        return Standing::HistoryShort;
+    };
+    let first_idx = first_idx as usize;
+    let first_cell = if first_idx < closed_cells.len() {
+        Some(Cell::from(closed_cells[first_idx]))
+    } else if first_idx == closed_cells.len() {
+        active_cell
+    } else {
+        None
+    };
+    let Some(first) = first_cell else {
+        return Standing::HistoryShort;
+    };
+    let covered = stock.first_stored_day.zip(cells.first_observation_day(first)).is_some_and(|(stored, needed)| stored <= needed);
+    if covered { Standing::Judged } else { Standing::HistoryShort }
+}
+
+fn active_bar_of(
+    bars: &PeriodBars,
+    last_bucket: Option<u32>,
+    split_open_bucket: bool,
+    stock: &Stock<'_>,
+    today_cell: Option<Cell>,
+) -> Option<(Cell, ActiveBar)> {
+    let range = bars.range(stock.stored);
+    let stored_cells = bars.cells(range.clone());
+    let joined_stored = split_open_bucket && last_bucket.is_some() && stored_cells.last().copied() == last_bucket;
+    let today_traded = today_cell.zip(stock.today.filter(|bar| bar.volume > 0));
+    match (joined_stored, today_traded) {
+        (true, Some((cell, today))) => Some((cell, ActiveBar::joined(bars, range.end - 1, today))),
+        (true, None) => Some((Cell::from(last_bucket.unwrap()), ActiveBar::from_stored(bars, range.end - 1))),
+        (false, Some((cell, today))) => Some((cell, ActiveBar::from_bar(today))),
+        (false, None) => None,
+    }
+}
+
 struct DailyClose {
     day: KstDate,
     provisional: bool,
     close: Price,
     previous: Option<Price>,
     traded_million_won: u64,
-}
-
-fn today_bar(batch: &SummaryBatch, code: &StockCode) -> Option<Bar> {
-    let quote = batch.stocks.get(code)?.result.as_ref().ok()?;
-    let KrxSummaryValues::Traded { ohlcv: o, traded } = quote.values else { return None };
-    Some(Bar { open: o.open().centi(), high: o.high().centi(), low: o.low().centi(), close: o.close().centi(), volume: o.volume().0, traded: traded.0 })
 }
 
 #[derive(Clone, Copy, Default)]
@@ -173,41 +288,49 @@ pub(super) fn screen(
         return Err(super::data_changed("오늘 거래 요약과 새 봉 부재의 근거가 다릅니다. 다시 실행하세요"));
     }
     let as_of = if provisional && (matches!(observation, Observation::Current) || today_traded) { batch.target } else { stored_day };
-    let mut days = edition.calendar_days.clone();
-    if days.last() != Some(&stored_day) {
+    if edition.calendar_days.last() != Some(&stored_day) {
         return Err(StoreError(format!("관측일 달력에 기준 관측일 {stored_day}이 없습니다")).into());
     }
-    if as_of > stored_day { days.push(as_of); }
-    let calendars = Calendars::new(days);
+    let extra_day = (as_of > stored_day).then_some(as_of);
+    let calendars = Calendars::for_edition(edition, extra_day);
     let with_today_bars = provisional && as_of == batch.target;
     let unwanted = exclusion_mask(&screen.exclude);
-    let universe: Vec<Stock> = edition
-        .stocks
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.delisted_on.is_none() && s.excludable_as & unwanted == 0 && screen.covers(s.market))
-        .map(|(stored, s)| {
-            let today = if with_today_bars { today_bar(batch, &s.code) } else { None };
-            Stock {
-                stored,
-                code: s.code,
-                name: &s.name,
-                excludable_as: s.excludable_as,
-                listed_on: s.listed_on,
-                listed_shares: s.listed_shares,
-                complete: s.complete,
-                first_stored_day: if today.is_some() { Some(s.first_day.map_or(as_of, |first| first.min(as_of))) } else { s.first_day },
-                on_last_day: s.on_last_day,
-                refetch: s.refetch,
-                today,
-            }
-        })
-        .collect();
+    let mut universe: Vec<Stock> = Vec::with_capacity(edition.stocks.len());
     let mut excluded = ScreenerExcluded { listed_too_short: 0, history_short: 0, unconfirmed: 0, minute_uncovered: 0 };
     let mut missing_summary = 0;
     let non_collected_mask = exclusion_mask(&NON_COLLECTED_MINUTE_EXCLUDES);
-    let mut judged = Vec::new();
-    for stock in &universe {
+    let mut judged_indices: Vec<usize> = Vec::with_capacity(edition.stocks.len());
+    for (stored, s) in edition.stocks.iter().enumerate() {
+        if !(s.delisted_on.is_none() && s.excludable_as & unwanted == 0 && screen.covers(s.market)) {
+            continue;
+        }
+        let summary_entry = batch.stocks.get(&s.code);
+        let today = if with_today_bars {
+            summary_entry.and_then(|entry| match entry.result.as_ref().ok()?.values {
+                KrxSummaryValues::Traded { ohlcv: o, traded } => {
+                    Some(Bar { open: o.open().centi(), high: o.high().centi(), low: o.low().centi(), close: o.close().centi(), volume: o.volume().0, traded: traded.0 })
+                }
+                _ => None,
+            })
+        } else {
+            None
+        };
+        let stock = Stock {
+            stored,
+            code: s.code,
+            name: &s.name,
+            excludable_as: s.excludable_as,
+            listed_on: s.listed_on,
+            listed_shares: s.listed_shares,
+            complete: s.complete,
+            first_stored_day: if today.is_some() { Some(s.first_day.map_or(as_of, |first| first.min(as_of))) } else { s.first_day },
+            on_last_day: s.on_last_day,
+            refetch: s.refetch,
+            today,
+        };
+        let u_idx = universe.len();
+        universe.push(stock);
+        let stock = &universe[u_idx];
         if stock.listed_on.is_some_and(|listed| listed > as_of) {
             excluded.listed_too_short += 1;
             continue;
@@ -217,7 +340,7 @@ pub(super) fn screen(
             excluded.unconfirmed += 1;
             continue;
         }
-        let available = batch.stocks.get(&stock.code).is_some_and(|s| match &s.result {
+        let available = summary_entry.is_some_and(|entry| match &entry.result {
             Ok(_) => true,
             Err(MissingSummary::OtherDate(day)) => matches!(observation, Observation::PreviousOnly(previous) if previous == *day && previous == stored_day),
             Err(_) => false,
@@ -233,8 +356,9 @@ pub(super) fn screen(
             excluded.minute_uncovered += 1;
             continue;
         }
-        judged.push(stock);
+        judged_indices.push(u_idx);
     }
+    let judged: Vec<&Stock> = judged_indices.iter().map(|&idx| &universe[idx]).collect();
     let Matches { hits, standings } = matched(edition, &calendars, &screen.lines, &judged, as_of, with_today_bars, minute)?;
     for standing in standings {
         match standing {
@@ -255,16 +379,18 @@ pub(super) fn screen(
         MicroRule::ViTriggered { days, .. } => Some(days),
         _ => None,
     }).unwrap_or(1);
-    let micro_windows: HashMap<u32, HashMap<StockCode, MicroSums>> = if hits.is_empty() {
+    let live_today = micro
+        .live
+        .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
+        .map(|live| &live.rows);
+    let micro_windows: HashMap<u32, HashMap<StockCode, MicroSums>> = if hits.is_empty()
+        || (!edition.has_daily_micro() && live_today.is_none() && micro.shared_dir.is_none())
+    {
         HashMap::new()
     } else {
         let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).chain([program_days, whale_days, vi_days]).collect();
         days_list.sort_unstable();
         days_list.dedup();
-        let live_today = micro
-            .live
-            .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
-            .map(|live| &live.rows);
         store.micro_windows(as_of, &days_list, live_today, micro.shared_dir)?
     };
     let mut rows: Vec<ScreenerRow> = Vec::new();
@@ -371,9 +497,232 @@ struct Matches {
     standings: Vec<Standing>,
 }
 
+fn line_eval_cost(line: &Line) -> u8 {
+    match &line.kind {
+        Kind::Indicator(ind) if ind.all_bounded_memory() => 2,
+        Kind::Indicator(_) => 1,
+        _ => 0,
+    }
+}
+
 fn matched(
     edition: &Edition,
-    calendars: &Calendars,
+    calendars: &Calendars<'_>,
+    lines: &[Line],
+    judged: &[&Stock],
+    as_of: KstDate,
+    with_today_bars: bool,
+    minute: Option<&MinuteContext>,
+) -> Result<Matches, StoreError> {
+    if lines.is_empty() {
+        let standings: Vec<Standing> = judged
+            .iter()
+            .map(|stock| if stock.first_stored_day.is_none() { Standing::ListedTooShort } else { Standing::Judged })
+            .collect();
+        let hits = standings
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(s, Standing::Judged))
+            .map(|(idx, _)| (idx, as_of, None))
+            .collect();
+        return Ok(Matches { hits, standings });
+    }
+    let mut standings: Vec<Standing> = judged
+        .iter()
+        .map(|stock| if stock.first_stored_day.is_none() { Standing::ListedTooShort } else { Standing::Judged })
+        .collect();
+    let calendar_lines: Vec<(usize, CalendarPeriod, &Line)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(k, line)| CalendarPeriod::of(line.period).map(|p| (k, p, line)))
+        .collect();
+    let minute_lines: Vec<(usize, MinutePeriod, &Line)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(k, line)| MinutePeriod::of(line.period).map(|p| (k, p, line)))
+        .collect();
+    let first_minute_line = minute_lines.first().map(|&(k, _, _)| k);
+
+    let mut calendar_folds: Vec<(usize, CalendarPeriod, bool, std::sync::Arc<LineFold>)> = Vec::with_capacity(calendar_lines.len());
+    for &(k, period, line) in &calendar_lines {
+        let cells = calendars.of(period);
+        let today_cell = with_today_bars.then(|| cells.as_of());
+        let last_bucket = edition.last_bucket(period);
+        let split_open_bucket = today_cell.is_some_and(|c| Some(c as u32) == last_bucket);
+        let fold = edition.fold_cache().get_or_build(edition, period, split_open_bucket, line);
+        calendar_folds.push((k, period, split_open_bucket, fold));
+    }
+    for period in CalendarPeriod::ALL {
+        let screen_period = period.screen_period();
+        let of_period: Vec<&Line> = calendar_lines.iter().filter(|&&(_, _, l)| l.period == screen_period).map(|&(_, _, l)| l).collect();
+        if of_period.is_empty() {
+            continue;
+        }
+        let cells = calendars.of(period);
+        let bars = edition.bars(period);
+        let today_cell = with_today_bars.then(|| cells.as_of());
+        let last_bucket = edition.last_bucket(period);
+        let split_open_bucket = today_cell.is_some_and(|c| Some(c as u32) == last_bucket);
+        for (idx, stock) in judged.iter().enumerate() {
+            let start = cells.start_of(stock);
+            let range = bars.range(stock.stored);
+            let stored_cells = bars.cells(range.clone());
+            let joined_stored = split_open_bucket && last_bucket.is_some() && stored_cells.last().copied() == last_bucket;
+            let closed_len = if joined_stored { range.len() - 1 } else { range.len() };
+            let closed_cells = &stored_cells[..closed_len];
+            let has_today_trade = today_cell.is_some() && stock.today.is_some_and(|bar| bar.volume > 0);
+            let active_cell = if joined_stored || has_today_trade { today_cell } else { None };
+            let total_len = closed_len + usize::from(active_cell.is_some());
+            for &line in &of_period {
+                let line_standing = if total_len == 0 {
+                    if stock.complete || start.is_some_and(|s| cells.as_of() - s + 1 < line.needed_bars()) {
+                        Standing::ListedTooShort
+                    } else {
+                        Standing::HistoryShort
+                    }
+                } else {
+                    standing_direct(line, stock, cells, start, closed_cells, active_cell)
+                };
+                standings[idx] = merge_standing(standings[idx], line_standing);
+            }
+        }
+    }
+
+    let mut survivors: Vec<(usize, Option<Cell>, Option<Cell>)> = standings
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| matches!(s, Standing::Judged))
+        .map(|(idx, _)| (idx, None, None))
+        .collect();
+    let mut cal_order: Vec<usize> = (0..calendar_folds.len()).collect();
+    cal_order.sort_by_key(|&i| line_eval_cost(&lines[calendar_folds[i].0]));
+    let mut preview_buf = PreviewBuf::default();
+    for pos in cal_order {
+        let (k, period, split_open_bucket, ref fold) = calendar_folds[pos];
+        let line = &lines[k];
+        let cells = calendars.of(period);
+        let bars = edition.bars(period);
+        let today_cell = with_today_bars.then(|| cells.as_of());
+        let last_bucket = edition.last_bucket(period);
+        survivors.retain_mut(|(idx, first_cell, _)| {
+            let stock = judged[*idx];
+            let active = active_bar_of(bars, last_bucket, split_open_bucket, stock, today_cell);
+            let candidate = fold.last_candidate(edition, split_open_bucket, line, stock.stored, active, &mut preview_buf);
+            match candidate {
+                Some(cell) => {
+                    if k == 0 {
+                        *first_cell = Some(cell);
+                    }
+                    true
+                }
+                None => false,
+            }
+        });
+        if survivors.is_empty() {
+            break;
+        }
+    }
+
+    if !minute_lines.is_empty() {
+        match minute {
+            Some(ctx) => {
+                for period in MinutePeriod::ALL {
+                    let of_period: Vec<&Line> = minute_lines.iter().filter(|&&(_, p, _)| p == period).map(|&(_, _, l)| l).collect();
+                    if of_period.is_empty() {
+                        continue;
+                    }
+                    let closed = ctx.closed_for(period);
+                    for &(idx, _, _) in &survivors {
+                        let stock = judged[idx];
+                        let slices = StockMinuteSlices::of(closed, ctx, period, &stock.code, edition.minute_cutoff(&stock.code));
+                        let total_len = slices.total_len();
+                        for &line in &of_period {
+                            if total_len == 0 || (total_len as i64) < line.needed_bars() {
+                                standings[idx] = merge_standing(standings[idx], Standing::HistoryShort);
+                            }
+                        }
+                    }
+                }
+                survivors.retain(|&(idx, _, _)| matches!(standings[idx], Standing::Judged));
+                let mut min_order: Vec<usize> = (0..minute_lines.len()).collect();
+                min_order.sort_by_key(|&i| line_eval_cost(minute_lines[i].2));
+                for pos in min_order {
+                    if survivors.is_empty() {
+                        break;
+                    }
+                    let (k, period, line) = minute_lines[pos];
+                    let closed = ctx.closed_for(period);
+                    let requests: Vec<(usize, StockMinuteSlices<'_>)> = survivors
+                        .iter()
+                        .map(|&(idx, _, _)| {
+                            let stock = judged[idx];
+                            (stock.stored, StockMinuteSlices::of(closed, ctx, period, &stock.code, edition.minute_cutoff(&stock.code)))
+                        })
+                        .collect();
+                    let candidates: Vec<Option<Cell>> = match closed {
+                        Some(ed) => {
+                            let (key, fold) = ed.fold_cache().get_or_create(edition.generation(), ctx.today, line, edition.stocks.len());
+                            let res = fold.evaluate_batch(line, &requests, &mut preview_buf);
+                            ed.fold_cache().record_bytes(&key, &fold);
+                            res
+                        }
+                        None => requests.iter().map(|(_, slices)| evaluate_uncached(line, slices, &mut preview_buf)).collect(),
+                    };
+                    let mut keep_idx = 0usize;
+                    survivors.retain_mut(|(_, first_cell, first_minute_cell)| {
+                        let candidate = candidates[keep_idx];
+                        keep_idx += 1;
+                        match candidate {
+                            Some(cell) => {
+                                if k == 0 {
+                                    *first_cell = Some(cell);
+                                }
+                                if Some(k) == first_minute_line {
+                                    *first_minute_cell = Some(cell);
+                                }
+                                true
+                            }
+                            None => false,
+                        }
+                    });
+                }
+            }
+            None => {
+                for &(idx, _, _) in &survivors {
+                    standings[idx] = merge_standing(standings[idx], Standing::HistoryShort);
+                }
+                survivors.clear();
+            }
+        }
+    }
+
+    let first_calendar = CalendarPeriod::of(lines[0].period);
+    let hits = survivors
+        .into_iter()
+        .map(|(idx, first_cell, first_minute_cell)| {
+            let matched_on = match (first_calendar, first_cell) {
+                (Some(period), Some(cell)) => calendars.of(period).start_day(cell),
+                (None, Some(cell)) => KstTime::from_unix(cell).kst_date(),
+                _ => as_of,
+            };
+            (idx, matched_on, first_minute_cell.map(api::UnixSeconds))
+        })
+        .collect();
+    Ok(Matches { hits, standings })
+}
+
+fn merge_standing(current: Standing, next: Standing) -> Standing {
+    match (current, next) {
+        (Standing::ListedTooShort, _) | (_, Standing::ListedTooShort) => Standing::ListedTooShort,
+        (Standing::HistoryShort, _) | (_, Standing::HistoryShort) => Standing::HistoryShort,
+        (Standing::Judged, Standing::Judged) => Standing::Judged,
+    }
+}
+
+#[cfg(test)]
+fn oracle_matched(
+    edition: &Edition,
+    calendars: &Calendars<'_>,
     lines: &[Line],
     judged: &[&Stock],
     as_of: KstDate,
@@ -474,6 +823,7 @@ fn matched(
     Ok(Matches { hits, standings })
 }
 
+#[cfg(test)]
 fn fill_minute_series(edition: &Edition, ctx: &MinuteContext, period: MinutePeriod, stock: &Stock<'_>, columns: &[BarField], series: &mut Series) -> bool {
     series.clear();
     series.set_traded_in_won(true);
@@ -520,6 +870,7 @@ fn fill_minute_series(edition: &Edition, ctx: &MinuteContext, period: MinutePeri
     series.len() > 0
 }
 
+#[cfg(test)]
 fn fill_series(edition: &Edition, period: CalendarPeriod, stock: &Stock<'_>, columns: &[BarField], today_cell: Option<Cell>, series: &mut Series) -> bool {
     series.clear();
     let bars = edition.bars(period);
@@ -570,4 +921,460 @@ fn change_rate(close: Price, previous: Price) -> f64 {
 
 fn won_to_million(won: i128) -> i64 {
     (won as f64 / 1_000_000.0).round().clamp(i64::MIN as f64, i64::MAX as f64) as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use domain::{Ohlcv, Volume, Weekday};
+    use indicators::MaMethod;
+
+    use super::*;
+    use crate::api::{BollingerBand, BollingerTest, Direction, Extreme, IchimokuTest, MaOrder, MacdTest, Market, MinuteSession, PriceField, RecentBars, RsiTest, ScreenPeriod, ScreenerMinuteBasis, Side, StochasticTest};
+    use crate::kiwoom::wire::{MillionWon, ScreenerListing};
+    use crate::screener::exact::Decimal;
+    use crate::screener::indicator::Indicator;
+    use crate::screener::line::Kind;
+    use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars};
+    use crate::screener::store::{DayBar, Write};
+    use crate::shared_data::{MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue};
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Rng {
+            Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            self.0 >> 33
+        }
+
+        fn below(&mut self, bound: u64) -> u64 {
+            self.next_u64() % bound
+        }
+    }
+
+    fn open_days(from: KstDate, count: usize) -> Vec<KstDate> {
+        std::iter::successors(Some(from), |d| Some(d.add_days(1)))
+            .filter(|d| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+            .take(count)
+            .collect()
+    }
+
+    fn make_bar(rng: &mut Rng, prev_close: &mut u64, allow_zero: bool) -> Bar {
+        let open = *prev_close;
+        *prev_close = (*prev_close * (9_200 + rng.below(1_601)) / 10_000).max(500);
+        let close = *prev_close;
+        let high = open.max(close) + rng.below(open.max(close) / 30 + 1);
+        let low = open.min(close).saturating_sub(rng.below(open.min(close) / 30 + 1)).max(100);
+        let volume = if allow_zero && rng.below(6) == 0 { 0 } else { 100 + rng.below(200_000) };
+        let traded = volume * close / 100_000_000;
+        Bar { open, high, low, close, volume, traded }
+    }
+
+    fn build_market_edition(days: &[KstDate], seed: u64) -> (tempfile::TempDir, Edition, Vec<u64>) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let mut rng = Rng::new(seed);
+        let stock_count = 36;
+        let mut listing = Vec::with_capacity(stock_count);
+        let mut writes = Vec::with_capacity(stock_count);
+        let mut last_closes = Vec::with_capacity(stock_count);
+        for i in 0..stock_count {
+            let code = StockCode::parse(&format!("{:06}", 200_000 + i)).unwrap();
+            let start_idx = match i % 6 {
+                0 => 0,
+                1 => days.len().saturating_sub(40),
+                2 => days.len().saturating_sub(12),
+                3 => days.len().saturating_sub(3),
+                4 => days.len().saturating_sub(1),
+                _ => days.len(),
+            };
+            let listed_on = if start_idx < days.len() { Some(days[start_idx]) } else { Some(*days.last().unwrap()) };
+            let complete = i % 3 != 0;
+            listing.push(ScreenerListing {
+                code,
+                name: format!("종목{i}"),
+                listed_on,
+                excludable_as: vec![],
+                market: Market::Kospi,
+                listed_shares: NonZeroU64::new(1_000_000),
+            });
+            let mut close = 50_000 + rng.below(500_000);
+            let bars: Vec<DayBar> = days[start_idx..]
+                .iter()
+                .map(|&day| {
+                    let b = make_bar(&mut rng, &mut close, true);
+                    DayBar {
+                        day,
+                        ohlcv: Ohlcv::try_new(
+                            Price::from_centi(b.open).unwrap(),
+                            Price::from_centi(b.high).unwrap(),
+                            Price::from_centi(b.low).unwrap(),
+                            Price::from_centi(b.close).unwrap(),
+                            Volume(b.volume),
+                        )
+                        .unwrap(),
+                        traded: MillionWon(b.traded),
+                    }
+                })
+                .collect();
+            last_closes.push(close);
+            if !bars.is_empty() {
+                writes.push(Write::Replace { code, bars });
+            }
+            if complete {
+                let _ = store.write(&[Write::Extend { code, bars: vec![], reached_origin: true }]);
+            }
+        }
+        store.replace_listing(&listing).unwrap();
+        store.extend_calendar(days).unwrap();
+        store.write(&writes).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+        (dir, Edition::load(&store).unwrap(), last_closes)
+    }
+
+    fn all_test_lines(period: ScreenPeriod, recent: u64) -> Vec<Line> {
+        let recent_bars = RecentBars::try_from(recent).unwrap();
+        let line = |kind: Kind| Line { period, recent_bars, kind };
+        let dec = |v: f64| Decimal::of(v).unwrap();
+        vec![
+            line(Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n: 1 }),
+            line(Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n: 10 }),
+            line(Kind::NewExtreme { extreme: Extreme::Low, field: BarField::Low, n: 7 }),
+            line(Kind::NewExtreme { extreme: Extreme::High, field: BarField::Volume, n: 5 }),
+            line(Kind::NearExtreme { extreme: Extreme::High, n: 1, within_pct: dec(5.0) }),
+            line(Kind::NearExtreme { extreme: Extreme::High, n: 12, within_pct: dec(15.0) }),
+            line(Kind::NearExtreme { extreme: Extreme::Low, n: 8, within_pct: dec(10.0) }),
+            line(Kind::ValueRange { field: BarField::Close, min: Some(dec(1_000.0)), max: Some(dec(5_000.0)) }),
+            line(Kind::ValueRange { field: BarField::TradedValue, min: Some(dec(1_000_000.0)), max: None }),
+            line(Kind::Change { back: 1, min_pct: Some(dec(-2.0)), max_pct: Some(dec(5.0)) }),
+            line(Kind::Change { back: 5, min_pct: Some(dec(1.0)), max_pct: None }),
+            line(Kind::Surge { field: BarField::Volume, n: 5, times: dec(1.5) }),
+            line(Kind::Surge { field: BarField::TradedValue, n: 3, times: dec(1.2) }),
+            line(Kind::VolumePercent { min_pct: dec(120.0) }),
+            line(Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Sma, 5, Side::Above).unwrap())),
+            line(Kind::Indicator(Indicator::ma_position(PriceField::Low, MaMethod::Ema, 8, Side::Below).unwrap())),
+            line(Kind::Indicator(Indicator::ma_alignment(MaMethod::Sma, &[3, 7, 15], MaOrder::Bullish).unwrap())),
+            line(Kind::Indicator(Indicator::ma_alignment(MaMethod::Ema, &[4, 9], MaOrder::Bearish).unwrap())),
+            line(Kind::Indicator(Indicator::ma_cross(MaMethod::Sma, Some(3), 8, Direction::Up).unwrap())),
+            line(Kind::Indicator(Indicator::ma_cross(MaMethod::Ema, None, 6, Direction::Down).unwrap())),
+            line(Kind::Indicator(Indicator::rsi(6, RsiTest::Range { min: crate::api::Bound(Some(45.0)), max: crate::api::Bound(None) }).unwrap())),
+            line(Kind::Indicator(Indicator::rsi(6, RsiTest::Breakout { value: 50.0, direction: Direction::Up }).unwrap())),
+            line(Kind::Indicator(Indicator::macd(4, 9, 3, MacdTest::SignalCross { direction: Direction::Up }).unwrap())),
+            line(Kind::Indicator(Indicator::macd(4, 9, 3, MacdTest::ZeroBreakout { direction: Direction::Down }).unwrap())),
+            line(Kind::Indicator(Indicator::macd(4, 9, 3, MacdTest::VsSignal { side: Side::Above }).unwrap())),
+            line(Kind::Indicator(Indicator::stochastic(5, 3, 3, StochasticTest::Cross { direction: Direction::Up }).unwrap())),
+            line(Kind::Indicator(Indicator::stochastic(5, 3, 3, StochasticTest::Range { min: crate::api::Bound(None), max: crate::api::Bound(Some(60.0)) }).unwrap())),
+            line(Kind::Indicator(Indicator::bollinger(6, 1.5, BollingerTest::Outside { side: Side::Above }).unwrap())),
+            line(Kind::Indicator(Indicator::bollinger(6, 1.5, BollingerTest::Cross { band: BollingerBand::Lower, direction: Direction::Up }).unwrap())),
+            line(Kind::Indicator(Indicator::ichimoku(3, 6, 10, 5, IchimokuTest::Cloud { side: Side::Above }).unwrap())),
+            line(Kind::Indicator(Indicator::ichimoku(3, 6, 10, 5, IchimokuTest::Cross { direction: Direction::Up }).unwrap())),
+        ]
+    }
+
+    fn standing_tag(s: Standing) -> u8 {
+        match s {
+            Standing::ListedTooShort => 0,
+            Standing::HistoryShort => 1,
+            Standing::Judged => 2,
+        }
+    }
+
+    fn assert_matches_oracle(
+        edition: &Edition,
+        calendars: &Calendars<'_>,
+        lines: &[Line],
+        judged: &[&Stock],
+        as_of_today: (KstDate, bool),
+        minute: Option<&MinuteContext>,
+        label: &str,
+    ) {
+        let (as_of, with_today_bars) = as_of_today;
+        let actual = matched(edition, calendars, lines, judged, as_of, with_today_bars, minute).unwrap();
+        let expected = oracle_matched(edition, calendars, lines, judged, as_of, with_today_bars, minute).unwrap();
+        let actual_standings: Vec<u8> = actual.standings.into_iter().map(standing_tag).collect();
+        let expected_standings: Vec<u8> = expected.standings.into_iter().map(standing_tag).collect();
+        assert_eq!(actual_standings, expected_standings, "standings mismatch: {label}");
+        assert_eq!(actual.hits, expected.hits, "hits mismatch: {label}");
+    }
+
+    #[test]
+    fn folded_engine_matches_full_series_oracle_across_periods_boundaries_and_snapshots() {
+        let all_days = open_days(KstDate::new(2025, 11, 3).unwrap(), 180);
+        let stored_day_pos = all_days.iter().position(|d| d.weekday() == Weekday::Wed && d.day() >= 15 && d.day() <= 22 && d.month() >= 4).unwrap();
+        let stored_days = &all_days[..=stored_day_pos];
+        let stored_day = *stored_days.last().unwrap();
+        let same_week_day = all_days[stored_day_pos + 1];
+        let next_week_same_month = all_days[stored_day_pos + 1..]
+            .iter()
+            .copied()
+            .find(|d| d.month() == stored_day.month() && Period::Week.bucket(midnight(*d)) != Period::Week.bucket(midnight(stored_day)))
+            .unwrap();
+        let next_month_day = all_days[stored_day_pos + 1..]
+            .iter()
+            .copied()
+            .find(|d| d.month() != stored_day.month())
+            .unwrap();
+
+        let (_dir, edition, base_closes) = build_market_edition(stored_days, 42);
+
+        for (case_idx, (as_of, with_today_bars)) in [
+            (stored_day, false),
+            (same_week_day, true),
+            (next_week_same_month, true),
+            (next_month_day, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let extra_day = (as_of > stored_day).then_some(as_of);
+            let calendars = Calendars::for_edition(&edition, extra_day);
+            for snap in 0..3 {
+                let mut rng = Rng::new(1000 + case_idx as u64 * 17 + snap as u64);
+                let stocks: Vec<Stock<'_>> = edition
+                    .stocks
+                    .iter()
+                    .enumerate()
+                    .map(|(stored, s)| {
+                        let today = if with_today_bars && rng.below(5) != 0 {
+                            let mut c = base_closes[stored];
+                            Some(make_bar(&mut rng, &mut c, true))
+                        } else {
+                            None
+                        };
+                        Stock {
+                            stored,
+                            code: s.code,
+                            name: &s.name,
+                            excludable_as: s.excludable_as,
+                            listed_on: s.listed_on,
+                            listed_shares: s.listed_shares,
+                            complete: s.complete,
+                            first_stored_day: if today.is_some() { Some(s.first_day.map_or(as_of, |f| f.min(as_of))) } else { s.first_day },
+                            on_last_day: s.on_last_day,
+                            refetch: s.refetch,
+                            today,
+                        }
+                    })
+                    .collect();
+                let judged: Vec<&Stock<'_>> = stocks.iter().collect();
+
+                for period in CalendarPeriod::ALL {
+                    for recent in [1, 2, 5, 25] {
+                        for (line_idx, line) in all_test_lines(period.screen_period(), recent).into_iter().enumerate() {
+                            assert_matches_oracle(
+                                &edition,
+                                &calendars,
+                                &[line],
+                                &judged,
+                                (as_of, with_today_bars),
+                                None,
+                                &format!("case={case_idx} snap={snap} period={period:?} recent={recent} line={line_idx}"),
+                            );
+                        }
+                    }
+                }
+
+                let combined = vec![
+                    Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(3).unwrap(), kind: Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n: 10 } },
+                    Line { period: ScreenPeriod::Week, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Indicator(Indicator::rsi(6, RsiTest::Range { min: crate::api::Bound(Some(40.0)), max: crate::api::Bound(None) }).unwrap()) },
+                    Line { period: ScreenPeriod::Month, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Indicator(Indicator::ma_position(PriceField::Close, MaMethod::Ema, 3, Side::Above).unwrap()) },
+                ];
+                assert_matches_oracle(
+                    &edition,
+                    &calendars,
+                    &combined,
+                    &judged,
+                    (as_of, with_today_bars),
+                    None,
+                    &format!("combined case={case_idx} snap={snap}"),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn folded_minute_engine_matches_full_series_oracle_across_modes_boundaries_and_cutoffs() {
+        let all_days = open_days(KstDate::new(2026, 2, 2).unwrap(), 60);
+        let stored_days = &all_days[..59];
+        let prev = *stored_days.last().unwrap();
+        let today = all_days[59];
+        let (_dir, edition, _) = build_market_edition(stored_days, 77);
+        let calendars = Calendars::for_edition(&edition, Some(today));
+
+        let stocks: Vec<Stock<'_>> = edition
+            .stocks
+            .iter()
+            .enumerate()
+            .map(|(stored, s)| Stock {
+                stored,
+                code: s.code,
+                name: &s.name,
+                excludable_as: s.excludable_as,
+                listed_on: s.listed_on,
+                listed_shares: s.listed_shares,
+                complete: s.complete,
+                first_stored_day: s.first_day,
+                on_last_day: s.on_last_day,
+                refetch: s.refetch,
+                today: None,
+            })
+            .collect();
+        let judged: Vec<&Stock<'_>> = stocks.iter().collect();
+
+        let test_periods = [MinutePeriod::M1, MinutePeriod::M5, MinutePeriod::M15];
+        let closed_editions: Vec<(MinutePeriod, Arc<ClosedPeriodEdition>)> = test_periods
+            .into_iter()
+            .map(|period| {
+                let mut rng = Rng::new(900 + period.index() as u64);
+                let step_secs = i64::from(period.step()) * 60;
+                let end_prev = KstTime::from_kst_civil(prev, TimeOfDay::hms(15, 30, 0).unwrap()).unix();
+                let stock_bars = edition.stocks.iter().enumerate().filter_map(|(idx, s)| {
+                    let count = match idx % 6 {
+                        0 => 0,
+                        1 => 3,
+                        2 => 18,
+                        _ => 45,
+                    };
+                    if count == 0 {
+                        return None;
+                    }
+                    let base = end_prev - (count as i64) * step_secs;
+                    let mut price = 15_000_u32 + (rng.below(40_000) as u32);
+                    let mut bar_starts = Vec::with_capacity(count);
+                    let mut open_won = Vec::with_capacity(count);
+                    let mut high_won = Vec::with_capacity(count);
+                    let mut low_won = Vec::with_capacity(count);
+                    let mut close_won = Vec::with_capacity(count);
+                    let mut volume = Vec::with_capacity(count);
+                    let mut value_won = Vec::with_capacity(count);
+                    for b in 0..count {
+                        let o = price;
+                        let delta = (rng.below(401) as i32) - 200;
+                        let c = (i32::try_from(o).unwrap() + delta).max(1_000) as u32;
+                        let h = o.max(c) + (rng.below(150) as u32);
+                        let l = o.min(c).saturating_sub(rng.below(150) as u32).max(500);
+                        let v = 200 + rng.below(50_000);
+                        bar_starts.push(base + (b as i64) * step_secs);
+                        open_won.push(o);
+                        high_won.push(h);
+                        low_won.push(l);
+                        close_won.push(c);
+                        volume.push(v);
+                        value_won.push(v * u64::from(c));
+                        price = c;
+                    }
+                    Some(ClosedStockBars { code: s.code, bar_starts, open_won, high_won, low_won, close_won, volume, value_won })
+                });
+                (period, Arc::new(ClosedPeriodEdition::from_stocks(period, Some(prev), stock_bars)))
+            })
+            .collect();
+
+        let make_live = |max_minute: u16, tail_jitter: i32, rewrite_all: bool| {
+            let book = MinuteBook::new();
+            let entries: Vec<_> = edition
+                .stocks
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, s)| {
+                    if idx % 7 == 0 {
+                        return None;
+                    }
+                    let mut rng = Rng::new(if rewrite_all { 50_000 + idx as u64 } else { 10_000 + idx as u64 });
+                    let mut mins = BTreeMap::new();
+                    let mut price = 20_000.0 + (rng.below(30_000) as f64);
+                    for m in 540..=max_minute {
+                        let skip = rng.below(5) == 0 && m < max_minute;
+                        let delta = (rng.below(401) as f64) - 200.0;
+                        let up = rng.below(100) as f64;
+                        let down = rng.below(100) as f64;
+                        let vol = 100 + (rng.below(40_000) as i64);
+                        if skip {
+                            continue;
+                        }
+                        let jitter = if m == max_minute { f64::from(tail_jitter) } else { 0.0 };
+                        let o = price;
+                        let c = (o + delta + jitter).max(1_000.0);
+                        let h = o.max(c) + up;
+                        let l = (o.min(c) - down).max(500.0);
+                        mins.insert(
+                            m,
+                            MinuteBar {
+                                symbol: s.code.as_str().to_owned(),
+                                instrument: MinuteInstrument::Stock,
+                                venue: Some(MinuteVenue::Krx),
+                                minute: m,
+                                open: o,
+                                high: h,
+                                low: l,
+                                close: c,
+                                volume: vol,
+                                value: (c as i64) * vol,
+                                trades: 5,
+                                first_sec: u32::from(m) * 60,
+                                last_sec: u32::from(m) * 60 + 40,
+                            },
+                        );
+                        price = (o + delta).max(1_000.0);
+                    }
+                    Some((s.code, mins))
+                })
+                .collect();
+            book.publish_krx_bars(today, entries);
+            book.krx_snapshot()
+        };
+
+        let steps = [
+            (545, TimeOfDay::hms(9, 5, 5).unwrap(), 0, false),
+            (545, TimeOfDay::hms(9, 5, 5).unwrap(), 150, false),
+            (546, TimeOfDay::hms(9, 6, 15).unwrap(), 0, false),
+            (552, TimeOfDay::hms(9, 12, 5).unwrap(), -120, false),
+            (560, TimeOfDay::hms(9, 20, 15).unwrap(), 80, false),
+            (550, TimeOfDay::hms(9, 10, 15).unwrap(), 0, true),
+        ];
+
+        for (step_idx, &(max_min, tod, jitter, rewrite_all)) in steps.iter().enumerate() {
+            let live = make_live(max_min, jitter, rewrite_all);
+            let now = KstTime::from_kst_civil(today, tod);
+            for mode in [MinuteBarMode::Confirmed, MinuteBarMode::Current] {
+                let ctx = MinuteContext {
+                    session: MinuteSession::Open,
+                    mode,
+                    now,
+                    today,
+                    live: live.clone(),
+                    closed: closed_editions.clone(),
+                    basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![] },
+                };
+                for period in test_periods {
+                    for recent in [1, 2, 5, 20] {
+                        for (line_idx, line) in all_test_lines(period.screen_period(), recent).into_iter().enumerate() {
+                            assert_matches_oracle(
+                                &edition,
+                                &calendars,
+                                &[line],
+                                &judged,
+                                (today, true),
+                                Some(&ctx),
+                                &format!("step={step_idx} mode={mode:?} period={period:?} recent={recent} line={line_idx}"),
+                            );
+                        }
+                    }
+                }
+                let day_first = vec![
+                    Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(3).unwrap(), kind: Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n: 10 } },
+                    Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Indicator(Indicator::rsi(6, RsiTest::Range { min: crate::api::Bound(Some(40.0)), max: crate::api::Bound(None) }).unwrap()) },
+                    Line { period: ScreenPeriod::M15, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::Surge { field: BarField::Volume, n: 5, times: Decimal::of(1.2).unwrap() } },
+                ];
+                let min_first = vec![day_first[1].clone(), day_first[0].clone(), day_first[2].clone()];
+                assert_matches_oracle(&edition, &calendars, &day_first, &judged, (today, true), Some(&ctx), &format!("day_first step={step_idx} mode={mode:?}"));
+                assert_matches_oracle(&edition, &calendars, &min_first, &judged, (today, true), Some(&ctx), &format!("min_first step={step_idx} mode={mode:?}"));
+            }
+        }
+    }
 }
