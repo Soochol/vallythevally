@@ -125,6 +125,50 @@ pub fn die_with_parent() -> io::Result<ParentWatch> {
     Ok(if getppid() == parent { ParentWatch::Armed } else { ParentWatch::ParentGone })
 }
 
+pub fn guard_parent(name: &str) -> Option<ExitCode> {
+    match die_with_parent() {
+        Ok(ParentWatch::Armed) => None,
+        Ok(ParentWatch::ParentGone) => {
+            eprintln!("{name}: 데몬이 이미 끝났습니다. 시작하지 않고 끝납니다");
+            Some(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            eprintln!("{name}: 부모 종료 신호를 걸지 못했습니다: {error}");
+            Some(ExitCode::FAILURE)
+        }
+    }
+}
+
+pub struct Linked {
+    pub commands: Commands,
+    pub events: Events,
+    pub shutdown: watch::Receiver<bool>,
+}
+
+pub fn run_linked<Fut: Future<Output = ExitCode>>(name: &str, body: impl FnOnce(Linked) -> Fut) -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("{name}: 실행 환경을 만들지 못했습니다: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let (event_sink, event_source) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || write_events(event_source, io::stdout().lock()));
+    let events = Events::to(event_sink);
+    let (command_sink, commands): (mpsc::UnboundedSender<Incoming>, Commands) = mpsc::unbounded_channel();
+    std::thread::spawn(move || read_commands(io::stdin().lock(), &command_sink));
+    let (stop, shutdown) = watch::channel(false);
+    let code = runtime.block_on(async {
+        tokio::spawn(forward_termination_signals(stop));
+        body(Linked { commands, events: events.clone(), shutdown }).await
+    });
+    drop(events);
+    runtime.shutdown_background();
+    let _ = writer.join();
+    code
+}
+
 pub fn connector(variables: &Variables) -> Result<WebSocketConnector, String> {
     let Some(url) = variables.get(WS_URL_VARIABLE).filter(|url| !url.is_empty()) else {
         return Ok(WebSocketConnector::new(KIWOOM_WS_URL));

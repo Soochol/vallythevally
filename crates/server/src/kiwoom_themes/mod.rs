@@ -15,7 +15,10 @@ use crate::api::{SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, venue_param};
 use crate::kiwoom::api::{MarketRequest, THEME_PERIOD_DAYS, ThemeGroups, ThemeMembers};
-use crate::kiwoom::rest::{ContKey, KiwoomRest, MergeScope, Priority};
+use crate::kiwoom::market_source::KiwoomPages;
+use crate::kiwoom::rest::{MergeScope, Priority};
+use futures::future::BoxFuture;
+use crate::market_source::{Cursor, SourceError};
 use crate::kiwoom::wire::{LimitMove, ThemeGroupsResponse, ThemeMembersResponse};
 
 pub use catalog::{CATALOG_AT, CatalogStore, StoredCatalog, StoredTheme, collect, members_of, start_collection};
@@ -98,25 +101,28 @@ pub(crate) struct Walked<T> {
 
 #[derive(Debug)]
 pub enum WalkFailure {
-    Kiwoom(crate::kiwoom::rest::KiwoomError),
+    Source(SourceError),
     KeyRepeated,
     KeyMissing,
 }
 
-async fn walk<R: MarketRequest>(rest: &KiwoomRest, request: &R, priority: Priority) -> Result<Walked<R::Response>, WalkFailure> {
+async fn walk<P: KiwoomPages, R: MarketRequest>(pages: &P, request: &R, priority: Priority) -> Result<Walked<R::Response>, WalkFailure>
+where
+    R::Response: Send,
+{
     let mut bodies = Vec::new();
-    let mut used: Vec<ContKey> = Vec::new();
-    let mut cont: Option<ContKey> = None;
+    let mut used: Vec<Cursor> = Vec::new();
+    let mut cursor: Option<Cursor> = None;
     while bodies.len() < MAX_PAGES {
-        let page = rest.call(request, cont.as_ref(), priority, MergeScope::default()).await.map_err(WalkFailure::Kiwoom)?;
+        let page = pages.page(request, cursor.clone(), priority, MergeScope::default()).await.map_err(|error| WalkFailure::Source(error.into()))?;
         bodies.push(page.body);
         match page.next {
             Some(next) if used.contains(&next) => return Err(WalkFailure::KeyRepeated),
             Some(next) => {
                 used.push(next.clone());
-                cont = Some(next);
+                cursor = Some(next);
             }
-            None if page.continues_without_key => return Err(WalkFailure::KeyMissing),
+            None if page.continues_without_cursor => return Err(WalkFailure::KeyMissing),
             None => return Ok(Walked { bodies, complete: true }),
         }
     }
@@ -125,7 +131,7 @@ async fn walk<R: MarketRequest>(rest: &KiwoomRest, request: &R, priority: Priori
 
 pub(crate) fn walk_failure_at(e: WalkFailure, now: KstTime) -> ApiFailure {
     match e {
-        WalkFailure::Kiwoom(e) => Lookup::KiwoomThemes.failure(BarError::from(e), now),
+        WalkFailure::Source(e) => Lookup::KiwoomThemes.failure(BarError::from(e), now),
         WalkFailure::KeyRepeated => ApiFailure::kiwoom_protocol("키움 테마의 연속조회 키가 되풀이돼 끝까지 받지 못했습니다"),
         WalkFailure::KeyMissing => ApiFailure::kiwoom_protocol("키움 테마가 다음 페이지가 있다고 하면서 연속조회 키를 주지 않았습니다"),
     }
@@ -183,13 +189,13 @@ pub fn routes() -> Router<Arc<AppState>> {
         .layer(Extension(Arc::new(ThemeCache::default())))
 }
 
-pub async fn fetch_theme_list(rest: &KiwoomRest, period_days: u8, priority: Priority, now: KstTime) -> Result<KiwoomThemeList, WalkFailure> {
-    fetch_theme_list_for_venue(rest, period_days, Venue::Combined, priority, now).await
+pub async fn fetch_theme_list<P: KiwoomPages>(pages: &P, period_days: u8, priority: Priority, now: KstTime) -> Result<KiwoomThemeList, WalkFailure> {
+    fetch_theme_list_for_venue(pages, period_days, Venue::Combined, priority, now).await
 }
 
-async fn fetch_theme_list_for_venue(rest: &KiwoomRest, period_days: u8, venue: Venue, priority: Priority, now: KstTime) -> Result<KiwoomThemeList, WalkFailure> {
+async fn fetch_theme_list_for_venue<P: KiwoomPages>(pages: &P, period_days: u8, venue: Venue, priority: Priority, now: KstTime) -> Result<KiwoomThemeList, WalkFailure> {
     let request = ThemeGroups::by_change_rate(period_days, venue).expect("days는 범위 안이다");
-    let walked = walk(rest, &request, priority).await?;
+    let walked = walk(pages, &request, priority).await?;
     let unknown = walked.bodies.iter().flat_map(ThemeGroupsResponse::unknown_fields).collect();
     let mut seen = BTreeSet::new();
     let (mut themes, mut skipped) = (Vec::new(), 0);
@@ -242,7 +248,22 @@ pub fn parse_members_query(code: &str, q: &HashMap<String, String>) -> Result<Th
     Ok(ThemeMembersQuery { list, code: code.trim().to_owned(), request })
 }
 
-pub async fn theme_list(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: ThemeListQuery) -> Result<KiwoomThemeList, ApiFailure> {
+pub trait ThemePages: Send + Sync {
+    fn list<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: ThemeListQuery) -> BoxFuture<'a, Result<KiwoomThemeList, ApiFailure>>;
+    fn members<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: &'a ThemeMembersQuery) -> BoxFuture<'a, Result<KiwoomThemeMembers, ApiFailure>>;
+}
+
+impl<P: KiwoomPages + 'static> ThemePages for P {
+    fn list<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: ThemeListQuery) -> BoxFuture<'a, Result<KiwoomThemeList, ApiFailure>> {
+        Box::pin(theme_list(self, cache, now, query))
+    }
+
+    fn members<'a>(&'a self, cache: &'a ThemeCache, now: KstTime, query: &'a ThemeMembersQuery) -> BoxFuture<'a, Result<KiwoomThemeMembers, ApiFailure>> {
+        Box::pin(theme_members(self, cache, now, query))
+    }
+}
+
+pub async fn theme_list<P: KiwoomPages>(rest: &P, cache: &ThemeCache, now: KstTime, query: ThemeListQuery) -> Result<KiwoomThemeList, ApiFailure> {
     let ThemeListQuery { days, venue } = query;
     let key = (String::new(), days, venue);
     if let Some(hit) = fresh(&cache.lists, &key, now) {
@@ -257,7 +278,7 @@ async fn members(State(st): State<Arc<AppState>>, Extension(cache): Extension<Ar
     theme_members(&st.rest, &cache, st.clock.now(), &parse_members_query(&code, &q)?).await.map(Json)
 }
 
-pub async fn theme_members(rest: &KiwoomRest, cache: &ThemeCache, now: KstTime, query: &ThemeMembersQuery) -> Result<KiwoomThemeMembers, ApiFailure> {
+pub async fn theme_members<P: KiwoomPages>(rest: &P, cache: &ThemeCache, now: KstTime, query: &ThemeMembersQuery) -> Result<KiwoomThemeMembers, ApiFailure> {
     let ThemeListQuery { days, venue } = query.list;
     let code = query.code.clone();
     let key = (code.clone(), days, venue);

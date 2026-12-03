@@ -10,7 +10,8 @@ use crate::clock::next_daily;
 use crate::heatmap_board::{KiwoomCatalogInfo, KiwoomCatalogState};
 use crate::http::AppState;
 use crate::kiwoom::api::{ThemeGroups, ThemeMembers};
-use crate::kiwoom::rest::{KiwoomRest, Priority};
+use crate::kiwoom::market_source::KiwoomPages;
+use crate::kiwoom::rest::Priority;
 use crate::shared_data::{Loaded, SharedData, ThemesBody};
 
 pub const CATALOG_AT: TimeOfDay = match TimeOfDay::hms(8, 30, 0) {
@@ -155,7 +156,7 @@ impl CatalogStore {
     }
 }
 
-pub async fn collect(rest: &KiwoomRest, now: KstTime, previous: Option<&StoredCatalog>) -> Result<StoredCatalog, WalkFailure> {
+pub async fn collect<P: KiwoomPages>(rest: &P, now: KstTime, previous: Option<&StoredCatalog>) -> Result<StoredCatalog, WalkFailure> {
     let request = ThemeGroups::by_change_rate(CATALOG_PERIOD_DAYS, Venue::Combined).expect("1일은 기간 범위 안이다");
     let groups = walk(rest, &request, Priority::Background).await?;
     let mut seen = std::collections::BTreeSet::new();

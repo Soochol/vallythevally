@@ -173,7 +173,16 @@ impl Daemon {
 
     fn start_shared(&mut self, day: &DayRun, settings: &Settings) -> Option<SharedSupervisor> {
         let shared = self.shared.as_ref()?;
-        let assignment = shared.store.current().filter(|assignment| !assignment.is_empty())?.clone();
+        let current = shared.store.current().cloned();
+        let pool_jobs = current.as_ref().map(|assignment| assignment.pool_jobs()).unwrap_or_default();
+        match &self.query_jobs {
+            Some(query_jobs) => {
+                let _ = query_jobs.send((day.date, pool_jobs));
+            }
+            None if !pool_jobs.is_empty() => self.reporter.alert(AlertKind::StageFailed, "키 배정표에 조회 풀(\"pool\") 일이 있지만 --query-pool이 꺼져 있어 그 일을 돌리지 않습니다".to_owned()),
+            None => {}
+        }
+        let assignment = current.filter(|assignment| !assignment.is_empty())?;
         let inputs = SharedInputs { keys: self.rest_keys.clone(), assignment, date: day.date, data_dir: self.data_dir.clone(), settings: settings.clone() };
         let injected = SharedInjected { launcher: self.launcher.clone(), transport: self.transport.clone(), kis_transport: shared.kis_transport.clone(), clock: self.clock.clone() };
         match SharedSupervisor::start(inputs, injected) {

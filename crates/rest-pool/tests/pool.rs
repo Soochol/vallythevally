@@ -375,6 +375,100 @@ async fn a_path_stop_on_the_first_lane_outlives_a_lost_token_on_the_retry_lane()
     assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
 }
 
+fn spawn_shared(pool: &Arc<RestPool>, code: usize) -> tokio::task::JoinHandle<Result<LaneId, PoolError>> {
+    let pool = pool.clone();
+    tokio::spawn(async move { pool.call(&request_for(code), Priority::Background, MergeScope::default()).await.map(|page| page.lane) })
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_work_gets_its_guaranteed_share_even_when_screen_requests_fill_every_lane_and_the_rest_waits() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    let screens = spawn_calls(&harness.pool, 2);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.call().await, Err(PoolError::Busy), "화면 요청은 차선 한도까지만 받는다");
+    let guaranteed = spawn_shared(&harness.pool, 300);
+    let waiting = spawn_shared(&harness.pool, 301);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 3, "보장 몫 한 칸은 꽉 찬 차선에도 들어가고, 넘는 공용 요청은 실패하지 않고 기다린다");
+    assert!(!waiting.is_finished());
+    guaranteed.await.unwrap().unwrap();
+    waiting.await.unwrap().expect("앞의 공용 요청이 끝나면 나간다");
+    assert_eq!(harness.kiwoom.sent().len(), 4);
+    for call in join_all(screens).await {
+        call.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn many_shared_requests_never_crowd_out_screen_requests_and_all_finish() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings::default());
+    let shared: Vec<_> = (0..37).map(|index| spawn_shared(&harness.pool, 400 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 2, "공용 요청은 보장 몫(8칸의 15% 올림)만큼만 동시에 나간다");
+    let screen = spawn_calls(&harness.pool, 1);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 3, "공용 요청이 줄을 서 있어도 화면 요청은 빈 칸으로 바로 나간다");
+    for call in join_all(screen).await {
+        call.unwrap().unwrap();
+    }
+    for call in join_all(shared).await {
+        call.unwrap().expect("스냅샷 한 판만큼의 공용 요청이 모두 끝난다");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_work_in_flight_never_takes_a_screen_slot_on_its_lane() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings::default());
+    let shared: Vec<_> = (0..2).map(|index| spawn_shared(&harness.pool, 500 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    let screens = spawn_calls(&harness.pool, 8);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.call().await, Err(PoolError::Busy), "화면 칸 8개가 모두 찼을 때만 바쁘다");
+    for call in join_all(screens).await {
+        call.unwrap().expect("공용 2건이 나가 있어도 화면 8건은 모두 받는다");
+    }
+    for call in join_all(shared).await {
+        call.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_one_lane_left_the_whole_shared_guarantee_does_not_starve_screens() {
+    let harness = Harness::opened(10, Duration::from_secs(5), PoolSettings::default());
+    for lane in 1..10 {
+        remove_token(harness.root.path(), lane);
+    }
+    harness.pool.refresh_tokens();
+    let shared: Vec<_> = (0..12).map(|index| spawn_shared(&harness.pool, 600 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    let screens = spawn_calls(&harness.pool, 8);
+    for call in join_all(screens).await {
+        call.unwrap().expect("남은 한 차선의 화면 칸은 공용 보장 몫과 따로 센다");
+    }
+    for call in join_all(shared).await {
+        call.unwrap().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shared_requests_waiting_on_another_thread_are_all_woken() {
+    let harness = Harness::opened(1, Duration::from_millis(5), PoolSettings::default());
+    let shared: Vec<_> = (0..12).map(|index| spawn_shared(&harness.pool, 1000 + index)).collect();
+    let finished = tokio::time::timeout(Duration::from_secs(20), join_all(shared)).await.expect("자리가 날 때마다 기다리던 공용 요청이 깨어난다");
+    assert!(finished.into_iter().all(|call| call.unwrap().is_ok()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_shared_work_screen_requests_use_every_slot() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 2, ..PoolSettings::default() });
+    let screens = spawn_calls(&harness.pool, 4);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 4, "공용 몫이 쉬면 화면이 그 칸을 쓴다");
+    for call in join_all(screens).await {
+        call.unwrap().unwrap();
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_probing_lane_with_its_probe_in_flight_is_busy_and_not_an_outage() {
     let harness = Harness::opened(1, Duration::from_secs(2), PoolSettings::default());
@@ -464,6 +558,54 @@ async fn a_continuation_on_a_cooling_lane_waits_for_it_instead_of_losing_the_cur
     assert_eq!(failed.map(|page| page.lane), Err(PoolError::Cooling { until }), "차선을 식게 만든 그 호출도 재개 시각과 함께 답한다");
     let cooling = harness.pool.call_on(first.lane, &request(), &next, Priority::ScreenBulk, MergeScope::default()).await;
     assert_eq!(cooling.map(|page| page.lane), Err(PoolError::Cooling { until }), "식는 동안은 그 시각과 함께 답한다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_continuation_on_a_lane_without_a_token_is_lost_at_once_even_when_the_shared_share_is_full() {
+    let harness = Harness::opened(2, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Continues);
+    }
+    let first = harness.pool.call(&request(), Priority::Screen, MergeScope::default()).await.unwrap();
+    let next = first.value.next.clone().expect("연속조회 키");
+    let lane = (0..2).find(|lane| token_of(*lane) == harness.kiwoom.sent()[0].token).unwrap();
+    let filling = spawn_shared(&harness.pool, 700);
+    sleep(Duration::from_millis(10)).await;
+    remove_token(harness.root.path(), lane);
+    harness.pool.refresh_tokens();
+    let lost = tokio::time::timeout(Duration::from_secs(1), harness.pool.call_on(first.lane, &request(), &next, Priority::Background, MergeScope::default())).await.expect("공용 몫이 비기를 기다리지 않는다");
+    assert!(matches!(lost, Err(PoolError::LaneLost)), "{lost:?}");
+    let _ = filling.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_work_on_a_pool_without_tokens_fails_at_once_even_when_the_shared_share_is_full() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings::default());
+    let filling: Vec<_> = (0..2).map(|index| spawn_shared(&harness.pool, 800 + index)).collect();
+    sleep(Duration::from_millis(10)).await;
+    remove_token(harness.root.path(), 0);
+    harness.pool.refresh_tokens();
+    let refused = tokio::time::timeout(Duration::from_secs(1), harness.pool.call(&request(), Priority::Background, MergeScope::default())).await.expect("공용 몫이 비기를 기다리지 않는다");
+    assert_eq!(refused.map(|page| page.lane), Err(PoolError::NoToken));
+    for call in join_all(filling).await {
+        let _ = call.unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn shared_work_already_waiting_for_the_shared_share_fails_at_once_when_the_last_token_goes() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    let in_flight = spawn_shared(&harness.pool, 900);
+    sleep(Duration::from_millis(10)).await;
+    let waiting = spawn_shared(&harness.pool, 901);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 1, "공용 몫이 차서 둘째 요청은 기다린다");
+    assert!(!waiting.is_finished());
+    remove_token(harness.root.path(), 0);
+    harness.pool.refresh_tokens();
+    let refused = tokio::time::timeout(Duration::from_secs(1), waiting).await.expect("진행 중 요청이 끝나기를 기다리지 않는다").unwrap();
+    assert_eq!(refused, Err(PoolError::NoToken));
+    let _ = in_flight.await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]

@@ -78,6 +78,7 @@ impl JobLoop {
 fn reborrow<'a>(market: &'a Market<'_>) -> Market<'a> {
     match market {
         Market::Kiwoom(rest) => Market::Kiwoom(rest),
+        Market::Pool(pool) => Market::Pool(pool),
         Market::Kis(rest) => Market::Kis(*rest),
     }
 }

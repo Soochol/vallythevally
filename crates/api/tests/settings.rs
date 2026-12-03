@@ -44,3 +44,22 @@ fn the_hoga_folders_are_absolute_and_come_with_the_shared_folder() {
         assert!(refusal(&[(name, "/srv/hoga")]).contains("TIKK_API_SHARED_DIR"), "{name}");
     }
 }
+
+#[test]
+fn the_query_pool_socket_comes_with_the_shared_folder_and_replaces_the_operator_key() {
+    let shared = ("TIKK_API_SHARED_DIR", "/srv/shared");
+    let socket = ("TIKK_API_QUERY_SOCKET", "/run/vally/query.sock");
+    let reads = Settings::from_values(&values(&[shared, socket])).unwrap().shared_reads.expect("공용 읽기");
+    let query = reads.query.expect("조회 풀");
+    assert_eq!((query.socket.as_path(), query.per_second, query.burst), (std::path::Path::new("/run/vally/query.sock"), 5, 20));
+    let tuned = Settings::from_values(&values(&[shared, socket, ("TIKK_API_QUERY_PER_SECOND", "2"), ("TIKK_API_QUERY_BURST", "4")])).unwrap().shared_reads.unwrap().query.unwrap();
+    assert_eq!((tuned.per_second, tuned.burst), (2, 4));
+    assert!(Settings::from_values(&values(&[shared])).unwrap().shared_reads.unwrap().query.is_none());
+    assert!(refusal(&[shared, socket, ("TIKK_API_KIWOOM_APP_KEY", "app"), ("TIKK_API_KIWOOM_APP_SECRET", "hidden")]).contains("함께 쓰지 않습니다"));
+    let secret_left = refusal(&[shared, socket, ("TIKK_API_KIWOOM_APP_SECRET", "hidden")]);
+    assert!(secret_left.contains("함께 쓰지 않습니다") && secret_left.contains("TIKK_API_KIWOOM_APP_SECRET"), "{secret_left}");
+    assert!(refusal(&[shared, ("TIKK_API_QUERY_PER_SECOND", "2")]).contains("TIKK_API_QUERY_SOCKET"));
+    assert!(refusal(&[shared, socket, ("TIKK_API_QUERY_BURST", "0")]).contains("1 이상"));
+    assert!(refusal(&[shared, ("TIKK_API_QUERY_SOCKET", "relative.sock")]).contains("절대 경로"));
+    assert!(refusal(&[socket]).contains("TIKK_API_SHARED_DIR"));
+}
