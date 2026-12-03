@@ -200,8 +200,8 @@ async fn screener_ingests_daily_micro_and_evaluates_program_whale_vi_and_new_hig
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["symbol"], json!("100010"));
     assert_eq!(rows[0]["programNetMillionWon"], json!(1_300));
-    assert!(rows[0].get("whaleNetMillionWon").is_none());
-    assert!(rows[0].get("viCount").is_none());
+    assert_eq!(rows[0]["whaleNetMillionWon"], json!(400));
+    assert_eq!(rows[0]["viCount"], json!(1));
 
     let three_day_prog = api
         .run(vec![json!({"kind": "program_net_buy", "days": 5, "minMillionWon": 1_500.0, "maxMillionWon": null})])
@@ -227,11 +227,16 @@ async fn screener_ingests_daily_micro_and_evaluates_program_whale_vi_and_new_hig
     let plain_high = api
         .run(vec![json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 5})])
         .await;
-    for row in plain_high["rows"].as_array().unwrap() {
-        assert!(row.get("programNetMillionWon").is_none());
-        assert!(row.get("whaleNetMillionWon").is_none());
-        assert!(row.get("viCount").is_none());
-    }
+    let plain_rows = plain_high["rows"].as_array().unwrap();
+    assert_eq!(plain_rows.len(), 2);
+    assert_eq!(plain_rows[0]["symbol"], json!("100010"));
+    assert_eq!(plain_rows[0]["programNetMillionWon"], json!(700));
+    assert_eq!(plain_rows[0]["whaleNetMillionWon"], json!(400));
+    assert_eq!(plain_rows[0]["viCount"], json!(1));
+    assert_eq!(plain_rows[1]["symbol"], json!("100030"));
+    assert_eq!(plain_rows[1]["programNetMillionWon"], json!(50));
+    assert_eq!(plain_rows[1]["whaleNetMillionWon"], json!(50));
+    assert_eq!(plain_rows[1]["viCount"], json!(0));
 
     write_micro_parquet(
         &shared,
@@ -453,6 +458,87 @@ async fn corrupt_daily_micro_parquet_is_skipped_without_failing_healthy_dates() 
     assert_eq!(repaired_rows.len(), 1);
     assert_eq!(repaired_rows[0]["symbol"], json!("100020"));
     assert_eq!(repaired_rows[0]["programNetMillionWon"], json!(1_100));
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn plain_screen_and_update_export_copy_sync_daily_micro_without_micro_conditions() {
+    let days = open_days(day(2026, 10, 26), day(2026, 11, 6));
+    let today = *days.last().unwrap();
+    let alpha_bars: Vec<KrxBar> = days.iter().enumerate().map(|(i, &d)| bar(d, 10_000 + i as u64 * 100, 10_000)).collect();
+    let beta_bars: Vec<KrxBar> = days.iter().enumerate().map(|(i, &d)| bar(d, 20_000 + i as u64 * 100, 10_000)).collect();
+
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(KrxMarket {
+        days,
+        stocks: vec![stock("100010", alpha_bars), stock("100020", beta_bars)],
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let hoga = dir.path().join("hoga");
+    let shared = hoga.join("shared");
+    let copy_path = dir.path().join("screener-copy.duckdb");
+    fs::create_dir_all(&hoga).unwrap();
+
+    write_micro_parquet(
+        &shared,
+        20_261_106,
+        &[MicroRow { symbol: "100010", whale_net_won: 300_000_000, program_net_won: 900_000_000, vi_count: 2 }],
+    );
+
+    let clock_start = at(today, "2030");
+    let server = Server::spawn_with(
+        &fake,
+        &dir.path().join("run/server.lock"),
+        dir.path(),
+        &[
+            ("VALLY_CLOCK_START", OsStr::new(&clock_start)),
+            ("VALLY_HOGA_DATA_DIR", hoga.as_os_str()),
+            ("VALLY_SCREENER_COPY_PATH", copy_path.as_os_str()),
+        ],
+    );
+    let api = Api::of(&server).await;
+    api.start_update().await;
+    api.wait_until_idle().await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if copy_path.exists()
+            && let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
+            && let Ok(series) = copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None)
+            && !series.is_empty()
+        {
+            assert_eq!(series.len(), 1);
+            assert_eq!(series[0].program_net_won, 900_000_000);
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "읽기 전용 사본에 daily_micro가 반영되지 않았습니다");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    write_micro_parquet(
+        &shared,
+        20_261_106,
+        &[
+            MicroRow { symbol: "100010", whale_net_won: 350_000_000, program_net_won: 1_200_000_000, vi_count: 3 },
+            MicroRow { symbol: "100020", whale_net_won: -150_000_000, program_net_won: -400_000_000, vi_count: 0 },
+        ],
+    );
+
+    let plain = api
+        .run(vec![json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 5})])
+        .await;
+    let rows = plain["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["symbol"], json!("100010"));
+    assert_eq!(rows[0]["programNetMillionWon"], json!(1_200));
+    assert_eq!(rows[0]["whaleNetMillionWon"], json!(350));
+    assert_eq!(rows[0]["viCount"], json!(3));
+    assert_eq!(rows[1]["symbol"], json!("100020"));
+    assert_eq!(rows[1]["programNetMillionWon"], json!(-400));
+    assert_eq!(rows[1]["whaleNetMillionWon"], json!(-150));
+    assert_eq!(rows[1]["viCount"], json!(0));
 
     server.stop().await;
 }

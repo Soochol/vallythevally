@@ -249,6 +249,22 @@ impl Screener {
         self.daily_micro_dir.get().is_some()
     }
 
+    pub(super) async fn ingest_daily_micro_if_configured(&self) -> Result<usize, StoreError> {
+        if self.store.is_read_only() {
+            return Ok(0);
+        }
+        let Some(shared_dir) = self.daily_micro_dir.get().cloned() else {
+            return Ok(0);
+        };
+        self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await
+    }
+
+    pub(super) async fn ingest_daily_micro_best_effort(&self) {
+        if let Err(error) = self.ingest_daily_micro_if_configured().await {
+            tracing::warn!(%error, "일별 미시 자료를 적재하지 못했습니다");
+        }
+    }
+
     pub fn result_reuse(&self) -> Option<ReuseCounts> {
         self.shared.get().map(SharedQuotes::counts)
     }
@@ -714,11 +730,7 @@ impl Screener {
             self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
         }
         self.recents_started_outside_recent()?;
-        if !screen.micros.is_empty()
-            && let Some(shared_dir) = self.daily_micro_dir.get().cloned()
-        {
-            self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await?;
-        }
+        self.ingest_daily_micro_if_configured().await?;
         let update_epoch = self.next_run.load(Ordering::SeqCst);
         if let Some(shared) = self.shared.get() {
             return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only }).await;
@@ -1014,7 +1026,18 @@ impl Screener {
 
     pub async fn export_copy(self: &Arc<Self>) {
         let Some(target) = self.copy_path.get().cloned() else { return };
-        match self.with_store(move |store| store.export_copy(&target)).await {
+        let shared_dir = self.daily_micro_dir.get().cloned();
+        match self
+            .with_store(move |store| {
+                if let Some(shared_dir) = shared_dir
+                    && let Err(error) = store.ingest_daily_micro(&shared_dir)
+                {
+                    tracing::warn!(%error, "사본 만들기 전 일별 미시 자료를 적재하지 못했습니다");
+                }
+                store.export_copy(&target)
+            })
+            .await
+        {
             Ok(()) => tracing::info!("스크리너 저장소의 읽기 전용 사본을 만들었습니다"),
             Err(e) => tracing::warn!(error = %e, "스크리너 저장소의 읽기 전용 사본을 만들지 못했습니다"),
         }

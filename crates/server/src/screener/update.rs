@@ -84,6 +84,7 @@ impl Screener {
             let bar_ceiling = summary.last_day.map_or(target, |last| last.min(target));
             let empty = HashSet::new();
             let _ = self.refetch(id, bar_ceiling, &empty, false, true).await?;
+            self.ingest_daily_micro_best_effort().await;
             return Ok(());
         }
         self.report(id, UpdatePhase::Symbols, 0, 1);
@@ -106,6 +107,7 @@ impl Screener {
         unavailable.extend(handled);
         let backfilled = self.backfill(id, target, &unavailable).await;
         self.store_indexes(target).await;
+        self.ingest_daily_micro_best_effort().await;
         backfilled
     }
 

@@ -792,8 +792,8 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
   const sectionRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const chosenExtra = useMemo(
-    () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
-    [rows, extraColumns, hiddenAutoColumns],
+    () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
+    [screen.conditions, extraColumns, hiddenAutoColumns],
   );
   const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
@@ -812,7 +812,7 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
         <span className="min-w-0 flex-1 truncate text-right">
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} />}
+        {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={hiddenExtra} />}
         <ResultInfo result={result} refetch={refetch} />
       </div>
       {hasPersistentMismatch && (
