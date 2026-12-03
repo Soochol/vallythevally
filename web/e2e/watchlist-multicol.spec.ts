@@ -5,12 +5,20 @@ import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test } from "./harness";
 import { PHONE } from "./phone";
 
+const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
+const layoutButton = (page: Page) => topbar(page).getByRole("button", { name: /^레이아웃:/ });
+const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const listMenuButton = (page: Page) => panel(page).getByRole("button", { name: /^관심종목 목록:/ });
 const listMenu = (page: Page) => page.getByRole("menu", { name: "관심종목 목록" });
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
 const makeCodes = (count: number, base = 910_000): string[] =>
   Array.from({ length: count }, (_, i) => String(base + i));
+
+function savedWatchView(scenario: Scenario, layoutId: string) {
+  const win = scenario.documents.layout(layoutId).windows.find((w) => w.id === "watchlist");
+  return win?.kind === "watchlist" ? win.view : undefined;
+}
 
 const makeQuote = (symbol: string, price = 50_000): Quote => ({
   symbol,
@@ -326,7 +334,7 @@ test.describe("관심종목 다열 흐름", () => {
     ]);
   });
 
-  test.fixme("4열 배치를 저장하면 새로고침 뒤에도 유지되고 레이아웃 복제 창에도 따른다", async ({ page, scenario }) => {
+  test("4열 배치를 저장하면 새로고침 뒤에도 유지되고 레이아웃 복제 창에도 따른다", async ({ page, scenario }) => {
     const codes = makeCodes(16);
     stubSyntheticSymbols(scenario, codes);
     seedWatchlist(scenario, codes);
@@ -337,8 +345,40 @@ test.describe("관심종목 다열 흐름", () => {
     await setWatchPanelSize(page, 1200, 760);
     await chooseColumns(page, "4열");
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
+    await pollSaved(() => savedWatchView(scenario, DEFAULT_LAYOUT_ID)).toEqual({ arrange: "flow", columns: 4 });
+
+    await setWatchPanelSize(page, 400, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    expect(savedWatchView(scenario, DEFAULT_LAYOUT_ID)).toEqual({ arrange: "flow", columns: 4 });
 
     await page.reload();
+    await expect(row(page, codes[0]!)).toBeVisible();
+    await setWatchPanelSize(page, 1200, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
+
+    await layoutButton(page).click();
+    await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장…", exact: true }).click();
+    const saveAsDialog = page.getByRole("dialog", { name: "새 이름으로 저장", exact: true });
+    await saveAsDialog.getByRole("textbox", { name: "레이아웃 이름" }).fill("복제본");
+    await saveAsDialog.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복제본");
+    await pollSaved(() => {
+      const copy = scenario.documents.layoutSummaries().find((item) => item.name === "복제본");
+      return copy ? savedWatchView(scenario, copy.id) : undefined;
+    }).toEqual({ arrange: "flow", columns: 4 });
+    await setWatchPanelSize(page, 1200, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
+
+    await layoutButton(page).click();
+    await layoutMenu(page).getByRole("menuitemradio", { name: "기본", exact: true }).click();
+    await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 기본");
+    await chooseColumns(page, "1열");
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    await pollSaved(() => savedWatchView(scenario, DEFAULT_LAYOUT_ID)).toBeUndefined();
+
+    await layoutButton(page).click();
+    await layoutMenu(page).getByRole("menuitemradio", { name: "복제본", exact: true }).click();
+    await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복제본");
     await setWatchPanelSize(page, 1200, 760);
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
   });
@@ -380,6 +420,14 @@ test.describe("관심종목 폰 폴백", () => {
   test.use(PHONE);
 
   test("390x844 폰 셸은 항상 1열이고 목록 메뉴에 배치 항목을 두지 않는다", async ({ page, scenario }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    scenario.documents.saveLayout({
+      ...layout,
+      revision: layout.revision + 1,
+      windows: layout.windows.map((w) =>
+        w.id === "watchlist" && w.kind === "watchlist" ? { ...w, view: { arrange: "flow", columns: 4 } } : w,
+      ),
+    });
     const current = scenario.documents.watchlists();
     scenario.documents.saveWatchlists({
       revision: current.revision + 1,
@@ -397,5 +445,6 @@ test.describe("관심종목 폰 폴백", () => {
     await expect(menu).toBeVisible();
     await expect(menu.getByRole("menuitemradio", { name: "2열" })).toHaveCount(0);
     await expect(menu.getByRole("menuitemradio", { name: "자동" })).toHaveCount(0);
+    expect(savedWatchView(scenario, DEFAULT_LAYOUT_ID)).toEqual({ arrange: "flow", columns: 4 });
   });
 });

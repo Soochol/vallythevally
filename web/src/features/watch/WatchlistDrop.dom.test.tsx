@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { SYMBOL_DRAG_MIME, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
@@ -11,7 +12,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { WatchPanel } from "./Watchlist";
-import { resetWindowWatchViews, setWindowWatchColumns } from "./watchView";
+import { setWindowWatchColumns } from "./watchView";
 
 function makeTransfer(payload: SymbolDragPayload) {
   const raw = JSON.stringify(payload);
@@ -33,7 +34,7 @@ function seedWatchlist(list: Watchlist, collapsedWatchGroups: string[] = []) {
 }
 
 beforeEach(() => {
-  resetWindowWatchViews();
+  useLayoutStore.getState().load(DEFAULT_LAYOUT);
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
     if (String(input).startsWith("/api/quotes")) return Response.json([]);
     return Response.json({});
@@ -213,7 +214,7 @@ function withElementMetrics(metrics: Readonly<Record<"clientWidth" | "clientHeig
 }
 
 test("다열 흐름에서 마지막 열 빈 바닥에 외부 종목을 드롭하면 마지막 그룹 끝에 추가된다", () => {
-  const winId = windowId("watch-mc");
+  const winId = windowId("watchlist");
   setWindowWatchColumns(winId, 3);
   seedWatchlist({
     id: "L",
@@ -252,7 +253,7 @@ test("다열 흐름에서 마지막 열 빈 바닥에 외부 종목을 드롭하
 });
 
 test("다열 끌기 중 위아래 24px 가장자리에서 requestAnimationFrame으로 자동 스크롤하고 드롭 시 멈춘다", () => {
-  const winId = windowId("watch-scroll");
+  const winId = windowId("watchlist");
   setWindowWatchColumns(winId, 2);
   seedWatchlist({
     id: "L",
@@ -311,5 +312,68 @@ test("다열 끌기 중 위아래 24px 가장자리에서 requestAnimationFrame�
   } finally {
     rafSpy.mockRestore();
     cancelSpy.mockRestore();
+  }
+});
+
+test("4열 관심종목 창을 360px로 줄이면 1열로 폴백하지만 저장된 view는 유지되고 다시 넓히면 4열로 복원된다", () => {
+  const winId = windowId("watchlist");
+  setWindowWatchColumns(winId, 4);
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: Array.from({ length: 12 }, (_, i) => String(100_000 + i)),
+    groups: [],
+  });
+
+  const observers = new Set<ResizeObserverCallback>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class MockResizeObserver {
+      private readonly cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        observers.add(this.cb);
+      }
+      unobserve() {}
+      disconnect() {
+        observers.delete(this.cb);
+      }
+    },
+  );
+
+  let width = 1200;
+  const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+
+  const fireResize = () => {
+    act(() => {
+      for (const cb of observers) cb([], {} as ResizeObserver);
+    });
+  };
+
+  try {
+    const revBefore = useLayoutStore.getState().revision;
+    renderWithProviders(<WatchPanel id={winId} />);
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(4);
+
+    width = 360;
+    fireResize();
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(1);
+    const savedNarrow = useLayoutStore.getState().layout.windows.find((w) => w.id === winId);
+    expect(savedNarrow?.kind === "watchlist" ? savedNarrow.view : undefined).toEqual({ arrange: "flow", columns: 4 });
+    expect(useLayoutStore.getState().revision).toBe(revBefore);
+
+    width = 1200;
+    fireResize();
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(4);
+  } finally {
+    if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    if (origHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", origHeight);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
   }
 });

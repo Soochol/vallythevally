@@ -1,16 +1,12 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WatchArrange } from "../../api/generated/WatchArrange";
+import type { WatchColumnCount } from "../../api/generated/WatchColumnCount";
+import type { WatchView } from "../../api/generated/WatchView";
 import { rowKey, type WatchColumn, type WatchRowRef, type WatchSection } from "../../lib/watchlist";
 import { fitColumnsAt, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH, type WatchVariant } from "./columns";
 
-export type WatchArrange = "flow" | "board";
-export type WatchColumnCount = 1 | 2 | 3 | 4 | "auto";
+export type { WatchArrange, WatchColumnCount, WatchView };
 
-export interface WatchView {
-  readonly arrange: WatchArrange;
-  readonly columns: WatchColumnCount;
-}
-
-export const DEFAULT_WATCH_VIEW: WatchView = { arrange: "flow", columns: 1 };
 export const WATCH_COLUMN_GAP = 1;
 export const WATCH_MAX_COLUMNS = 4;
 export const WATCH_MULTICOL_MIN_WIDTH = WATCH_MIN_COLUMN_WIDTH * 2 + WATCH_COLUMN_GAP;

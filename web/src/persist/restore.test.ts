@@ -420,3 +420,26 @@ test("UiState에 crosshairSync가 없으면 활성 레이아웃이 기본값이�
   expect(r.ui.prefs.crosshairSync).toEqual({ enabled: true, scope: "all" });
   expect(r.uiDirty).toBe(true);
 });
+
+test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되고 기본 view는 생략된다", async () => {
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [
+      cell({}),
+      { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+      { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+      { id: "watchlist-3", link: null, kind: "watchlist", view: { arrange: "flow", columns: 1 } },
+      { id: "watchlist-4", link: null, kind: "watchlist" },
+    ],
+  };
+  const r = await restore(sources({ layouts: [stored] }));
+  const wires = r.layout.windows.slice(1).map(toWireWindow);
+  expect(wires).toEqual([
+    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+    { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+    { id: "watchlist-3", link: null, kind: "watchlist" },
+    { id: "watchlist-4", link: null, kind: "watchlist" },
+  ]);
+  expect("view" in wires[2]!).toBe(false);
+  expect("view" in wires[3]!).toBe(false);
+});
