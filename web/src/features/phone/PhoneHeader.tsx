@@ -3,6 +3,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, symbolSub } from "../../lib/symbol";
 import { shownVenue } from "../../lib/venue";
 import { usePublicMode } from "../../public-mode/serverMode";
@@ -29,6 +30,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
   const appVenue = useVenue();
   const isIndex = isIndexCode(cell.symbol);
   const effectiveVenue = shownVenue(cell.symbol, appVenue, info);
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
   const ready = status.kind === "ready" ? status : null;
@@ -160,7 +162,7 @@ export function PhoneHeader({ cell, info, status }: { cell: ChartWindowState; in
           </div>
         </div>
         <div className="empty:hidden phone-land:hidden">
-          <ChartJumpChip cellId={cell.id} variant="phone" />
+          {isPhone && <ChartJumpChip cellId={cell.id} variant="phone" />}
         </div>
       </div>
     </header>

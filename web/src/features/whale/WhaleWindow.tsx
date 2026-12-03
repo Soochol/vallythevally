@@ -1,47 +1,44 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
+import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
 import { formatWonShort, parseWonInput } from "../../lib/won";
-import { useSymbolInfos } from "../../api/queries";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { symbolDragProps } from "../../stores/symbolDrag";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
+import { Popover } from "../overlay/Popover";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
-import { symbolDragProps } from "../../stores/symbolDrag";
+import { Chip } from "../ui/Chip";
+import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
-  aggregateWhaleRows,
+  buildWhaleDaySummaries,
+  createWhaleClearCutoff,
   DEFAULT_WHALE_MIN_WON,
   filterWhaleEvents,
-  fitWhaleRankColumns,
-  fitWhaleStreamColumns,
+  fitWhaleTableColumns,
   formatWhaleTime,
-  summarizeWhaleEvents,
+  isWhaleEventAfterCutoff,
+  selectWhaleRows,
+  toWhaleDaySummary,
   WHALE_MIN_PRESETS,
-  type WhaleFilteredSummary,
-  type WhaleRankColumns,
-  type WhaleRankRow,
-  type WhaleRankSort,
+  type WhaleClearCutoff,
+  type WhaleDaySummary,
   type WhaleSideFilter,
-  type WhaleStreamColumns,
-  type WhaleViewMode,
+  type WhaleSort,
+  type WhaleTableColumns,
 } from "./whaleModel";
 import "./whale.css";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
-
-const VIEW_OPTIONS: readonly SegmentedOption<WhaleViewMode>[] = [
-  { value: "stream", label: "실시간" },
-  { value: "rank", label: "종목집계" },
-];
 
 const SIDE_OPTIONS: readonly SegmentedOption<WhaleSideFilter>[] = [
   { value: "all", label: "전체" },
@@ -49,115 +46,140 @@ const SIDE_OPTIONS: readonly SegmentedOption<WhaleSideFilter>[] = [
   { value: "sell", label: "매도", tone: "down" },
 ];
 
+const SORT_OPTIONS: readonly SegmentedOption<WhaleSort>[] = [
+  { value: "latest", label: "최신" },
+  { value: "net", label: "순매수" },
+  { value: "count", label: "횟수" },
+  { value: "total", label: "총대금" },
+];
+
+const SORT_BANNER_LABEL: Readonly<Record<Exclude<WhaleSort, "latest">, string>> = {
+  net: "당일 순매수순",
+  count: "당일 횟수순",
+  total: "당일 총대금순",
+};
+
 const PRESET_OPTIONS: readonly SegmentedOption<string>[] = WHALE_MIN_PRESETS.map((preset) => ({
   value: preset.key,
   label: preset.label,
 }));
 
-const WhaleStreamRow = memo(function WhaleStreamRow({
+interface HoveredSummary {
+  readonly symbol: SymbolCode;
+  readonly eventId: number;
+  readonly anchorEl: HTMLElement;
+}
+
+const WhaleTableRow = memo(function WhaleTableRow({
   ev,
   name,
   summary,
   maxAmount,
   cols,
   selected,
+  focused,
   windowId,
   onSelect,
+  onToggleFocus,
+  onEnterSummary,
+  onLeaveSummary,
 }: {
   ev: WhaleEvent;
-  name: string;
-  summary: WhaleFilteredSummary | undefined;
+  name: string | undefined;
+  summary: WhaleDaySummary;
   maxAmount: number;
-  cols: WhaleStreamColumns;
+  cols: WhaleTableColumns;
   selected: boolean;
+  focused: boolean;
   windowId: WindowId;
   onSelect: (code: SymbolCode) => void;
+  onToggleFocus: (code: SymbolCode) => void;
+  onEnterSummary: (symbol: SymbolCode, eventId: number, anchorEl: HTMLElement) => void;
+  onLeaveSummary: () => void;
 }) {
-  const netWon = summary?.netWon ?? 0;
-  const barPct = Math.min(100, Math.round((ev.amountWon / maxAmount) * 100));
+  const hasFill = ev.quantity > 0 && ev.amountWon > 0;
+  const barPct = hasFill ? Math.min(100, Math.round((ev.amountWon / maxAmount) * 100)) : 0;
+  const netClass = summary.netWon > 0 ? "wh-up" : summary.netWon < 0 ? "wh-down" : "";
+  const signedAmount = ev.side === "buy" ? ev.amountWon : -ev.amountWon;
+  const displayName = name ?? "—";
+  const actionName = name ?? "선택 종목";
   return (
     <tr
       tabIndex={0}
       data-symbol={ev.symbol}
       data-selected={selected ? "" : undefined}
-      {...symbolDragProps({ code: ev.symbol, name, sourceWindow: windowId })}
+      data-filtered={focused ? "" : undefined}
+      {...symbolDragProps({ code: ev.symbol, name: name ?? ev.symbol, sourceWindow: windowId })}
       onClick={() => onSelect(ev.symbol)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect(ev.symbol);
         }
       }}
     >
-      <td>{formatWhaleTime(ev.at, cols.compactTime)}</td>
-      <td>
+      <td className="wh-time">{formatWhaleTime(ev.at, cols.compactTime)}</td>
+      <td title={name ?? undefined}>
         <div className="wh-stock">
-          <span className="wh-stock-name">{name}</span>
-          <span className="wh-stock-code wh-col-code">{ev.symbol}</span>
+          <span className={name ? "wh-stock-name" : "wh-stock-name wh-stock-fallback"}>{displayName}</span>
         </div>
-      </td>
-      <td className="wh-center">
-        <span className="wh-side" data-side={ev.side}>{ev.side === "buy" ? "매수" : "매도"}</span>
-      </td>
-      <td className="wh-num wh-amt-cell">
-        <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
-        <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>{formatWonShort(ev.amountWon)}</span>
       </td>
       {cols.showPrice && <td className="wh-num">{formatPrice(ev.price, false)}</td>}
-      {cols.showCount && (
-        <td className="wh-center">
-          <span className="wh-up">{summary?.buyCount ?? 0}</span>/<span className="wh-down">{summary?.sellCount ?? 0}</span>
-        </td>
-      )}
-      {cols.showNet && (
-        <td className={`wh-num ${netWon > 0 ? "wh-up" : netWon < 0 ? "wh-down" : ""}`}>{formatWonShort(netWon, true)}</td>
-      )}
-    </tr>
-  );
-});
-
-const WhaleRankTableRow = memo(function WhaleRankTableRow({
-  row,
-  rank,
-  cols,
-  selected,
-  windowId,
-  onSelect,
-}: {
-  row: WhaleRankRow;
-  rank: number;
-  cols: WhaleRankColumns;
-  selected: boolean;
-  windowId: WindowId;
-  onSelect: (code: SymbolCode) => void;
-}) {
-  return (
-    <tr
-      tabIndex={0}
-      data-symbol={row.symbol}
-      data-selected={selected ? "" : undefined}
-      {...symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: windowId })}
-      onClick={() => onSelect(row.symbol)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(row.symbol);
-        }
-      }}
-    >
-      <td className="wh-center">{rank}</td>
-      <td>
-        <div className="wh-stock">
-          <span className="wh-stock-name">{row.name}</span>
-          <span className="wh-stock-code wh-col-code">{row.symbol}</span>
+      <td className="wh-num wh-amt-cell">
+        {hasFill ? (
+          <>
+            <div className="wh-amt-bar" data-side={ev.side} style={{ width: `${barPct}%` }} />
+            <span className={`wh-amt-val ${ev.side === "buy" ? "wh-up" : "wh-down"}`}>
+              {formatWonShort(signedAmount, true)}
+            </span>
+          </>
+        ) : (
+          <span className="wh-amt-empty">—</span>
+        )}
+      </td>
+      <td
+        className="wh-num wh-cum-td"
+        data-testid="whale-cum-cell"
+        onMouseEnter={(e) => onEnterSummary(ev.symbol, ev.id, e.currentTarget)}
+        onMouseLeave={onLeaveSummary}
+      >
+        <div className="wh-cum-cell">
+          <div className="wh-cum-top">
+            <span className={`wh-cum-net ${netClass}`}>{formatWonShort(summary.netWon, true)}</span>
+          </div>
+          <div className="wh-ratio-track" aria-hidden="true">
+            <span className="wh-ratio-buy" style={{ width: `${summary.buyPct}%` }} />
+            <span className="wh-ratio-sell" style={{ width: `${100 - summary.buyPct}%` }} />
+          </div>
         </div>
       </td>
-      {cols.showPrice && <td className="wh-num">{formatPrice(row.lastPrice, false)}</td>}
-      <td className="wh-center">
-        {row.totalCount} (<span className="wh-up">{row.buyCount}</span>/<span className="wh-down">{row.sellCount}</span>)
+      {cols.showCount && (
+        <td
+          className="wh-center"
+          onMouseEnter={(e) => onEnterSummary(ev.symbol, ev.id, e.currentTarget)}
+          onMouseLeave={onLeaveSummary}
+        >
+          <span className="wh-up">{summary.buyCount}</span>/<span className="wh-down">{summary.sellCount}</span>
+        </td>
+      )}
+      <td className="wh-center wh-pin-td">
+        <button
+          type="button"
+          className="wh-pin-btn"
+          data-testid="whale-pin-btn"
+          data-active={focused ? "" : undefined}
+          aria-pressed={focused}
+          aria-label={focused ? `${actionName} 종목 필터 해제` : `${actionName} 종목만 모아보기`}
+          title={focused ? `${actionName} 종목 필터 해제` : `${actionName} 체결만 모아보기`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFocus(ev.symbol);
+          }}
+        >
+          ⌕
+        </button>
       </td>
-      <td className={`wh-num ${row.netWon > 0 ? "wh-up" : row.netWon < 0 ? "wh-down" : ""}`}>{formatWonShort(row.netWon, true)}</td>
-      {cols.showTotal && <td className="wh-num">{formatWonShort(row.totalWon)}</td>}
     </tr>
   );
 });
@@ -178,68 +200,114 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     paused ? NOOP_SUBSCRIBE : subscribeWhaleBook,
     () => (paused ? frozenSnapshot : whaleBook.getSnapshot()),
   );
+  const [presetMinWon, setPresetMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [minWon, setMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [customInput, setCustomInput] = useState("");
   const [side, setSide] = useState<WhaleSideFilter>("all");
-  const [view, setView] = useState<WhaleViewMode>("stream");
+  const [sort, setSort] = useState<WhaleSort>("latest");
   const [query, setQuery] = useState("");
-  const [rankSort, setRankSort] = useState<WhaleRankSort>("count");
-  const [clearedAfterId, setClearedAfterId] = useState<number | null>(null);
-  const [bodyWidth, setBodyWidth] = useState(600);
+  const [focusedSymbol, setFocusedSymbol] = useState<SymbolCode | null>(null);
+  const [clearedCutoff, setClearedCutoff] = useState<WhaleClearCutoff | null>(null);
+  const [hoveredTip, setHoveredTip] = useState<HoveredSummary | null>(null);
+  const hoveredAnchorRef = useRef<HTMLElement | null>(null);
+  const loadedNamesRef = useRef<Map<SymbolCode, string>>(new Map());
 
   useEffect(() => dropPendingOpen, []);
 
-  const streamCols = useMemo(() => fitWhaleStreamColumns(bodyWidth), [bodyWidth]);
-  const rankCols = useMemo(() => fitWhaleRankColumns(bodyWidth), [bodyWidth]);
+  useEffect(() => {
+    if (clearedCutoff === null) return;
+    if (snapshot.events.length === 0 && snapshot.summaries.size === 0) {
+      setClearedCutoff(null);
+    }
+  }, [snapshot.events.length, snapshot.summaries.size, clearedCutoff]);
 
-  const seenCodes = useMemo(() => {
+  const trimmedQuery = query.trim();
+  const searchResult = useSymbolSearch(trimmedQuery);
+  const matchedQueryCodes = useMemo(() => {
+    const rows = searchResult?.data?.rows;
+    if (!rows || rows.length === 0) return undefined;
     const set = new Set<SymbolCode>();
-    for (const ev of snapshot.events) set.add(ev.symbol);
-    return Array.from(set);
-  }, [snapshot.events]);
-  const symbolInfos = useSymbolInfos(seenCodes);
-
-  const nameByCode = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of symbolInfos) map.set(item.code, item.name);
-    return map;
-  }, [symbolInfos]);
-
-  const nameOf = useCallback((code: SymbolCode): string => nameByCode.get(code) ?? code, [nameByCode]);
+    for (const item of rows) set.add(item.code);
+    return set;
+  }, [searchResult?.data?.rows]);
 
   const visibleEvents = useMemo(
-    () => (clearedAfterId === null ? snapshot.events : snapshot.events.filter((ev) => ev.id > clearedAfterId)),
-    [snapshot.events, clearedAfterId],
+    () => (clearedCutoff === null
+      ? snapshot.events
+      : snapshot.events.filter((ev) => isWhaleEventAfterCutoff(ev, snapshot.epoch, clearedCutoff))),
+    [snapshot.events, snapshot.epoch, clearedCutoff],
   );
+
+  const summaryBySymbol = useMemo(
+    () => buildWhaleDaySummaries(snapshot.summaries, visibleEvents),
+    [snapshot.summaries, visibleEvents],
+  );
+
+  const cachedNameOf = useCallback((code: SymbolCode): string => loadedNamesRef.current.get(code) ?? "", []);
 
   const filtered = useMemo(
-    () => filterWhaleEvents(visibleEvents, minWon, side, query, nameOf),
-    [visibleEvents, minWon, side, query, nameOf],
+    () => filterWhaleEvents(visibleEvents, { minWon, side, query, focusedSymbol, nameOf: cachedNameOf, matchedQueryCodes }),
+    [visibleEvents, minWon, side, query, focusedSymbol, cachedNameOf, matchedQueryCodes],
   );
 
-  const windowed = useWindowedRows(view === "stream" ? filtered.length : 0);
+  const rows = useMemo(
+    () => selectWhaleRows(filtered, sort, focusedSymbol, snapshot.summaries, {
+      minWon,
+      side,
+      query,
+      nameOf: cachedNameOf,
+      matchedQueryCodes,
+      clearedAfterAt: clearedCutoff?.at ?? null,
+      summaryBySymbol,
+    }),
+    [filtered, sort, focusedSymbol, snapshot.summaries, minWon, side, query, cachedNameOf, matchedQueryCodes, clearedCutoff, summaryBySymbol],
+  );
+
+  const windowed = useWindowedRows(rows.length);
+
+  const widthTier = windowed.width < 360 ? 0 : windowed.width < 420 ? 1 : windowed.width < 480 ? 2 : 3;
+  const cols = useMemo(() => {
+    const sampleWidth = widthTier === 0 ? 340 : widthTier === 1 ? 380 : widthTier === 2 ? 440 : 520;
+    return fitWhaleTableColumns(sampleWidth);
+  }, [widthTier]);
+
+  useLayoutEffect(() => {
+    const scroller = windowed.scroller.current;
+    if (!scroller) return;
+    if (scroller.scrollTop !== 0) {
+      scroller.scrollTop = 0;
+      windowed.onScroll();
+    }
+  }, [sort, side, minWon, query, focusedSymbol, clearedCutoff, windowed.scroller, windowed.onScroll]);
+
+  const visibleSlice = rows.slice(windowed.range.start, windowed.range.end);
+
+  const requestedCodes = useMemo(() => {
+    const set = new Set<SymbolCode>();
+    for (const ev of visibleSlice) set.add(ev.symbol);
+    if (focusedSymbol !== null) set.add(focusedSymbol);
+    if (hoveredTip !== null) set.add(hoveredTip.symbol);
+    return Array.from(set);
+  }, [visibleSlice, focusedSymbol, hoveredTip]);
+  const symbolInfos = useSymbolInfos(requestedCodes);
+
+  const nameByCode = useMemo(() => {
+    const map = new Map<SymbolCode, string>(loadedNamesRef.current);
+    for (const item of symbolInfos) map.set(item.code, item.name);
+    const searchRows = searchResult?.data?.rows;
+    if (searchRows) {
+      for (const item of searchRows) map.set(item.code, item.name);
+    }
+    return map;
+  }, [symbolInfos, searchResult?.data?.rows]);
 
   useEffect(() => {
-    const element = windowed.scroller.current;
-    if (!element) return;
-    const sync = () => {
-      if (element.clientWidth > 0) setBodyWidth(element.clientWidth);
-    };
-    sync();
-    const observer = new ResizeObserver(sync);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [windowed.scroller]);
-
-  const filteredSummaryBySymbol = useMemo(
-    () => (view === "stream" ? summarizeWhaleEvents(filtered) : null),
-    [view, filtered],
-  );
-
-  const rankRows = useMemo(
-    () => (view === "rank" ? aggregateWhaleRows(filtered, rankSort, nameOf) : []),
-    [view, filtered, rankSort, nameOf],
-  );
+    for (const item of symbolInfos) loadedNamesRef.current.set(item.code, item.name);
+    const searchRows = searchResult?.data?.rows;
+    if (searchRows) {
+      for (const item of searchRows) loadedNamesRef.current.set(item.code, item.name);
+    }
+  }, [symbolInfos, searchResult?.data?.rows]);
 
   const totals = useMemo(() => {
     let buyWon = 0;
@@ -257,15 +325,18 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   };
 
   const handleClear = () => {
-    let maxId = clearedAfterId ?? 0;
-    for (const ev of snapshot.events) {
-      if (ev.id > maxId) maxId = ev.id;
-    }
-    setClearedAfterId(maxId);
+    const nextCutoff = createWhaleClearCutoff(snapshot.events, snapshot.summaries, snapshot.epoch);
+    if (nextCutoff !== null) setClearedCutoff(nextCutoff);
+    hoveredAnchorRef.current = null;
+    setHoveredTip(null);
   };
 
   const applyCustomAmount = (raw: string) => {
     setCustomInput(raw);
+    if (raw.trim() === "") {
+      setMinWon(presetMinWon);
+      return;
+    }
     const parsed = parseWonInput(raw);
     if (parsed !== null) setMinWon(parsed);
   };
@@ -274,43 +345,80 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     void openResult(queryClient, code, id);
   }, [queryClient, id]);
 
+  const toggleFocusSymbol = useCallback((code: SymbolCode) => {
+    setFocusedSymbol((prev) => (prev === code ? null : code));
+    hoveredAnchorRef.current = null;
+    setHoveredTip(null);
+  }, []);
+
+  const enterSummary = useCallback((symbol: SymbolCode, eventId: number, anchorEl: HTMLElement) => {
+    hoveredAnchorRef.current = anchorEl;
+    setHoveredTip({ symbol, eventId, anchorEl });
+  }, []);
+
+  const leaveSummary = useCallback(() => {
+    hoveredAnchorRef.current = null;
+    setHoveredTip(null);
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    windowed.onScroll();
+    hoveredAnchorRef.current = null;
+    setHoveredTip(null);
+  }, [windowed]);
+
   const maxAmount = useMemo(() => {
     let max = 300_000_000;
-    for (let i = 0; i < Math.min(filtered.length, 60); i++) {
-      if (filtered[i]!.amountWon > max) max = filtered[i]!.amountWon;
+    for (let i = 0; i < Math.min(rows.length, 60); i++) {
+      if (rows[i]!.amountWon > max) max = rows[i]!.amountWon;
     }
     return max;
-  }, [filtered]);
+  }, [rows]);
 
   const hasActiveFilter =
     side !== "all"
     || query.trim() !== ""
+    || focusedSymbol !== null
     || minWon !== DEFAULT_WHALE_MIN_WON
     || customInput.trim() !== ""
-    || clearedAfterId !== null;
+    || clearedCutoff !== null;
 
   const resetFilters = () => {
     setSide("all");
     setQuery("");
+    setFocusedSymbol(null);
     setCustomInput("");
+    setPresetMinWon(DEFAULT_WHALE_MIN_WON);
     setMinWon(DEFAULT_WHALE_MIN_WON);
-    setClearedAfterId(null);
+    setClearedCutoff(null);
   };
 
   const activePresetKey = customInput.trim() === ""
     ? (WHALE_MIN_PRESETS.find((preset) => preset.minWon === minWon)?.key ?? null)
     : null;
 
-  const streamColCount = 4 + (streamCols.showPrice ? 1 : 0) + (streamCols.showCount ? 1 : 0) + (streamCols.showNet ? 1 : 0);
-  const visibleStreamSlice = filtered.slice(windowed.range.start, windowed.range.end);
+  const isRankMode = sort !== "latest" && focusedSymbol === null;
+  const effectiveSort: WhaleSort = focusedSymbol !== null ? "latest" : sort;
+  const colCount = 5 + (cols.showPrice ? 1 : 0) + (cols.showCount ? 1 : 0);
+  const hasWhaleData = snapshot.events.length > 0 || snapshot.summaries.size > 0 || snapshot.watchedCount > 0;
+
+  const activeTooltip = hoveredTip !== null && hoveredTip.anchorEl.isConnected
+    ? {
+        tip: hoveredTip,
+        name: nameByCode.get(hoveredTip.symbol),
+        summary: summaryBySymbol.get(hoveredTip.symbol) ?? toWhaleDaySummary(
+          snapshot.summaries.get(hoveredTip.symbol),
+          visibleEvents.find((ev) => ev.id === hoveredTip.eventId),
+        ),
+      }
+    : null;
 
   return (
     <div className="wh-window" data-testid="whale-window">
       <div className="wh-head">
         <div className="wh-head-bar">
-          <Segmented<WhaleViewMode> label="뷰 모드" variant="boxed" size="xs" options={VIEW_OPTIONS} value={view} onChange={setView} />
           <Segmented<WhaleSideFilter> label="방향" variant="boxed" size="xs" options={SIDE_OPTIONS} value={side} onChange={setSide} />
-          <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount}종목</span>
+          <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount.toLocaleString("ko-KR")}종목</span>
           <span className="wh-spacer" />
           <button type="button" className="btn btn-sm wh-pause-btn" aria-pressed={paused} onClick={togglePause} data-testid="whale-pause">
             {paused ? "재생" : "일시정지"}
@@ -320,6 +428,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       </div>
 
       <div className="wh-filter-bar">
+        <Segmented<WhaleSort> label="정렬" variant="boxed" size="xs" options={SORT_OPTIONS} value={sort} onChange={setSort} />
         <Segmented
           label="최소 금액"
           variant="boxed"
@@ -330,6 +439,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
             const preset = WHALE_MIN_PRESETS.find((item) => item.key === key);
             if (!preset) return;
             setCustomInput("");
+            setPresetMinWon(preset.minWon);
             setMinWon(preset.minWon);
           }}
         />
@@ -351,149 +461,156 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           aria-label="종목 검색"
           data-testid="whale-search"
         />
+        {focusedSymbol !== null && (
+          <Chip
+            size="xs"
+            tone="accent"
+            pressed
+            onPressedChange={() => setFocusedSymbol(null)}
+            data-testid="whale-focus-chip"
+            className="wh-focus-chip"
+          >
+            종목: {nameByCode.get(focusedSymbol) ?? "선택 종목"} ×
+          </Chip>
+        )}
       </div>
 
-      <div ref={windowed.scroller} className="wh-body" onScroll={windowed.onScroll}>
-        {!connected ? (
+      {isRankMode && rows.length > 0 && (
+        <div className="wh-sort-banner" data-testid="whale-sort-banner">
+          <span>
+            <b>{SORT_BANNER_LABEL[sort]}</b> · 종목별 최신 대표 체결 ({rows.length}종목)
+          </span>
+          <button type="button" className="wh-banner-btn" onClick={() => setSort("latest")}>
+            최신순 복귀
+          </button>
+        </div>
+      )}
+
+      <div ref={windowed.scroller} className="wh-body" onScroll={handleScroll}>
+        {!connected && !hasWhaleData ? (
           <FeedConnectGate message={link?.message} />
         ) : !snapshot.initialized ? (
           <Skeleton label="고래 체결을 불러오는 중" rows={6} />
-        ) : snapshot.watchedCount === 0 && snapshot.events.length === 0 ? (
+        ) : snapshot.watchedCount === 0 && snapshot.events.length === 0 && snapshot.summaries.size === 0 ? (
           <EmptyState title="감시 중인 종목이 없습니다" />
-        ) : filtered.length === 0 ? (
+        ) : rows.length === 0 ? (
           hasActiveFilter ? (
             <EmptyState title="조건에 맞는 체결이 없습니다" action="필터 지우기" onAction={resetFilters} />
           ) : (
             <EmptyState title="아직 고래 체결이 없습니다" />
           )
-        ) : view === "stream" ? (
-            <div ref={windowed.list}>
-              <table className="wh-table" data-testid="whale-stream-table">
-                <colgroup>
-                  <col style={{ width: `${streamCols.timeWidth}px` }} />
-                  <col />
-                  <col style={{ width: "44px" }} />
-                  <col style={{ width: "86px" }} />
-                  {streamCols.showPrice && <col style={{ width: "74px" }} />}
-                  {streamCols.showCount && <col style={{ width: "64px" }} />}
-                  {streamCols.showNet && <col style={{ width: "82px" }} />}
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>시각</th>
-                    <th>종목</th>
-                    <th className="wh-center">구분</th>
-                    <th className="wh-num">체결금액</th>
-                    {streamCols.showPrice && <th className="wh-num">체결가</th>}
-                    {streamCols.showCount && <th className="wh-center">횟수</th>}
-                    {streamCols.showNet && <th className="wh-num">순매수</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {windowed.spacing.paddingTop > 0 && (
-                    <tr className="wh-spacer-row" aria-hidden="true">
-                      <td colSpan={streamColCount} style={{ height: windowed.spacing.paddingTop }} />
-                    </tr>
-                  )}
-                  {visibleStreamSlice.map((ev) => (
-                    <WhaleStreamRow
-                      key={ev.id}
-                      ev={ev}
-                      name={nameOf(ev.symbol)}
-                      summary={filteredSummaryBySymbol?.get(ev.symbol)}
-                      maxAmount={maxAmount}
-                      cols={streamCols}
-                      selected={watched === ev.symbol}
-                      windowId={id}
-                      onSelect={selectSymbol}
-                    />
-                  ))}
-                  {windowed.spacing.paddingBottom > 0 && (
-                    <tr className="wh-spacer-row" aria-hidden="true">
-                      <td colSpan={streamColCount} style={{ height: windowed.spacing.paddingBottom }} />
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
         ) : (
-          <table className="wh-table" data-testid="whale-rank-table">
-            <colgroup>
-              <col style={{ width: "36px" }} />
-              <col />
-              {rankCols.showPrice && <col style={{ width: "78px" }} />}
-              <col style={{ width: "82px" }} />
-              <col style={{ width: "86px" }} />
-              {rankCols.showTotal && <col style={{ width: "86px" }} />}
-            </colgroup>
-            <thead>
-              <tr>
-                <th className="wh-center">#</th>
-                <th>종목</th>
-                {rankCols.showPrice && <th className="wh-num">체결가</th>}
-                <th
-                  className="wh-center"
-                  data-sortable=""
-                  data-sort-active={rankSort === "count" ? "" : undefined}
-                  aria-sort={rankSort === "count" ? "descending" : "none"}
-                >
-                  <button
-                    type="button"
-                    className="wh-sort-btn"
-                    onClick={() => setRankSort("count")}
-                    data-testid="whale-sort-count"
-                  >
-                    횟수{rankSort === "count" ? " ▼" : ""}
-                  </button>
-                </th>
-                <th
-                  className="wh-num"
-                  data-sortable=""
-                  data-sort-active={rankSort === "net" ? "" : undefined}
-                  aria-sort={rankSort === "net" ? "descending" : "none"}
-                >
-                  <button
-                    type="button"
-                    className="wh-sort-btn"
-                    onClick={() => setRankSort("net")}
-                    data-testid="whale-sort-net"
-                  >
-                    순매수{rankSort === "net" ? " ▼" : ""}
-                  </button>
-                </th>
-                {rankCols.showTotal && (
+          <div ref={windowed.list}>
+            <table className="wh-table" data-testid="whale-stream-table">
+              <colgroup>
+                <col style={{ width: `${cols.timeWidth}px` }} />
+                <col />
+                {cols.showPrice && <col style={{ width: `${cols.priceWidth}px` }} />}
+                <col style={{ width: `${cols.amountWidth}px` }} />
+                <col style={{ width: `${cols.netWidth}px` }} />
+                {cols.showCount && <col style={{ width: `${cols.countWidth}px` }} />}
+                <col style={{ width: `${cols.pinWidth}px` }} />
+              </colgroup>
+              <thead>
+                <tr>
                   <th
-                    className="wh-num"
                     data-sortable=""
-                    data-sort-active={rankSort === "total" ? "" : undefined}
-                    aria-sort={rankSort === "total" ? "descending" : "none"}
+                    data-sort-active={effectiveSort === "latest" ? "" : undefined}
+                    aria-sort={effectiveSort === "latest" ? "descending" : "none"}
                   >
                     <button
                       type="button"
                       className="wh-sort-btn"
-                      onClick={() => setRankSort("total")}
-                      data-testid="whale-sort-total"
+                      onClick={() => setSort("latest")}
+                      data-testid="whale-sort-latest"
                     >
-                      총대금{rankSort === "total" ? " ▼" : ""}
+                      시각{effectiveSort === "latest" ? "▼" : ""}
                     </button>
                   </th>
+                  <th>종목</th>
+                  {cols.showPrice && <th className="wh-num">체결가</th>}
+                  <th
+                    className="wh-num"
+                    data-sortable=""
+                    data-sort-active={effectiveSort === "total" ? "" : undefined}
+                    aria-sort={effectiveSort === "total" ? "descending" : "none"}
+                  >
+                    <button
+                      type="button"
+                      className="wh-sort-btn"
+                      onClick={() => setSort("total")}
+                      data-testid="whale-sort-total"
+                      title="당일 총대금순 정렬"
+                    >
+                      체결금액{effectiveSort === "total" ? "▼" : ""}
+                    </button>
+                  </th>
+                  <th
+                    className="wh-num"
+                    data-sortable=""
+                    data-sort-active={effectiveSort === "net" ? "" : undefined}
+                    aria-sort={effectiveSort === "net" ? "descending" : "none"}
+                  >
+                    <button
+                      type="button"
+                      className="wh-sort-btn"
+                      onClick={() => setSort("net")}
+                      data-testid="whale-sort-net"
+                    >
+                      당일 순매수{effectiveSort === "net" ? "▼" : ""}
+                    </button>
+                  </th>
+                  {cols.showCount && (
+                    <th
+                      className="wh-center"
+                      data-sortable=""
+                      data-sort-active={effectiveSort === "count" ? "" : undefined}
+                      aria-sort={effectiveSort === "count" ? "descending" : "none"}
+                    >
+                      <button
+                        type="button"
+                        className="wh-sort-btn"
+                        onClick={() => setSort("count")}
+                        data-testid="whale-sort-count"
+                      >
+                        매/도{effectiveSort === "count" ? "▼" : ""}
+                      </button>
+                    </th>
+                  )}
+                  <th className="wh-center" aria-label="종목 필터" />
+                </tr>
+              </thead>
+              <tbody>
+                {windowed.spacing.paddingTop > 0 && (
+                  <tr className="wh-spacer-row" aria-hidden="true">
+                    <td colSpan={colCount} style={{ height: windowed.spacing.paddingTop }} />
+                  </tr>
                 )}
-              </tr>
-            </thead>
-            <tbody>
-              {rankRows.map((row, idx) => (
-                <WhaleRankTableRow
-                  key={row.symbol}
-                  row={row}
-                  rank={idx + 1}
-                  cols={rankCols}
-                  selected={watched === row.symbol}
-                  windowId={id}
-                  onSelect={selectSymbol}
-                />
-              ))}
-            </tbody>
-          </table>
+                {visibleSlice.map((ev) => (
+                  <WhaleTableRow
+                    key={isRankMode ? ev.symbol : ev.id}
+                    ev={ev}
+                    name={nameByCode.get(ev.symbol)}
+                    summary={summaryBySymbol.get(ev.symbol) ?? toWhaleDaySummary(snapshot.summaries.get(ev.symbol), ev)}
+                    maxAmount={maxAmount}
+                    cols={cols}
+                    selected={watched === ev.symbol}
+                    focused={focusedSymbol === ev.symbol}
+                    windowId={id}
+                    onSelect={selectSymbol}
+                    onToggleFocus={toggleFocusSymbol}
+                    onEnterSummary={enterSummary}
+                    onLeaveSummary={leaveSummary}
+                  />
+                ))}
+                {windowed.spacing.paddingBottom > 0 && (
+                  <tr className="wh-spacer-row" aria-hidden="true">
+                    <td colSpan={colCount} style={{ height: windowed.spacing.paddingBottom }} />
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -502,7 +619,74 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         <span>매수 <b className="wh-up">{formatWonShort(totals.buyWon)}</b></span>
         <span>매도 <b className="wh-down">{formatWonShort(totals.sellWon)}</b></span>
         <span>순매수 <b className={totals.netWon > 0 ? "wh-up" : totals.netWon < 0 ? "wh-down" : ""}>{formatWonShort(totals.netWon, true)}</b></span>
+        <span className="wh-foot-basis">표시 합계 · 누적 열 당일 전량</span>
       </div>
+
+      {activeTooltip !== null && (
+        <Popover
+          key={`${activeTooltip.tip.symbol}-${activeTooltip.tip.eventId}`}
+          anchor={hoveredAnchorRef}
+          anchorRect={() => activeTooltip.tip.anchorEl.getBoundingClientRect()}
+          placement="top"
+          follow
+          role="tooltip"
+          focus={false}
+          dismiss={false}
+          restoreFocus={false}
+          blockChartKeys={false}
+          onClose={() => {
+            hoveredAnchorRef.current = null;
+            setHoveredTip(null);
+          }}
+          className="ui-tooltip wh-tooltip"
+          data-testid="whale-summary-tooltip"
+        >
+          <div className="wh-tt-head">
+            <span className="wh-tt-title">
+              <b>{activeTooltip.name ?? "종목명 미확인"}</b>
+              {activeTooltip.name && (
+                <span className="wh-tt-code">{activeTooltip.tip.symbol}</span>
+              )}
+            </span>
+            <span className="wh-tt-basis">당일 전량 (1천만+)</span>
+          </div>
+          <div className="wh-tt-row">
+            <span>총 매수</span>
+            <span className="wh-up wh-tt-val">
+              {formatWonShort(activeTooltip.summary.buyWon)} ({activeTooltip.summary.buyCount}회)
+            </span>
+          </div>
+          <div className="wh-tt-row">
+            <span>총 매도</span>
+            <span className="wh-down wh-tt-val">
+              {formatWonShort(activeTooltip.summary.sellWon)} ({activeTooltip.summary.sellCount}회)
+            </span>
+          </div>
+          <div className="wh-tt-row">
+            <span>당일 순매수</span>
+            <span
+              className={`wh-tt-val ${
+                activeTooltip.summary.netWon > 0 ? "wh-up" : activeTooltip.summary.netWon < 0 ? "wh-down" : ""
+              }`}
+            >
+              {formatWonShort(activeTooltip.summary.netWon, true)}
+            </span>
+          </div>
+          <div className="wh-tt-row">
+            <span>총 거래대금 · 횟수</span>
+            <span className="wh-tt-val">
+              {formatWonShort(activeTooltip.summary.totalWon)} · {activeTooltip.summary.totalCount}회
+            </span>
+          </div>
+          <div className="wh-tt-bar" aria-hidden="true">
+            <span className="wh-ratio-buy" style={{ width: `${activeTooltip.summary.buyPct}%` }} />
+            <span className="wh-ratio-sell" style={{ width: `${100 - activeTooltip.summary.buyPct}%` }} />
+          </div>
+          <div className="wh-tt-foot">
+            매수 비중 {activeTooltip.summary.buyPct}% · 최근 체결가 {formatPrice(activeTooltip.summary.lastPrice, false)}원
+          </div>
+        </Popover>
+      )}
     </div>
   );
 }

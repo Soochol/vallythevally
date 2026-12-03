@@ -42,7 +42,7 @@ test("상태 줄의 연결 문장, Alt+쉼표, 명령 찾기로도 열린다", a
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
 
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   await page.getByRole("option", { name: /시스템 설정/ }).click();
   await expect(dialog(page)).toBeVisible();
 });

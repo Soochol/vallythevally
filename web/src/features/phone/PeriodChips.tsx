@@ -1,12 +1,17 @@
 import { useCallback, useLayoutEffect, useId, useRef, useState } from "react";
 import type { Period } from "../../api/generated/Period";
+import { isPastViewPeriod } from "../../chart/jumpBadge";
 import { keyTitle } from "../../lib/hotkeys";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { PERIOD_LABEL } from "../../lib/symbol";
+import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { type ChartWindowState, useLayoutStore } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { toggleIndicatorAdd } from "../indicator-command/open";
-import { IndicatorIcon } from "../icons";
+import { CalendarIcon, IndicatorIcon } from "../icons";
 import { RadioMenu } from "../menu/RadioMenu";
+import { CellJumpCalendar } from "../workspace/ChartJumpChip";
 
 const CHIPS = ["5m", "10m", "15m", "60m", "D", "W", "M", "Q", "Y"] as const satisfies readonly Period[];
 const MENU = ["1m", "3m", "30m"] as const satisfies readonly Period[];
@@ -21,13 +26,19 @@ const CHIP =
 export function PeriodChips({ cell }: { cell: ChartWindowState }) {
   const setPeriod = useLayoutStore((s) => s.setPeriod);
   const keys = useActionKeys();
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const jumpBadge = useJumpBadge(cell.id);
+  const calOpen = useJumpCalendarOpen(cell.id);
+  const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
   const [menuOpen, setMenuOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const navigation = useRef<HTMLElement>(null);
+  const calBtnRef = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
   const hintId = useId();
+  const showCalendarTrigger = isPastViewPeriod(cell.period) && jumpBadge === null;
 
   useLayoutEffect(() => {
     const nav = navigation.current;
@@ -101,6 +112,24 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
           </button>
         ))}
       </nav>
+      {showCalendarTrigger && (
+        <button
+          ref={calBtnRef}
+          type="button"
+          data-jump-cal-trigger={cell.id}
+          aria-label="과거 날짜 선택"
+          aria-haspopup="dialog"
+          aria-expanded={calOpen}
+          title={keyTitle("과거 날짜 선택", keys, "jumpCalendar")}
+          className="mb-2 mr-1.5 grid h-11 w-11 flex-none place-items-center rounded-full border border-line text-text phone-land:mb-0 phone-land:mr-1.5"
+          onClick={() => {
+            useSelectionStore.getState().setActiveCell(cell.id);
+            toggleCalendar(cell.id);
+          }}
+        >
+          <CalendarIcon size={16} />
+        </button>
+      )}
       <button
         type="button"
         aria-haspopup="dialog"
@@ -112,6 +141,9 @@ export function PeriodChips({ cell }: { cell: ChartWindowState }) {
       >
         <IndicatorIcon />
       </button>
+      {isPhone && showCalendarTrigger && calOpen && (
+        <CellJumpCalendar cellId={cell.id} anchor={calBtnRef} selectedDate={null} />
+      )}
       <span id={hintId} hidden>
         길게 누르면 1분, 3분, 30분
       </span>

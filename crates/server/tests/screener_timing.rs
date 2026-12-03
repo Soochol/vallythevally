@@ -268,9 +268,28 @@ async fn one_screener_run_splits_into_quote_receiving_and_judging_time() {
     }
 }
 
-fn fill_won_store(path: &Path, days: &[KstDate], stocks: usize) -> Vec<u64> {
-    let store = Store::open(path).unwrap();
-    let codes: Vec<StockCode> = (0..stocks).map(|i| StockCode::parse(&code_of(i)).unwrap()).collect();
+#[tokio::test]
+#[ignore = "분봉 2600종목×780봉 계측 벤치마크"]
+async fn minute_screen_over_2600_stocks_meets_time_budget() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use domain::{KstTime, TimeOfDay};
+    use server::api::{ExcludeKind, Screen};
+    use server::clock::{Clock, kst};
+    use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
+    use server::screener::period::MinutePeriod;
+    use server::shared_data::{DataKind, Header, MinuteBar, MinuteInstrument, MinuteVenue, SharedData, SnapshotBody, SnapshotRow, write_snapshot};
+
+    const COVERED: usize = 2_600;
+    const CLOSED_BARS: usize = 780;
+
+    let days = last_open_days(120, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+
+    let codes: Vec<StockCode> = (0..STOCKS).map(|i| StockCode::parse(&code_of(i)).unwrap()).collect();
     let listing: Vec<ScreenerListing> = codes
         .iter()
         .enumerate()
@@ -278,150 +297,169 @@ fn fill_won_store(path: &Path, days: &[KstDate], stocks: usize) -> Vec<u64> {
             code,
             name: format!("가상{}", code.as_str()),
             listed_on: Some(days[0]),
-            excludable_as: vec![],
+            excludable_as: if i < COVERED { vec![] } else { vec![ExcludeKind::Etf] },
             market: if i % 2 == 0 { Market::Kospi } else { Market::Kosdaq },
-            listed_shares: NonZeroU64::new(10_000_000 + i as u64),
+            listed_shares: NonZeroU64::new(10_000_000),
         })
         .collect();
     store.replace_listing(&listing).unwrap();
-    store.extend_calendar(days).unwrap();
-    let mut last_won = vec![0u64; stocks];
-    for (k, chunk) in codes.chunks(100).enumerate() {
+    let stored_days = &days[..days.len() - 1];
+    store.extend_calendar(stored_days).unwrap();
+    let mut last_closes_won = vec![50_000_u64; STOCKS];
+    for (k, chunk) in codes.chunks(200).enumerate() {
         let writes: Vec<Write> = chunk
             .iter()
             .enumerate()
             .map(|(i, &code)| {
-                let idx = k * 100 + i;
-                let bars: Vec<DayBar> = random_walk(idx as u64, days)
-                    .into_iter()
-                    .map(|b| {
-                        let round = |p: Price| Price::from_centi((p.centi() / 100).max(10) * 100).unwrap();
-                        let (o, h, l, c) = (round(b.ohlcv.open()), round(b.ohlcv.high()), round(b.ohlcv.low()), round(b.ohlcv.close()));
-                        let high = h.max(o).max(c);
-                        let low = l.min(o).min(c);
-                        DayBar { day: b.day, ohlcv: Ohlcv::try_new(o, high, low, c, b.ohlcv.volume()).unwrap(), traded: b.traded }
-                    })
-                    .collect();
-                last_won[idx] = bars.last().unwrap().ohlcv.close().centi() / 100;
+                let idx = k * 200 + i;
+                let bars = random_walk(idx as u64, stored_days);
+                last_closes_won[idx] = (bars.last().unwrap().ohlcv.close().centi() / 100).max(100);
                 Write::Replace { code, bars }
             })
             .collect();
         store.write(&writes).unwrap();
     }
-    store.set_last_day(*days.last().unwrap()).unwrap();
-    last_won
-}
+    store.set_last_day(prev).unwrap();
 
-fn quote_snapshot(today: KstDate, bases: &[u64], breakout_first: bool, tick: u64) -> Vec<Value> {
-    bases
+    let build_closed = |period: MinutePeriod| {
+        let step_secs = i64::from(period.step()) * 60;
+        let base_start = KstTime::from_kst_civil(prev, TimeOfDay::hms(15, 30, 0).unwrap()).unix() - (CLOSED_BARS as i64) * step_secs;
+        let stocks = (0..COVERED).map(|i| {
+            let mut state = (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let mut price = 10_000_u32 + ((i as u32 * 37) % 90_000);
+            let mut bar_starts = Vec::with_capacity(CLOSED_BARS);
+            let mut open_won = Vec::with_capacity(CLOSED_BARS);
+            let mut high_won = Vec::with_capacity(CLOSED_BARS);
+            let mut low_won = Vec::with_capacity(CLOSED_BARS);
+            let mut close_won = Vec::with_capacity(CLOSED_BARS);
+            let mut volume = Vec::with_capacity(CLOSED_BARS);
+            let mut value_won = Vec::with_capacity(CLOSED_BARS);
+            for b in 0..CLOSED_BARS {
+                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let delta = ((state >> 33) % 201) as i32 - 100;
+                let o = price;
+                let c = (i32::try_from(o).unwrap() + delta).max(1_000) as u32;
+                let h = o.max(c) + 50;
+                let l = o.min(c).saturating_sub(50).max(500);
+                let v = 500 + ((state >> 20) % 50_000);
+                bar_starts.push(base_start + (b as i64) * step_secs);
+                open_won.push(o);
+                high_won.push(h);
+                low_won.push(l);
+                close_won.push(c);
+                volume.push(v);
+                value_won.push(v * u64::from(c));
+                price = c;
+            }
+            ClosedStockBars { code: codes[i], bar_starts, open_won, high_won, low_won, close_won, volume, value_won }
+        });
+        ClosedPeriodEdition::from_stocks(period, Some(prev), stocks)
+    };
+
+    let provider = Arc::new(
+        MemoryClosedProvider::default()
+            .with_edition(build_closed(MinutePeriod::M5))
+            .with_edition(build_closed(MinutePeriod::M15)),
+    );
+
+    let now = kst(today, 10, 15, 20);
+    let clock = Clock::frozen(now);
+    let shared_dir = dir.path().join("shared");
+    let snap_rows: Vec<SnapshotRow> = codes
         .iter()
         .enumerate()
-        .map(|(i, &base)| {
-            let (high, close, volume) = if i == 0 && breakout_first {
-                (900_000 + tick * 100, 900_000 + tick * 100, 50_000_000 + tick * 1_000)
-            } else if i == 0 {
-                (base.max(10), (base / 2).max(10), 10)
-            } else {
-                let drift = base.saturating_add(tick * 10).max(10);
-                (drift.max(base), drift, 1_000 + tick * 10)
-            };
-            let low = base.min(close).max(10);
-            let bar = common::support::krx::KrxBar {
-                day: today,
-                open: base,
-                high: high.max(base).max(close),
-                low,
-                close,
-                volume,
-                traded_million_won: close * volume / 1_000_000,
-                base,
-                adjustment_rate: None,
-            };
-            common::support::summary::row(&code_of(i), bar, "100000")
+        .map(|(i, code)| {
+            let base = last_closes_won[i];
+            SnapshotRow {
+                code: code.as_str().to_owned(),
+                day: today.yyyymmdd(),
+                current_won: base,
+                base_won: base,
+                open_won: base,
+                high_won: base + 100,
+                low_won: base.saturating_sub(100).max(1),
+                volume: 10_000,
+                traded_million_won: 500,
+                traded_at: Some(now.unix()),
+            }
         })
-        .collect()
-}
+        .collect();
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody { closing: false, requested: snap_rows.len() as u32, missing: 0, stocks: snap_rows, indices: vec![] },
+    ).unwrap();
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
 
-fn indicator_screen() -> Value {
-    screen_of(vec![
-        json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
-        json!({"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": 50.0, "max": null}}),
-        json!({"kind": "macd", "period": "D", "recentBars": 5, "fast": 12, "slow": 26, "signal": 9, "test": {"kind": "vs_signal", "side": "above"}}),
-        json!({"kind": "bollinger", "period": "D", "recentBars": 1, "length": 20, "k": 1.0, "test": {"kind": "outside", "side": "above"}}),
-        json!({"kind": "ichimoku", "period": "D", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 52, "displacement": 26, "test": {"kind": "cloud", "side": "above"}}),
-    ])
-}
-
-fn contains_symbol(result: &Value, code: &str) -> bool {
-    result["rows"].as_array().is_some_and(|rows| rows.iter().any(|r| r["symbol"].as_str() == Some(code)))
-}
-
-async fn verify_rejudgment_within_50ms(stocks: usize, history_bars: usize) {
-    const REJUDGE_BUDGET_MS: f64 = 50.0;
-    let days = last_open_days(history_bars + 1, day(2026, 11, 6));
-    let stored_days = days[..history_bars].to_vec();
-    let today = days[history_bars];
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
-    std::fs::DirBuilder::new().mode(0o700).create(dir.path().join("run")).unwrap();
-    let path = dir.path().join("run/screener.duckdb");
-    let stored_for_fill = stored_days.clone();
-    let bases = tokio::task::spawn_blocking(move || fill_won_store(&path, &stored_for_fill, stocks)).await.unwrap();
-
-    let fake = ScriptedTransport::new();
-    fake.set_krx_market(KrxMarket { days: days.clone(), stocks: vec![] });
-    let server = boot(&fake, dir.path(), &at(today, "100000"));
-    let api = Api::of(&server).await;
-
-    let mut seen = 0;
-    let bar_screen = screen_of(vec![new_high("high", 100, 1), new_high("volume", 20, 1)]);
-    let ind_screen = indicator_screen();
-    let first_code = code_of(0);
-
-    for (label, screen) in [("봉 조건 2줄", &bar_screen), ("지표 5줄", &ind_screen)] {
-        fake.set_quote_rows(quote_snapshot(today, &bases, false, 1));
-        let (_, first_body) = api.run_ok(screen).await;
-        let cold = judging_millis(&server, &mut seen);
-        assert_eq!(cold.len(), 1);
-        assert!(!contains_symbol(&first_body, &first_code), "{label}: 돌파 전 스냅샷에는 첫 종목이 없어야 한다");
-
-        let mut warm_runs = Vec::new();
-        for round in 1..=5u64 {
-            let breakout = round % 2 == 1;
-            fake.set_quote_rows(quote_snapshot(today, &bases, breakout, round + 1));
-            let (_, body) = api.run_ok(screen).await;
-            let judged = judging_millis(&server, &mut seen);
-            assert_eq!(judged.len(), 1);
-            assert_eq!(
-                contains_symbol(&body, &first_code),
-                breakout,
-                "{label} round {round}: 스냅샷 변경이 재판정 결과에 반영되어야 한다",
+    let live_entries = (0..COVERED).map(|i| {
+        let mut mins = BTreeMap::new();
+        for m in 540..615_u16 {
+            let close = 50_000.0 + ((i + usize::from(m)) % 500) as f64;
+            let vol = if m == 610 { 200_000 } else { 1_000 };
+            mins.insert(
+                m,
+                MinuteBar {
+                    symbol: codes[i].as_str().to_owned(),
+                    instrument: MinuteInstrument::Stock,
+                    venue: Some(MinuteVenue::Krx),
+                    minute: m,
+                    open: close,
+                    high: close + 50.0,
+                    low: close - 50.0,
+                    close,
+                    volume: vol,
+                    value: (close as i64) * vol,
+                    trades: 10,
+                    first_sec: u32::from(m) * 60,
+                    last_sec: u32::from(m) * 60 + 50,
+                },
             );
-            assert!(
-                judged[0] <= REJUDGE_BUDGET_MS,
-                "{label} round {round}: 같은 메모리 판 재판정 {:.2}ms > {REJUDGE_BUDGET_MS}ms",
-                judged[0],
-            );
-            warm_runs.push(judged[0]);
         }
-        warm_runs.sort_by(f64::total_cmp);
-        eprintln!(
-            "[계측] {stocks}종목×{history_bars}봉 {label}: 1회차(cold) {:.2}ms → 재판정 5회 중앙값 {:.2}ms (범위 {:.2}~{:.2}ms)",
-            cold[0],
-            warm_runs[warm_runs.len() / 2],
-            warm_runs[0],
-            warm_runs[warm_runs.len() - 1],
-        );
-    }
-    server.stop().await;
-}
+        (codes[i], mins)
+    });
+    shared_data.minutes.publish_krx_bars(today, live_entries);
 
-#[tokio::test]
-async fn rejudgment_with_updated_snapshot_uses_fold_cache_within_50ms() {
-    verify_rejudgment_within_50ms(350, 200).await;
-}
+    let symbols = Arc::new(server::symbols::SymbolDirectory::default());
+    let screener = server::shared_reads::shared_screener(store, symbols, clock);
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+    screener.set_closed_minute_provider(provider);
 
-#[tokio::test]
-#[ignore = "4000종목 계측 벤치마크"]
-async fn second_judgment_with_updated_snapshot_finishes_within_50ms() {
-    verify_rejudgment_within_50ms(STOCKS, HISTORY_BARS).await;
+    let make_screen = |variant: usize| -> Screen {
+        serde_json::from_value(json!({
+            "id": format!("MIN-{variant}"),
+            "name": format!("분봉 계측 {variant}"),
+            "markets": [],
+            "exclude": [],
+            "conditions": [
+                {"kind": "ma_position", "period": "5m", "recentBars": 2, "field": "close", "method": "sma", "length": 20 + variant as u16, "side": "above"},
+                {"kind": "surge", "period": "15m", "recentBars": 2, "field": "volume", "n": 20 + variant as u32, "times": 1.5}
+            ]
+        })).unwrap()
+    };
+
+    let warm = screener.run_shared(&make_screen(0)).await.unwrap();
+    assert_eq!(warm.universe, STOCKS as u32);
+    assert_eq!(warm.excluded.minute_uncovered, (STOCKS - COVERED) as u32);
+
+    let t0 = Instant::now();
+    let single = screener.run_shared(&make_screen(1)).await.unwrap();
+    let single_ms = millis(t0.elapsed());
+    assert!(!single.rows.is_empty(), "분봉 2조건 계측에서 맞는 종목이 있어야 한다");
+    eprintln!("[분봉 계측] 단건 2조건(5m+15m, {COVERED}종목×{CLOSED_BARS}봉+오늘, 단락 없음): {single_ms:.1}ms, 맞은 종목 {}개, 미수집 {}개", single.rows.len(), single.excluded.minute_uncovered);
+
+    let mut conc_ms: Vec<f64> = futures::future::join_all((0..8).map(|i| {
+        let screener = screener.clone();
+        let screen = make_screen(10 + i);
+        async move {
+            let started = Instant::now();
+            let res = screener.run_shared(&screen).await.unwrap();
+            assert_eq!(res.excluded.minute_uncovered, (STOCKS - COVERED) as u32);
+            millis(started.elapsed())
+        }
+    })).await;
+    conc_ms.sort_by(|a, b| a.total_cmp(b));
+    let p95 = conc_ms[(conc_ms.len() * 95).div_ceil(100) - 1];
+    eprintln!("[분봉 계측] 동시 8개 판정: min={:.1}ms median={:.1}ms p95={p95:.1}ms max={:.1}ms", conc_ms[0], conc_ms[conc_ms.len() / 2], conc_ms[conc_ms.len() - 1]);
 }

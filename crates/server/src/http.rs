@@ -71,13 +71,14 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
+    tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shutdown {
     pub(crate) fn new() -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
-        Self { signal, active_ws }
+        Self { signal, active_ws, tasks: std::sync::Mutex::new(Vec::new()) }
     }
 }
 
@@ -108,6 +109,20 @@ impl AppState {
     pub async fn wait_for_ws_drain(&self, timeout: Duration) {
         let mut active = self.shutdown.active_ws.subscribe();
         let _ = tokio::time::timeout(timeout, active.wait_for(|count| *count == 0)).await;
+    }
+
+    pub fn register_shutdown_task(&self, task: tokio::task::JoinHandle<()>) {
+        self.shutdown.tasks.lock().expect("shutdown tasks 잠금").push(task);
+    }
+
+    pub async fn wait_for_shutdown_tasks(&self, timeout: Duration) {
+        let tasks = std::mem::take(&mut *self.shutdown.tasks.lock().expect("shutdown tasks 잠금"));
+        let _ = tokio::time::timeout(timeout, async move {
+            for task in tasks {
+                let _ = task.await;
+            }
+        })
+        .await;
     }
 }
 
@@ -140,6 +155,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::fresh_walls::routes())
         .merge(crate::micro_series::routes())
         .merge(crate::premarket::routes())
+        .merge(crate::expected_history::routes())
         .merge(crate::rankings::routes())
         .merge(crate::market_overview::routes())
         .merge(crate::etf::routes())

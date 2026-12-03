@@ -101,6 +101,13 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
       },
     );
     scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/expected-history$/.test(url.pathname),
+      (request) => {
+        const symbol = decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "");
+        return { body: { symbol, day: "2026-11-09", asOf: 0, sessions: [] } };
+      },
+    );
+    scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/premarket\/days$/.test(url.pathname),
       (request) => {
         const symbol = decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "");
@@ -224,7 +231,7 @@ export { expect };
 
 export const pollSaved = <T>(generator: () => T | Promise<T>, options: { message?: string; timeout?: number } = {}) => expect.poll(generator, { ...options, intervals: [50] });
 
-export const SEARCH_BUTTON_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
+export const SEARCH_BUTTON_TITLE = "종목 검색 (/)";
 
 export const cell = (page: Page, n = 1): Locator => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
 

@@ -119,8 +119,6 @@ export class ViBook {
       case "vi_reset":
         this.clear();
         return;
-      case "vi_expected_snapshot":
-        return;
     }
   }
 

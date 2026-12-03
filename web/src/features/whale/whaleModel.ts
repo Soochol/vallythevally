@@ -1,10 +1,11 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import type { WhaleSide } from "../../api/generated/WhaleSide";
+import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
+import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 
-export type WhaleViewMode = "stream" | "rank";
 export type WhaleSideFilter = "all" | WhaleSide;
-export type WhaleRankSort = "count" | "net" | "total";
+export type WhaleSort = "latest" | "net" | "count" | "total";
 
 export interface WhalePreset {
   readonly key: string;
@@ -13,6 +14,7 @@ export interface WhalePreset {
 }
 
 export const WHALE_MIN_PRESETS: readonly WhalePreset[] = Object.freeze([
+  { key: "10m", label: "1천", minWon: 10_000_000 },
   { key: "30m", label: "3천", minWon: 30_000_000 },
   { key: "50m", label: "5천", minWon: 50_000_000 },
   { key: "100m", label: "1억", minWon: 100_000_000 },
@@ -22,9 +24,7 @@ export const WHALE_MIN_PRESETS: readonly WhalePreset[] = Object.freeze([
 
 export const DEFAULT_WHALE_MIN_WON = 100_000_000;
 
-export interface WhaleRankRow {
-  readonly symbol: SymbolCode;
-  readonly name: string;
+export interface WhaleDaySummary {
   readonly buyCount: number;
   readonly sellCount: number;
   readonly totalCount: number;
@@ -32,46 +32,64 @@ export interface WhaleRankRow {
   readonly sellWon: number;
   readonly totalWon: number;
   readonly netWon: number;
+  readonly buyPct: number;
   readonly lastPrice: number;
   readonly lastAt: number;
 }
 
-export interface WhaleStreamColumns {
+export interface WhaleTableColumns {
   readonly compactTime: boolean;
   readonly timeWidth: number;
+  readonly priceWidth: number;
+  readonly amountWidth: number;
+  readonly netWidth: number;
+  readonly countWidth: number;
+  readonly pinWidth: number;
   readonly showPrice: boolean;
-  readonly showNet: boolean;
   readonly showCount: boolean;
 }
 
-export interface WhaleRankColumns {
-  readonly showPrice: boolean;
-  readonly showTotal: boolean;
+export interface WhaleFilterOptions {
+  readonly minWon: number;
+  readonly side: WhaleSideFilter;
+  readonly query: string;
+  readonly focusedSymbol: SymbolCode | null;
+  readonly nameOf: (code: SymbolCode) => string;
+  readonly matchedQueryCodes?: ReadonlySet<SymbolCode>;
 }
 
-const STREAM_NAME_MIN = 96;
-const STREAM_SIDE_W = 44;
-const STREAM_AMOUNT_W = 86;
-const STREAM_PRICE_W = 74;
-const STREAM_NET_W = 82;
-const STREAM_COUNT_W = 64;
-
-export function fitWhaleStreamColumns(width: number): WhaleStreamColumns {
-  const compactTime = width < 400;
-  const timeWidth = compactTime ? 48 : 68;
-  let used = timeWidth + STREAM_NAME_MIN + STREAM_SIDE_W + STREAM_AMOUNT_W;
-  const showPrice = used + STREAM_PRICE_W <= width;
-  if (showPrice) used += STREAM_PRICE_W;
-  const showNet = showPrice && used + STREAM_NET_W <= width;
-  if (showNet) used += STREAM_NET_W;
-  const showCount = showNet && used + STREAM_COUNT_W <= width;
-  return { compactTime, timeWidth, showPrice, showNet, showCount };
+export interface WhaleRankOptions {
+  readonly minWon?: number;
+  readonly side?: WhaleSideFilter;
+  readonly query?: string;
+  readonly nameOf?: (code: SymbolCode) => string;
+  readonly matchedQueryCodes?: ReadonlySet<SymbolCode>;
+  readonly clearedAfterAt?: number | null;
+  readonly summaryBySymbol?: ReadonlyMap<SymbolCode, WhaleDaySummary>;
 }
 
-export function fitWhaleRankColumns(width: number): WhaleRankColumns {
-  const showTotal = width >= 370;
-  const showPrice = width >= 440;
-  return { showPrice, showTotal };
+export interface WhaleClearCutoff {
+  readonly at: number;
+  readonly epoch: number;
+  readonly idsAtCutoff: ReadonlySet<number>;
+}
+
+export function fitWhaleTableColumns(width: number): WhaleTableColumns {
+  const compactTime = width < WINDOW_WIDTH_STEPS.W2;
+  const timeWidth = compactTime ? 44 : 62;
+  const showPrice = width >= 420;
+  const showCount = width >= WINDOW_WIDTH_STEPS.W3;
+  return {
+    compactTime,
+    timeWidth,
+    priceWidth: 66,
+    amountWidth: 78,
+    netWidth: 92,
+    countWidth: 56,
+    pinWidth: 24,
+    showPrice,
+    showCount,
+  };
 }
 
 export function formatWhaleTime(unixSeconds: number, compact = false): string {
@@ -83,98 +101,185 @@ export function formatWhaleTime(unixSeconds: number, compact = false): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+export function createWhaleClearCutoff(
+  events: readonly WhaleEvent[],
+  summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>,
+  epoch: number,
+): WhaleClearCutoff | null {
+  let maxAt = -1;
+  for (const ev of events) {
+    if (ev.at > maxAt) maxAt = ev.at;
+  }
+  for (const summary of summaries.values()) {
+    if (summary.lastAt > maxAt) maxAt = summary.lastAt;
+  }
+  if (maxAt < 0) return null;
+  const idsAtCutoff = new Set<number>();
+  for (const ev of events) {
+    if (ev.at === maxAt) idsAtCutoff.add(ev.id);
+  }
+  return { at: maxAt, epoch, idsAtCutoff };
+}
+
+export function isWhaleEventAfterCutoff(
+  ev: WhaleEvent,
+  epoch: number,
+  cutoff: WhaleClearCutoff | null,
+): boolean {
+  if (cutoff === null) return true;
+  if (ev.at > cutoff.at) return true;
+  if (ev.at < cutoff.at) return false;
+  return epoch !== cutoff.epoch || !cutoff.idsAtCutoff.has(ev.id);
+}
+
+export function toWhaleDaySummary(
+  summary: WhaleStockSummary | undefined,
+  fallbackEvent?: WhaleEvent,
+): WhaleDaySummary {
+  if (summary) {
+    const totalCount = summary.buyCount + summary.sellCount;
+    const totalWon = summary.buyWon + summary.sellWon;
+    const buyPct = totalWon > 0 ? Math.round((summary.buyWon / totalWon) * 100) : 50;
+    return {
+      buyCount: summary.buyCount,
+      sellCount: summary.sellCount,
+      totalCount,
+      buyWon: summary.buyWon,
+      sellWon: summary.sellWon,
+      totalWon,
+      netWon: summary.netWon,
+      buyPct,
+      lastPrice: summary.lastPrice,
+      lastAt: summary.lastAt,
+    };
+  }
+  if (fallbackEvent) {
+    const isBuy = fallbackEvent.side === "buy";
+    return {
+      buyCount: isBuy ? 1 : 0,
+      sellCount: isBuy ? 0 : 1,
+      totalCount: 1,
+      buyWon: isBuy ? fallbackEvent.amountWon : 0,
+      sellWon: isBuy ? 0 : fallbackEvent.amountWon,
+      totalWon: fallbackEvent.amountWon,
+      netWon: isBuy ? fallbackEvent.amountWon : -fallbackEvent.amountWon,
+      buyPct: isBuy ? 100 : 0,
+      lastPrice: fallbackEvent.price,
+      lastAt: fallbackEvent.at,
+    };
+  }
+  return {
+    buyCount: 0,
+    sellCount: 0,
+    totalCount: 0,
+    buyWon: 0,
+    sellWon: 0,
+    totalWon: 0,
+    netWon: 0,
+    buyPct: 50,
+    lastPrice: 0,
+    lastAt: 0,
+  };
+}
+
+export function buildWhaleDaySummaries(
+  summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>,
+  events: readonly WhaleEvent[],
+): ReadonlyMap<SymbolCode, WhaleDaySummary> {
+  const map = new Map<SymbolCode, WhaleDaySummary>();
+  for (const [symbol, summary] of summaries) {
+    map.set(symbol, toWhaleDaySummary(summary));
+  }
+  for (const ev of events) {
+    if (!map.has(ev.symbol)) {
+      map.set(ev.symbol, toWhaleDaySummary(undefined, ev));
+    }
+  }
+  return map;
+}
+
 export function filterWhaleEvents(
   events: readonly WhaleEvent[],
-  minWon: number,
-  side: WhaleSideFilter,
-  query: string,
-  nameOf: (code: SymbolCode) => string,
+  options: WhaleFilterOptions,
 ): WhaleEvent[] {
-  const q = query.trim().toLowerCase();
+  const query = options.query.trim().toLowerCase();
   return events.filter((ev) => {
-    if (ev.amountWon < minWon) return false;
-    if (side !== "all" && ev.side !== side) return false;
-    if (!q) return true;
-    return ev.symbol.toLowerCase().includes(q) || nameOf(ev.symbol).toLowerCase().includes(q);
+    if (ev.amountWon < options.minWon) return false;
+    if (options.side !== "all" && ev.side !== options.side) return false;
+    if (options.focusedSymbol !== null && ev.symbol !== options.focusedSymbol) return false;
+    if (!query) return true;
+    if (options.matchedQueryCodes?.has(ev.symbol)) return true;
+    return ev.symbol.toLowerCase().includes(query) || options.nameOf(ev.symbol).toLowerCase().includes(query);
   });
 }
 
-export interface WhaleFilteredSummary {
-  readonly buyCount: number;
-  readonly sellCount: number;
-  readonly totalCount: number;
-  readonly buyWon: number;
-  readonly sellWon: number;
-  readonly totalWon: number;
-  readonly netWon: number;
-  readonly lastPrice: number;
-  readonly lastAt: number;
-}
-
-export function summarizeWhaleEvents(events: readonly WhaleEvent[]): ReadonlyMap<SymbolCode, WhaleFilteredSummary> {
-  const map = new Map<
-    SymbolCode,
-    {
-      buyCount: number;
-      sellCount: number;
-      buyWon: number;
-      sellWon: number;
-      lastPrice: number;
-      lastAt: number;
-    }
-  >();
-  for (const ev of events) {
-    let row = map.get(ev.symbol);
-    if (!row) {
-      row = {
-        buyCount: 0,
-        sellCount: 0,
-        buyWon: 0,
-        sellWon: 0,
-        lastPrice: ev.price,
-        lastAt: ev.at,
-      };
-      map.set(ev.symbol, row);
-    }
-    if (ev.side === "buy") {
-      row.buyCount += 1;
-      row.buyWon += ev.amountWon;
-    } else {
-      row.sellCount += 1;
-      row.sellWon += ev.amountWon;
-    }
-    if (ev.at >= row.lastAt) {
-      row.lastAt = ev.at;
-      row.lastPrice = ev.price;
+export function selectWhaleRows(
+  filtered: readonly WhaleEvent[],
+  sort: WhaleSort,
+  focusedSymbol: SymbolCode | null,
+  summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>,
+  rankOptions?: WhaleRankOptions,
+): readonly WhaleEvent[] {
+  if (sort === "latest" || focusedSymbol !== null) return filtered;
+  const latestBySymbol = new Map<SymbolCode, WhaleEvent>();
+  for (const ev of filtered) {
+    const prev = latestBySymbol.get(ev.symbol);
+    if (!prev || ev.at > prev.at || (ev.at === prev.at && ev.id > prev.id)) {
+      latestBySymbol.set(ev.symbol, ev);
     }
   }
-  const result = new Map<SymbolCode, WhaleFilteredSummary>();
-  for (const [symbol, row] of map) {
-    result.set(symbol, {
-      ...row,
-      totalCount: row.buyCount + row.sellCount,
-      totalWon: row.buyWon + row.sellWon,
-      netWon: row.buyWon - row.sellWon,
+
+  const minWon = rankOptions?.minWon ?? 0;
+  const side = rankOptions?.side ?? "all";
+  const query = (rankOptions?.query ?? "").trim().toLowerCase();
+  const nameOf = rankOptions?.nameOf ?? ((code: SymbolCode) => code);
+  const matchedQueryCodes = rankOptions?.matchedQueryCodes;
+  const clearedAfterAt = rankOptions?.clearedAfterAt ?? null;
+
+  for (const summary of summaries.values()) {
+    if (latestBySymbol.has(summary.symbol)) continue;
+    if (summary.buyCount + summary.sellCount === 0) continue;
+    if (clearedAfterAt !== null && summary.lastAt <= clearedAfterAt) continue;
+    if (side === "buy" && summary.buyCount === 0) continue;
+    if (side === "sell" && summary.sellCount === 0) continue;
+    const relevantWon = side === "buy" ? summary.buyWon : side === "sell" ? summary.sellWon : summary.buyWon + summary.sellWon;
+    if (relevantWon < minWon) continue;
+    if (
+      query
+      && !matchedQueryCodes?.has(summary.symbol)
+      && !summary.symbol.toLowerCase().includes(query)
+      && !nameOf(summary.symbol).toLowerCase().includes(query)
+    ) {
+      continue;
+    }
+    latestBySymbol.set(summary.symbol, {
+      id: 0,
+      at: summary.lastAt,
+      symbol: summary.symbol,
+      side: summary.netWon >= 0 && summary.buyCount > 0 ? "buy" : "sell",
+      price: summary.lastPrice,
+      quantity: 0,
+      amountWon: 0,
     });
   }
-  return result;
-}
 
-export function aggregateWhaleRows(
-  events: readonly WhaleEvent[],
-  sort: WhaleRankSort,
-  nameOf: (code: SymbolCode) => string,
-): WhaleRankRow[] {
-  const summarized = summarizeWhaleEvents(events);
-  const rows: WhaleRankRow[] = Array.from(summarized.entries(), ([symbol, row]) => ({
-    symbol,
-    name: nameOf(symbol),
-    ...row,
-  }));
+  const rows = Array.from(latestBySymbol.values());
+  const summaryMap = rankOptions?.summaryBySymbol ?? buildWhaleDaySummaries(summaries, rows);
   rows.sort((a, b) => {
-    if (sort === "net") return b.netWon - a.netWon || b.totalWon - a.totalWon;
-    if (sort === "total") return b.totalWon - a.totalWon || b.totalCount - a.totalCount;
-    return b.totalCount - a.totalCount || b.totalWon - a.totalWon;
+    const sa = summaryMap.get(a.symbol) ?? toWhaleDaySummary(summaries.get(a.symbol), a);
+    const sb = summaryMap.get(b.symbol) ?? toWhaleDaySummary(summaries.get(b.symbol), b);
+    switch (sort) {
+      case "net":
+        return sb.netWon - sa.netWon || sb.totalWon - sa.totalWon || b.at - a.at || b.id - a.id;
+      case "count":
+        return sb.totalCount - sa.totalCount || sb.totalWon - sa.totalWon || b.at - a.at || b.id - a.id;
+      case "total":
+        return sb.totalWon - sa.totalWon || sb.totalCount - sa.totalCount || b.at - a.at || b.id - a.id;
+      default: {
+        const exhaustive: never = sort;
+        return exhaustive;
+      }
+    }
   });
   return rows;
 }

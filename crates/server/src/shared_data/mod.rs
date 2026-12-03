@@ -3,6 +3,7 @@ mod feed;
 mod format;
 mod micro_live;
 mod minute;
+pub mod minute_closed;
 mod quote_minutes;
 mod rankings;
 mod overview;
@@ -12,6 +13,7 @@ mod symbols;
 mod themes;
 mod trade_minute;
 mod vi;
+mod whales;
 mod write;
 
 use std::path::{Path, PathBuf};
@@ -26,6 +28,10 @@ pub use micro_live::{
     daily_micro_live_dir, daily_micro_live_path, kst_date_yyyymmdd, read_micro_live_file, write_micro_live,
 };
 pub use minute::{CELL_MINUTES, MinuteBar, MinuteBarKey, MinuteBook, MinuteCell, MinuteCells, MinuteInstrument, MinuteSeries, MinuteTrade, MinuteVenue, minute_path};
+pub use minute_closed::{
+    CLOSED_MINUTE_FORMAT_VERSION, ClosedBar, ClosedDayBars, ClosedMinutePeriod, ClosedPeriodDays, ClosedVolume, aggregate_day, available_days, closed_day_dir as closed_minute_day_dir,
+    closed_period_path, closed_root, decode_day, encode_day, read_day, read_period, read_period_before,
+};
 pub use quote_minutes::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, CurrentQuotes, Ladder, LadderBandTotals, LevelQty, LiveQuoteWriter, QuoteDay, QuoteMinute, QuoteMinuteBuilder, SideBandTotals, VenueQuote, closed_day_dir, live_day_dir,
     live_quote_days_for_stock, live_quote_stock_keys, quote_days, read_quote_day, write_closed_quotes,
@@ -45,6 +51,10 @@ pub use symbols::{ListedRow, SymbolsBody, directory_of};
 pub use themes::{IntradayThemesBody, ThemeEntry, ThemesBody};
 pub use trade_minute::{TradeMinuteLine, read_trade_minute_file, trade_minute_path};
 pub use vi::{ViEventRow, ViEventsBody};
+pub use whales::{
+    KeyedWhaleRecord, WHALES_FOLDER, WHALE_MIN_AMOUNT_WON, WHALE_RETENTION_DAYS, WhaleDayPoll, WhaleDayTailer, WhaleLogCursor, WhaleLogPoll, WhaleLogRecord, WhaleLogSide, WhaleLogVenue,
+    WhaleLogWriter, list_whale_key_files, local_whale_log_path, prune_old_whale_dirs, prune_old_whale_files, read_whale_log_file, whale_log_path, whales_day_dir, whales_root_dir,
+};
 
 use domain::{Feed as DomainFeed, KstDate, KstTime, Venue};
 
@@ -229,7 +239,7 @@ impl SharedData {
             DataKind::SnapshotNxt => self.snapshot_nxt.current().is_some(),
             DataKind::Minute => self.minutes.day().is_some(),
             DataKind::Rankings => self.rankings.current().is_some(),
-            DataKind::QuoteMinutes | DataKind::TradeMinute => false,
+            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => false,
         }
     }
 
@@ -360,6 +370,7 @@ impl SharedData {
             DataKind::Minute => self.minutes.errors(),
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
+            DataKind::MinuteClosed => 0,
             DataKind::Symbols => self.symbols.errors(),
         }
     }
@@ -378,6 +389,7 @@ impl SharedData {
             DataKind::Minute => None,
             DataKind::QuoteMinutes => None,
             DataKind::TradeMinute => None,
+            DataKind::MinuteClosed => None,
             DataKind::Symbols => self.symbols.age_secs(now),
         }
     }

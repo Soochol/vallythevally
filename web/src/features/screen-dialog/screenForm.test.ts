@@ -10,6 +10,8 @@ import {
   type ConditionErrors,
   checkCondition,
   checkDraft,
+  draftMinuteBars,
+  draftNeededBars,
   draftOf,
   editCondition,
   excludesIn,
@@ -20,6 +22,7 @@ import {
   removeCondition,
   removeMaLine,
   type ScreenDraft,
+  setMinuteBars,
   toggleExclude,
   toggleMarket,
   withScreen,
@@ -470,4 +473,28 @@ test("드래그 순서 변경은 양방향·자기 자신·없는 행을 안전�
   expect(draft.conditions.map((c) => c.key)).toEqual([0, 1, 2]);
   expect(placeCondition(draft, 0, 0)).toBe(draft);
   expect(placeCondition(draft, 9, 0)).toBe(draft);
+});
+
+test("분봉 조건은 보관 봉 수 상한을 넘으면 차단하고, 분봉 기준 옵션과 기본 주기를 유지한다", () => {
+  const minuteDraft = addCondition(draftOf(null), "5m");
+  expect(conditionOf(minuteDraft.conditions[0]!)).toEqual({ kind: "new_high", period: "5m", recentBars: 1, field: "high", n: 60 });
+  expect(draftNeededBars(minuteDraft.conditions[0]!)).toBe(60);
+
+  const tradeHighOnMinute = changeKind(minuteDraft, 0, "volume_high");
+  expect(conditionOf(tradeHighOnMinute.conditions[0]!)).toEqual({ kind: "new_high", period: "5m", recentBars: 1, field: "volume", n: 60 });
+
+  const over = { ...minuteDraft.conditions[0]!, n: "770", recentBars: "2" };
+  expect(draftNeededBars(over)).toBe(771);
+  expect(errorsIn(over)).toEqual({ n: "5분봉 조건은 필요 봉 수(771봉)가 보관한 5분봉(약 770봉, 10거래일)보다 깁니다" });
+
+  const withCurrent = setMinuteBars(named(minuteDraft), "current");
+  expect(draftMinuteBars(withCurrent)).toBe("current");
+  const checkedCurrent = checkDraft(withCurrent, "m1", []);
+  expect(checkedCurrent.ok && checkedCurrent.screen.minuteBars).toBe("current");
+  if (checkedCurrent.ok) expect(draftOf(checkedCurrent.screen).minuteBars).toBe("current");
+
+  const backConfirmed = setMinuteBars(withCurrent, "confirmed");
+  expect(draftMinuteBars(backConfirmed)).toBe("confirmed");
+  const checkedConfirmed = checkDraft(backConfirmed, "m1", []);
+  expect(checkedConfirmed.ok && checkedConfirmed.screen.minuteBars).toBeUndefined();
 });

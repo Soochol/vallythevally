@@ -11,7 +11,7 @@ import { Switch } from "../ui/Switch";
 export const INPUT = "draw-input";
 export function ColorInput({ label, value, compact = false, onChange }: { label: string; value: string; compact?: boolean; onChange(v: string): void }) {
   const color = drawingColor(value);
-  return <ColorPicker label={label} value={color} rawValue={value} live compact={compact} onChange={onChange} onRevert={onChange} />;
+  return <ColorPicker label={label} value={color} rawValue={value} compact={compact} onChange={onChange} onRevert={onChange} />;
 }
 function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return <Switch label={label} ariaLabel={label} checked={checked} className="draw-toggle" onChange={onChange} />;

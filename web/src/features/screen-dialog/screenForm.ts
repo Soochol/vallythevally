@@ -9,13 +9,14 @@ import type { MaMethod } from "../../api/generated/MaMethod";
 import type { MaOrder } from "../../api/generated/MaOrder";
 import type { MacdTest } from "../../api/generated/MacdTest";
 import type { Market } from "../../api/generated/Market";
+import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { PriceField } from "../../api/generated/PriceField";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { KINDS } from "../../chart/indicators/kinds";
-import { type ConditionKind, excludedInOrder, isBarCondition, UNIT } from "../../lib/screener";
+import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, isBarCondition, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
 const MAX_SCREEN_NAME = 40;
@@ -59,6 +60,17 @@ export interface ScreenDraft {
   conditions: readonly ConditionDraft[];
   markets: readonly Market[];
   exclude: readonly ExcludeKind[];
+  minuteBars?: MinuteBarMode;
+}
+
+export const draftMinuteBars = (draft: ScreenDraft): MinuteBarMode => draft.minuteBars ?? "confirmed";
+
+export function setMinuteBars(draft: ScreenDraft, mode: MinuteBarMode): ScreenDraft {
+  if (mode === "confirmed") {
+    const { minuteBars: _dropped, ...rest } = draft;
+    return rest;
+  }
+  return { ...draft, minuteBars: "current" };
 }
 
 export type FieldKey =
@@ -274,7 +286,13 @@ function fieldsOf(condition: Condition): KindFields {
   }
 }
 
-const newCondition = (key: number, period: ScreenPeriod): ConditionDraft => ({ key, period, recentBars: "1", ...DEFAULTS.new_high });
+const newCondition = (key: number, period: ScreenPeriod): ConditionDraft => ({
+  key,
+  period,
+  recentBars: "1",
+  ...DEFAULTS.new_high,
+  ...(isMinutePeriod(period) ? { n: "60" } : {}),
+});
 
 export function draftOf(screen: Screen | null): ScreenDraft {
   if (!screen) return { name: "", conditions: [], markets: [], exclude: [] };
@@ -283,13 +301,19 @@ export function draftOf(screen: Screen | null): ScreenDraft {
     const line = isBarCondition(condition) ? { period: condition.period, recentBars: text(condition.recentBars) } : { period: conditions.at(-1)?.period ?? "D", recentBars: "1" };
     conditions.push({ key: conditions.length, ...line, ...fieldsOf(condition) });
   }
-  return { name: screen.name, conditions, markets: screen.markets, exclude: screen.exclude };
+  return {
+    name: screen.name,
+    conditions,
+    markets: screen.markets,
+    exclude: screen.exclude,
+    ...(screen.minuteBars === "current" ? { minuteBars: "current" } : {}),
+  };
 }
 
-export function addCondition(draft: ScreenDraft): ScreenDraft {
+export function addCondition(draft: ScreenDraft, period?: ScreenPeriod): ScreenDraft {
   if (draft.conditions.length >= MAX_CONDITIONS) return draft;
   const key = Math.max(-1, ...draft.conditions.map((c) => c.key)) + 1;
-  return { ...draft, conditions: [...draft.conditions, newCondition(key, draft.conditions.at(-1)?.period ?? "D")] };
+  return { ...draft, conditions: [...draft.conditions, newCondition(key, period ?? draft.conditions.at(-1)?.period ?? "D")] };
 }
 
 export function removeCondition(draft: ScreenDraft, key: number): ScreenDraft {
@@ -315,9 +339,20 @@ export function kindChoiceOf(line: KindFields): KindChoice {
   return (Object.keys(TRADE_HIGHS) as TradeHigh[]).find((choice) => TRADE_HIGHS[choice] === line.field) ?? "new_high";
 }
 
+function defaultFieldsForPeriod(choice: ConditionKind, period: ScreenPeriod): KindFields {
+  const base = DEFAULTS[choice];
+  if (!isMinutePeriod(period)) return base;
+  if (base.kind === "new_high" || base.kind === "new_low" || base.kind === "near_extreme") return { ...base, n: "60" };
+  if (base.kind === "ma_alignment") return { ...base, lengths: ["5", "20", "60"] };
+  return base;
+}
+
 function chosenLine({ key, period, recentBars }: ConditionDraft, choice: KindChoice): ConditionDraft {
-  if (isTradeHigh(choice)) return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
-  return { key, period, recentBars, ...DEFAULTS[choice] };
+  if (isTradeHigh(choice)) {
+    if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };
+    return { key, recentBars, ...TRADE_HIGH_START, kind: "new_high", field: TRADE_HIGHS[choice] };
+  }
+  return { key, period, recentBars, ...defaultFieldsForPeriod(choice, period) };
 }
 
 export function changeKind(draft: ScreenDraft, key: number, choice: KindChoice): ScreenDraft {
@@ -423,7 +458,35 @@ class LineReader {
   }
 }
 
-export function checkCondition(line: ConditionDraft): ConditionCheck {
+function lookbackFieldKey(condition: BarCondition): FieldKey {
+  switch (condition.kind) {
+    case "new_high":
+    case "new_low":
+    case "near_extreme":
+    case "surge":
+      return "n";
+    case "change":
+      return "back";
+    case "ma_position":
+    case "rsi":
+    case "bollinger":
+      return "length";
+    case "ma_alignment":
+      return `lengths.${Math.max(0, condition.lengths.length - 1)}`;
+    case "ma_cross":
+    case "macd":
+      return "slow";
+    case "stochastic":
+      return "k";
+    case "ichimoku":
+      return "spanB";
+    case "value_range":
+    case "volume_percent":
+      return "recentBars";
+  }
+}
+
+function parseCondition(line: ConditionDraft): { reader: LineReader; condition: Condition } {
   const r = new LineReader();
   const { period } = line;
   const bars = (n: number) => `${count(n)}${UNIT[period]}`;
@@ -432,34 +495,34 @@ export function checkCondition(line: ConditionDraft): ConditionCheck {
     case "new_high":
     case "new_low": {
       const n = r.count("n", line.n);
-      return r.result({ kind: line.kind, period, recentBars: recentBars(), field: line.field, n });
+      return { reader: r, condition: { kind: line.kind, period, recentBars: recentBars(), field: line.field, n } };
     }
     case "value_range": {
       const [min, max] = r.bounds("min", "max", line.min, line.max, "non_negative", wonPlaces(line.field));
-      return r.result({ kind: "value_range", period, recentBars: recentBars(), field: line.field, min, max });
+      return { reader: r, condition: { kind: "value_range", period, recentBars: recentBars(), field: line.field, min, max } };
     }
     case "change": {
       const back = r.count("back", line.back);
       const [minPct, maxPct] = r.bounds("minPct", "maxPct", line.minPct, line.maxPct, "any");
-      return r.result({ kind: "change", period, recentBars: recentBars(), back, minPct, maxPct });
+      return { reader: r, condition: { kind: "change", period, recentBars: recentBars(), back, minPct, maxPct } };
     }
     case "near_extreme": {
       const n = r.count("n", line.n);
       const withinPct = r.number("withinPct", line.withinPct, "percent");
-      return r.result({ kind: "near_extreme", period, recentBars: recentBars(), extreme: line.extreme, n, withinPct });
+      return { reader: r, condition: { kind: "near_extreme", period, recentBars: recentBars(), extreme: line.extreme, n, withinPct } };
     }
     case "surge": {
       const n = r.count("n", line.n);
       const times = r.number("times", line.times, "positive");
-      return r.result({ kind: "surge", period, recentBars: recentBars(), field: line.field, n, times });
+      return { reader: r, condition: { kind: "surge", period, recentBars: recentBars(), field: line.field, n, times } };
     }
     case "volume_percent": {
       const minPct = r.number("minPct", line.minPct, "positive");
-      return r.result({ kind: "volume_percent", period, recentBars: recentBars(), minPct });
+      return { reader: r, condition: { kind: "volume_percent", period, recentBars: recentBars(), minPct } };
     }
     case "ma_position": {
       const length = r.length("length", line.length);
-      return r.result({ kind: "ma_position", period, recentBars: recentBars(), field: line.field, method: line.method, length, side: line.side });
+      return { reader: r, condition: { kind: "ma_position", period, recentBars: recentBars(), field: line.field, method: line.method, length, side: line.side } };
     }
     case "ma_alignment": {
       const lengths = line.lengths.map((input, i) => r.length(`lengths.${i}`, input));
@@ -467,22 +530,22 @@ export function checkCondition(line: ConditionDraft): ConditionCheck {
         const shorter = lengths[i - 1];
         if (i > 0 && shorter !== undefined && r.fine(`lengths.${i - 1}`, `lengths.${i}`) && length <= shorter) r.fail(`lengths.${i}`, `앞 이평 ${bars(shorter)}보다 길어야 합니다`);
       });
-      return r.result({ kind: "ma_alignment", period, recentBars: recentBars(), method: line.method, lengths, order: line.order });
+      return { reader: r, condition: { kind: "ma_alignment", period, recentBars: recentBars(), method: line.method, lengths, order: line.order } };
     }
     case "ma_cross": {
       const fast = line.fastLine === "close" ? null : r.length("fast", line.fast);
       const slow = r.length("slow", line.slow);
       if (fast !== null) r.shorter("fast", fast, "slow", slow, `긴 이평 ${bars(slow)}보다 짧아야 합니다`);
-      return r.result({ kind: "ma_cross", period, recentBars: recentBars(), method: line.method, fast, slow, direction: line.direction });
+      return { reader: r, condition: { kind: "ma_cross", period, recentBars: recentBars(), method: line.method, fast, slow, direction: line.direction } };
     }
     case "rsi": {
       const length = r.length("length", line.length);
       if (line.test === "range") {
         const [min, max] = r.bounds("min", "max", line.min, line.max, "percent");
-        return r.result({ kind: "rsi", period, recentBars: recentBars(), length, test: { kind: "range", min, max } });
+        return { reader: r, condition: { kind: "rsi", period, recentBars: recentBars(), length, test: { kind: "range", min, max } } };
       }
       const value = r.number("value", line.value, "percent");
-      return r.result({ kind: "rsi", period, recentBars: recentBars(), length, test: { kind: "breakout", value, direction: line.direction } });
+      return { reader: r, condition: { kind: "rsi", period, recentBars: recentBars(), length, test: { kind: "breakout", value, direction: line.direction } } };
     }
     case "macd": {
       const fast = r.length("fast", line.fast);
@@ -490,21 +553,21 @@ export function checkCondition(line: ConditionDraft): ConditionCheck {
       const signal = r.length("signal", line.signal);
       r.shorter("fast", fast, "slow", slow, `느린 기간 ${bars(slow)}보다 짧아야 합니다`);
       const test: MacdTest = line.test === "vs_signal" ? { kind: "vs_signal", side: line.side } : { kind: line.test, direction: line.direction };
-      return r.result({ kind: "macd", period, recentBars: recentBars(), fast, slow, signal, test });
+      return { reader: r, condition: { kind: "macd", period, recentBars: recentBars(), fast, slow, signal, test } };
     }
     case "stochastic": {
       const k = r.length("k", line.k);
       const d = r.length("d", line.d);
       const smooth = r.length("smooth", line.smooth);
-      if (line.test === "cross") return r.result({ kind: "stochastic", period, recentBars: recentBars(), k, d, smooth, test: { kind: "cross", direction: line.direction } });
+      if (line.test === "cross") return { reader: r, condition: { kind: "stochastic", period, recentBars: recentBars(), k, d, smooth, test: { kind: "cross", direction: line.direction } } };
       const [min, max] = r.bounds("min", "max", line.min, line.max, "percent");
-      return r.result({ kind: "stochastic", period, recentBars: recentBars(), k, d, smooth, test: { kind: "range", min, max } });
+      return { reader: r, condition: { kind: "stochastic", period, recentBars: recentBars(), k, d, smooth, test: { kind: "range", min, max } } };
     }
     case "bollinger": {
       const length = r.length("length", line.length);
       const k = r.number("k", line.k, "positive");
       const test = line.test === "outside" ? ({ kind: "outside", side: line.side } as const) : ({ kind: "cross", band: line.band, direction: line.direction } as const);
-      return r.result({ kind: "bollinger", period, recentBars: recentBars(), length, k, test });
+      return { reader: r, condition: { kind: "bollinger", period, recentBars: recentBars(), length, k, test } };
     }
     case "ichimoku": {
       const conversion = r.length("conversion", line.conversion);
@@ -512,28 +575,47 @@ export function checkCondition(line: ConditionDraft): ConditionCheck {
       const spanB = r.length("spanB", line.spanB);
       const displacement = r.length("displacement", line.displacement);
       const test = line.test === "cloud" ? ({ kind: "cloud", side: line.side } as const) : ({ kind: "cross", direction: line.direction } as const);
-      return r.result({ kind: "ichimoku", period, recentBars: recentBars(), conversion, base, spanB, displacement, test });
+      return { reader: r, condition: { kind: "ichimoku", period, recentBars: recentBars(), conversion, base, spanB, displacement, test } };
     }
     case "market_cap": {
       const [min, max] = r.bounds("min", "max", line.min, line.max, "non_negative", EOK_PLACES);
-      return r.result({ kind: "market_cap", min, max });
+      return { reader: r, condition: { kind: "market_cap", min, max } };
     }
     case "program_net_buy": {
       const days = r.count("days", line.days, MAX_MICRO_DAYS);
       const [minMillionWon, maxMillionWon] = r.bounds("minMillionWon", "maxMillionWon", line.minMillionWon, line.maxMillionWon, "any");
-      return r.result({ kind: "program_net_buy", days, minMillionWon, maxMillionWon });
+      return { reader: r, condition: { kind: "program_net_buy", days, minMillionWon, maxMillionWon } };
     }
     case "whale_net_buy": {
       const days = r.count("days", line.days, MAX_MICRO_DAYS);
       const [minMillionWon, maxMillionWon] = r.bounds("minMillionWon", "maxMillionWon", line.minMillionWon, line.maxMillionWon, "any");
-      return r.result({ kind: "whale_net_buy", days, minMillionWon, maxMillionWon });
+      return { reader: r, condition: { kind: "whale_net_buy", days, minMillionWon, maxMillionWon } };
     }
     case "vi_triggered": {
       const days = r.count("days", line.days, MAX_MICRO_DAYS);
       const minCount = r.count("minCount", line.minCount);
-      return r.result({ kind: "vi_triggered", days, minCount });
+      return { reader: r, condition: { kind: "vi_triggered", days, minCount } };
     }
   }
+}
+
+export function draftNeededBars(line: ConditionDraft): number | null {
+  const { reader, condition } = parseCondition(line);
+  if (Object.keys(reader.errors).length > 0 || !isBarCondition(condition)) return null;
+  return conditionNeededBars(condition);
+}
+
+export function checkCondition(line: ConditionDraft): ConditionCheck {
+  const { reader, condition } = parseCondition(line);
+  if (Object.keys(reader.errors).length === 0 && isBarCondition(condition) && isMinutePeriod(condition.period)) {
+    const retention = MINUTE_RETENTION[condition.period];
+    const needed = conditionNeededBars(condition);
+    if (needed > retention.bars) {
+      const name = PERIOD_NAME[condition.period];
+      reader.fail(lookbackFieldKey(condition), `${name} 조건은 필요 봉 수(${count(needed)}봉)가 보관한 ${name}(약 ${count(retention.bars)}봉, ${retention.days}거래일)보다 깁니다`);
+    }
+  }
+  return reader.result(condition);
 }
 
 function checkName(name: string): string | null {
@@ -556,7 +638,17 @@ export function checkDraft(draft: ScreenDraft, id: string, saved: readonly Scree
     return row.ok ? [row.condition] : [];
   });
   if (name === null && list === null && conditions.length === draft.conditions.length) {
-    return { ok: true, screen: { id, name: draft.name.trim(), markets: [...draft.markets], exclude: [...draft.exclude], conditions } };
+    return {
+      ok: true,
+      screen: {
+        id,
+        name: draft.name.trim(),
+        markets: [...draft.markets],
+        exclude: [...draft.exclude],
+        ...(draft.minuteBars === "current" ? { minuteBars: "current" } : {}),
+        conditions,
+      },
+    };
   }
   return { ok: false, errors: { name, list } };
 }

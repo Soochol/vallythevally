@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ExpectedHistoryDay } from "../api/generated/ExpectedHistoryDay";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
 import { type Connect, MarketSocket, type TransportEvents } from "../api/socket";
 import { ViBook } from "./viBook";
-import { MAX_EXPECTED_POINTS, MAX_EXPECTED_SESSIONS, ViExpectedStore } from "./viExpectedStore";
+import { ExpectedHistoryStore, MAX_EXPECTED_POINTS, MAX_EXPECTED_SESSIONS } from "./expectedHistory";
 
 const SAMSUNG = "005930";
 const HYNIX = "000660";
@@ -23,7 +24,7 @@ const viState = (symbol: string, patch: Partial<ViState> = {}): ViState => ({
   ...patch,
 });
 
-function setup() {
+function setup(backfill?: ExpectedHistoryDay) {
   const links: TransportEvents[] = [];
   const connect: Connect = (_url, on) => {
     links.push(on);
@@ -31,12 +32,15 @@ function setup() {
   };
   const socket = new MarketSocket({ url: () => "ws://test/api/ws", connect });
   const book = new ViBook(socket);
-  const store = new ViExpectedStore(socket, book);
+  const fetcher = vi.fn(async (): Promise<ExpectedHistoryDay> => (
+    backfill ?? { symbol: SAMSUNG, day: "2026-11-24", asOf: DAY1_1000, sessions: [] }
+  ));
+  const store = new ExpectedHistoryStore(socket, book, fetcher);
   socket.start();
   const receive = (...messages: ServerMessage[]) => {
     for (const message of messages) links.at(-1)!.message(JSON.stringify(message));
   };
-  return { socket, store, receive, drop: () => links.at(-1)!.close(), connections: () => links.length };
+  return { socket, store, fetcher, receive, drop: () => links.at(-1)!.close(), connections: () => links.length };
 }
 
 beforeEach(() => {
@@ -47,7 +51,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("records unique expected points in order, caps at 240, and ignores pre-trigger or stale timestamps", () => {
+test("records unique expected points in order, caps at MAX_EXPECTED_POINTS, and ignores pre-trigger or stale timestamps", () => {
   const { store } = setup();
   store.record(SAMSUNG, "krx", DAY1_1000, { price: 77_000, qty: 100 }, DAY1_1000 - 1);
   expect(store.get(SAMSUNG, "krx", DAY1_1000)).toEqual([]);
@@ -68,8 +72,30 @@ test("records unique expected points in order, caps at 240, and ignores pre-trig
   expect(series.at(-1)).toEqual({ t: DAY1_1000 + 10 + MAX_EXPECTED_POINTS + 10, price: 77_100 + (MAX_EXPECTED_POINTS + 10) * 100, qty: 100 + MAX_EXPECTED_POINTS + 10 });
 });
 
-test("merges server vi_expected_snapshot with local points and survives reconnect", () => {
-  const { store, receive, drop, connections } = setup();
+test("merges HTTP expected-history backfill with local points and survives reconnect", async () => {
+  const { store, receive, drop, connections } = setup({
+    symbol: SAMSUNG,
+    day: "2026-11-24",
+    asOf: DAY1_1000 + 40,
+    sessions: [
+      {
+        id: `${SAMSUNG}:krx:2026-11-24:vi:${DAY1_1000}`,
+        symbol: SAMSUNG,
+        market: "krx",
+        kind: "vi",
+        vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+        startedAt: DAY1_1000,
+        endedAt: null,
+        outcome: null,
+        points: [
+          { t: DAY1_1000 + 5, price: 77_100, qty: 200 },
+          { t: DAY1_1000 + 20, price: 77_300, qty: 300 },
+          { t: DAY1_1000 + 30, price: 77_500, qty: 400 },
+          { t: DAY1_1000 + 40, price: 77_600, qty: 500 },
+        ],
+      },
+    ],
+  });
   const listener = vi.fn();
   store.subscribe(SAMSUNG, listener);
 
@@ -82,22 +108,8 @@ test("merges server vi_expected_snapshot with local points and survives reconnec
 
   vi.advanceTimersByTime(1_000);
   expect(connections()).toBe(2);
-  receive(
-    HELLO,
-    { type: "vi_snapshot", states: [viState(SAMSUNG)] },
-    {
-      type: "vi_expected_snapshot",
-      symbol: SAMSUNG,
-      market: "krx",
-      triggeredAt: DAY1_1000,
-      points: [
-        { t: DAY1_1000 + 5, price: 77_100, qty: 200 },
-        { t: DAY1_1000 + 20, price: 77_300, qty: 300 },
-        { t: DAY1_1000 + 30, price: 77_500, qty: 400 },
-        { t: DAY1_1000 + 40, price: 77_600, qty: 500 },
-      ],
-    },
-  );
+  receive(HELLO, { type: "vi_snapshot", states: [viState(SAMSUNG)] });
+  await store.hydrate(SAMSUNG, "krx");
 
   expect(store.get(SAMSUNG, "krx", DAY1_1000)).toEqual([
     { t: DAY1_1000 + 5, price: 77_100, qty: 200 },
@@ -108,7 +120,7 @@ test("merges server vi_expected_snapshot with local points and survives reconnec
   expect(listener).toHaveBeenCalledTimes(2);
 });
 
-test("keeps cache on release, resets on next VI trigger, empty vi_snapshot, and KST day rollover", () => {
+test("keeps prior VI session on retrigger, marks inactive on empty vi_snapshot, and clears on KST day rollover", () => {
   const { store, receive } = setup();
   receive(HELLO, { type: "vi_update", state: viState(SAMSUNG) });
   store.record(SAMSUNG, "krx", DAY1_1000, { price: 77_100, qty: 200 }, DAY1_1000 + 5);
@@ -118,15 +130,16 @@ test("keeps cache on release, resets on next VI trigger, empty vi_snapshot, and 
 
   const secondTrigger = DAY1_1000 + 600;
   receive({ type: "vi_update", state: viState(SAMSUNG, { active: true, triggeredAt: secondTrigger }) });
-  expect(store.get(SAMSUNG, "krx", DAY1_1000)).toEqual([]);
+  expect(store.get(SAMSUNG, "krx", DAY1_1000)).toEqual([{ t: DAY1_1000 + 5, price: 77_100, qty: 200 }]);
   expect(store.get(SAMSUNG, "krx", secondTrigger)).toEqual([]);
 
   store.record(SAMSUNG, "krx", secondTrigger, { price: 78_000, qty: 350 }, secondTrigger + 2);
   store.record(HYNIX, "krx", secondTrigger, { price: 200_000, qty: 150 }, secondTrigger + 2);
 
   receive({ type: "vi_snapshot", states: [] });
-  expect(store.get(SAMSUNG, "krx", secondTrigger)).toEqual([]);
-  expect(store.get(HYNIX, "krx", secondTrigger)).toEqual([]);
+  expect(store.get(SAMSUNG, "krx", secondTrigger)).toEqual([{ t: secondTrigger + 2, price: 78_000, qty: 350 }]);
+  expect(store.sessionsFor(SAMSUNG).every((session) => !session.active)).toBe(true);
+  expect(store.sessionsFor(HYNIX).every((session) => !session.active)).toBe(true);
 
   store.record(SAMSUNG, "krx", DAY1_1000, { price: 77_100, qty: 200 }, DAY1_1000 + 5);
   store.record(HYNIX, "krx", DAY2_0905, { price: 201_000, qty: 100 }, DAY2_0905 + 5);

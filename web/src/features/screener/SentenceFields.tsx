@@ -1,9 +1,12 @@
 import { type RefObject, useId, useRef, useState } from "react";
-import { EXCLUDE_LABEL, isBarKind, MARKET_LABEL, NO_CONDITIONS_SENTENCE, UNIT } from "../../lib/screener";
-import { Choice, CHOICE_LABEL, fieldName, KindFields, NumberBox, PERIODS, Word, type LineUi } from "../screen-dialog/ConditionFields";
-import { addCondition, changeKind, checkCondition, editCondition, editNumber, excludesIn, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, toggleExclude, toggleMarket, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
+import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
+import { EXCLUDE_LABEL, isBarKind, isMinutePeriod, MARKET_LABEL, MINUTE_RETENTION, MINUTE_STEP, MINUTE_UNCOVERED_EXCLUDES, NO_CONDITIONS_SENTENCE, UNIT } from "../../lib/screener";
+import { CHOICE_LABEL, fieldName, KindFields, NumberBox, Word, type LineUi } from "../screen-dialog/ConditionFields";
+import { addCondition, changeKind, checkCondition, draftMinuteBars, draftNeededBars, editCondition, editNumber, excludesIn, KIND_GROUPS, MARKETS, MAX_CONDITIONS, moveCondition, placeCondition, removeCondition, setMinuteBars, toggleExclude, toggleMarket, kindChoiceOf, type ConditionDraft, type FieldKey, type KindChoice, type ScreenDraft } from "../screen-dialog/screenForm";
 import { ChevronIcon, CloseIcon, CopyIcon, GripIcon, MoreIcon, PlusIcon } from "../icons";
+import { Select } from "../menu/Select";
 import { Popover } from "../overlay/Popover";
+import { PERIOD_SELECT_OPTIONS } from "./NumberToken";
 import { ScreenerMenu } from "./ScreenerMenu";
 
 interface Props {
@@ -47,8 +50,23 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
   const own = useId();
   const ids = given ?? own;
   const [dragKey, setDragKey] = useState<number | null>(null);
+  const [customPeriod, setCustomPeriod] = useState<ScreenPeriod | null>(null);
   const full = draft.conditions.length >= MAX_CONDITIONS;
+  const effectiveDefaultPeriod = customPeriod ?? draft.conditions.at(-1)?.period ?? "D";
+  const hasMinute = draft.conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
+  const minuteMode = draftMinuteBars(draft);
+  const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
   return <div className="space-y-2">
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-2">
+      <span>기본 주기</span>
+      <Select label="기본 주기" value={effectiveDefaultPeriod} options={PERIOD_SELECT_OPTIONS} onChange={(next) => setCustomPeriod(next)} className="ui-field px-1.5" />
+      {hasMinute && (
+        <div role="group" aria-label="분봉 기준" className="ml-auto flex flex-wrap items-center gap-1">
+          <button type="button" aria-pressed={minuteMode === "confirmed"} onClick={() => onChange((d) => setMinuteBars(d, "confirmed"))} className="ui-chip">확정 봉</button>
+          <button type="button" aria-pressed={minuteMode === "current"} onClick={() => onChange((d) => setMinuteBars(d, "current"))} className="ui-chip">현재 봉 포함</button>
+        </div>
+      )}
+    </div>
     {draft.conditions.length === 0 ? <p className="text-text-3">{NO_CONDITIONS_SENTENCE}</p> : <ol aria-label="조건" className="sentence-lines space-y-1">
       {draft.conditions.map((line, index) => <li key={line.key} className="flex gap-1.5 rounded-m px-1 py-1 hover:bg-[var(--hover)]" onDragOver={(e) => { if (dragKey !== null) e.preventDefault(); }} onDrop={(e) => { e.preventDefault(); if (dragKey !== null) onChange((d) => placeCondition(d, dragKey, line.key)); setDragKey(null); }}>
         <button type="button" draggable={!locked} aria-label={`조건 ${index + 1} 순서 끌어서 바꾸기`} title="끌어서 순서 바꾸기. 행 메뉴에서도 옮길 수 있습니다." className="mt-0.5 flex h-6 flex-none cursor-grab items-center text-text-2" onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(line.key)); setDragKey(line.key); }} onDragEnd={() => setDragKey(null)}><GripIcon size={14} /></button>
@@ -62,7 +80,8 @@ export function SentenceConditions({ draft, locked, ids: given, onChange }: Prop
         ]}><MoreIcon size={14} /></ScreenerMenu>
       </li>)}
     </ol>}
-    <AddCondition disabled={full} onAdd={(kind) => onChange((d) => { const added = addCondition(d); const line = added.conditions.at(-1); return line ? changeKind(added, line.key, kind) : added; })} />
+    <AddCondition disabled={full} onAdd={(kind) => onChange((d) => { const added = addCondition(d, effectiveDefaultPeriod); const line = added.conditions.at(-1); return line ? changeKind(added, line.key, kind) : added; })} />
+    {hasUncoveredKind && <p className="text-xs text-text-3">분봉 미수집 종목(ETF·ETN 등)은 분봉 조건 실행 시 판정에서 빠집니다.</p>}
     <p className="text-xs text-text-2">모든 조건 충족 · {draft.conditions.length}/{MAX_CONDITIONS}줄 · {CONDITIONS_NOTE}</p>
   </div>;
 }
@@ -80,20 +99,34 @@ export function SentenceCondition({ ids, line, index, onChange, onKind }: LinePr
   const kindButton = useRef<HTMLButtonElement>(null);
   const [kindQuery, setKindQuery] = useState<string | null>(null);
   const ui: LineUi = { label: `조건 ${index + 1}`, base: `${ids}-condition-${line.key}`, kind: kindChoiceOf(line), errors: checked.ok ? {} : checked.errors, numberPeriod: { value: line.period, apply: (field, value, period) => onChange(editNumber(line, field, value, period)) } };
+  const isBar = isBarKind(line.kind);
+  const minutePeriod = isBar && isMinutePeriod(line.period) ? line.period : null;
+  const retention = minutePeriod ? MINUTE_RETENTION[minutePeriod] : null;
+  const needed = minutePeriod ? draftNeededBars(line) : null;
+  const overRetention = retention !== null && needed !== null && needed > retention.bars;
+  const showVolumePercentNote = minutePeriod !== null && line.kind === "volume_percent";
+  const longMinuteHighN = minutePeriod !== null && checked.ok && (checked.condition.kind === "new_high" || checked.condition.kind === "new_low") && checked.condition.n >= 200 ? checked.condition.n : null;
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       {index > 0 && <span className="text-text-3">그리고</span>}
       <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} title="눌러서 종류 바꾸기" className="sentence-kind" onClick={() => setKindQuery("")}>{CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>
       {kindQuery !== null && <KindSearch label={`${ui.label} 종류 바꾸기`} anchor={kindButton} query={kindQuery} current={ui.kind} onQuery={setKindQuery} onPick={(kind) => { setKindQuery(null); onKind(kind); }} onClose={() => setKindQuery(null)} />}
-      {isBarKind(line.kind) && <>
-        <Choice label={`${ui.label} 봉 주기`} value={line.period} options={PERIODS} onChange={(period) => onChange({ ...line, period })} />
+      {isBar && <>
+        <Select label={`${ui.label} 봉 주기`} value={line.period} options={PERIOD_SELECT_OPTIONS} onChange={(period) => onChange({ ...line, period })} className="ui-field px-1.5" />
         <span>최근</span>
-        <Word><NumberBox ui={ui} field="recentBars" value={line.recentBars} onChange={(recentBars) => onChange({ ...line, recentBars })} />{UNIT[line.period]}</Word>
+        <Word><NumberBox ui={ui} field="recentBars" value={line.recentBars} onChange={(recentBars) => onChange({ ...line, recentBars })} />{minutePeriod ? `봉(${MINUTE_STEP[minutePeriod]}분)` : UNIT[line.period]}</Word>
         <span>이내에</span>
       </>}
       <KindFields ui={ui} line={line} onChange={onChange} />
-      {isBarKind(line.kind) && <span>봉이 있다</span>}
+      {isBar && <span>봉이 있다</span>}
+      {retention && needed !== null && (
+        <span data-minute-retention className={`ml-1 rounded-s px-1.5 py-0.5 text-xs tabular-nums ${overRetention ? "border border-danger text-danger" : "text-text-3"}`}>
+          필요 {needed.toLocaleString("ko-KR")} / 보관 {retention.bars.toLocaleString("ko-KR")}봉
+        </span>
+      )}
     </div>
+    {showVolumePercentNote && <p className="mt-1 text-xs text-text-3">09:00 봉은 전 거래일 마지막 봉과 견줍니다</p>}
+    {longMinuteHighN !== null && <p className="mt-1 text-xs text-text-3">분봉 {longMinuteHighN.toLocaleString("ko-KR")}봉은 여러 거래일에 걸친 기간입니다</p>}
     {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{fieldName(ui.kind, key)}: {message}</p>)}
   </div>;
 }

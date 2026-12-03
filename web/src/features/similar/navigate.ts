@@ -64,6 +64,11 @@ export function applyPendingFocus(cellId: WindowId): boolean {
 
   applyingFocusCells.add(cellId);
   try {
+    if (ctl.jumpBadgeState() !== null) {
+      ctl.endJumpMode();
+    }
+    const activeSnap = ctl.viewportSnapshot();
+    if (!activeSnap || !activeSnap.ready || activeSnap.bars.length === 0) return false;
     const focused = focusControllerDateRange(ctl, pending.start, pending.end, pending.rightPadBars);
     if (focused) {
       if (pendingFocusByCell.get(cellId)?.seq === pending.seq) {
@@ -75,11 +80,11 @@ export function applyPendingFocus(cellId: WindowId): boolean {
     if (!pending.jumped) {
       pending.jumped = true;
       const targetSeq = pending.seq;
-      const firstDate = kstIsoDate(snap.bars[0]!.t) as KstDate;
-      const lastDate = kstIsoDate(snap.bars[snap.bars.length - 1]!.t) as KstDate;
+      const firstDate = kstIsoDate(activeSnap.bars[0]!.t) as KstDate;
+      const lastDate = kstIsoDate(activeSnap.bars[activeSnap.bars.length - 1]!.t) as KstDate;
       const initialJumpDate =
         pending.start < firstDate && pending.end <= lastDate ? pending.start : pending.end;
-      void ctl.jumpToDate(initialJumpDate).then(async () => {
+      void ctl.loadDailyDate(initialJumpDate).then(async () => {
         const current = pendingFocusByCell.get(cellId);
         if (!current || current.seq !== targetSeq) return;
         const latestCtl = controllerFor(cellId);
@@ -99,7 +104,7 @@ export function applyPendingFocus(cellId: WindowId): boolean {
             latestSnap.hasOlderBars &&
             (kstIsoDate(latestSnap.bars[0]!.t) as KstDate) > current.start
           ) {
-            await latestCtl.jumpToDate(current.start);
+            await latestCtl.loadDailyDate(current.start);
             const afterCurrent = pendingFocusByCell.get(cellId);
             if (!afterCurrent || afterCurrent.seq !== targetSeq) return;
             const afterCtl = controllerFor(cellId);

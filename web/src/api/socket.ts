@@ -28,7 +28,7 @@ export type FeedEvent =
   | { type: "resync" };
 
 export type ViEvent =
-  | Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" | "vi_expected_snapshot" }>
+  | Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" }>
   | { readonly type: "vi_reset" };
 
 export type WhaleSocketEvent = Extract<ServerMessage, { type: "whale_snapshot" | "whale_tick" }>;
@@ -358,8 +358,6 @@ export class MarketSocket implements MarketSocketLike {
       case "vi_snapshot":
       case "vi_update":
         if (this.viRoute !== null) return;
-        return this.emitVi(m);
-      case "vi_expected_snapshot":
         return this.emitVi(m);
       case "whale_snapshot":
       case "whale_tick":
