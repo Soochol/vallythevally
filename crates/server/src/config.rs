@@ -200,6 +200,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_FINANCIAL_DB_PATH",
     "VALLY_MARKET_SAMPLES_DIR",
     "VALLY_KIWOOM_THEMES_DIR",
+    "VALLY_WHALES_DIR",
     "VALLY_ACCOUNT_SERVER_URL",
     "VALLY_ACCOUNT_STATE_PATH",
     "VALLY_COLLECTOR_SOCKET",
@@ -253,6 +254,7 @@ pub struct Config {
     pub financial_db_path: PathBuf,
     pub market_samples_dir: PathBuf,
     pub kiwoom_themes_dir: PathBuf,
+    pub whales_dir: PathBuf,
     pub account_server_url: Option<AccountServerUrl>,
     pub account_state_path: Option<PathBuf>,
     pub collector_socket: Option<PathBuf>,
@@ -607,6 +609,7 @@ impl Config {
             financial_db_path: vars.get("VALLY_FINANCIAL_DB_PATH").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("financials.db")),
             market_samples_dir: vars.get("VALLY_MARKET_SAMPLES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("market-samples")),
             kiwoom_themes_dir: vars.get("VALLY_KIWOOM_THEMES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("kiwoom-themes")),
+            whales_dir: vars.get("VALLY_WHALES_DIR").map(PathBuf::from).unwrap_or_else(|| db_path.with_file_name("whales")),
             db_path,
             log_filter: vars.get("VALLY_LOG").cloned().unwrap_or_else(|| "info".to_owned()),
             assist,
@@ -1032,7 +1035,21 @@ mod tests {
         assert_eq!(config.financial_db_path, PathBuf::from("isolated/financials.db"));
         assert_eq!(config.market_samples_dir, PathBuf::from("isolated/market-samples"));
         assert_eq!(config.kiwoom_themes_dir, PathBuf::from("isolated/kiwoom-themes"));
+        assert_eq!(config.whales_dir, PathBuf::from("isolated/whales"));
         assert!(!format!("{config:?}").contains("dart-secret"));
+    }
+
+    #[test]
+    fn whales_dir_env_overrides_default_beside_db_path() {
+        let file = vars(&[
+            ("VALLY_KIWOOM_APP_KEY", KEY),
+            ("VALLY_KIWOOM_APP_SECRET", SECRET),
+            ("VALLY_DB_PATH", "isolated/user.db"),
+            ("VALLY_WHALES_DIR", "custom/whales-store"),
+        ]);
+        let (config, warnings) = Config::from_vars(file, vars(&REAL), lock, token, key, account).unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(config.whales_dir, PathBuf::from("custom/whales-store"));
     }
 
     #[test]

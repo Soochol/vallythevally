@@ -18,7 +18,8 @@ use super::outbox::Outbox;
 use super::subscriptions::{Holder, SubscriptionManager};
 use super::venue_volume::{DayTallies, DayVolumes, Fill};
 use super::vi::{BaseAfterRelease, ViBoard};
-use super::whale::WhaleBoard;
+use super::whale::{CollectorApply, WhaleBoard};
+use super::whale_source::{WhaleSink, whale_observation_day};
 use super::{ConnId, SubId};
 use crate::api::{self, ConnectionStatus, FeedKind, RealtimeState, ReloadReason, ServerMessage, SubErrorCode, UnixSeconds};
 use crate::bars::{BarError, BarService, Seed};
@@ -102,6 +103,22 @@ impl HubHandle {
         self.send(HubInput::UnsubscribeWhales(conn));
     }
 
+    pub fn install_whale_sink(&self, sink: WhaleSink) {
+        self.send(HubInput::InstallWhaleSink(sink));
+    }
+
+    pub fn restore_local_whales(&self, records: Vec<crate::shared_data::WhaleLogRecord>) {
+        self.send(HubInput::RestoreLocalWhales(records));
+    }
+
+    pub fn apply_collector_whales(&self, records: Vec<crate::shared_data::KeyedWhaleRecord>, has_files: bool) {
+        self.send(HubInput::CollectorWhales { records, has_files });
+    }
+
+    pub fn rollover_whales(&self) {
+        self.send(HubInput::RolloverWhales);
+    }
+
     /// 실시간 집계 중인 키가 아니면 None.
     pub async fn snapshot(&self, key: SeriesKey) -> Option<HubSnapshot> {
         let (reply, rx) = oneshot::channel();
@@ -149,6 +166,10 @@ enum HubInput {
     Watch { conn: ConnId, symbols: Vec<Symbol>, venue: Venue },
     SubscribeWhales(ConnId),
     UnsubscribeWhales(ConnId),
+    InstallWhaleSink(WhaleSink),
+    RestoreLocalWhales(Vec<crate::shared_data::WhaleLogRecord>),
+    CollectorWhales { records: Vec<crate::shared_data::KeyedWhaleRecord>, has_files: bool },
+    RolloverWhales,
     Snapshot { key: SeriesKey, reply: oneshot::Sender<Option<HubSnapshot>> },
     KrxViActive { code: StockCode, reply: oneshot::Sender<bool> },
     Ping { reply: oneshot::Sender<()> },
@@ -319,6 +340,7 @@ pub struct MarketHub {
     vi_holders: BTreeSet<(StockCode, ViMarket)>,
     vi_epoch: u64,
     whales: WhaleBoard,
+    whale_sink: Option<WhaleSink>,
     last_fill: HashMap<(StockCode, Exchange), KstTime>,
     last_row_volume: HashMap<(StockCode, Venue), (KstDate, u64)>,
     directory: watch::Receiver<Option<Arc<Directory>>>,
@@ -363,6 +385,7 @@ impl MarketHub {
             vi_holders: BTreeSet::new(),
             vi_epoch: 0,
             whales: WhaleBoard::default(),
+            whale_sink: None,
             last_fill: HashMap::new(),
             last_row_volume: HashMap::new(),
             conns: HashMap::new(),
@@ -428,9 +451,9 @@ impl MarketHub {
             HubInput::Disconnect(conn) => self.drop_conn(conn, now),
             HubInput::Watch { conn, symbols, venue } => self.watch(conn, symbols, venue, now),
             HubInput::SubscribeWhales(conn) => {
+                let watched_count = self.whale_watched_count();
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.whales = true;
-                    let watched_count = u32::try_from(self.manager.admitted_count()).unwrap_or(u32::MAX);
                     let snap = self.whales.snapshot(watched_count);
                     if c.outbox.push(snap).is_err() {
                         self.closing.push(conn);
@@ -441,6 +464,30 @@ impl MarketHub {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.whales = false;
                 }
+            }
+            HubInput::InstallWhaleSink(sink) => {
+                self.whale_sink = Some(sink);
+            }
+            HubInput::RestoreLocalWhales(records) => {
+                if self.whales.restore_local(records) {
+                    self.broadcast_whale_snapshot();
+                }
+            }
+            HubInput::CollectorWhales { records, has_files } => {
+                if has_files || !records.is_empty() {
+                    match self.whales.apply_collector_batch(records) {
+                        CollectorApply::Snapshot => self.broadcast_whale_snapshot(),
+                        CollectorApply::Ticks(ticks) => {
+                            for (event, summary) in ticks {
+                                self.broadcast_whale_tick(event, summary);
+                            }
+                        }
+                    }
+                }
+            }
+            HubInput::RolloverWhales => {
+                self.whales.clear();
+                self.broadcast_whale_snapshot();
             }
             HubInput::Snapshot { key, reply } => {
                 let snap = self.keys.get(&key).map(|ks| HubSnapshot {
@@ -463,7 +510,7 @@ impl MarketHub {
                 self.last_expected.clear();
                 self.micro_detectors.clear();
                 self.reset_vi(now);
-                self.reset_whales();
+                self.reset_whales(now);
                 tracing::info!(keys = self.keys.len(), "07:45 실시간 키를 모두 다시 시드합니다");
                 self.reseed_all(SeedPurpose::Reload { reason: ReloadReason::DailyReset, from: None });
             }
@@ -1384,15 +1431,43 @@ impl MarketHub {
         }
     }
 
-    fn reset_whales(&mut self) {
-        self.whales.clear();
-        let watched_count = u32::try_from(self.manager.admitted_count()).unwrap_or(u32::MAX);
+    fn whale_watched_count(&self) -> u32 {
+        let admitted = self.manager.admitted_count();
+        let count = if self.whales.is_collector_active() {
+            let listed = self.directory.borrow().as_ref().map_or(0, |dir| dir.len());
+            listed.max(self.whales.stock_count()).max(admitted)
+        } else {
+            admitted
+        };
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    fn broadcast_whale_snapshot(&mut self) {
+        let watched_count = self.whale_watched_count();
         let snap = self.whales.snapshot(watched_count);
         for (conn, c) in &self.conns {
             if c.whales && c.outbox.push(snap.clone()).is_err() {
                 self.closing.push(*conn);
             }
         }
+    }
+
+    fn broadcast_whale_tick(&mut self, event: api::WhaleEvent, summary: api::WhaleStockSummary) {
+        let watched_count = self.whale_watched_count();
+        let msg = ServerMessage::WhaleTick { event, summary, watched_count };
+        for (conn, c) in &self.conns {
+            if c.whales && c.outbox.push(msg.clone()).is_err() {
+                self.closing.push(*conn);
+            }
+        }
+    }
+
+    fn reset_whales(&mut self, now: KstTime) {
+        self.whales.clear();
+        if let Some(sink) = &self.whale_sink {
+            sink.notify_rollover(whale_observation_day(now));
+        }
+        self.broadcast_whale_snapshot();
     }
 
     fn is_listed(&self, symbol: Symbol) -> bool {
@@ -1487,14 +1562,11 @@ impl MarketHub {
         }
         self.publish_quotes(&tick, at);
         self.publish_feed_trade(&tick, at);
-        if let Some((event, summary)) = self.whales.on_trade(&tick, at) {
-            let watched_count = u32::try_from(self.manager.admitted_count()).unwrap_or(u32::MAX);
-            let msg = ServerMessage::WhaleTick { event, summary, watched_count };
-            for (conn, c) in &self.conns {
-                if c.whales && c.outbox.push(msg.clone()).is_err() {
-                    self.closing.push(*conn);
-                }
+        if let Some(applied) = self.whales.on_local_trade(&tick, at) {
+            if let Some(sink) = &self.whale_sink {
+                sink.record_local(whale_observation_day(at), applied.record);
             }
+            self.broadcast_whale_tick(applied.event, applied.summary);
         }
         if !self.micro_detectors.is_empty() && matches!(tick.symbol, Symbol::Stock(_)) {
             let qty = i64::try_from(tick.qty.0).unwrap_or(i64::MAX);

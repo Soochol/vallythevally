@@ -24,6 +24,7 @@ use super::trade_minute::{
     read::{RawTrade, trade_from_fields},
     task::{Aggregator as TradeAggregator, TICK_EVERY as TRADE_TICK_EVERY},
 };
+use super::whales::{self, FileWhaleStore, WhaleFeed, WhaleStore, WhaleWorker};
 use crate::collect::session::WallClock;
 use crate::kst::KstTime;
 use crate::protocol::KeyName;
@@ -182,6 +183,7 @@ pub struct LiveTapConfig {
     pub quotes: Option<PathBuf>,
     pub trades: Option<Box<dyn TradeMinuteStore>>,
     pub micro: Option<FileFlowStore>,
+    pub whales: Option<Box<dyn WhaleStore>>,
 }
 
 impl LiveTapConfig {
@@ -195,12 +197,18 @@ impl LiveTapConfig {
             flow: Some(FileFlowStore::new(dir.clone(), key.clone())),
             quotes: Some(dir.clone()),
             trades: Some(Box::new(FileTradeMinuteStore::new(dir.clone(), key.clone()))),
-            micro: Some(FileFlowStore::new(dir, key.clone())),
+            micro: Some(FileFlowStore::new(dir.clone(), key.clone())),
+            whales: Some(Box::new(FileWhaleStore::new(dir, key.clone()))),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.minutes.is_none() && self.flow.is_none() && self.quotes.is_none() && self.trades.is_none() && self.micro.is_none()
+        self.minutes.is_none()
+            && self.flow.is_none()
+            && self.quotes.is_none()
+            && self.trades.is_none()
+            && self.micro.is_none()
+            && self.whales.is_none()
     }
 }
 
@@ -265,6 +273,7 @@ pub struct LiveTapFeed {
     flow: Option<FlowFeed>,
     quotes: Option<QuoteFeed>,
     micro: Option<MicroFeed>,
+    whales: Option<WhaleFeed>,
 }
 
 impl LiveTapFeed {
@@ -280,6 +289,9 @@ impl LiveTapFeed {
         }
         if let Some(micro) = &self.micro {
             micro.offer(recv_ms, bytes);
+        }
+        if let Some(whales) = &self.whales {
+            whales.offer(recv_ms, bytes);
         }
     }
 
@@ -305,6 +317,7 @@ pub struct LiveTapWorker {
     flow: Option<FlowWorker>,
     quotes: Option<QuoteWorker>,
     micro: Option<MicroWorker>,
+    whales: Option<WhaleWorker>,
 }
 
 impl LiveTapWorker {
@@ -331,6 +344,11 @@ impl LiveTapWorker {
             },
             async {
                 if let Some(worker) = self.micro {
+                    worker.finish().await;
+                }
+            },
+            async {
+                if let Some(worker) = self.whales {
                     worker.finish().await;
                 }
             },
@@ -379,9 +397,16 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
         }
         None => (None, None),
     };
+    let (whale_feed, whale_worker) = match config.whales {
+        Some(store) => {
+            let (feed, worker) = whales::spawn(store);
+            (Some(feed), Some(worker))
+        }
+        None => (None, None),
+    };
     Some((
-        LiveTapFeed { trade_lane: trade_feed, flow: flow_feed, quotes: quote_feed, micro: micro_feed },
-        LiveTapWorker { trade_lane: trade_worker, flow: flow_worker, quotes: quote_worker, micro: micro_worker },
+        LiveTapFeed { trade_lane: trade_feed, flow: flow_feed, quotes: quote_feed, micro: micro_feed, whales: whale_feed },
+        LiveTapWorker { trade_lane: trade_worker, flow: flow_worker, quotes: quote_worker, micro: micro_worker, whales: whale_worker },
     ))
 }
 
@@ -581,6 +606,7 @@ mod tests {
             quotes: None,
             trades: Some(Box::new(MemTradeStore(trade_out.clone()))),
             micro: None,
+            whales: None,
         };
         let (feed, worker) = spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(FixedWall(base_ms))).unwrap();
         let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"-5","9081":"KRX"}}]}"#);
@@ -592,5 +618,32 @@ mod tests {
         let trade_lines = trade_out.lock().unwrap();
         assert_eq!(trade_lines.len(), 1);
         assert_eq!(trade_lines[0].0, "005930");
+    }
+
+    #[tokio::test]
+    async fn live_tap_for_shared_dir_persists_signed_whale_trades_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
+        let key = KeyName::parse("k1").unwrap();
+        let config = LiveTapConfig { whales: Some(Box::new(FileWhaleStore::new(tmp.path().to_owned(), key.clone()))), ..LiveTapConfig::none() };
+        let (feed, worker) = spawn_live_tap(config, key, Arc::new(FixedWall(base_ms))).unwrap();
+        let frame = Utf8Bytes::from(
+            r#"{"trnm":"REAL","data":[
+                {"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"+200","9081":"KRX"}},
+                {"type":"0B","item":"005930_AL","values":{"20":"090002","10":"71000","15":"500","9081":"KRX"}},
+                {"type":"0B","item":"000660_AL","values":{"20":"090003","10":"+100000","15":"+50","9081":"NXT"}}
+            ]}"#,
+        );
+        feed.offer_frame(base_ms + 1_000, &frame);
+        drop(feed);
+        worker.finish().await;
+
+        let date = KstTime::from_unix_ms(base_ms + 1_000).date.to_string();
+        let path = server::shared_data::whale_log_path(tmp.path(), &date, "k1");
+        let records = server::shared_data::read_whale_log_file(&path).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].symbol, "005930");
+        assert_eq!(records[0].amount_won, 14_200_000);
+        assert_eq!(records[0].seq, 1);
     }
 }
