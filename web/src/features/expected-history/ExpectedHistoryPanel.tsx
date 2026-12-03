@@ -6,6 +6,7 @@ import { ExpectedChart } from "./ExpectedChart";
 import {
   type ActiveExpectedSession,
   latestExpectedOf,
+  partialCoverageLabel,
   resolveExpectedTimer,
   trapAlertLabel,
 } from "./model";
@@ -40,6 +41,7 @@ export function ExpectedHistoryPanel({
 }: ExpectedHistoryPanelProps) {
   const { latest, rate } = latestExpectedOf(session, previousClose);
   const timer = resolveExpectedTimer(session);
+  const coverageLabel = partialCoverageLabel(session);
   const showDetails = mode === "docked" ? (dock?.showDetails ?? false) : false;
   const chartW = mode === "docked" ? (dock?.widthPx ?? 260) : MINI_CARD_W;
   const chartH =
@@ -172,7 +174,9 @@ export function ExpectedHistoryPanel({
               {formatPrice(latest.price, false)} ({formatPercent(rate)})
             </span>
           )}
-          <span className="xh-foot-cov">{session.expectedSeries.length}점</span>
+          <span className="xh-foot-cov" data-testid="expected-coverage">
+            {coverageLabel ?? `${session.expectedSeries.length}점`}
+          </span>
         </div>
       )}
 

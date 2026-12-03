@@ -24,6 +24,7 @@ export interface ActiveViSession {
   readonly durationSec: number;
   readonly expectedSeries: readonly ViExpectedPoint[];
   readonly trapAlert: ViTrapAlert | null;
+  readonly coverageFrom?: UnixSeconds | null;
   readonly outcomeLabel: string;
 }
 
@@ -41,6 +42,7 @@ export interface ActiveAuctionSession {
   readonly remainingSec: number;
   readonly durationSec: number;
   readonly expectedSeries: readonly ViExpectedPoint[];
+  readonly coverageFrom?: UnixSeconds | null;
   readonly outcomeLabel: string;
 }
 
@@ -111,6 +113,7 @@ export function resolveActiveExpectedSession(
       durationSec: VI_DURATION_SEC,
       expectedSeries,
       trapAlert,
+      coverageFrom: viState.coverageFrom ?? null,
       outcomeLabel: "해제가",
     };
   }
@@ -130,6 +133,7 @@ export function resolveActiveExpectedSession(
       remainingSec,
       durationSec: Math.max(1, auction.endSecond - auction.startSecond),
       expectedSeries,
+      coverageFrom: auctionState.coverageFrom ?? null,
       outcomeLabel: auctionOutcomeLabel(auction.kind),
     };
   }
@@ -241,4 +245,14 @@ export function sessionStartUnix(session: ActiveExpectedSession): UnixSeconds | 
   if (firstPoint === undefined) return null;
   const kstDay = Math.floor((firstPoint.t + KST_OFFSET_SECS) / DAY_SECS);
   return kstDay * DAY_SECS - KST_OFFSET_SECS + session.startSecond;
+}
+
+const PARTIAL_COVERAGE_GAP_SEC = 15;
+
+export function partialCoverageLabel(session: ActiveExpectedSession): string | null {
+  const from = session.coverageFrom;
+  if (from === undefined || from === null) return null;
+  const startUnix = sessionStartUnix(session);
+  if (startUnix === null || from <= startUnix + PARTIAL_COVERAGE_GAP_SEC) return null;
+  return `◔ ${formatKstHms(from)}부터`;
 }

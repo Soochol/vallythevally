@@ -189,6 +189,34 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(card.textContent).toContain("예상 대비 +500");
     expect(container.querySelector("circle.xh-outcome-dot")).not.toBeNull();
   });
+
+  it("도킹 패널은 세션 시작보다 늦게 수집된 부분 이력의 시작 시각을 표시한다", () => {
+    const base = sampleViSession();
+    const lateStart = (base.startedAt ?? 0) + 45;
+    const session: ActiveViSession = {
+      ...base,
+      expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
+      coverageFrom: lateStart,
+    };
+    render(
+      <ExpectedHistoryPanel
+        mode="docked"
+        session={session}
+        previousClose={70_000}
+        dock={{
+          position: "top",
+          startRow: 0,
+          rowCount: 7,
+          topPx: 4,
+          heightPx: 168,
+          widthPx: 320,
+          showDetails: true,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
+  });
 });
 
 function LatchHarness({

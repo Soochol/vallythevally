@@ -133,4 +133,23 @@ describe("ExpectedHistoryStore", () => {
     expect(store.get(SAMSUNG, "krx", VI_2)).toHaveLength(MAX_VI_POINTS);
     expect(store.sessionsFor(SAMSUNG)).toHaveLength(2);
   });
+
+  test("clears stored sessions when public VI route emits vi_reset", () => {
+    const { socket, store } = setup();
+    let emitVi: ((event: Parameters<Parameters<typeof socket.onVi>[0]>[0]) => void) | null = null;
+    socket.routeVi({
+      subscribe: (emit) => {
+        emitVi = emit;
+        return () => {
+          emitVi = null;
+        };
+      },
+    });
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_100, qty: 200 }, VI_1 + 5);
+    expect(store.get(SAMSUNG, "krx", VI_1)).toHaveLength(1);
+
+    emitVi!({ type: "vi_reset" });
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([]);
+    expect(store.sessionsFor(SAMSUNG)).toEqual([]);
+  });
 });

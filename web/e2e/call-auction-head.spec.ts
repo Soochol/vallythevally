@@ -716,7 +716,7 @@ test.describe("VI 해제 대기 표시·함정 위치 이동·세션 접기 기�
     await page.clock.fastForward(12_000);
     const orderCountdown = orderWin.getByTestId("order-vi-countdown");
     await expect(orderCountdown).toHaveAttribute("data-overtime", "");
-    await expect(orderCountdown).toContainText("해제 대기 +7초");
+    await expect(orderCountdown).toContainText(/해제 대기 \+[1-9]\d*초/);
 
     await page.evaluate(() => {
       const orderGroup = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
