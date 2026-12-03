@@ -6,6 +6,8 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::Response;
 
+pub const MIN_SLOW_THRESHOLD_MS: u64 = 1;
+pub const MIN_SLOW_THRESHOLD: Duration = Duration::from_millis(MIN_SLOW_THRESHOLD_MS);
 pub const DEFAULT_SLOW_THRESHOLD: Duration = Duration::from_millis(1_000);
 pub const MAX_SLOW_THRESHOLD_MS: u64 = 3_600_000;
 
@@ -27,12 +29,16 @@ pub struct HttpLogConfig {
 
 impl HttpLogConfig {
     pub fn new(slow_threshold: Duration) -> Result<Self, HttpLogConfigError> {
-        if slow_threshold.is_zero() || slow_threshold > Duration::from_millis(MAX_SLOW_THRESHOLD_MS) {
+        if slow_threshold < MIN_SLOW_THRESHOLD || slow_threshold > Duration::from_millis(MAX_SLOW_THRESHOLD_MS) {
             return Err(HttpLogConfigError(format!(
-                "VALLY_HTTP_SLOW_MS는 1~{MAX_SLOW_THRESHOLD_MS} 정수입니다: {slow_threshold:?}"
+                "slow threshold must be between {MIN_SLOW_THRESHOLD_MS}ms and {MAX_SLOW_THRESHOLD_MS}ms: {slow_threshold:?}"
             )));
         }
         Ok(Self { slow_threshold })
+    }
+
+    pub fn from_millis(ms: u64) -> Result<Self, HttpLogConfigError> {
+        Self::new(Duration::from_millis(ms))
     }
 
     pub fn slow_threshold(self) -> Duration {
@@ -99,6 +105,16 @@ impl Drop for RequestGuard {
             return;
         };
         let elapsed = flight.started.elapsed();
+        if std::thread::panicking() {
+            tracing::warn!(
+                method = %flight.method,
+                path = flight.path.as_str(),
+                elapsed_ms = elapsed_ms(elapsed),
+                panicked = true,
+                "HTTP 요청 처리 중 패닉이 발생했습니다"
+            );
+            return;
+        }
         if !flight.suppress_cancel && elapsed >= flight.slow_threshold {
             tracing::warn!(
                 method = %flight.method,
@@ -123,14 +139,6 @@ fn media_type_essence(raw: &str) -> &str {
     raw.split(';').next().map_or("", str::trim)
 }
 
-fn is_websocket_upgrade_request(headers: &HeaderMap) -> bool {
-    headers
-        .get_all(header::UPGRADE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .any(|raw| raw.split(',').any(|token| token.trim().eq_ignore_ascii_case("websocket")))
-}
-
 fn accepts_event_stream(headers: &HeaderMap) -> bool {
     headers
         .get_all(header::ACCEPT)
@@ -147,7 +155,7 @@ fn is_event_stream_response(headers: &HeaderMap) -> bool {
 }
 
 fn classify_request(path: &str, headers: &HeaderMap) -> RequestDecision {
-    if !is_api_path(path) || is_ws_path(path) || is_websocket_upgrade_request(headers) {
+    if !is_api_path(path) || is_ws_path(path) {
         RequestDecision::Skip
     } else {
         RequestDecision::Track { suppress_cancel: accepts_event_stream(headers) }
@@ -264,16 +272,33 @@ mod tests {
     #[test]
     fn config_validates_threshold_bounds() {
         assert_eq!(HttpLogConfig::default().slow_threshold(), DEFAULT_SLOW_THRESHOLD);
-        assert!(HttpLogConfig::new(Duration::ZERO).is_err());
+        for invalid in [
+            Duration::ZERO,
+            Duration::from_nanos(1),
+            Duration::from_micros(999),
+            Duration::from_millis(MAX_SLOW_THRESHOLD_MS + 1),
+        ] {
+            let err = HttpLogConfig::new(invalid).expect_err(&format!("{invalid:?}"));
+            assert!(!err.to_string().contains("VALLY_HTTP_SLOW_MS"), "{err}");
+        }
         assert_eq!(
-            HttpLogConfig::new(Duration::from_millis(1)).unwrap().slow_threshold(),
-            Duration::from_millis(1)
+            HttpLogConfig::new(MIN_SLOW_THRESHOLD).unwrap().slow_threshold(),
+            Duration::from_millis(MIN_SLOW_THRESHOLD_MS)
         );
         assert_eq!(
             HttpLogConfig::new(Duration::from_millis(MAX_SLOW_THRESHOLD_MS)).unwrap().slow_threshold(),
             Duration::from_millis(MAX_SLOW_THRESHOLD_MS)
         );
-        assert!(HttpLogConfig::new(Duration::from_millis(MAX_SLOW_THRESHOLD_MS + 1)).is_err());
+        assert!(HttpLogConfig::from_millis(0).is_err());
+        assert!(HttpLogConfig::from_millis(MAX_SLOW_THRESHOLD_MS + 1).is_err());
+        assert_eq!(
+            HttpLogConfig::from_millis(MIN_SLOW_THRESHOLD_MS).unwrap().slow_threshold(),
+            MIN_SLOW_THRESHOLD
+        );
+        assert_eq!(
+            HttpLogConfig::from_millis(MAX_SLOW_THRESHOLD_MS).unwrap().slow_threshold(),
+            Duration::from_millis(MAX_SLOW_THRESHOLD_MS)
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -402,7 +427,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn websocket_paths_upgrade_header_and_switching_protocols_emit_no_warn() {
+    async fn websocket_paths_and_switching_protocols_emit_no_warn() {
         let (captured, _guard) = capture_guard();
         let config = HttpLogConfig::new(Duration::from_millis(100)).unwrap();
         let slow_500 = || async {
@@ -412,7 +437,6 @@ mod tests {
         let app = Router::new()
             .route("/api/ws", get(slow_500))
             .route("/api/ws/live", get(slow_500))
-            .route("/api/upgrade", get(slow_500))
             .route(
                 "/api/switch",
                 get(|| async {
@@ -424,20 +448,185 @@ mod tests {
 
         let _ = app.clone().oneshot(HttpRequest::builder().uri("/api/ws").body(Body::empty()).unwrap()).await.unwrap();
         let _ = app.clone().oneshot(HttpRequest::builder().uri("/api/ws/live").body(Body::empty()).unwrap()).await.unwrap();
-        let _ = app
+        let switch = app
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/switch")
+                    .header(header::UPGRADE, "websocket")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(switch.status(), StatusCode::SWITCHING_PROTOCOLS);
+        assert!(captured.warn_lines().is_empty(), "{}", captured.text());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn upgrade_websocket_header_on_non_ws_api_routes_still_warns() {
+        let (captured, _guard) = capture_guard();
+        let config = HttpLogConfig::new(Duration::from_millis(100)).unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let entered_handler = entered.clone();
+        let app = Router::new()
+            .route(
+                "/api/upgrade-slow",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    StatusCode::OK
+                }),
+            )
+            .route("/api/upgrade-5xx", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
+            .route(
+                "/api/upgrade-slow-5xx",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    StatusCode::SERVICE_UNAVAILABLE
+                }),
+            )
+            .route(
+                "/api/upgrade-cancel",
+                get(move || {
+                    let entered = entered_handler.clone();
+                    async move {
+                        entered.notify_one();
+                        std::future::pending::<StatusCode>().await
+                    }
+                }),
+            )
+            .layer(from_fn_with_state(config, observe));
+
+        let slow = app
             .clone()
             .oneshot(
                 HttpRequest::builder()
-                    .uri("/api/upgrade")
+                    .uri("/api/upgrade-slow")
+                    .header(header::UPGRADE, "websocket")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(slow.status(), StatusCode::OK);
+
+        let err = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/upgrade-5xx")
                     .header(header::UPGRADE, "h2c, WebSocket")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
-        let switch = app.oneshot(HttpRequest::builder().uri("/api/switch").body(Body::empty()).unwrap()).await.unwrap();
-        assert_eq!(switch.status(), StatusCode::SWITCHING_PROTOCOLS);
-        assert!(captured.warn_lines().is_empty(), "{}", captured.text());
+        assert_eq!(err.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        let slow_err = app
+            .clone()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/upgrade-slow-5xx")
+                    .header(header::UPGRADE, "websocket")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(slow_err.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let cancel_app = app.clone();
+        let cancel_task = tokio::spawn(async move {
+            let _ = cancel_app
+                .oneshot(
+                    HttpRequest::builder()
+                        .uri("/api/upgrade-cancel")
+                        .header(header::UPGRADE, "websocket")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await;
+        });
+        entered.notified().await;
+        tokio::time::advance(Duration::from_millis(150)).await;
+        cancel_task.abort();
+        let _ = cancel_task.await;
+
+        let warns = captured.warn_lines();
+        assert_eq!(warns.len(), 4, "{}", captured.text());
+        assert!(warns[0].contains("path=\"/api/upgrade-slow\""), "{}", warns[0]);
+        assert!(warns[0].contains("status=200"), "{}", warns[0]);
+        assert!(warns[0].contains("reason=\"slow\""), "{}", warns[0]);
+        assert!(warns[1].contains("path=\"/api/upgrade-5xx\""), "{}", warns[1]);
+        assert!(warns[1].contains("status=500"), "{}", warns[1]);
+        assert!(warns[1].contains("reason=\"5xx\""), "{}", warns[1]);
+        assert!(warns[2].contains("path=\"/api/upgrade-slow-5xx\""), "{}", warns[2]);
+        assert!(warns[2].contains("status=503"), "{}", warns[2]);
+        assert!(warns[2].contains("reason=\"slow_5xx\""), "{}", warns[2]);
+        assert!(warns[3].contains("path=\"/api/upgrade-cancel\""), "{}", warns[3]);
+        assert!(warns[3].contains("cancelled=true"), "{}", warns[3]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn panicking_handler_emits_panicked_warn_regardless_of_threshold_and_without_secrets() {
+        let (captured, _guard) = capture_guard();
+        let config = HttpLogConfig::new(Duration::from_millis(200)).unwrap();
+        async fn panic_fast() -> StatusCode {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            panic!("fast handler panic")
+        }
+        async fn panic_slow() -> StatusCode {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            panic!("slow handler panic")
+        }
+        let app = Router::new()
+            .route("/api/panic-fast", get(panic_fast))
+            .route("/api/panic-slow", get(panic_slow))
+            .layer(from_fn_with_state(config, observe));
+
+        let fast_app = app.clone();
+        let fast_join = tokio::spawn(async move {
+            let _ = fast_app
+                .oneshot(
+                    HttpRequest::builder()
+                        .uri("/api/panic-fast?token=PANIC_SECRET")
+                        .header(header::AUTHORIZATION, "Bearer PANIC_AUTH")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await;
+        })
+        .await;
+        assert!(fast_join.unwrap_err().is_panic());
+
+        let warns = captured.warn_lines();
+        assert_eq!(warns.len(), 1, "{}", captured.text());
+        let fast_line = &warns[0];
+        assert!(fast_line.contains("method=GET"), "{fast_line}");
+        assert!(fast_line.contains("path=\"/api/panic-fast\""), "{fast_line}");
+        assert!(fast_line.contains("elapsed_ms=10"), "{fast_line}");
+        assert!(fast_line.contains("panicked=true"), "{fast_line}");
+        assert!(!fast_line.contains("cancelled=true"), "{fast_line}");
+        for secret in ["PANIC_SECRET", "PANIC_AUTH", "?token="] {
+            assert!(!fast_line.contains(secret), "{secret} leaked in {fast_line}");
+        }
+
+        let slow_join = tokio::spawn(async move {
+            let _ = app
+                .oneshot(HttpRequest::builder().uri("/api/panic-slow").body(Body::empty()).unwrap())
+                .await;
+        })
+        .await;
+        assert!(slow_join.unwrap_err().is_panic());
+
+        let warns = captured.warn_lines();
+        assert_eq!(warns.len(), 2, "{}", captured.text());
+        let slow_line = &warns[1];
+        assert!(slow_line.contains("method=GET"), "{slow_line}");
+        assert!(slow_line.contains("path=\"/api/panic-slow\""), "{slow_line}");
+        assert!(slow_line.contains("elapsed_ms=250"), "{slow_line}");
+        assert!(slow_line.contains("panicked=true"), "{slow_line}");
+        assert!(!slow_line.contains("cancelled=true"), "{slow_line}");
     }
 
     #[tokio::test(start_paused = true)]

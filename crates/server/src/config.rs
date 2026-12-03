@@ -352,12 +352,17 @@ fn watchdog_config(vars: &BTreeMap<String, String>, db_path: &Path) -> Result<Op
 fn http_log_config(vars: &BTreeMap<String, String>) -> Result<crate::http_log::HttpLogConfig, ConfigError> {
     match vars.get("VALLY_HTTP_SLOW_MS").filter(|v| !v.is_empty()) {
         None => Ok(crate::http_log::HttpLogConfig::default()),
-        Some(s) => match s.parse::<u64>() {
-            Ok(ms) if (1..=crate::http_log::MAX_SLOW_THRESHOLD_MS).contains(&ms) => {
-                crate::http_log::HttpLogConfig::new(Duration::from_millis(ms)).map_err(|err| ConfigError(err.to_string()))
-            }
-            _ => Err(ConfigError(format!("VALLY_HTTP_SLOW_MS는 1~{} 정수입니다: {s}", crate::http_log::MAX_SLOW_THRESHOLD_MS))),
-        },
+        Some(s) => s
+            .parse::<u64>()
+            .ok()
+            .and_then(|ms| crate::http_log::HttpLogConfig::from_millis(ms).ok())
+            .ok_or_else(|| {
+                ConfigError(format!(
+                    "VALLY_HTTP_SLOW_MS는 {}~{} 정수입니다: {s}",
+                    crate::http_log::MIN_SLOW_THRESHOLD_MS,
+                    crate::http_log::MAX_SLOW_THRESHOLD_MS
+                ))
+            }),
     }
 }
 
