@@ -97,7 +97,7 @@ fn setup() -> Setup {
     let kiwoom = Arc::new(SyntheticKiwoom::default());
     let transports = Transports { kiwoom: kiwoom.clone(), kis: Arc::new(SyntheticKis::default()) };
     let connect_key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
-    let config = GatewayConfig { app_origin: "https://tikk.example".to_owned(), vault_origin: "https://vault.tikk.example".to_owned(), ticket_key: signer().public_key(), certificate: certificate(&connect_key) };
+    let config = GatewayConfig { app_origin: "https://tikk.example".to_owned(), vault_origin: "https://vault.tikk.example".to_owned(), ticket_key: signer().public_key(), certificate: certificate(&connect_key), egress_ips: Vec::new() };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let audit = Arc::new(MemoryAudit::default());
     let gateway = Gateway::new(cell, transports, connect_key, config, Fixed)
@@ -187,7 +187,7 @@ async fn the_internal_run_route_needs_the_internal_token_and_a_lease_runner() {
     assert_eq!(lease_key.json::<GatewayKeyCertificate>().await.unwrap().recipient, RecipientKeyId(77));
 
     let transports = Transports { kiwoom: Arc::new(SyntheticKiwoom::default()), kis: Arc::new(SyntheticKis::default()) };
-    let plain = Gateway::new(Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret()), transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), GatewayConfig { app_origin: String::new(), vault_origin: String::new(), ticket_key: signer().public_key(), certificate: certificate(&GatewayKey::derive(RecipientKeyId(9), &[30; 32])) }, Fixed);
+    let plain = Gateway::new(Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret()), transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), GatewayConfig { app_origin: String::new(), vault_origin: String::new(), ticket_key: signer().public_key(), certificate: certificate(&GatewayKey::derive(RecipientKeyId(9), &[30; 32])), egress_ips: Vec::new() }, Fixed);
     assert_eq!(plain.run_accumulate(&run).await, None);
 }
 

@@ -7,6 +7,7 @@
 | 경로 | 출처 | 내용 |
 |---|---|---|
 | `GET /v1/gateway-key` | 누구나(응답에 금고 출처 CORS) | 오프라인 루트 키가 서명한 `GatewayKeyCertificate`(수신 키 번호, P-256 공개키, 만료) |
+| `GET /v1/gateway-egress` | 누구나(응답에 앱 출처 CORS) | 셀의 출구 IP 목록 `GatewayEgress`(`TIKK_GW_EGRESS_IPS`, `assignment: "register_all"`). 설정이 비어 있으면 `404` |
 | `OPTIONS`, `POST /v1/keys` | 금고 출처만 | `Authorization: Bearer <gw 입장권>`, `application/octet-stream` 봉투, 32KB 이하. 성공이면 `KeysAccepted`, 실패면 `ConnectRejected` |
 | `GET /v1/gateway?ticket=` | 앱 출처만 | 계좌 WSS. 붙으면 `ConnectReply`, Actor가 없으면 `ConnectRejected{not_connected}` 뒤 `4404`로 닫는다. 그 뒤 `GatewayRequest` 텍스트를 받아 `GatewayServerMessage::Response`로 답한다. 형식이 틀리면 `1008`로 닫는다 |
 
@@ -21,7 +22,15 @@
 | 409 | `not_connected` | 회수됐다 |
 | 429 | `rate_limited` | 같은 계정의 연결이 진행 중이다 |
 | 503 | `cell_full` | 셀이 다 찼다 |
-| 502 | 증권사 코드 | 토큰 발급이 실패했다 |
+| 502 | 증권사 코드 | 토큰 발급이 실패했다. 아래 표에 드는 거절은 `ConnectRejected.refusal`(`BrokerRefusal`)을 함께 싣고, 증권사 원 숫자 코드는 내보내지 않는다 |
+
+`502` 응답의 `ConnectRejected.refusal` 범주는 다음과 같다.
+
+| `refusal` | `code` | 경우 |
+|---|---|---|
+| `ip_not_registered` | `auth_blocked` | 키움 지정단말기·IP 미등록(8050) |
+| `key_rejected` | `auth_blocked` | 키움 8001·8002·8010·8030 등 그 밖의 인증 차단(`AuthBlocked`), 한투 인증 차단(`AuthBlocked`) |
+| `broker_down` | `broker_unavailable` | 키움 `Transient`·`Protocol`·5xx, 한투 5xx, 전송 실패·토큰 응답 해석 실패 |
 
 `gw` 입장권은 입구에서 한 번만 받는다(입장권 번호를 만료까지 기억). 계좌 WSS는 브라우저가 헤더를 실을 수 없어 입장권을 주소에 싣는데, 주소가 기록에 남아도 다시 쓸 수 없다. 봉투 일회용 값과 입장권 번호는 만료순 표에 두어, 들어올 때마다 만료된 것만 지운다. 봉투를 여는 동안에는 표를 잠그지 않는다.
 

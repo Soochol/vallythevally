@@ -188,7 +188,7 @@ async fn token_issuance_failures_are_classified_and_leave_no_actor() {
     let desk = Desk::new(Arc::new(NoAccountSocket));
     desk.kiwoom.queue("au10001", (200, None, TOKEN_INVALID.to_owned()));
     let failed = connect(&desk.cell, &desk.transports, &tenant(1, CELL), bundle(vec![key(Broker::Kiwoom, "kw")]), desk.now()).await;
-    assert!(matches!(failed, Err(ConnectError::Broker(GatewayErrorCode::AuthUncertain | GatewayErrorCode::TokenInvalid))), "{failed:?}");
+    assert!(matches!(failed, Err(ConnectError::Broker { code: GatewayErrorCode::AuthUncertain | GatewayErrorCode::TokenInvalid, refusal: None })), "{failed:?}");
     assert!(desk.cell.lock().unwrap().is_empty());
     desk.connect(&tenant(1, CELL), vec![key(Broker::Kis, "ks")]).await;
     assert_eq!(desk.cell.lock().unwrap().actor(&tenant(1, CELL)).unwrap().token_expires_at(&key(Broker::Kis, "ks").fingerprint()), Some(4_102_412_399));

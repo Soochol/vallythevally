@@ -1,5 +1,6 @@
 mod common;
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use broker_gw::*;
@@ -7,7 +8,7 @@ use common::sealing::*;
 use common::*;
 use contract::Broker;
 use contract::envelope::{GatewayKeyCertificate, KeyBundle, RecipientKeyId, RootSignature, SealedEnvelope};
-use contract::gateway::{ConnectRejected, ConnectReply, GatewayCall, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayServerMessage, KeysAccepted, LeaseUntil, RequestId};
+use contract::gateway::{BrokerRefusal, ConnectRejected, ConnectReply, EgressAssignment, GatewayCall, GatewayEgress, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayServerMessage, KeysAccepted, LeaseUntil, RequestId};
 use contract::ticket::{Audience, CellId};
 use futures_util::{SinkExt, StreamExt};
 use ring::rand::SystemRandom;
@@ -52,8 +53,12 @@ async fn start_with(socket: Arc<dyn AccountSocket>) -> Running {
 }
 
 async fn start_full(socket: Arc<dyn AccountSocket>, broker: SyntheticBroker) -> Running {
+    start_with_egress(socket, broker, Vec::new()).await
+}
+
+async fn start_with_egress(socket: Arc<dyn AccountSocket>, broker: SyntheticBroker, egress_ips: Vec<IpAddr>) -> Running {
     let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
-    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key) };
+    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key), egress_ips };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let gateway = Arc::new(Gateway::new(cell, broker, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed).with_account_socket(socket));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -83,6 +88,26 @@ async fn the_gateway_key_certificate_is_served_to_the_vault_origin() {
     assert_eq!(response.headers()["access-control-allow-origin"], VAULT);
     let served: GatewayKeyCertificate = response.json().await.unwrap();
     assert_eq!((served.recipient, served.public_key), (running.key.recipient(), running.key.public_key()));
+}
+
+#[tokio::test]
+async fn the_gateway_egress_route_serves_configured_ips_to_the_app_origin() {
+    let unconfigured = start().await;
+    let missing = unconfigured.http.get(format!("http://{}/v1/gateway-egress", unconfigured.base)).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+    assert_eq!(missing.headers()["access-control-allow-origin"], APP);
+    assert_eq!(missing.headers()["vary"], "Origin");
+
+    let ips = vec!["203.0.113.10".parse().unwrap(), "198.51.100.7".parse().unwrap()];
+    let configured = start_with_egress(Arc::new(NoAccountSocket), SyntheticBroker::default(), ips).await;
+    let response = configured.http.get(format!("http://{}/v1/gateway-egress", configured.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["access-control-allow-origin"], APP);
+    assert_eq!(response.headers()["vary"], "Origin");
+    let raw: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(raw, serde_json::json!({ "ips": ["203.0.113.10", "198.51.100.7"], "assignment": "register_all" }));
+    let decoded: GatewayEgress = serde_json::from_value(raw).unwrap();
+    assert_eq!(decoded, GatewayEgress { ips: vec!["203.0.113.10".to_owned(), "198.51.100.7".to_owned()], assignment: EgressAssignment::RegisterAll });
 }
 
 #[tokio::test]
@@ -154,7 +179,8 @@ async fn a_second_account_on_the_same_key_gets_409_key_in_use() {
     assert_eq!(post_keys(&running, VAULT, &gw_ticket(1), sealed(&running, &tenant(1, CELL), vec![shared.clone()], 8)).await.status(), 200);
     let second = post_keys(&running, VAULT, &gw_ticket(2), sealed(&running, &tenant(2, CELL), vec![shared], 9)).await;
     assert_eq!(second.status(), 409);
-    assert_eq!(second.json::<ConnectRejected>().await.unwrap().code, GatewayErrorCode::KeyInUse);
+    let body: serde_json::Value = second.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({ "code": "key_in_use" }));
 }
 
 async fn account_socket(running: &Running, origin: &str, ticket: &str) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
@@ -312,4 +338,65 @@ async fn events_keep_flowing_while_a_slow_query_is_pending() {
     peer.push.send(serde_json::json!({ "trnm": "REAL", "data": [{ "type": "04", "name": "잔고", "item": "", "values": { "9201": "1234567890" } }] }).to_string()).unwrap();
     let event: GatewayServerMessage = serde_json::from_str(&next_text(&mut socket).await).unwrap();
     assert_eq!(event, GatewayServerMessage::Event(contract::gateway::GatewayEvent::Account { target, update: contract::gateway::AccountUpdate::BalanceChanged }));
+}
+
+#[tokio::test]
+async fn broker_token_refusals_map_to_categories_without_exposing_raw_codes() {
+    let kiwoom = Arc::new(common::synthetic::SyntheticKiwoom::default());
+    let kis = Arc::new(common::synthetic::SyntheticKis::default());
+    let transports = Transports { kiwoom: kiwoom.clone(), kis: kis.clone() };
+    let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
+    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key), egress_ips: Vec::new() };
+    let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
+    let gateway = Arc::new(Gateway::new(cell, transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let app = router(gateway.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::new();
+    let a = tenant(1, CELL);
+    let send = |broker: Broker, nonce: u8| {
+        let bundle = KeyBundle { token_return_key: vault_return_key(&VAULT_SEED), ..bundle(vec![common::key(broker, "k")]) };
+        let body = seal_keys(&bundle, &key.public_key(), key.recipient(), &a, NOW_SECS + 60, [nonce; 16]).to_bytes().unwrap();
+        http.post(format!("http://{base}/v1/keys")).header("Origin", VAULT).header("Authorization", format!("Bearer {}", gw_ticket(1))).header("Content-Type", "application/octet-stream").body(body).send()
+    };
+
+    let kiwoom_cases = [
+        (200, r#"{"return_code":3,"return_msg":"[8050:지정단말기 인증에 실패했습니다]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::IpNotRegistered), "8050"),
+        (200, r#"{"return_code":3,"return_msg":"[8001:App Key와 Secret Key 검증에 실패했습니다]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::KeyRejected), "8001"),
+        (200, r#"{"return_code":3,"return_msg":"[8002:App Key 검증 실패]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::KeyRejected), "8002"),
+        (200, r#"{"return_code":3,"return_msg":"[8010:인증 차단]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::KeyRejected), "8010"),
+        (200, r#"{"return_code":3,"return_msg":"[8030:권한 없음]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::KeyRejected), "8030"),
+        (200, r#"{"return_code":3,"return_msg":"[1999:시스템 점검]"}"#, GatewayErrorCode::BrokerUnavailable, Some(BrokerRefusal::BrokerDown), "1999"),
+        (503, "<html>503</html>", GatewayErrorCode::BrokerUnavailable, Some(BrokerRefusal::BrokerDown), "503"),
+        (200, r#"{"return_code":3,"return_msg":"[8005:Token이 유효하지 않습니다]"}"#, GatewayErrorCode::AuthUncertain, None, "8005"),
+    ];
+    for (index, (status, body, expected_code, expected_refusal, raw)) in kiwoom_cases.into_iter().enumerate() {
+        kiwoom.queue("au10001", (status, None, body.to_owned()));
+        let response = send(Broker::Kiwoom, 40 + u8::try_from(index).unwrap()).await.unwrap();
+        assert_eq!(response.status(), 502, "{raw}");
+        let text = response.text().await.unwrap();
+        assert!(!text.contains(raw), "{text}");
+        let rejected: ConnectRejected = serde_json::from_str(&text).unwrap();
+        assert_eq!((rejected.code, rejected.refusal), (expected_code, expected_refusal), "{raw}");
+        assert_eq!(text.contains("refusal"), expected_refusal.is_some(), "{text}");
+    }
+
+    kiwoom.lost.lock().unwrap().insert("au10001".to_owned(), 1);
+    let lost = send(Broker::Kiwoom, 60).await.unwrap();
+    assert_eq!(lost.status(), 502);
+    assert_eq!(lost.json::<ConnectRejected>().await.unwrap(), ConnectRejected { code: GatewayErrorCode::BrokerUnavailable, refusal: Some(BrokerRefusal::BrokerDown) });
+
+    kis.queue_token((403, None, r#"{"error_description":"인증 실패","error_code":"EGW00999"}"#.to_owned()));
+    let kis_auth = send(Broker::Kis, 61).await.unwrap();
+    assert_eq!(kis_auth.status(), 502);
+    let kis_auth_text = kis_auth.text().await.unwrap();
+    assert!(!kis_auth_text.contains("EGW00999"), "{kis_auth_text}");
+    assert_eq!(serde_json::from_str::<ConnectRejected>(&kis_auth_text).unwrap(), ConnectRejected { code: GatewayErrorCode::AuthBlocked, refusal: Some(BrokerRefusal::KeyRejected) });
+
+    kis.queue_token((502, None, String::new()));
+    let kis_down = send(Broker::Kis, 62).await.unwrap();
+    assert_eq!(kis_down.status(), 502);
+    assert_eq!(kis_down.json::<ConnectRejected>().await.unwrap(), ConnectRejected { code: GatewayErrorCode::BrokerUnavailable, refusal: Some(BrokerRefusal::BrokerDown) });
+    assert!(gateway.cell.lock().unwrap().is_empty());
 }

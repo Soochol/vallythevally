@@ -32,7 +32,7 @@ fn connect_code(failure: ConnectError) -> GatewayErrorCode {
         ConnectError::Busy => GatewayErrorCode::RateLimited,
         ConnectError::CellFull => GatewayErrorCode::CellFull,
         ConnectError::InvalidKeys => GatewayErrorCode::InvalidKeys,
-        ConnectError::Broker(code) => code,
+        ConnectError::Broker { code, .. } => code,
         ConnectError::Revoked | ConnectError::WrongCell => GatewayErrorCode::NotConnected,
     }
 }

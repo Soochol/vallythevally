@@ -250,10 +250,10 @@ async fn a_failed_issue_leaves_no_actor_and_no_lease() {
     let leases = MemoryLeases::default();
     let cell = cell_with(leases.clone(), CELL);
     let broker = SyntheticBroker::default();
-    *broker.fail.lock().unwrap() = Some(BrokerFailure::Rejected(GatewayErrorCode::AuthBlocked));
+    *broker.fail.lock().unwrap() = Some(BrokerFailure::Rejected { code: GatewayErrorCode::AuthBlocked, refusal: Some(contract::gateway::BrokerRefusal::KeyRejected) });
     let a = tenant(1, CELL);
     let failed = connect(&cell, &broker, &a, bundle(vec![key(Broker::Kiwoom, "k"), key(Broker::Kis, "s")]), NOW_MS).await;
-    assert_eq!(failed.unwrap_err(), ConnectError::Broker(GatewayErrorCode::AuthBlocked));
+    assert_eq!(failed.unwrap_err(), ConnectError::Broker { code: GatewayErrorCode::AuthBlocked, refusal: Some(contract::gateway::BrokerRefusal::KeyRejected) });
     assert!(leases.is_empty());
     assert!(cell.lock().unwrap().is_empty());
     *broker.fail.lock().unwrap() = None;

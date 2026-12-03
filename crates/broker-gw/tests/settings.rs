@@ -122,3 +122,21 @@ fn env_files_skip_comments_and_keep_values_with_equals_signs() {
     assert_eq!(values.get("TIKK_GW_KEY_CERTIFICATE").map(String::as_str), Some("{\"a\":\"b=c\"}"));
     assert_eq!(values.len(), 2);
 }
+
+#[test]
+fn egress_ips_are_optional_deduplicated_and_validated() {
+    let f = fixture();
+    assert!(GatewaySettings::from_values(&f.values, NOW).unwrap().egress_ips.is_empty());
+
+    let mut with_ips = f.values.clone();
+    with_ips.insert("TIKK_GW_EGRESS_IPS".into(), " 203.0.113.10 , 198.51.100.7, 203.0.113.10 , 2001:db8::1 ".into());
+    let parsed = GatewaySettings::from_values(&with_ips, NOW).unwrap().egress_ips;
+    let rendered: Vec<String> = parsed.iter().map(ToString::to_string).collect();
+    assert_eq!(rendered, vec!["203.0.113.10", "198.51.100.7", "2001:db8::1"]);
+
+    for bad in ["not-an-ip", "203.0.113.10,", "203.0.113.10, ,198.51.100.7", "203.0.113.10:443"] {
+        let mut invalid = f.values.clone();
+        invalid.insert("TIKK_GW_EGRESS_IPS".into(), bad.into());
+        assert!(error(&invalid).contains("TIKK_GW_EGRESS_IPS"), "{bad}");
+    }
+}
