@@ -8,6 +8,7 @@ import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -88,6 +89,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 afterEach(() => {
+  useSymbolDragStore.getState().end();
   vi.restoreAllMocks();
 });
 
@@ -390,5 +392,148 @@ describe("InlineSymbolInput", () => {
     });
     expect(screen.queryByTestId("chart-sym-input")).toBeNull();
     expect(chartWindow(useLayoutStore.getState().layout, windowId("cell-0")).symbol).toBe("005930");
+  });
+
+  it("검색 결과 행 드래그 시 SYMBOL_DRAG_MIME과 스토어를 설정하고 드래그 중 팝오버를 유지하다가 dragEnd에 닫는다", () => {
+    const client = createClient();
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+        <button type="button">바깥</button>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    const popover = screen.getByTestId("inline-symbol-popover");
+    const hynixOption = screen.getByRole("option", { name: /SK하이닉스/ });
+    expect(hynixOption.getAttribute("draggable")).toBe("true");
+
+    const mouseDownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    hynixOption.dispatchEvent(mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(false);
+
+    const stored = new Map<string, string>();
+    const setDragImage = vi.fn();
+    const dataTransfer = {
+      effectAllowed: "",
+      setData: (type: string, value: string) => { stored.set(type, value); },
+      setDragImage,
+    };
+    fireEvent.dragStart(hynixOption, { dataTransfer });
+
+    expect(JSON.parse(stored.get(SYMBOL_DRAG_MIME) ?? "null")).toEqual({
+      code: "000660",
+      name: "SK하이닉스",
+      sourceWindow: windowId("cell-0"),
+    });
+    expect(setDragImage).toHaveBeenCalledTimes(1);
+    expect(useSymbolDragStore.getState().payload).toEqual({
+      code: "000660",
+      name: "SK하이닉스",
+      sourceWindow: windowId("cell-0"),
+    });
+    expect(popover.hasAttribute("data-dragging")).toBe(true);
+
+    const outside = screen.getByRole("button", { name: "바깥" });
+    act(() => {
+      fireEvent.blur(input, { relatedTarget: outside });
+      fireEvent.pointerDown(outside);
+    });
+    expect(screen.getByTestId("inline-symbol-popover")).toBe(popover);
+    expect(screen.getByRole("option", { name: /SK하이닉스/ })).toBe(hynixOption);
+
+    act(() => {
+      fireEvent.dragEnd(hynixOption);
+    });
+    expect(screen.queryByTestId("inline-symbol-popover")).toBeNull();
+    expect(screen.queryByTestId("chart-sym-input")).toBeNull();
+    expect(useSymbolDragStore.getState().payload).toBeNull();
+    expect(document.activeElement).not.toBe(screen.getByTestId("chart-sym"));
+  });
+
+  it("stale 상태(!selectable) 행에서는 draggable을 비활성화하고 mousedown 기본 동작을 막는다", async () => {
+    let resolvePending: ((response: Response) => void) | null = null;
+    mockSymbolFetch((url) => {
+      if (url.pathname === "/api/symbols" && url.searchParams.get("q") === "NAVER") {
+        return new Promise<Response>((resolve) => {
+          resolvePending = resolve;
+        });
+      }
+      return null;
+    });
+    const client = createClient();
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    fireEvent.change(input, { target: { value: "삼성" } });
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /005930/ });
+      expect(option.hasAttribute("data-stale")).toBe(false);
+    });
+
+    fireEvent.change(input, { target: { value: "NAVER" } });
+    await waitFor(() => expect(resolvePending).not.toBeNull());
+
+    const staleOption = screen.getByRole("option", { name: /005930/ });
+    expect(staleOption.hasAttribute("data-stale")).toBe(true);
+    expect(staleOption.hasAttribute("draggable")).toBe(false);
+
+    const mouseDownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    staleOption.dispatchEvent(mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(true);
+
+    await act(async () => {
+      resolvePending!(new Response(JSON.stringify([NAVER]), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await Promise.resolve();
+    });
+  });
+
+  it("편집 전 종목명 버튼은 code와 name이 있을 때만 드래그 가능하고 클릭은 인라인 검색을 연다", () => {
+    const client = createClient();
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    const trigger = screen.getByTestId("chart-sym");
+    expect(trigger.getAttribute("draggable")).toBe("true");
+
+    const setData = vi.fn();
+    const dataTransfer = { effectAllowed: "none", setData, setDragImage: vi.fn() };
+    fireEvent.dragStart(trigger, { dataTransfer });
+    expect(setData).toHaveBeenCalledWith(
+      SYMBOL_DRAG_MIME,
+      JSON.stringify({ code: "005930", name: "삼성전자", sourceWindow: windowId("cell-0") }),
+    );
+    expect(useSymbolDragStore.getState().payload).toEqual({
+      code: "005930",
+      name: "삼성전자",
+      sourceWindow: windowId("cell-0"),
+    });
+    expect(screen.queryByTestId("chart-sym-input")).toBeNull();
+
+    fireEvent.dragEnd(trigger);
+    expect(useSymbolDragStore.getState().payload).toBeNull();
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code={null} name={null} placeholder="종목 미선택" testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name={null} testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
   });
 });

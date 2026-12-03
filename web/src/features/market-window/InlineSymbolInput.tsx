@@ -11,6 +11,7 @@ import { isEtfOrEtn, isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "
 import { touchWindow } from "../../stores/activeWindow";
 import { isFollowsWindow, isWindowLocked, linkLabel, useLayoutStore, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { symbolDragProps, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
 import { useActiveWatchlist } from "../../stores/watchlist";
 import { Popover } from "../overlay/Popover";
@@ -91,6 +92,7 @@ export function InlineSymbolInput({
   const [navigated, setNavigated] = useState(false);
   const [active, setActive] = useState(0);
   const [resolving, setResolving] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -99,6 +101,9 @@ export function InlineSymbolInput({
   const panelRef = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
   const resolvingRef = useRef(false);
+  const draggingRef = useRef(false);
+  const pressingPanelRef = useRef(false);
+  const pressAbort = useRef<AbortController | null>(null);
 
   const queryClient = useQueryClient();
   const ids = useId();
@@ -138,9 +143,20 @@ export function InlineSymbolInput({
   const activeIndex = list.selectable && list.rows.length > 0 ? Math.min(active, list.rows.length - 1) : -1;
   const selected: SearchRow | undefined = activeIndex >= 0 ? list.rows[activeIndex] : undefined;
 
+  const clearPress = () => {
+    pressingPanelRef.current = false;
+    pressAbort.current?.abort();
+    pressAbort.current = null;
+  };
+
   useEffect(() => () => {
     requestId.current += 1;
     resolvingRef.current = false;
+    clearPress();
+    if (draggingRef.current) {
+      draggingRef.current = false;
+      useSymbolDragStore.getState().end();
+    }
   }, []);
 
   useLayoutEffect(() => {
@@ -174,11 +190,14 @@ export function InlineSymbolInput({
     touchWindow(windowId);
     requestId.current += 1;
     resolvingRef.current = false;
+    draggingRef.current = false;
+    clearPress();
     setInput(code !== null ? (name ?? code) : "");
     setUntouched(true);
     setNavigated(false);
     setActive(0);
     setResolving(false);
+    setDragging(false);
     setErrorText(null);
     setEditing(true);
   };
@@ -186,8 +205,11 @@ export function InlineSymbolInput({
   const closeEdit = (restoreTriggerFocus = false) => {
     requestId.current += 1;
     resolvingRef.current = false;
+    draggingRef.current = false;
+    clearPress();
     setEditing(false);
     setResolving(false);
+    setDragging(false);
     setErrorText(null);
     if (restoreTriggerFocus) focusTrigger();
   };
@@ -278,13 +300,17 @@ export function InlineSymbolInput({
     }
   };
 
-  const onBlur = (event: FocusEvent<HTMLInputElement>) => {
+  const onBlur = (event: FocusEvent<HTMLElement>) => {
+    if (draggingRef.current || pressingPanelRef.current) return;
     const related = event.relatedTarget as Node | null;
     if (related && (anchorRef.current?.contains(related) || panelRef.current?.contains(related))) return;
     closeEdit(false);
   };
 
   if (!editing) {
+    const triggerDrag = code !== null && name !== null && name !== ""
+      ? symbolDragProps({ code, name, sourceWindow: windowId })
+      : undefined;
     return (
       <button
         ref={triggerRef}
@@ -294,6 +320,7 @@ export function InlineSymbolInput({
         data-inline-symbol-trigger={windowId}
         data-chart-control=""
         title={displayText ? `${displayText} · 눌러서 종목 변경` : "종목 입력"}
+        {...triggerDrag}
         onPointerDown={(event) => event.stopPropagation()}
         onContextMenu={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -315,16 +342,32 @@ export function InlineSymbolInput({
       focus={false}
       restoreFocus={false}
       placement="bottom"
-      onClose={(reason) => closeEdit(reason === "escape")}
-      onMouseDown={(event) => event.preventDefault()}
+      onClose={(reason) => {
+        if (draggingRef.current) return;
+        closeEdit(reason === "escape");
+      }}
+      onMouseDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("[draggable='true']") !== null) {
+          clearPress();
+          pressingPanelRef.current = true;
+          const controller = new AbortController();
+          pressAbort.current = controller;
+          window.addEventListener("mouseup", clearPress, { capture: true, once: true, signal: controller.signal });
+          window.addEventListener("dragend", clearPress, { capture: true, once: true, signal: controller.signal });
+          return;
+        }
+        event.preventDefault();
+      }}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onFocus={(event) => {
         if (event.target === panelRef.current) inputRef.current?.focus();
       }}
+      onBlur={onBlur}
       className="inline-sym-pop"
       data-chart-control=""
       data-testid="inline-symbol-popover"
+      data-dragging={dragging ? "" : undefined}
     >
       <div
         className="inline-sym-scope"
@@ -354,6 +397,9 @@ export function InlineSymbolInput({
         ) : (
           list.rows.map((row, index) => {
             const showGroup = index === 0 || list.rows[index - 1]!.group !== row.group;
+            const rowDrag = list.selectable
+              ? symbolDragProps({ code: row.info.code, name: row.info.name, sourceWindow: windowId })
+              : null;
             return (
               <Fragment key={`${row.group}-${row.info.code}`}>
                 {showGroup && <div className="inline-sym-group">{GROUP_LABEL[row.group]}</div>}
@@ -367,7 +413,17 @@ export function InlineSymbolInput({
                   data-active={index === activeIndex ? "" : undefined}
                   data-stale={!list.selectable ? "" : undefined}
                   data-code={row.info.code}
-                  onMouseDown={(event) => event.preventDefault()}
+                  draggable={rowDrag ? true : undefined}
+                  onDragStart={rowDrag ? (event) => {
+                    draggingRef.current = true;
+                    setDragging(true);
+                    rowDrag.onDragStart(event);
+                  } : undefined}
+                  onDragEnd={rowDrag || dragging ? () => {
+                    if (rowDrag) rowDrag.onDragEnd();
+                    else useSymbolDragStore.getState().end();
+                    closeEdit(false);
+                  } : undefined}
                   onMouseEnter={() => {
                     if (!list.selectable) return;
                     setActive(index);
