@@ -267,7 +267,6 @@ pub struct WhaleDayPoll {
     pub files_present: usize,
     pub records: Vec<KeyedWhaleRecord>,
     pub skipped_lines: u64,
-    pub any_reset: bool,
     pub advanced: bool,
 }
 
@@ -296,7 +295,6 @@ impl WhaleDayTailer {
             files_present: files.len(),
             records: Vec::new(),
             skipped_lines: 0,
-            any_reset: false,
             advanced: false,
         };
         for (key, path) in files {
@@ -305,9 +303,6 @@ impl WhaleDayTailer {
             match cursor.poll(&path) {
                 Ok(poll) => {
                     out.skipped_lines += poll.skipped_lines;
-                    if poll.reset {
-                        out.any_reset = true;
-                    }
                     if cursor.offset() != prev_offset || !poll.records.is_empty() {
                         out.advanced = true;
                     }
@@ -657,7 +652,6 @@ mod tests {
         let restored = tailer.poll();
         assert_eq!(restored.files_present, 1);
         assert!(restored.records.is_empty());
-        assert!(!restored.any_reset);
 
         fs::remove_file(&k1_path).unwrap();
         {
@@ -665,7 +659,6 @@ mod tests {
             replaced.append_one(&r2).unwrap();
         }
         let after_replace = tailer.poll();
-        assert!(after_replace.any_reset);
         assert_eq!(after_replace.records.len(), 1);
         assert_eq!(after_replace.records[0].generation, 1);
         assert_eq!(after_replace.records[0].record, r2);

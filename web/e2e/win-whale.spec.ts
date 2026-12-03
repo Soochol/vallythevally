@@ -33,9 +33,9 @@ test("고래 체결 단일 표는 1천 프리셋·커스텀 금액·종목명 �
       { id: 1, at: 1_764_205_200, symbol: "035420", side: "buy", price: 210_000, quantity: 70, amountWon: 14_700_000 },
     ],
     summaries: [
-      { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, lastPrice: 196_000, lastAt: 1_764_205_220 },
-      { symbol: "005930", buyCount: 11, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, lastPrice: 78_000, lastAt: 1_764_205_210 },
-      { symbol: "035420", buyCount: 2, sellCount: 8, buyWon: 290_000_000, sellWon: 1_420_000_000, netWon: -1_130_000_000, lastPrice: 210_000, lastAt: 1_764_205_200 },
+      { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 196_000, lastAt: 1_764_205_220 },
+      { symbol: "005930", buyCount: 11, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, maxBuyWon: 250_000_000, maxSellWon: 180_000_000, lastPrice: 78_000, lastAt: 1_764_205_210 },
+      { symbol: "035420", buyCount: 2, sellCount: 8, buyWon: 290_000_000, sellWon: 1_420_000_000, netWon: -1_130_000_000, maxBuyWon: 150_000_000, maxSellWon: 220_000_000, lastPrice: 210_000, lastAt: 1_764_205_200 },
     ],
   };
   scenario.live.emit(snapshot);
@@ -108,9 +108,9 @@ test("정렬 집약(순매수·횟수·총대금)·종목 필터(⌕·칩)·스�
       { id: 1, at: 1_764_205_210, symbol: "035420", side: "sell", price: 210_000, quantity: 900, amountWon: 189_000_000 },
     ],
     summaries: [
-      { symbol: "005930", buyCount: 12, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
-      { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, lastPrice: 198_500, lastAt: 1_764_205_230 },
-      { symbol: "035420", buyCount: 2, sellCount: 20, buyWon: 300_000_000, sellWon: 1_700_000_000, netWon: -1_400_000_000, lastPrice: 210_000, lastAt: 1_764_205_210 },
+      { symbol: "005930", buyCount: 12, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, maxBuyWon: 250_000_000, maxSellWon: 180_000_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
+      { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 198_500, lastAt: 1_764_205_230 },
+      { symbol: "035420", buyCount: 2, sellCount: 20, buyWon: 300_000_000, sellWon: 1_700_000_000, netWon: -1_400_000_000, maxBuyWon: 150_000_000, maxSellWon: 220_000_000, lastPrice: 210_000, lastAt: 1_764_205_210 },
     ],
   });
 
@@ -131,7 +131,7 @@ test("정렬 집약(순매수·횟수·총대금)·종목 필터(⌕·칩)·스�
     type: "whale_tick",
     watchedCount: 1900,
     event: { id: 5, at: 1_764_205_250, symbol: "000660", side: "buy", price: 199_000, quantity: 1_000, amountWon: 199_000_000 },
-    summary: { symbol: "000660", buyCount: 16, sellCount: 3, buyWon: 3_819_000_000, sellWon: 520_000_000, netWon: 3_299_000_000, lastPrice: 199_000, lastAt: 1_764_205_250 },
+    summary: { symbol: "000660", buyCount: 16, sellCount: 3, buyWon: 3_819_000_000, sellWon: 520_000_000, netWon: 3_299_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 199_000, lastAt: 1_764_205_250 },
   });
   await expect(rows.nth(0)).toHaveAttribute("data-symbol", "000660");
   await expect(rows.nth(0)).toBeFocused();
@@ -197,8 +197,8 @@ test("좁은 폭 340px~460px에서 머리 무넘침·종목명 64px 확보·누�
     watchedCount: 1900,
     events: manyEvents,
     summaries: [
-      { symbol: "000660", buyCount: 150, sellCount: 82, buyWon: 18_500_000_000, sellWon: 6_160_000_000, netWon: 12_340_000_000, lastPrice: 196_000, lastAt: 1_764_205_500 },
-      { symbol: "005930", buyCount: 80, sellCount: 40, buyWon: 9_000_000_000, sellWon: 3_000_000_000, netWon: 6_000_000_000, lastPrice: 78_000, lastAt: 1_764_205_499 },
+      { symbol: "000660", buyCount: 150, sellCount: 82, buyWon: 18_500_000_000, sellWon: 6_160_000_000, netWon: 12_340_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 196_000, lastAt: 1_764_205_500 },
+      { symbol: "005930", buyCount: 80, sellCount: 40, buyWon: 9_000_000_000, sellWon: 3_000_000_000, netWon: 6_000_000_000, maxBuyWon: 250_000_000, maxSellWon: 180_000_000, lastPrice: 78_000, lastAt: 1_764_205_499 },
     ],
   });
 
@@ -237,4 +237,65 @@ test("좁은 폭 340px~460px에서 머리 무넘침·종목명 64px 확보·누�
     const clearBox = await win.getByTestId("whale-clear").boundingBox();
     expect(winBox && clearBox && clearBox.x + clearBox.width <= winBox.x + winBox.width + 1).toBe(true);
   }
+});
+
+test("소액 전용 종목은 1억 순위표에 누출되지 않고 스크롤 뒤 0행 전환 후 필터 해제 시 상단 여백이 남지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "whale", link: "a", kind: "whale" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  await page.goto("/");
+  await activateWindowById(page, "whale");
+  const win = page.getByTestId("whale-window");
+  await expect(win).toBeVisible();
+
+  const manyEvents = Array.from({ length: 80 }, (_, i) => ({
+    id: 80 - i,
+    at: 1_764_205_500 - i,
+    symbol: i % 2 === 0 ? "000660" : "005930",
+    side: "buy" as const,
+    price: i % 2 === 0 ? 196_000 : 78_000,
+    quantity: 1_500,
+    amountWon: 235_200_000,
+  }));
+
+  scenario.live.emit({
+    type: "whale_snapshot",
+    watchedCount: 1900,
+    events: manyEvents,
+    summaries: [
+      { symbol: "000660", buyCount: 40, sellCount: 0, buyWon: 9_400_000_000, sellWon: 0, netWon: 9_400_000_000, maxBuyWon: 235_200_000, maxSellWon: 0, lastPrice: 196_000, lastAt: 1_764_205_500 },
+      { symbol: "005930", buyCount: 40, sellCount: 0, buyWon: 9_400_000_000, sellWon: 0, netWon: 9_400_000_000, maxBuyWon: 235_200_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_499 },
+      { symbol: "035420", buyCount: 25, sellCount: 0, buyWon: 375_000_000, sellWon: 0, netWon: 375_000_000, maxBuyWon: 15_000_000, maxSellWon: 0, lastPrice: 210_000, lastAt: 1_764_205_501 },
+    ],
+  });
+
+  const sortGroup = win.getByRole("radiogroup", { name: "정렬" });
+  await sortGroup.getByRole("radio", { name: "순매수" }).click();
+  const table = win.getByTestId("whale-stream-table");
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator('tbody tr[data-symbol="035420"]')).toHaveCount(0);
+
+  await sortGroup.getByRole("radio", { name: "최신" }).click();
+  const body = win.locator(".wh-body");
+  await body.evaluate((el) => {
+    el.scrollTop = 900;
+    el.dispatchEvent(new Event("scroll"));
+  });
+  await expect(table.locator("tbody tr.wh-spacer-row").first()).toBeVisible();
+
+  const search = win.getByTestId("whale-search");
+  await search.fill("존재하지않는종목");
+  await expect(win.getByText("조건에 맞는 체결이 없습니다")).toBeVisible();
+
+  await win.getByRole("button", { name: "필터 지우기" }).click();
+  await expect(table).toBeVisible();
+  await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(table.locator("tbody > tr").first()).not.toHaveClass(/wh-spacer-row/);
+  await expect(table.locator("tbody > tr").first()).toHaveAttribute("data-symbol", "000660");
 });

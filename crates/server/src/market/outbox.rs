@@ -448,6 +448,8 @@ mod tests {
                 buy_won: 75_000_000 * id as i64,
                 sell_won: 0,
                 net_won: 75_000_000 * id as i64,
+                max_buy_won: 75_000_000,
+                max_sell_won: 0,
                 last_price: 75_000.0,
                 last_at: UnixSeconds(1_764_205_200 + id as i64),
             },

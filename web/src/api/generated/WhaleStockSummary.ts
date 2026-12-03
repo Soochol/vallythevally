@@ -2,4 +2,4 @@
 import type { SymbolCode } from "./SymbolCode";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type WhaleStockSummary = { symbol: SymbolCode, buyCount: number, sellCount: number, buyWon: number, sellWon: number, netWon: number, lastPrice: number, lastAt: UnixSeconds, };
+export type WhaleStockSummary = { symbol: SymbolCode, buyCount: number, sellCount: number, buyWon: number, sellWon: number, netWon: number, maxBuyWon: number, maxSellWon: number, lastPrice: number, lastAt: UnixSeconds, };
