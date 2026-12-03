@@ -1,11 +1,39 @@
 use std::collections::{BTreeSet, HashMap};
 
 use contract::SymbolCode;
-use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, StreamKey, SymbolId};
+use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, StreamKey, SymbolId, VI_STREAM_SYMBOL};
 use contract::ingest::{DemandKey, IngestEvent};
 
 use crate::outbox::{Outbound, Outbox};
-use crate::stream::Stream;
+use crate::stream::{Delivery, Stream};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SymbolShape {
+    Stock,
+    Index,
+    ViAll,
+}
+
+fn symbol_shape(symbol: &SymbolCode) -> Option<SymbolShape> {
+    let text = symbol.as_str();
+    if text == VI_STREAM_SYMBOL {
+        return Some(SymbolShape::ViAll);
+    }
+    if let Some(code) = text.strip_prefix("IDX:") {
+        return (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(SymbolShape::Index);
+    }
+    (text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())).then_some(SymbolShape::Stock)
+}
+
+pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &SymbolCode) -> bool {
+    let Some(shape) = symbol_shape(symbol) else { return false };
+    match channel {
+        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars => shape == SymbolShape::Stock,
+        FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
+        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
+        FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
+    }
+}
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
 
@@ -109,7 +137,7 @@ impl Hub {
         let made = &mut self.streams_made;
         self.streams.entry(key).or_insert_with(|| {
             *made += 1;
-            Stream::new(seed.wrapping_add(*made) & MAX_EPOCH)
+            Stream::new(key.channel, seed.wrapping_add(*made) & MAX_EPOCH)
         })
     }
 
@@ -117,6 +145,10 @@ impl Hub {
         match message {
             FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
                 let Some(conn) = self.conns.get(&id) else { return };
+                if !is_supported_stream(channel, venue, &symbol) {
+                    conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
+                    return;
+                }
                 let known = self.registry.find(&symbol).map(|symbol| StreamKey { channel, venue, symbol });
                 let already = known.is_some_and(|key| conn.cursors.contains_key(&key));
                 if !already && conn.cursors.len() >= self.config.max_subscriptions {
@@ -188,13 +220,13 @@ impl Hub {
             for (key, cursor) in &mut conn.cursors {
                 let Some(stream) = self.streams.get(key).filter(|stream| stream.has_data()) else { continue };
                 let seq = stream.seq();
-                let frames = match (*cursor, key.channel) {
+                let frames = match (*cursor, stream.delivery()) {
                     (Some(at), _) if at == seq => continue,
-                    (Some(at), FeedChannel::Trades | FeedChannel::Bars) => stream.after(at).or_else(|| stream.snapshot(*key).map(|frame| vec![frame])),
-                    (Some(_), FeedChannel::Book | FeedChannel::Quote) => stream.latest().map(|frame| vec![frame]),
-                    (None, _) => stream.snapshot(*key).map(|frame| vec![frame]),
+                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| stream.snapshot(*key)),
+                    (Some(_), Delivery::Latest) => stream.latest().into_iter().collect(),
+                    (None, _) => stream.snapshot(*key),
                 };
-                for frame in frames.into_iter().flatten() {
+                for frame in frames {
                     conn.outbox.push(Outbound::Binary(frame));
                 }
                 *cursor = Some(seq);

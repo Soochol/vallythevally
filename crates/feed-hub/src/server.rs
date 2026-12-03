@@ -120,6 +120,7 @@ fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
         FeedCloseReason::SlowConsumer => (4008, "slow_consumer"),
         FeedCloseReason::TicketExpired => (4001, "ticket_expired"),
         FeedCloseReason::ServerShutdown => (1001, "server_shutdown"),
+        FeedCloseReason::ConnectionLimit => (4029, "connection_limit"),
     }
 }
 
