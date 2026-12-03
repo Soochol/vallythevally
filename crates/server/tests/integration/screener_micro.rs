@@ -1,5 +1,6 @@
 use crate::common;
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
@@ -10,7 +11,7 @@ use common::{ScriptedTransport, Server};
 use domain::{KstDate, Weekday};
 use duckdb::{Config, Connection};
 use serde_json::{Value, json};
-use server::shared_data::{daily_micro_dir, daily_micro_path};
+use server::shared_data::{MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, daily_micro_dir, daily_micro_path, write_micro_live};
 
 fn day(y: i32, m: u8, d: u8) -> KstDate {
     KstDate::new(y, m, d).unwrap()
@@ -539,6 +540,147 @@ async fn plain_screen_and_update_export_copy_sync_daily_micro_without_micro_cond
     assert_eq!(rows[1]["programNetMillionWon"], json!(-400));
     assert_eq!(rows[1]["whaleNetMillionWon"], json!(-150));
     assert_eq!(rows[1]["viCount"], json!(0));
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn intraday_live_micro_overlays_1d_and_nd_and_yields_to_finalized_parquet() {
+    let days = open_days(day(2026, 10, 26), day(2026, 11, 9));
+    let today = *days.last().unwrap();
+    let alpha_bars: Vec<KrxBar> = days.iter().enumerate().map(|(i, &d)| bar(d, 10_000 + i as u64 * 100, 10_000)).collect();
+    let beta_bars: Vec<KrxBar> = days.iter().enumerate().map(|(i, &d)| bar(d, 20_000 + i as u64 * 100, 10_000)).collect();
+
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(KrxMarket {
+        days,
+        stocks: vec![stock("100010", alpha_bars), stock("100020", beta_bars)],
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let hoga = dir.path().join("hoga");
+    let shared = hoga.join("shared");
+    fs::create_dir_all(&hoga).unwrap();
+
+    write_micro_parquet(
+        &shared,
+        20_261_105,
+        &[
+            MicroRow { symbol: "100010", whale_net_won: 200_000_000, program_net_won: 500_000_000, vi_count: 1 },
+            MicroRow { symbol: "100020", whale_net_won: 100_000_000, program_net_won: 300_000_000, vi_count: 0 },
+        ],
+    );
+    write_micro_parquet(
+        &shared,
+        20_261_106,
+        &[
+            MicroRow { symbol: "100010", whale_net_won: 300_000_000, program_net_won: 400_000_000, vi_count: 1 },
+            MicroRow { symbol: "100020", whale_net_won: -50_000_000, program_net_won: 100_000_000, vi_count: 1 },
+        ],
+    );
+
+    let clock_start = at(today, "1100");
+    let server = Server::spawn_with(
+        &fake,
+        &dir.path().join("run/server.lock"),
+        dir.path(),
+        &[
+            ("VALLY_CLOCK_START", OsStr::new(&clock_start)),
+            ("VALLY_HOGA_DATA_DIR", hoga.as_os_str()),
+        ],
+    );
+    let api = Api::of(&server).await;
+    api.start_update().await;
+    api.wait_until_idle().await;
+
+    let before_live = api
+        .run(vec![json!({"kind": "program_net_buy", "days": 1, "minMillionWon": 100.0, "maxMillionWon": null})])
+        .await;
+    assert_eq!(before_live["rows"].as_array().unwrap().len(), 0);
+
+    write_micro_live(
+        &shared,
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_109,
+            key: "k1".into(),
+            updated_at_ms: 1_794_189_600_000,
+            rows: BTreeMap::from([(
+                "100010".into(),
+                MicroLiveRow { program_net_won: 600_000_000, program_recv_ms: 1_794_189_600_000, whale_net_won: 450_000_000, vi_count: 2 },
+            )]),
+        },
+    )
+    .unwrap();
+    write_micro_live(
+        &shared,
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_109,
+            key: "k2".into(),
+            updated_at_ms: 1_794_189_605_000,
+            rows: BTreeMap::from([(
+                "100020".into(),
+                MicroLiveRow { program_net_won: -200_000_000, program_recv_ms: 1_794_189_605_000, whale_net_won: 0, vi_count: 0 },
+            )]),
+        },
+    )
+    .unwrap();
+
+    let plain = api
+        .run(vec![json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 5})])
+        .await;
+    let plain_rows = plain["rows"].as_array().unwrap();
+    assert_eq!(plain_rows.len(), 2);
+    assert_eq!(plain_rows[0]["symbol"], json!("100010"));
+    assert_eq!(plain_rows[0]["programNetMillionWon"], json!(600));
+    assert_eq!(plain_rows[0]["whaleNetMillionWon"], json!(450));
+    assert_eq!(plain_rows[0]["viCount"], json!(2));
+    assert_eq!(plain_rows[1]["symbol"], json!("100020"));
+    assert_eq!(plain_rows[1]["programNetMillionWon"], json!(-200));
+    assert_eq!(plain_rows[1]["whaleNetMillionWon"], json!(0));
+    assert_eq!(plain_rows[1]["viCount"], json!(0));
+
+    let live_one_day = api
+        .run(vec![json!({"kind": "program_net_buy", "days": 1, "minMillionWon": 500.0, "maxMillionWon": null})])
+        .await;
+    let one_day_rows = live_one_day["rows"].as_array().unwrap();
+    assert_eq!(one_day_rows.len(), 1);
+    assert_eq!(one_day_rows[0]["symbol"], json!("100010"));
+    assert_eq!(one_day_rows[0]["programNetMillionWon"], json!(600));
+
+    let live_three_day = api
+        .run(vec![
+            json!({"kind": "program_net_buy", "days": 3, "minMillionWon": 1_400.0, "maxMillionWon": null}),
+            json!({"kind": "whale_net_buy", "days": 3, "minMillionWon": 900.0, "maxMillionWon": null}),
+            json!({"kind": "vi_triggered", "days": 3, "minCount": 4}),
+        ])
+        .await;
+    let three_day_rows = live_three_day["rows"].as_array().unwrap();
+    assert_eq!(three_day_rows.len(), 1);
+    assert_eq!(three_day_rows[0]["symbol"], json!("100010"));
+    assert_eq!(three_day_rows[0]["programNetMillionWon"], json!(1_500));
+    assert_eq!(three_day_rows[0]["whaleNetMillionWon"], json!(950));
+    assert_eq!(three_day_rows[0]["viCount"], json!(4));
+
+    write_micro_parquet(
+        &shared,
+        20_261_109,
+        &[
+            MicroRow { symbol: "100010", whale_net_won: 100_000_000, program_net_won: 800_000_000, vi_count: 1 },
+            MicroRow { symbol: "100020", whale_net_won: 50_000_000, program_net_won: 150_000_000, vi_count: 0 },
+        ],
+    );
+
+    let finalized_three_day = api
+        .run(vec![json!({"kind": "program_net_buy", "days": 3, "minMillionWon": 1_600.0, "maxMillionWon": null})])
+        .await;
+    let fin_rows = finalized_three_day["rows"].as_array().unwrap();
+    assert_eq!(fin_rows.len(), 1);
+    assert_eq!(fin_rows[0]["symbol"], json!("100010"));
+    assert_eq!(fin_rows[0]["programNetMillionWon"], json!(1_700));
+    assert_eq!(fin_rows[0]["whaleNetMillionWon"], json!(100));
+    assert_eq!(fin_rows[0]["viCount"], json!(1));
 
     server.stop().await;
 }

@@ -1,9 +1,12 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use server::shared_data::{FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, SYMBOL_FLOW_FOLDER, complete_jsonl_prefix, flow_links_path, flow_path};
+use server::shared_data::{
+    DAILY_MICRO_LIVE_FOLDER, FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, SYMBOL_FLOW_FOLDER,
+    complete_jsonl_prefix, daily_micro_live_path, flow_links_path, flow_path, read_micro_live_file, write_micro_live,
+};
 
 use crate::finalize::{COMPLETE_FILE_NAME, store_dir};
 use crate::protocol::KeyName;
@@ -85,6 +88,31 @@ impl FileFlowStore {
         self.verified_links.insert(path);
         Ok(())
     }
+
+    pub(super) fn load_micro_live(&self, date: u32) -> Option<MicroLiveSnapshot> {
+        let path = daily_micro_live_path(&self.shared_dir, date, self.key.as_str());
+        match read_micro_live_file(&path) {
+            Ok(snapshot) if snapshot.date == date => Some(snapshot),
+            Ok(_) => None,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "기존 일별 라이브 미시 스냅샷을 읽지 못해 새로 시작합니다");
+                None
+            }
+        }
+    }
+
+    pub(super) fn write_micro_live(&self, date: u32, updated_at_ms: i64, rows: BTreeMap<String, MicroLiveRow>) -> io::Result<()> {
+        let snapshot = MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date,
+            key: self.key.as_str().to_owned(),
+            updated_at_ms,
+            rows,
+        };
+        write_micro_live(&self.shared_dir, &snapshot)?;
+        Ok(())
+    }
 }
 
 fn complete_lines_len(file: &mut File) -> io::Result<u64> {
@@ -133,6 +161,15 @@ pub fn remove_finished_days(shared_dir: &Path, data_dir: &Path) -> io::Result<Ve
             if fs::symlink_metadata(&target)?.file_type().is_dir() {
                 fs::remove_dir_all(&target)?;
                 removed.push(date);
+            }
+        }
+    }
+    let live_root = shared_dir.join(DAILY_MICRO_LIVE_FOLDER);
+    for date in date_folders(&live_root)? {
+        if date < newest_finished && has_complete(data_dir, date) {
+            let target = live_root.join(date.to_string());
+            if fs::symlink_metadata(&target)?.file_type().is_dir() {
+                fs::remove_dir_all(&target)?;
             }
         }
     }

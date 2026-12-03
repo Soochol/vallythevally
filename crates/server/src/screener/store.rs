@@ -12,7 +12,7 @@ use duckdb::{AccessMode, Config, Connection, OptionalExt, Transaction, params};
 
 use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
-use crate::shared_data::daily_micro_dir;
+use crate::shared_data::{MicroLiveRow, daily_micro_dir};
 
 const SCHEMA_VERSION: i32 = 10;
 const BEFORE_INDEX_DAILY: i32 = 9;
@@ -881,7 +881,12 @@ impl Store {
         Ok(updated)
     }
 
-    pub(super) fn micro_windows(&self, as_of: KstDate, days_list: &[u32]) -> Result<HashMap<u32, HashMap<StockCode, MicroSums>>, StoreError> {
+    pub(super) fn micro_windows(
+        &self,
+        as_of: KstDate,
+        days_list: &[u32],
+        live_today: Option<&HashMap<StockCode, MicroLiveRow>>,
+    ) -> Result<HashMap<u32, HashMap<StockCode, MicroSums>>, StoreError> {
         if days_list.is_empty() {
             return Ok(HashMap::new());
         }
@@ -941,6 +946,32 @@ impl Store {
                 }
             }
             by_days.insert(days, sums);
+        }
+        if let Some(live_rows) = live_today
+            && !live_rows.is_empty()
+        {
+            let has_finalized: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM daily_micro WHERE date = ?)",
+                params![as_of_date],
+                |row| row.get(0),
+            )?;
+            if !has_finalized {
+                for (&days, sums) in &mut by_days {
+                    if days == 0 {
+                        continue;
+                    }
+                    for (&code, live) in live_rows {
+                        let entry = sums.entry(code).or_insert(MicroSums {
+                            program_net_won: 0,
+                            whale_net_won: 0,
+                            vi_count: 0,
+                        });
+                        entry.program_net_won += i128::from(live.program_net_won);
+                        entry.whale_net_won += i128::from(live.whale_net_won);
+                        entry.vi_count = entry.vi_count.saturating_add(live.vi_count);
+                    }
+                }
+            }
         }
         Ok(by_days)
     }

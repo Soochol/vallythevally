@@ -31,6 +31,7 @@ use crate::http::PublicRoute;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
+use crate::shared_data::{DailyMicroLive, MicroLiveCache};
 use crate::symbols::SymbolDirectory;
 use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
@@ -160,6 +161,7 @@ struct SnapshotRun {
     now: KstTime,
     update_epoch: u64,
     from_shared_data_only: bool,
+    micro_live: Option<Arc<DailyMicroLive>>,
 }
 
 struct Judging {
@@ -171,6 +173,7 @@ struct Judging {
     now: KstTime,
     basis: CollectionBasis,
     from_shared_data_only: bool,
+    micro_live: Option<Arc<DailyMicroLive>>,
 }
 
 pub struct Screener {
@@ -179,6 +182,7 @@ pub struct Screener {
     summaries: Arc<SummaryCollector>,
     shared: OnceLock<SharedQuotes>,
     daily_micro_dir: OnceLock<PathBuf>,
+    micro_live: Arc<MicroLiveCache>,
     kiwoom: KiwoomHandle,
     bars: Arc<BarService>,
     symbols: Arc<SymbolDirectory>,
@@ -200,6 +204,7 @@ impl Screener {
             summaries: SummaryCollector::new(kiwoom.clone(), clock.clone()),
             shared: OnceLock::new(),
             daily_micro_dir: OnceLock::new(),
+            micro_live: Arc::new(MicroLiveCache::default()),
             kiwoom,
             bars,
             symbols,
@@ -263,6 +268,12 @@ impl Screener {
         if let Err(error) = self.ingest_daily_micro_if_configured().await {
             tracing::warn!(%error, "일별 미시 자료를 적재하지 못했습니다");
         }
+    }
+
+    async fn load_micro_live(&self, day: KstDate) -> Option<Arc<DailyMicroLive>> {
+        let shared_dir = self.daily_micro_dir.get().cloned()?;
+        let cache = self.micro_live.clone();
+        tokio::task::spawn_blocking(move || cache.load(&shared_dir, day)).await.ok().flatten()
     }
 
     pub fn result_reuse(&self) -> Option<ReuseCounts> {
@@ -731,9 +742,10 @@ impl Screener {
         }
         self.recents_started_outside_recent()?;
         self.ingest_daily_micro_if_configured().await?;
+        let micro_live = self.load_micro_live(now.kst_date()).await;
         let update_epoch = self.next_run.load(Ordering::SeqCst);
         if let Some(shared) = self.shared.get() {
-            return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only }).await;
+            return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live }).await;
         }
         let (generation, codes) = self.with_store(Store::collection_targets).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
@@ -744,11 +756,11 @@ impl Screener {
             CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             error => data_changed(error.to_string()),
         })?;
-        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only }).await
+        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, micro_live }).await
     }
 
     async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun) -> Result<ScreenerResult, ApiFailure> {
-        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only } = run;
+        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live } = run;
         let generation = self.with_store(|store| Ok(store.generation())).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
@@ -760,13 +772,14 @@ impl Screener {
             shared.refuse_if_stale(&snapshot, now)?;
         }
         let basis = CollectionBasis { generation, update_epoch };
-        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation));
+        let micro_live_version = micro_live.as_ref().map(|live| live.version);
+        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation, micro_live_version));
         let mut judged_here = false;
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
                 let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
-                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
+                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only, micro_live }).await.map(Arc::new)
             })
             .await?;
         shared.count(judged_here);
@@ -774,7 +787,7 @@ impl Screener {
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
-        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only } = judging;
+        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, micro_live } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
         let edition_generation = edition.generation();
         let me = self.clone();
@@ -818,7 +831,7 @@ impl Screener {
             } else {
                 (edition, generation, false)
             };
-            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store)?;
+            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store, micro_live.as_deref())?;
             if me.store.generation() != expected_gen || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
                 return Err(data_changed("판정 중 날짜나 확정 이력이 바뀌었습니다. 다시 실행하세요"));
             }

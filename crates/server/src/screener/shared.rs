@@ -11,7 +11,7 @@ use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary
 use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MicroLiveVersion, SharedData, SnapshotBody, SnapshotRow};
 
 const KEPT_RESULTS: usize = 64;
 
@@ -40,11 +40,19 @@ pub(super) struct ResultKey {
     basis: CollectionBasis,
     today: KstDate,
     observation: Observation,
+    micro_live: Option<MicroLiveVersion>,
 }
 
 impl ResultKey {
-    pub(super) fn new(screen: String, snapshot: &Snapshot, basis: CollectionBasis, today: KstDate, observation: Observation) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation }
+    pub(super) fn new(
+        screen: String,
+        snapshot: &Snapshot,
+        basis: CollectionBasis,
+        today: KstDate,
+        observation: Observation,
+        micro_live: Option<MicroLiveVersion>,
+    ) -> Self {
+        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, micro_live }
     }
 }
 

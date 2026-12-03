@@ -13,6 +13,7 @@ use super::line::{Cell, Line, Series};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
 use crate::api::{self, BarField, ScreenPeriod, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
+use crate::shared_data::{DailyMicroLive, kst_date_yyyymmdd};
 
 const PERIODS: [ScreenPeriod; 3] = [ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month];
 
@@ -141,7 +142,14 @@ fn today_bar(batch: &SummaryBatch, code: &StockCode) -> Option<Bar> {
     Some(Bar { open: o.open().centi(), high: o.high().centi(), low: o.low().centi(), close: o.close().centi(), volume: o.volume().0, traded: traded.0 })
 }
 
-pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &SummaryBatch, observation: Observation, store: &Store) -> Result<ScreenerResult, ApiFailure> {
+pub(super) fn screen(
+    edition: &Edition,
+    screen: &RunnableScreen,
+    batch: &SummaryBatch,
+    observation: Observation,
+    store: &Store,
+    micro_live: Option<&DailyMicroLive>,
+) -> Result<ScreenerResult, ApiFailure> {
     let stored_day = edition.last_day.expect("확인한 저장소");
     let provisional = stored_day < batch.target;
     let today_traded = batch.stocks.values().any(|s| s.result.as_ref().is_ok_and(|q| matches!(q.values, KrxSummaryValues::Traded { .. })));
@@ -228,7 +236,10 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
         let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).chain([program_days, whale_days, vi_days]).collect();
         days_list.sort_unstable();
         days_list.dedup();
-        store.micro_windows(as_of, &days_list)?
+        let live_today = micro_live
+            .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
+            .map(|live| &live.rows);
+        store.micro_windows(as_of, &days_list, live_today)?
     };
     let mut rows: Vec<ScreenerRow> = Vec::new();
     for (idx, matched_on) in hits {

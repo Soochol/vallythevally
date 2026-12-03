@@ -12,7 +12,7 @@ use server::api::{Excludes, Ranking, RankingMarket, Venue};
 use server::clock::Clock;
 use server::market_source::rankings::condition_key;
 use server::shared_data::{
-    Broker, ConditionEntry, ConditionState, DataKind, Header, ListedRow, OverviewBody, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, data_path, part_path, write_snapshot_at,
+    Broker, ConditionEntry, ConditionState, DataKind, Header, ListedRow, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, OverviewBody, RankingsPartBody, ReceivedRanking, SharedRankingRow, SourceKey, SymbolsBody, data_path, part_path, write_micro_live, write_snapshot_at,
 };
 use contract::ticket::AccountId;
 use shared_reads::{AccountDocuments, DocumentFuture, EtfFolders, ReadAccount, Reads, ReadsConfig};
@@ -1391,4 +1391,101 @@ async fn a_snapshot_day_summary_leaves_untraded_fields_empty_like_kiwoom() {
     assert_eq!(summary["price"], 70000.0);
     assert!(summary["open"].is_null() && summary["high"].is_null() && summary["low"].is_null(), "체결 전 0은 비운다: {summary}");
     assert!(broker.calls().is_empty());
+}
+
+#[tokio::test]
+async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_update() {
+    let setup_copy = |dir: &Path| {
+        let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
+        let prev = KstDate::new(2026, 11, 6).unwrap();
+        let code = domain::StockCode::parse("005930").unwrap();
+        operator
+            .replace_listing(&[server::kiwoom::wire::ScreenerListing {
+                code,
+                name: "삼성전자".into(),
+                listed_on: Some(prev),
+                excludable_as: vec![],
+                market: server::api::Market::Kospi,
+                listed_shares: std::num::NonZeroU64::new(1_000_000),
+            }])
+            .unwrap();
+        operator.extend_calendar(&[prev]).unwrap();
+        let p = domain::Price::from_centi(7_000_000).unwrap();
+        let bar = server::screener::store::DayBar {
+            day: prev,
+            ohlcv: domain::Ohlcv::try_new(p, p, p, p, domain::Volume(10_000)).unwrap(),
+            traded: server::kiwoom::wire::MillionWon(700),
+        };
+        operator.write(&[server::screener::store::Write::Replace { code, bars: vec![bar] }]).unwrap();
+        operator.set_last_day(prev).unwrap();
+        let copy = dir.join("screener-copy.duckdb");
+        operator.export_copy(&copy).unwrap();
+        copy
+    };
+    let h = Harness::with(|dir| ReadsConfig { screener_db: Some(setup_copy(dir)), ..config(dir) }, None);
+    write_symbols(h.shared());
+    let now = clock().now().unix();
+    let row = server::shared_data::SnapshotRow {
+        code: "005930".into(),
+        day: DAY.into(),
+        current_won: 72_000,
+        base_won: 70_000,
+        open_won: 71_000,
+        high_won: 72_500,
+        low_won: 70_500,
+        volume: 20_000,
+        traded_million_won: 1_440,
+        traded_at: Some(now),
+    };
+    let body = server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+    let fresh = Header::new(DataKind::SnapshotKrx, KstDate::parse_yyyymmdd(DAY).unwrap(), now, now, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"), fresh, body).unwrap();
+    h.refresh().await;
+
+    write_micro_live(
+        h.shared(),
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_109,
+            key: "k1".into(),
+            updated_at_ms: now * 1000,
+            rows: std::collections::BTreeMap::from([(
+                "005930".into(),
+                MicroLiveRow { program_net_won: 500_000_000, program_recv_ms: now * 1000, whale_net_won: 200_000_000, vi_count: 1 },
+            )]),
+        },
+    )
+    .unwrap();
+
+    let screen = json!({"id": "S-live", "name": "일반 신고가", "markets": [], "exclude": [], "conditions": [{"kind": "new_high", "period": "D", "field": "high", "n": 1, "recentBars": 1}]});
+    let run_once = || async {
+        h.send(Request::post("/api/screener/run").header("content-type", "application/json").body(Body::from(screen.to_string())).unwrap()).await
+    };
+
+    let (status1, body1) = run_once().await;
+    assert_eq!(status1, 200, "{body1}");
+    assert_eq!(body1["rows"][0]["programNetMillionWon"], json!(500));
+    assert_eq!(body1["rows"][0]["whaleNetMillionWon"], json!(200));
+    assert_eq!(body1["rows"][0]["viCount"], json!(1));
+
+    write_micro_live(
+        h.shared(),
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_109,
+            key: "k1".into(),
+            updated_at_ms: (now + 5) * 1000,
+            rows: std::collections::BTreeMap::from([(
+                "005930".into(),
+                MicroLiveRow { program_net_won: 950_000_000, program_recv_ms: (now + 5) * 1000, whale_net_won: 350_000_000, vi_count: 2 },
+            )]),
+        },
+    )
+    .unwrap();
+
+    let (status2, body2) = run_once().await;
+    assert_eq!(status2, 200, "{body2}");
+    assert_eq!(body2["rows"][0]["programNetMillionWon"], json!(950));
+    assert_eq!(body2["rows"][0]["whaleNetMillionWon"], json!(350));
+    assert_eq!(body2["rows"][0]["viCount"], json!(2));
 }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use collector::protocol::KeyName;
 use collector::shared::flow::{FLOW_KINDS, FLUSH_EVERY, FileFlowStore, FlowKindSpec, remove_finished_days, spawn};
 use serde_json::{Value, json};
-use server::shared_data::{FlowBlock, FlowCursor, flow_folder, flow_links_path, flow_path};
+use server::shared_data::{FlowBlock, FlowCursor, daily_micro_live_path, flow_folder, flow_links_path, flow_path, read_micro_live_file};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 const DAY: &str = "20261124";
@@ -319,4 +319,55 @@ async fn a_number_in_one_entry_does_not_lose_the_frame() {
     let written = blocks(dir.path(), "0F", "005930");
     let position = written[0].description.fids.iter().position(|fid| *fid == 161).unwrap();
     assert_eq!(written[0].rows[0].values[position].as_deref(), Some("120"));
+}
+
+#[tokio::test]
+async fn flow_worker_publishes_daily_micro_live_snapshot_and_recovers_on_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let date = 20_261_124u32;
+    let first_frames = [
+        frame(json!([
+            {"type": "0w", "item": "005930_AL", "values": {"20": "090500", "212": "+100"}},
+            {"type": "0w", "item": "005930_AL", "values": {"20": "090505", "212": "+250"}},
+            {"type": "0w", "item": "000660_AL", "values": {"20": "090506", "212": "-40"}},
+            {"type": "0B", "item": "005930_AL", "values": {"20": "090501", "10": "+70000", "15": "+2000"}},
+            {"type": "0B", "item": "005930_AL", "values": {"20": "090502", "10": "+70000", "15": "+10"}},
+            {"type": "0B", "item": "005930_AL", "values": {"20": "090503", "10": "+70000", "15": "3000"}},
+            {"type": "0B", "item": "000660_AL", "values": {"20": "090504", "10": "-200000", "15": "-600"}},
+            {"type": "1h", "item": "005930", "values": {"9001": "005930", "9068": "1", "9069": "1", "1224": ""}},
+            {"type": "1h", "item": "005930", "values": {"9001": "005930", "9068": "1", "9069": "1", "1224": "090700"}},
+        ])),
+    ];
+    write(FLOW_KINDS, dir.path(), &first_frames).await;
+
+    let live_path = daily_micro_live_path(dir.path(), date, KEY);
+    let snapshot = read_micro_live_file(&live_path).unwrap();
+    assert_eq!(snapshot.date, date);
+    assert_eq!(snapshot.key, KEY);
+    let samsung = snapshot.rows.get("005930").unwrap();
+    assert_eq!(samsung.program_net_won, 250_000_000);
+    assert_eq!(samsung.whale_net_won, 140_000_000);
+    assert_eq!(samsung.vi_count, 1);
+    let hynix = snapshot.rows.get("000660").unwrap();
+    assert_eq!(hynix.program_net_won, -40_000_000);
+    assert_eq!(hynix.whale_net_won, -120_000_000);
+    assert_eq!(hynix.vi_count, 0);
+
+    let restart_frames = [
+        frame(json!([
+            {"type": "0w", "item": "005930_AL", "values": {"20": "091000", "212": "+400"}},
+            {"type": "0B", "item": "005930_AL", "values": {"20": "091001", "10": "+71000", "15": "-2000"}},
+            {"type": "1h", "item": "005930_NX", "values": {"9001": "005930_NX", "9068": "2", "9069": "2", "1224": "000000"}},
+        ])),
+    ];
+    let (feed, worker) = spawn(FLOW_KINDS, FileFlowStore::new(dir.path().to_owned(), key()), NINE_MS + 60_000);
+    feed.offer(NINE_MS + 61_000, &restart_frames[0]);
+    drop(feed);
+    worker.finish().await;
+
+    let recovered = read_micro_live_file(&live_path).unwrap();
+    let samsung = recovered.rows.get("005930").unwrap();
+    assert_eq!(samsung.program_net_won, 400_000_000);
+    assert_eq!(samsung.whale_net_won, -2_000_000);
+    assert_eq!(samsung.vi_count, 2);
 }
