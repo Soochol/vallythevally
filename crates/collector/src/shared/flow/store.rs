@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -152,26 +152,18 @@ pub fn remove_finished_days(shared_dir: &Path, data_dir: &Path) -> io::Result<Ve
     let Some(newest_finished) = finished.into_iter().filter(|date| has_complete(data_dir, *date)).max() else {
         return Ok(Vec::new());
     };
-    let flow_root = shared_dir.join(SYMBOL_FLOW_FOLDER);
-    let flow_days = date_folders(&flow_root)?;
-    let mut removed = Vec::new();
-    for date in flow_days {
-        if date < newest_finished && has_complete(data_dir, date) {
-            let target = flow_root.join(date.to_string());
-            if fs::symlink_metadata(&target)?.file_type().is_dir() {
-                fs::remove_dir_all(&target)?;
-                removed.push(date);
+    let mut removed = BTreeSet::new();
+    for folder_name in [SYMBOL_FLOW_FOLDER, DAILY_MICRO_LIVE_FOLDER] {
+        let root = shared_dir.join(folder_name);
+        for date in date_folders(&root)? {
+            if date < newest_finished && has_complete(data_dir, date) {
+                let target = root.join(date.to_string());
+                if fs::symlink_metadata(&target)?.file_type().is_dir() {
+                    fs::remove_dir_all(&target)?;
+                    removed.insert(date);
+                }
             }
         }
     }
-    let live_root = shared_dir.join(DAILY_MICRO_LIVE_FOLDER);
-    for date in date_folders(&live_root)? {
-        if date < newest_finished && has_complete(data_dir, date) {
-            let target = live_root.join(date.to_string());
-            if fs::symlink_metadata(&target)?.file_type().is_dir() {
-                fs::remove_dir_all(&target)?;
-            }
-        }
-    }
-    Ok(removed)
+    Ok(removed.into_iter().collect())
 }

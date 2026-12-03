@@ -8,10 +8,14 @@ use std::time::Duration;
 
 use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
-use domain::{KstDate, Weekday};
+use domain::{KstDate, KstTime, TimeOfDay, Weekday};
 use duckdb::{Config, Connection};
 use serde_json::{Value, json};
-use server::shared_data::{MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, daily_micro_dir, daily_micro_path, write_micro_live};
+use server::clock::Clock;
+use server::shared_data::{
+    Broker, DataKind, Header, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, SharedData, SnapshotBody, SnapshotRow, SourceKey, daily_micro_dir, daily_micro_path, data_path,
+    write_micro_live, write_snapshot_at,
+};
 
 fn day(y: i32, m: u8, d: u8) -> KstDate {
     KstDate::new(y, m, d).unwrap()
@@ -683,4 +687,245 @@ async fn intraday_live_micro_overlays_1d_and_nd_and_yields_to_finalized_parquet(
     assert_eq!(fin_rows[0]["viCount"], json!(1));
 
     server.stop().await;
+}
+
+#[tokio::test]
+async fn read_only_copy_serves_post_finalize_parquet_and_next_day_multi_day_window_and_operator_resyncs_copy() {
+    let days = open_days(day(2026, 10, 26), day(2026, 11, 9));
+    let nov9 = *days.last().unwrap();
+    let alpha_bars: Vec<KrxBar> = days.iter().enumerate().map(|(i, &d)| bar(d, 10_000 + i as u64 * 100, 10_000)).collect();
+
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(KrxMarket {
+        days,
+        stocks: vec![stock("100010", alpha_bars)],
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let hoga = dir.path().join("hoga");
+    let shared = hoga.join("shared");
+    let copy_path = dir.path().join("screener-copy.duckdb");
+    fs::create_dir_all(&hoga).unwrap();
+
+    let clock_start = at(nov9, "2010");
+    let server = Server::spawn_with(
+        &fake,
+        &dir.path().join("run/server.lock"),
+        dir.path(),
+        &[
+            ("VALLY_CLOCK_START", OsStr::new(&clock_start)),
+            ("VALLY_HOGA_DATA_DIR", hoga.as_os_str()),
+            ("VALLY_SCREENER_COPY_PATH", copy_path.as_os_str()),
+        ],
+    );
+    let api = Api::of(&server).await;
+    api.start_update().await;
+    api.wait_until_idle().await;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !copy_path.exists() {
+        assert!(tokio::time::Instant::now() < deadline, "초기 읽기 전용 사본이 생성되지 않았습니다");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let nov9_unix = KstTime::from_kst_civil(nov9, TimeOfDay::hms(15, 30, 0).unwrap()).unix();
+    write_micro_live(
+        &shared,
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_109,
+            key: "k1".into(),
+            updated_at_ms: nov9_unix * 1000,
+            rows: BTreeMap::from([(
+                "100010".into(),
+                MicroLiveRow { program_net_won: 500_000_000, program_recv_ms: nov9_unix * 1000, whale_net_won: 200_000_000, vi_count: 1 },
+            )]),
+        },
+    )
+    .unwrap();
+
+    let write_krx_snapshot = |target_day: KstDate, unix: i64| {
+        let day_str = target_day.yyyymmdd();
+        let row = SnapshotRow {
+            code: "100010".into(),
+            day: day_str.clone(),
+            current_won: 12_000,
+            base_won: 11_000,
+            open_won: 11_100,
+            high_won: 12_200,
+            low_won: 11_000,
+            volume: 20_000,
+            traded_million_won: 240,
+            traded_at: Some(unix),
+        };
+        let body = SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+        let header = Header::new(DataKind::SnapshotKrx, target_day, unix, unix, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+        write_snapshot_at(data_path(&shared, DataKind::SnapshotKrx, &day_str, "json"), header, body).unwrap();
+    };
+
+    write_krx_snapshot(nov9, nov9_unix);
+    let ro_shared = SharedData::new();
+    ro_shared.enable(shared.clone());
+    ro_shared.poll_reads(&shared).await;
+    let ro_store = server::screener::store::Store::open_read_only(&copy_path).unwrap();
+    let ro_clock = Clock::frozen(KstTime::from_kst_civil(nov9, TimeOfDay::hms(20, 20, 0).unwrap()));
+    let ro_screener = server::shared_reads::shared_screener(ro_store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), ro_clock);
+    ro_screener.read_shared_snapshots(ro_shared.clone(), Duration::from_secs(3600));
+    ro_screener.read_daily_micro(shared.clone());
+
+    let plain_screen: server::api::Screen = serde_json::from_value(json!({
+        "id": "S-plain", "name": "신고가", "markets": [], "exclude": [],
+        "conditions": [{"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 1}]
+    }))
+    .unwrap();
+    let before_fin = ro_screener.run_shared(&plain_screen).await.unwrap();
+    assert_eq!(before_fin.rows[0].program_net_million_won, Some(500));
+    assert_eq!(before_fin.rows[0].whale_net_million_won, Some(200));
+    assert_eq!(before_fin.rows[0].vi_count, Some(1));
+
+    write_micro_parquet(
+        &shared,
+        20_261_109,
+        &[MicroRow { symbol: "100010", whale_net_won: 140_000_000, program_net_won: 800_000_000, vi_count: 0 }],
+    );
+    let after_fin = ro_screener.run_shared(&plain_screen).await.unwrap();
+    assert_eq!(after_fin.rows[0].program_net_million_won, Some(800));
+    assert_eq!(after_fin.rows[0].whale_net_million_won, Some(140));
+    assert_eq!(after_fin.rows[0].vi_count, Some(0));
+
+    let nov10 = day(2026, 11, 10);
+    let nov10_unix = KstTime::from_kst_civil(nov10, TimeOfDay::hms(10, 0, 0).unwrap()).unix();
+    write_krx_snapshot(nov10, nov10_unix);
+    write_micro_live(
+        &shared,
+        &MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20_261_110,
+            key: "k1".into(),
+            updated_at_ms: nov10_unix * 1000,
+            rows: BTreeMap::from([(
+                "100010".into(),
+                MicroLiveRow { program_net_won: 100_000_000, program_recv_ms: nov10_unix * 1000, whale_net_won: 50_000_000, vi_count: 1 },
+            )]),
+        },
+    )
+    .unwrap();
+    ro_shared.poll_reads(&shared).await;
+    let next_day_store = server::screener::store::Store::open_read_only(&copy_path).unwrap();
+    let next_day_clock = Clock::frozen(KstTime::from_kst_civil(nov10, TimeOfDay::hms(10, 0, 0).unwrap()));
+    let next_day_screener = server::shared_reads::shared_screener(next_day_store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), next_day_clock);
+    next_day_screener.read_shared_snapshots(ro_shared.clone(), Duration::from_secs(3600));
+    next_day_screener.read_daily_micro(shared.clone());
+
+    let two_day_screen: server::api::Screen = serde_json::from_value(json!({
+        "id": "S-2d", "name": "2일 프로그램", "markets": [], "exclude": [],
+        "conditions": [{"kind": "program_net_buy", "days": 2, "minMillionWon": 850.0, "maxMillionWon": null}]
+    }))
+    .unwrap();
+    let next_day_result = next_day_screener.run_shared(&two_day_screen).await.unwrap();
+    assert_eq!(next_day_result.rows.len(), 1);
+    assert_eq!(next_day_result.rows[0].program_net_million_won, Some(900));
+    assert_eq!(next_day_result.rows[0].whale_net_million_won, Some(50));
+    assert_eq!(next_day_result.rows[0].vi_count, Some(1));
+
+    let op_run = api
+        .run(vec![json!({"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 1})])
+        .await;
+    assert_eq!(op_run["rows"][0]["programNetMillionWon"], json!(800));
+
+    let copy_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(copy_store) = server::screener::store::Store::open_read_only(&copy_path)
+            && let Ok(series) = copy_store.daily_micro_program_series(domain::StockCode::parse("100010").unwrap(), None, None)
+            && series.iter().any(|row| row.date == nov9 && row.program_net_won == 800_000_000)
+        {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < copy_deadline, "operator가 새 parquet 적재 후 사본을 갱신하지 않았습니다");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn shared_snapshot_cache_hit_on_writable_store_skips_daily_micro_ingest_until_polled() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&shared).unwrap();
+    let store_path = dir.path().join("operator.duckdb");
+    let store = server::screener::store::Store::open(&store_path).unwrap();
+    let nov6 = day(2026, 11, 6);
+    let code = domain::StockCode::parse("005930").unwrap();
+    store
+        .replace_listing(&[server::kiwoom::wire::ScreenerListing {
+            code,
+            name: "삼성전자".into(),
+            listed_on: Some(nov6),
+            excludable_as: vec![],
+            market: server::api::Market::Kospi,
+            listed_shares: std::num::NonZeroU64::new(1_000_000),
+        }])
+        .unwrap();
+    store.extend_calendar(&[nov6]).unwrap();
+    let p = domain::Price::from_centi(7_000_000).unwrap();
+    store
+        .write(&[server::screener::store::Write::Replace {
+            code,
+            bars: vec![server::screener::store::DayBar {
+                day: nov6,
+                ohlcv: domain::Ohlcv::try_new(p, p, p, p, domain::Volume(10_000)).unwrap(),
+                traded: server::kiwoom::wire::MillionWon(700),
+            }],
+        }])
+        .unwrap();
+    store.set_last_day(nov6).unwrap();
+
+    let now_unix = KstTime::from_kst_civil(nov6, TimeOfDay::hms(20, 30, 0).unwrap()).unix();
+    let row = SnapshotRow {
+        code: "005930".into(),
+        day: nov6.yyyymmdd(),
+        current_won: 70_000,
+        base_won: 70_000,
+        open_won: 70_000,
+        high_won: 70_000,
+        low_won: 70_000,
+        volume: 10_000,
+        traded_million_won: 700,
+        traded_at: Some(now_unix),
+    };
+    let body = SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+    let header = Header::new(DataKind::SnapshotKrx, nov6, now_unix, now_unix, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(&shared, DataKind::SnapshotKrx, &nov6.yyyymmdd(), "json"), header, body).unwrap();
+    write_micro_parquet(&shared, 20_261_106, &[MicroRow { symbol: "005930", whale_net_won: 100_000_000, program_net_won: 300_000_000, vi_count: 1 }]);
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared.clone());
+    shared_data.poll_once(&shared).await;
+
+    let clock = Clock::frozen(KstTime::from_kst_civil(nov6, TimeOfDay::hms(20, 30, 0).unwrap()));
+    let screener = server::shared_reads::shared_screener(store, std::sync::Arc::new(server::symbols::SymbolDirectory::default()), clock);
+    screener.read_shared_snapshots(shared_data.clone(), Duration::from_secs(3600));
+    screener.read_daily_micro(shared.clone());
+
+    let screen: server::api::Screen = serde_json::from_value(json!({
+        "id": "S-cache", "name": "캐시 검증", "markets": [], "exclude": [],
+        "conditions": [{"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 1}]
+    }))
+    .unwrap();
+
+    let first = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(first.rows[0].program_net_million_won, Some(300));
+    let gen_after_first = screener.store_generation().await.unwrap();
+
+    write_micro_parquet(&shared, 20_261_106, &[MicroRow { symbol: "005930", whale_net_won: 100_000_000, program_net_won: 999_000_000, vi_count: 2 }]);
+    let cached_hit = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(cached_hit.rows[0].program_net_million_won, Some(300));
+    assert_eq!(screener.store_generation().await.unwrap(), gen_after_first);
+    assert_eq!(screener.result_reuse().unwrap().hits, 1);
+
+    shared_data.poll_once(&shared).await;
+    let refreshed = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(refreshed.rows[0].program_net_million_won, Some(999));
+    assert!(screener.store_generation().await.unwrap() > gen_after_first);
 }

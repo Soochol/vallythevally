@@ -132,51 +132,178 @@ struct PendingBatch {
     rows: Vec<FlowRow>,
 }
 
+const COMBINED_SUFFIX: &str = "_AL";
+const NXT_SUFFIX: &str = "_NX";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StockStream {
+    Combined,
+    Krx,
+    Nxt,
+}
+
+struct StreamSlots<T> {
+    combined: Option<T>,
+    krx: Option<T>,
+    nxt: Option<T>,
+}
+
+impl<T> Default for StreamSlots<T> {
+    fn default() -> Self {
+        Self { combined: None, krx: None, nxt: None }
+    }
+}
+
+impl<T> StreamSlots<T> {
+    fn get(&self, stream: StockStream) -> Option<&T> {
+        match stream {
+            StockStream::Combined => self.combined.as_ref(),
+            StockStream::Krx => self.krx.as_ref(),
+            StockStream::Nxt => self.nxt.as_ref(),
+        }
+    }
+
+    fn preferred(&self) -> Option<&T> {
+        self.combined.as_ref().or(self.krx.as_ref()).or(self.nxt.as_ref())
+    }
+
+    fn get_or_insert_default(&mut self, stream: StockStream) -> &mut T
+    where
+        T: Default,
+    {
+        let slot = match stream {
+            StockStream::Combined => &mut self.combined,
+            StockStream::Krx => &mut self.krx,
+            StockStream::Nxt => &mut self.nxt,
+        };
+        slot.get_or_insert_with(T::default)
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct ProgramLiveAcc {
+    last_recv_ms: Option<i64>,
+    net_won: i64,
+}
+
+#[derive(Default, Clone, Copy)]
+struct TradeLiveAcc {
+    whale_net_won: i64,
+}
+
+#[derive(Default)]
+struct SymbolLiveAcc {
+    recovered: Option<MicroLiveRow>,
+    programs: StreamSlots<ProgramLiveAcc>,
+    trades: StreamSlots<TradeLiveAcc>,
+    vi_count: u32,
+}
+
+impl SymbolLiveAcc {
+    fn from_recovered(row: MicroLiveRow) -> Self {
+        Self { recovered: Some(row), programs: StreamSlots::default(), trades: StreamSlots::default(), vi_count: 0 }
+    }
+
+    fn to_row(&self) -> MicroLiveRow {
+        let (program_net_won, program_recv_ms) = match (self.programs.preferred(), self.recovered) {
+            (Some(live), Some(rec)) => {
+                let live_ms = live.last_recv_ms.unwrap_or(0);
+                if rec.program_recv_ms > live_ms {
+                    (rec.program_net_won, rec.program_recv_ms)
+                } else {
+                    (live.net_won, live_ms)
+                }
+            }
+            (Some(live), None) => (live.net_won, live.last_recv_ms.unwrap_or(0)),
+            (None, Some(rec)) => (rec.program_net_won, rec.program_recv_ms),
+            (None, None) => (0, 0),
+        };
+        let whale_net_won = self
+            .recovered
+            .map_or(0, |rec| rec.whale_net_won)
+            .saturating_add(self.trades.preferred().map_or(0, |trade| trade.whale_net_won));
+        let vi_count = self.recovered.map_or(0, |rec| rec.vi_count).saturating_add(self.vi_count);
+        MicroLiveRow { program_net_won, program_recv_ms, whale_net_won, vi_count }
+    }
+}
+
+fn parse_stream_symbol(raw: &str) -> Option<(&str, StockStream)> {
+    let trimmed = raw.trim();
+    let (code, stream) = if let Some(code) = trimmed.strip_suffix(COMBINED_SUFFIX) {
+        (code, StockStream::Combined)
+    } else if let Some(code) = trimmed.strip_suffix(NXT_SUFFIX) {
+        (code, StockStream::Nxt)
+    } else {
+        (trimmed, StockStream::Krx)
+    };
+    StockCode::parse(code).ok().map(|_| (code, stream))
+}
+
 struct LiveMicroState {
     date: u32,
-    rows: BTreeMap<String, MicroLiveRow>,
+    last_recv_ms: i64,
+    symbols: BTreeMap<String, SymbolLiveAcc>,
     dirty: bool,
 }
 
 impl LiveMicroState {
     fn new(date: u32) -> Self {
-        Self { date, rows: BTreeMap::new(), dirty: false }
+        Self { date, last_recv_ms: 0, symbols: BTreeMap::new(), dirty: false }
     }
 
-    fn record(&mut self, date: u32, type_code: &str, symbol: &str, fids: &[u32], row: &FlowRow) {
-        if !matches!(type_code, "0w" | "0B" | "1h") || StockCode::parse(symbol).is_err() {
-            return;
-        }
-        if date < self.date {
+    fn rollover(&mut self, next_date: u32) {
+        self.date = next_date;
+        self.last_recv_ms = 0;
+        self.symbols.clear();
+        self.dirty = false;
+    }
+
+    fn snapshot_rows(&self) -> BTreeMap<String, MicroLiveRow> {
+        self.symbols.iter().map(|(symbol, acc)| (symbol.clone(), acc.to_row())).collect()
+    }
+
+    fn record(&mut self, date: u32, type_code: &str, raw_item: &str, symbol: &str, fids: &[u32], row: &FlowRow) {
+        if !matches!(type_code, "0w" | "0B" | "1h") || date < self.date {
             return;
         }
         if date > self.date {
-            self.date = date;
-            self.rows.clear();
-            self.dirty = false;
+            self.rollover(date);
         }
         match type_code {
             "0w" => {
-                let Some(net_million) = fid_value(fids, &row.values, 212).and_then(parse_signed_i64) else {
+                let Some((code, stream)) = parse_stream_symbol(raw_item) else {
                     return;
                 };
-                let entry = self.rows.entry(symbol.to_owned()).or_default();
-                if row.recv_ms >= entry.program_recv_ms || entry.program_recv_ms == 0 {
-                    entry.program_net_won = net_million.saturating_mul(MILLION_WON);
-                    entry.program_recv_ms = row.recv_ms;
+                let sell = fid_value(fids, &row.values, 204).and_then(parse_abs_i64);
+                let buy = fid_value(fids, &row.values, 208).and_then(parse_abs_i64);
+                let net = fid_value(fids, &row.values, 212).and_then(parse_signed_i64);
+                if sell.is_none() && buy.is_none() && net.is_none() {
+                    return;
+                }
+                let entry = self.symbols.entry(code.to_owned()).or_default();
+                let acc = entry.programs.get_or_insert_default(stream);
+                if acc.last_recv_ms.is_none_or(|last| row.recv_ms >= last) {
+                    acc.last_recv_ms = Some(row.recv_ms);
+                    acc.net_won = net.unwrap_or(0).saturating_mul(MILLION_WON);
+                    self.last_recv_ms = self.last_recv_ms.max(row.recv_ms);
                     self.dirty = true;
                 }
             }
             "0B" => {
+                let Some((code, stream)) = parse_stream_symbol(raw_item) else {
+                    return;
+                };
                 let Some(price) = fid_value(fids, &row.values, 10).and_then(parse_abs_i64).filter(|&v| v > 0) else {
                     return;
                 };
                 let Some((side, qty)) = fid_value(fids, &row.values, 15).and_then(parse_trade_qty) else {
                     return;
                 };
-                let existed = self.rows.contains_key(symbol);
-                let entry = self.rows.entry(symbol.to_owned()).or_default();
-                if !existed {
+                let entry = self.symbols.entry(code.to_owned()).or_default();
+                let stream_was_absent = entry.trades.get(stream).is_none();
+                let acc = entry.trades.get_or_insert_default(stream);
+                if stream_was_absent {
+                    self.last_recv_ms = self.last_recv_ms.max(row.recv_ms);
                     self.dirty = true;
                 }
                 let notional = i128::from(price) * i128::from(qty);
@@ -184,11 +311,13 @@ impl LiveMicroState {
                     let delta = notional.min(i128::from(i64::MAX)) as i64;
                     match side {
                         TradeSign::Buy => {
-                            entry.whale_net_won = entry.whale_net_won.saturating_add(delta);
+                            acc.whale_net_won = acc.whale_net_won.saturating_add(delta);
+                            self.last_recv_ms = self.last_recv_ms.max(row.recv_ms);
                             self.dirty = true;
                         }
                         TradeSign::Sell => {
-                            entry.whale_net_won = entry.whale_net_won.saturating_sub(delta);
+                            acc.whale_net_won = acc.whale_net_won.saturating_sub(delta);
+                            self.last_recv_ms = self.last_recv_ms.max(row.recv_ms);
                             self.dirty = true;
                         }
                         TradeSign::Neutral => {}
@@ -196,6 +325,9 @@ impl LiveMicroState {
                 }
             }
             "1h" => {
+                if StockCode::parse(symbol).is_err() {
+                    return;
+                }
                 let Some(kind) = fid_value(fids, &row.values, 9068) else { return };
                 let Some(direction) = fid_value(fids, &row.values, 9069) else { return };
                 if !matches!(kind.trim(), "1" | "2" | "3") || !matches!(direction.trim(), "1" | "2") {
@@ -205,8 +337,9 @@ impl LiveMicroState {
                 if release.is_some_and(|value| !matches!(value.trim(), "" | "000000")) {
                     return;
                 }
-                let entry = self.rows.entry(symbol.to_owned()).or_default();
+                let entry = self.symbols.entry(symbol.to_owned()).or_default();
                 entry.vi_count = entry.vi_count.saturating_add(1);
+                self.last_recv_ms = self.last_recv_ms.max(row.recv_ms);
                 self.dirty = true;
             }
             _ => {}
@@ -330,7 +463,13 @@ impl Writer {
 
     async fn take(&mut self, item: Input) {
         match item {
-            Input::Frame { recv_ms, text } => self.take_frame(recv_ms, text),
+            Input::Frame { recv_ms, text } => {
+                let date = KstTime::from_unix_ms(recv_ms).date;
+                if date > self.live_micro.date && self.live_micro.dirty {
+                    self.flush_live_micro().await;
+                }
+                self.take_frame(recv_ms, text);
+            }
             Input::Link { recv_ms, live } => {
                 self.last_ms = self.last_ms.max(recv_ms);
                 let event = if live { LinkEvent::Live } else { LinkEvent::Down };
@@ -346,7 +485,7 @@ impl Writer {
         let live_micro = &mut self.live_micro;
         let stats = &self.stats;
         let result = read_rows(text.as_str(), recv_ms, &self.kinds, |extracted| {
-            live_micro.record(date, extracted.type_code, extracted.symbol, extracted.fids, &extracted.row);
+            live_micro.record(date, extracted.type_code, extracted.raw_item, extracted.symbol, extracted.fids, &extracted.row);
             let key = StreamKey { date, type_code: extracted.type_code, symbol: extracted.symbol.to_owned() };
             let stream = pending
                 .entry(key)
@@ -476,7 +615,12 @@ impl Writer {
     async fn load_live_micro(&mut self, date: u32) {
         if let Some(Some(snapshot)) = self.with_store(move |store| store.load_micro_live(date)).await {
             self.live_micro.date = snapshot.date;
-            self.live_micro.rows = snapshot.rows;
+            self.live_micro.last_recv_ms = snapshot.updated_at_ms;
+            self.live_micro.symbols = snapshot
+                .rows
+                .into_iter()
+                .map(|(symbol, row)| (symbol, SymbolLiveAcc::from_recovered(row)))
+                .collect();
             self.live_micro.dirty = false;
         }
     }
@@ -486,8 +630,12 @@ impl Writer {
             return;
         }
         let date = self.live_micro.date;
-        let updated_at_ms = self.current_ms();
-        let rows = self.live_micro.rows.clone();
+        let updated_at_ms = if self.live_micro.last_recv_ms > 0 {
+            self.live_micro.last_recv_ms
+        } else {
+            self.current_ms()
+        };
+        let rows = self.live_micro.snapshot_rows();
         self.live_micro.dirty = false;
         let outcome = self
             .with_store(move |store| store.write_micro_live(date, updated_at_ms, rows))

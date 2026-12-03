@@ -293,7 +293,7 @@ mod tests {
         let stocks: BTreeMap<_, _> = edition.stock_codes().map(|code| (*code, StockSummary { received_at: at, result: Err(MissingSummary::OtherDate(stored_day)) })).collect();
         let batch = SummaryBatch { id: CollectionId::next(), basis: CollectionBasis { generation: edition.generation(), update_epoch: 1 }, target: stored_day.add_days(1), broker: Broker::Kiwoom, venue: Venue::Krx, started_at: at, completed_at: at, stocks };
         let runnable = parse_screen(screen).unwrap();
-        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, None).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
+        let result = engine::screen(edition, &runnable, &batch, Observation::PreviousOnly(stored_day), store, engine::MicroContext::default()).unwrap_or_else(|e| panic!("스크리너 판정 실패: {}", e.into_body().message));
         result.rows.iter().map(|row| row.symbol.0.clone()).collect()
     }
 

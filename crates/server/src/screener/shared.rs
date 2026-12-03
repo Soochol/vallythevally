@@ -41,6 +41,7 @@ pub(super) struct ResultKey {
     today: KstDate,
     observation: Observation,
     micro_live: Option<MicroLiveVersion>,
+    daily_micro_stamp: u64,
 }
 
 impl ResultKey {
@@ -51,8 +52,9 @@ impl ResultKey {
         today: KstDate,
         observation: Observation,
         micro_live: Option<MicroLiveVersion>,
+        daily_micro_stamp: u64,
     ) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, micro_live }
+        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, micro_live, daily_micro_stamp }
     }
 }
 
@@ -103,6 +105,10 @@ impl SharedQuotes {
     pub(super) fn observation_day(&self) -> Option<KstDate> {
         let loaded = self.data.snapshot(Venue::Krx).current()?;
         KstDate::parse_yyyymmdd(&loaded.header.observation_date)
+    }
+
+    pub(super) fn daily_micro_stamp(&self) -> u64 {
+        self.data.daily_micro_stamp.current()
     }
 
     pub(super) fn snapshot(&self, observation: Observation, today: KstDate, previous_day: Option<KstDate>) -> Option<Snapshot> {

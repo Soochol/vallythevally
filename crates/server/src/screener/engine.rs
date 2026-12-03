@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::num::NonZeroU64;
+use std::path::Path;
 
 use domain::{Bucket, KstDate, KstTime, Period, Price, StockCode, TimeOfDay};
 
@@ -142,13 +143,19 @@ fn today_bar(batch: &SummaryBatch, code: &StockCode) -> Option<Bar> {
     Some(Bar { open: o.open().centi(), high: o.high().centi(), low: o.low().centi(), close: o.close().centi(), volume: o.volume().0, traded: traded.0 })
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct MicroContext<'a> {
+    pub(super) live: Option<&'a DailyMicroLive>,
+    pub(super) shared_dir: Option<&'a Path>,
+}
+
 pub(super) fn screen(
     edition: &Edition,
     screen: &RunnableScreen,
     batch: &SummaryBatch,
     observation: Observation,
     store: &Store,
-    micro_live: Option<&DailyMicroLive>,
+    micro: MicroContext<'_>,
 ) -> Result<ScreenerResult, ApiFailure> {
     let stored_day = edition.last_day.expect("확인한 저장소");
     let provisional = stored_day < batch.target;
@@ -236,10 +243,11 @@ pub(super) fn screen(
         let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).chain([program_days, whale_days, vi_days]).collect();
         days_list.sort_unstable();
         days_list.dedup();
-        let live_today = micro_live
+        let live_today = micro
+            .live
             .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
             .map(|live| &live.rows);
-        store.micro_windows(as_of, &days_list, live_today)?
+        store.micro_windows(as_of, &days_list, live_today, micro.shared_dir)?
     };
     let mut rows: Vec<ScreenerRow> = Vec::new();
     for (idx, matched_on) in hits {

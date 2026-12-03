@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, StockCode};
@@ -72,6 +73,7 @@ pub fn write_micro_live(shared_dir: &Path, snapshot: &MicroLiveSnapshot) -> io::
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, &path)?;
+        File::open(folder)?.sync_all()?;
         Ok(())
     })();
     if write_outcome.is_err() {
@@ -111,37 +113,101 @@ struct CacheEntry {
 
 #[derive(Default)]
 pub struct MicroLiveCache {
-    entry: Mutex<Option<CacheEntry>>,
+    entry: RwLock<Option<CacheEntry>>,
+    reload_lock: Mutex<()>,
 }
 
 impl MicroLiveCache {
     pub fn load(&self, shared_dir: &Path, day: KstDate) -> Option<Arc<DailyMicroLive>> {
         let date = kst_date_yyyymmdd(day);
         let dir = daily_micro_live_dir(shared_dir, date);
-        let mut files = list_live_files(&dir);
-        if files.is_empty() {
-            let mut guard = self.entry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            *guard = None;
-            return None;
+        let fast_stamps = list_live_stamps(&dir);
+        if let Some(cached) = self.cached_if_matching(&dir, date, &fast_stamps) {
+            return cached;
         }
-        files.sort_unstable_by(|a, b| a.0.name.cmp(&b.0.name));
+        let _reload = self.reload_lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let files = list_live_files(&dir);
         let stamps: Vec<FileStamp> = files.iter().map(|(stamp, _)| stamp.clone()).collect();
-        {
-            let guard = self.entry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(cached) = guard.as_ref()
-                && cached.dir == dir
-                && cached.date == date
-                && cached.stamps == stamps
-            {
-                return cached.loaded.clone();
-            }
+        if let Some(cached) = self.cached_if_matching(&dir, date, &stamps) {
+            return cached;
         }
-        let fingerprint = fingerprint_stamps(&stamps);
-        let loaded = merge_live_files(&files, date, fingerprint).map(Arc::new);
-        let mut guard = self.entry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let loaded = if files.is_empty() {
+            None
+        } else {
+            let fingerprint = fingerprint_stamps(&stamps);
+            merge_live_files(&files, date, fingerprint).map(Arc::new)
+        };
+        let mut guard = self.entry.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         *guard = Some(CacheEntry { dir, date, stamps, loaded: loaded.clone() });
         loaded
     }
+
+    fn cached_if_matching(&self, dir: &Path, date: u32, stamps: &[FileStamp]) -> Option<Option<Arc<DailyMicroLive>>> {
+        let guard = self.entry.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let cached = guard.as_ref()?;
+        (cached.dir == dir && cached.date == date && cached.stamps == stamps).then(|| cached.loaded.clone())
+    }
+}
+
+pub struct DailyMicroStamp {
+    fingerprint: AtomicU64,
+}
+
+impl Default for DailyMicroStamp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DailyMicroStamp {
+    pub fn new() -> Self {
+        Self { fingerprint: AtomicU64::new(0) }
+    }
+
+    pub fn current(&self) -> u64 {
+        self.fingerprint.load(Ordering::Acquire)
+    }
+
+    pub fn poll(&self, shared_dir: &Path) -> u64 {
+        let next = daily_micro_dir_fingerprint(shared_dir);
+        self.fingerprint.store(next, Ordering::Release);
+        next
+    }
+}
+
+pub fn daily_micro_dir_fingerprint(shared_dir: &Path) -> u64 {
+    let dir = super::daily_micro_dir(shared_dir);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return 0;
+    };
+    let mut stamps = Vec::new();
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else { continue };
+        let Some(stem) = name.strip_suffix(".parquet") else { continue };
+        if stem.len() != 8 || !stem.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let mtime_ns = meta
+            .modified()
+            .ok()
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |duration| duration.as_nanos().min(i64::MAX as u128) as i64);
+        stamps.push(FileStamp { name: name.to_owned(), len: meta.len(), mtime_ns, identity: file_identity(&meta) });
+    }
+    if stamps.is_empty() {
+        return 0;
+    }
+    stamps.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    fingerprint_stamps(&stamps)
+}
+
+fn list_live_stamps(dir: &Path) -> Vec<FileStamp> {
+    list_live_files(dir).into_iter().map(|(stamp, _)| stamp).collect()
 }
 
 fn list_live_files(dir: &Path) -> Vec<(FileStamp, PathBuf)> {
@@ -169,6 +235,7 @@ fn list_live_files(dir: &Path) -> Vec<(FileStamp, PathBuf)> {
             entry.path(),
         ));
     }
+    files.sort_unstable_by(|a, b| a.0.name.cmp(&b.0.name));
     files
 }
 
@@ -304,5 +371,59 @@ mod tests {
         assert!(Arc::ptr_eq(&loaded, &cached));
 
         assert!(cache.load(tmp.path(), day(2026, 11, 10)).is_none());
+    }
+
+    #[test]
+    fn concurrent_loads_across_updates_converge_to_latest_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let today = day(2026, 11, 9);
+        let date = kst_date_yyyymmdd(today);
+        let cache = Arc::new(MicroLiveCache::default());
+
+        let write_version = |seq: i64| {
+            write_micro_live(
+                tmp.path(),
+                &MicroLiveSnapshot {
+                    format_version: MICRO_LIVE_FORMAT_VERSION,
+                    date,
+                    key: "k1".into(),
+                    updated_at_ms: 1_794_186_000_000 + seq * 1_000,
+                    rows: BTreeMap::from([(
+                        "005930".into(),
+                        MicroLiveRow {
+                            program_net_won: seq * 100_000_000,
+                            program_recv_ms: 1_794_186_000_000 + seq * 1_000,
+                            whale_net_won: seq * 10_000_000,
+                            vi_count: seq as u32,
+                        },
+                    )]),
+                },
+            )
+            .unwrap();
+        };
+
+        write_version(1);
+        assert_eq!(cache.load(tmp.path(), today).unwrap().rows[&StockCode::parse("005930").unwrap()].program_net_won, 100_000_000);
+
+        std::thread::scope(|scope| {
+            let shared_dir = tmp.path();
+            for _ in 0..4 {
+                let cache = cache.clone();
+                scope.spawn(move || {
+                    for _ in 0..40 {
+                        let _ = cache.load(shared_dir, today);
+                    }
+                });
+            }
+            for seq in 2..=20 {
+                write_version(seq);
+            }
+        });
+
+        let final_loaded = cache.load(tmp.path(), today).unwrap();
+        let row = final_loaded.rows[&StockCode::parse("005930").unwrap()];
+        assert_eq!(row.program_net_won, 2_000_000_000);
+        assert_eq!(row.whale_net_won, 200_000_000);
+        assert_eq!(row.vi_count, 20);
     }
 }
