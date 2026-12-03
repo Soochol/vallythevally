@@ -2,6 +2,7 @@ mod board;
 mod feed;
 mod format;
 mod minute;
+pub mod minute_closed;
 mod quote_minutes;
 mod rankings;
 mod overview;
@@ -21,6 +22,10 @@ pub use board::{Board, read_snapshot};
 pub use feed::Feed;
 pub use format::{Broker, DataKind, FORMAT_VERSION, Header, Loaded, Probe, ProbeBody, ProbeItem, FEED_EXTENSION, SNAPSHOT_EXTENSION, SourceKey, data_path};
 pub use minute::{CELL_MINUTES, MinuteBar, MinuteBarKey, MinuteBook, MinuteCell, MinuteCells, MinuteInstrument, MinuteSeries, MinuteTrade, MinuteVenue, minute_path};
+pub use minute_closed::{
+    CLOSED_MINUTE_FORMAT_VERSION, ClosedBar, ClosedDayBars, ClosedMinutePeriod, ClosedPeriodDays, ClosedVolume, aggregate_day, available_days, closed_day_dir as closed_minute_day_dir,
+    closed_period_path, closed_root, decode_day, encode_day, read_day, read_period, read_period_before,
+};
 pub use quote_minutes::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, CurrentQuotes, Ladder, LadderBandTotals, LevelQty, LiveQuoteWriter, QuoteDay, QuoteMinute, QuoteMinuteBuilder, SideBandTotals, VenueQuote, closed_day_dir, live_day_dir,
     live_quote_days_for_stock, live_quote_stock_keys, quote_days, read_quote_day, write_closed_quotes,
@@ -222,7 +227,7 @@ impl SharedData {
             DataKind::SnapshotNxt => self.snapshot_nxt.current().is_some(),
             DataKind::Minute => self.minutes.day().is_some(),
             DataKind::Rankings => self.rankings.current().is_some(),
-            DataKind::QuoteMinutes | DataKind::TradeMinute => false,
+            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => false,
         }
     }
 
@@ -351,6 +356,7 @@ impl SharedData {
             DataKind::Minute => self.minutes.errors(),
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
+            DataKind::MinuteClosed => 0,
             DataKind::Symbols => self.symbols.errors(),
         }
     }
@@ -369,6 +375,7 @@ impl SharedData {
             DataKind::Minute => None,
             DataKind::QuoteMinutes => None,
             DataKind::TradeMinute => None,
+            DataKind::MinuteClosed => None,
             DataKind::Symbols => self.symbols.age_secs(now),
         }
     }
