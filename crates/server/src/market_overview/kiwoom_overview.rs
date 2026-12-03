@@ -171,7 +171,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
 
     fn intraday_investors(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>> {
         Box::pin(async move {
-            let whole = self.whole_market_flow(market, now.kst_date(), priority).await?;
+            let whole = self.whole_market_flow(market, super::session::observation_day(now), priority).await?;
             if whole.is_none() {
                 tracing::info!(?market, "키움이 종합 행을 주지 않아 이 분의 투자자 표본을 비웁니다(휴장일이거나 장이 시작되지 않았을 수 있습니다)");
             }

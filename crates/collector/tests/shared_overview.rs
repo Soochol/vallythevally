@@ -303,7 +303,9 @@ async fn the_cards_in_the_file_equal_what_the_server_routes_answer_for_the_same_
     assert_eq!((header.observation_date.as_str(), header.sources.len()), ("20261109", 1));
     for (market, name) in [(ApiMarket::Kospi, "kospi"), (ApiMarket::Kosdaq, "kosdaq")] {
         let cards = body.market(market);
-        assert_eq!(as_json(cards.index.as_ref().unwrap()), server.get(&format!("/api/market-overview/index?market={name}")).await, "{name} index");
+        let index_json = as_json(cards.index.as_ref().unwrap());
+        assert_eq!(index_json["investors"], json!({"status": "ok", "value": {"individualEok": 109, "foreignEok": 6473, "institutionEok": 1893}}), "{name} index investors");
+        assert_eq!(index_json, server.get(&format!("/api/market-overview/index?market={name}")).await, "{name} index");
         assert_eq!(as_json(cards.sectors.as_ref().unwrap()), server.get(&format!("/api/market-overview/sectors?market={name}")).await, "{name} sectors");
         assert_eq!(as_json(cards.streaks.as_ref().unwrap()), server.get(&format!("/api/market-overview/streaks?market={name}")).await, "{name} streaks");
         for (period, card_flow, card_turnover) in cards.flow.iter().zip(&cards.turnover).map(|(flow, turnover)| (flow.period.days(), flow, turnover)) {
