@@ -223,7 +223,7 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
       <a href="#compare">현재 vs 목표</a>
       <a href="#repo">레포 지도</a>
       <a href="#numbers">핵심 수치</a>
-      <a href="#gaps">문서·코드 차이</a>
+      <a href="#gaps">남은 항목</a>
     </nav>
     <button class="theme-btn" id="themeBtn" type="button" aria-label="다크·라이트 전환"><span id="themeIcon">◐</span><span id="themeText">테마</span></button>
   </div>
@@ -234,7 +234,7 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
   <h1>증권사에서 브라우저까지, 한 장으로 보는 tikk.trading</h1>
   <p class="lead">키움·한투의 시세와 주문이 서버의 평면들을 지나 사용자 브라우저와 격리 금고까지 가는 길을 시나리오별로 따라가 봅니다. 박스를 누르면 오른쪽 인스펙터에 그 컴포넌트가 하는 일, 걸려 있는 정책 수치, 코드 경로와 ADR이 나옵니다.</p>
   <div class="meta-row">
-    <span class="chip">기준 main <code>4182f9d9</code> · 2026-12-03</span>
+    <span class="chip">기준 main <code>05cab2eb</code> · 2026-12-03</span>
     <span class="st M">main 반영</span>
     <span class="st B">미머지 브랜치</span>
     <span class="st D">결정만 (배포 PR 15 등)</span>
@@ -295,7 +295,7 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
 <section id="compare">
   <div class="wrap">
     <h2>현재 단일 서버 vs 다중 사용자 평면</h2>
-    <p class="sec-sub">지금 운영 중인 것은 서버 PC의 1인용 <code>vally-server</code>와 수집 데몬입니다. <code>tikk.trading</code> 다중 사용자 구조는 설정으로 꺼진 채 들어가고, 개시(P5) 전까지 tailnet 운영 화면은 바뀌지 않습니다(ADR 0060 들이는 순서).</p>
+    <p class="sec-sub">지금 운영 중인 것은 서버 PC의 1인용 <code>vally-server</code>와 수집 데몬입니다. 다중 사용자 평면(<code>tikk-postgres</code>·<code>tikk-api</code>·<code>tikk-gw</code>·<code>tikk-caddy</code>)은 <code>main</code>에 반영되어 <code>100.84.241.32</code>에서 병행 기동 중이며, <code>tikk-feed</code>와 서브도메인 3종(<code>vault.</code>·<code>rt.</code>·<code>gw.</code>) 연결을 마무리하고 있습니다.</p>
     <div class="grid2">
       <div class="card cmp-card">
         <h3>현재 · 단일 <code>vally-server</code> <span class="st M">운영 중</span></h3>
@@ -320,8 +320,8 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
         </svg>
       </div>
       <div class="card cmp-card">
-        <h3>전환 목표 · <code>tikk.trading</code> 평면 분리 <span class="st B">구현 중</span></h3>
-        <p class="sub">평면마다 프로세스·호스트·권한이 다릅니다. 사용자 수에 비례하는 것은 연결 하나와 Actor 상태뿐입니다.</p>
+        <h3>전환 목표 · <code>tikk.trading</code> 평면 분리 <span class="st M">main 반영 · 병행 기동 중</span></h3>
+        <p class="sub"><code>100.84.241.32</code>에 <code>tikk-postgres</code>·<code>tikk-api</code>·<code>tikk-gw</code>·<code>tikk-caddy</code>를 병행 기동 중이며, <code>tikk-feed</code>와 서브도메인 3종(<code>vault.</code>·<code>rt.</code>·<code>gw.</code>) 연결을 마무리하고 있습니다.</p>
         <svg class="mini" viewBox="0 0 520 250" aria-label="목표 구조 그림">
           <rect x="8" y="30" width="92" height="190" rx="10" fill="var(--ext-soft)" stroke="var(--ext)"/>
           <text x="54" y="122" text-anchor="middle">키움</text><text x="54" y="140" text-anchor="middle">한투</text>
@@ -345,13 +345,14 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
       <table class="cmp">
         <thead><tr><th>관점</th><th>현재 · <code>vally-server</code></th><th>목표 · <code>tikk.trading</code> 평면</th></tr></thead>
         <tbody>
-          <tr><th>프로세스</th><td>서버 하나가 화면·시세·조회·주문·모으기를 모두 처리 (<code>crates/server</code>)</td><td><code>feed-ingest</code>·<code>feed-hub</code>·<code>api</code>·<code>broker-gw</code> 셀·수집 데몬 조회 풀로 분리, 서로 다른 OS 권한</td></tr>
+          <tr><th>프로세스</th><td>서버 하나가 화면·시세·조회·주문·모으기를 모두 처리 (<code>crates/server</code>)</td><td><code>feed-hub</code>(<code>feed-ingest</code> 포함)·<code>tikk-api</code>·<code>broker-gw</code> 셀·수집 데몬 조회 풀로 분리, 서로 다른 OS 권한</td></tr>
           <tr><th>입구</th><td>운영자: <code>tailscale serve</code> → <code>127.0.0.1:8080</code><br>공개 리스너: cloudflared → <code>VALLY_PUBLIC_BIND</code> (ADR 0059)</td><td><code>tikk.trading</code>만 Cloudflare. <code>rt.</code>·<code>gw.</code>·<code>vault.</code>는 서울 원본 직결 TLS (ADR 0060)</td></tr>
-          <tr><th>실시간 시세</th><td>운영자 키 WS를 서버가 받아 <code>/api/ws</code>로 전달</td><td>운영자 키 풀 → 한 번 정규화 → 100ms 묶음 한 번 인코딩해 모든 구독자에게 같은 바이트</td></tr>
-          <tr><th>조회(봉·호가·체결)</th><td>서버의 키움 REST 큐 하나 (TR별 1초 5회)</td><td>수집 키 10개 차선 × 8칸, 공용 몫 15% 보장, L0 수집 파일 → L1 메모리 3초 → 동시 합류</td></tr>
-          <tr><th>사용자 키</th><td>운영자 키 하나. 데스크톱 앱은 개인 엔진+키체인 (ADR 0045·0048)</td><td>브라우저 금고 출처에만 저장, HPKE 봉투로 셀에 직접 전달, 셀은 토큰만 메모리에 (키움 시크릿 즉시 폐기)</td></tr>
-          <tr><th>사용자 자료</th><td>SQLite <code>data/vally.db</code>, 공개 계정은 <code>public-accounts.db</code></td><td>Postgres (계정·세션·셀·문서·감사). 증권사 비밀값 열 없음</td></tr>
-          <tr><th>가입·한도</th><td>공개 리스너 가입 상한 100, 계정 20/s·버스트 100, 동시 64 / 계정 8 / 익명 16</td><td><code>api</code> 가입 상한 기본 10 (<code>TIKK_API_MAX_ACCOUNTS</code>), 조회 계정별 5/s·버스트 20, 개시 순서 초대 10 → 100 → 공개</td></tr>
+          <tr><th>실시간 시세</th><td>운영자 키 WS를 서버가 받아 <code>/api/ws</code>로 전달</td><td>운영자 키 풀 → 1회 정규화 → 100ms 묶음 1회 인코딩 (PR #1411·#1421: 5개 추가 채널 지수 <code>0J</code>·프로그램 <code>0w</code>·거래원 <code>0F</code>·장후시간외 <code>0E</code>·VI <code>1h</code>, <code>NxtListing</code>, 계정당 WS 5개 상한 <code>4029</code>)</td></tr>
+          <tr><th>조회·공용 자료</th><td>서버의 키움 REST 큐 하나 (TR별 1초 5회), 공용 자료 폴더·DuckDB 직접 읽기</td><td>수집 키 10차선 × 8칸(15% 공용 보장), L0 → L1 3초 → 동시 합류, <code>daily-micro-live</code> 5초 오버레이(PR #1418), 예상체결 <code>0H</code> 백필·도킹(PR #1420·ADR 0067), 전종목 고래 JSONL(PR #1422), 닫힌 날 7주기 분봉 아카이브·분봉 스크리너(PR #1424·ADR 0068)</td></tr>
+          <tr><th>사용자 키·마법사</th><td>운영자 키 하나. 데스크톱 앱은 개인 엔진+키체인 (ADR 0045·0048)</td><td>금고 출처 보관 + HPKE 봉투 → 셀 메모리 토큰 (PR #1416: 4단계 키 등록 마법사, <code>/v1/gateway-egress</code> 출구 IP 조회·<code>8050</code> 복구 카드, 금고 동기화 UI)</td></tr>
+          <tr><th>차트·워크스페이스</th><td>일봉 과거 이동 시 미래 봉 노출, 색상 팝오버 확인 버튼, 검색 대상 바</td><td>일봉 클라이언트 시점 차단 과거 보기·고스트 인라인 컨트롤(PR #1426·ADR 0070), 색상 팝오버 즉시 적용·Esc 복구(PR #1427), 검색 단축키 <code>/</code> 단일화(PR #1428), 인라인 종목 드래그 앤 드롭(PR #1429)</td></tr>
+          <tr><th>사용자 자료</th><td>SQLite <code>data/vally.db</code>, 공개 계정은 <code>public-accounts.db</code></td><td>Postgres (계정·세션·셀·문서 7종·감사 체인·<code>device_keys</code>·<code>vault_blobs</code>·<code>accumulate_leases</code>). 증권사 비밀값 열 없음</td></tr>
+          <tr><th>가입·한도</th><td>공개 리스너 가입 상한 100, 계정 20/s·버스트 100, 동시 64 / 계정 8 / 익명 16</td><td><code>tikk-api</code> 가입 상한 기본 10 (<code>TIKK_API_MAX_ACCOUNTS</code>), <code>query.sock</code> 계정별 5/s·버스트 20 (<code>read_limit.rs</code> 운영자 경유 6/s·60, 공용 30/s·150), 개시 순서 10 → 100 → 공개</td></tr>
           <tr><th>확장 단위 · 침해 반경</th><td>프로세스 하나 = 모든 사용자</td><td>셀 하나 = 최대 250명. 셀 크기 1이면 계정당 프로세스. 새는 것은 그 셀의 메모리 토큰뿐</td></tr>
         </tbody>
       </table>
@@ -377,12 +378,13 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
 
 <section id="gaps">
   <div class="wrap">
-    <h2>브랜치 반영 대기 항목 (main 대비)</h2>
-    <p class="sec-sub"><code>docs/POLICIES.md</code>(2026-12-03 동기화 완료) 및 <code>PR #1394</code>(<code>rest-pool</code> <code>main</code> 머지 완료) 반영 후 남은 미머지 항목입니다.</p>
+    <h2>남은 항목</h2>
+    <p class="sec-sub">기준 커밋 <code>05cab2eb</code>(<code>origin/main</code>) 기준 PR #1399(<code>greenfield-v2</code>)·PR #1411~#1429 반영 후 남은 작업과 진행 중 항목입니다.</p>
     <div class="card" style="padding:14px 18px">
       <ul class="gaps">
-        <li><b>ADR 0065·0066 및 PR 15·16</b> — 두 ADR과 <code>device_keys</code>·<code>vault_blobs</code>·임대 봉투·<code>AccumulateScheduler</code>(20초)·<code>/internal/v1/audit</code>·<code>feed-hub</code>/<code>broker-gw</code> 바이너리는 PR #1399(<code>bolt/greenfield-v2-pr14g</code>) 리뷰 막바지 단계입니다.</li>
-        <li><b>금고 동기화 KDF (ADR 0066)</b> — 개시 단계는 WebCrypto 네이티브 <code>PBKDF2-SHA256 600,000회</code>를 사용합니다(CSP <code>wasm-unsafe-eval</code> 회피). <code>Argon2id(64MiB·3회)</code>는 계약·서버 하한으로 준비돼 있으며 추후 추가 예정입니다.</li>
+        <li><b>금고 동기화 KDF 확장 (ADR 0066)</b> — 현재 WebCrypto 네이티브 <code>PBKDF2-SHA256 600,000회</code>를 사용합니다(CSP <code>wasm-unsafe-eval</code> 회피). 계약·서버가 하한으로 수용하는 <code>Argon2id(64MiB·3회)</code>는 추후 추가합니다.</li>
+        <li><b>정문 전환 마무리 (<code>100.84.241.32</code> 병행 기동 중)</b> — <code>tikk-postgres</code>·<code>tikk-api</code>·<code>tikk-gw</code>·<code>tikk-caddy</code> 병행 기동에 이어 <code>vault.tikk.trading</code>·<code>rt.tikk.trading</code>·<code>gw.tikk.trading</code> 터널/직결 연결, <code>tikk-feed</code> 기동, <code>screener-copy.duckdb</code> 읽기 사본 연결, 공개 모드 고래 창(<code>subscribe_whales</code>), 백테스트·일지·운영자 뒷문 종료 기준 확정이 남아 있습니다.</li>
+        <li><b>진행 중인 신규 기능</b> — 스크리너 주기적 자동 실행(ADR 0069 예정)을 진행하고 있습니다.</li>
       </ul>
     </div>
   </div>
@@ -390,7 +392,7 @@ footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
 </main>
 
 <footer>
-  <div class="wrap">근거: <code>docs/POLICIES.md</code>, <code>docs/adr/0059·0060</code>, <code>docs/feed-hub.md</code>, <code>docs/broker-gw.md</code>, <code>docs/shared-reads.md</code>, <code>docs/vault.md</code>, <code>GLOSSARY.md</code>, <code>PR #1394</code>(<code>rest-pool</code> main 반영), <code>PR #1399</code>(<code>bolt/greenfield-v2-pr14g</code> ADR 0065·0066), 각 크레이트의 상수.</div>
+  <div class="wrap">근거: <code>docs/POLICIES.md</code>, <code>docs/adr/0059·0060·0065·0066·0067·0068·0070</code>, <code>docs/feed-hub.md</code>, <code>docs/broker-gw.md</code>, <code>docs/shared-reads.md</code>, <code>docs/vault.md</code>, <code>docs/collector-shared-data.md</code>, <code>GLOSSARY.md</code>, <code>origin/main 05cab2eb</code> (PR #1394·#1399·#1411~#1429 반영), 각 크레이트 상수.</div>
 </footer>
 
 <script>
@@ -467,27 +469,27 @@ const SCENARIOS=[
   intro:"증권사 키가 없는 사용자도 공용 시세 평면으로 차트·호가·체결을 실시간으로 봅니다. 증권사 실시간 세션 수는 사용자 수가 아니라 보는 종목의 합집합을 따릅니다. 공개 모드에서 잠기는 창은 주문 창 하나뿐입니다.",
   steps:[
    {t:"운영자 키 풀이 실시간을 받는다",d:"<code>feed-ingest</code>는 허브가 알린 수요의 합집합과 상시 목록만 키움·한투에 등록합니다. 사용자 키는 시세에 쓰지 않습니다.",n:["kiwoomWs","kisWs","feedIngest"],e:["kws_ingest","kis_ingest"],p:[["마지막 수요 뒤 유지","30초"],["키 막힘(8050·OPSP8996)","예비 키로 이전"]],st:"M"},
-   {t:"틱을 한 번만 파싱해 정규화",d:"계약 크레이트 타입으로 한 번 바꿔 허브로 보냅니다. 예상 체결은 기존 서버와 같은 규칙으로 호가에 잇습니다.",n:["feedIngest","feedHub"],e:["ingest_hub"],p:[["채널","체결·호가·시세·분봉"],["거래소","통합·KRX·NXT"]],st:"M"},
+   {t:"틱을 한 번만 파싱해 정규화",d:"계약 크레이트 타입으로 한 번 바꿔 허브로 보냅니다. 예상 체결은 <code>NxtListing</code>·기존 서버와 같은 규칙으로 호가에 잇습니다.",n:["feedIngest","feedHub"],e:["ingest_hub"],p:[["채널","체결·호가·분봉·지수·프로그램·거래원·시간외·VI"],["거래소","통합·KRX·NXT"]],st:"M"},
    {t:"앱이 60초 rt 입장권을 받는다",d:"보이는 탭이 기기 서명 키로 <code>POST /v1/tickets</code>에 서명합니다. <code>api</code>가 Ed25519로 서명한 입장권에는 대상·계정·기기 지문·셀이 실립니다.",n:["appScreen","deviceKey","cloudflare","api"],e:["app_cf","cf_api"],p:[["입장권 수명","60초"],["서명","Ed25519"]],st:"M"},
-   {t:"허브가 직결 WSS로 나눠 준다",d:"<code>wss://rt.tikk.trading/v1/feed?ticket=</code>. 처음엔 스냅샷, 그 뒤엔 100ms 묶음의 델타를 받습니다. 프레임은 한 번만 인코딩해 모든 구독자에게 같은 바이트를 보냅니다.",n:["feedHub","connWorker"],e:["hub_app"],p:[["묶음","100ms"],["연결당 구독 상한","200"],["체결 스냅샷","최근 500건"],["델타 고리","스트림당 600"]],st:"M"},
+   {t:"허브가 직결 WSS로 나눠 준다",d:"<code>wss://rt.tikk.trading/v1/feed?ticket=</code>. 처음엔 스냅샷, 그 뒤엔 100ms 묶음의 델타를 받습니다. 프레임은 한 번만 인코딩해 모든 구독자에게 같은 바이트를 보냅니다.",n:["feedHub","connWorker"],e:["hub_app"],p:[["묶음","100ms"],["연결당 구독 상한","200"],["계정당 WS 상한","5개 (초과 시 4029)"],["체결 스냅샷","최근 500건"],["델타 고리","스트림당 600"]],st:"M"},
    {t:"수요가 거꾸로 올라간다",d:"모든 연결의 구독 합집합이 바뀌면 묶음 끝에서 <code>HubDemand</code>로 알립니다. 구독자가 없는 스트림은 300번 묶음(30초) 뒤 지웁니다.",n:["feedHub","feedIngest"],e:["hub_demand"],p:[["밀림 기준","보낼 줄 1MB"],["끊김","51번째 묶음 · 4008"]],st:"M"},
    {t:"탭이 몇 개여도 WSS 하나",d:"<code>SharedWorker</code>가 연결 하나를 쥐고, 가려진 탭의 구독은 내립니다. 끊기면 1·2·5·10초로 물러섰다 새 입장권으로 이어 받습니다(<code>resumeAfter</code>·<code>epoch</code>).",n:["connWorker","appScreen"],e:["hub_app"],p:[["탭 하트비트","10초 · 35초 정리"],["재접속","1·2·5·10초"]],st:"M"}
   ]},
  {id:"B",tab:"100명 동시 조회",title:"B · 100명이 동시에 차트·스크리너를 연다",route:"브라우저 → api(계정 한도) → query.sock → L0/L1/합류 → rest-pool → 키움",
-  intro:"같은 종목 차트를 100명이 동시에 열어도 키움 호출은 한 번으로 모입니다. 수집 파일(L0)과 메모리(L1)가 먼저 답하고, 놓친 것만 수집 키 10개의 REST 차선으로 갑니다. 스크리너는 api 안의 읽기 전용 DuckDB 사본으로 돌아 증권사를 부르지 않습니다.",
+  intro:"같은 종목 차트를 100명이 동시에 열어도 키움 호출은 한 번으로 모입니다. 수집 파일(L0)과 메모리(L1)가 먼저 답하고, 놓친 것만 수집 키 10개의 REST 차선으로 갑니다. 스크리너는 일봉(DuckDB 사본)과 닫힌 날 7주기 분봉 아카이브·오늘 1분봉 게시본으로 증권사를 부르지 않고 돕니다.",
   steps:[
    {t:"상대 경로 그대로 정문으로",d:"웹 창은 <code>/api/bars</code> 같은 기존 상대 경로를 씁니다. Cloudflare를 지나 <code>api</code>가 세션 쿠키를 확인합니다. 세션이 없으면 401.",n:["appScreen","cloudflare","api"],e:["app_cf","cf_api"],p:[["응답 헤더","Cache-Control: no-store"]],st:"M"},
-   {t:"계정별 토큰 버킷",d:"조회 풀 경로에는 계정마다 토큰 버킷이 걸립니다. 넘치면 소켓에 묻지 않고 <code>429</code>와 <code>retryAt</code>으로 답합니다.",n:["api"],e:[],p:[["TIKK_API_QUERY_PER_SECOND","5 /초"],["TIKK_API_QUERY_BURST","20"]],st:"B"},
-   {t:"unix socket으로 조회 풀에 묻는다",d:"<code>TIKK_API_QUERY_SOCKET</code>을 주면 봉·현재가·호가·체결 등 <code>QUERY_PATHS</code>를 <code>query.sock</code>에 그대로 넘깁니다. 운영자 키와 함께 주면 설정 오류입니다.",n:["api","querySock"],e:["api_sock"],p:[["쉬는 연결","16개 재사용"],["무응답","30초 → 503, 3초 뒤 retryAt"]],st:"B"},
-   {t:"L0 · 수집 파일 먼저",d:"오늘 주식 분봉의 최신 쪽은 수집기 1분봉 파일로 만듭니다. 장 시작부터 빠짐없을 때만 쓰고, 봉 불변식을 어기면 그날 분봉 전체를 키움에서 받습니다.",n:["querySock","sharedReads","sharedFiles","collector"],e:["sock_reads","reads_files","collector_files"],p:[["증권사 호출","0회"],["일 요약","신선한 스냅샷이면 0회"]],st:"B"},
-   {t:"L1 · 메모리 3초 + 동시 합류",d:"<code>BarService</code>가 최신 쪽을 받은 뒤 3초 안의 같은 요청은 메모리로 답합니다. 같은 시리즈를 키움이 답하는 동안 들어온 요청은 그 조회 한 번을 같이 씁니다.",n:["sharedReads"],e:["sock_reads"],p:[["최신 재사용","3초"],["100명 동시","키움 1회"]],st:"B"},
-   {t:"rest-pool · 85% 사용자 / 15% 공용",d:"수집 키 10개가 차선 하나씩, 차선마다 8칸입니다. 80칸 중 15%(올림 12칸)는 30초 스냅샷·순위·시장 개요 같은 공용 일에 보장하고, 공용 일이 없으면 화면 요청이 100%를 씁니다.",n:["sharedReads","restPool","collector","kiwoomRest"],e:["reads_pool","pool_krest","collector_pool"],p:[["공용 보장","⌈80 × 15%⌉ = 12칸"],["차선 합계 창","초당 5건"],["화면 예약","차선당 2칸"]],st:"B"},
+   {t:"계정별 토큰 버킷",d:"조회 풀 경로에는 계정마다 토큰 버킷이 걸립니다. 넘치면 소켓에 묻지 않고 <code>429</code>와 <code>retryAt</code>으로 답합니다.",n:["api"],e:[],p:[["TIKK_API_QUERY_PER_SECOND","5 /초"],["TIKK_API_QUERY_BURST","20"]],st:"M"},
+   {t:"unix socket으로 조회 풀에 묻는다",d:"<code>TIKK_API_QUERY_SOCKET</code>을 주면 봉·현재가·호가·체결 등 <code>QUERY_PATHS</code>를 <code>query.sock</code>에 그대로 넘깁니다. 운영자 키와 함께 주면 설정 오류입니다.",n:["api","querySock"],e:["api_sock"],p:[["쉬는 연결","16개 재사용"],["무응답","30초 → 503, 3초 뒤 retryAt"]],st:"M"},
+   {t:"L0 · 수집 파일 먼저",d:"오늘 주식 분봉의 최신 쪽은 수집기 1분봉 파일로 만듭니다. 장 시작부터 빠짐없을 때만 쓰고, 봉 불변식을 어기면 그날 분봉 전체를 키움에서 받습니다.",n:["querySock","sharedReads","sharedFiles","collector"],e:["sock_reads","reads_files","collector_files"],p:[["증권사 호출","0회"],["일 요약","신선한 스냅샷이면 0회"]],st:"M"},
+   {t:"L1 · 메모리 3초 + 동시 합류",d:"<code>BarService</code>가 최신 쪽을 받은 뒤 3초 안의 같은 요청은 메모리로 답합니다. 같은 시리즈를 키움이 답하는 동안 들어온 요청은 그 조회 한 번을 같이 씁니다.",n:["sharedReads"],e:["sock_reads"],p:[["최신 재사용","3초"],["100명 동시","키움 1회"]],st:"M"},
+   {t:"rest-pool · 85% 사용자 / 15% 공용",d:"수집 키 10개가 차선 하나씩, 차선마다 8칸입니다. 80칸 중 15%(올림 12칸)는 30초 스냅샷·순위·시장 개요 같은 공용 일에 보장하고, 공용 일이 없으면 화면 요청이 100%를 씁니다.",n:["sharedReads","restPool","collector","kiwoomRest"],e:["reads_pool","pool_krest","collector_pool"],p:[["공용 보장","⌈80 × 15%⌉ = 12칸"],["차선 합계 창","초당 5건"],["화면 예약","차선당 2칸"]],st:"M"},
    {t:"장애 격리와 오류 가리기",d:"일시 오류 3연속이나 분당 제한 응답 10회면 그 차선만 60초 냉각합니다. 사용자에게 가는 5xx는 <code>SharedFailure</code> 경계에서 <code>503 kiwoom_unavailable</code> 고정 문구로 바뀌고 <code>manualActionRequired</code>는 늘 false입니다.",n:["restPool","api"],e:["reads_pool","api_sock"],p:[["냉각","60초"],["retryAt","1~5초"]],st:"M"}
   ]},
  {id:"C",tab:"본인 키 주문·체결",title:"C · 사용자 본인 키로 주문하고 체결을 받는다",route:"금고 HPKE 봉인 → broker-gw 셀 메모리 Actor → 키움·한투 · 디스크 저장 0",
   intro:"증권사 키는 별도 출처 금고에만 있고, 서버로 갈 때는 게이트웨이만 열 수 있는 봉투가 되어 Cloudflare와 api를 건너뜁니다. 셀은 키움 토큰을 받은 즉시 시크릿을 버리고 토큰만 메모리에 둡니다. 디스크·DB·로그에는 키와 토큰이 남지 않습니다.",
   steps:[
-   {t:"금고 iframe에 키를 넣는다",d:"앱 화면 JS는 다른 출처라 입력 칸과 금고 저장소(<code>tikk-vault</code> IndexedDB)에 닿지 못합니다. 보관은 꺼낼 수 없는 AES-GCM-256 키로 감쌉니다.",n:["appScreen","vault"],e:["app_vault"],p:[["금고 명령","connect·disconnect·lock·status"],["키·토큰 반환 명령","없음"]],st:"M"},
+   {t:"금고 iframe에 키를 넣는다",d:"앱 화면 JS는 다른 출처라 입력 칸과 금고 저장소(<code>tikk-vault</code> IndexedDB)에 닿지 못합니다. 보관은 꺼낼 수 없는 AES-GCM-256 키로 감쌉니다. 공개 모드는 4단계 키 등록 마법사와 출구 IP 등록 안내를 제공합니다.",n:["appScreen","vault"],e:["app_vault"],p:[["금고 명령","connect·disconnect·lock·status·view·lease·sync_seal·sync_open"],["키·토큰 반환 명령","없음"]],st:"M"},
    {t:"앱이 gw 입장권을 받아 금고에 넘긴다",d:"기기 서명 키로 60초 <code>gw</code> 입장권을 받아 <code>connect</code> 명령으로 넘깁니다. 입장권은 비밀값이 아닙니다.",n:["deviceKey","appScreen","cloudflare","api","vault"],e:["app_cf","cf_api","app_vault"],p:[["입장권","60초 · 셀 배정 포함"]],st:"M"},
    {t:"금고가 로그인 계정을 확인한다",d:"금고가 <code>GET /v1/session</code>으로 세션 계정을 묻고, 입장권 계정과 다르면 보내지 않습니다(<code>account_mismatch</code>). 공격자 입장권으로 키를 빼 가는 길을 막습니다.",n:["vault","api"],e:["vault_api"],p:[["CORS","TIKK_API_VAULT_ORIGIN만"]],st:"M"},
    {t:"HPKE 봉투를 gw에 직접 보낸다",d:"오프라인 루트 키로 게이트웨이 인증서를 확인한 뒤 HPKE(P-256, HKDF-SHA256, AES-256-GCM)로 봉해 <code>POST /v1/keys</code>로 보냅니다. AAD에 계정·기기 지문·만료·일회용 값이 들어가 재전송과 다른 계정 봉투는 열리지 않습니다.",n:["vault","brokerGw"],e:["vault_gw"],p:[["봉투 만료","금고 60초 · 최대 120초"],["본문 상한","32KB"]],st:"M"},
@@ -496,51 +498,51 @@ const SCENARIOS=[
    {t:"체결 알림과 수명",d:"키움 계좌 웹소켓(<code>00</code> 주문체결·<code>04</code> 잔고), 한투 <code>H0STCNI0</code>을 계정의 모든 계좌 WSS에 보냅니다. 연결이 모두 끊기면 2분 유예 뒤 비밀값을 0으로 덮고 사라집니다.",n:["brokerApi","brokerGw","connWorker"],e:["gw_broker","app_gw"],p:[["유예","2분"],["장 마감까지 유지(선택)","15:30 KST"],["디스크·DB 쓰기","0"]],st:"M"}
   ]},
  {id:"D",tab:"모으기 자동 매수 임대",title:"D · 앱을 닫아도 도는 모으기 임대",route:"서명된 규칙 + LeaseToGateway 봉투 → api 예약기 → 셀이 직접 검증해 주문",
-  intro:"ADR 0065는 ADR 0060의 '브라우저가 닫히면 키도 사라진다'를 좁게 개정합니다. 금고가 게이트웨이 임대 키로만 열리는 봉투를 만들어 api에 맡기고, 셀은 서명된 모으기 규칙 범위 안에서만 주문합니다. 이 시나리오는 미머지 브랜치 bolt/greenfield-v2-pr14g의 내용입니다.",
+  intro:"ADR 0065는 ADR 0060의 '브라우저가 닫히면 키도 사라진다'를 좁게 개정합니다. 금고가 게이트웨이 임대 키로만 열리는 봉투를 만들어 api에 맡기고, 셀은 서명된 모으기 규칙 범위 안에서만 주문합니다(PR #1399 main 반영 완료).",
   steps:[
-   {t:"기기 키로 규칙에 서명",d:"<code>SignedAccumulateRule</code> 서명 입력은 <code>tikk-accumulate-rule-v1</code>로 시작합니다. <code>api</code>는 계정의 <code>device_keys</code> 표로 검증하고, 맞지 않으면 <code>accumulate_rules</code> 문서를 저장하지 않습니다.",n:["deviceKey","appScreen","cloudflare","api","postgres"],e:["app_cf","cf_api","api_pg"],p:[["규칙 만료","서명 뒤 366일 안"],["주문 서명과 차이","범위 위임"]],st:"B"},
-   {t:"금고가 임대 봉투를 만든다",d:"금고가 오프라인 루트가 서명한 임대 수신 키(게이트웨이 공용 P-256)를 확인하고 <code>{keys, orderAllowed}</code>를 <code>LeaseToGateway</code>로 봉합니다. 기기 서명 <code>tikk-lease-v1</code>을 함께 보냅니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","vault_api","api_pg"],p:[["임대 만료","최대 90일"],["api가 봉투를","열 수 없음"]],st:"B"},
-   {t:"예약기가 셀을 깨운다",d:"<code>AccumulateScheduler</code>가 20초마다 거래일·주기·시각을 보고, 그날 실행할 계정마다 <code>POST /internal/v1/accumulate/run</code>(내부 토큰)으로 봉투와 규칙을 보냅니다.",n:["api","brokerGw"],e:["api_gw_run"],p:[["예약기 주기","20초"]],st:"B"},
-   {t:"셀만 봉투를 연다",d:"임대 개인키는 셀의 읽기 전용 비밀 마운트에만 있습니다. 셀이 임대 Actor를 만들고 토큰을 발급한 뒤 시크릿을 0으로 덮습니다. 토큰은 15:30 뒤 Actor와 함께 지우고 다음 날 다시 엽니다.",n:["brokerGw","leaseKey","brokerApi"],e:["gw_leasekey","gw_broker"],p:[["DB 자격증명","셀에 없음"],["개인키","api에 없음"]],st:"B"},
-   {t:"셀이 직접 검증하고 주문",d:"규칙 서명·만료·상한가·회당 금액·주문 스위치를 셀이 확인합니다. 범위를 벗어나면 주문하지 않고 거절을 감사에 남깁니다. 같은 키로 브라우저가 붙으면 임대 Actor에 연결합니다.",n:["brokerGw","brokerApi","api"],e:["gw_broker","gw_api_audit"],p:[["멱등 키","acc-&lt;id&gt;-&lt;날짜&gt;"],["결과 알림","감사 + 브라우저 알림"]],st:"B"},
-   {t:"끊기와 받아들인 위험",d:"임대 끄기·금고 키 삭제·계정 삭제면 봉투를 지우고 Actor를 끝냅니다. DB와 임대 개인키가 함께 새면 임대 계정의 키가 최대 90일 샙니다. 모으기에는 전용 앱키를 권합니다.",n:["api","postgres","brokerGw","leaseKey"],e:["api_pg","api_gw_run"],p:[["침해 반경","임대 계정 · 최대 90일"]],st:"B"}
+   {t:"기기 키로 규칙에 서명",d:"<code>SignedAccumulateRule</code> 서명 입력은 <code>tikk-accumulate-rule-v1</code>로 시작합니다. <code>api</code>는 계정의 <code>device_keys</code> 표로 검증하고, 맞지 않으면 <code>accumulate_rules</code> 문서를 저장하지 않습니다.",n:["deviceKey","appScreen","cloudflare","api","postgres"],e:["app_cf","cf_api","api_pg"],p:[["규칙 만료","서명 뒤 366일 안"],["주문 서명과 차이","범위 위임"]],st:"M"},
+   {t:"금고가 임대 봉투를 만든다",d:"금고가 오프라인 루트가 서명한 임대 수신 키(게이트웨이 공용 P-256)를 확인하고 <code>{keys, orderAllowed}</code>를 <code>LeaseToGateway</code>로 봉합니다. 기기 서명 <code>tikk-lease-v1</code>을 함께 보냅니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","vault_api","api_pg"],p:[["임대 만료","최대 90일"],["api가 봉투를","열 수 없음"]],st:"M"},
+   {t:"예약기가 셀을 깨운다",d:"<code>AccumulateScheduler</code>가 20초마다 거래일·주기·시각을 보고, 그날 실행할 계정마다 <code>POST /internal/v1/accumulate/run</code>(내부 토큰)으로 봉투와 규칙을 보냅니다.",n:["api","brokerGw"],e:["api_gw_run"],p:[["예약기 주기","20초"]],st:"M"},
+   {t:"셀만 봉투를 연다",d:"임대 개인키는 셀의 읽기 전용 비밀 마운트에만 있습니다. 셀이 임대 Actor를 만들고 토큰을 발급한 뒤 시크릿을 0으로 덮습니다. 토큰은 15:30 뒤 Actor와 함께 지우고 다음 날 다시 엽니다.",n:["brokerGw","leaseKey","brokerApi"],e:["gw_leasekey","gw_broker"],p:[["DB 자격증명","셀에 없음"],["개인키","api에 없음"]],st:"M"},
+   {t:"셀이 직접 검증하고 주문",d:"규칙 서명·만료·상한가·회당 금액·주문 스위치를 셀이 확인합니다. 범위를 벗어나면 주문하지 않고 거절을 감사에 남깁니다. 같은 키로 브라우저가 붙으면 임대 Actor에 연결합니다.",n:["brokerGw","brokerApi","api"],e:["gw_broker","gw_api_audit"],p:[["멱등 키","acc-&lt;id&gt;-&lt;날짜&gt;"],["결과 알림","감사 + 브라우저 알림"]],st:"M"},
+   {t:"끊기와 받아들인 위험",d:"임대 끄기·금고 키 삭제·계정 삭제면 봉투를 지우고 Actor를 끝냅니다. DB와 임대 개인키가 함께 새면 임대 계정의 키가 최대 90일 샙니다. 모으기에는 전용 앱키를 권합니다.",n:["api","postgres","brokerGw","leaseKey"],e:["api_pg","api_gw_run"],p:[["침해 반경","임대 계정 · 최대 90일"]],st:"M"}
   ]},
  {id:"E",tab:"로그인·세션·DB·동기화",title:"E · 로그인, 세션, 사용자 DB, 금고 동기화",route:"OAuth(PKCE) → __Host- 세션 → Postgres 문서·감사 체인 → 선택적 금고 동기화",
   intro:"비밀번호 로그인은 없고 Google·Naver OAuth만 씁니다. 계정은 (provider, subject) 쌍이고 이메일로 병합하지 않습니다. 사용자 문서와 감사 로그는 Postgres에 있고, 증권사 비밀값 열은 없습니다.",
   steps:[
    {t:"OAuth 로그인",d:"<code>/v1/auth/{google|naver}/start</code>에서 PKCE·state·nonce로 IdP에 보내고 <code>/v1/auth/{provider}/callback</code>으로 돌아옵니다. Google은 <code>openid</code> 범위만, 네이버는 회원 고유 번호만 씁니다.",n:["appScreen","cloudflare","api","idp"],e:["app_cf","cf_api","api_idp"],p:[["로그인 대기","10분"],["대기 상한","10,000건"],["엣지 IP 제한","분당 10회 안팎"]],st:"M"},
    {t:"가입 정원과 셀 배정",d:"정원을 넘으면 신규 가입만 거절하고 기존 계정은 들어옵니다. 새 계정은 가장 덜 찬 셀에 배정되고, 입장권에 셀 번호가 실립니다.",n:["api","postgres"],e:["api_pg"],p:[["TIKK_API_MAX_ACCOUNTS","기본 10"],["개시 순서","10 → 100 → 공개"],["셀 정원","250"]],st:"M"},
-   {t:"__Host- 세션 쿠키",d:"원문은 난수, DB에는 SHA-256 해시만 둡니다. <code>GET·HEAD·OPTIONS</code> 밖의 요청은 <code>Origin</code> 일치와 JSON 본문이 필요합니다.",n:["api","postgres"],e:["api_pg"],p:[["유휴 만료","30일"],["절대 수명","90일"],["last_used 갱신","1시간마다"]],st:"M"},
+   {t:"__Host- 세션 쿠키",d:"원문은 난수, DB에는 SHA-256 해시만 둡니다. <code>GET·HEAD·OPTIONS</code> 밖의 요청은 <code>Origin</code> 일치와 JSON 본문이 필요합니다.",n:["api","postgres"],e:["api_pg"],p:[["쿠키 이름","__Host-tikk_session"],["유휴 만료","30일"],["절대 수명","90일"],["last_used 갱신","1시간마다"]],st:"M"},
    {t:"기기 키와 입장권",d:"<code>POST /v1/device-key</code>로 꺼낼 수 없는 기기 공개키를 세션에 묶고, <code>POST /v1/tickets</code>로 rt·gw 입장권을 받습니다.",n:["deviceKey","api"],e:["app_cf","cf_api"],p:[["입장권","Ed25519 · 60초"],["주문 서명","30초"]],st:"M"},
-   {t:"사용자 문서와 실시간 전파",d:"<code>/v1/documents/{kind}</code>는 revision 낙관적 동시성, 삭제 표시, 크기 상한을 따르고 <code>/v1/document-events</code>(SSE)로 다른 탭·기기에 퍼집니다. 시세 원문이나 파생값은 저장하지 않습니다.",n:["api","postgres","appScreen"],e:["api_pg","cf_api","app_cf"],p:[["종류","관심종목·조건식·레이아웃·드로잉·설정·히트맵 테마"]],st:"M"},
+   {t:"사용자 문서와 실시간 전파",d:"<code>/v1/documents/{kind}</code>는 revision 낙관적 동시성, 삭제 표시, 크기 상한을 따르고 <code>/v1/document-events</code>(SSE)로 다른 탭·기기에 퍼집니다. 시세 원문이나 파생값은 저장하지 않습니다.",n:["api","postgres","appScreen"],e:["api_pg","cf_api","app_cf"],p:[["종류","관심종목·조건식·레이아웃·드로잉·설정·히트맵 테마·모으기 규칙"]],st:"M"},
    {t:"감사 해시 체인",d:"<code>audit_log</code>는 행마다 <code>prev_hash</code>·<code>hash</code>(32바이트)를 두는 덧붙이기 전용 체인입니다. 게이트웨이가 증권사 연결·주문 스위치·주문 의도와 결과를 남깁니다.",n:["api","postgres","brokerGw"],e:["gw_api_audit","api_pg"],p:[["해시","SHA-256 · 계정별 연결"]],st:"M"},
-   {t:"금고 동기화(선택, 기본 꺼짐)",d:"비밀번호는 금고 iframe 안에서만 받고, 키 목록을 AES-256-GCM으로 봉한 <code>VaultBlob</code>만 앱을 거쳐 <code>/v1/vault-blob</code>에 올립니다. 서버는 열 수 없고 복구 길도 없습니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","app_cf","cf_api","api_pg"],p:[["지금 KDF","PBKDF2-SHA256 60만 회"],["하한","Argon2id 64MiB × 3"],["GET 한도","계정당 시간 20회"],["PUT","판 번호 +1, 어긋나면 409"]],st:"B"}
+   {t:"금고 동기화(선택, 기본 꺼짐)",d:"비밀번호는 금고 iframe 안에서만 받고, 키 목록을 AES-256-GCM으로 봉한 <code>VaultBlob</code>만 앱을 거쳐 <code>/v1/vault-blob</code>에 올립니다. 서버는 열 수 없고 복구 길도 없습니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","app_cf","cf_api","api_pg"],p:[["지금 KDF","PBKDF2-SHA256 60만 회"],["추후 추가","Argon2id 64MiB × 3"],["GET 한도","계정당 시간 20회"],["PUT","판 번호 +1, 어긋나면 409"]],st:"M"}
   ]}
 ];
 
 const INFO={
- kiwoomWs:{name:"키움 WebSocket",an:"방송국의 생중계 신호. 운영자 키 몇 벌로만 받아 사내 방송망에 다시 틉니다.",does:"실시간 체결(0B)·호가(0D)·예상 체결(0H)·VI(1h)를 운영자 키 풀이 받습니다. 사용자 키는 시세에 쓰지 않습니다.",pol:[["세션 실시간 등록 상한","측정 예정","ADR 0060 받아들일 한계"],["키 막힘","예비 키로 이전","8050 · 끊김"]],code:["crates/feed-ingest/src/broker.rs","crates/server/src/kiwoom/wire.rs"],adr:["ADR 0060","ADR 0028"],st:"M"},
+ kiwoomWs:{name:"키움 WebSocket",an:"방송국의 생중계 신호. 운영자 키 몇 벌로만 받아 사내 방송망에 다시 틉니다.",does:"실시간 체결(0B)·호가(0D)·예상 체결(0H)·지수(0J)·프로그램(0w)·거래원(0F)·장후시간외(0E)·VI(1h)를 운영자 키 풀이 받습니다. 사용자 키는 시세에 쓰지 않습니다.",pol:[["세션 실시간 등록 상한","측정 예정","ADR 0060 받아들일 한계"],["키 막힘","예비 키로 이전","8050 · 끊김"]],code:["crates/feed-ingest/src/broker.rs","crates/server/src/kiwoom/wire.rs"],adr:["ADR 0060","ADR 0028"],st:"M"},
  kisWs:{name:"한투 WebSocket",an:"두 번째 방송국. 같은 사내 방송망으로 합쳐집니다.",does:"한투 실시간도 같은 계약 타입으로 정규화됩니다. 한투로 수집하면 거래소별 체결이 없어 거래소별 차트는 기존 경로에 남습니다.",pol:[["인증 거절","OPSP8996 → 예비 키"]],code:["crates/feed-ingest/src/broker.rs","crates/server/src/kis"],adr:["ADR 0060"],st:"M"},
  kiwoomRest:{name:"키움 REST",an:"창구 직원 10명. 한 명당 1초에 5건만 처리합니다.",does:"봉·현재가·호가·체결·프로그램매매·테마 조회 TR. 다중 사용자 구조에서는 수집 키 10개의 REST 차선이 모두 함께 씁니다.",pol:[["TR별 1초 창","5회","ADR 0035"],["차선 합계 창","초당 5"],["8050·429·5xx","차선 회로 차단"]],code:["crates/server/src/kiwoom/rest.rs","crates/rest-pool/src/lane.rs"],adr:["ADR 0035","ADR 0009","ADR 0004"],st:"M"},
  idp:{name:"Google · Naver OAuth",an:"신분증 발급 기관. 우리는 '누구인지'만 묻고 이메일·프로필은 받지 않습니다.",does:"PKCE·state·nonce로 로그인합니다. Google은 openid 범위만, 네이버는 response.id만 씁니다. 운영 앱은 하나만 유지합니다.",pol:[["리디렉션","/v1/auth/{provider}/callback"],["계정 식별","(provider, subject)"],["이메일 병합","하지 않음"]],code:["crates/api/src/idp","crates/api/src/config.rs"],adr:["ADR 0059","ADR 0060"],st:"M"},
  brokerApi:{name:"키움·한투 주문 API",an:"은행 금고 창구. 사용자 본인 키로만, 게이트웨이 셀을 통해서만 열립니다.",does:"토큰 발급(키움 au10001, 한투 /oauth2/tokenP), 잔고·보유·미체결, 주문 쓰기, 계좌 실시간. 증권사 호출은 고정 출구 IP 풀에서 키 지문 해시로 정한 주소 하나로 나갑니다.",pol:[["키움 주문 TR","kt10000~kt10003 한 창"],["한투 주문 TR","TTTC0012U·0011U·0013U"],["한도 재전송","최대 2번"],["결과 모름","다시 보내지 않음"]],code:["crates/broker-gw/src/order.rs","crates/broker-gw/src/live.rs"],adr:["ADR 0060","ADR 0029","ADR 0035"],st:"M"},
- feedIngest:{name:"feed-ingest",an:"취재 기자단. 보는 사람이 있는 종목만 취재하고, 원고는 한 번만 표준 양식으로 씁니다.",does:"허브가 알린 수요의 합집합과 상시 목록을 운영자 키 풀로 구독하고, 틱을 한 번 파싱해 계약 크레이트 타입으로 정규화합니다. 분봉 수요가 있는 종목은 체결로 1분봉을 만들고, 예상 체결을 호가에 잇습니다. 사용자 요청은 받지 않고, 출구 IP도 사용자 키와 다릅니다.",pol:[["수요 유지","30초","DEMAND_LINGER"],["세션 사건 버퍼","4,096"],["분봉 경계","Period::M1.trade_bucket"]],code:["crates/feed-ingest/src/demand.rs","crates/feed-ingest/src/engine.rs","crates/feed-ingest/src/expected.rs","crates/contract/src/ingest.rs"],adr:["ADR 0060","ADR 0028","ADR 0043"],st:"M"},
- feedHub:{name:"feed-hub",an:"사내 방송 송출실. 같은 영상을 한 번 인코딩해 모든 시청자에게 똑같이 보내고, 느린 시청자 하나 때문에 다른 사람이 기다리지 않습니다.",does:"종목·채널마다 최신 스냅샷과 순번 붙은 델타 고리를 메모리에 둡니다. 100ms마다 스트림별 프레임을 한 번 인코딩해 같은 바이트를 보냅니다. 밀리면 호가·시세는 최신만, 체결은 고리에서 빠짐없이. 비밀값이 없고 입장권은 api 공개키로만 검증합니다.",pol:[["묶음 주기","100ms","BATCH_INTERVAL"],["연결당 구독","200","max_subscriptions"],["델타 고리","600 프레임"],["체결 스냅샷","500건"],["밀림 기준","1MB"],["느린 연결 끊기","51번째 묶음 · 4008"],["유휴 스트림 정리","300묶음 = 30초"],["연결당 메모리(측정)","약 10.1KB"]],code:["crates/feed-hub/src/hub.rs","crates/feed-hub/src/server.rs","crates/contract/src/feed.rs","web/src/feed/"],adr:["ADR 0060"],st:"M"},
+ feedIngest:{name:"feed-ingest",an:"취재 기자단. 보는 사람이 있는 종목만 취재하고, 원고는 한 번만 표준 양식으로 씁니다.",does:"허브가 알린 수요의 합집합과 상시 목록을 운영자 키 풀로 구독하고, 틱(체결·호가·분봉·지수 0J·프로그램 0w·거래원 0F·시간외 0E·VI 1h)을 1회 파싱해 계약 크레이트 타입으로 정규화합니다. 분봉 수요가 있는 종목은 체결로 1분봉을 만들고, NxtListing과 같은 규칙으로 예상 체결을 호가에 잇습니다.",pol:[["수요 유지","30초","DEMAND_LINGER"],["세션 사건 버퍼","4,096"],["분봉 경계","Period::M1.trade_bucket"]],code:["crates/feed-ingest/src/demand.rs","crates/feed-ingest/src/engine.rs","crates/feed-ingest/src/expected.rs","crates/feed-ingest/src/listing.rs","crates/contract/src/ingest.rs"],adr:["ADR 0060","ADR 0028","ADR 0043"],st:"M"},
+ feedHub:{name:"feed-hub",an:"사내 방송 송출실. 같은 영상을 한 번 인코딩해 모든 시청자에게 똑같이 보내고, 느린 시청자 하나 때문에 다른 사람이 기다리지 않습니다.",does:"종목·채널(체결·호가·분봉·지수 0J·프로그램 0w·거래원 0F·장후시간외 0E·VI 1h)마다 최신 스냅샷과 순번 붙은 델타 고리를 메모리에 둡니다. 100ms마다 스트림별 프레임을 한 번 인코딩해 같은 바이트를 보내고, 계정당 동시 WS 연결을 5개로 제한합니다(초과 시 4029 connection_limit). 비밀값이 없고 입장권은 api 공개키로만 검증합니다.",pol:[["묶음 주기","100ms","BATCH_INTERVAL"],["계정당 WS 상한","5개 (4029)","TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT"],["연결당 구독","200","max_subscriptions"],["델타 고리","600 프레임"],["체결 스냅샷","500건"],["밀림 기준","1MB"],["느린 연결 끊기","51번째 묶음 · 4008"],["유휴 스트림 정리","300묶음 = 30초"],["연결당 메모리(측정)","약 10.1KB"]],code:["crates/feed-hub/src/hub.rs","crates/feed-hub/src/server.rs","crates/contract/src/feed/","web/src/feed/"],adr:["ADR 0060"],st:"M"},
  restPool:{name:"rest-pool 조회 풀",an:"창구 10개짜리 은행 지점. 15%는 공공 업무 전용 번호표로 늘 비워 두고, 나머지는 손님이 다 씁니다. 공공 업무가 없으면 손님이 100% 씁니다.",does:"collector의 수집 키 10개가 키마다 차선 하나를 만듭니다. 요청은 진행 중이 가장 적은 열린 차선으로 가고, 서버 오류·제한·토큰 무효면 다른 차선으로 한 번 더 보냅니다. 공용(Background) 요청은 몫 안에서 ScreenBulk로 올려 화면 요청 바로 뒤에 섭니다.",pol:[["차선당 동시 칸","8","max_in_flight_per_lane"],["공용 몫","15% 올림 = 12/80칸","shared_percent"],["차선 합계 창","초당 5","total_per_second"],["화면 예약","차선당 2칸"],["회로 차단","일시 3연속·제한 10/분 → 60초"],["현재가 묶음 창","10ms"]],code:["crates/rest-pool/src/pool.rs","crates/rest-pool/src/lane.rs","crates/rest-pool/src/breaker.rs","crates/rest-pool/src/flight.rs"],adr:["ADR 0043 (2026-12-02 개정)"],st:"M",note:"차선·회로 차단·SingleFlight·15% 공용 몫 보장·PoolSettings 기본값 모두 PR #1394로 main 반영 완료."},
  sharedReads:{name:"shared-reads (L0 → L1 → 합류)",an:"도서관 3단 서가. 먼저 오늘 들어온 신문철(L0), 다음 대출 데스크의 3초 메모(L1), 그래도 없으면 한 명만 서고에 보내고 나머지는 그 사람을 기다립니다.",does:"api와 조회 풀 자식이 같이 쓰는 읽기 계층입니다. L0는 수집기 1분봉·스냅샷 파일, L1은 BarService 메모리 캐시(07:45 비움, 10분 안 쓴 시리즈 내림), 합류는 같은 시리즈의 동시 요청을 키움 조회 하나로 묶습니다.",pol:[["L1 최신 재사용","3초","LATEST_REUSE"],["체결 쪽 수","요청당 3쪽 · 5초 캐시"],["미시 지표 기간","10일"],["관심종목 미시","40종목"],["투자자별 하한","366일"],["오류 경계","SharedFailure → 503 고정 문구"]],code:["crates/shared-reads/src/lib.rs","crates/server/src/shared_reads","crates/collector/src/query.rs"],adr:["ADR 0043","ADR 0003","ADR 0040"],st:"M",note:"읽기 계층·3초 재사용·query.sock 조회 풀 연결 모두 PR #1394로 main 반영 완료."},
- querySock:{name:"query.sock",an:"건물 안 전용 기송관. 정문(api)과 지하 창구(조회 풀) 사이를 네트워크 없이 잇습니다.",does:"데몬이 조회 풀 자식에 <상태 소켓 폴더>/query.sock을 주면, 자식이 공용 읽기와 같은 HTTP 경로를 이 소켓에서 답합니다. 차선이 바뀌어도 소켓은 그대로 두고 안쪽 라우터만 바꿉니다.",pol:[["권한","600 + 잠금 파일"],["api 쉬는 연결","16"],["무응답 한도","30초 → 503"],["retryAt","3초"]],code:["crates/collector/src/query.rs","crates/collector/src/supervise/mod.rs","crates/api/src/settings.rs"],adr:["ADR 0043 (2026-12-02 개정)"],st:"B"},
+ querySock:{name:"query.sock",an:"건물 안 전용 기송관. 정문(api)과 지하 창구(조회 풀) 사이를 네트워크 없이 잇습니다.",does:"데몬이 조회 풀 자식에 <상태 소켓 폴더>/query.sock을 주면, 자식이 공용 읽기와 같은 HTTP 경로를 이 소켓에서 답합니다. 차선이 바뀌어도 소켓은 그대로 두고 안쪽 라우터만 바꿉니다.",pol:[["권한","600 + 잠금 파일"],["api 쉬는 연결","16"],["무응답 한도","30초 → 503"],["retryAt","3초"]],code:["crates/collector/src/query.rs","crates/collector/src/supervise/mod.rs","crates/api/src/settings.rs"],adr:["ADR 0043 (2026-12-02 개정)"],st:"M"},
  collector:{name:"collector 수집 데몬",an:"새벽부터 일하는 자료실. 장 전에 계획을 짜고, 하루 종일 기록하고, 장 뒤에 정리합니다.",does:"수집 키 10개로 실시간 호가·체결을 받아 파일로 쓰고, 07:35 계획·07:55 공용 일 배정을 합니다. 토큰을 발급해 파일로 남기면 조회 풀 자식은 그것을 1초마다 잠금 없이 따라갑니다(자식은 발급하지 않음). 공용 일(30초 스냅샷·순위·시장 개요·VI·장중 테마)을 keys: [\"pool\"]로 조회 풀에서 돌립니다.",pol:[["공용 일 배정","07:55 assign"],["조회 풀 하트비트","5초 lanes"],["재시작 간격","1·2·5·10·30초"],["종료 시각","20:05 KST"]],code:["crates/collector/src/supervise","crates/collector/src/shared","crates/collector/src/query.rs"],adr:["ADR 0043","ADR 0026","ADR 0004"],st:"M"},
- sharedFiles:{name:"공용 자료 폴더",an:"자료실 게시판. 데몬만 쓰고 서버는 읽기만 합니다.",does:"순위, 장중 테마, VI, 시장 개요, 종목 사전, 시세 스냅샷, 키움 테마, 1분봉, 장중 표본, 분 호가 파일. api는 TIKK_API_SHARED_DIR로 읽기 전용 폴링합니다.",pol:[["폴링 간격","1,000ms","TIKK_API_SHARED_POLL_MILLIS"],["스냅샷 나이 한도","120초"],["스크리너 사본 확인","1분마다"]],code:["crates/server/src/shared_data","docs/collector-shared-data.md"],adr:["ADR 0043"],st:"M"},
- postgres:{name:"Postgres",an:"계정 장부와 문서 보관함. 금고 열쇠(증권사 키)를 넣는 칸 자체가 없습니다.",does:"accounts·sessions·cells(0001), documents(0002), audit_log(0003), heatmap_themes(0004). 브랜치에는 device_keys·accumulate_rules(0005), vault_blobs(0007), lease_envelopes가 더해집니다.",pol:[["세션 저장","SHA-256 해시만"],["감사","prev_hash·hash 32바이트"],["vault_blobs","계정당 1행 · 이력 없음"],["증권사 비밀값 열","없음"]],code:["crates/api/migrations","crates/api/src/store/postgres.rs"],adr:["ADR 0060","ADR 0024","ADR 0066"],st:"M"},
- api:{name:"api (정문)",an:"건물 안내 데스크. 신분 확인, 출입증(60초 입장권) 발급, 개인 사물함(문서) 관리를 하지만 금고 열쇠는 절대 받지 않습니다.",does:"OAuth(PKCE), 세션, 기기 서명 키, 입장권, 사용자 문서, 감사 로그, 공용 읽기를 맡습니다. 증권사 키·토큰을 받는 라우트가 없습니다. 브랜치에서는 계정별 조회 한도, 모으기 예약기, 금고 동기화가 붙습니다.",pol:[["가입 상한 기본","10","TIKK_API_MAX_ACCOUNTS"],["입장권","Ed25519 · 60초"],["세션","유휴 30일 · 절대 90일"],["본문 상한","4KB"],["조회 버킷","5/초 · 버스트 20 (B)"],["내부 토큰","32자 이상"]],code:["crates/api/src/app.rs","crates/api/src/config.rs","crates/api/src/store/mod.rs","crates/api/src/documents"],adr:["ADR 0060","ADR 0059","ADR 0024","ADR 0065","ADR 0066"],st:"M"},
+ sharedFiles:{name:"공용 자료 폴더",an:"자료실 게시판. 데몬만 쓰고 서버는 읽기만 합니다.",does:"순위, 장중 테마, VI, 시장 개요, 종목 사전, 시세 스냅샷, 키움 테마, 1분봉, 장중 5초 daily-micro-live 오버레이(PR #1418), 예상체결 0H 백필(PR #1420), 전종목 고래 JSONL(PR #1422), 닫힌 날 7주기 분봉 아카이브 minute-closed(PR #1424), 분 호가 파일을 씁니다. tikk-api는 TIKK_API_SHARED_DIR로 읽기 전용 폴링합니다.",pol:[["폴링 간격","1,000ms","TIKK_API_SHARED_POLL_MILLIS"],["daily-micro-live","5초","LIVE_MICRO_EVERY"],["고래 JSONL tail","250ms · 1천만 원 이상"],["스냅샷 나이 한도","120초"],["스크리너 사본 확인","1분마다"]],code:["crates/server/src/shared_data","crates/collector/src/shared/minute/archive.rs","crates/collector/src/shared/whales/","docs/collector-shared-data.md"],adr:["ADR 0043","ADR 0067","ADR 0068"],st:"M"},
+ postgres:{name:"Postgres",an:"계정 장부와 문서 보관함. 금고 열쇠(증권사 키)를 넣는 칸 자체가 없습니다.",does:"accounts·sessions·cells(0001), documents(0002), audit_log(0003), heatmap_themes(0004), accumulate_rules·device_keys(0005), accumulate_leases·accumulate_runs(0006), vault_blobs(0007), accumulate_claims·last_vault_signed_at_ms(0008) 마이그레이션이 모두 main에 반영됐습니다.",pol:[["세션 저장","SHA-256 해시만"],["감사","prev_hash·hash 32바이트"],["vault_blobs","계정당 1행 · 이력 없음"],["증권사 비밀값 열","없음"]],code:["crates/api/migrations","crates/api/src/store/postgres.rs"],adr:["ADR 0060","ADR 0024","ADR 0065","ADR 0066"],st:"M"},
+ api:{name:"api (정문 · tikk-api)",an:"건물 안내 데스크. 신분 확인, 출입증(60초 입장권) 발급, 개인 사물함(문서) 관리를 하지만 금고 열쇠는 절대 받지 않습니다.",does:"OAuth(PKCE), 세션(__Host-tikk_session), 기기 서명 키(device_keys), 입장권, 사용자 문서 7종, 감사 해시 체인(/v1/audit·/internal/v1/audit), 모으기 예약기(AccumulateScheduler 20초), 금고 동기화(/v1/vault-blob), 계정별 조회 한도·query.sock 연결을 맡습니다. 증권사 키·토큰을 받는 라우트가 없습니다.",pol:[["가입 상한 기본","10","TIKK_API_MAX_ACCOUNTS"],["입장권","Ed25519 · 60초"],["세션","유휴 30일 · 절대 90일"],["본문 상한","4KB"],["query.sock 버킷","5/초 · 버스트 20"],["모으기 예약기","20초","SCHEDULER_TICK"],["내부 토큰","32자 이상"]],code:["crates/api/src/app.rs","crates/api/src/config.rs","crates/api/src/accumulate.rs","crates/api/src/read_limit.rs","crates/api/src/vault_blob.rs"],adr:["ADR 0060","ADR 0059","ADR 0024","ADR 0065","ADR 0066"],st:"M"},
  cloudflare:{name:"Cloudflare Tunnel",an:"건물 정문 경비 회사. 손님 안내와 서류 접수만 맡기고, 금고·생방송 통로는 이 정문을 거치지 않습니다.",does:"cloudflared가 바깥으로 연결해 tikk.trading 요청을 루프백 포트로만 넘깁니다. 서버 PC에 인바운드 포트를 열지 않습니다. 정적 자산과 로그인·문서 API만 받습니다.",pol:[["TLS","1.2 이상 · HSTS 1년"],["캐시","/v1/*·/api/* 금지"],["로그인 시작","IP당 분당 10회 안팎"],["받아들인 한계","엣지 평문(이 길만)"]],code:["docs/public-operations.md","crates/server/src/public/gate.rs"],adr:["ADR 0059","ADR 0060"],st:"D"},
  leaseTable:{name:"키 임대 표",an:"열쇠 대여 장부. 한 열쇠는 한 사람만 빌릴 수 있습니다.",does:"키 지문 하나에 Actor 하나만 둡니다. 임대 키는 SHA-256(\"tikk-key-lease-v1\\0\" ‖ 키 지문)이고 표에는 이 값과 셀 번호만 있습니다. 지금은 프로세스 안 MemoryLeases이며 셀 사이 공유 저장소는 따로 정합니다.",pol:[["둘째 연결","409 key_in_use"],["임대 소유","(계정, 번호)"]],code:["crates/broker-gw/src/lease.rs"],adr:["ADR 0060"],st:"M"},
- brokerGw:{name:"broker-gw 셀",an:"방음 처리된 개인 상담실 250칸짜리 층. 손님 열쇠는 상담 중에만 책상 위에 있고, 나가면 파쇄합니다. 벽장(디스크)도 장부(DB)도 없습니다.",does:"사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문)을 여기서만 합니다. TenantCtx는 검증된 입장권에서만 만들고, Actor 조회는 TenantCtx만 받습니다. 요청 타입에는 계정 칸이 없습니다. 크레이트 소스에 파일·환경 변수·표준 출력 쓰기가 없고 시험이 이를 검사합니다.",pol:[["셀 정원","250","DEFAULT_CAPACITY"],["끊긴 뒤 유예","2분","DEFAULT_GRACE_MS"],["주문 서명 유효","30초"],["주문 스위치","기본 꺼짐"],["멱등 장부","10,000건 · 24시간"],["TR 창","1초+50ms · 실전 5"],["봉투 본문","32KB"],["프로세스 제약","읽기 전용 루트·seccomp (PR 15)"]],code:["crates/broker-gw/src/cell.rs","crates/broker-gw/src/order.rs","crates/broker-gw/src/limit.rs","crates/broker-gw/src/envelope.rs","crates/broker-gw/src/server.rs"],adr:["ADR 0060","ADR 0065","ADR 0035","ADR 0029"],st:"M"},
- leaseKey:{name:"임대 개인키",an:"야간 금고의 두 번째 열쇠. 봉투는 api가, 열쇠는 셀이 들고 있어 한쪽만 털려서는 열리지 않습니다.",does:"게이트웨이 공용 P-256 임대 수신 키의 개인키입니다. 셀의 읽기 전용 비밀 마운트에만 있고, 오프라인 루트 키가 서명한 인증서로 공개키를 알립니다. 외부 KMS는 PR 15에서 다시 봅니다.",pol:[["임대 최대","90일","LEASE_MAX_LIFETIME_SECS"],["토큰 보관","당일 15:30까지 메모리"]],code:["crates/contract/src/envelope.rs","crates/broker-gw/src/accumulate.rs"],adr:["ADR 0065"],st:"B"},
- appScreen:{name:"앱 화면 (tikk.trading)",an:"손님이 앉는 트레이딩 데스크. 화면만 있고 금고 열쇠에는 손이 닿지 않습니다.",does:"웹 창은 기존 상대 경로를 그대로 씁니다. <meta name=\"tikk-rt-feed\">·<meta name=\"tikk-gw\">·<meta name=\"tikk-vault\">가 있을 때만 새 경로를 켭니다. 공개 모드는 주문 창만 잠그고, 허브가 맡지 않는 구독은 REST 폴링으로 같은 실시간 메시지를 만듭니다.",pol:[["CSP script-src","'self' · trusted types"],["frame-src","vault.tikk.trading"],["봉 폴링(허브 없음)","분봉 5초 · 일봉 30초"],["관심종목 현재가","200종목씩 5초"]],code:["web/src/public-mode/","web/src/feed/","web/src/gateway/","web/src/vault-client/"],adr:["ADR 0060","ADR 0040"],st:"M"},
+ brokerGw:{name:"broker-gw 셀",an:"방음 처리된 개인 상담실 250칸짜리 층. 손님 열쇠는 상담 중에만 책상 위에 있고, 나가면 파쇄합니다. 벽장(디스크)도 장부(DB)도 없습니다.",does:"사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문, 출구 IP 조회 GET /v1/gateway-egress, 8050 거절 매핑)을 여기서만 합니다. TenantCtx는 검증된 입장권에서만 만들고, Actor 조회는 TenantCtx만 받습니다. 크레이트 소스에 파일·환경 변수·표준 출력 쓰기가 없고 시험이 이를 검사합니다.",pol:[["셀 정원","250","DEFAULT_CAPACITY"],["끊긴 뒤 유예","2분","DEFAULT_GRACE_MS"],["주문 서명 유효","30초"],["주문 스위치","기본 꺼짐"],["멱등 장부","10,000건 · 24시간"],["TR 창","1초+50ms · 실전 5"],["봉투 본문","32KB"],["프로세스 제약","읽기 전용 루트·seccomp"]],code:["crates/broker-gw/src/cell.rs","crates/broker-gw/src/order.rs","crates/broker-gw/src/limit.rs","crates/broker-gw/src/envelope.rs","crates/broker-gw/src/server.rs"],adr:["ADR 0060","ADR 0065","ADR 0035","ADR 0029"],st:"M"},
+ leaseKey:{name:"임대 개인키",an:"야간 금고의 두 번째 열쇠. 봉투는 api가, 열쇠는 셀이 들고 있어 한쪽만 털려서는 열리지 않습니다.",does:"게이트웨이 공용 P-256 임대 수신 키의 개인키입니다. 셀의 읽기 전용 비밀 마운트에만 있고, 오프라인 루트 키가 서명한 인증서로 공개키를 알립니다. 외부 KMS는 셀 다중 호스트 확장 시 다시 봅니다.",pol:[["임대 최대","90일","LEASE_MAX_LIFETIME_SECS"],["토큰 보관","당일 15:30까지 메모리"]],code:["crates/contract/src/envelope.rs","crates/broker-gw/src/accumulate.rs"],adr:["ADR 0065"],st:"M"},
+ appScreen:{name:"앱 화면 (tikk.trading)",an:"손님이 앉는 트레이딩 데스크. 화면만 있고 금고 열쇠에는 손이 닿지 않습니다.",does:"웹 창은 기존 상대 경로를 그대로 씁니다. <meta name=\"tikk-rt-feed\">·<meta name=\"tikk-gw\">·<meta name=\"tikk-vault\">가 있을 때만 새 경로를 켭니다. PR #1416 4단계 키 등록 마법사·8050 복구 카드·금고 동기화 UI, PR #1420 예상체결 0H 백필·도킹 패널, PR #1424 분봉 스크리너, PR #1426 일봉 클라이언트 시점 차단 과거 보기, PR #1427~#1429 워크스페이스 개선이 반영됐습니다.",pol:[["CSP script-src","'self' · trusted types"],["frame-src","vault.tikk.trading"],["봉 폴링(허브 없음)","분봉 5초 · 일봉 30초"],["관심종목 현재가","200종목씩 5초"]],code:["web/src/public-mode/","web/src/feed/","web/src/gateway/","web/src/vault-client/","web/src/features/key-wizard/","web/src/chart/dayCutoff.ts"],adr:["ADR 0060","ADR 0040","ADR 0067","ADR 0068","ADR 0070"],st:"M"},
  connWorker:{name:"연결 워커 (SharedWorker)",an:"한 집에 하나 있는 케이블 셋톱박스. TV가 몇 대여도 회선은 하나입니다.",does:"tikk-feed 워커 하나가 허브 연결 하나를, 게이트웨이 워커 하나가 계좌 WSS 하나를 쥡니다. 보이는 탭이 원하는 스트림의 합집합만 구독하고 가려지면 내립니다. 입장권은 보이는 탭에 부탁해 받습니다.",pol:[["탭 하트비트","10초 · 35초 정리"],["계좌 탭 정리","150초"],["보내지 못한 요청","15초 뒤 종료"],["not_connected 뒤 대기","30초"]],code:["web/src/feed/","web/src/gateway/hub.ts","web/src/gateway/worker.ts"],adr:["ADR 0060","ADR 0041"],st:"M"},
  deviceKey:{name:"기기 서명 키",an:"이 기기에만 있는 도장. 복사할 수 없고, 출입증 신청과 주문서에 찍습니다.",does:"브라우저가 만든 extractable:false ECDSA P-256 키(IndexedDB). 공개키를 세션에 묶고 입장권 요청·주문·주문 스위치·모으기 규칙·임대에 서명합니다. 게이트웨이는 지문만 알고 공개키는 요청에 실려 옵니다.",pol:[["주문 서명","30초"],["스위치 서명","직전보다 늦어야"],["규칙 서명 접두","tikk-accumulate-rule-v1"],["임대 서명 접두","tikk-lease-v1"]],code:["web/src/gateway/signing.ts","crates/contract/src/device.rs"],adr:["ADR 0060","ADR 0065"],st:"M"},
- vault:{name:"금고 iframe (vault.tikk.trading)",an:"은행 안 별도 출입구가 있는 대여 금고. 트레이딩 데스크와 같은 건물이지만 문이 다르고, 직원(앱 JS)도 안에 못 들어갑니다.",does:"키 입력·보관·봉투를 맡는 의존성 없는 정적 번들입니다. 서울 원본이 직접 주고 Cloudflare를 지나지 않습니다. 설정은 같은 출처의 vault-config.json에서만 읽어, 다른 사이트가 금고를 끼워 키를 빼 가지 못하게 합니다.",pol:[["보관","AES-GCM-256 · extractable false"],["봉투","HPKE P-256 · AES-256-GCM"],["봉함 만료","60초 (최대 120)"],["CSP","default-src 'none'"],["frame-ancestors","https://tikk.trading"],["동기화(B)","PBKDF2 60만 회 · GET 20/시간"]],code:["web/src/vault/","web/vault.html","crates/contract/src/envelope.rs","crates/contract/src/vault_blob.rs (B)"],adr:["ADR 0060","ADR 0041","ADR 0066"],st:"M"}
+ vault:{name:"금고 iframe (vault.tikk.trading)",an:"은행 안 별도 출입구가 있는 대여 금고. 트레이딩 데스크와 같은 건물이지만 문이 다르고, 직원(앱 JS)도 안에 못 들어갑니다.",does:"키 입력·보관·봉투를 맡는 의존성 없는 정적 번들입니다. 서울 원본이 직접 주고 Cloudflare를 지나지 않습니다. 설정은 같은 출처의 vault-config.json에서만 읽어, 다른 사이트가 금고를 끼워 키를 빼 가지 못하게 합니다.",pol:[["보관","AES-GCM-256 · extractable false"],["봉투","HPKE P-256 · AES-256-GCM"],["봉함 만료","60초 (최대 120)"],["CSP","default-src 'none'"],["frame-ancestors","https://tikk.trading"],["동기화 KDF","PBKDF2 60만 회 · GET 20/시간 (Argon2id 추후 추가)"]],code:["web/src/vault/","web/vault.html","crates/contract/src/envelope.rs","crates/contract/src/vault_blob.rs"],adr:["ADR 0060","ADR 0041","ADR 0066"],st:"M"}
 };
 
 const CRATES=[
@@ -549,10 +551,10 @@ const CRATES=[
    ["feed-hub","crates/feed-hub","100ms 묶음·한 번 인코딩·구독 200, 사용자 WSS","feedHub","M"]]},
  {g:"② 공용 조회 평면",c:"--q",sub:"수집 데몬이 만들고 서버는 읽는다",items:[
    ["collector","crates/collector","수집 데몬·공용 자료 일·조회 풀 자식(query --child)","collector","M"],
-   ["rest-pool","crates/rest-pool","수집 키 차선 풀·회로 차단·SingleFlight·15% 공용 몫","restPool","B"],
+   ["rest-pool","crates/rest-pool","수집 키 차선 풀·회로 차단·SingleFlight·15% 공용 몫","restPool","M"],
    ["shared-reads","crates/shared-reads","공용 읽기 핸들러, L0 수집 파일·L1 BarService","sharedReads","M"]]},
  {g:"정문 · 계정·문서",c:"--acct",sub:"tikk.trading · Postgres",items:[
-   ["api","crates/api","OAuth·세션·입장권·문서·감사·공용 읽기 연결","api","M"],
+   ["tikk-api (api)","crates/api","OAuth·세션·입장권·문서 7종·감사·모으기 예약기·금고 동기화","api","M"],
    ["contract","crates/contract","평면 사이 계약 타입: feed·gateway·envelope·ticket·audit","api","M"]]},
  {g:"③ 계좌·주문 평면",c:"--gw",sub:"gw.tikk.trading · 메모리 토큰",items:[
    ["broker-gw","crates/broker-gw","게이트웨이 셀·테넌트 Actor·키 임대·한도 창·주문","brokerGw","M"]]},
@@ -586,18 +588,20 @@ const CR_INFO={
 const NUMBERS=[
  ["10 → 100","가입 정원","api 기본 10, 개시 때 100 → 공개","api"],
  ["250","셀당 테넌트","DEFAULT_CAPACITY · TIKK_API_GW_CELL_CAPACITY","brokerGw"],
+ ["5개","계정당 시세 WS 상한","TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT · 초과 시 4029","feedHub"],
  ["200","연결당 구독","feed-hub max_subscriptions","feedHub"],
  ["100ms","시세 묶음","BATCH_INTERVAL · 한 번 인코딩","feedHub"],
- ["15%","공용 수집 보장","80칸 중 12칸 · 나머지 85%는 사용자 (B)","restPool"],
- ["5 /초","차선·TR 1초 창","키움 실전 5 · 한투 15 · 계정 버킷 5/s·20 (B)","restPool"],
- ["3초","L1 최신 재사용","BarService · 동시 요청은 합류 (B)","sharedReads"],
+ ["15%","공용 수집 보장","80칸 중 12칸 · 나머지 85%는 사용자","restPool"],
+ ["5 /초","차선·TR 1초 창","키움 실전 5 · 한투 15 · 계정 버킷 5/s·20","restPool"],
+ ["3초","L1 최신 재사용","BarService · 동시 요청은 합류","sharedReads"],
+ ["20초","모으기 예약기 주기","AccumulateScheduler · /internal/v1/accumulate/run","api"],
  ["2분","끊긴 뒤 유예","DEFAULT_GRACE_MS · 선택 시 15:30","brokerGw"],
  ["60초","입장권 수명","Ed25519 · rt / gw","api"],
  ["30초","주문 서명 유효","SignedOrder · stale_signature","deviceKey"],
  ["30초","실시간 수요 유지","DEMAND_LINGER","feedIngest"],
- ["30·90일","세션 유휴·절대","__Host-vally_session · 해시 저장","api"],
- ["90일","모으기 임대 최대","LEASE_MAX_LIFETIME_SECS (B)","leaseKey"],
- ["60만 회","금고 PBKDF2","Argon2id 64MiB×3는 하한 (B)","vault"]
+ ["30·90일","세션 유휴·절대","__Host-tikk_session · 해시 저장","api"],
+ ["90일","모으기 임대 최대","LEASE_MAX_LIFETIME_SECS","leaseKey"],
+ ["60만 회","금고 PBKDF2","Argon2id 64MiB×3는 추후 추가","vault"]
 ];
 
 const SVGNS="http://www.w3.org/2000/svg";
