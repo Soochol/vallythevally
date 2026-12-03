@@ -9,7 +9,8 @@ import { useAccountStore } from "../stores/account";
 import type { VaultStatus } from "../vault/protocol";
 import type { VaultClient } from "./client";
 import { FAILURE_TEXT } from "./KeyConnectPanel";
-import { deleteBlob, fetchBlob, putBlob, rememberedVersion, rememberVersion, VaultSyncError } from "./sync";
+import { SyncResetDialog } from "./SyncResetDialog";
+import { fetchBlob, putBlob, rememberedVersion, rememberVersion, resetSyncBlob, VaultSyncError } from "./sync";
 
 export const VAULT_SYNC_AUDIT_KEY = ["vault-sync", "downloads"] as const;
 const VAULT_SYNC_SESSION_KEY = ["vault-sync", "session"] as const;
@@ -60,11 +61,17 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [offerReset, setOfferReset] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+
   useEffect(() => {
     setVersion(account === null ? null : rememberedVersion(account));
     setNote(null);
     setProblem(null);
+    setOfferReset(false);
+    setResetOpen(false);
   }, [account]);
+
   const downloadKey = [...VAULT_SYNC_AUDIT_KEY, account] as const;
   const download = useQuery({ queryKey: downloadKey, queryFn: () => otherDeviceDownload(signer), retry: false, enabled: account !== null && version !== null });
 
@@ -79,6 +86,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
     setBusy(true);
     setProblem(null);
     setNote(null);
+    setOfferReset(false);
     try {
       await work();
     } catch (error) {
@@ -109,22 +117,33 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
       if (view === null) return setProblem("올려 둔 금고 묶음이 없습니다.");
       const reply = await client.request({ type: "sync_open", blob: view.blob });
       onStatus(reply.status);
-      if (reply.type === "failed") return setProblem(FAILURE_TEXT[reply.code]);
+      if (reply.type === "failed") {
+        if (reply.code === "reset_requested") {
+          setResetOpen(true);
+          return;
+        }
+        if (reply.code === "wrong_password") setOfferReset(true);
+        return setProblem(FAILURE_TEXT[reply.code]);
+      }
       remember(owner, view.blob.version);
       setNote("이 기기 금고에 키를 되살렸습니다.");
     });
 
-  const turnOff = (owner: string) =>
+  const turnOff = (owner: string, resetMessage = false) =>
     run(async () => {
-      let written = await deleteBlob(signer, version ?? 0);
-      if (!written.ok && written.latest !== null) written = await deleteBlob(signer, written.latest.blob.version);
-      if (!written.ok && written.latest !== null) {
-        remember(owner, written.latest.blob.version);
+      const written = await resetSyncBlob(signer, version);
+      if (!written.ok && written.latestVersion !== null) {
+        remember(owner, written.latestVersion);
         return setProblem("다른 기기가 막 올려서 지우지 못했습니다. 다시 눌러 주세요.");
       }
       remember(owner, null);
       queryClient.removeQueries({ queryKey: [...VAULT_SYNC_AUDIT_KEY, owner] });
-      setNote("동기화를 껐습니다. 서버의 암호문을 지웠습니다.");
+      setResetOpen(false);
+      setNote(
+        resetMessage
+          ? "동기화 금고를 초기화했습니다. 키를 다시 넣고 원하면 새 비밀번호로 동기화를 켜세요."
+          : "동기화를 껐습니다. 서버의 암호문을 지웠습니다.",
+      );
     });
 
   const other = version !== null ? (download.data ?? null) : null;
@@ -132,7 +151,9 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   return (
     <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="vault-sync" aria-label="금고 동기화">
       <h3 className="text-m font-semibold">금고 동기화</h3>
-      <p className="text-s text-text-3">기본은 꺼짐입니다. 켜면 금고가 비밀번호로 암호화한 키 목록만 서버에 둡니다. 비밀번호는 금고 창에서만 넣습니다.</p>
+      <p className="text-s text-text-3">
+        기본은 꺼짐입니다. 켜면 금고가 비밀번호로 암호화한 키 목록만 서버에 둡니다. 비밀번호를 잊으면 서버에서도 복구할 수 없으며, 금고를 초기화하고 증권사 키를 다시 입력해야 합니다.
+      </p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary" disabled={!actionable || !ready} onClick={() => account !== null && void upload(account)}>
           {version === null ? "동기화 켜기" : "다시 올리기"}
@@ -156,10 +177,23 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
       ) : null}
       {note ? <p className="text-s text-text-2">{note}</p> : null}
       {problem ? (
-        <p role="alert" className="text-s text-danger">
-          {problem}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-s text-danger">
+            {problem}
+          </p>
+          {offerReset && account !== null && (
+            <button type="button" className="btn btn-sm" onClick={() => setResetOpen(true)}>
+              동기화 금고 초기화(재등록)
+            </button>
+          )}
+        </div>
       ) : null}
+      <SyncResetDialog
+        open={resetOpen}
+        busy={busy}
+        onCancel={() => setResetOpen(false)}
+        onConfirm={() => account !== null && void turnOff(account, true)}
+      />
     </section>
   );
 }

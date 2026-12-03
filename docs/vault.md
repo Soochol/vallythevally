@@ -27,8 +27,10 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 명령은 `connect`, `disconnect`, `lock`, `status`, `lease` 다섯이다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다)뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
-- 키를 지우면 금고가 요청 없이 `changed`(`key_removed`)를 보낸다. 앱은 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
+- 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 여덟이다. `view { view: "list" | "keys" | "sync" }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다), `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다. 앱은 `key_removed`를 받으면 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
+- 키 입력 폼은 순수 함수 `web/src/vault/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1` 등)을 붙인다.
+- 게이트웨이 `POST {gw}/v1/keys` 거절 응답은 `refusal`(`ip_not_registered`·`key_rejected`·`broker_down`)과 상태 코드(`409 key_in_use`, `429 rate_limited`, `503 cell_full`)를 좁은 검증기(`mapGatewayRejection`)로 `VaultFailure`(`ip_not_registered`·`key_rejected`·`broker_unavailable`·`key_in_use`·`busy`·`cell_full`)에 옮긴다. 칸이 없으면 기존 `rejected`로 물러난다.
 
 ## 모으기 임대
 
@@ -64,7 +66,7 @@
 
 서명 시각은 30초 안이고 세션마다 늘어나야 한다(입장권 요청과 같은 표시를 쓴다). 본문은 16KB까지다.
 
-- 금고 명령 `sync_seal { version }`·`sync_open { blob }`. 금고가 자기 창에서 비밀번호를 받는다(켤 때 경고 세 줄, 10자 이상·흔한 비밀번호·계정 ID 거절, 다섯 단어 문장 권하기). 봉하면 `sync_sealed { blob }`로 암호문만 앱에 준다. 풀 때 틀린 비밀번호는 GCM 인증 실패로 금고 안에서 끝나고 앱은 서버에 다시 묻지 않는다.
+- 금고 명령 `sync_seal { version }`·`sync_open { blob }`. 금고가 자기 창에서 비밀번호를 받는다(켤 때 경고 세 줄로 비밀번호 분실 시 서버 복구 불가·초기화 후 재등록을 밝히고, 10자 이상·흔한 비밀번호·계정 ID 거절, 다섯 단어 문장 권하기). 봉하면 `sync_sealed { blob }`로 암호문만 앱에 준다. 풀 때 틀린 비밀번호는 GCM 인증 실패로 금고 안에서 끝나고 앱은 서버에 다시 묻지 않는다. 되살리기 화면의 "비밀번호를 잊었어요 → 동기화 금고 초기화(재등록)"를 누르면 `failed { code: "reset_requested" }`로 답해 앱이 확인 창을 띄우게 한다.
 - 암호화: 지금은 PBKDF2-SHA256 600,000회(WebCrypto)로 AES-256-GCM 키를 만든다. AAD는 `tikk-vault-sync-v1`, 계정 ID, 형식, KDF, 판 번호다. Argon2id는 아직 번들에 없다(`src/vault/sync.ts`의 `derive`가 `argon2id` 묶음은 풀지 않는다).
 - 앱 화면 `VaultSyncControls`가 서명해 올리고 받는다(`src/vault-client/sync.ts`). 판 번호는 기기 localStorage에 둔다. 감사 기록에서 이 기기가 아닌 지문의 `downloaded`가 보이면 "다른 기기가 내려받았다"고 알린다.
 

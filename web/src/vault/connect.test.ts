@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import fixture from "./hpke.fixture.json";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { certificateSigningInput } from "./certificate";
-import { connectKeys, type Keyring, parseConfig, sealLease, type VaultConfig } from "./connect";
+import { connectKeys, type Keyring, mapGatewayRejection, parseConfig, sealLease, type VaultConfig } from "./connect";
 import { decodeEnvelope, envelopeAad, encodeEnvelope, envelopeFromBase64url, HPKE_INFO, LEASE_MAX_LIFETIME_SECS, ticketParty } from "./envelope";
 import { open, seal } from "./hpke";
 import { parseCommand, VAULT_COMMANDS } from "./protocol";
@@ -102,6 +102,18 @@ describe("금고 연결", () => {
     expect(env.seen).toHaveLength(1);
   });
 
+  test("게이트웨이 거절 refusal 상세와 상태 코드를 VaultFailure로 옮기고 칸이 없으면 rejected로 물러난다", () => {
+    expect(mapGatewayRejection(502, { code: "auth_blocked", refusal: "ip_not_registered" })).toBe("ip_not_registered");
+    expect(mapGatewayRejection(502, { code: "auth_blocked", refusal: "key_rejected" })).toBe("key_rejected");
+    expect(mapGatewayRejection(502, { code: "broker_unavailable", refusal: "broker_down" })).toBe("broker_unavailable");
+    expect(mapGatewayRejection(502, { code: "broker_unavailable" })).toBe("broker_unavailable");
+    expect(mapGatewayRejection(502, { code: "auth_blocked" })).toBe("rejected");
+    expect(mapGatewayRejection(429, { code: "rate_limited" })).toBe("busy");
+    expect(mapGatewayRejection(503, { code: "cell_full" })).toBe("cell_full");
+    expect(mapGatewayRejection(409, { code: "key_in_use" })).toBe("key_in_use");
+    expect(mapGatewayRejection(500, null)).toBe("rejected");
+  });
+
   test("금고 설정은 https 게이트웨이와 정확한 앱 출처만 받는다", () => {
     const root = toBase64url(new Uint8Array(65).fill(4));
     expect(parseConfig({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading/", rootPublicKey: root })).toEqual({ appOrigin: "https://tikk.trading", gatewayUrl: "https://gw.tikk.trading", rootPublicKey: root });
@@ -133,8 +145,12 @@ describe("모으기 임대 봉투", () => {
 });
 
 describe("금고 메시지", () => {
-  test("명령은 연결·해제·잠금·상태·임대와 동기화 봉하기·풀기이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status", "sync_open", "sync_seal"]);
+  test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status", "sync_open", "sync_seal", "view"]);
+    expect(parseCommand({ type: "view", id: 10, view: "keys" })).toEqual({ type: "view", id: 10, view: "keys" });
+    expect(parseCommand({ type: "view", id: 11, view: "sync" })).toEqual({ type: "view", id: 11, view: "sync" });
+    expect(parseCommand({ type: "view", id: 12, view: "list" })).toEqual({ type: "view", id: 12, view: "list" });
+    expect(parseCommand({ type: "view", id: 13, view: "dump" })).toEqual({ type: "unknown", id: 13 });
     expect(parseCommand({ type: "sync_seal", id: 6, version: 2 })).toEqual({ type: "sync_seal", id: 6, version: 2 });
     expect(parseCommand({ type: "sync_seal", id: 7, version: 0 })).toEqual({ type: "unknown", id: 7 });
     expect(parseCommand({ type: "sync_seal", id: 8, version: 1, password: "x" })).toEqual({ type: "sync_seal", id: 8, version: 1 });

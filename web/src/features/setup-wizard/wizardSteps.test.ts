@@ -1,72 +1,62 @@
 import { describe, expect, test } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { advancesOnConnect, canAdvance, firstStep, isSkippable, nextStep, previousStep, skipTarget, stepMark, wizardSteps } from "./wizardSteps";
+import { canAdvance, firstStep, isSkippable, nextStep, previousStep, stepMark, wizardSteps } from "./wizardSteps";
 
-const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({ state: "noKey", keySource: "none", ...patch }) as KiwoomLinkStatus;
-const facts = (patch: Partial<KiwoomLinkStatus>, portalIpConfirmed = false) => ({ link: link(patch), portalIpConfirmed });
+const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({ state: "noKey", keySource: "none", registeredIp: null, problem: null, message: "", ...patch }) as KiwoomLinkStatus;
+const facts = (patch: Partial<KiwoomLinkStatus>, portalIpConfirmed = false, needsSetupChoice = false) => ({ link: link(patch), portalIpConfirmed, needsSetupChoice });
 const ids = (withChoice: boolean) => wizardSteps(withChoice).map((s) => s.id);
 
-describe("마법사 단계 진행 규칙", () => {
-  test("단계는 키 준비, 키 붙여넣기, 끝 셋이고 셋업을 고를 것이 있을 때만 끝 앞에 끼운다", () => {
-    expect(ids(false)).toEqual(["prepare", "paste", "done"]);
-    expect(ids(true)).toEqual(["prepare", "paste", "setup", "done"]);
-    expect(wizardSteps(false).map((s) => s.label)).toEqual(["키 준비", "키 붙여넣기", "끝"]);
+describe("로컬 마법사 단계 진행 규칙", () => {
+  test("단계는 준비·IP 등록, 키 입력, 연결 테스트 셋이고 셋업 고르기가 필요할 때만 끝에 끼운다", () => {
+    expect(ids(false)).toEqual(["prepare", "keys", "connect"]);
+    expect(ids(true)).toEqual(["prepare", "keys", "connect", "setup"]);
+    expect(wizardSteps(false).map((s) => s.label)).toEqual(["준비·IP 등록", "키 입력", "연결 테스트"]);
   });
 
-  test("연결 전에는 키 준비부터, 이미 연결됐으면 끝부터 열고 셋업을 골라야 하면 고르기부터 연다", () => {
+  test("첫 단계는 현재 사실에서 계산해 이탈 복구한다", () => {
     expect(firstStep(link({ state: "noKey", keySource: "none" }), false)).toBe("prepare");
-    expect(firstStep(link({ state: "disconnected", keySource: "env" }), false)).toBe("prepare");
-    expect(firstStep(link({ state: "disconnected", keySource: "file" }), false)).toBe("prepare");
-    expect(firstStep(link({ state: "failed", keySource: "file" }), false)).toBe("prepare");
-    expect(firstStep(link({ state: "failed", keySource: "file" }), true)).toBe("prepare");
-    expect(firstStep(link({ state: "connected", keySource: "file" }), false)).toBe("done");
+    expect(firstStep(link({ state: "noKey", keySource: "none" }), false, true)).toBe("keys");
+    expect(firstStep(link({ state: "noKey", keySource: "none", registeredIp: { ip: "203.0.113.7", at: 1 } }), false)).toBe("keys");
+    expect(firstStep(link({ state: "disconnected", keySource: "env" }), false)).toBe("connect");
+    expect(firstStep(link({ state: "disconnected", keySource: "file" }), false)).toBe("connect");
+    expect(firstStep(link({ state: "failed", keySource: "file", problem: "authBlocked8050" }), false)).toBe("connect");
+    expect(firstStep(link({ state: "connected", keySource: "file" }), false)).toBe("connect");
     expect(firstStep(link({ state: "connected", keySource: "file" }), true)).toBe("setup");
   });
 
-  test("키 준비의 다음은 IP 확인을 마쳐야 열리고, 키 붙여넣기의 다음은 연결돼야 열린다", () => {
-    expect(canAdvance("prepare", facts({ keySource: "file" }, false))).toBe(false);
-    expect(canAdvance("prepare", facts({ keySource: "file" }, true))).toBe(true);
-    expect(canAdvance("paste", facts({ state: "disconnected", keySource: "file" }))).toBe(false);
-    expect(canAdvance("paste", facts({ state: "connected", keySource: "file" }))).toBe(true);
-    expect(canAdvance("setup", facts({ state: "connected" }, true))).toBe(false);
-    expect(canAdvance("done", facts({ state: "connected" }, true))).toBe(false);
+  test("각 단계의 다음 버튼 활성 조건을 판정한다", () => {
+    expect(canAdvance("prepare", facts({ keySource: "none" }, false))).toBe(false);
+    expect(canAdvance("prepare", facts({ keySource: "none" }, true))).toBe(true);
+    expect(canAdvance("keys", facts({ keySource: "none" }))).toBe(false);
+    expect(canAdvance("keys", facts({ state: "disconnected", keySource: "file" }))).toBe(true);
+    expect(canAdvance("connect", facts({ state: "disconnected", keySource: "file" }))).toBe(false);
+    expect(canAdvance("connect", facts({ state: "connected", keySource: "file" }))).toBe(true);
+    expect(canAdvance("setup", facts({ state: "connected" }, true, true))).toBe(false);
+    expect(canAdvance("setup", facts({ state: "connected" }, true, false))).toBe(true);
   });
 
-  test("나중에 하기는 키 준비와 키 붙여넣기에만 있고 셋업을 골라야 하면 고르기로, 아니면 끝으로 간다", () => {
-    expect((["prepare", "paste", "setup", "done"] as const).map(isSkippable)).toEqual([true, true, false, false]);
-    expect(skipTarget(false)).toBe("done");
-    expect(skipTarget(true)).toBe("setup");
-  });
-
-  test("이전은 키 준비 앞으로 가지 않고, 다음은 끝을 넘지 않는다", () => {
+  test("건너뛰기와 앞뒤 이동이 경계를 지킨다", () => {
+    expect((["prepare", "keys", "connect", "setup"] as const).map(isSkippable)).toEqual([true, true, true, false]);
     expect(previousStep("prepare")).toBe("prepare");
-    expect(previousStep("paste")).toBe("prepare");
-    expect(previousStep("setup")).toBe("paste");
-    expect(previousStep("done")).toBe("paste");
-    expect(nextStep("prepare", false)).toBe("paste");
-    expect(nextStep("paste", false)).toBe("done");
-    expect(nextStep("paste", true)).toBe("setup");
-    expect(nextStep("done", true)).toBe("done");
+    expect(previousStep("keys")).toBe("prepare");
+    expect(previousStep("connect")).toBe("keys");
+    expect(previousStep("setup", true)).toBe("connect");
+    expect(nextStep("prepare", false)).toBe("keys");
+    expect(nextStep("keys", false)).toBe("connect");
+    expect(nextStep("connect", true)).toBe("setup");
+    expect(nextStep("setup", true)).toBe("setup");
   });
 
-  test("키 붙여넣기 중에 연결로 바뀔 때만 저절로 다음으로 간다", () => {
-    expect(advancesOnConnect("paste", false, true)).toBe(true);
-    expect(advancesOnConnect("paste", true, true)).toBe(false);
-    expect(advancesOnConnect("paste", false, false)).toBe(false);
-    expect(advancesOnConnect("prepare", false, true)).toBe(false);
-    expect(advancesOnConnect("done", false, true)).toBe(false);
-  });
-
-  test("건너뛴 단계는 끝난 것이 아니라 나중에로 보인다", () => {
+  test("건너뛴 앞 단계는 나중에, 끝낸 앞 단계는 끝으로 표시한다", () => {
     const steps = wizardSteps(false);
     const skipped = facts({ state: "noKey", keySource: "none" });
-    expect(stepMark(steps, "prepare", "done", skipped)).toBe("later");
-    expect(stepMark(steps, "paste", "done", skipped)).toBe("later");
-    expect(stepMark(steps, "done", "done", skipped)).toBe("current");
-    expect(stepMark(steps, "paste", "prepare", skipped)).toBe("upcoming");
-    expect(stepMark(steps, "paste", "done", facts({ keySource: "env", state: "connected" }))).toBe("done");
-    expect(stepMark(steps, "prepare", "done", facts({ keySource: "file", state: "connected" }))).toBe("done");
-    expect(stepMark(steps, "prepare", "done", facts({ keySource: "file", state: "disconnected" }))).toBe("later");
-    expect(stepMark(steps, "prepare", "done", facts({ keySource: "file", state: "disconnected" }, true))).toBe("done");
+    expect(stepMark(steps, "prepare", "connect", skipped)).toBe("later");
+    expect(stepMark(steps, "keys", "connect", skipped)).toBe("later");
+    expect(stepMark(steps, "connect", "connect", skipped)).toBe("current");
+    expect(stepMark(steps, "keys", "prepare", skipped)).toBe("upcoming");
+    expect(stepMark(steps, "keys", "connect", facts({ keySource: "env", state: "connected" }))).toBe("done");
+    expect(stepMark(steps, "prepare", "connect", facts({ keySource: "file", state: "connected" }))).toBe("done");
+    expect(stepMark(steps, "prepare", "connect", facts({ keySource: "file", state: "disconnected" }))).toBe("later");
+    expect(stepMark(steps, "prepare", "connect", facts({ keySource: "file", state: "disconnected" }, true))).toBe("done");
   });
 });
