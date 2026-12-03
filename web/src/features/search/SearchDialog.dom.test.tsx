@@ -173,4 +173,35 @@ describe("SearchDialog", () => {
     expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("000660");
     client.clear();
   });
+
+  it("F15: 잠긴 연동 그룹 단독 창에서 고정 해제 없이 종목 선택 시 groupSymbols를 오염시키지 않고 잠금 안내 토스트를 표시한다", async () => {
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: s.layout.windows.map((w) => (w.id === "cell-0" && w.kind === "chart" ? { ...w, link: "a" as const, symbol: "005930" } : w)),
+      },
+      lockedWindows: [windowId("cell-0")],
+      groupSymbols: { a: "005930" },
+    }));
+    touchWindow(windowId("cell-0"));
+    useSelectionStore.setState({ activeCell: windowId("cell-0"), toast: null });
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    expect(screen.getByTestId("search-lock-warning")).toBeTruthy();
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.change(input, { target: { value: "000660" } });
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /000660/ }));
+    const state = useLayoutStore.getState();
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("005930");
+    expect(state.groupSymbols.a).toBe("005930");
+    expect(useSelectionStore.getState().toast?.text).toBe("종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.");
+    client.clear();
+  });
 });

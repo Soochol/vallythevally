@@ -522,4 +522,172 @@ describe("ChartController 일봉 시점 차단", () => {
     expect(await h.controller.loadDailyDate("2026-11-03")).toBe("cancelled");
     h.controller.dispose();
   });
+
+  test("F3: 주말·장전 직전 거래일이 raw.current에 있어도 해당 날짜 과거 보기 진입 시 봉을 보존하고 stepJumpDate(+1)이 live로 복귀한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-07T12:00:00+09:00"));
+    const h = createHarness();
+    const thu = dayBar("2026-11-05", 70_000);
+    const fri = dayBar("2026-11-06", 72_000);
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", [dayBar("2026-11-04"), thu], null, fri));
+    await flush();
+
+    expect(await h.controller.jumpToDate("2026-11-06")).toBe("moved");
+    expect(h.el.dataset.barCount).toBe("3");
+    expect(h.el.dataset.lastBarT).toBe(String(fri.t));
+
+    expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-07", outcome: "live" });
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("F4: 일봉 다중 페이지 과거 보기 진입 중 실시간 봉과 중간 페이지가 오늘 봉을 누출하지 않으며 소진 시 loading에 고착되지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    const jump5m = h.controller.jumpToDate("2026-10-01");
+    h.jumps.shift()!.resolve(jumpPageOf("5m", "2026-10-01", [minBar("2026-10-01T15:25:00")]));
+    expect(await jump5m).toBe("moved");
+
+    h.controller.apply(h.view("D"));
+    const page1 = [dayBar("2026-11-05"), dayBar("2026-11-09")];
+    h.normal.shift()!.resolve(pageOf("D", page1, page1[0]!.t));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.el.dataset.barCount).toBe("0");
+
+    h.emitLive({ type: "bar", sub: "sub-1", seq: 1, bar: dayBar("2026-11-09", 99_000) });
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.el.dataset.barCount).toBe("0");
+
+    const page2 = [dayBar("2026-10-20"), dayBar("2026-10-21")];
+    h.normal.shift()!.resolve(pageOf("D", page2, page2[0]!.t));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("loading");
+    expect(h.el.dataset.barCount).toBe("0");
+
+    const retrying = h.controller.jumpToDate("2026-09-01");
+    await flush();
+    h.normal.shift()!.resolve(pageOf("D", [dayBar("2026-10-10")], null));
+    expect(await retrying).toBe("empty");
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("F5: 틱 리플레이 활성 중에는 jumpToDate와 stepJumpDate가 차단되고 과거 보기 배지가 뜨지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    const frame = {
+      frame: {
+        t: 9 * 3600 + 300,
+        minute: 9 * 60 + 5,
+        price: 70_000,
+        open: 70_000,
+        high: 70_100,
+        low: 69_900,
+        inGap: false,
+        singlePrice: false,
+        asks: [],
+        bids: [],
+        totalAsk: 0,
+        totalBid: 0,
+        bookIndex: 0,
+        trade: null,
+        strength: 100,
+        cumVol: 0,
+        cumVal: 0,
+        programNetQty: null,
+        programNetAmtMillion: null,
+      },
+      tradeIndex: -1,
+      recentTrades: [],
+    };
+    const fakeEngine = {
+      getFrame: () => frame,
+      subscribeFrame: (cb: (f: typeof frame) => void) => {
+        cb(frame);
+        return () => {};
+      },
+    };
+    const fakeSession = {
+      symbol: "005930",
+      date: "20261106",
+      dayStartUnix: kst("2026-11-06T00:00:00"),
+      minutes: [],
+      trades: [],
+      books: [],
+    };
+    h.controller.setTickReplay({
+      session: fakeSession as never,
+      engine: fakeEngine as never,
+      isArchive: true,
+    });
+    expect(h.el.dataset.tickReplay).toBe("active");
+    expect(await h.controller.jumpToDate("2026-11-05")).toBe("cancelled");
+    expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-11-09", outcome: "cancelled" });
+    expect(h.jumps).toHaveLength(0);
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    h.controller.dispose();
+  });
+
+  test("F10-(1): 5m 과거 보기에서 D 적재 미완료 상태로 W로 전환해도 기준일을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: true }));
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    const jump5m = h.controller.jumpToDate("2026-10-15");
+    h.jumps.shift()!.resolve(jumpPageOf("5m", "2026-10-15", [minBar("2026-10-15T15:25:00")]));
+    expect(await jump5m).toBe("moved");
+
+    h.controller.apply(h.view("D", { keepDateOnPeriodChange: true }));
+    expect(h.normal).toHaveLength(1);
+    h.controller.apply(h.view("W", { keepDateOnPeriodChange: true }));
+    const weeks = [dayBar("2026-10-12"), dayBar("2026-10-19"), dayBar("2026-11-09")];
+    h.normal.at(-1)!.resolve(pageOf("W", weeks));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-10-12T00:00:00")));
+    h.controller.dispose();
+  });
+
+  test("F10-(2): 1년 초과 과거 일봉 시점 차단에서 5m으로 전환해 분봉이 비어 있으면 실시간 5m으로 폴백하고 배지를 해제한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("D", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("D", [dayBar("2024-06-03"), dayBar("2026-11-09")]));
+    await flush();
+
+    expect(await h.controller.jumpToDate("2024-06-03")).toBe("moved");
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2024-06-03" });
+
+    h.jumps.shift()!.resolve(jumpPageOf("5m", "2024-06-03", [], null));
+    await flush();
+
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.notices.length).toBeGreaterThan(0);
+    expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-09T14:55:00")));
+    h.controller.dispose();
+  });
 });

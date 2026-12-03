@@ -180,6 +180,29 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
   expect(Math.abs(firstRowAfter.height - firstRowBefore.height)).toBeLessThanOrEqual(1);
   await assertPhoneSlotFits(viTop);
 
+  await viTop.locator("button.od-xhead-main").click();
+  const miniCard = page.getByTestId("order-expected-popover");
+  await expect(miniCard).toBeVisible();
+  const popoverState = await miniCard.evaluate((el) => {
+    const host = el.closest('[popover="manual"]');
+    const rect = el.getBoundingClientRect();
+    const close = el.querySelector<HTMLElement>('[data-testid="expected-mini-close"]')!;
+    const closeRect = close.getBoundingClientRect();
+    const hit = document.elementFromPoint(closeRect.left + closeRect.width / 2, closeRect.top + closeRect.height / 2);
+    return {
+      inTopLayer: host !== null && host.matches(":popover-open"),
+      topHitInsideCard: hit !== null && el.contains(hit),
+      closeFits: closeRect.right <= rect.right + 0.5,
+    };
+  });
+  expect(popoverState.inTopLayer).toBe(true);
+  expect(popoverState.topHitInsideCard).toBe(true);
+  expect(popoverState.closeFits).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(miniCard).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
   await dialog.getByRole("tab", { name: "체결", exact: true }).click();
   await expect(dialog.getByTestId("order-vi-top")).toHaveCount(0);

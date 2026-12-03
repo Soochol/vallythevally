@@ -172,6 +172,7 @@ impl PublicListener {
             .merge(market)
             .merge(crate::etf::routes())
             .merge(crate::quote_minutes::routes(runtime.state.quote_minutes.clone()))
+            .merge(crate::fresh_walls::routes())
             .merge(screener)
             .merge(crate::backtest_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
             .merge(crate::pattern_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)))

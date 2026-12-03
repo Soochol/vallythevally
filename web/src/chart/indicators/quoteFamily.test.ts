@@ -1,4 +1,4 @@
-import type { ISeriesApi, SeriesType, Time } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, ISeriesPrimitive, SeriesType, Time } from "lightweight-charts";
 import { describe, expect, it, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { FreshWall } from "../../api/generated/FreshWall";
@@ -8,8 +8,10 @@ import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FeedEvent, FeedRequest } from "../../api/socket";
 import type { ShownVenue } from "../../lib/venue";
+import { FreshWallOverlay } from "../quotes/freshWalls";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
+import { toChartTime } from "../time";
 import { freshWallStateMessage, QuoteIndicatorController, quoteStateMessage } from "./quoteFamily";
 
 const TOKENS = { text2: "text2", up: "#FF6B78", down: "#5B9BFF" } as unknown as ThemeTokens;
@@ -140,7 +142,7 @@ describe("QuoteIndicatorController", () => {
   it("loads fresh walls per bar date with the configured window and merges live changes by side, prices, and birth", async () => {
     const wallConfig: IndicatorConfig = {
       id: "walls",
-      spec: { kind: "freshWall", windowMin: 20, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      spec: { kind: "freshWall", display: "number", windowMin: 20, showAsk: true, showBid: true, maxOpacity: 0.6 },
       panel: "price",
       visible: true,
       style: { colors: ["down", "up"], width: 1 },
@@ -211,7 +213,7 @@ describe("QuoteIndicatorController", () => {
   it("reports empty and failed fresh wall states and hides when the config is hidden", async () => {
     const wallConfig: IndicatorConfig = {
       id: "walls",
-      spec: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: false, maxOpacity: 0.6 },
+      spec: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: false, maxOpacity: 0.6 },
       panel: "price",
       visible: true,
       style: { colors: ["down", "up"], width: 1 },
@@ -244,7 +246,7 @@ describe("QuoteIndicatorController", () => {
     const wallFetch = vi.fn();
     const wallConfig: IndicatorConfig = {
       id: "walls",
-      spec: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      spec: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
       panel: "price",
       visible: true,
       style: { colors: ["down", "up"], width: 1 },
@@ -256,6 +258,129 @@ describe("QuoteIndicatorController", () => {
     controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "D" });
     controller.setTarget({ symbol: "IDX:KOSPI" as never, venue: "combined" as ShownVenue, period: "1m" });
     expect(wallFetch).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it("forwards freshWall display mode changes to the attached FreshWallOverlay on syncFeeds", async () => {
+    const bars = [bar(0), bar(1), bar(2)];
+    let wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const wallFetch = vi.fn(async (_symbol: string, date: string): Promise<FreshWallsPage> => ({
+      symbol: "005930",
+      date,
+      source: "store",
+      windowMs: 600_000,
+      walls: [
+        {
+          wall: {
+            id: 1,
+            side: "ask",
+            lowWon: 18_370,
+            highWon: 18_390,
+            bornMs: (T0 + 10) * 1000,
+            addedFromMs: (T0 + 10) * 1000,
+            addedToMs: (T0 + 10) * 1000,
+            qty: 7_000,
+            peakQty: 7_000,
+            levelMedianQty: 500,
+          },
+          endedMs: (T0 + 130) * 1000,
+          points: [],
+        },
+      ],
+    }));
+
+    let overlay: FreshWallOverlay | null = null;
+    const coordByChartTime = new Map<number, number>(bars.map((b, i) => [toChartTime(b.t), 100 + i * 20]));
+    const chart = {
+      timeScale: () => ({
+        getVisibleLogicalRange: () => ({ from: 0, to: 2 }),
+        options: () => ({ barSpacing: 20 }),
+        timeToCoordinate: (time: Time) => coordByChartTime.get(Number(time)) ?? null,
+      }),
+    } as unknown as IChartApi;
+    const series = {
+      attachPrimitive: vi.fn((primitive: ISeriesPrimitive<Time>) => {
+        if (primitive instanceof FreshWallOverlay) {
+          overlay = primitive;
+          primitive.attached({ chart, series, requestUpdate: () => {}, horzScaleBehavior: {} as never });
+        }
+      }),
+      detachPrimitive: vi.fn(),
+      priceToCoordinate: (price: number) => (price === 18_390 ? 50 : price === 18_370 ? 80 : null),
+    } as unknown as ISeriesApi<SeriesType, Time>;
+
+    const controller = new QuoteIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [wallConfig],
+        onTotalsChanged: () => {},
+        onDepthChanged: () => {},
+      },
+      { fetchFreshWalls: wallFetch, subscribeFeed: () => () => {}, now: () => (T0 + 300) as UnixSeconds },
+    );
+    controller.attachMainSeries(series);
+    controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
+    await vi.waitFor(() => expect(controller.freshWallState(wallConfig)).toBe("ready"));
+
+    const drawCurrent = () => {
+      const fillRect = vi.fn();
+      const strokeRect = vi.fn();
+      const stroke = vi.fn();
+      const fillText = vi.fn();
+      const context = {
+        save: vi.fn(),
+        restore: vi.fn(),
+        fillRect,
+        strokeRect,
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        stroke,
+        fillText,
+        measureText: vi.fn(() => ({ width: 20 })),
+        font: "",
+        textBaseline: "",
+        fillStyle: "",
+        strokeStyle: "",
+        globalAlpha: 1,
+        lineWidth: 1,
+      };
+      overlay!.paneViews()[0]!.renderer()!.draw({
+        useBitmapCoordinateSpace: (cb: (scope: { context: unknown; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) =>
+          cb({ context, horizontalPixelRatio: 1, verticalPixelRatio: 1 }),
+      } as never);
+      return { fillRect, strokeRect, stroke, fillText };
+    };
+
+    const numberMode = drawCurrent();
+    expect(numberMode.fillRect).not.toHaveBeenCalled();
+    expect(numberMode.strokeRect).not.toHaveBeenCalled();
+    expect(numberMode.stroke).not.toHaveBeenCalled();
+    expect(numberMode.fillText).toHaveBeenCalledTimes(1);
+
+    wallConfig = { ...wallConfig, spec: { kind: "freshWall", display: "line", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 } };
+    controller.syncFeeds();
+    const lineMode = drawCurrent();
+    expect(lineMode.fillRect).toHaveBeenCalledTimes(1);
+    expect(lineMode.strokeRect).toHaveBeenCalledTimes(1);
+    expect(lineMode.stroke).toHaveBeenCalledTimes(1);
+    expect(lineMode.fillText).not.toHaveBeenCalled();
+
+    wallConfig = { ...wallConfig, spec: { kind: "freshWall", display: "both", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 } };
+    controller.syncFeeds();
+    const bothMode = drawCurrent();
+    expect(bothMode.fillRect).toHaveBeenCalledTimes(1);
+    expect(bothMode.strokeRect).toHaveBeenCalledTimes(1);
+    expect(bothMode.stroke).toHaveBeenCalledTimes(1);
+    expect(bothMode.fillText).toHaveBeenCalledTimes(1);
+
     controller.dispose();
   });
 
@@ -300,6 +425,106 @@ describe("QuoteIndicatorController", () => {
     expect(turnoverRow.name).toBe("총잔량 소화 시간");
     expect(turnoverRow.values.map((v) => v.text)).toEqual(["5.0분/1%", "10.0분/1%"]);
 
+    controller.dispose();
+  });
+
+  it("shows hover-date empty/failed status, single-venue combined notice, redraws on setActive(true), and projects tick replay cursor", async () => {
+    const day1Bar = bar(0);
+    const day2T0 = Date.parse("2026-11-26T09:00:00+09:00") / 1000;
+    const day2Bar: Bar = { t: day2T0 as UnixSeconds, o: 100, h: 110, l: 90, c: 105, v: 1000 };
+    const day3T0 = Date.parse("2026-11-27T09:00:00+09:00") / 1000;
+    const day3Bar: Bar = { t: day3T0 as UnixSeconds, o: 100, h: 110, l: 90, c: 105, v: 1000 };
+    const bars = [day1Bar, bar(1), bar(2), day2Bar, day3Bar];
+    const wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const wallFetch = vi.fn(async (_symbol: string, date: string): Promise<FreshWallsPage> => {
+      if (date === "20261126") return { symbol: "005930", date, source: "none", windowMs: 600_000, walls: [] };
+      if (date === "20261127") throw new Error("boom");
+      return {
+        symbol: "005930",
+        date,
+        source: "store",
+        windowMs: 600_000,
+        walls: [
+          {
+            wall: {
+              id: 1,
+              side: "ask",
+              lowWon: 18_370,
+              highWon: 18_390,
+              bornMs: (T0 + 10) * 1000,
+              addedFromMs: (T0 + 5) * 1000,
+              addedToMs: (T0 + 8) * 1000,
+              qty: 0,
+              peakQty: 9_500,
+              levelMedianQty: 500,
+            },
+            endedMs: (T0 + 130) * 1000,
+            points: [
+              { recvMs: (T0 + 10) * 1000, qty: 5_000 },
+              { recvMs: (T0 + 80) * 1000, qty: 9_500 },
+              { recvMs: (T0 + 130) * 1000, qty: 0 },
+            ],
+          },
+        ],
+      };
+    });
+
+    const requestUpdate = vi.fn();
+    const chart = {
+      timeScale: () => ({
+        getVisibleLogicalRange: () => ({ from: 0, to: 4 }),
+        options: () => ({ barSpacing: 20 }),
+        timeToCoordinate: () => 100,
+      }),
+    } as unknown as IChartApi;
+    const series = {
+      attachPrimitive: vi.fn((primitive: ISeriesPrimitive<Time>) => {
+        if (primitive instanceof FreshWallOverlay) {
+          primitive.attached({ chart, series, requestUpdate, horzScaleBehavior: {} as never });
+        }
+      }),
+      detachPrimitive: vi.fn(),
+      priceToCoordinate: () => 50,
+    } as unknown as ISeriesApi<SeriesType, Time>;
+
+    const controller = new QuoteIndicatorController(
+      { bars: () => bars, tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged: () => {} },
+      { fetchFreshWalls: wallFetch, subscribeFeed: () => () => {}, now: () => (day3T0 + 300) as UnixSeconds },
+    );
+    controller.attachMainSeries(series);
+    controller.setTarget({ symbol: "005930", venue: "krx" as ShownVenue, period: "1m" });
+
+    await vi.waitFor(() => {
+      expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+9,500");
+      expect(controller.freshWallRow(wallConfig, day2Bar.t, TOKENS).values[0]!.text).toBe("수집 자료 없음");
+      expect(controller.freshWallRow(wallConfig, day3Bar.t, TOKENS).values[0]!.text).toBe("호가 벽 조회 실패");
+    });
+
+    const krxRow = controller.freshWallRow(wallConfig, day1Bar.t, TOKENS);
+    expect(krxRow.values.some((v) => v.text === "통합호가 기준")).toBe(true);
+
+    requestUpdate.mockClear();
+    controller.setActive(false);
+    controller.setActive(true);
+    expect(requestUpdate).toHaveBeenCalledTimes(1);
+
+    controller.setReplayCursor((T0 + 5) * 1000);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toBe("—");
+
+    controller.setReplayCursor((T0 + 30) * 1000);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+5,000");
+
+    controller.setReplayCursor((T0 + 90) * 1000);
+    expect(controller.freshWallRow(wallConfig, bar(1).t, TOKENS).values[0]!.text).toContain("+9,500");
+
+    controller.setReplayCursor(null);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+9,500");
     controller.dispose();
   });
 });

@@ -280,7 +280,7 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
         | WindowContent::PreMarket { symbol } => check_pinned_symbol(id, symbol),
-        WindowContent::Watchlist { list } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
+        WindowContent::Watchlist { list, .. } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::Chart { .. }
@@ -408,5 +408,92 @@ mod tests {
             last_ref: Some(api::SimilarLastRef { code: api::SymbolCode("005930".into()), start: d("2024-03-10"), end: d("2024-03-08") }),
             filters: None,
         })).is_err());
+    }
+
+    #[test]
+    fn watchlist_window_validates_view_and_normalizes_default() {
+        let base_chart = api::LayoutWindow {
+            id: api::WindowId::try_from("c1".to_string()).unwrap(),
+            link: Some(api::LinkColor::A),
+            content: WindowContent::Chart {
+                feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                period: api::Period::Day,
+                chart_settings: serde_json::json!({}),
+            },
+        };
+        let make_layout = |content: WindowContent| LayoutInput {
+            id: "L1".into(),
+            name: "다열".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                base_chart.clone(),
+                api::LayoutWindow { id: api::WindowId::try_from("w1".to_string()).unwrap(), link: None, content },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        for arrange in [api::WatchArrange::Flow, api::WatchArrange::Board] {
+            for columns in [
+                api::WatchColumnCount::One,
+                api::WatchColumnCount::Two,
+                api::WatchColumnCount::Three,
+                api::WatchColumnCount::Four,
+                api::WatchColumnCount::Auto,
+            ] {
+                let view = api::WatchView { arrange, columns };
+                assert!(check_layout("L1", &make_layout(WindowContent::Watchlist { list: None, view: Some(view) })).is_ok());
+            }
+        }
+
+        let default_win: api::LayoutWindow = serde_json::from_str(r#"{"id":"w1","link":null,"kind":"watchlist","view":{"arrange":"flow","columns":1}}"#).unwrap();
+        assert_eq!(default_win.content, WindowContent::Watchlist { list: None, view: None });
+        assert_eq!(serde_json::to_value(&default_win).unwrap(), serde_json::json!({"id": "w1", "link": null, "kind": "watchlist"}));
+
+        let non_default: api::LayoutWindow = serde_json::from_value(serde_json::json!({
+            "id": "w1", "link": null, "kind": "watchlist",
+            "view": {"arrange": "board", "columns": "auto", "future": true}
+        })).unwrap();
+        assert_eq!(
+            non_default.content,
+            WindowContent::Watchlist {
+                list: None,
+                view: Some(api::WatchView { arrange: api::WatchArrange::Board, columns: api::WatchColumnCount::Auto }),
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&non_default).unwrap(),
+            serde_json::json!({"id": "w1", "link": null, "kind": "watchlist", "view": {"arrange": "board", "columns": "auto"}})
+        );
+
+        let explicit_default = api::LayoutWindow {
+            id: api::WindowId::try_from("w1".to_string()).unwrap(),
+            link: None,
+            content: WindowContent::Watchlist { list: None, view: Some(api::WatchView::DEFAULT) },
+        };
+        assert_eq!(serde_json::to_value(&explicit_default).unwrap(), serde_json::json!({"id": "w1", "link": null, "kind": "watchlist"}));
+
+        for bad in [
+            serde_json::json!({"arrange": "grid", "columns": 2}),
+            serde_json::json!({"arrange": "", "columns": 2}),
+            serde_json::json!({"arrange": 1, "columns": 2}),
+            serde_json::json!({"arrange": "flow", "columns": 0}),
+            serde_json::json!({"arrange": "flow", "columns": 5}),
+            serde_json::json!({"arrange": "flow", "columns": -1}),
+            serde_json::json!({"arrange": "flow", "columns": "1"}),
+            serde_json::json!({"arrange": "flow", "columns": "2"}),
+            serde_json::json!({"arrange": "flow", "columns": "full"}),
+            serde_json::json!({"arrange": "flow", "columns": 1.5}),
+            serde_json::json!({"arrange": "flow", "columns": true}),
+            serde_json::json!({"arrange": "flow"}),
+            serde_json::json!({"columns": 2}),
+            serde_json::json!({}),
+            serde_json::json!("flow"),
+            serde_json::json!(2),
+        ] {
+            let win = serde_json::json!({"id": "w1", "link": null, "kind": "watchlist", "view": bad});
+            assert!(serde_json::from_value::<api::LayoutWindow>(win.clone()).is_err(), "{win}");
+            assert!(serde_json::from_str::<api::LayoutWindow>(&win.to_string()).is_err(), "{win}");
+        }
     }
 }

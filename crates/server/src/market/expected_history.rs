@@ -2,9 +2,9 @@ use std::collections::{HashMap, VecDeque};
 
 use domain::{KstDate, KstTime, Price, StockCode, TimeOfDay, Venue, Volume};
 
-use crate::market::vi::{ACTIVE_LIMIT_SECS, ViSessionInfo, markets_for_venue};
+use crate::market::vi::{ACTIVE_LIMIT_SECS, ViSessionInfo, markets_for_venue, normalize_vi_alert};
 use crate::market_source::stream::Exchange;
-use crate::market_source::vi::{ViAlert, ViDirection, ViMarket, vi_triggers_at};
+use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
 pub const MAX_CALL_AUCTION_POINTS: usize = 1_800;
 pub const MAX_VI_POINTS: usize = 300;
@@ -231,30 +231,18 @@ pub struct ExpectedHistoryBoard {
 
 impl ExpectedHistoryBoard {
     pub fn apply_vi_alert(&mut self, alert: &ViAlert, now: KstTime) {
-        if !vi_triggers_at(alert.market, alert.triggered) {
+        let Some(norm) = normalize_vi_alert(alert, now) else {
             return;
-        }
-        let today = now.kst_date();
-        let triggered_at = KstTime::from_kst_civil(today, alert.triggered);
-        let released_at = alert.released.filter(|&time| time >= alert.triggered).map(|time| KstTime::from_kst_civil(today, time));
-        let newer_start = self.next_vi_start_after(alert.code, alert.market, triggered_at);
-        let active_until = triggered_at.plus_secs(ACTIVE_LIMIT_SECS);
-        let active = released_at.is_none() && newer_start.is_none() && now < active_until;
-        let clamped_released = match (released_at, newer_start) {
-            (Some(rel), _) => Some(rel),
-            (None, Some(next_start)) => Some(active_until.min(next_start)),
-            (None, None) => None,
         };
         let info = ViSessionInfo {
-            active,
+            active: norm.active,
             direction: alert.direction,
             trigger_price: alert.trigger_price,
             base: alert.static_base,
-            triggered_at: Some(triggered_at),
-            released_at: clamped_released,
+            triggered_at: Some(norm.triggered_at),
+            released_at: norm.released_at,
         };
-        let ended_by_expiry = released_at.is_none() && !active;
-        self.upsert_vi(alert.code, alert.market, info, ended_by_expiry, now);
+        self.sync_vi(alert.code, alert.market, info, now);
     }
 
     pub fn sync_vi(&mut self, code: StockCode, market: ViMarket, info: ViSessionInfo, now: KstTime) {
@@ -262,20 +250,27 @@ impl ExpectedHistoryBoard {
             return;
         };
         let released_at = info.released_at.filter(|&rel| rel >= triggered_at);
-        let ended_by_expiry = released_at.is_none() && !info.active;
         let sanitized = ViSessionInfo { released_at, ..info };
-        self.upsert_vi(code, market, sanitized, ended_by_expiry, now);
+        self.upsert_vi(code, market, sanitized, now);
     }
 
-    fn upsert_vi(&mut self, code: StockCode, market: ViMarket, info: ViSessionInfo, ended_by_expiry: bool, now: KstTime) {
+    fn upsert_vi(&mut self, code: StockCode, market: ViMarket, info: ViSessionInfo, now: KstTime) {
         let Some(triggered_at) = info.triggered_at else {
             return;
         };
-        self.close_prior_active_vis(code, market, triggered_at);
+        self.close_prior_vis(code, market, triggered_at);
+        let newer_start = self.next_vi_start_after(code, market, triggered_at);
+        let active_until = triggered_at.plus_secs(ACTIVE_LIMIT_SECS);
+        let active = info.active && newer_start.is_none();
+        let incoming_end = match (info.released_at, newer_start) {
+            (Some(rel), Some(next)) if rel > next => Some(next),
+            (Some(rel), _) => Some(rel),
+            (None, Some(next)) => Some(active_until.min(next)),
+            (None, None) => (!active).then_some(active_until),
+        };
+        let ended_by_expiry = info.released_at.is_none() && incoming_end.is_some();
         let key = ExpectedSessionKey::Vi { code, market, triggered_at };
         let touch = self.next_touch();
-        let expired_end = (!info.active).then(|| triggered_at.plus_secs(ACTIVE_LIMIT_SECS));
-        let incoming_end = info.released_at.or(expired_end);
         let is_new = !self.sessions.contains_key(&key);
         match self.sessions.get_mut(&key) {
             Some(session) => {
@@ -285,31 +280,23 @@ impl ExpectedHistoryBoard {
                     trigger_price: info.trigger_price.or_else(|| prev.and_then(|meta| meta.trigger_price)),
                     base: info.base.or_else(|| prev.and_then(|meta| meta.base)),
                 });
-                if !info.active || session.ended_at.is_none() {
-                    session.active = info.active;
+                if !active || session.ended_at.is_none() {
+                    session.active = active;
                 }
                 if let Some(ended) = incoming_end {
-                    let should_update = !ended_by_expiry || session.ended_at.is_none();
+                    let should_update = !ended_by_expiry
+                        || session.ended_at.is_none()
+                        || session.ended_at.is_some_and(|prev_end| prev_end > ended && (session.ended_by_expiry || newer_start == Some(ended)));
                     if should_update {
                         session.ended_at = Some(ended);
                         session.ended_by_expiry = ended_by_expiry;
                     }
                 }
-                if let Some(ended) = session.ended_at {
-                    if session.outcome.is_some_and(|outcome| outcome.t < ended) {
-                        session.outcome = None;
-                    }
-                    if !session.active && session.outcome.is_none() {
-                        session.outcome = session.early_trades.iter().copied().filter(|trade| trade.t >= ended).min_by_key(|trade| trade.t);
-                    }
-                    if !session.ended_by_expiry {
-                        session.early_trades.clear();
-                    }
-                }
+                reconcile_vi_outcome(session, newer_start);
                 session.last_touch = touch;
             }
             None => {
-                let mut stored = StoredSession {
+                let stored = StoredSession {
                     key,
                     vi: Some(BoardViMeta {
                         direction: info.direction,
@@ -318,17 +305,13 @@ impl ExpectedHistoryBoard {
                     }),
                     started_at: triggered_at,
                     ended_at: incoming_end,
-                    ended_by_expiry: incoming_end.is_some() && ended_by_expiry,
-                    active: info.active,
+                    ended_by_expiry,
+                    active,
                     outcome: None,
                     early_trades: VecDeque::new(),
                     points: VecDeque::new(),
                     last_touch: touch,
                 };
-                if !stored.active && stored.ended_at.is_none() {
-                    stored.ended_at = Some(triggered_at.plus_secs(ACTIVE_LIMIT_SECS));
-                    stored.ended_by_expiry = true;
-                }
                 self.insert_session(key, stored, now);
             }
         }
@@ -413,6 +396,10 @@ impl ExpectedHistoryBoard {
             if key.day() != day || !exchange_matches_market(exchange, key.market()) {
                 continue;
             }
+            let next_vi_start = match key {
+                ExpectedSessionKey::Vi { market, triggered_at, .. } => next_vi_start_in_keys(keys, market, triggered_at),
+                ExpectedSessionKey::CallAuction { .. } => None,
+            };
             let Some(session) = self.sessions.get_mut(&key) else {
                 continue;
             };
@@ -431,6 +418,9 @@ impl ExpectedHistoryBoard {
                     }
                 }
                 ExpectedSessionKey::Vi { .. } => {
+                    if next_vi_start.is_some_and(|next| at >= next) {
+                        continue;
+                    }
                     if session.active {
                         if at >= session.started_at {
                             session.early_trades.push_back(outcome);
@@ -483,34 +473,38 @@ impl ExpectedHistoryBoard {
     }
 
     fn next_vi_start_after(&self, code: StockCode, market: ViMarket, triggered_at: KstTime) -> Option<KstTime> {
-        self.by_code.get(&code)?.iter().filter_map(|&key| match key {
-            ExpectedSessionKey::Vi { market: m, triggered_at: start, .. } if m == market && start > triggered_at => Some(start),
-            _ => None,
-        }).min()
+        next_vi_start_in_keys(self.by_code.get(&code)?, market, triggered_at)
     }
 
-    fn close_prior_active_vis(&mut self, code: StockCode, market: ViMarket, new_triggered_at: KstTime) {
+    fn close_prior_vis(&mut self, code: StockCode, market: ViMarket, new_triggered_at: KstTime) {
         let Some(keys) = self.by_code.get(&code) else {
             return;
         };
-        let prior: Vec<ExpectedSessionKey> = keys
+        let prior: Vec<(ExpectedSessionKey, KstTime)> = keys
             .iter()
             .copied()
-            .filter(|&key| matches!(key, ExpectedSessionKey::Vi { market: m, triggered_at, .. } if m == market && triggered_at < new_triggered_at))
+            .filter_map(|key| match key {
+                ExpectedSessionKey::Vi { market: m, triggered_at, .. } if m == market && triggered_at < new_triggered_at => {
+                    let next = next_vi_start_in_keys(keys, market, triggered_at).map_or(new_triggered_at, |existing| existing.min(new_triggered_at));
+                    Some((key, next))
+                }
+                _ => None,
+            })
             .collect();
-        for key in prior {
-            if let Some(session) = self.sessions.get_mut(&key)
-                && session.active
-            {
-                let clamped_end = session.ended_at.unwrap_or_else(|| session.started_at.plus_secs(ACTIVE_LIMIT_SECS)).min(new_triggered_at);
-                session.active = false;
-                if session.ended_at.is_none() {
-                    session.ended_by_expiry = true;
+        for (key, next_start) in prior {
+            if let Some(session) = self.sessions.get_mut(&key) {
+                if session.active {
+                    let clamped_end = session.ended_at.unwrap_or_else(|| session.started_at.plus_secs(ACTIVE_LIMIT_SECS)).min(next_start);
+                    session.active = false;
+                    if session.ended_at.is_none() {
+                        session.ended_by_expiry = true;
+                    }
+                    session.ended_at = Some(clamped_end);
+                } else if session.ended_by_expiry || session.ended_at.is_some_and(|end| end > next_start) {
+                    let clamped_end = session.ended_at.unwrap_or_else(|| session.started_at.plus_secs(ACTIVE_LIMIT_SECS)).min(next_start);
+                    session.ended_at = Some(clamped_end);
                 }
-                session.ended_at = Some(clamped_end);
-                if session.outcome.is_some_and(|outcome| outcome.t < clamped_end) {
-                    session.outcome = None;
-                }
+                reconcile_vi_outcome(session, Some(next_start));
             }
         }
     }
@@ -534,6 +528,39 @@ impl ExpectedHistoryBoard {
                 }
                 None => break,
             }
+        }
+    }
+}
+
+fn next_vi_start_in_keys(keys: &[ExpectedSessionKey], market: ViMarket, triggered_at: KstTime) -> Option<KstTime> {
+    keys.iter()
+        .filter_map(|&key| match key {
+            ExpectedSessionKey::Vi { market: m, triggered_at: start, .. } if m == market && start > triggered_at => Some(start),
+            _ => None,
+        })
+        .min()
+}
+
+fn reconcile_vi_outcome(session: &mut StoredSession, next_vi_start: Option<KstTime>) {
+    let Some(ended) = session.ended_at else {
+        return;
+    };
+    if session.outcome.is_some_and(|outcome| outcome.t < ended || next_vi_start.is_some_and(|next| outcome.t >= next)) {
+        session.outcome = None;
+    }
+    if !session.active {
+        if let Some(early) = session
+            .early_trades
+            .iter()
+            .copied()
+            .filter(|trade| trade.t >= ended && next_vi_start.is_none_or(|next| trade.t < next))
+            .min_by_key(|trade| trade.t)
+            && session.outcome.is_none_or(|current| early.t < current.t)
+        {
+            session.outcome = Some(early);
+        }
+        if !session.ended_by_expiry {
+            session.early_trades.clear();
         }
     }
 }
@@ -792,5 +819,50 @@ mod tests {
         assert_eq!(board.sessions.len(), MAX_SESSIONS);
         assert_eq!(board.sessions_for(active_code, Venue::Krx, day(), at(10, 0, 1)).len(), 1);
         assert!(board.sessions_for(code("100000"), Venue::Krx, day(), at(10, 0, 1)).is_empty());
+    }
+
+    #[test]
+    fn earlier_release_after_five_minute_expiry_recovers_earlier_early_trade() {
+        let mut board = ExpectedHistoryBoard::default();
+        let trig = at(9, 30, 0);
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, trig, None), trig);
+        board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(88_400), Volume(500), at(9, 32, 15));
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, trig, None), at(9, 35, 0));
+        board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(89_500), Volume(300), at(9, 35, 5));
+        assert_eq!(board.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(9, 35, 10))[0].outcome.map(|o| o.price), Some(price(89_500)));
+
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, trig, Some(at(9, 32, 14))), at(9, 36, 0));
+        let session = &board.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(9, 36, 1))[0];
+        assert_eq!(session.ended_at, Some(at(9, 32, 14)));
+        assert!(!session.ended_by_expiry);
+        assert_eq!(session.outcome, Some(BoardOutcome { t: at(9, 32, 15), price: price(88_400), qty: Volume(500) }));
+    }
+
+    #[test]
+    fn subsequent_same_market_vi_caps_prior_vi_outcomes_and_clamps_expired_prior_vi() {
+        let mut board = ExpectedHistoryBoard::default();
+        let first = at(9, 30, 0);
+        let second = at(9, 33, 0);
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, first, None), first);
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, second, None), second);
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, second, Some(at(9, 35, 10))), at(9, 35, 10));
+        board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(89_000), Volume(400), at(9, 35, 15));
+
+        let sessions = board.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(9, 35, 20));
+        assert_eq!(sessions.len(), 2);
+        assert_eq!(sessions[0].ended_at, Some(second));
+        assert_eq!(sessions[0].outcome, None);
+        assert_eq!(sessions[1].outcome, Some(BoardOutcome { t: at(9, 35, 15), price: price(89_000), qty: Volume(400) }));
+
+        let mut out_of_order = ExpectedHistoryBoard::default();
+        let third = at(10, 0, 0);
+        let fourth = at(10, 3, 0);
+        out_of_order.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, third, None), third);
+        out_of_order.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, third, None), at(10, 5, 0));
+        out_of_order.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(91_000), Volume(200), at(10, 5, 5));
+        out_of_order.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, fourth, None), at(10, 5, 10));
+        let clamped = out_of_order.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(10, 5, 15));
+        assert_eq!(clamped[0].ended_at, Some(fourth));
+        assert_eq!(clamped[0].outcome, None);
     }
 }

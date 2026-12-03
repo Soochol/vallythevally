@@ -230,7 +230,10 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-function renderEtf(route = "/etf?code=444200&tab=history", overrides: { changesFailOnce?: boolean } = {}) {
+function renderEtf(
+  route = "/etf?code=444200&tab=history",
+  overrides: { changesFailOnce?: boolean; accumulation?: EtfAccumulation } = {},
+) {
   let failOnce = overrides.changesFailOnce ?? false;
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/etf/funds") return { body: FUND_LIST };
@@ -247,6 +250,9 @@ function renderEtf(route = "/etf?code=444200&tab=history", overrides: { changesF
     }
     if (pathname === "/api/etf/flows") return { body: FLOWS };
     if (pathname === "/api/etf/accumulation") {
+      if (overrides.accumulation !== undefined) {
+        return { body: overrides.accumulation };
+      }
       if (url.searchParams.get("direction") === "sell" && url.searchParams.get("window") === "20") {
         return { body: ACCUMULATION_SELL_20 };
       }
@@ -356,5 +362,99 @@ test("좌수·자금 탭에서 ETF를 바꿔도 주소의 기간과 보조선 �
   expect(await screen.findByRole("heading", { name: "KODEX 반도체", level: 2 })).toBeTruthy();
   expect((await screen.findByRole("button", { name: "20일" })).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByRole("button", { name: "순자산(AUM)" }).getAttribute("aria-pressed")).toBe("true");
+  client.clear();
+});
+
+test("동시 매도 표에서 화살표·Home·End 키로 선택과 ETF 목록이 바뀌고 경계에서 닫히지 않는다", async () => {
+  const multiSell: EtfAccumulation = {
+    ...ACCUMULATION_SELL_20,
+    window: 5,
+    rows: [
+      {
+        code: "222800",
+        name: "심텍",
+        buyingEtfCount: 0,
+        addedEtfCount: 0,
+        increasedEtfCount: 0,
+        sellingEtfCount: 7,
+        removedEtfCount: 3,
+        decreasedEtfCount: 4,
+        medianRealChange: -0.184,
+        ma: { ma20: "below", ma60: "below", ma120: "below" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "removed", realChange: null, beforeWeightBps: 410, afterWeightBps: null },
+        ],
+      },
+      {
+        code: "003230",
+        name: "삼양식품",
+        buyingEtfCount: 0,
+        addedEtfCount: 0,
+        increasedEtfCount: 0,
+        sellingEtfCount: 5,
+        removedEtfCount: 2,
+        decreasedEtfCount: 3,
+        medianRealChange: -0.121,
+        ma: { ma20: "below", ma60: "above", ma120: "above" },
+        contributors: [
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "decreased", realChange: -0.121, beforeWeightBps: 300, afterWeightBps: 260 },
+        ],
+      },
+      {
+        code: "214450",
+        name: "파마리서치",
+        buyingEtfCount: 0,
+        addedEtfCount: 0,
+        increasedEtfCount: 0,
+        sellingEtfCount: 4,
+        removedEtfCount: 1,
+        decreasedEtfCount: 3,
+        medianRealChange: -0.097,
+        ma: { ma20: "below", ma60: "below", ma120: "above" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "decreased", realChange: -0.097, beforeWeightBps: 220, afterWeightBps: 198 },
+        ],
+      },
+    ],
+  };
+  const { client } = renderEtf("/etf?dir=sell", { accumulation: multiSell });
+
+  const scroller = await screen.findByRole("region", { name: "동시 매도 순위 3종목" });
+  scroller.focus();
+
+  fireEvent.keyDown(scroller, { key: "ArrowDown" });
+  expect(await screen.findByRole("region", { name: "심텍 매도 ETF 목록" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "심텍 매도 ETF 펼치기" }).tabIndex).toBe(0);
+  expect(screen.getByRole("button", { name: "삼양식품 매도 ETF 펼치기" }).tabIndex).toBe(-1);
+
+  fireEvent.keyDown(scroller, { key: "ArrowDown" });
+  expect(await screen.findByRole("region", { name: "삼양식품 매도 ETF 목록" })).toBeTruthy();
+
+  fireEvent.keyDown(scroller, { key: "End" });
+  expect(await screen.findByRole("region", { name: "파마리서치 매도 ETF 목록" })).toBeTruthy();
+
+  fireEvent.keyDown(scroller, { key: "ArrowDown" });
+  expect(screen.getByRole("region", { name: "파마리서치 매도 ETF 목록" })).toBeTruthy();
+
+  fireEvent.keyDown(scroller, { key: "Home" });
+  expect(await screen.findByRole("region", { name: "심텍 매도 ETF 목록" })).toBeTruthy();
+
+  fireEvent.keyDown(scroller, { key: "ArrowUp" });
+  expect(screen.getByRole("region", { name: "심텍 매도 ETF 목록" })).toBeTruthy();
+  client.clear();
+});
+
+test("40행 넘는 동시 매집 자료에서 모두 보기 버튼 없이 모든 행이 렌더된다", async () => {
+  const rows = Array.from({ length: 45 }, (_, index) => ({
+    ...ACCUMULATION.rows[0]!,
+    code: String(100000 + index).padStart(6, "0"),
+    name: `종목${index + 1}`,
+    buyingEtfCount: 45 - index,
+  }));
+  const { client } = renderEtf("/etf", { accumulation: { ...ACCUMULATION, rows } });
+
+  const table = await screen.findByRole("table", { name: "동시 매집 종목 표" });
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(45);
+  expect(screen.queryByRole("button", { name: /모두 보기/ })).toBeNull();
   client.clear();
 });

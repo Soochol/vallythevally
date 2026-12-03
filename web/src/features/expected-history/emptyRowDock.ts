@@ -4,13 +4,20 @@ export const MIN_DOCK_ROWS = 3;
 export const DETAIL_DOCK_ROWS = 5;
 export const MIN_DOCK_HEIGHT_PX = 60;
 export const DETAIL_DOCK_HEIGHT_PX = 110;
+export const MIN_DOCK_WIDTH_PX = 160;
 export const LADDER_TOP_PAD_PX = 4;
+
+export interface DockHorizontalSpan {
+  readonly leftPx: number;
+  readonly widthPx: number;
+}
 
 export interface DockPlacement {
   readonly position: "top" | "bottom";
   readonly startRow: number;
   readonly rowCount: number;
   readonly topPx: number;
+  readonly leftPx: number;
   readonly heightPx: number;
   readonly widthPx: number;
   readonly showDetails: boolean;
@@ -24,6 +31,8 @@ export interface EmptyRowDockInput {
   readonly headHeightPx: number;
   readonly containerWidth: number;
   readonly topPadPx?: number;
+  readonly topSpan?: DockHorizontalSpan;
+  readonly bottomSpan?: DockHorizontalSpan;
 }
 
 function bandPlacement(
@@ -33,10 +42,13 @@ function bandPlacement(
   rowHeightPx: number,
   visibleTopPx: number,
   visibleBottomPx: number,
-  containerWidth: number,
+  span: DockHorizontalSpan,
   topPadPx: number,
 ): DockPlacement | null {
   if (blockEnd - blockStart < MIN_DOCK_ROWS) return null;
+  const leftPx = Math.max(0, Math.round(span.leftPx));
+  const widthPx = Math.max(0, Math.floor(span.widthPx));
+  if (widthPx < MIN_DOCK_WIDTH_PX) return null;
   const bandTopPx = topPadPx + blockStart * rowHeightPx;
   const bandBottomPx = topPadPx + blockEnd * rowHeightPx;
   const clippedTop = Math.max(bandTopPx, visibleTopPx);
@@ -50,8 +62,9 @@ function bandPlacement(
     startRow,
     rowCount: visibleRows,
     topPx: Math.round(clippedTop),
+    leftPx,
     heightPx,
-    widthPx: Math.max(0, Math.floor(containerWidth)),
+    widthPx,
     showDetails: visibleRows >= DETAIL_DOCK_ROWS && heightPx >= DETAIL_DOCK_HEIGHT_PX,
   };
 }
@@ -64,6 +77,8 @@ export function computeEmptyRowDock({
   headHeightPx,
   containerWidth,
   topPadPx = LADDER_TOP_PAD_PX,
+  topSpan,
+  bottomSpan,
 }: EmptyRowDockInput): DockPlacement | null {
   if (rows.length === 0 || !(rowHeightPx > 0) || !(viewportHeight > headHeightPx)) return null;
   const firstPriced = rows.findIndex((row) => row.price !== null);
@@ -74,6 +89,7 @@ export function computeEmptyRowDock({
 
   const visibleTopPx = Math.max(0, scrollTop);
   const visibleBottomPx = visibleTopPx + Math.max(0, viewportHeight - headHeightPx);
+  const fullSpan: DockHorizontalSpan = { leftPx: 0, widthPx: containerWidth };
 
   const topDock = bandPlacement(
     "top",
@@ -82,7 +98,7 @@ export function computeEmptyRowDock({
     rowHeightPx,
     visibleTopPx,
     visibleBottomPx,
-    containerWidth,
+    topSpan ?? fullSpan,
     topPadPx,
   );
   if (topDock !== null) return topDock;
@@ -94,7 +110,7 @@ export function computeEmptyRowDock({
     rowHeightPx,
     visibleTopPx,
     visibleBottomPx,
-    containerWidth,
+    bottomSpan ?? fullSpan,
     topPadPx,
   );
 }
@@ -107,6 +123,7 @@ export function sameDockPlacement(a: DockPlacement | null, b: DockPlacement | nu
     && a.startRow === b.startRow
     && a.rowCount === b.rowCount
     && a.topPx === b.topPx
+    && a.leftPx === b.leftPx
     && a.heightPx === b.heightPx
     && a.widthPx === b.widthPx
     && a.showDetails === b.showDetails

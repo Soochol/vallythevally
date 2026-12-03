@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import { formatCountdown, type ViExpectedPoint, type ViViewState } from "../../stores/viSession";
@@ -19,11 +18,10 @@ import {
 import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { CloseIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
 
 const INLINE_W = 72;
 const INLINE_H = 18;
-const STANDALONE_CARD_W = 264;
-const VIEWPORT_GAP = 8;
 
 function buildAriaLabel({
   fullLabel,
@@ -266,30 +264,23 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
 
 function StandaloneMiniPortal({
   anchor,
+  onClose,
   children,
 }: {
   readonly anchor: React.RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
   readonly children: React.ReactNode;
 }) {
-  const [pos, setPos] = useState<{ readonly top: number; readonly left: number }>({ top: 0, left: 0 });
-
-  useLayoutEffect(() => {
-    const update = () => {
-      const rect = anchor.current?.getBoundingClientRect();
-      if (!rect) return;
-      const left = Math.max(VIEWPORT_GAP, Math.min(rect.left, window.innerWidth - STANDALONE_CARD_W - VIEWPORT_GAP));
-      setPos({ top: Math.round(rect.bottom + 4), left: Math.round(left) });
-    };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, [anchor]);
-
-  return createPortal(
-    <div className="xh-standalone-anchor" style={{ top: `${pos.top}px`, left: `${pos.left}px` }}>
+  return (
+    <Popover
+      anchor={anchor}
+      placement="bottom"
+      follow
+      onClose={onClose}
+      className="xh-standalone-anchor"
+    >
       {children}
-    </div>,
-    document.body,
+    </Popover>
   );
 }
 
@@ -417,7 +408,7 @@ export function ExpectedHeaderBar(props: Props) {
         {explorerTrail}
       </div>
       {standaloneOpen && (
-        <StandaloneMiniPortal anchor={mainRef}>
+        <StandaloneMiniPortal anchor={mainRef} onClose={() => setStandaloneOpenKey(null)}>
           <ExpectedHistoryPanel
             mode="mini"
             session={session}

@@ -243,37 +243,42 @@ export function mergeExpectedSeries(
 export class ExpectedHistoryStore {
   private readonly sessions = new Map<string, StoredExpectedSession>();
   private readonly activeKeys = new Set<string>();
+  private readonly releasedViEndedAt = new Map<string, UnixSeconds | null>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly inFlight = new Map<string, InFlightHydrate>();
   private readonly nxtEnabledByCode = new Map<SymbolCode, boolean>();
   private resetGeneration = 0;
+  private viEventVersion = 0;
+  private hasViSnapshot = false;
   private latestKstDay: number | null = null;
   private readonly viLookup: ViStateLookup | undefined;
   private readonly fetcher: ExpectedHistoryFetcher;
-  private readonly nxtEnabledLookup: ((code: SymbolCode) => boolean) | undefined;
 
   constructor(
     socket?: Pick<MarketSocket, "onVi"> & Partial<Pick<MarketSocket, "onFeedTap">>,
     viLookup?: ViStateLookup,
     fetcher: ExpectedHistoryFetcher = fetchExpectedHistory,
-    nxtEnabledLookup?: (code: SymbolCode) => boolean,
   ) {
     this.viLookup = viLookup;
     this.fetcher = fetcher;
-    this.nxtEnabledLookup = nxtEnabledLookup;
     socket?.onVi((event) => this.onEvent(event));
     socket?.onFeedTap?.((request, event) => this.onFeedTap(request, event));
   }
 
   setNxtEnabled(code: SymbolCode, nxtEnabled: boolean): void {
+    if (this.nxtEnabledByCode.has(code)) this.nxtEnabledByCode.delete(code);
     this.nxtEnabledByCode.set(code, nxtEnabled);
+    while (this.nxtEnabledByCode.size > MAX_EXPECTED_SESSIONS) {
+      const oldest = this.nxtEnabledByCode.keys().next().value;
+      if (oldest === undefined) break;
+      this.nxtEnabledByCode.delete(oldest);
+    }
   }
 
   private isNxtEnabled(code: SymbolCode, venue: Venue): boolean {
-    if (venue === "nxt") return true;
     const known = this.nxtEnabledByCode.get(code);
     if (known !== undefined) return known;
-    return this.nxtEnabledLookup?.(code) ?? false;
+    return venue === "nxt";
   }
 
   private onFeedTap(request: FeedRequest, event: FeedEvent): void {
@@ -330,6 +335,7 @@ export class ExpectedHistoryStore {
     if (expected === null || !(expected.price > 0) || !Number.isFinite(expected.price)) return;
     if (triggeredAt !== null && at < triggeredAt) return;
     const day = kstDayOf(at);
+    if (this.latestKstDay !== null && day < this.latestKstDay) return;
     this.advanceDay(day);
     const key = viSessionBucketKey(code, market, triggeredAt);
     const existing = this.sessions.get(key);
@@ -367,6 +373,7 @@ export class ExpectedHistoryStore {
     if (sec < spec.startSecond || sec >= spec.endSecond) return;
     const market = callAuctionMarket(kind);
     const day = kstDayOf(at);
+    if (this.latestKstDay !== null && day < this.latestKstDay) return;
     this.advanceDay(day);
     const key = callAuctionBucketKey(code, market, day, kind);
     const existing = this.sessions.get(key);
@@ -391,11 +398,11 @@ export class ExpectedHistoryStore {
     this.notify(code);
   }
 
-  applyDay(day: ExpectedHistoryDay): void {
+  applyDay(day: ExpectedHistoryDay, viChangedDuringHydrate = false): void {
     if (day.sessions.length === 0) return;
     let changed = false;
     for (const session of day.sessions) {
-      if (this.mergeSession(session)) changed = true;
+      if (this.mergeSession(session, viChangedDuringHydrate)) changed = true;
     }
     if (changed) this.notify(day.symbol);
   }
@@ -406,11 +413,12 @@ export class ExpectedHistoryStore {
     const pending = this.inFlight.get(cacheKey);
     if (pending !== undefined && pending.generation === this.resetGeneration) return pending.promise;
     const generation = this.resetGeneration;
+    const startViVersion = this.viEventVersion;
     const abort = new AbortController();
     const promise = this.fetcher(code, venue, abort.signal)
       .then((day) => {
         if (this.resetGeneration !== generation || abort.signal.aborted) return;
-        this.applyDay(day);
+        this.applyDay(day, this.viEventVersion !== startViVersion);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -422,6 +430,8 @@ export class ExpectedHistoryStore {
 
   clear(): void {
     this.resetGeneration += 1;
+    this.viEventVersion = 0;
+    this.hasViSnapshot = false;
     for (const entry of this.inFlight.values()) entry.abort.abort();
     this.inFlight.clear();
     const hadSessions = this.sessions.size > 0;
@@ -429,13 +439,15 @@ export class ExpectedHistoryStore {
     for (const entry of this.sessions.values()) cleared.add(entry.code);
     this.sessions.clear();
     this.activeKeys.clear();
+    this.releasedViEndedAt.clear();
     this.latestKstDay = null;
     if (!hadSessions) return;
     for (const code of cleared) this.notify(code);
   }
 
-  private mergeSession(session: ExpectedSession): boolean {
+  private mergeSession(session: ExpectedSession, viChangedDuringHydrate = false): boolean {
     const day = kstDayOf(session.startedAt);
+    if (this.latestKstDay !== null && day < this.latestKstDay) return false;
     this.advanceDay(day);
     const key =
       session.kind === "vi"
@@ -453,7 +465,24 @@ export class ExpectedHistoryStore {
     const existing = this.sessions.get(key);
     const base = existing?.points ?? EMPTY_EXPECTED_POINTS;
     const merged = mergeExpectedSeries(base, valid, maxPoints);
-    const active = session.endedAt === null || this.activeKeys.has(key);
+    const knownReleased = session.kind === "vi" ? this.releasedViEndedAt.get(key) : undefined;
+    const nextEndedAt = session.endedAt ?? existing?.endedAt ?? knownReleased ?? null;
+    let active: boolean;
+    if (nextEndedAt !== null) {
+      active = false;
+    } else if (session.kind === "vi") {
+      if (this.activeKeys.has(key)) {
+        active = true;
+      } else if (existing !== undefined) {
+        active = existing.active;
+      } else if (this.releasedViEndedAt.has(key) || this.hasViSnapshot || viChangedDuringHydrate) {
+        active = false;
+      } else {
+        active = true;
+      }
+    } else {
+      active = true;
+    }
     const next: StoredExpectedSession = {
       key,
       code: session.symbol,
@@ -461,7 +490,7 @@ export class ExpectedHistoryStore {
       kind: session.kind,
       triggeredAt: session.kind === "vi" ? session.startedAt : null,
       startedAt: session.startedAt,
-      endedAt: session.endedAt ?? existing?.endedAt ?? null,
+      endedAt: nextEndedAt,
       vi: session.vi ?? existing?.vi ?? null,
       outcome: session.outcome ?? existing?.outcome ?? null,
       points: merged,
@@ -487,12 +516,19 @@ export class ExpectedHistoryStore {
         this.clear();
         return;
       case "vi_snapshot": {
+        this.viEventVersion += 1;
+        this.hasViSnapshot = true;
         const incomingActive = new Set<string>();
         const changedCodes = new Set<SymbolCode>();
         for (const state of event.states) {
           if (state.triggeredAt !== null) this.advanceDay(kstDayOf(state.triggeredAt));
           const key = viSessionBucketKey(state.symbol, state.market, state.triggeredAt);
-          if (state.active) incomingActive.add(key);
+          if (state.active) {
+            incomingActive.add(key);
+            this.releasedViEndedAt.delete(key);
+          } else {
+            this.releasedViEndedAt.set(key, state.releasedAt);
+          }
           const existing = this.sessions.get(key);
           if (existing !== undefined) {
             const nextEndedAt = state.releasedAt ?? existing.endedAt;
@@ -514,12 +550,14 @@ export class ExpectedHistoryStore {
         return;
       }
       case "vi_update": {
+        this.viEventVersion += 1;
         const { state } = event;
         if (state.triggeredAt !== null) this.advanceDay(kstDayOf(state.triggeredAt));
         const key = viSessionBucketKey(state.symbol, state.market, state.triggeredAt);
         const changedCodes = new Set<SymbolCode>();
         if (state.active) {
           this.activeKeys.add(key);
+          this.releasedViEndedAt.delete(key);
           for (const [otherKey, entry] of [...this.sessions]) {
             if (
               otherKey !== key
@@ -535,6 +573,7 @@ export class ExpectedHistoryStore {
           }
         } else {
           this.activeKeys.delete(key);
+          this.releasedViEndedAt.set(key, state.releasedAt);
         }
         const existing = this.sessions.get(key);
         if (existing !== undefined) {
@@ -555,6 +594,7 @@ export class ExpectedHistoryStore {
     const prev = this.latestKstDay;
     this.latestKstDay = day;
     if (prev === null) return;
+    this.releasedViEndedAt.clear();
     const evicted = new Set<SymbolCode>();
     for (const [key, entry] of this.sessions) {
       if (entry.kstDay < day) {

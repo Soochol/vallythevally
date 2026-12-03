@@ -28,6 +28,10 @@ impl RunnableScreen {
         self.lines.iter().any(|line| is_minute(line.period))
     }
 
+    pub(super) fn has_calendar_lines(&self) -> bool {
+        self.lines.iter().any(|line| !is_minute(line.period)) || !self.market_caps.is_empty()
+    }
+
     pub(super) fn minute_periods(&self) -> Vec<MinutePeriod> {
         let mut out = Vec::new();
         for line in &self.lines {

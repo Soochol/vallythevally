@@ -97,7 +97,8 @@ for (const { width, height } of surfaces) {
     const last = rowOf(page, "110040");
     const success = await rowGeometry(first);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("success.png"), fullPage: true });
-    const held = scenario.hold("/api/screener/run");
+    const held = scenario.hold("/api/screener/live");
+    await runButton(page).click();
     await runButton(page).click();
     await held.received;
     await expect(results(page)).toHaveAttribute("aria-busy", "true");
@@ -162,7 +163,12 @@ for (const { width, height } of surfaces) {
     await results(page).getByRole("button", { name: /^현재가 순으로 정렬/ }).click();
     await expect(results(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true })).toHaveAttribute("aria-sort", "descending");
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
-    scenario.reply("/api/screener/run", { body: currentResult() });
+    scenario.reply("/api/screener/live", {
+      body: { token: "0000000000000002.0000000000000002", cadence: "closed", nextCheckAt: null, result: currentResult() },
+    });
+    if ((await runButton(page).getAttribute("aria-pressed")) === "true") {
+      await runButton(page).click();
+    }
     await runButton(page).click();
     await expect(results(page)).toHaveAttribute("aria-busy", "false");
     await expect(panel(page).getByRole("alert")).toHaveCount(0);
@@ -193,6 +199,9 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     const original = await metadata(page).textContent();
     const message = `${runError().error.message} ${"자료를 수집하지 못했습니다. 원인을 확인한 뒤 다시 실행해 주세요. ".repeat(18)}오류 설명 끝`;
     screener.failRun(runError(message));
+    if ((await runButton(page).getAttribute("aria-pressed")) === "true") {
+      await runButton(page).click();
+    }
     await runButton(page).click();
     const alert = panel(page).getByRole("alert");
     await expect(alert).toContainText("오류 설명 끝");
@@ -344,6 +353,7 @@ test("실행이 실패해도 이전 결과 줄이 남고 다시 시도는 테두
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
   screener.failRun(runError("키움이 응답하지 않습니다"));
+  await runButton(page).click();
   await runButton(page).click();
   const alert = panel(page).getByRole("alert");
   await expect(alert).toContainText("실행하지 못했습니다: 키움이 응답하지 않습니다");

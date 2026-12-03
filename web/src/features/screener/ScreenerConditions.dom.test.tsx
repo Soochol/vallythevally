@@ -53,31 +53,35 @@ function setupScreener(initial: Screen[] = [WEEKLY_HIGH]) {
       }
       return { body: doc };
     }
-    if (pathname === "/api/screener/run") {
-      const screenBody = json() as Screen;
+    if (pathname === "/api/screener/run" || pathname === "/api/screener/live") {
+      const parsed = json() as Screen | { screen: Screen };
+      const screenBody = "screen" in parsed ? parsed.screen : parsed;
       runBodies.push(screenBody);
+      const result: ScreenerResult = {
+        asOf: "2026-11-06",
+        collectionStartedAt: 1_700_000_000,
+        collectionCompletedAt: 1_700_000_005,
+        missingSummary: 0,
+        universe: 16,
+        excluded: { listedTooShort: 2, historyShort: 0, unconfirmed: 0 },
+        rows: [
+          {
+            symbol: "120010",
+            name: "가상교차급증",
+            close: 50_000,
+            changeRate: 4.2,
+            matchedDate: "2026-11-06",
+            latestBarDate: "2026-11-06",
+            provisional: false,
+            programNetMillionWon: 1700,
+            tradedMillionWon: 95_000,
+          },
+        ],
+      };
       return {
-        body: {
-          asOf: "2026-11-06",
-          collectionStartedAt: 1_700_000_000,
-          collectionCompletedAt: 1_700_000_005,
-          missingSummary: 0,
-          universe: 16,
-          excluded: { listedTooShort: 2, historyShort: 0, unconfirmed: 0 },
-          rows: [
-            {
-              symbol: "120010",
-              name: "가상교차급증",
-              close: 50_000,
-              changeRate: 4.2,
-              matchedDate: "2026-11-06",
-              latestBarDate: "2026-11-06",
-              provisional: false,
-              programNetMillionWon: 1700,
-              tradedMillionWon: 95_000,
-            },
-          ],
-        } satisfies ScreenerResult,
+        body: pathname === "/api/screener/live"
+          ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result }
+          : result,
       };
     }
     return { body: {} };

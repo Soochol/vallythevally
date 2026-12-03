@@ -6,7 +6,7 @@ use server::clock::kst;
 use serde_json::json;
 use server::collected_store::CollectedStore;
 use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE, FreshWallPoint, change_to_flow_row, store_day_spans};
-use server::shared_data::{FlowDescription, FlowWriter, flow_path};
+use server::shared_data::{CollectorPaths, FlowDescription, FlowWriter, flow_path};
 
 use crate::micro_events::{Harness, write_complete_with_gaps};
 
@@ -218,4 +218,131 @@ async fn the_endpoint_has_no_walls_without_collected_data() {
     assert_eq!(status, 200);
     assert_eq!(body["source"], "none");
     assert_eq!(body["walls"], json!([]));
+}
+
+fn hhmmss_mmm_for_offset(offset: i64) -> i64 {
+    let total_sec = 9 * 3600 + 30 * 60 + offset;
+    let h = total_sec / 3600;
+    let m = (total_sec % 3600) / 60;
+    let s = total_sec % 60;
+    h * 10_000_000 + m * 100_000 + s * 1_000
+}
+
+fn archive_book_sql(ts_ms: i64, seq: i64, asks: [i64; 10]) -> String {
+    let mut cols = vec![format!("{ts_ms}::BIGINT AS ts_ms"), format!("{seq}::INTEGER AS seq")];
+    for (level, qty) in asks.iter().enumerate() {
+        cols.push(format!("{}::INTEGER AS ask_p{}", BEST_ASK + TICK * level as i64, level + 1));
+        cols.push(format!("{qty}::BIGINT AS ask_q{}", level + 1));
+    }
+    for level in 0..10 {
+        cols.push(format!("{}::INTEGER AS bid_p{}", BEST_BID - TICK * level as i64, level + 1));
+        cols.push(format!("500::BIGINT AS bid_q{}", level + 1));
+    }
+    let tot_ask: i64 = asks.iter().sum();
+    cols.push(format!("{tot_ask}::BIGINT AS tot_ask"));
+    cols.push("5000::BIGINT AS tot_bid".to_owned());
+    format!("SELECT {}", cols.join(", "))
+}
+
+fn archive_trade_sql(ts_ms: i64, seq: i64, price: i64, qty: i64, side: i64) -> String {
+    format!("SELECT {ts_ms}::BIGINT AS ts_ms, {seq}::INTEGER AS seq, {price}::INTEGER AS price, {qty}::INTEGER AS qty, {side}::TINYINT AS side")
+}
+
+fn write_archive_day(archive_root: &Path, date_str: &str, code: &str, wall_secs: std::ops::Range<i64>, until_sec: i64) {
+    let hp = archive_root.join(date_str).join(code).join("hogaplay");
+    std::fs::create_dir_all(&hp).unwrap();
+    let conn = Connection::open_in_memory().unwrap();
+    let books: Vec<String> = (0..until_sec)
+        .map(|sec| archive_book_sql(hhmmss_mmm_for_offset(sec), sec + 1, with_wall(wall_secs.contains(&sec))))
+        .collect();
+    conn.execute_batch(&format!(
+        "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
+        books.join(" UNION ALL "),
+        hp.join("snapshots.parquet").display()
+    ))
+    .unwrap();
+    let trades: Vec<String> = (10..until_sec)
+        .step_by(10)
+        .map(|sec| archive_trade_sql(hhmmss_mmm_for_offset(sec) - 500, sec, BEST_ASK, 10, 1))
+        .collect();
+    conn.execute_batch(&format!(
+        "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
+        trades.join(" UNION ALL "),
+        hp.join("trades.parquet").display()
+    ))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_endpoint_replays_a_past_day_from_hoga_archive_when_store_is_absent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = tmp.path().join("archive");
+    write_archive_day(&archive, "20261125", "005930", 60..120, 150);
+    let brokers_only = archive.join("20261125").join("000660").join("hogaplay");
+    std::fs::create_dir_all(&brokers_only).unwrap();
+    std::fs::write(brokers_only.join("brokers.parquet"), b"stub").unwrap();
+
+    let now = kst(KstDate::parse_yyyymmdd("20261201").unwrap(), 10, 0, 0);
+    let h = Harness::start_with_paths(now, CollectorPaths::archive_only(archive)).await;
+
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls?date=20261125").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["source"], "store");
+    assert_eq!(body["windowMs"], 600_000);
+    let walls = body["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 1);
+    assert_eq!(walls[0]["wall"]["side"], "ask");
+    assert_eq!(walls[0]["wall"]["lowWon"], 18_370);
+    assert_eq!(walls[0]["wall"]["highWon"], 18_390);
+    assert_eq!(walls[0]["wall"]["peakQty"], 7_000);
+    assert_eq!(walls[0]["endedMs"], at_sec(120));
+
+    let (status, cached) = h.get("/api/symbols/005930/fresh-walls?date=20261125").await;
+    assert_eq!(status, 200);
+    assert_eq!(cached, body);
+
+    let (status, short) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=1").await;
+    assert_eq!(status, 200);
+    assert_eq!(short["windowMs"], 60_000);
+    assert_eq!(short["walls"].as_array().unwrap().len(), 1);
+
+    let (status, missing_snaps) = h.get("/api/symbols/000660/fresh-walls?date=20261125").await;
+    assert_eq!(status, 200);
+    assert_eq!(missing_snaps["source"], "none");
+    assert_eq!(missing_snaps["walls"], json!([]));
+}
+
+#[tokio::test]
+async fn the_endpoint_falls_back_to_unfinalized_past_day_shared_flow() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared = tmp.path().join("shared");
+    let wall = FreshWall {
+        id: 8,
+        side: MicroSide::Bid,
+        low_won: 18_300,
+        high_won: 18_310,
+        born_ms: at_sec(15),
+        added_from_ms: at_sec(10),
+        added_to_ms: at_sec(12),
+        qty: 6_500,
+        peak_qty: 6_500,
+        level_median_qty: 500,
+    };
+    let path = flow_path(&shared, "20261125", FRESH_WALL_TYPE_CODE, "005930", "k1");
+    let mut writer = FlowWriter::open(&path, FlowDescription::new(FRESH_WALL_TYPE_CODE, "005930", "20261125", "k1", &FRESH_WALL_FIDS)).unwrap();
+    writer.append(&[change_to_flow_row(at_sec(15), FreshWallChange::Appeared(wall))]).unwrap();
+
+    let now = kst(KstDate::parse_yyyymmdd("20261126").unwrap(), 10, 0, 0);
+    let h = Harness::start(now, None, Some(shared)).await;
+
+    let (status, body) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=20").await;
+    assert_eq!(status, 200);
+    assert_eq!(body["source"], "flow");
+    assert_eq!(body["windowMs"], 600_000);
+    assert_eq!(body["walls"].as_array().unwrap().len(), 1);
+    assert_eq!(body["walls"][0]["wall"]["peakQty"], 6_500);
+
+    let (status, future) = h.get("/api/symbols/005930/fresh-walls?date=20261127").await;
+    assert_eq!(status, 200);
+    assert_eq!(future["source"], "none");
 }

@@ -3,7 +3,7 @@ import type { ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { useLayoutStore } from "../../stores/layout";
-import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
+import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 
 export type FrameBindings = {
@@ -36,7 +36,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
   const canDrop = kind !== null && isSymbolDropKind(kind);
-  const dropActive = canDrop && dragPayload !== null && dragTarget?.surface === "panel" && dragTarget.windowId === id;
+  const dropActive = canDrop && dragPayload !== null && dragPayload.sourceWindow !== id && dragTarget?.surface === "panel" && dragTarget.windowId === id;
   useLayoutEffect(() => {
     const element = frame.current!;
     element.addEventListener("pointerdown", activate, true);
@@ -46,7 +46,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
     const el = frame.current;
     if (!el || !canDrop || !kind) return;
     const onDragOver = (event: DragEvent) => {
-      if (!hasDraggedSymbol(event.dataTransfer)) return;
+      if (!canDropDraggedSymbol(event.dataTransfer, id)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
       useSymbolDragStore.getState().setTarget({ windowId: id, kind, surface: "panel" });
@@ -59,7 +59,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
     };
     const onDrop = (event: DragEvent) => {
       const payload = readDraggedSymbol(event.dataTransfer);
-      if (!payload) return;
+      if (!payload || payload.sourceWindow === id) return;
       event.preventDefault();
       applySymbolDrop(id, kind, payload, "panel");
     };

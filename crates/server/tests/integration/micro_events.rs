@@ -88,6 +88,10 @@ pub(crate) struct Harness {
 
 impl Harness {
     pub(crate) async fn start(now: domain::KstTime, hoga: Option<PathBuf>, shared: Option<PathBuf>) -> Harness {
+        Self::start_with_paths(now, CollectorPaths::new(hoga, shared)).await
+    }
+
+    pub(crate) async fn start_with_paths(now: domain::KstTime, paths: CollectorPaths) -> Harness {
         let clock = Clock::fake(now);
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::new(ScriptedTransport::new().transport(), auth, clock.clone());
@@ -107,7 +111,7 @@ impl Harness {
             static_dir: tmp.path().to_owned(),
             screener_update_on_connect: false,
         });
-        state.collector_paths.configure(CollectorPaths::new(hoga, shared));
+        state.collector_paths.configure(paths);
         let app = router(state.clone());
         Harness { state, app, _tmp: tmp }
     }

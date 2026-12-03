@@ -5,6 +5,7 @@ import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReas
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { daySummaryQuery } from "../../api/userData";
 import { useFrameFold } from "../../lib/useFrameFold";
@@ -17,6 +18,7 @@ export interface BookFeed {
   readonly book: BookState;
   readonly afterHours: AfterHoursState | null;
   readonly lastPrice: number | null;
+  readonly lastPriceAt: UnixSeconds | null;
   readonly previousClose: number | null;
   readonly dayPrices: DayPrices;
   readonly connected: boolean;
@@ -139,10 +141,12 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
+  const latest = laterPrice(lastTrade, quoted);
   return {
     book,
     afterHours,
-    lastPrice: laterPrice(lastTrade, quoted),
+    lastPrice: latest?.price ?? null,
+    lastPriceAt: latest?.t ?? null,
     previousClose: summary.data?.previousClose ?? null,
     dayPrices,
     connected,
@@ -153,7 +157,10 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   };
 }
 
-function laterPrice(trade: LastTrade | null, quote: { readonly price: number; readonly t: number } | null): number | null {
-  if (trade && quote) return trade.t >= quote.t ? trade.price : quote.price;
-  return trade?.price ?? quote?.price ?? null;
+function laterPrice(
+  trade: LastTrade | null,
+  quote: { readonly price: number; readonly t: number } | null,
+): { readonly price: number; readonly t: UnixSeconds } | null {
+  if (trade && quote) return trade.t >= quote.t ? trade : quote;
+  return trade ?? quote ?? null;
 }

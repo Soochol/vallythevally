@@ -68,6 +68,26 @@ fn won(price: Price) -> f64 {
     price.centi() as f64 / 100.0
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NormalizedViAlert {
+    pub triggered_at: KstTime,
+    pub released_at: Option<KstTime>,
+    pub active_until: KstTime,
+    pub active: bool,
+}
+
+pub fn normalize_vi_alert(alert: &ViAlert, now: KstTime) -> Option<NormalizedViAlert> {
+    if !vi_triggers_at(alert.market, alert.triggered) {
+        return None;
+    }
+    let today = now.kst_date();
+    let triggered_at = KstTime::from_kst_civil(today, alert.triggered);
+    let released_at = alert.released.filter(|&time| time >= alert.triggered).map(|time| KstTime::from_kst_civil(today, time));
+    let active_until = triggered_at.plus_secs(ACTIVE_LIMIT_SECS);
+    let active = released_at.is_none() && now < active_until;
+    Some(NormalizedViAlert { triggered_at, released_at, active_until, active })
+}
+
 #[derive(Debug, Default)]
 pub struct ViBoard {
     rows: BTreeMap<(StockCode, ViMarket), ViRow>,
@@ -77,9 +97,9 @@ pub struct ViBoard {
 
 impl ViBoard {
     pub fn apply_alert(&mut self, alert: &ViAlert, now: KstTime, after_release: BaseAfterRelease) -> bool {
-        let today = now.kst_date();
-        let triggered_at = KstTime::from_kst_civil(today, alert.triggered);
-        let released_at = alert.released.map(|time| KstTime::from_kst_civil(today, time));
+        let Some(NormalizedViAlert { triggered_at, released_at, active_until, active }) = normalize_vi_alert(alert, now) else {
+            return false;
+        };
         let key = (alert.code, alert.market);
         let known = self.rows.get(&key).copied();
         let same_vi = known.filter(|row| row.triggered_at == Some(triggered_at));
@@ -87,11 +107,9 @@ impl ViBoard {
             Some(row) => released_at.is_none() || !row.awaits_release(),
             None => known.is_some_and(|row| row.triggered_at > Some(triggered_at)),
         };
-        if already_known || !vi_triggers_at(alert.market, alert.triggered) {
+        if already_known {
             return false;
         }
-        let active_until = triggered_at.plus_secs(ACTIVE_LIMIT_SECS);
-        let active = released_at.is_none() && now < active_until;
         let next = ViRow {
             origin: BaseOrigin::Alert,
             active,
@@ -219,7 +237,15 @@ impl ViBoard {
 
     pub fn is_active_at(&self, code: StockCode, market: ViMarket, now: KstTime) -> bool {
         let key = (code, market);
-        self.rows.get(&key).is_some_and(|row| row.active) && self.active_until.get(&key).is_none_or(|&until| now < until)
+        self.rows.get(&key).is_some_and(|row| row.active && row.triggered_at.is_none_or(|triggered| now >= triggered))
+            && self.active_until.get(&key).is_none_or(|&until| now < until)
+    }
+
+    pub fn active_trigger_at(&self, code: StockCode, market: ViMarket, at: KstTime) -> Option<KstTime> {
+        if !self.is_active_at(code, market, at) {
+            return None;
+        }
+        self.triggered_at(code, market)
     }
 
     pub fn active_keys(&self) -> BTreeSet<(StockCode, ViMarket)> {
@@ -227,9 +253,7 @@ impl ViBoard {
     }
 
     pub fn active_accepts_expected(&self, code: StockCode, venue: Venue, at: KstTime) -> bool {
-        markets_for_venue(venue).iter().any(|&market| {
-            self.rows.get(&(code, market)).is_some_and(|row| row.active && row.triggered_at.is_none_or(|triggered| at >= triggered))
-        })
+        markets_for_venue(venue).iter().any(|&market| self.is_active_at(code, market, at))
     }
 }
 
@@ -411,5 +435,40 @@ mod tests {
         let state = board.state(code(SAMSUNG), ViMarket::Krx).unwrap();
         assert_eq!((state.active, state.base, state.released_at), (false, Some(884_000.0), None), "기준가만 바뀌면 꺼진 VI를 다시 켜지 않는다");
         assert!(!board.apply_reading(&reading(Some(884_000), true), at(15, 20, 0)), "정규장 밖의 발동 표시는 쓰지 않는다");
+    }
+
+    #[test]
+    fn reversed_release_before_trigger_does_not_release_or_await_base() {
+        let mut board = triggered_board();
+        assert!(!board.apply_alert(&samsung(Some(time(9, 25, 0))), at(9, 30, 5), BaseAfterRelease::FirstKrxTrade));
+        let active_state = board.state(code(SAMSUNG), ViMarket::Krx).unwrap();
+        assert!(active_state.active);
+        assert_eq!(active_state.released_at, None);
+        assert!(!board.awaits_base());
+
+        let mut fresh = ViBoard::default();
+        assert!(fresh.apply_alert(&alert(HYNIX, time(10, 10, 0), Some(time(10, 5, 0))), at(10, 10, 5), BaseAfterRelease::FirstKrxTrade));
+        let hynix = fresh.state(code(HYNIX), ViMarket::Krx).unwrap();
+        assert!(hynix.active);
+        assert_eq!(hynix.released_at, None);
+        assert!(!fresh.awaits_base());
+    }
+
+    #[test]
+    fn is_active_at_and_active_accepts_expected_enforce_trigger_and_expiry_bounds() {
+        let board = triggered_board();
+        assert!(!board.is_active_at(code(SAMSUNG), ViMarket::Krx, at(9, 29, 59)));
+        assert!(board.is_active_at(code(SAMSUNG), ViMarket::Krx, at(9, 30, 0)));
+        assert!(board.is_active_at(code(SAMSUNG), ViMarket::Krx, at(9, 34, 59)));
+        assert!(!board.is_active_at(code(SAMSUNG), ViMarket::Krx, at(9, 35, 0)));
+
+        assert!(!board.active_accepts_expected(code(SAMSUNG), Venue::Krx, at(9, 29, 59)));
+        assert!(board.active_accepts_expected(code(SAMSUNG), Venue::Krx, at(9, 30, 0)));
+        assert!(board.active_accepts_expected(code(SAMSUNG), Venue::Combined, at(9, 34, 59)));
+        assert!(!board.active_accepts_expected(code(SAMSUNG), Venue::Combined, at(9, 35, 0)));
+        assert!(!board.active_accepts_expected(code(SAMSUNG), Venue::Nxt, at(9, 31, 0)));
+        assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 29, 59)), None);
+        assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 30, 0)), Some(at(9, 30, 0)));
+        assert_eq!(board.active_trigger_at(code(SAMSUNG), ViMarket::Krx, at(9, 35, 0)), None);
     }
 }

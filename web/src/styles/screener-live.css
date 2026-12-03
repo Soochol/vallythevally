@@ -1,0 +1,96 @@
+.scr-row-entered {
+  background-color: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.scr-row-entered:hover {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--hover));
+}
+.scr-row-entered[data-active] {
+  background-color: var(--accent-soft);
+}
+.scr-row-entered > td:first-child {
+  box-shadow: inset var(--size-3) 0 0 var(--accent);
+}
+
+.scr-new-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--size-1) var(--size-4);
+  border-radius: var(--r-s);
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-row-sub);
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.scr-row-exited {
+  background-color: color-mix(in srgb, var(--scrim-nested) 38%, transparent);
+}
+.scr-row-exited:hover {
+  background-color: color-mix(in srgb, var(--scrim-nested) 28%, var(--hover));
+}
+.scr-row-exited[data-active] {
+  background-color: color-mix(in srgb, var(--accent-soft) 72%, var(--scrim-nested));
+}
+
+.scr-diff-bar {
+  border-top: var(--size-1) solid var(--line-subtle);
+  background-color: var(--surface);
+}
+
+.scr-purge-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ctl-xs);
+  padding: 0 var(--size-8);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-s);
+  background-color: var(--bg);
+  color: var(--text-2);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.scr-purge-btn:hover {
+  background-color: var(--hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.scr-cell-flash[data-flash="up"][data-flash-turn="0"] {
+  animation: scr-flash-up-0 var(--dur-slow) var(--ease);
+}
+.scr-cell-flash[data-flash="up"][data-flash-turn="1"] {
+  animation: scr-flash-up-1 var(--dur-slow) var(--ease);
+}
+.scr-cell-flash[data-flash="down"][data-flash-turn="0"] {
+  animation: scr-flash-down-0 var(--dur-slow) var(--ease);
+}
+.scr-cell-flash[data-flash="down"][data-flash-turn="1"] {
+  animation: scr-flash-down-1 var(--dur-slow) var(--ease);
+}
+
+@keyframes scr-flash-up-0 {
+  0% { background-color: var(--up-soft); }
+  100% { background-color: transparent; }
+}
+@keyframes scr-flash-up-1 {
+  0% { background-color: var(--up-soft); }
+  100% { background-color: transparent; }
+}
+@keyframes scr-flash-down-0 {
+  0% { background-color: var(--down-soft); }
+  100% { background-color: transparent; }
+}
+@keyframes scr-flash-down-1 {
+  0% { background-color: var(--down-soft); }
+  100% { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scr-cell-flash[data-flash] {
+    animation: none;
+  }
+}

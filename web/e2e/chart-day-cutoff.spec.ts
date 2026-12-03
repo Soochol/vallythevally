@@ -294,7 +294,7 @@ test("Q1·Q3: D→1분·1분→D 전환 시 기준일을 이어 가고 종목을
   await expect(badge(page)).toHaveAttribute("aria-label", new RegExp(targetDate));
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(targetBar.t));
 
-  await page.keyboard.press("Control+KeyK");
+  await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await dialog.getByRole("combobox", { name: "종목 검색" }).fill(COMPARE);
   const option = dialog.getByRole("option").filter({ hasText: COMPARE });

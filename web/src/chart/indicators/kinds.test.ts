@@ -21,7 +21,7 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "quoteTotals", unit: "density" },
     { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true },
-    { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+    { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
     ...["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"].map((kind) => ({ kind })),
   ]);
   expect(KIND_ORDER.filter((k) => KINDS[k].place === "price")).toEqual(["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "quoteDepth", "freshWall"]);
@@ -162,11 +162,15 @@ test("새 호가 벽은 가격 위 띠이고 기준창·양쪽 표시·불투명
   expect(specLines(KINDS.freshWall.defaults)).toEqual([]);
   expect(specName(KINDS.freshWall.defaults)).toBe("새 호가 벽 10");
   expect(KINDS.freshWall.fields.map((field) => [field.key, field.label, field.type])).toEqual([
+    ["display", "표시 방식", "choice"],
     ["windowMin", "기준창", "int"],
     ["showAsk", "매도벽 표시", "flag"],
     ["showBid", "매수벽 표시", "flag"],
     ["maxOpacity", "최대 불투명도", "percent"],
   ]);
+  expect(KINDS.freshWall.fields[0]).toMatchObject({
+    options: [["number", "숫자만"], ["line", "라인만"], ["both", "둘다"]],
+  });
   expect(partsOf(KINDS.freshWall.defaults).map((part) => [part.id, part.defaultColor])).toEqual([["ask", "down"], ["bid", "up"]]);
 });
 

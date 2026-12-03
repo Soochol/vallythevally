@@ -99,10 +99,15 @@ test("드로잉 세부 설정 색상 선택기는 취소·선택 없이 즉시 �
 
   await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
-  await picker.getByRole("button", { name: "빨강 #FF6B78", exact: true }).click();
+  await picker.getByRole("button", { name: "빨강 #FF6B78", exact: true }).focus();
+  await page.keyboard.press("Enter");
   await expect(picker).toBeVisible();
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#FF6B78" } });
 
+  await picker.getByRole("tab", { name: "사용자 지정", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(picker.getByRole("textbox", { name: "HEX", exact: true })).toBeVisible();
+  await picker.getByRole("textbox", { name: "HEX", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(picker).toBeHidden();
   await expect(details).toBeVisible();

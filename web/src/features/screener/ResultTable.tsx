@@ -40,6 +40,9 @@ import {
   SymbolName,
   listRowFill,
 } from "../list/listRow";
+import type { ResultTableDiff, RowDiffStatus, ValueFlashDirection } from "./resultDiff";
+import { computeAnchoredScrollTop } from "./results";
+import "../../styles/screener-live.css";
 
 const BASE_COLUMNS: readonly { key: ResultSortKey; label: string }[] = [
   { key: "name", label: "종목" },
@@ -100,6 +103,11 @@ interface ResultRowProps {
   readonly activeExtra: readonly ScreenerExtraColumn[];
   readonly showBars: boolean;
   readonly maxes: ColumnMaxes;
+  readonly diffKind: RowDiffStatus["kind"];
+  readonly showNewBadge: boolean;
+  readonly closeFlash: ValueFlashDirection | null;
+  readonly changeRateFlash: ValueFlashDirection | null;
+  readonly flashTurn: string | undefined;
   readonly onSelect: (code: SymbolCode) => void;
   readonly onOpenMenu: (code: SymbolCode, x: number, y: number, restoreFocus: boolean) => void;
   readonly onRowClick: (detail: number) => void;
@@ -118,15 +126,22 @@ const ResultRow = memo(function ResultRow({
   activeExtra,
   showBars,
   maxes,
+  diffKind,
+  showNewBadge,
+  closeFlash,
+  changeRateFlash,
+  flashTurn,
   onSelect,
   onOpenMenu,
   onRowClick,
 }: ResultRowProps) {
   const rowShadow = rowIndex > 0 ? "shadow-[inset_0_1px_0_var(--line-subtle)]" : "";
+  const diffClass = diffKind === "entered" ? "scr-row-entered" : diffKind === "exited" ? "scr-row-exited" : "";
   return (
     <tr
       data-code={row.symbol}
       data-active={active || undefined}
+      data-diff={diffKind !== "active" ? diffKind : undefined}
       aria-selected={active}
       {...(desktop ? symbolDragProps({ code: row.symbol, name: row.name, sourceWindow: windowId }) : {})}
       onClick={(e) => {
@@ -134,7 +149,7 @@ const ResultRow = memo(function ResultRow({
         onSelect(row.symbol);
       }}
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
-      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${rowShadow}`}
+      className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass} ${rowShadow}`}
     >
       <td className="pl-3">
         <button
@@ -158,10 +173,22 @@ const ResultRow = memo(function ResultRow({
             }
           } : undefined}
         >
-          <SymbolName name={row.name} code={row.symbol} />
+          {showNewBadge ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <SymbolName name={row.name} code={row.symbol} />
+              <span data-new-badge className="scr-new-badge">신규</span>
+            </span>
+          ) : (
+            <SymbolName name={row.name} code={row.symbol} />
+          )}
         </button>
       </td>
-      <td className={CELL_AFTER_FIRST} title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}>
+      <td
+        data-flash={closeFlash ?? undefined}
+        data-flash-turn={closeFlash !== null ? flashTurn : undefined}
+        className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
+        title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
+      >
         <PriceText>
           <span className="inline-flex flex-row-reverse items-center gap-0.5">
             {formatPrice(row.close, false)}
@@ -170,7 +197,11 @@ const ResultRow = memo(function ResultRow({
           </span>
         </PriceText>
       </td>
-      <td className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""}`}>
+      <td
+        data-flash={changeRateFlash ?? undefined}
+        data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
+        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
+      >
         {row.changeRate === null ? <span className="block text-right text-row-sub text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
       </td>
       {activeExtra.map((col, extraIdx) => {
@@ -254,17 +285,47 @@ interface Props {
   fittedExtra?: readonly ScreenerExtraColumn[];
   scrollerRef?: RefObject<HTMLDivElement | null>;
   sort: ResultSort;
+  diff?: ResultTableDiff | null;
+  onPurgeExited?(): void;
   onSort(sort: ResultSort): void;
   onSelect(code: SymbolCode): void;
   onOpenInCell(code: SymbolCode): void;
 }
 
-export const ResultTable = memo(function ResultTable({ windowId = null, screen, asOf, rows, selected, keyboardFocus = null, fittedExtra, scrollerRef, sort, onSort, onSelect, onOpenInCell }: Props) {
+export const ResultTable = memo(function ResultTable({
+  windowId = null,
+  screen,
+  asOf,
+  rows,
+  selected,
+  keyboardFocus = null,
+  fittedExtra,
+  scrollerRef,
+  sort,
+  diff = null,
+  onPurgeExited,
+  onSort,
+  onSelect,
+  onOpenInCell,
+}: Props) {
   const table = useRef<HTMLTableElement>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
   const lastPointerPos = useRef<{ x: number; y: number } | null>(null);
   const pointerClickPending = useRef(false);
   const handledKeyboardSeq = useRef(keyboardFocus?.seq ?? 0);
+  const focusedCodeRef = useRef<SymbolCode | null>(null);
+  const prevSelectedRef = useRef<SymbolCode | null>(null);
+  const prevRowsSnapshotRef = useRef<{
+    screenId: string;
+    sortKey: ResultSortKey;
+    sortDescending: boolean;
+    rows: readonly ScreenerRow[];
+  }>({
+    screenId: screen.id,
+    sortKey: sort.key,
+    sortDescending: sort.descending,
+    rows,
+  });
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density);
@@ -311,6 +372,7 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
   }, [measureViewport, resolveScroller]);
 
   const blurRowFocus = useCallback(() => {
+    focusedCodeRef.current = null;
     const root = table.current;
     const activeEl = document.activeElement;
     if (root && activeEl instanceof HTMLElement && activeEl.closest("tbody") === root.tBodies[0]) {
@@ -323,7 +385,7 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
     if (fromPointer) blurRowFocus();
   }, [blurRowFocus]);
   const openMenu = useCallback((code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
-    const rowButton = table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`) ?? null;
+    const rowButton = table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${CSS.escape(code)}"] button`) ?? null;
     if (restoreFocus) rowButton?.focus();
     else blurRowFocus();
     menuFocusRef.current = restoreFocus ? rowButton : null;
@@ -359,14 +421,77 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
   useEffect(() => {
     if (!keyboardFocus || keyboardFocus.seq === handledKeyboardSeq.current) return;
     handledKeyboardSeq.current = keyboardFocus.seq;
+    focusedCodeRef.current = keyboardFocus.code;
     revealCode(keyboardFocus.code, true);
   }, [keyboardFocus, revealCode]);
   useEffect(() => {
+    if (selected === prevSelectedRef.current) return;
+    prevSelectedRef.current = selected;
     if (!selected) return;
     const root = table.current;
     const shouldFocus = Boolean(root && document.activeElement?.closest("tbody") === root.tBodies[0]);
+    if (shouldFocus) focusedCodeRef.current = selected;
     revealCode(selected, shouldFocus);
-  }, [selected, rows, revealCode]);
+  }, [selected, revealCode]);
+
+  useLayoutEffect(() => {
+    const previous = prevRowsSnapshotRef.current;
+    prevRowsSnapshotRef.current = {
+      screenId: screen.id,
+      sortKey: sort.key,
+      sortDescending: sort.descending,
+      rows,
+    };
+    if (
+      previous.rows === rows ||
+      previous.screenId !== screen.id ||
+      previous.sortKey !== sort.key ||
+      previous.sortDescending !== sort.descending
+    ) {
+      return;
+    }
+
+    const scroller = resolveScroller();
+    if (scroller) {
+      const maxScrollTop =
+        scroller.clientHeight > 0 ? Math.max(0, rows.length * viewport.rowHeight - scroller.clientHeight) : undefined;
+      const nextScrollTop = computeAnchoredScrollTop({
+        prevScrollTop: scroller.scrollTop,
+        rowHeight: viewport.rowHeight,
+        prevRows: previous.rows,
+        nextRows: rows,
+        maxScrollTop,
+      });
+      if (nextScrollTop !== null && nextScrollTop !== scroller.scrollTop) {
+        scroller.scrollTop = nextScrollTop;
+        measureViewport();
+      }
+    }
+
+    const focusedCode = focusedCodeRef.current;
+    if (focusedCode === null) return;
+    const stillPresent = rows.some((candidate) => candidate.symbol === focusedCode);
+    if (!stillPresent) {
+      focusedCodeRef.current = null;
+      return;
+    }
+    const root = table.current;
+    const tbody = root?.tBodies[0] ?? null;
+    const activeEl = document.activeElement;
+    const focusIsExternal =
+      activeEl !== null &&
+      activeEl !== document.body &&
+      activeEl !== document.documentElement &&
+      tbody !== null &&
+      !tbody.contains(activeEl);
+    if (focusIsExternal) return;
+    const targetButton = root?.querySelector<HTMLButtonElement>(
+      `tr[data-code="${CSS.escape(focusedCode)}"] button[data-result-row]`,
+    );
+    if (targetButton && document.activeElement !== targetButton) {
+      targetButton.focus({ preventScroll: true });
+    }
+  }, [screen.id, sort.key, sort.descending, rows, viewport.rowHeight, resolveScroller, measureViewport]);
 
   const computedExtra = useMemo(
     () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
@@ -404,7 +529,13 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
   const visibleRows = rows.slice(range.start, range.end);
 
   const lastIndex = columns.length - 1;
+  const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
   return <>
+  {diff?.announcement !== undefined && (
+    <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {diff.announcement}
+    </span>
+  )}
   <table
     ref={table}
     aria-label={`${screen.name} 결과`}
@@ -435,7 +566,8 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
         />
       ))}
     </colgroup>
-    <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}><tr title={RESULT_KEYS_HINT}>
+    <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}>
+      <tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
         <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal ${index === 0 ? "pl-3" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-3` : CELL_AFTER_FIRST}`}>
           <button
@@ -449,8 +581,38 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
           </button>
         </th>
       ))}
-    </tr></thead>
+      </tr>
+      {showExitedBar && diff && onPurgeExited && (
+        <tr data-exited-bar className="scr-diff-bar">
+          <td colSpan={columns.length} className="px-3 py-1">
+            <div className="flex items-center justify-between gap-2 text-row-sub text-text-2">
+              <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
+              <button
+                type="button"
+                data-chart-control
+                className="scr-purge-btn text-row-sub"
+                onClick={onPurgeExited}
+              >
+                이탈 제외
+              </button>
+            </div>
+          </td>
+        </tr>
+      )}
+    </thead>
     <tbody
+      onFocusCapture={(e) => {
+        if (e.target instanceof HTMLElement) {
+          const code = e.target.closest<HTMLTableRowElement>("tr[data-code]")?.dataset.code ?? null;
+          if (code !== null) focusedCodeRef.current = code;
+        }
+      }}
+      onBlurCapture={(e) => {
+        const tbody = table.current?.tBodies[0] ?? null;
+        if (e.relatedTarget instanceof Node && tbody !== null && !tbody.contains(e.relatedTarget)) {
+          focusedCodeRef.current = null;
+        }
+      }}
       onPointerDown={(e) => {
         pointerClickPending.current = e.button === 0;
         lastPointerPos.current = { x: e.clientX, y: e.clientY };
@@ -460,6 +622,12 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
       {topSpacerHeight > 0 && <tr aria-hidden="true" style={{ height: topSpacerHeight }}><td colSpan={columns.length} className="p-0" /></tr>}
       {visibleRows.map((row, offset) => {
         const rowIndex = range.start + offset;
+        const tracked = diff?.entries.get(row.symbol);
+        const diffKind = tracked?.status.kind ?? "active";
+        const showNewBadge = diffKind === "entered" && (diff?.showNewBadge ?? true);
+        const closeFlash = tracked?.flash?.close ?? null;
+        const changeRateFlash = tracked?.flash?.changeRate ?? null;
+        const flashTurn = tracked?.flash ? String(tracked.flash.seq % 2) : undefined;
         return (
           <ResultRow
             key={row.symbol}
@@ -475,6 +643,11 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
             activeExtra={activeExtra}
             showBars={showBars}
             maxes={maxes}
+            diffKind={diffKind}
+            showNewBadge={showNewBadge}
+            closeFlash={closeFlash}
+            changeRateFlash={changeRateFlash}
+            flashTurn={flashTurn}
             onSelect={onSelect}
             onOpenMenu={openMenu}
             onRowClick={handleRowClick}

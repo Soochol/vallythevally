@@ -301,6 +301,10 @@ export class IndicatorLayer {
     this.quotes.setActive(active);
   }
 
+  setReplayCursor(cursorMs: number | null): void {
+    this.quotes.setReplayCursor(cursorMs);
+  }
+
   applyLiveTrade(symbol: SymbolCode, tick: FeedTrade): boolean {
     return this.micro.applyLiveTrade(symbol, tick);
   }
@@ -838,6 +842,7 @@ export class IndicatorLayer {
     this.display = next;
     if (next.length > prev.length) {
       this.quotes.cover(next);
+      this.quotes.redrawWalls();
       this.micro.cover(next);
       this.investors.cover(next);
     }

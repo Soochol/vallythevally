@@ -170,16 +170,16 @@ test("같은 종류 창 둘이 든 미저장 본문은 그대로 열고 연동 �
 });
 
 test("창별 상태 셋은 서버 레이아웃과 미저장 본문에서 읽고 비어 있으면 필드를 두지 않는다", async () => {
-  const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2" }, { id: "screener", link: null, kind: "screener" }, { id: "book", link: "a", kind: "book", symbol: "000660" }, { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" }, { id: "trades", link: null, kind: "trades" }] };
+  const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } }, { id: "screener", link: null, kind: "screener" }, { id: "book", link: "a", kind: "book", symbol: "000660" }, { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" }, { id: "trades", link: null, kind: "trades" }] };
   const server = await restore(sources({ layouts: [stored] }));
   expect(server.layout.windows.slice(1)).toEqual([
-    { id: "watchlist", link: null, kind: "watchlist", list: "W2" },
+    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
     { id: "screener", link: null, kind: "screener" },
     { id: "book", link: "a", kind: "book", symbol: "000660" },
     { id: "order", link: null, kind: "order", venue: "nxt", symbol: "0000D0" },
     { id: "trades", link: null, kind: "trades" },
   ]);
-  const draft = draftWith({ id: "watchlist", link: null, kind: "watchlist", list: null }, { id: "screener", link: null, kind: "screener", screen: "S2" }, { id: "program", link: null, kind: "program", symbol: "005930" }, { id: "brokers", link: null, kind: "brokers", symbol: null, view: "list", cards: "numbers", boardScope: "all" });
+  const draft = draftWith({ id: "watchlist", link: null, kind: "watchlist", list: null, view: { arrange: "flow", columns: 1 } }, { id: "screener", link: null, kind: "screener", screen: "S2" }, { id: "program", link: null, kind: "program", symbol: "005930" }, { id: "brokers", link: null, kind: "brokers", symbol: null, view: "list", cards: "numbers", boardScope: "all" });
   const local = await restore(sources({ unsaved: { layout: unsaved("/api/layouts/L1", 11, draft) } }));
   expect(local.layout.windows.slice(1)).toEqual([
     { id: "watchlist", link: null, kind: "watchlist" },
@@ -197,6 +197,9 @@ test.each([
   ["호가주문의 지수 종목", { id: "order", link: null, kind: "order", venue: "krx", symbol: "IDX:101" }],
   ["문자열이 아닌 list", { id: "watchlist", link: null, kind: "watchlist", list: 7 }],
   ["빈 list", { id: "watchlist", link: null, kind: "watchlist", list: "" }],
+  ["모르는 관심종목 배치", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "grid", columns: 2 } }],
+  ["범위 밖 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: 5 } }],
+  ["문자열 숫자인 관심종목 열 수", { id: "watchlist", link: null, kind: "watchlist", view: { arrange: "flow", columns: "2" } }],
   ["순위 설정이 없는 순위 창", { id: "ranking", link: null, kind: "ranking" }],
   ["모르는 순위 종류", { id: "ranking", link: null, kind: "ranking", ranking: { kind: "nope" } }],
   ["객체가 아닌 순위 설정", { id: "ranking", link: null, kind: "ranking", ranking: "tradeAmount" }],
@@ -416,4 +419,27 @@ test("UiState에 crosshairSync가 없으면 활성 레이아웃이 기본값이�
   });
   expect(r.ui.prefs.crosshairSync).toEqual({ enabled: true, scope: "all" });
   expect(r.uiDirty).toBe(true);
+});
+
+test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되고 기본 view는 생략된다", async () => {
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [
+      cell({}),
+      { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+      { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+      { id: "watchlist-3", link: null, kind: "watchlist", view: { arrange: "flow", columns: 1 } },
+      { id: "watchlist-4", link: null, kind: "watchlist" },
+    ],
+  };
+  const r = await restore(sources({ layouts: [stored] }));
+  const wires = r.layout.windows.slice(1).map(toWireWindow);
+  expect(wires).toEqual([
+    { id: "watchlist", link: null, kind: "watchlist", list: "W2", view: { arrange: "flow", columns: 4 } },
+    { id: "watchlist-2", link: null, kind: "watchlist", view: { arrange: "flow", columns: "auto" } },
+    { id: "watchlist-3", link: null, kind: "watchlist" },
+    { id: "watchlist-4", link: null, kind: "watchlist" },
+  ]);
+  expect("view" in wires[2]!).toBe(false);
+  expect("view" in wires[3]!).toBe(false);
 });

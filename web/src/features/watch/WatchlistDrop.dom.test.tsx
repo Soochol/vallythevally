@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { SYMBOL_DRAG_MIME, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 import { useUiStore } from "../../stores/ui";
@@ -11,6 +12,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { WatchPanel } from "./Watchlist";
+import { setWindowWatchColumns } from "./watchView";
 
 function makeTransfer(payload: SymbolDragPayload) {
   const raw = JSON.stringify(payload);
@@ -32,6 +34,7 @@ function seedWatchlist(list: Watchlist, collapsedWatchGroups: string[] = []) {
 }
 
 beforeEach(() => {
+  useLayoutStore.getState().load(DEFAULT_LAYOUT);
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
     if (String(input).startsWith("/api/quotes")) return Response.json([]);
     return Response.json({});
@@ -191,4 +194,186 @@ test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추
   expect(sawDropLineFlash).toBe(false);
   expect(headBar.hasAttribute("data-drop-state")).toBe(false);
   expect(headBar.textContent).not.toContain("이미 있음");
+});
+
+function withElementMetrics(metrics: Readonly<Record<"clientWidth" | "clientHeight" | "scrollHeight", number | undefined>>, run: () => void) {
+  const entries = (Object.entries(metrics) as [keyof typeof metrics, number | undefined][])
+    .filter((entry): entry is [keyof typeof metrics, number] => entry[1] !== undefined);
+  const originals = entries.map(([prop]) => [prop, Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop)] as const);
+  for (const [prop, value] of entries) {
+    Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => value });
+  }
+  try {
+    run();
+  } finally {
+    for (const [prop, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, prop, descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, prop);
+    }
+  }
+}
+
+test("다열 흐름에서 마지막 열 빈 바닥에 외부 종목을 드롭하면 마지막 그룹 끝에 추가된다", () => {
+  const winId = windowId("watchlist");
+  setWindowWatchColumns(winId, 3);
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: ["005930", "000660", "086520"],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
+      { id: "g2", name: "2차전지", symbols: ["086520"] },
+    ],
+  });
+
+  withElementMetrics({ clientWidth: 960, clientHeight: 320, scrollHeight: undefined }, () => {
+    renderWithProviders(<WatchPanel id={winId} />);
+
+    const columns = document.querySelectorAll<HTMLElement>("[data-watch-column]");
+    expect(columns).toHaveLength(3);
+
+    const lastTail = columns[2]!.querySelector<HTMLElement>("[data-watch-column-tail]")!;
+    expect(lastTail.getAttribute("data-watch-column-tail")).toBe("g2");
+
+    const payload: SymbolDragPayload = { code: "035420", name: "NAVER", sourceWindow: null };
+    const dataTransfer = makeTransfer(payload);
+    act(() => { useSymbolDragStore.getState().start(payload); });
+
+    fireEvent.dragOver(lastTail, { dataTransfer });
+    expect(lastTail.getAttribute("data-symbol-drop-target")).toBe("column-tail");
+
+    fireEvent.drop(lastTail, { dataTransfer });
+    const saved = useWatchlistStore.getState().lists[0]!;
+    expect(saved.groups).toEqual([
+      { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
+      { id: "g2", name: "2차전지", symbols: ["086520", "035420"] },
+    ]);
+    expect(lastTail.hasAttribute("data-symbol-drop-target")).toBe(false);
+  });
+});
+
+test("다열 끌기 중 위아래 24px 가장자리에서 requestAnimationFrame으로 자동 스크롤하고 드롭 시 멈춘다", () => {
+  const winId = windowId("watchlist");
+  setWindowWatchColumns(winId, 2);
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: Array.from({ length: 30 }, (_, i) => String(100_000 + i)),
+    groups: [],
+  });
+
+  const rafQueue: FrameRequestCallback[] = [];
+  const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  });
+  const cancelSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+  try {
+    withElementMetrics({ clientWidth: 700, clientHeight: 200, scrollHeight: 1200 }, () => {
+      renderWithProviders(<WatchPanel id={winId} />);
+      const scroller = document.querySelector<HTMLElement>(".overflow-y-auto")!;
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 300,
+        left: 0,
+        right: 700,
+        width: 700,
+        height: 200,
+        x: 0,
+        y: 100,
+        toJSON: () => ({}),
+      });
+
+      const payload: SymbolDragPayload = { code: "035420", name: "NAVER", sourceWindow: windowId("ranking-1") };
+      const dataTransfer = makeTransfer(payload);
+      act(() => { useSymbolDragStore.getState().start(payload); });
+
+      const dispatchDragOverAt = (clientY: number) => {
+        const event = createEvent.dragOver(scroller, { dataTransfer });
+        Object.defineProperty(event, "clientY", { value: clientY });
+        fireEvent(scroller, event);
+      };
+
+      scroller.scrollTop = 100;
+      dispatchDragOverAt(295);
+      expect(rafQueue.length).toBeGreaterThan(0);
+      rafQueue.shift()!(16);
+      expect(scroller.scrollTop).toBeGreaterThan(100);
+
+      const afterDown = scroller.scrollTop;
+      dispatchDragOverAt(105);
+      rafQueue.shift()!(32);
+      expect(scroller.scrollTop).toBeLessThan(afterDown);
+
+      fireEvent.dragLeave(scroller, { relatedTarget: document.body });
+      expect(cancelSpy).toHaveBeenCalled();
+    });
+  } finally {
+    rafSpy.mockRestore();
+    cancelSpy.mockRestore();
+  }
+});
+
+test("4열 관심종목 창을 360px로 줄이면 1열로 폴백하지만 저장된 view는 유지되고 다시 넓히면 4열로 복원된다", () => {
+  const winId = windowId("watchlist");
+  setWindowWatchColumns(winId, 4);
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: Array.from({ length: 12 }, (_, i) => String(100_000 + i)),
+    groups: [],
+  });
+
+  const observers = new Set<ResizeObserverCallback>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class MockResizeObserver {
+      private readonly cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        observers.add(this.cb);
+      }
+      unobserve() {}
+      disconnect() {
+        observers.delete(this.cb);
+      }
+    },
+  );
+
+  let width = 1200;
+  const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+
+  const fireResize = () => {
+    act(() => {
+      for (const cb of observers) cb([], {} as ResizeObserver);
+    });
+  };
+
+  try {
+    const revBefore = useLayoutStore.getState().revision;
+    renderWithProviders(<WatchPanel id={winId} />);
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(4);
+
+    width = 360;
+    fireResize();
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(1);
+    const savedNarrow = useLayoutStore.getState().layout.windows.find((w) => w.id === winId);
+    expect(savedNarrow?.kind === "watchlist" ? savedNarrow.view : undefined).toEqual({ arrange: "flow", columns: 4 });
+    expect(useLayoutStore.getState().revision).toBe(revBefore);
+
+    width = 1200;
+    fireResize();
+    expect(document.querySelectorAll("[data-watch-column]")).toHaveLength(4);
+  } finally {
+    if (origWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", origWidth);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+    if (origHeight) Object.defineProperty(HTMLElement.prototype, "clientHeight", origHeight);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  }
 });

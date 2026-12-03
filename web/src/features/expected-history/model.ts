@@ -40,6 +40,7 @@ export interface ActiveAuctionSession {
   readonly fullLabel: string;
   readonly startSecond: number;
   readonly endSecond: number;
+  readonly endAt?: UnixSeconds;
   readonly remainingSec: number;
   readonly durationSec: number;
   readonly expectedSeries: readonly ViExpectedPoint[];
@@ -128,6 +129,7 @@ export function resolveActiveExpectedSession(
       fullLabel: auction.fullLabel,
       startSecond: auction.startSecond,
       endSecond: auction.endSecond,
+      endAt: auctionState.endAt,
       remainingSec,
       durationSec: Math.max(1, auction.endSecond - auction.startSecond),
       expectedSeries,

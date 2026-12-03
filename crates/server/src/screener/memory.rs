@@ -1,3 +1,6 @@
+#[path = "fold.rs"]
+pub(super) mod fold;
+
 use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::ops::Range;
@@ -28,6 +31,7 @@ pub struct Bar {
 }
 
 impl Bar {
+    #[cfg(test)]
     pub(super) fn field(&self, field: BarField) -> u64 {
         match field {
             BarField::Open => self.open,
@@ -108,6 +112,7 @@ impl Column {
         *self = widened;
     }
 
+    #[cfg(test)]
     pub(super) fn append_to(&self, range: Range<usize>, into: &mut Vec<u128>) {
         match self {
             Column::Narrow(values) => into.extend(values[range].iter().map(|&v| u128::from(v))),
@@ -268,8 +273,11 @@ pub struct Edition {
     index_closes: HashMap<(String, KstDate), f64>,
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
+    has_daily_micro: bool,
     minute_cutoffs: HashMap<StockCode, KstDate>,
     pattern_index: DetachedOnce<PatternIndex>,
+    base_calendars: [Cells; 3],
+    fold_cache: fold::FoldCache,
 }
 
 type MicroDays = Vec<(KstDate, [f64; 3])>;
@@ -330,10 +338,39 @@ impl Edition {
             None => (Vec::new(), std::array::from_fn(|_| PeriodBars::without_bars(stocks.len()))),
         };
         let [day, week, month, quarter, year] = bars;
+        let base_calendars = [
+            Cells::new(Period::Day, &calendar_days),
+            Cells::new(Period::Week, &calendar_days),
+            Cells::new(Period::Month, &calendar_days),
+        ];
         let index_closes = Self::load_index_closes(&tx)?;
-        let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
+        let (micro, micro_since, has_daily_micro) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
         let minute_cutoffs = load_minute_cutoffs(&tx)?;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, minute_cutoffs, pattern_index: DetachedOnce::default() })
+        Ok(Edition {
+            generation,
+            last_day,
+            listing_lost,
+            full_refetch,
+            pending_refetch,
+            persistent_mismatches,
+            mismatch_index,
+            calendar_days,
+            stocks,
+            index,
+            day,
+            week,
+            month,
+            quarter,
+            year,
+            index_closes,
+            micro,
+            micro_since,
+            has_daily_micro,
+            minute_cutoffs,
+            pattern_index: DetachedOnce::default(),
+            base_calendars,
+            fold_cache: fold::FoldCache::default(),
+        })
     }
 
     fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
@@ -346,12 +383,14 @@ impl Edition {
         .collect()
     }
 
-    fn load_micro(tx: &duckdb::Transaction, index: &HashMap<StockCode, usize>, stocks: usize, last_day: Option<KstDate>) -> Result<(Vec<MicroDays>, Option<KstDate>), StoreError> {
+    fn load_micro(tx: &duckdb::Transaction, index: &HashMap<StockCode, usize>, stocks: usize, last_day: Option<KstDate>) -> Result<(Vec<MicroDays>, Option<KstDate>, bool), StoreError> {
         let mut micro: Vec<MicroDays> = vec![Vec::new(); stocks];
         let mut since: Option<KstDate> = None;
+        let mut has_any = false;
         let mut stmt = tx.prepare("SELECT symbol, date, program_net_won, whale_net_won, vi_count FROM daily_micro ORDER BY symbol, date")?;
         let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Option<i64>>(3)?, row.get::<_, Option<i32>>(4)?)))?;
         for row in rows {
+            has_any = true;
             let (symbol, date, program, whale, vi) = row?;
             let Some(day) = KstDate::new(date / 10_000, (date / 100 % 100) as u8, (date % 100) as u8) else { continue };
             if last_day.is_some_and(|last| day > last) {
@@ -362,7 +401,7 @@ impl Edition {
             let value = |v: Option<i64>| v.map_or(f64::NAN, |v| v as f64);
             micro[stock].push((day, [value(program), value(whale), vi.map_or(f64::NAN, f64::from)]));
         }
-        Ok((micro, since))
+        Ok((micro, since, has_any))
     }
 
     fn load_stocks(tx: &duckdb::Transaction) -> Result<Vec<StoredStock>, StoreError> {
@@ -564,6 +603,10 @@ impl Edition {
         self.micro_since
     }
 
+    pub(super) fn has_daily_micro(&self) -> bool {
+        self.has_daily_micro
+    }
+
     pub(crate) fn delisted_count(&self, stocks: &[usize]) -> u32 {
         stocks.iter().filter(|&&s| self.stocks.get(s).is_some_and(|stock| stock.delisted_on.is_some())).count() as u32
     }
@@ -586,6 +629,22 @@ impl Edition {
 
     pub(crate) fn pattern_index_cell(&self) -> &DetachedOnce<PatternIndex> {
         &self.pattern_index
+    }
+
+    pub(super) fn fold_cache(&self) -> &fold::FoldCache {
+        &self.fold_cache
+    }
+
+    pub(super) fn base_cells(&self, period: CalendarPeriod) -> &Cells {
+        match period {
+            CalendarPeriod::Day => &self.base_calendars[0],
+            CalendarPeriod::Week => &self.base_calendars[1],
+            CalendarPeriod::Month => &self.base_calendars[2],
+        }
+    }
+
+    pub(super) fn last_bucket(&self, period: CalendarPeriod) -> Option<u32> {
+        self.base_cells(period).last_cell_u32()
     }
 }
 

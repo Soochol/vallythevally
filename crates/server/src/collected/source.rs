@@ -532,7 +532,10 @@ impl Collected {
         after: Option<&str>,
         now: KstTime,
     ) -> Result<DaySlice<crate::fresh_walls::FreshWallRow>, String> {
-        self.read_day::<FreshWallChanges>(|c| &c.fresh_walls, paths, DayQuery { stock, date, date_str, after, now }).await
+        if date > now.kst_date() {
+            return Ok(DaySlice::none(api::BookReplayCoverage::DayNotCollected));
+        }
+        self.read_flow_day::<FreshWallChanges>(|c| &c.fresh_walls, paths, DayQuery { stock, date, date_str, after, now }).await
     }
 
     pub async fn micro_days(self: &Arc<Self>, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<Vec<String>, String> {
@@ -615,6 +618,16 @@ impl Collected {
         if date != now.kst_date() {
             return Ok(DaySlice::none(api::BookReplayCoverage::DayNotCollected));
         }
+        self.read_flow_day(select, paths, DayQuery { stock, date, date_str, after, now }).await
+    }
+
+    async fn read_flow_day<K: CollectedKind>(
+        self: &Arc<Self>,
+        select: fn(&Self) -> &KindSource<K>,
+        paths: CollectorPaths,
+        query: DayQuery<'_>,
+    ) -> Result<DaySlice<K::View>, String> {
+        let DayQuery { stock, date, date_str, after, now } = query;
         let Some(shared_dir) = paths.shared_dir().map(Path::to_path_buf) else {
             return Ok(DaySlice::none(api::BookReplayCoverage::DayNotCollected));
         };
