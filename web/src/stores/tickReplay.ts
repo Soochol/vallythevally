@@ -154,23 +154,27 @@ function initialControl(start: TickReplayStart, prefs: ReplayPlaybackPrefs): Rep
   };
 }
 
+function samePlaybackMode(a: PlaybackMode, b: PlaybackMode): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "time" && b.kind === "time") {
+    return a.speed === b.speed && a.skipIdleMs === b.skipIdleMs;
+  }
+  if (a.kind === "tick" && b.kind === "tick") {
+    return a.rateHz === b.rateHz && a.filter === b.filter;
+  }
+  return false;
+}
+
 function sameControl(a: ReplayEngineControlState, b: ReplayEngineControlState): boolean {
   if (
     a.playing !== b.playing
     || a.buffering !== b.buffering
     || a.activeSecond !== b.activeSecond
     || a.loadedSpanCount !== b.loadedSpanCount
-    || a.mode.kind !== b.mode.kind
   ) {
     return false;
   }
-  if (a.mode.kind === "time" && b.mode.kind === "time") {
-    return a.mode.speed === b.mode.speed && a.mode.skipIdleMs === b.mode.skipIdleMs;
-  }
-  if (a.mode.kind === "tick" && b.mode.kind === "tick") {
-    return a.mode.rateHz === b.mode.rateHz && a.mode.filter === b.mode.filter;
-  }
-  return false;
+  return samePlaybackMode(a.mode, b.mode);
 }
 
 function clearBookReplayForTickReplay(): void {
@@ -183,16 +187,19 @@ export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
   const applyPrefs = (next: ReplayPlaybackPrefs) => {
     const store = get();
     if (next === store.playbackPrefs) return;
+    const prevMode = playbackModeFromPrefs(store.playbackPrefs);
     const mode = playbackModeFromPrefs(next);
+    const modeChanged = !samePlaybackMode(prevMode, mode);
     if (store.state.kind === "active" && store.state.engine === null) {
-      set({
-        playbackPrefs: next,
-        state: { ...store.state, control: { ...store.state.control, mode } },
-      });
+      set(
+        modeChanged
+          ? { playbackPrefs: next, state: { ...store.state, control: { ...store.state.control, mode } } }
+          : { playbackPrefs: next },
+      );
       return;
     }
     set({ playbackPrefs: next });
-    if (store.state.kind === "active" && store.state.engine !== null) {
+    if (modeChanged && store.state.kind === "active" && store.state.engine !== null) {
       store.state.engine.setMode(mode);
     }
   };

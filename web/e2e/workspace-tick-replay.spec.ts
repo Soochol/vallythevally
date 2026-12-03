@@ -751,7 +751,7 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await settingsPopover.getByRole("button", { name: "30x", exact: true }).click();
   await expect(speedValue).toHaveText("30x");
 
-  await settingsPopover.getByTestId("tick-replay-mode-switch").getByRole("button", { name: "틱 기준", exact: true }).click();
+  await settingsPopover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
   await expect(speedValue).toHaveText("5틱/s");
   await settingsPopover.getByRole("button", { name: "15틱/s", exact: true }).click();
   await expect(speedValue).toHaveText("15틱/s");

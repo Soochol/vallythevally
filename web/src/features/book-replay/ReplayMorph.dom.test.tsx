@@ -21,10 +21,10 @@ import {
   hasActiveReplayOption,
   parseJumpClockSec,
   type ReplayBarState,
-  ReplayDesktopBar,
   sessionPillFor,
   speedChipLabel,
-} from "./TickReplayToolbar";
+} from "./replayControls";
+import { ReplayDesktopBar } from "./TickReplayToolbar";
 
 function makeTarget(overrides: Partial<ExploreReplayTarget> = {}): ExploreReplayTarget {
   return {
@@ -309,7 +309,17 @@ describe("ReplayDesktopBar", () => {
     expect(fake.stepTick).toHaveBeenNthCalledWith(3, -1);
     expect(fake.stepTick).toHaveBeenNthCalledWith(4, 1);
 
-    fireEvent.click(within(screen.getByTestId("tick-replay-mode-switch")).getByRole("button", { name: "틱 기준" }));
+    const modeSwitch = screen.getByTestId("tick-replay-mode-switch");
+    const timeRadio = within(modeSwitch).getByRole("radio", { name: "시간 기준" });
+    const tickRadio = within(modeSwitch).getByRole("radio", { name: "틱 기준" });
+    expect(timeRadio.getAttribute("aria-checked")).toBe("true");
+    fireEvent.keyDown(timeRadio, { key: "ArrowRight" });
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
+
+    fireEvent.keyDown(popover, { code: "KeyM", key: "m" });
+    expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "time", speed: 10, skipIdleMs: DEFAULT_SKIP_IDLE_MS });
+
+    fireEvent.click(tickRadio);
     expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 5, filter: "all" });
 
     const tickModeActive = makeActiveTick(fake.engine, {
@@ -328,7 +338,7 @@ describe("ReplayDesktopBar", () => {
     expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 15, filter: "all" });
 
     const filterGroup = screen.getByTestId("tick-replay-filter");
-    fireEvent.click(within(filterGroup).getByRole("button", { name: "체결" }));
+    fireEvent.click(within(filterGroup).getByRole("radio", { name: "체결" }));
     expect(fake.setMode).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 15, filter: "trade" });
 
     const filteredActive = makeActiveTick(fake.engine, {
@@ -464,5 +474,23 @@ describe("ReplayMorph", () => {
 
     rerenderMode("idle");
     expect(document.activeElement).toBe(idleBtn);
+  });
+
+  test("재생 설정 팝오버가 열린 상태에서 explore→tick 전환 시 팝오버 내부 포커스를 빼앗지 않는다", () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 100, 30)] as unknown as DOMRectList);
+
+    const { rerenderMode } = renderMorph("explore");
+    fireEvent.click(screen.getByTestId("tick-replay-speed-trigger"));
+    const popover = screen.getByTestId("tick-replay-settings-popover");
+    const activeBefore = document.activeElement;
+    expect(activeBefore).not.toBeNull();
+    expect(popover.contains(activeBefore)).toBe(true);
+
+    const fake = makeFakeEngine();
+    useTickReplayStore.setState({ state: makeActiveTick(fake.engine) });
+    rerenderMode("tick");
+
+    expect(screen.getByTestId("tick-replay-settings-popover")).toBeTruthy();
+    expect(popover.contains(document.activeElement)).toBe(true);
   });
 });

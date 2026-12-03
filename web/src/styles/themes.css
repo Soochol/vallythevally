@@ -186,7 +186,8 @@
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-layer {
-  padding-inline: var(--size-6) var(--size-5);
+  --replay-pad-start: var(--size-6);
+  --replay-pad-end: var(--size-5);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-btn,
@@ -648,7 +649,8 @@
 }
 
 [data-style="glass"] .desktop-topbar .replay-layer {
-  padding-inline: var(--size-6) var(--size-5);
+  --replay-pad-start: var(--size-6);
+  --replay-pad-end: var(--size-5);
 }
 
 [data-style="glass"] .desktop-topbar .replay-btn,
@@ -1278,4 +1280,17 @@
 [data-style="forest"][data-theme="light"] [aria-current="true"] .rate-badge[data-direction="down"],
 [data-style="forest"][data-theme="light"] [aria-selected="true"] .rate-badge[data-direction="down"] {
   background: color-mix(in srgb, var(--down) 12%, var(--surface));
+}
+
+@media (width < 64rem) {
+  :is([data-style="bento"], [data-style="carbon"], [data-style="glass"], [data-style="forest"]) .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item {
+    padding-inline: var(--size-5);
+  }
+}
+
+@media (width < 52rem) {
+  :is([data-style="bento"], [data-style="carbon"], [data-style="glass"], [data-style="forest"]) .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item {
+    min-width: var(--size-20);
+    padding-inline: var(--size-4);
+  }
 }

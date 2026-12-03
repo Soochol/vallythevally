@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/chart/time";
 import { encodeHogaSpan } from "../src/features/replay-core/hogaDecode";
 import { installChartProbe } from "./chart-probe";
+import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
 import { PHONE_LANDSCAPE } from "./phone";
 
@@ -145,7 +146,7 @@ const SPAN_540_BYTES = new Uint8Array(
   }),
 );
 
-function seedReplayScenario(scenario: Scenario) {
+function seedReplayScenario(scenario: Scenario, options?: { archive?: boolean; mock?: boolean }) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SETTINGS },
@@ -157,13 +158,30 @@ function seedReplayScenario(scenario: Scenario) {
     revision: layout.revision + 1,
   });
 
+  if (options?.mock) {
+    scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, environment: "mock" };
+    scenario.reply((url) => url.pathname === "/api/system/settings", {
+      body: { ...DEFAULT_SYSTEM_SETTINGS, environment: "mock" },
+    });
+  }
+
+  const meta = options?.archive ? { ...REPLAY_META, venueScope: "krx_archive" as const } : REPLAY_META;
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   scenario.reply(`/api/symbols/${CODE}/book-replay/days`, { body: { symbol: CODE, days: [DATE] } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
-    body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, covered: [[540, 545]], books: [], trades: [] },
+    body: {
+      symbol: CODE,
+      date: DATE,
+      coverage: "collected",
+      previousClose: 70_000,
+      covered: [[540, 545]],
+      books: [],
+      trades: [],
+      ...(options?.archive ? { venueScope: "krx_archive" as const } : {}),
+    },
   });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/meta` && url.searchParams.get("date") === DATE, {
-    body: REPLAY_META,
+    body: meta,
   });
   scenario.reply(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay/span` && url.searchParams.get("date") === DATE && url.searchParams.get("startMinute") === "540",
@@ -336,15 +354,25 @@ test("상단 바 호가 복기 버튼이 컴팩트 고정폭 통합 툴바로 �
   await expect(morphToolbar.getByTestId("tick-replay-option-dot")).toBeVisible();
   await assertZeroDelta("skip idle on");
 
-  await popover.getByTestId("tick-replay-mode-switch").getByRole("button", { name: "틱 기준", exact: true }).click();
+  await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
   await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
   await expect(morphToolbar.getByTestId("tick-replay-option-dot")).toHaveCount(0);
   await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
   await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
-  await popover.getByTestId("tick-replay-filter").getByRole("button", { name: "체결", exact: true }).click();
+  await popover.getByTestId("tick-replay-filter").getByRole("radio", { name: "체결", exact: true }).click();
   await expect(morphToolbar.getByTestId("tick-replay-option-dot")).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-label", / 1분$/);
   await assertZeroDelta("tick mode & filter");
+
+  await page.keyboard.press("KeyM");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("10x");
+  const skipIdleBtn = popover.getByTestId("tick-replay-skip-idle");
+  await skipIdleBtn.focus();
+  await page.keyboard.press("Space");
+  await expect(skipIdleBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(morphToolbar.getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+  await page.keyboard.press("KeyM");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
 
   await page.keyboard.press("Escape");
   await expect(popover).toHaveCount(0);
@@ -407,7 +435,7 @@ test("상단 바 호가 복기 버튼이 컴팩트 고정폭 통합 툴바로 �
   expect(await readDurations()).toEqual({ morph: "0s", idle: "0s", bar: "0s", layer: "0s", speedTrigger: "0s", search: "0s", clock: "0s" });
 });
 
-for (const [width, expectedReplayW] of [[1920, 440], [1280, 320], [1024, 240], [832, 212], [768, 204]] as const) {
+for (const [width, expectedReplayW] of [[1920, 440], [1280, 320], [1024, 240], [832, 224], [768, 220]] as const) {
   test(`${width}px 폭의 idle·explore·tick 상태에서 상단 바와 복기 툴바가 넘치지 않고 검색창과 폭·재생 버튼 x가 유지된다`, async ({ page, scenario }) => {
     seedReplayScenario(scenario);
     await page.setViewportSize({ width, height: 900 });
@@ -509,7 +537,7 @@ for (const [width, expectedReplayW] of [[1920, 440], [1280, 320], [1024, 240], [
     await expect(popover).toBeVisible();
     await expect(popover.getByTestId("tick-replay-pop-step-prev")).toBeVisible();
     await expect(popover.getByTestId("tick-replay-pop-step-next")).toBeVisible();
-    await popover.getByTestId("tick-replay-mode-switch").getByRole("button", { name: "틱 기준", exact: true }).click();
+    await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
     await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
     await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
     await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
@@ -538,6 +566,117 @@ for (const [width, expectedReplayW] of [[1920, 440], [1280, 320], [1024, 240], [
     await expect(clock).toBeVisible();
   });
 }
+
+for (const variant of [
+  { name: "bento-dark 768px", width: 768, expectedReplayW: 220, theme: "bento-dark", mock: false, archive: true },
+  { name: "editorial MockBadge 832px", width: 832, expectedReplayW: 224, theme: null, mock: true, archive: true },
+  { name: "editorial MockBadge 768px", width: 768, expectedReplayW: 220, theme: null, mock: true, archive: true },
+  { name: "bento-dark MockBadge 768px", width: 768, expectedReplayW: 220, theme: "bento-dark", mock: true, archive: true },
+] as const) {
+  test(`${variant.name}에서 KRX 단독·15틱/s 조합도 수축·겹침·잘림 없이 0px 오버플로우를 지킨다`, async ({ page, scenario }) => {
+    seedReplayScenario(scenario, { archive: variant.archive, mock: variant.mock });
+    if (variant.theme) {
+      await page.addInitScript((theme) => {
+        localStorage.setItem("vally.theme", theme);
+      }, variant.theme);
+    }
+    await page.setViewportSize({ width: variant.width, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+    const replay = bar.getByRole("button", { name: "호가 복기", exact: true });
+    const morphToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
+
+    if (variant.mock) {
+      await expect(bar.locator(".mock-badge")).toBeVisible();
+    }
+
+    await replay.click();
+    await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
+    await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+
+    await hoverCollectedBar(page, at(9, 2));
+    await expect(morphToolbar.getByTestId("tick-replay-play")).toBeEnabled();
+    await page.keyboard.press("Space");
+    await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
+    await expect(morphToolbar.getByTestId("tick-replay-archive-badge")).toBeVisible();
+
+    const trigger = morphToolbar.getByTestId("tick-replay-speed-trigger");
+    await trigger.click();
+    const popover = page.getByTestId("tick-replay-settings-popover");
+    await expect(popover).toBeVisible();
+    await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
+    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
+    await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
+    await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+
+    const geom = await measureMorphGeometry(page);
+    expect(Math.round(geom.morphW)).toBe(variant.expectedReplayW);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await morphToolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+
+    const layout = await morphToolbar.evaluate((toolbar) => {
+      const stack = toolbar.querySelector<HTMLElement>(".replay-stack")!;
+      const l2 = toolbar.querySelector<HTMLElement>(".replay-stack-l2")!;
+      const speedTrigger = toolbar.querySelector<HTMLElement>('[data-testid="tick-replay-speed-trigger"]')!;
+      const speedVal = toolbar.querySelector<HTMLElement>('[data-testid="tick-replay-speed-value"]')!;
+      const sr = stack.getBoundingClientRect();
+      const tr = speedTrigger.getBoundingClientRect();
+      return {
+        overlap: sr.right - tr.left,
+        l2Overflow: l2.scrollWidth - l2.clientWidth,
+        speedOverflow: speedVal.scrollWidth - speedVal.clientWidth,
+      };
+    });
+    expect(layout.overlap).toBeLessThanOrEqual(0.5);
+    expect(layout.l2Overflow).toBeLessThanOrEqual(0);
+    expect(layout.speedOverflow).toBeLessThanOrEqual(0);
+  });
+}
+
+test("재생 설정 팝오버는 모프 전환 중 클릭 및 배속 라벨 폭 변경 뒤에도 트리거 앵커에 정렬된다", async ({ page, scenario }) => {
+  seedReplayScenario(scenario);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+  const replay = bar.getByRole("button", { name: "호가 복기", exact: true });
+  const morphToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
+  const trigger = morphToolbar.getByTestId("tick-replay-speed-trigger");
+  const popover = page.getByTestId("tick-replay-settings-popover");
+
+  await replay.click();
+  await trigger.click();
+  await expect(popover).toBeVisible();
+  await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+
+  const measureDrift = () =>
+    page.evaluate(() => {
+      const btn = document.querySelector<HTMLElement>('.desktop-topbar [data-testid="tick-replay-speed-trigger"]')!;
+      const pop = document.querySelector<HTMLElement>('[data-testid="tick-replay-settings-popover"]')!;
+      const br = btn.getBoundingClientRect();
+      const pr = pop.getBoundingClientRect();
+      const expectedLeft = Math.max(8, Math.min(br.left, window.innerWidth - pr.width - 8));
+      return {
+        leftDelta: Math.abs(pr.left - expectedLeft),
+        topDelta: Math.abs(pr.top - (br.bottom + 8)),
+      };
+    });
+
+  await expect.poll(async () => (await measureDrift()).leftDelta).toBeLessThan(1);
+  await expect.poll(async () => (await measureDrift()).topDelta).toBeLessThan(1);
+
+  await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("5틱/s");
+  await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
+
+  await expect.poll(async () => (await measureDrift()).leftDelta).toBeLessThan(1);
+  await expect.poll(async () => (await measureDrift()).topDelta).toBeLessThan(1);
+});
 
 test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 통합 고정칸 탐색·틱 툴바와 스크러버에 진입하고 재생 버튼 x가 0px로 유지된다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);

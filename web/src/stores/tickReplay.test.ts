@@ -268,6 +268,12 @@ describe("useTickReplayStore", () => {
     const callsBeforeNoopTime = setModeSpy.mock.calls.length;
     useTickReplayStore.getState().setTimeSpeed(2);
     expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopTime);
+    const stateBeforeInactiveRate = useTickReplayStore.getState().state;
+    useTickReplayStore.getState().setTickRate(30);
+    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopTime);
+    expect(useTickReplayStore.getState().state).toBe(stateBeforeInactiveRate);
+    expect(useTickReplayStore.getState().playbackPrefs.tickRateHz).toBe(30);
+
     useTickReplayStore.getState().setTimeSpeed(10);
     expect(setModeSpy).toHaveBeenLastCalledWith({
       kind: "time",
@@ -277,12 +283,17 @@ describe("useTickReplayStore", () => {
 
     useTickReplayStore.getState().setPlaybackKind("tick");
     const callsBeforeNoopRate = setModeSpy.mock.calls.length;
-    useTickReplayStore.getState().setTickRate(15);
-    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopRate);
     useTickReplayStore.getState().setTickRate(30);
+    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopRate);
+    const stateBeforeInactiveSpeed = useTickReplayStore.getState().state;
+    useTickReplayStore.getState().setTimeSpeed(5);
+    expect(setModeSpy).toHaveBeenCalledTimes(callsBeforeNoopRate);
+    expect(useTickReplayStore.getState().state).toBe(stateBeforeInactiveSpeed);
+    expect(useTickReplayStore.getState().playbackPrefs.timeSpeed).toBe(5);
+    useTickReplayStore.getState().setTickRate(15);
     expect(setModeSpy).toHaveBeenLastCalledWith({
       kind: "tick",
-      rateHz: 30,
+      rateHz: 15,
       filter: "book",
     });
   });
