@@ -1,15 +1,22 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
-use contract::feed::{BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, MinuteBar, MinuteBars, PrintVenue, SourceState, TradePrint, TradeSide};
+use contract::feed::{
+    AfterHoursState, BookLevel, BookState, BrokerRow, ExpectedFill, FeedChannel, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MinuteBar, MinuteBars,
+    PrintVenue, ProgramRow, SourceState, TradePrint, TradeSide, ViDirection, ViMarket, ViRow,
+};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{BarWants, Normalizer, StreamSession, desired_feeds, forward, serves};
+use domain::{KstDate, KstTime, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
+use feed_ingest::broker::{BarWants, Normalizer, StreamSession, ViWants, desired_feeds, forward, serves};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
 use server::kiwoom::stream::KiwoomSeats;
-use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealTick, SeatRules, StreamEvent, StreamKind};
+use server::market_source::stream::{
+    self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealProgramTrade, RealTick, SeatRules, StreamEvent,
+    StreamKind,
+};
+use server::market_source::vi::{ViAlert, ViDirection as SourceViDirection, ViHistory, ViMarket as SourceViMarket, ViSignal};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Duration, sleep};
 
@@ -170,17 +177,37 @@ fn demand_becomes_one_registration_per_symbol_and_kind() {
         demand("005930", FeedChannel::Trades, FeedVenue::Combined),
         demand("005930", FeedChannel::Trades, FeedVenue::Krx),
         demand("005930", FeedChannel::Book, FeedVenue::Krx),
+        demand("005930", FeedChannel::Program, FeedVenue::Combined),
+        demand("005930", FeedChannel::Brokers, FeedVenue::Combined),
+        demand("005930", FeedChannel::AfterHours, FeedVenue::Combined),
         demand("005930", FeedChannel::Quote, FeedVenue::Combined),
-        demand("IDX:001", FeedChannel::Trades, FeedVenue::Combined),
+        demand("IDX:001", FeedChannel::Index, FeedVenue::Combined),
+        DemandKey::vi(),
     ]);
     let samsung = Symbol::parse("005930").unwrap();
     let kospi = Symbol::parse("IDX:001").unwrap();
-    let expected: DesiredFeeds = [(samsung, BTreeSet::from([StreamKind::Trades, StreamKind::Book(Venue::Krx)])), (kospi, BTreeSet::from([StreamKind::Index]))].into_iter().collect();
+    let expected: DesiredFeeds = [
+        (samsung, BTreeSet::from([StreamKind::Trades, StreamKind::Book(Venue::Krx), StreamKind::Program, StreamKind::Brokers, StreamKind::AfterHours])),
+        (kospi, BTreeSet::from([StreamKind::Index])),
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(desired_feeds(&desired), expected);
 }
 
 struct Recording {
     desired: watch::Sender<DesiredFeeds>,
+    histories: Mutex<VecDeque<Option<Vec<ViAlert>>>>,
+}
+
+impl Recording {
+    fn new(desired: watch::Sender<DesiredFeeds>) -> Recording {
+        Recording { desired, histories: Mutex::new(VecDeque::new()) }
+    }
+
+    fn with_histories(desired: watch::Sender<DesiredFeeds>, histories: impl IntoIterator<Item = Option<Vec<ViAlert>>>) -> Recording {
+        Recording { desired, histories: Mutex::new(histories.into_iter().collect()) }
+    }
 }
 
 impl MarketStream for Recording {
@@ -194,6 +221,11 @@ impl MarketStream for Recording {
 
     fn watch_desired(&self) -> watch::Receiver<DesiredFeeds> {
         self.desired.subscribe()
+    }
+
+    fn vi_history(&self) -> Option<ViHistory> {
+        let next = self.histories.lock().unwrap().pop_front()?;
+        Some(Box::pin(async move { next }))
     }
 }
 
@@ -209,9 +241,11 @@ impl SessionFactory for BrokerFactory {
         let (stream_tx, stream_rx) = mpsc::channel(64);
         let desired = watch::channel(DesiredFeeds::new()).0;
         self.lanes.lock().unwrap().push((key.name.clone(), stream_tx, desired.subscribe()));
+        let stream = Arc::new(Recording::new(desired));
         let wants = BarWants::default();
-        forward(key.name.clone(), stream_rx, events, wants.clone(), NxtListing::default());
-        Box::new(StreamSession::new(Recording { desired }, wants))
+        let vi_wants = ViWants::default();
+        forward(key.name.clone(), stream.clone(), stream_rx, events, wants.clone(), vi_wants.clone(), NxtListing::default());
+        Box::new(StreamSession::new(stream, wants, vi_wants))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
@@ -232,7 +266,8 @@ async fn a_halted_broker_stream_moves_its_symbols_to_the_spare_end_to_end() {
     let factory = BrokerFactory::default();
     let (outlet, mut out) = mpsc::channel(64);
     let keys = vec![KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 }, KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 }];
-    let (commands, _task) = spawn(IngestConfig::default(), keys, factory.clone(), outlet);
+    let config = IngestConfig { always: BTreeSet::new(), ..IngestConfig::default() };
+    let (commands, _task) = spawn(config, keys, factory.clone(), outlet);
     let samsung = demand("005930", FeedChannel::Trades, FeedVenue::Combined);
     commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![samsung.clone()] })).await.unwrap();
     sleep(Duration::from_millis(1)).await;
@@ -271,13 +306,32 @@ fn brokers_serve_only_what_they_can_deliver() {
     assert!(serves(Broker::Kiwoom, &demand("005930", FeedChannel::Bars, FeedVenue::Nxt)));
     assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Trades, FeedVenue::Combined)), "지수 가격은 계약 단위(원)에 담기지 않는다");
     assert!(!serves(Broker::Kiwoom, &demand("ABCDEFG", FeedChannel::Trades, FeedVenue::Combined)));
+
+    assert!(serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Index, FeedVenue::Krx)));
+    assert!(!serves(Broker::Kis, &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Index, FeedVenue::Combined)));
+
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+        assert!(serves(Broker::Kiwoom, &demand("005930", channel, FeedVenue::Combined)));
+        assert!(!serves(Broker::Kiwoom, &demand("005930", channel, FeedVenue::Krx)));
+        assert!(!serves(Broker::Kiwoom, &demand("005930", channel, FeedVenue::Nxt)));
+        assert!(!serves(Broker::Kis, &demand("005930", channel, FeedVenue::Combined)));
+        assert!(!serves(Broker::Kiwoom, &demand("IDX:001", channel, FeedVenue::Combined)));
+    }
+
+    assert!(serves(Broker::Kiwoom, &DemandKey::vi()));
+    assert!(!serves(Broker::Kis, &DemandKey::vi()));
+    assert!(!serves(Broker::Kiwoom, &demand("VI:ALL", FeedChannel::Vi, FeedVenue::Krx)));
+    assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Vi, FeedVenue::Combined)));
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
     let (stream_tx, stream_rx) = mpsc::channel(4);
     let (events, mut received) = mpsc::channel(4);
-    let task = forward(KeyName("live".into()), stream_rx, events, BarWants::default(), NxtListing::default());
+    let stream = Arc::new(Recording::new(watch::channel(DesiredFeeds::new()).0));
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, BarWants::default(), ViWants::default(), NxtListing::default());
     drop(stream_tx);
     task.await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
@@ -354,7 +408,22 @@ fn during_a_vi_the_book_expected_fill_carries_until_the_vi_is_released() {
         triggered: TimeOfDay::hms(10, 0, 0).unwrap(),
         released,
     };
-    assert!(normalizer.push(StreamEvent::Vi { signal: server::market_source::vi::ViSignal::Alert(alert(None)), received_at: kst(10, 0, 1) }).is_empty());
+    assert_eq!(
+        normalizer.push(StreamEvent::Vi { signal: ViSignal::Alert(alert(None)), received_at: kst(10, 0, 1) }),
+        vec![SessionEvent::Data(MarketData::Vi {
+            reset: false,
+            rows: vec![ViRow {
+                code: "005930".into(),
+                market: ViMarket::Krx,
+                active: true,
+                direction: None,
+                trigger_price: None,
+                base: None,
+                triggered_at_ms: Some(ms(10, 0, 0)),
+                released_at_ms: None,
+            }],
+        })]
+    );
     let fill = Some(ExpectedFill { price: 72_000, quantity: 7 });
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 2), Some((72_000, 7))))), vec![(FeedVenue::Krx, ms(10, 0, 2), fill)]);
     assert_eq!(books(&normalizer.push(plain_book(Venue::Krx, (10, 0, 3), None))), vec![(FeedVenue::Krx, ms(10, 0, 3), fill)]);
@@ -435,4 +504,310 @@ fn an_nxt_listed_symbol_sends_the_after_market_expected_fill_to_its_nxt_book() {
     let fill = Some(ExpectedFill { price: 70_900, quantity: 3 });
     assert_eq!(books(&normalizer.push(expected_quote((15, 32, 5), 70_900, 3))), vec![(FeedVenue::Nxt, ms(15, 32, 5), fill)]);
     assert_eq!(books(&normalizer.push(plain_book(Venue::Nxt, (15, 32, 9), None))), vec![(FeedVenue::Nxt, ms(15, 32, 9), fill)]);
+}
+
+fn vi_alert(symbol: &str, market: SourceViMarket, triggered: (u32, u32, u32), released: Option<(u32, u32, u32)>) -> ViAlert {
+    ViAlert {
+        code: StockCode::parse(symbol).unwrap(),
+        market,
+        direction: Some(SourceViDirection::Up),
+        trigger_price: Some(won_price(88_100)),
+        static_base: Some(won_price(80_000)),
+        triggered: TimeOfDay::hms(triggered.0, triggered.1, triggered.2).unwrap(),
+        released: released.map(|(h, m, s)| TimeOfDay::hms(h, m, s).unwrap()),
+    }
+}
+
+#[test]
+fn index_ticks_normalize_to_index_state_without_trades_or_bars() {
+    let (_wants, mut normalizer) = wanting(&[("IDX:001", FeedVenue::Combined)]);
+    let with_day = StreamEvent::Tick {
+        tick: RealTick {
+            symbol: Symbol::parse("IDX:001").unwrap(),
+            hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
+            price: Price::from_centi(260_155).unwrap(),
+            qty: Volume(120),
+            exchange: None,
+            day: Some(DayTotals { change_centi: -1_234, cumulative: Volume(45_678), traded_million_won: None }),
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side: None,
+        },
+        received_at: received_at(),
+    };
+    assert_eq!(
+        normalizer.push(with_day),
+        vec![SessionEvent::Data(MarketData::Index {
+            symbol: code("IDX:001"),
+            state: IndexState { at_ms: at_ms(), level_centi: 260_155, change_centi: Some(-1_234), cumulative_volume: 45_678 },
+        })]
+    );
+
+    let without_day = StreamEvent::Tick {
+        tick: RealTick {
+            symbol: Symbol::parse("IDX:101").unwrap(),
+            hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
+            price: Price::from_centi(85_010).unwrap(),
+            qty: Volume(5),
+            exchange: None,
+            day: None,
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side: None,
+        },
+        received_at: received_at(),
+    };
+    assert_eq!(
+        normalizer.push(without_day),
+        vec![SessionEvent::Data(MarketData::Index {
+            symbol: code("IDX:101"),
+            state: IndexState { at_ms: at_ms(), level_centi: 85_010, change_centi: None, cumulative_volume: 0 },
+        })]
+    );
+}
+
+#[test]
+fn program_broker_and_after_hours_events_normalize_to_their_channels() {
+    let mut normalizer = Normalizer::default();
+    let samsung = Symbol::parse("005930").unwrap();
+    let program = StreamEvent::Program {
+        row: RealProgramTrade {
+            symbol: samsung,
+            hhmmss: TimeOfDay::hms(9, 30, 1).unwrap(),
+            price: Some(won_price(71_500)),
+            sell_qty: Volume(1_000),
+            sell_amount_million_won: 71,
+            buy_qty: Volume(2_500),
+            buy_amount_million_won: 178,
+            net_buy_qty: 1_500,
+            net_buy_qty_change: 250,
+            net_buy_amount_million_won: 107,
+            net_buy_amount_change_million_won: 18,
+        },
+        received_at: received_at(),
+    };
+    assert_eq!(
+        normalizer.push(program),
+        vec![SessionEvent::Data(MarketData::Program {
+            symbol: code("005930"),
+            rows: vec![ProgramRow {
+                at_ms: at_ms(),
+                price: Some(71_500),
+                sell_qty: 1_000,
+                sell_amount_mw: 71,
+                buy_qty: 2_500,
+                buy_amount_mw: 178,
+                net_qty: 1_500,
+                net_qty_change: 250,
+                net_amount_mw: 107,
+                net_amount_change_mw: 18,
+            }],
+        })]
+    );
+
+    let many_sells: Vec<BrokerEntry> = (0..12)
+        .map(|i| BrokerEntry {
+            member_code: format!("가{i:010}"),
+            member_name: "미래에셋증권".repeat(5),
+            cumulative_qty: Volume(100 + i),
+            change_qty: -(i as i64),
+        })
+        .collect();
+    let broker_event = StreamEvent::Broker {
+        snapshot: BrokerSnapshot {
+            symbol: samsung,
+            sells: many_sells,
+            buys: vec![BrokerEntry { member_code: "001".into(), member_name: "키움".into(), cumulative_qty: Volume(500), change_qty: 50 }],
+            foreign_est_net_qty: Some(-300),
+            foreign_est_net_change: Some(15),
+        },
+        received_at: received_at(),
+    };
+    let emitted = normalizer.push(broker_event);
+    assert_eq!(emitted.len(), 1);
+    let SessionEvent::Data(MarketData::Brokers { symbol, state }) = &emitted[0] else {
+        panic!("expected Brokers");
+    };
+    assert_eq!(symbol, &code("005930"));
+    assert_eq!(state.at_ms, received_at().unix() * 1000);
+    assert_eq!(state.sells.len(), MAX_BROKER_ROWS);
+    assert!(state.sells.iter().all(|row| row.code.is_ascii() && row.code.len() <= MAX_BROKER_CODE_BYTES && row.name.len() <= MAX_BROKER_NAME_BYTES));
+    assert_eq!(
+        state.buys,
+        vec![BrokerRow { code: "001".into(), name: "키움".into(), cumulative_qty: 500, change_qty: 50 }]
+    );
+    assert_eq!(state.foreign_net, Some(-300));
+    assert_eq!(state.foreign_change, Some(15));
+
+    let after_hours = StreamEvent::AfterHours {
+        totals: AfterHoursTotals {
+            symbol: samsung,
+            hhmmss: TimeOfDay::hms(15, 45, 0).unwrap(),
+            total_ask_qty: Volume(12_345),
+            total_bid_qty: Volume(67_890),
+        },
+        received_at: kst(15, 45, 1),
+    };
+    assert_eq!(
+        normalizer.push(after_hours),
+        vec![SessionEvent::Data(MarketData::AfterHours {
+            symbol: code("005930"),
+            state: AfterHoursState { at_ms: ms(15, 45, 0), total_ask: 12_345, total_bid: 67_890 },
+        })]
+    );
+}
+
+#[test]
+fn vi_alerts_expiry_and_day_rollover_emit_updates_and_reset() {
+    let mut normalizer = Normalizer::default();
+    let trigger = vi_alert("005930", SourceViMarket::Krx, (10, 0, 0), None);
+    let expected_active = ViRow {
+        code: "005930".into(),
+        market: ViMarket::Krx,
+        active: true,
+        direction: Some(ViDirection::Up),
+        trigger_price: Some(88_100),
+        base: Some(80_000),
+        triggered_at_ms: Some(ms(10, 0, 0)),
+        released_at_ms: None,
+    };
+    assert_eq!(
+        normalizer.push(StreamEvent::Vi { signal: ViSignal::Alert(trigger), received_at: kst(10, 0, 1) }),
+        vec![SessionEvent::Data(MarketData::Vi { reset: false, rows: vec![expected_active] })]
+    );
+    assert!(
+        normalizer.push(StreamEvent::Vi { signal: ViSignal::Alert(trigger), received_at: kst(10, 0, 2) }).is_empty(),
+        "중복 발동 알림은 다시 보내지 않는다"
+    );
+
+    let expired_events = normalizer.push(StreamEvent::AfterHours {
+        totals: AfterHoursTotals {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(10, 5, 1).unwrap(),
+            total_ask_qty: Volume(1),
+            total_bid_qty: Volume(2),
+        },
+        received_at: kst(10, 5, 1),
+    });
+    assert_eq!(
+        expired_events[0],
+        SessionEvent::Data(MarketData::Vi {
+            reset: false,
+            rows: vec![ViRow {
+                code: "005930".into(),
+                market: ViMarket::Krx,
+                active: false,
+                direction: Some(ViDirection::Up),
+                trigger_price: Some(88_100),
+                base: None,
+                triggered_at_ms: Some(ms(10, 0, 0)),
+                released_at_ms: None,
+            }],
+        })
+    );
+
+    let next_day = KstTime::from_kst_civil(KstDate::new(2026, 12, 1).unwrap(), TimeOfDay::hms(9, 0, 1).unwrap());
+    let rollover = normalizer.push(StreamEvent::Live { since: next_day });
+    assert_eq!(
+        rollover,
+        vec![
+            SessionEvent::Live,
+            SessionEvent::Data(MarketData::Vi { reset: true, rows: Vec::new() }),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_triggers_vi_history_backfill_and_emits_reset_snapshot() {
+    let (stream_tx, stream_rx) = mpsc::channel(16);
+    let (events, mut received) = mpsc::channel(16);
+    let backfill_alert = vi_alert("005930", SourceViMarket::Krx, (9, 10, 0), Some((9, 12, 0)));
+    let stream = Arc::new(Recording::with_histories(
+        watch::channel(DesiredFeeds::new()).0,
+        [Some(vec![backfill_alert])],
+    ));
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, BarWants::default(), ViWants::default(), NxtListing::default());
+
+    stream_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Live)));
+    assert_eq!(
+        received.recv().await,
+        Some((
+            KeyName("live".into()),
+            SessionEvent::Data(MarketData::Vi {
+                reset: true,
+                rows: vec![ViRow {
+                    code: "005930".into(),
+                    market: ViMarket::Krx,
+                    active: false,
+                    direction: Some(ViDirection::Up),
+                    trigger_price: Some(88_100),
+                    base: None,
+                    triggered_at_ms: Some(ms(9, 10, 0)),
+                    released_at_ms: Some(ms(9, 12, 0)),
+                }],
+            }),
+        ))
+    );
+
+    drop(stream_tx);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn vi_failover_moves_ownership_to_spare_and_emits_reset_snapshot_immediately() {
+    let factory = BrokerFactory::default();
+    let (outlet, mut out) = mpsc::channel(64);
+    let keys = vec![
+        KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 },
+        KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 },
+    ];
+    let (_commands, _task) = spawn(IngestConfig::default(), keys, factory.clone(), outlet);
+    sleep(Duration::from_millis(1)).await;
+
+    assert_eq!(
+        out.try_recv().unwrap(),
+        IngestEvent::Data { data: MarketData::Vi { reset: true, rows: Vec::new() } }
+    );
+    assert!(out.try_recv().is_err());
+
+    let (live, _) = factory.lane("live");
+    let (spare, _) = factory.lane("spare");
+    let alert = vi_alert("005930", SourceViMarket::Krx, (10, 0, 0), None);
+    let expected_row = ViRow {
+        code: "005930".into(),
+        market: ViMarket::Krx,
+        active: true,
+        direction: Some(ViDirection::Up),
+        trigger_price: Some(88_100),
+        base: Some(80_000),
+        triggered_at_ms: Some(ms(10, 0, 0)),
+        released_at_ms: None,
+    };
+
+    spare.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: kst(10, 0, 1) }).await.unwrap();
+    sleep(Duration::from_millis(1)).await;
+    assert!(out.try_recv().is_err(), "VI 소유 키가 아니면 VI 이벤트를 통과시키지 않는다");
+
+    live.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: kst(10, 0, 1) }).await.unwrap();
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        out.try_recv().unwrap(),
+        IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![expected_row.clone()] } }
+    );
+
+    live.send(StreamEvent::Halted).await.unwrap();
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(
+        out.try_recv().unwrap(),
+        IngestEvent::Source { key: DemandKey::vi(), state: SourceState::Interrupted }
+    );
+    assert_eq!(
+        out.try_recv().unwrap(),
+        IngestEvent::Source { key: DemandKey::vi(), state: SourceState::Restored }
+    );
+    assert_eq!(
+        out.try_recv().unwrap(),
+        IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![expected_row] } }
+    );
 }
