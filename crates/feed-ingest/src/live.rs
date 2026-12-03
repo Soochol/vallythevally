@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use contract::ingest::DemandKey;
 use server::clock::Clock;
@@ -7,7 +8,7 @@ use server::kiwoom::stream::KiwoomStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::broker::{BarWants, StreamSession, forward, serves};
+use crate::broker::{BarWants, StreamSession, ViWants, forward, serves};
 use crate::engine::{KeySession, SessionEvent, SessionFactory};
 use crate::expected::NxtListing;
 use crate::listing;
@@ -52,9 +53,11 @@ impl SessionFactory for KiwoomFactory {
             return Box::new(Missing);
         };
         let (stream, stream_events) = KiwoomStream::spawn_market_lane(self.url.clone(), rest, self.clock.clone());
+        let stream = Arc::new(stream);
         let wants = BarWants::default();
-        forward(key.name.clone(), stream_events, events, wants.clone(), self.listing.clone());
-        Box::new(StreamSession::new(stream, wants))
+        let vi_wants = ViWants::default();
+        forward(key.name.clone(), stream.clone(), stream_events, events, wants.clone(), vi_wants.clone(), self.listing.clone());
+        Box::new(StreamSession::new(stream, wants, vi_wants))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
