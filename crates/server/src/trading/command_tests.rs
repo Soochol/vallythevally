@@ -200,7 +200,8 @@ async fn rejects_without_high_value_confirmation() {
     let sell = |id: &str, confirm: bool| json!({"commandId": id, "code": "005930", "side": "sell", "quantity": 1_500, "price": 71_000, "confirmHighValue": confirm});
     refused(&f, sell("cmd-high-0001", false), "high_value_unconfirmed").await;
     let (_, confirmed) = order(&f.app, PLACE, sell("cmd-high-0002", true)).await;
-    assert_eq!(confirmed["reason"], "sell_over_sellable", "확인 표시가 있으면 다음 검사로 넘어간다");
+    assert_eq!(confirmed["state"], "accepted", "확인 표시가 있으면 고액 확인을 넘어 주문을 보낸다");
+    assert_eq!(writes(&f).len(), 1);
 }
 
 #[tokio::test]
@@ -228,11 +229,27 @@ async fn an_etn_order_uses_the_etf_tick_table() {
 }
 
 #[tokio::test]
-async fn rejects_sell_over_sellable_qty() {
+async fn rapid_sell_orders_skip_balance_and_broker_rejection_stays_final() {
     let f = on().await;
-    refused(&f, json!({"commandId": "cmd-sell-over1", "code": "005930", "side": "sell", "quantity": 5, "price": 71_000}), "sell_over_sellable").await;
-    let (_, ok) = order(&f.app, PLACE, json!({"commandId": "cmd-sell-fits1", "code": "005930", "side": "sell", "quantity": 4, "price": 71_000})).await;
-    assert_eq!(ok["state"], "accepted");
+    remember_band(&f).await;
+    let before = sent_ids(&f).len();
+    for i in 1..=5 {
+        let (_, placed) = order(&f.app, PLACE, sell(&format!("cmd-sell-burst{i}"), 5, 71_000)).await;
+        assert_eq!(placed["state"], "accepted", "{placed}");
+    }
+    assert_eq!(sent_since(&f, before), ["kt10001", "kt10001", "kt10001", "kt10001", "kt10001"]);
+
+    *f.mode.lock().unwrap() = WriteMode::BusinessReject;
+    let before = sent_ids(&f).len();
+    let (_, rejected) = order(&f.app, PLACE, sell("cmd-sell-over1", 5, 71_000)).await;
+    assert_eq!((rejected["state"].clone(), rejected["reason"].clone()), (json!("rejected"), json!("kiwoom_rejected")), "{rejected}");
+    assert_eq!(sent_since(&f, before), ["kt10001"]);
+    let (_, list) = get(&f.app, "/api/trading/commands").await;
+    assert_eq!(list["blocked"], false, "매도 거절은 계좌를 막지 않는다");
+
+    *f.mode.lock().unwrap() = WriteMode::Accept;
+    let (_, next) = order(&f.app, PLACE, sell("cmd-sell-fits1", 4, 71_000)).await;
+    assert_eq!(next["state"], "accepted", "{next}");
 }
 
 #[tokio::test]
@@ -665,7 +682,7 @@ async fn place_with_remembered_band_skips_basic_info() {
     let before = sent_ids(&f).len();
     let (_, sold) = order(&f.app, PLACE, sell("cmd-band-sell1", 2, 71_000)).await;
     assert_eq!(sold["state"], "accepted", "{sold}");
-    assert_eq!(sent_since(&f, before), ["kt00018", "kt10001"]);
+    assert_eq!(sent_since(&f, before), ["kt10001"]);
 }
 
 #[tokio::test]
@@ -839,7 +856,7 @@ async fn order_latency_probe() {
         let tag = format!("{latency_ms}-{spacing_ms}");
         let actions: Vec<(&str, Vec<&str>)> = vec![
             ("매수", vec!["kt00011", "kt10000"]),
-            ("매도", vec!["kt00018", "kt10001"]),
+            ("매도", vec!["kt10001"]),
             ("단건 취소", vec!["kt10003"]),
             ("같은 가격 3건 일괄 취소", vec!["ka10075", "kt10003", "kt10003", "kt10003"]),
             ("정정 1건", vec!["kt10002"]),
