@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { cell, expect, type Scenario, test, windowTab } from "./harness";
+import { cell, expect, type Scenario, test, windowHeader } from "./harness";
 import { openOrderWindow, ordersOn, tradingApi, win } from "./order-window";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -31,8 +31,7 @@ test("창 안의 초점은 Tab을 앞뒤로 눌러도 그대로다", async ({ pa
   await open(page);
   await keepsFocus(page, cell(page));
   await keepsFocus(page, panel(page).locator('li[data-code="005930"] [data-main]'));
-  await keepsFocus(page, windowTab(page, "관심종목"));
-  await keepsFocus(page, page.getByRole("separator", { name: "좌우 창 경계" }).first());
+  await keepsFocus(page, windowHeader(page, "관심종목"));
 });
 
 test("초점이 없으면 Tab을 눌러도 어디에도 초점이 생기지 않는다", async ({ page }) => {

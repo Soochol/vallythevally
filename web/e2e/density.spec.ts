@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -11,7 +11,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설�
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const rows = (page: Page) => panel(page).locator("li[data-code]");
 const root = (page: Page) => page.locator("html");
-const frames = (page: Page): Locator[] => [page.getByRole("toolbar", { name: "차트 도구 막대" }), windowTabs(page).first(), page.locator("footer.status-bar")];
+const frames = (page: Page): Locator[] => [page.getByRole("toolbar", { name: "차트 도구 막대" }), page.locator("[data-window-header]").first(), page.locator("footer.status-bar")];
 
 function seed(scenario: Scenario) {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "all", name: "기본", symbols: CODES }] });
@@ -137,7 +137,7 @@ test("일곱 단계 목록 밀도 슬라이더를 움직이면 대화상자를 �
 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
   await expect(page.getByTestId("trade-row").first()).toBeVisible();
   await expect.poll(() => tradeRowHeight(page)).toBe(32);
   await expect.poll(() => tradeRowFontSize(page)).toBe(14);

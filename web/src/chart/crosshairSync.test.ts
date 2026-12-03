@@ -43,13 +43,27 @@ test("빠진 거래일이나 빠진 분봉까지 봉 구간을 늘리지 않는�
 test("주·월·분기·연의 끝은 한국 달력 경계를 따른다", () => {
   for (const [start, period, end] of [
     ["2026-11-09T00:00:00", "W", "2026-11-16T00:00:00"],
+    ["2026-02-17T00:00:00", "W", "2026-02-23T00:00:00"],
+    ["2026-05-08T00:00:00", "W", "2026-05-11T00:00:00"],
     ["2024-02-01T00:00:00", "M", "2024-03-01T00:00:00"],
+    ["2026-01-02T00:00:00", "M", "2026-02-01T00:00:00"],
+    ["2026-01-31T00:00:00", "M", "2026-02-01T00:00:00"],
     ["2026-10-01T00:00:00", "Q", "2027-01-01T00:00:00"],
+    ["2026-04-02T00:00:00", "Q", "2026-07-01T00:00:00"],
     ["2026-01-01T00:00:00", "Y", "2027-01-01T00:00:00"],
+    ["2026-01-02T00:00:00", "Y", "2027-01-01T00:00:00"],
   ] satisfies [string, Period, string][]) expect(barInterval(t(start), period).end).toBe(t(end));
   const month = t("2026-11-01T00:00:00");
   expect(matchingBarTime(barInterval(day, "W"), follow("M", [month]))).toBe(month);
   expect(matchingBarTime(barInterval(month, "M"), follow("W", [t("2026-10-26T00:00:00"), day]))).toBe(day);
+  const tueWeek = t("2026-02-17T00:00:00");
+  const nextMon = t("2026-02-23T00:00:00");
+  expect(matchingBarTime(barInterval(nextMon, "D"), follow("W", [tueWeek]))).toBeNull();
+  expect(matchingBarTime(barInterval(tueWeek, "W"), follow("D", [nextMon]))).toBeNull();
+  const jan2Month = t("2026-01-02T00:00:00");
+  const feb1 = t("2026-02-01T00:00:00");
+  expect(matchingBarTime(barInterval(feb1, "D"), follow("M", [jan2Month]))).toBeNull();
+  expect(matchingBarTime(barInterval(jan2Month, "M"), follow("D", [feb1]))).toBeNull();
 });
 
 function participant() {

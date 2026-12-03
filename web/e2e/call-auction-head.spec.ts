@@ -300,7 +300,7 @@ test.describe("동시호가 중 복기 잠금 우선순위", () => {
 
     for (const width of [480, 410, 360, 320, 272]) {
       await page.evaluate((w) => {
-        const group = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>(".dock-group");
+        const group = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
         if (group) group.style.width = `${w}px`;
       }, width);
       await assertSlotNoOverflowOrOverlap(banner);
@@ -375,7 +375,7 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
     for (const width of [480, 410, 360, 320, 272]) {
       await page.evaluate((w) => {
         for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
-          const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+          const group = document.querySelector(sel)?.closest<HTMLElement>("[data-canvas-window]");
           if (group) group.style.width = `${w}px`;
         }
       }, width);
@@ -384,7 +384,7 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
     }
 
     await page.evaluate(() => {
-      const group = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>(".dock-group");
+      const group = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
       if (group) group.style.width = "220px";
     });
     await assertSlotNoOverflowOrOverlap(bookAuction);
@@ -392,7 +392,7 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
 
     await page.evaluate(() => {
       for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
-        const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+        const group = document.querySelector(sel)?.closest<HTMLElement>("[data-canvas-window]");
         if (group) group.style.width = "480px";
       }
     });
@@ -481,7 +481,7 @@ test.describe("VI 함정 좁은 폭 축약", () => {
     for (const width of [480, 410, 360, 320, 272]) {
       await page.evaluate((w) => {
         for (const sel of ['[data-testid="order-window"]', '[data-testid="book-window"]']) {
-          const group = document.querySelector(sel)?.closest<HTMLElement>(".dock-group");
+          const group = document.querySelector(sel)?.closest<HTMLElement>("[data-canvas-window]");
           if (group) group.style.width = `${w}px`;
         }
       }, width);

@@ -363,7 +363,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
 
   await cell(page, 1).click();
-  await page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
   await expect(rightPanel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
@@ -489,7 +489,7 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
   await expect(rightPanel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
@@ -623,8 +623,8 @@ test("다중 차트에서 차트에 호버하면 상단 바 주기가 즉시 동
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
-  const g1 = page.locator('[data-dock-group="g1"]');
-  const g2 = page.locator('[data-dock-group="g2"]');
+  const g1 = page.locator('[data-canvas-window="cell-0"]');
+  const g2 = page.locator('[data-canvas-window="cell-1"]');
   const dayBtn = periodGroup(page).getByRole("button", { name: "일", exact: true });
   const weekBtn = periodGroup(page).getByRole("button", { name: "주", exact: true });
 
@@ -683,16 +683,16 @@ test("비차트 창 클릭·다른 차트 클릭·호버 차트 닫기 시 호�
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
-  const g1 = page.locator('[data-dock-group="g1"]');
-  const g2 = page.locator('[data-dock-group="g2"]');
-  const g3 = page.locator('[data-dock-group="g3"]');
+  const g1 = page.locator('[data-canvas-window="cell-0"]');
+  const g2 = page.locator('[data-canvas-window="cell-1"]');
+  const g3 = page.locator('[data-canvas-window="watchlist"]');
   const dayBtn = periodGroup(page).getByRole("button", { name: "일", exact: true });
   const weekBtn = periodGroup(page).getByRole("button", { name: "주", exact: true });
 
   await cell(page, 2).hover();
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "15m");
 
-  await g3.locator(".dock-panel").click();
+  await g3.locator(".window-panel").click();
   await expect(dayBtn).toHaveAttribute("aria-pressed", "true");
   await expect(minuteTrigger(page)).toHaveAttribute("aria-pressed", "false");
 
@@ -713,7 +713,7 @@ test("비차트 창 클릭·다른 차트 클릭·호버 차트 닫기 시 호�
 
   await cell(page, 1).hover();
   await expect(weekBtn).toHaveAttribute("aria-pressed", "true");
-  await g1.locator(".dock-tab-close").click();
+  await g1.getByRole("button", { name: "차트 1 닫기" }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 15분$/);
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "15m");
 
@@ -755,9 +755,9 @@ test("분봉 메뉴가 열린 채 다른 차트를 스쳐도 호버 차트에 �
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 10분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
 
-  const g3Tabs = page.locator('[data-dock-group="g3"] .dock-tabs');
+  const g3Tabs = page.locator('[data-canvas-window="watchlist"] .window-head');
   const g3TabsBox = await g3Tabs.boundingBox();
-  await page.mouse.click(g3TabsBox!.x + g3TabsBox!.width - 20, g3TabsBox!.y + g3TabsBox!.height / 2);
+  await page.mouse.click(g3TabsBox!.x + g3TabsBox!.width / 2, g3TabsBox!.y + g3TabsBox!.height / 2);
   await expect(dayBtn).toHaveAttribute("aria-pressed", "true");
 
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
@@ -770,7 +770,7 @@ test("분봉 메뉴가 열린 채 다른 차트를 스쳐도 호버 차트에 �
 
   await cell(page, 2).hover();
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "10m");
-  await page.locator('[data-dock-group="g3"] .dock-tab-close').click();
+  await page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 닫기" }).click();
   await expect(dayBtn).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("]");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
@@ -832,7 +832,7 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
   const topBox = (await cell(page, 1).boundingBox())!;
 
   await page.mouse.click(bottomBox.x + bottomBox.width / 2, bottomBox.y + bottomBox.height / 2);
-  await expect(page.locator('[data-dock-group="g2"]')).toHaveAttribute("data-active-cell", "");
+  await expect(page.locator('[data-canvas-window="cell-1"]')).toHaveAttribute("data-active-cell", "");
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "15m");
 
   await page.mouse.move(weekBox.x + weekBox.width / 2, weekBox.y + weekBox.height / 2, { steps: 12 });
@@ -908,7 +908,7 @@ test("좌우 도킹에서 오른쪽 차트를 호버하거나 클릭한 뒤 왼�
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "5m");
 
   await page.mouse.click(c2Box.x + c2Box.width / 2, c2Box.y + 180);
-  await expect(page.locator('[data-dock-group="g2"]')).toHaveAttribute("data-active-cell", "");
+  await expect(page.locator('[data-canvas-window="cell-1"]')).toHaveAttribute("data-active-cell", "");
   await page.mouse.move(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2, { steps: 14 });
   await expect(minuteTrigger(page)).toHaveAttribute("data-value", "5m");
   await page.mouse.click(monthBox.x + monthBox.width / 2, monthBox.y + monthBox.height / 2);

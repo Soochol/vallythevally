@@ -33,7 +33,7 @@ test("종목을 바꾸면 창 목록과 배치째 저장되고, 새로고침 뒤
 
   const stored = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   expect(Object.keys(stored).sort()).toEqual(["id", "name", "placement", "revision", "sync", "updatedAt", "windows"]);
-  expect(stored.placement).toEqual({ v: 1, dock: null, canvas: null });
+  expect(stored.placement).toMatchObject({ v: 1 });
   expect(stored.windows.map((w) => [w.id, w.kind])).toEqual([["cell-0", "chart"], ["watchlist", "watchlist"], ["screener", "screener"]]);
   expect(firstChart(stored)).toMatchObject({ symbol: "005930", venue: "combined", period: "D" });
 

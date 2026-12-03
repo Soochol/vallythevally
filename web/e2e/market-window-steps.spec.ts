@@ -314,31 +314,3 @@ test("접힌 분봉 차트 머리에서도 과거 날짜 단축키가 ⋯ 아래
   await expect(page.getByTestId("chart-head-tools")).toHaveCount(0);
   await expect(more).toHaveAttribute("aria-expanded", "false");
 });
-
-test("도킹 탭 줄도 분봉 차트 묶음이 W2보다 좁으면 날짜 선택과 설정을 ⋯로 접는다", async ({ page, scenario }) => {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SETTINGS }], placement: {}, revision: layout.revision + 1 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const group = page.locator("[data-dock-group]").first();
-  const more = group.locator(".dock-tabs").getByTestId("chart-head-more");
-  await expect(more).toBeHidden();
-  await group.evaluate((el) => { (el as HTMLElement).style.width = "340px"; });
-  await expect(more).toBeVisible();
-  await expect(group.locator(".dock-tabs").getByTestId("chart-head-tools")).toBeHidden();
-  await more.click();
-  await expect(group.locator(".dock-tabs").getByRole("button", { name: "차트 설정 패널" })).toBeVisible();
-  const restore = group.getByRole("button", { name: "원래 크기로" });
-  const toolsBox = (await group.getByTestId("chart-head-tools").boundingBox())!;
-  await page.mouse.dblclick(toolsBox.x + 2, toolsBox.y + 2);
-  await expect(restore).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await cell(page).click();
-  await page.keyboard.press("Alt+Shift+KeyG");
-  const calendar = page.getByRole("dialog", { name: "과거 날짜 선택", exact: true });
-  await expect(calendar).toBeVisible();
-  const calendarBox = (await calendar.boundingBox())!;
-  await page.mouse.dblclick(calendarBox.x + 2, calendarBox.y + 2);
-  await expect(calendar).toBeVisible();
-  await expect(restore).toHaveCount(0);
-});

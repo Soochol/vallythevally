@@ -358,22 +358,12 @@ test("사라진 묶음에는 창이나 기록을 더하지 않는다", () => {
   expect(state().steps).toHaveLength(0);
 });
 
-test("십자선 연동은 scroll과 배치 기록을 지키고 바뀔 때만 저장 순서를 올린다", () => {
-  state().setDock(fittedDock(state().layout));
-  const { windows, placement, sync } = state().layout;
-  const steps = state().steps;
-  const revision = state().revision;
-  state().setCrosshairSync(false);
-  expect(state().layout.sync).toEqual({ crosshair: false, scroll: sync.scroll, crosshairScope: sync.crosshairScope });
-  expect(state().layout.windows).toBe(windows);
-  expect(state().layout.placement).toBe(placement);
-  expect(state().steps).toBe(steps);
-  expect(state().revision).toBe(revision + 1);
-  state().setCrosshairSync(false);
-  expect(state().revision).toBe(revision + 1);
-  state().setCrosshairSync(true);
-  expect(state().layout.sync.crosshair).toBe(true);
-  expect(state().revision).toBe(revision + 2);
+test("settlePlacement(dirty: false)는 배치를 메모리에 반영하되 revision을 올리지 않는다", () => {
+  const beforeRevision = state().revision;
+  const settled = { ...state().layout.placement, dock: fittedDock(state().layout) };
+  state().settlePlacement(settled, { dirty: false });
+  expect(state().layout.placement).toEqual(settled);
+  expect(state().revision).toBe(beforeRevision);
 });
 
 
@@ -593,10 +583,11 @@ test("복제는 차트와 지표와 없는 창과 떠 있는 창에서는 아무
   expect(state().duplicateWindow(windowId("watchlist"))).toBeNull();
 });
 
-test("같은 종류가 둘 이상인 창 이름에만 창 목록 순서의 번호가 붙고 차트 이름은 그대로다", () => {
+test("같은 종류가 둘 이상인 창 이름에는 차트를 포함해 창 목록 순서의 번호가 붙는다", () => {
   const refs = (...ids: [string, WindowKind][]) => ids.map(([id, kind]) => ({ id: windowId(id), kind }));
   const windows = refs(["cell-0", "chart"], ["cell-1", "chart"], ["trades-2", "trades"], ["book", "book"], ["trades", "trades"]);
-  expect(windows.map((w) => windowName(windows, w))).toEqual(["차트", "차트", "체결 1", "10호가", "체결 2"]);
+  expect(windows.map((w) => windowName(windows, w))).toEqual(["차트 1", "차트 2", "체결 1", "10호가", "체결 2"]);
+  expect(windowName(windows.slice(0, 1), windows[0]!)).toBe("차트");
   expect(windowName(windows.slice(0, 4), windows[2]!)).toBe("체결");
 });
 
@@ -701,30 +692,6 @@ test("새 차트는 활성 창의 연동 색을 상속해 그 그룹의 현재 �
 
   const explicitChart = state().addChart(windowId("a1"), room, undefined, { link: null })!;
   expect(chartWindow(state().layout, explicitChart)).toMatchObject({ id: explicitChart, link: null, symbol: "005930" });
-});
-
-test("십자선 연동 범위를 고르면 켜지고 범위가 정해지며, 끄면 범위는 남고, 같은 값은 저장 순서를 올리지 않는다", () => {
-  state().setDock(fittedDock(state().layout));
-  const { windows, placement, sync } = state().layout;
-  const steps = state().steps;
-  const revision = state().revision;
-  state().setCrosshairSync(false);
-  state().setCrosshairScope("symbol");
-  expect(state().layout.sync).toEqual({ crosshair: true, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 2);
-  state().setCrosshairScope("symbol");
-  expect(state().revision).toBe(revision + 2);
-  state().setCrosshairSync(false);
-  expect(state().layout.sync).toEqual({ crosshair: false, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 3);
-  state().setCrosshairScope("symbol");
-  expect(state().layout.sync).toEqual({ crosshair: true, scroll: sync.scroll, crosshairScope: "symbol" });
-  expect(state().revision).toBe(revision + 4);
-  state().setCrosshairScope("link");
-  expect(state().layout.sync.crosshairScope).toBe("link");
-  expect(state().layout.windows).toBe(windows);
-  expect(state().layout.placement).toBe(placement);
-  expect(state().steps).toBe(steps);
 });
 
 test("배치를 두 번 바꾸고 되돌리기 두 번, 다시 하기 두 번이면 그때마다 창 목록·배치·dockOrigins가 같다", () => {
@@ -1484,23 +1451,84 @@ test("링크된 차트를 unlock: true로 변경하면 잠금이 해제되고 �
   expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
 });
 
-test("isWindowLocked는 연동 끔 고정 가능 창의 symbol 고정도 잠금으로 판정하고 toggleWindowLock으로 일관되게 고정·해제한다", () => {
+test("잠금은 연동된 창에서만 허용되고 미연동 창의 독립 종목은 잠금 없이 드롭·새로고침·창 닫기 후 재오픈을 일관되게 처리한다", () => {
   linked();
   state().openWindow("book", undefined, { link: null });
   const findBook = () => state().layout.windows.find((w) => w.id === "book")!;
 
   expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
-  state().pinSymbol(windowId("book"), "035420");
+  state().commitInlineSymbol(windowId("book"), { code: "035420", name: "NAVER" });
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+
+  state().load(structuredClone(state().layout));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+  expect(state().dropSymbolOnWindow(windowId("book"), SK).notice).toBeNull();
+  const dropped = findBook();
+  expect(dropped.kind === "book" ? dropped.symbol : undefined).toBe("000660");
+
+  state().setLink(windowId("book"), "a", windowId("a1"));
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
   expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
-  expect(state().dropSymbolOnWindow(windowId("book"), SK).notice).toContain("고정");
+  state().load(structuredClone(state().layout));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
+
+  state().closeWindow(windowId("book"));
+  expect(state().lockedWindows).not.toContain(windowId("book"));
+  state().openWindow("book", undefined, { link: "a" });
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+});
+
+test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을 모두 지킨다", () => {
+  linked();
+  state().openWindow("book", undefined, { link: "a" });
+  state().openWindow("order", undefined, { link: null });
+  const naver = { code: "035420", name: "NAVER" } as const;
+  const kakao = { code: "035720", name: "카카오" } as const;
+  const kospi = { code: "IDX:001", name: "코스피" } as const;
+
+  const groupResult = state().commitInlineSymbol(windowId("book"), SK);
+  expect(groupResult.notice).toBeNull();
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("000660");
+  expect(chartWindow(state().layout, windowId("b1")).symbol).toBe("035420");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  state().toggleWindowLock(windowId("a2"), windowId("a1"));
+  const lockedChartResult = state().commitInlineSymbol(windowId("a2"), naver);
+  expect(lockedChartResult.notice).toBeNull();
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  expect(state().groupSymbols.a).toBe("000660");
 
   state().toggleWindowLock(windowId("book"), windowId("a1"));
-  const unpinnedBook = findBook();
-  expect(isWindowLocked(unpinnedBook, state().lockedWindows)).toBe(false);
-  expect(unpinnedBook.kind === "book" ? unpinnedBook.symbol : "wrong").toBeUndefined();
+  const lockedBookResult = state().commitInlineSymbol(windowId("book"), kakao);
+  expect(lockedBookResult.notice).toBeNull();
+  const lockedBook = state().layout.windows.find((w) => w.id === "book")!;
+  expect(isWindowLocked(lockedBook, state().lockedWindows)).toBe(true);
+  expect(lockedBook.kind === "book" ? lockedBook.symbol : undefined).toBe("035720");
+  expect(state().groupSymbols.a).toBe("000660");
 
-  state().toggleWindowLock(windowId("book"), windowId("a1"));
-  const repinnedBook = findBook();
-  expect(isWindowLocked(repinnedBook, state().lockedWindows)).toBe(true);
-  expect(repinnedBook.kind === "book" ? repinnedBook.symbol : undefined).toBe("005930");
+  const unlinkedOrderResult = state().commitInlineSymbol(windowId("order"), naver);
+  expect(unlinkedOrderResult.changed).toEqual([windowId("order")]);
+  const unlinkedOrder = state().layout.windows.find((w) => w.id === "order")!;
+  expect(unlinkedOrder.kind === "order" ? unlinkedOrder.symbol : undefined).toBe("035420");
+  expect(isWindowLocked(unlinkedOrder, state().lockedWindows)).toBe(false);
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("000660");
+  const droppedOnUnlinked = state().dropSymbolOnWindow(windowId("order"), kakao);
+  expect(droppedOnUnlinked.notice).toBeNull();
+  const droppedOrder = state().layout.windows.find((w) => w.id === "order")!;
+  expect(droppedOrder.kind === "order" ? droppedOrder.symbol : undefined).toBe("035720");
+
+  const blockedIndex = state().commitInlineSymbol(windowId("book"), kospi);
+  expect(blockedIndex.changed).toEqual([]);
+  expect(blockedIndex.notice).toBe("이 창은 주식만 볼 수 있습니다");
+  expect(state().groupSymbols.a).toBe("000660");
+
+  const chartIndex = state().commitInlineSymbol(windowId("a1"), kospi);
+  expect(chartIndex.notice).toBeNull();
+  expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("IDX:001");
+  expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
 });

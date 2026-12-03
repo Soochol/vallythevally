@@ -1,8 +1,7 @@
 import { selectMinute } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
-import { cell, chartOf, expect, pickDesktopVenue, windowTabs, type VenueName } from "./harness";
+import { activateWindow, cell, chartOf, expect, pickDesktopVenue, type VenueName } from "./harness";
 
-export const rail = windowTabs;
 export const panel = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
 export const storeLine = (page: Page) => panel(page).getByLabel("KRX 일봉 저장소");
@@ -17,8 +16,7 @@ export const pickVenue = (page: Page, venue: VenueName) => pickDesktopVenue(page
 export const pickPeriod = (page: Page, period: string) => /^\d+분$/.test(period) ? selectMinute(toolbar(page).getByRole("button", { name: "분봉" }), { label: period }) : toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: period, exact: true }).click();
 
 export async function openScreener(page: Page) {
-  const tab = rail(page).getByRole("tab", { name: /^스크리너/ });
-  if (await tab.getAttribute("aria-selected") !== "true") await tab.click();
+  await activateWindow(page, "스크리너");
   await expect(panel(page)).toBeVisible();
 }
 

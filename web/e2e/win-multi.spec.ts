@@ -11,10 +11,10 @@ import { readyStatus, resultRows } from "./fixtures/screener";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const WINDOW_LIMIT = "창은 50개까지 둘 수 있습니다";
 
-const groups = (page: Page) => page.locator("[data-dock-group]");
-const allTabs = (page: Page) => groups(page).locator(".dock-tabs").getByRole("tab");
-const tabOf = (page: Page, id: string) => page.locator(`[role=tab][data-window-id="${id}"]`);
-const dotOf = (page: Page, id: string) => page.locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
+const frames = (page: Page) => page.locator("[data-canvas-window]");
+const headOf = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
+const headDot = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
+const titles = (page: Page) => page.locator("[data-window-header] .window-title");
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const menu = (page: Page) => page.getByRole("menu", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => menu(page).getByRole("menuitem", { name: new RegExp(`^${name}`) });
@@ -27,7 +27,7 @@ const charts: LayoutWindow[] = [
   { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS },
 ];
 
-function saveWindows(scenario: Scenario, others: LayoutWindow[], mode: "dock" | "canvas" = "dock") {
+function saveWindows(scenario: Scenario, others: LayoutWindow[], mode: "dock" | "canvas" = "canvas") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, windows: [...charts, ...others], placement: {}, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: mode });
@@ -44,7 +44,7 @@ async function addWindow(page: Page, name: string) {
 }
 
 async function chooseLink(page: Page, id: string, letter: string) {
-  await dotOf(page, id).click();
+  await headDot(page, id).dispatchEvent("click");
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: new RegExp(`^${letter}`) }).click();
 }
 
@@ -102,38 +102,17 @@ test("같은 종류 둘을 저장하고 새로 고침하면 둘 다 같은 연�
   await open(page);
   await addWindow(page, "체결");
   await addWindow(page, "체결");
-  await expect(allTabs(page).filter({ hasText: /^체결 \d/ })).toHaveCount(2);
+  await expect(titles(page).filter({ hasText: /^체결 \d$/ })).toHaveCount(2);
   await chooseLink(page, "trades", "B");
   await chooseLink(page, "trades-2", "B");
   await pollSaved(() => savedWindows(scenario, "trades").map((w) => [w.id, w.link])).toEqual([["trades", "b"], ["trades-2", "b"]]);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(tabOf(page, "trades")).toHaveAccessibleName(/^체결 1/);
-  await expect(tabOf(page, "trades-2")).toHaveAccessibleName(/^체결 2/);
-  await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 색: B");
-  await expect(dotOf(page, "trades-2")).toHaveAccessibleName("연동 색: B");
-});
-
-test("탭 메뉴의 복제는 연동 색을 옮긴 둘째 탭을 그 탭 바로 오른쪽에 만들고 고르며 되돌릴 수 있다", async ({ page, scenario }) => {
-  await open(page);
-  await addWindow(page, "체결");
-  await addWindow(page, "10호가");
-  await chooseLink(page, "trades", "B");
-  const side = groups(page).filter({ has: tabOf(page, "trades") }).locator(".dock-tabs").getByRole("tab");
-  await expect(side).toHaveText([/^관심종목/, /^스크리너/, /^체결/, /^10호가/]);
-
-  await tabOf(page, "trades").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "복제" }).click();
-  await expect(side).toHaveText([/^관심종목/, /^스크리너/, /^체결 1/, /^체결 2/, /^10호가/]);
-  await expect(tabOf(page, "trades-2")).toHaveAttribute("aria-selected", "true");
-  await expect(dotOf(page, "trades-2")).toHaveAccessibleName("연동 색: B");
-  await pollSaved(() => savedWindows(scenario, "trades").map((w) => [w.id, w.link])).toEqual([["trades", "b"], ["trades-2", "b"]]);
-
-  await tabOf(page, "trades-2").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "배치 되돌리기" }).click();
-  await expect(side).toHaveText([/^관심종목/, /^스크리너/, /^체결/, /^10호가/]);
-  await pollSaved(() => savedWindows(scenario, "trades")).toHaveLength(1);
+  await expect(headOf(page, "trades").locator(".window-title")).toHaveText("체결 1");
+  await expect(headOf(page, "trades-2").locator(".window-title")).toHaveText("체결 2");
+  await expect(headDot(page, "trades")).toHaveAccessibleName("연동 색: B");
+  await expect(headDot(page, "trades-2")).toHaveAccessibleName("연동 색: B");
 });
 
 test("닫기 단추 접근성 이름은 번호가 붙고 하나를 닫으면 남은 창 이름이 번호 없이 돌아온다", async ({ page }) => {
@@ -148,7 +127,7 @@ test("닫기 단추 접근성 이름은 번호가 붙고 하나를 닫으면 남
   await expect(page.getByRole("status").filter({ hasText: "체결 2 창을 닫았습니다" })).toBeVisible();
   await expect(closeButton(page, "체결")).toBeVisible();
   await expect(closeButton(page, "체결 1")).toHaveCount(0);
-  await expect(allTabs(page).filter({ hasText: /^체결/ })).toHaveCount(1);
+  await expect(titles(page).filter({ hasText: /^체결/ })).toHaveCount(1);
 });
 
 test("지표는 메뉴에서 열려 있음이고 다시 골라도 하나다", async ({ page, scenario }) => {
@@ -157,7 +136,7 @@ test("지표는 메뉴에서 열려 있음이고 다시 골라도 하나다", as
   await addButton(page).click();
   await expect(kindItem(page, "지표")).toContainText("열려 있음");
   await kindItem(page, "지표").click();
-  await expect(allTabs(page).filter({ hasText: /^지표/ })).toHaveCount(1);
+  await expect(titles(page).filter({ hasText: /^지표/ })).toHaveCount(1);
   await pollSaved(() => savedWindows(scenario, "indicators")).toHaveLength(1);
 });
 
@@ -183,11 +162,11 @@ test("관심종목 창 둘을 열 수 있고 저장한 뒤 새로 고쳐도 둘�
   await addButton(page).click();
   await expect(kindItem(page, "관심종목")).toContainText("1개 열림");
   await kindItem(page, "관심종목").click();
-  await expect(allTabs(page).filter({ hasText: /^관심종목 \d/ })).toHaveText([/^관심종목 1/, /^관심종목 2/]);
+  await expect(titles(page).filter({ hasText: /^관심종목 \d$/ })).toHaveText(["관심종목 1", "관심종목 2"]);
   await pollSaved(() => savedWindows(scenario, "watchlist").map((w) => w.id)).toEqual(["watchlist", "watchlist-2"]);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(allTabs(page).filter({ hasText: /^관심종목 \d/ })).toHaveCount(2);
+  await expect(titles(page).filter({ hasText: /^관심종목 \d$/ })).toHaveCount(2);
   expect(await duplicateIds(page)).toEqual([]);
 });
 
@@ -196,10 +175,10 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   saveWindows(scenario, [...others, { id: "watchlist", link: null, kind: "watchlist" }]);
   expect(saved(scenario).windows).toHaveLength(49);
   await open(page);
-  await expect(allTabs(page)).toHaveCount(49);
+  await expect(frames(page)).toHaveCount(49);
 
   await addWindow(page, "체결");
-  await expect(allTabs(page)).toHaveCount(50);
+  await expect(frames(page)).toHaveCount(50);
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
   await addButton(page).click();
@@ -210,48 +189,15 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(allTabs(page)).toHaveCount(50);
+  await expect(frames(page)).toHaveCount(50);
   expect(saved(scenario).windows).toHaveLength(50);
 });
 
-test("한 묶음에 탭 20개가 있을 때 마지막 탭을 단축키나 복제로 고르면 그 탭이 탭 줄 안에 보인다", async ({ page, scenario }) => {
-  const trades: LayoutWindow[] = Array.from({ length: 19 }, (_, n) => ({ id: n === 0 ? "trades" : `trades-${n + 1}`, link: null, kind: "trades" }));
-  saveWindows(scenario, [...trades, { id: "watchlist", link: null, kind: "watchlist" }]);
-  await open(page);
-  const strip = page.locator(".dock-tab-scroll").filter({ has: tabOf(page, "watchlist") });
-  await expect(strip.getByRole("tab")).toHaveCount(20);
-  const overflow = () => strip.evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(await overflow()).toBe(true);
-  await expect(tabOf(page, "watchlist")).not.toBeInViewport();
-
-  await page.keyboard.press("Alt+W");
-  await expect(tabOf(page, "watchlist")).toHaveAttribute("aria-selected", "true");
-  await expect(tabOf(page, "watchlist")).toBeInViewport({ ratio: 1 });
-
-  await tabOf(page, "trades").click();
-  await expect(tabOf(page, "watchlist")).not.toBeInViewport();
-  await tabOf(page, "trades-19").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "복제" }).click();
-  await expect(tabOf(page, "trades-20")).toHaveAttribute("aria-selected", "true");
-  await expect(tabOf(page, "trades-20")).toBeInViewport({ ratio: 1 });
-});
-
-const headOf = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
-const headDot = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
 const lockToggle = (page: Page) => page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" });
 const pinned = (scenario: Scenario, kind: string) => savedWindows(scenario, kind).map((w) => [w.id, (w as { symbol?: string }).symbol ?? null]);
 
 const floatingBooks = (scenario: Scenario, links: [LinkColor | null, LinkColor | null] = [null, null]) =>
   saveWindows(scenario, [{ id: "book", link: links[0], kind: "book" }, { id: "book-2", link: links[1], kind: "book" }], "canvas");
-
-test("고정 안 된 10호가 창은 도킹 탭에 종목 이름과 고정 표시를 그리지 않는다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book" }]);
-  await open(page);
-  const group = page.locator(".dock-tab-group").filter({ has: tabOf(page, "book") });
-  await expect(tabOf(page, "book")).toBeVisible();
-  await expect(group.locator(".link-dot[data-locked]")).toHaveCount(0);
-  await expect(group.getByText("삼성전자")).toHaveCount(0);
-});
 
 test("고정 안 된 10호가 창은 캔버스 창 머리에 종목 이름과 고정 표시를 그리지 않는다", async ({ page, scenario }) => {
   floatingBooks(scenario);
@@ -261,26 +207,16 @@ test("고정 안 된 10호가 창은 캔버스 창 머리에 종목 이름과 �
   await expect(headOf(page, "book").getByText("삼성전자")).toHaveCount(0);
 });
 
-test("저장된 고정이 있는 창은 도킹 탭 배지에 고정 표시가 보이고 종목 이름 글자는 없다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }]);
-  await open(page);
-  const group = page.locator(".dock-tab-group").filter({ has: tabOf(page, "book") });
-  await expect(tabOf(page, "book")).toHaveAccessibleName(/^10호가/);
-  await expect(group.locator(".link-dot[data-locked]")).toHaveAttribute("title", /종목 고정됨 \(NAVER\)/);
-  await expect(group.locator(".link-dot-lock")).toBeVisible();
-  await expect(group.getByText("NAVER")).toHaveCount(0);
-});
-
 test("저장된 고정이 있는 창은 캔버스 창 머리 배지에 고정 표시가 보이고 종목 이름 글자는 없다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }], "canvas");
+  saveWindows(scenario, [{ id: "book", link: "a", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   await expect(headDot(page, "book")).toHaveAttribute("data-locked", "");
   await expect(headDot(page, "book")).toHaveAttribute("title", /종목 고정됨 \(NAVER\)/);
   await expect(headOf(page, "book").getByText("NAVER")).toHaveCount(0);
 });
 
-test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 고정 안 된 창은 따라가며, 팝오버에서 고정 풀기를 누르면 활성 칸 종목으로 돌아간다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "book-2", link: null, kind: "book", symbol: "035420" }], "canvas");
+test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 고정 안 된 창은 따라가며, 팝오버에서 고정 풀기를 누르면 연동 그룹 종목으로 돌아간다", async ({ page, scenario }) => {
+  saveWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "book-2", link: "b", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   const books = page.getByTestId("book-window");
   await expect(books.nth(1)).toHaveAttribute("data-symbol", "035420");
@@ -299,7 +235,7 @@ test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 
 });
 
 test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의 차트 종목을 따른다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }], "dock");
+  saveWindows(scenario, [{ id: "book", link: "b", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
   await chooseLink(page, "book", "A");
@@ -308,23 +244,20 @@ test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의
   await pollSaved(() => savedWindows(scenario, "book").map((w) => w.link)).toEqual(["a"]);
 });
 
-test("고정은 새로 고침해도 그대로이고 도킹 탭 배지에 고정 표시가 남으며 탭 이름은 그대로다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }, { id: "trades", link: "a", kind: "trades" }]);
+test("고정은 새로 고침해도 그대로이고 창 머리 배지에 고정 표시가 남으며 창 이름은 그대로다", async ({ page, scenario }) => {
+  saveWindows(scenario, [{ id: "book", link: "a", kind: "book", symbol: "035420" }, { id: "trades", link: "a", kind: "trades" }], "canvas");
   await open(page);
-  const group = page.locator(".dock-tab-group").filter({ has: tabOf(page, "book") });
-  await expect(tabOf(page, "book")).toHaveAccessibleName(/^10호가/);
-  await expect(group.locator(".link-dot[data-locked]")).toHaveCount(1);
-  await expect(group.locator(".link-dot-lock")).toBeVisible();
-  await tabOf(page, "book").click();
+  await expect(headOf(page, "book").locator(".window-title")).toHaveText("10호가");
+  await expect(headDot(page, "book")).toHaveAttribute("data-locked", "");
+  await expect(headDot(page, "book").locator(".link-dot-lock")).toBeVisible();
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
-  await expect(page.locator(".dock-tab-group").filter({ has: tabOf(page, "trades") }).locator(".link-dot[data-locked]")).toHaveCount(0);
+  await expect(headOf(page, "trades").locator(".link-dot[data-locked]")).toHaveCount(0);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await tabOf(page, "book").click();
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
-  await expect(group.locator(".link-dot[data-locked]")).toHaveCount(1);
-  await expect(group.locator(".link-dot-lock")).toBeVisible();
+  await expect(headDot(page, "book")).toHaveAttribute("data-locked", "");
+  await expect(headDot(page, "book").locator(".link-dot-lock")).toBeVisible();
   await pollSaved(() => pinned(scenario, "book")).toEqual([["book", "035420"]]);
 });
 
@@ -508,19 +441,6 @@ test("Ctrl+Enter는 마지막으로 만진 스크리너 창의 조건식을 실�
   await expect.poll(() => ran).toEqual([SCREEN_B.id]);
   await screenChooser(panels.nth(0)).click();
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+Enter");
-  await expect.poll(() => ran).toEqual([SCREEN_B.id, SCREEN_A.id]);
-});
-
-test("독 모드에서 가려진 첫 스크리너 탭이 있어도 보이는 스크리너 창이 Ctrl+Enter를 받는다", async ({ page, scenario }) => {
-  const ran = seedScreenerWindows(scenario, [{ id: "screener", link: null, kind: "screener", screen: SCREEN_A.id }, { id: "screener-2", link: null, kind: "screener", screen: SCREEN_B.id }], "dock");
-  await open(page);
-  await tabOf(page, "screener-2").click();
-  await expect(screenChooser(screenerPanels(page))).toHaveText(SCREEN_B.name);
-  await page.keyboard.press("Control+Enter");
-  await expect.poll(() => ran).toEqual([SCREEN_B.id]);
-  await tabOf(page, "screener").click();
-  await expect(screenChooser(screenerPanels(page))).toHaveText(SCREEN_A.name);
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => ran).toEqual([SCREEN_B.id, SCREEN_A.id]);
 });

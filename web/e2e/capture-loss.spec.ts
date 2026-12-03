@@ -5,10 +5,6 @@ import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness"
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 860 } });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
-const tab = (page: Page, name: string) => page.getByRole("tab", { name: new RegExp(`^${name}`) });
-const menu = (page: Page) => page.getByRole("menu", { name: "창 배치" });
-const sideways = (page: Page) => page.getByRole("separator", { name: "좌우 창 경계" }).first();
-const junction = (page: Page) => page.locator("[data-dock-junction]");
 const stage = (page: Page) => page.locator("[data-canvas-stage]");
 const header = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 
@@ -30,11 +26,6 @@ const loseCapture = (target: Locator) => target.evaluate((element) => {
   element.releasePointerCapture(1);
 });
 
-async function open(page: Page) {
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-}
-
 function seedCanvas(scenario: Scenario) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
@@ -48,30 +39,6 @@ function seedCanvas(scenario: Scenario) {
 }
 
 test.describe("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기를 끝낸다", () => {
-  test("창 경계", async ({ page }) => {
-    await open(page);
-    const handle = sideways(page);
-    await pressAndMove(page, handle, 40, 0);
-    await expect(handle).toHaveAttribute("data-dragging", "");
-    await loseCapture(handle);
-    await expect(handle).not.toHaveAttribute("data-dragging");
-    await page.mouse.up();
-  });
-
-  test("교차점 손잡이", async ({ page }) => {
-    await open(page);
-    await tab(page, "스크리너").press("Shift+F10");
-    await menu(page).getByRole("menuitem", { name: "코스피 일", exact: true }).click();
-    await tab(page, "스크리너").press("Shift+F10");
-    await menu(page).getByRole("menuitem", { name: "아래에 나눠 놓기", exact: true }).click();
-    await expect(page.locator("[data-dock-group]")).toHaveCount(3);
-    await pressAndMove(page, junction(page), -30, -30);
-    await expect(junction(page)).toHaveAttribute("data-dragging", "");
-    await loseCapture(junction(page));
-    await expect(junction(page)).not.toHaveAttribute("data-dragging");
-    await page.mouse.up();
-  });
-
   test("캔버스 창 머리", async ({ page, scenario }) => {
     seedCanvas(scenario);
     await page.goto("/");

@@ -46,7 +46,7 @@ async function ready(page: Page, scenario: Scenario, first: Period = "D", second
 
 const styleBar = (page: Page, n: number): Locator => cell(page, n).getByRole("toolbar", { name: "드로잉 스타일", exact: true });
 const grip = (page: Page, n: number) => styleBar(page, n).getByRole("button", { name: "스타일 막대 옮기기", exact: true });
-const activeGroup = (page: Page, n: number): Locator => page.locator("[data-dock-group]").filter({ has: cell(page, n) });
+const activeGroup = (page: Page, n: number): Locator => page.locator("[data-canvas-window]").filter({ has: cell(page, n) });
 const textBox = (page: Page) => page.getByRole("textbox", { name: "드로잉 글자" });
 const barsPlaced = (page: Page, n: number) => styleBar(page, n).evaluate((el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.x)},${Math.round(r.y)}`; });
 

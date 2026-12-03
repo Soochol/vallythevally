@@ -13,12 +13,33 @@ export const PERIOD_ORDER: Record<Period, number> = { "1m": 1, "3m": 3, "5m": 5,
 export function barInterval(start: UnixSeconds, period: Period): BarInterval {
   const date = new Date(toChartTime(start) * 1000);
   switch (period) {
-    case "D": date.setUTCDate(date.getUTCDate() + 1); break;
-    case "W": date.setUTCDate(date.getUTCDate() + 7); break;
-    case "M": date.setUTCMonth(date.getUTCMonth() + 1); break;
-    case "Q": date.setUTCMonth(date.getUTCMonth() + 3); break;
-    case "Y": date.setUTCFullYear(date.getUTCFullYear() + 1); break;
-    default: date.setUTCMinutes(date.getUTCMinutes() + PERIOD_ORDER[period]);
+    case "D":
+      date.setUTCHours(0, 0, 0, 0);
+      date.setUTCDate(date.getUTCDate() + 1);
+      break;
+    case "W": {
+      const dayOfWeek = date.getUTCDay();
+      const daysUntilNextMonday = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;
+      date.setUTCHours(0, 0, 0, 0);
+      date.setUTCDate(date.getUTCDate() + daysUntilNextMonday);
+      break;
+    }
+    case "M":
+      date.setUTCFullYear(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+      date.setUTCHours(0, 0, 0, 0);
+      break;
+    case "Q": {
+      const nextQuarterMonth = Math.floor(date.getUTCMonth() / 3) * 3 + 3;
+      date.setUTCFullYear(date.getUTCFullYear(), nextQuarterMonth, 1);
+      date.setUTCHours(0, 0, 0, 0);
+      break;
+    }
+    case "Y":
+      date.setUTCFullYear(date.getUTCFullYear() + 1, 0, 1);
+      date.setUTCHours(0, 0, 0, 0);
+      break;
+    default:
+      date.setUTCMinutes(date.getUTCMinutes() + PERIOD_ORDER[period]);
   }
   return { start, end: start + date.getTime() / 1000 - toChartTime(start), period };
 }

@@ -18,7 +18,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-test("배치 메뉴의 도킹·캔버스 버튼은 Tab 순환과 ArrowUp 복귀가 동작하고 메뉴 바깥으로 이탈하지 않는다", () => {
+test("배치 메뉴는 도킹 전환과 도킹 전용 항목을 숨기고 캔버스 정리·되돌리기만 보인다", () => {
   render(
     <div>
       <ArrangeMenu />
@@ -27,22 +27,15 @@ test("배치 메뉴의 도킹·캔버스 버튼은 Tab 순환과 ArrowUp 복귀�
   );
   fireEvent.click(screen.getByRole("button", { name: "배치" }));
   const menu = screen.getByRole("menu", { name: "배치" });
-  const firstItem = screen.getAllByRole("menuitem")[0]!;
-  const dock = screen.getByRole("button", { name: "도킹" });
-  const canvas = screen.getByRole("button", { name: "캔버스" });
-  expect(document.activeElement).toBe(firstItem);
-
-  fireEvent.keyDown(firstItem, { key: "Tab" });
-  expect(document.activeElement).toBe(dock);
-  fireEvent.keyDown(dock, { key: "Tab" });
-  expect(document.activeElement).toBe(canvas);
-  fireEvent.keyDown(canvas, { key: "Tab" });
-  expect(document.activeElement).toBe(firstItem);
+  const items = screen.getAllByRole("menuitem");
+  expect(items).toHaveLength(3);
+  expect(screen.getByRole("menuitem", { name: /^가지런히/ })).toBe(items[0]);
+  expect(screen.getByRole("menuitem", { name: /^배치 되돌리기/ })).toBe(items[1]);
+  expect(screen.getByRole("menuitem", { name: /^배치 다시 하기/ })).toBe(items[2]);
+  expect(screen.queryByRole("group", { name: "창 배치 방식" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "도킹" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "캔버스" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "크기 모두 고르게" })).toBeNull();
+  expect(document.activeElement).toBe(items[0]);
   expect(menu.contains(document.activeElement)).toBe(true);
-
-  fireEvent.keyDown(firstItem, { key: "Tab", shiftKey: true });
-  expect(document.activeElement).toBe(canvas);
-  fireEvent.keyDown(canvas, { key: "ArrowUp" });
-  expect(menu.contains(document.activeElement)).toBe(true);
-  expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
 });

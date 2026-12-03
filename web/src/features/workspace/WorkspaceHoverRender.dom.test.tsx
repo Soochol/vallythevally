@@ -70,7 +70,7 @@ beforeEach(() => {
       canvas: null,
     },
   });
-  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, layoutMode: "dock" }, {});
   useSelectionStore.setState({ activeCell: CELL_1, hoveredCell: null });
 });
 

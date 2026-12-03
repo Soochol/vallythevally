@@ -1,6 +1,6 @@
 import type { Request } from "@playwright/test";
 import { FakeGateway, GATEWAY_TARGET, showGatewayMeta, showVaultMeta } from "./fixtures/gateway";
-import { cell, expect, test as base, windowTabs } from "./harness";
+import { activateWindow, cell, expect, test as base } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, status, win } from "./order-window";
 
 const test = base.extend<{ gateway: FakeGateway; legacyTrading: Request[] }>({
@@ -45,7 +45,7 @@ test("탭 두 개가 게이트웨이 계좌 WSS 하나와 입장권 하나를 �
   await second.setViewportSize({ width: 1440, height: 1500 });
   await second.goto("/");
   await expect(cell(second)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(second).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(second, "호가주문");
   await expect(win(second)).toBeVisible();
   const before = gateway.calls("open_orders").length;
   await expect.poll(() => gateway.calls("open_orders").length).toBeGreaterThan(before);

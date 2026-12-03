@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -102,7 +102,8 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
   await page.goto("/?symbol=005930");
   await expect(root(page)).toHaveAttribute("data-style", "glass");
 
-  await page.locator('[role=tab][data-window-id="book"]').click();
+  await activateWindowById(page, "book");
+  await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.width = "380px"; });
   const mwBox = page.getByTestId("book-window").locator(".mw-box");
   const mwQty = page.getByTestId("book-window").locator(".mw-trade-qty").first();
   await expect(mwBox).toBeVisible();
@@ -110,12 +111,12 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
   expect(alphaOf(await mwBox.evaluate(paintedColorOf))).toBe(1);
   expect(alphaOf(await mwQty.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 
-  await page.locator('[role=tab][data-window-id="trades"]').click();
+  await activateWindowById(page, "trades");
   const trHead = page.getByTestId("trades-window").locator(".tr-head");
   await expect(trHead).toBeVisible();
   expect(alphaOf(await trHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 
-  await page.locator('[role=tab][data-window-id="scanner"]').click();
+  await activateWindowById(page, "scanner");
   const scnHead = page.getByTestId("scanner-window").locator(".scn-colhead");
   await expect(scnHead).toBeVisible();
   await page.getByTestId("scanner-window").locator(".scn-body").evaluate((el) => { el.scrollTop = 120; });

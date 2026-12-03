@@ -7,7 +7,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowTabs } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 40 };
 const TODAY = "20261109";
@@ -72,7 +72,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
-  await expect(windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ })).toHaveCount(1);
+  await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
 }
 
 function seedSplitWithChart(scenario: Scenario, period: Period, bars: readonly Bar[]) {

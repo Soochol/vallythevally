@@ -240,6 +240,7 @@ export class ChartController {
   private leftAxisVisible = false;
   private lastLeftAxisWidth = 0;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
+  get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   private readonly feed: JumpableFeed;
   private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   private readonly onNotice?: (message: string) => void;

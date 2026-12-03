@@ -8,6 +8,7 @@ const CHART: WindowState = { id: windowId("c1"), link: "a", kind: "chart", symbo
 const ORDER: WindowState = { id: windowId("order"), link: "a", kind: "order", venue: "krx" };
 const ORPHAN_ORDER: WindowState = { id: windowId("order"), link: "d", kind: "order", venue: "krx" };
 const PINNED_ORDER_B: WindowState = { id: windowId("order"), link: "b", kind: "order", venue: "krx", symbol: "035420" };
+const UNLINKED_ORDER_WITH_SYMBOL: WindowState = { id: windowId("order"), link: null, kind: "order", venue: "krx", symbol: "035420" };
 const WATCHLIST: WindowState = { id: windowId("watchlist"), link: null, kind: "watchlist" };
 const LINKED_WATCHLIST: WindowState = { id: windowId("watchlist"), link: "d", kind: "watchlist" };
 
@@ -18,6 +19,8 @@ test("끔 설명은 창 종류와 고정 여부에 맞춰 실제 동작을 정�
     .toBe("끔 · 활성 차트 종목을 따릅니다");
   expect(describeLinkSwatch({ window: ORDER, link: null, count: 0, locked: true, groupSymbolName: null, seedSymbolName: null }))
     .toBe("끔 · 고정된 종목을 유지합니다");
+  expect(describeLinkSwatch({ window: UNLINKED_ORDER_WITH_SYMBOL, link: null, count: 0, locked: false, groupSymbolName: null, seedSymbolName: null }))
+    .toBe("끔 · 이 창만 따로 봅니다");
   expect(describeLinkSwatch({ window: WATCHLIST, link: null, count: 0, locked: false, groupSymbolName: null, seedSymbolName: null }))
     .toBe("끔 · 다른 창으로 보내지 않습니다");
 });

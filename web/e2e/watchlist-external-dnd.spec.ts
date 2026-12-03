@@ -183,9 +183,9 @@ test("스크리너 결과 행의 종목명에서 관심종목 그룹과 차트�
   await pollSaved(() => savedGroups(scenario)).toEqual([["반도체", [first!.symbol]], ["관찰", [first!.symbol, second!.symbol]]]);
   expect(savedList(scenario).symbols).toEqual([first!.symbol, second!.symbol]);
 
-  const chartPanel = page.locator('[data-dock-group="g-chart"] .dock-panel');
+  const chartPanel = page.locator('[data-canvas-window="chart-1"] .window-panel');
   await screenerRowOf(page, third!.symbol).getByRole("button").dragTo(chartPanel);
-  await expect(page.locator("#window-tab-chart-1")).toContainText(third!.name);
+  await expect(page.locator('[data-canvas-window="chart-1"] section[aria-label^="칸 "]')).toHaveAttribute("aria-label", new RegExp(third!.name));
 });
 
 test("빈 관심종목 목록 영역과 새 그룹 칸에 순위 종목을 드롭할 수 있다", async ({ scenario, page }) => {

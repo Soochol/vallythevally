@@ -52,9 +52,18 @@ export function Workspace() {
   const density = useLadderDensity();
   const refs = useMemo(() => windowRefs(windows, density), [windows, density]);
   const dock = useMemo(() => fitDock(saved, refs), [saved, refs]);
-  const canvas = useMemo(() => canvasArea && fitCanvas(placement.canvas, refs, canvasArea), [placement.canvas, refs, canvasArea]);
   const themeStyle = useSyncExternalStore(subscribeTheme, () => appliedThemeStyle(), () => DEFAULT_THEME_STYLE);
   const dockGap = dockGapForStyle(themeStyle);
+  const settledPlacement = useMemo(
+    () => ((mode === "canvas" || (placement.dock === null && placement.canvas !== null)) && canvasArea && area
+      ? placementForMode(placement, refs, mode, { dock: { area, gap: dockGap }, canvas: canvasArea })
+      : null),
+    [mode, placement, refs, area, dockGap, canvasArea],
+  );
+  const canvas = useMemo(
+    () => (canvasArea ? fitCanvas(settledPlacement?.canvas ?? placement.canvas, refs, canvasArea) : null),
+    [settledPlacement, placement.canvas, refs, canvasArea],
+  );
   const [draft, setDraft] = useState<DockPlacement | null>(null);
   const [pick, setPick] = useState<WindowId | null>(null);
   const space: DockSpace | null = useMemo(() => area && { area, gap: dockGap, windows: refs }, [area, dockGap, refs]);
@@ -112,8 +121,8 @@ export function Workspace() {
     const state = useLayoutStore.getState();
     state.setWorkspaceArea(area);
     state.setCanvasArea(mode === "canvas" ? canvasArea : null);
-    if ((mode === "canvas" || (placement.dock === null && placement.canvas !== null)) && canvasArea && area) state.settlePlacement(placementForMode(placement, refs, mode, { dock: { area, gap: dockGap }, canvas: canvasArea }));
-  }, [mode, canvasArea, area, dockGap, placement, refs]);
+    if (settledPlacement) state.settlePlacement(settledPlacement, { dirty: false });
+  }, [mode, canvasArea, area, settledPlacement]);
   useLayoutEffect(() => () => {
     const state = useLayoutStore.getState();
     state.setWorkspaceArea(null);
