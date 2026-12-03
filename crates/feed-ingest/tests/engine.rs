@@ -106,13 +106,17 @@ impl Running {
     }
 }
 
+fn empty_config() -> IngestConfig {
+    IngestConfig { always: BTreeSet::new(), ..IngestConfig::default() }
+}
+
 fn default_keys() -> Vec<KeySpec> {
     vec![spec("live-1", KeyRole::Live, 100), spec("live-2", KeyRole::Live, 100), spec("spare", KeyRole::Spare, 100)]
 }
 
 #[tokio::test(start_paused = true)]
 async fn many_hubs_wanting_one_symbol_register_it_once() {
-    let running = Running::start(IngestConfig::default(), default_keys()).await;
+    let running = Running::start(empty_config(), default_keys()).await;
     let samsung = trades("005930");
     for hub in 1..=5 {
         running.demand(hub, &[samsung.clone(), trades(&format!("00000{hub}"))]).await;
@@ -125,7 +129,7 @@ async fn many_hubs_wanting_one_symbol_register_it_once() {
 
 #[tokio::test(start_paused = true)]
 async fn the_last_demand_lingers_thirty_seconds_before_release() {
-    let running = Running::start(IngestConfig::default(), default_keys()).await;
+    let running = Running::start(empty_config(), default_keys()).await;
     let samsung = trades("005930");
     running.demand(1, std::slice::from_ref(&samsung)).await;
     running.demand(2, std::slice::from_ref(&samsung)).await;
@@ -155,7 +159,7 @@ async fn the_always_on_list_is_held_without_demand() {
 #[tokio::test(start_paused = true)]
 async fn a_blocked_key_hands_its_symbols_to_the_spare_and_signals_the_gap() {
     for reason in [BlockReason::AuthBlocked, BlockReason::KeyInUse, BlockReason::Disconnected] {
-        let mut running = Running::start(IngestConfig::default(), default_keys()).await;
+        let mut running = Running::start(empty_config(), default_keys()).await;
         let wanted: Vec<DemandKey> = (1..=6).map(|i| trades(&format!("00000{i}"))).chain([trades("005930")]).collect();
         running.demand(1, &wanted).await;
         let first = running.synthetic.holder(&trades("005930")).unwrap();
@@ -190,7 +194,7 @@ async fn a_blocked_key_hands_its_symbols_to_the_spare_and_signals_the_gap() {
 
 #[tokio::test(start_paused = true)]
 async fn symbols_without_room_wait_and_return_when_a_key_recovers() {
-    let mut running = Running::start(IngestConfig::default(), vec![spec("live", KeyRole::Live, 2), spec("spare", KeyRole::Spare, 1)]).await;
+    let mut running = Running::start(empty_config(), vec![spec("live", KeyRole::Live, 2), spec("spare", KeyRole::Spare, 1)]).await;
     running.demand(1, &[trades("000001"), trades("000002")]).await;
     running.synthetic.emit("live", SessionEvent::Blocked(BlockReason::AuthBlocked)).await;
     assert_eq!(running.synthetic.current("spare").len(), 1);
@@ -205,7 +209,7 @@ async fn symbols_without_room_wait_and_return_when_a_key_recovers() {
 
 #[tokio::test(start_paused = true)]
 async fn demand_beyond_every_key_is_reported_as_interrupted() {
-    let mut running = Running::start(IngestConfig::default(), vec![spec("live", KeyRole::Live, 1)]).await;
+    let mut running = Running::start(empty_config(), vec![spec("live", KeyRole::Live, 1)]).await;
     running.demand(1, &[trades("000001"), trades("000002")]).await;
     let events = running.drain();
     assert_eq!(events.len(), 1);
@@ -217,7 +221,7 @@ async fn demand_beyond_every_key_is_reported_as_interrupted() {
 
 #[tokio::test(start_paused = true)]
 async fn data_nobody_asked_for_is_dropped() {
-    let mut running = Running::start(IngestConfig::default(), default_keys()).await;
+    let mut running = Running::start(empty_config(), default_keys()).await;
     running.demand(1, &[trades("000001")]).await;
     let holder = running.synthetic.holder(&trades("000001")).unwrap();
     running.synthetic.emit(&holder, SessionEvent::Data(print(1))).await;
@@ -226,10 +230,23 @@ async fn data_nobody_asked_for_is_dropped() {
 
 #[tokio::test(start_paused = true)]
 async fn demand_no_key_can_serve_is_interrupted_without_taking_a_seat() {
-    let mut running = Running::start(IngestConfig::default(), vec![spec("live", KeyRole::Live, 1)]).await;
+    let mut running = Running::start(empty_config(), vec![spec("live", KeyRole::Live, 1)]).await;
     let quote = key("005930", FeedChannel::Quote);
     running.demand(1, &[quote.clone(), trades("000001")]).await;
     assert_eq!(running.drain(), vec![IngestEvent::Source { key: quote.clone(), state: SourceState::Interrupted }]);
     assert_eq!(running.synthetic.current("live"), BTreeSet::from([trades("000001")]));
     assert_eq!(running.synthetic.holder(&quote), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn default_config_always_holds_vi_on_one_owner_key() {
+    let mut running = Running::start(IngestConfig::default(), default_keys()).await;
+    let vi = DemandKey::vi();
+    let owner = running.synthetic.holder(&vi).unwrap();
+    let other = if owner == "live-1" { "live-2" } else { "live-1" };
+    let data = MarketData::Vi { reset: false, rows: Vec::new() };
+    running.synthetic.emit(other, SessionEvent::Data(data.clone())).await;
+    assert_eq!(running.drain(), vec![]);
+    running.synthetic.emit(&owner, SessionEvent::Data(data.clone())).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Data { data }]);
 }

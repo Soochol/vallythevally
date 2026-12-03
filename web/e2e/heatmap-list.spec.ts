@@ -158,9 +158,71 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
   await listGroup(page, "반도체").locator(".hm-list-title").click();
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(2);
 
+  await row(page, "005930").hover();
+  await expect(row(page, "005930").locator(".hm-list-rm")).toHaveCount(0);
+  await expect(row(page, "005930").getByRole("button", { name: /빼기/ })).toHaveCount(0);
+
   await row(page, "005930").click({ button: "right" });
-  await expect(page.getByRole("menu")).toBeVisible();
+  const menu = page.getByRole("menu", { name: "삼성전자 칸 동작" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "이 테마에서 빼기", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보기 툴바 전체가 뷰포트 상단에 그대로 고정된다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  const codes = Array.from({ length: 64 }, (_, i) => String(800_000 + i));
+  const rows: HeatmapTable = Object.fromEntries(codes.map((code, i) => [code, { rate: ((i % 9) - 4) * 1.1, traded: 10_000 + i * 500 }]));
+  const themes = {
+    revision: 100,
+    themes: Array.from({ length: 8 }, (_, t) => ({
+      id: `sticky-t-${t}`,
+      name: `테마${t + 1}`,
+      symbols: codes.slice(t * 8, t * 8 + 8),
+    })),
+  };
+  seedHeatmapThemes(scenario, rows, themes);
+  await page.goto("/heatmap");
+  await expect(main(page).locator(".hm-list-row")).toHaveCount(64);
+
+  const overview = main(page).getByRole("region", { name: "히트맵 요약" });
+  const chips = main(page).getByRole("list", { name: "테마 빠른 이동" });
+  const toolbar = main(page).locator(".hm-toolbar");
+  await expect(overview).toBeVisible();
+  await expect(chips).toBeVisible();
+  await expect(toolbar).toBeVisible();
+
+  const measureHeader = async () => ({
+    overviewTop: await overview.evaluate((el) => el.getBoundingClientRect().top),
+    chipsTop: await chips.evaluate((el) => el.getBoundingClientRect().top),
+    toolbarTop: await toolbar.evaluate((el) => el.getBoundingClientRect().top),
+  });
+  const before = await measureHeader();
+
+  const scrolled = await main(page).evaluate((stage) => {
+    stage.scrollTop = stage.scrollHeight;
+    return { scrollTop: stage.scrollTop, scrollHeight: stage.scrollHeight, clientHeight: stage.clientHeight };
+  });
+  expect(scrolled.scrollHeight).toBeGreaterThan(scrolled.clientHeight);
+  expect(scrolled.scrollTop).toBeGreaterThan(100);
+
+  const after = await measureHeader();
+  expect(Math.abs(after.overviewTop - before.overviewTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.chipsTop - before.chipsTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.toolbarTop - before.toolbarTop)).toBeLessThanOrEqual(1);
+
+  await expect(overview).toBeVisible();
+  await expect(chips).toBeVisible();
+  await expect(main(page).getByRole("tab", { name: "리스트" })).toBeVisible();
+  await expect(main(page).getByRole("tab", { name: "히트맵" })).toBeVisible();
+
+  const covered = await main(page).locator(".hm-sticky-head").evaluate((head) => {
+    const r = head.getBoundingClientRect();
+    const xs = [r.left + r.width * 0.2, r.left + r.width * 0.5, r.left + r.width * 0.8];
+    const ys = [r.top + 4, r.top + r.height / 2, r.bottom - 4];
+    return xs.flatMap((x) => ys.map((y) => document.elementFromPoint(x, y))).every((hit) => hit !== null && head.contains(hit));
+  });
+  expect(covered).toBe(true);
 });
 
 test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {

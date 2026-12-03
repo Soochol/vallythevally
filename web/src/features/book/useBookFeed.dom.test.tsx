@@ -1,0 +1,296 @@
+// @vitest-environment happy-dom
+import type { ReactElement } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, waitFor } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+import type { FeedBook } from "../../api/generated/FeedBook";
+import type { OrderBook } from "../../api/generated/OrderBook";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { Venue } from "../../api/generated/Venue";
+import { marketSocket } from "../../stores/realtime";
+import { createTestQueryClient, errorResponse, installMockWebSocket, jsonResponse, stubFetch } from "../../test/domHarness";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { type BookFeed, useBookFeed } from "./useBookFeed";
+
+const CODE: SymbolCode = "005930";
+
+function makeSnapshot(base: number, totalAsk: number, totalBid: number, empty = false): OrderBook {
+  return {
+    symbol: CODE,
+    asks: empty ? [] : Array.from({ length: 10 }, (_, i) => ({ price: base + 100 * (i + 1), quantity: 10 + i })),
+    bids: empty ? [] : Array.from({ length: 10 }, (_, i) => ({ price: base - 100 * i, quantity: 20 + i })),
+    totalAskQuantity: totalAsk,
+    totalBidQuantity: totalBid,
+    afterHoursAskQuantity: null,
+    afterHoursBidQuantity: null,
+    bookTime: null,
+    expected: null,
+  };
+}
+
+function makeLive(base: number, totalAsk: number, totalBid: number, t = 1): FeedBook {
+  return {
+    t,
+    asks: Array.from({ length: 10 }, (_, i) => ({ price: base + 100 * (i + 1), qty: 10 + i })),
+    bids: Array.from({ length: 10 }, (_, i) => ({ price: base - 100 * i, qty: 20 + i })),
+    totalAskQty: totalAsk,
+    totalBidQty: totalBid,
+    expected: null,
+  };
+}
+
+const emptyLive = (t: number, expected: FeedBook["expected"] = null): FeedBook => ({
+  t,
+  asks: Array<null>(10).fill(null),
+  bids: Array<null>(10).fill(null),
+  totalAskQty: 0,
+  totalBidQty: 0,
+  expected,
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function flushFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
+
+function mountWithQuery(ui: ReactElement) {
+  installDomShims();
+  const client = createTestQueryClient();
+  const view = render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return {
+    client,
+    unmount: view.unmount,
+    rerender: (next: ReactElement) => view.rerender(<QueryClientProvider client={client}>{next}</QueryClientProvider>),
+  };
+}
+
+afterEach(() => {
+  marketSocket.stop();
+});
+
+resetDomAfterEach();
+
+test("초기 스냅샷 뒤 양쪽 빈 실시간 프레임이 와도 기준 10호가가 유지되어 이어진 구멍·수량 변경 프레임을 정상 보정한다", async () => {
+  const socket = installMockWebSocket(marketSocket);
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe({ enabled = true }: { enabled?: boolean }) {
+    latest = useBookFeed(CODE, "combined", null, enabled);
+    return null;
+  }
+
+  const { client, unmount } = mountWithQuery(<Probe />);
+  await waitFor(() => expect(latest.book.phase).toBe("snapshot"));
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const sub = socket.subsOf("book", CODE).at(-1)!;
+
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub, book: emptyLive(100, { price: 70_000, qty: 300 }) });
+    await flushFrame();
+  });
+  expect(latest.book.phase).not.toBe("empty");
+  if (latest.book.phase === "empty") throw new Error("empty");
+  expect(latest.book.view.asks).toHaveLength(10);
+  expect(latest.book.view.expected).toEqual({ price: 70_000, qty: 300 });
+
+  const holed = makeLive(70_000, 150, 245, 101);
+  holed.asks[0] = { price: 70_100, qty: 15 };
+  holed.asks[3] = null;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub, book: holed });
+    await flushFrame();
+  });
+  if (latest.book.phase !== "live") throw new Error("live");
+  expect(latest.book.view.asks).toHaveLength(10);
+  expect(latest.book.view.asks[0]!.change).toBe(5);
+  expect(latest.book.view.asks[3]!.price).toBe(70_400);
+
+  unmount();
+  client.clear();
+});
+
+test("작업 영역 복귀 직후 양쪽 빈 실시간 프레임 뒤에 구멍·수량 변경 프레임이 와도 10호가와 증감을 유지한다", async () => {
+  const socket = installMockWebSocket(marketSocket);
+  const pendingResume = deferred<Response>();
+  let orderBookCalls = 0;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) {
+      orderBookCalls += 1;
+      return orderBookCalls === 1 ? jsonResponse(makeSnapshot(70_000, 145, 245)) : pendingResume.promise;
+    }
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe({ enabled }: { enabled: boolean }) {
+    latest = useBookFeed(CODE, "combined", null, enabled);
+    return null;
+  }
+
+  const { client, rerender, unmount } = mountWithQuery(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const sub1 = socket.subsOf("book", CODE).at(-1)!;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub1, book: makeLive(70_000, 145, 245, 10) });
+    await flushFrame();
+  });
+  expect(latest.book.phase).toBe("live");
+
+  rerender(<Probe enabled={false} />);
+  rerender(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(1));
+  const sub2 = socket.subsOf("book", CODE).at(-1)!;
+
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub2, book: emptyLive(20) });
+    await flushFrame();
+  });
+  const holed = makeLive(70_000, 150, 245, 21);
+  holed.asks[0] = { price: 70_100, qty: 15 };
+  holed.asks[3] = null;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub2, book: holed });
+    await flushFrame();
+  });
+  if (latest.book.phase !== "live") throw new Error("live");
+  expect(latest.book.view.asks).toHaveLength(10);
+  expect(latest.book.view.asks[0]!.change).toBe(5);
+  expect(latest.book.view.asks[3]!.price).toBe(70_400);
+
+  pendingResume.resolve(jsonResponse(makeSnapshot(70_000, 145, 245)));
+  unmount();
+  client.clear();
+});
+
+test("복귀 뒤 양쪽 빈 실시간 프레임이 먼저 와도 직후 도착하는 새 세션 유효 스냅샷을 정상 반영한다", async () => {
+  const socket = installMockWebSocket(marketSocket);
+  const nxtSnapshot = deferred<Response>();
+  let orderBookCalls = 0;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) {
+      orderBookCalls += 1;
+      return orderBookCalls === 1 ? jsonResponse(makeSnapshot(70_000, 145, 245)) : nxtSnapshot.promise;
+    }
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe({ enabled }: { enabled: boolean }) {
+    latest = useBookFeed(CODE, "combined", null, enabled);
+    return null;
+  }
+
+  const { client, rerender, unmount } = mountWithQuery(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const sub1 = socket.subsOf("book", CODE).at(-1)!;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub1, book: makeLive(70_000, 145, 245, 10) });
+    await flushFrame();
+  });
+
+  rerender(<Probe enabled={false} />);
+  rerender(<Probe enabled />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(1));
+  const sub2 = socket.subsOf("book", CODE).at(-1)!;
+
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub: sub2, book: emptyLive(30) });
+    await flushFrame();
+  });
+
+  await act(async () => {
+    nxtSnapshot.resolve(jsonResponse(makeSnapshot(70_200, 545, 645)));
+    await flushFrame();
+  });
+
+  await waitFor(() => {
+    expect(latest.book.phase).toBe("snapshot");
+    if (latest.book.phase !== "snapshot") return;
+    expect(latest.book.view.totalAsk).toBe(545);
+    expect(latest.book.view.totalBid).toBe(645);
+    expect(latest.book.view.asks[0]!.price).toBe(70_300);
+  });
+
+  unmount();
+  client.clear();
+});
+
+test("빈 스냅샷 유지 중 무관한 리렌더에서 book 참조를 유지하고 스냅샷 오류 뒤 빈 재시도에서는 오류 전 호가가 되살아나지 않는다", async () => {
+  const socket = installMockWebSocket(marketSocket);
+  let mode: "full" | "empty" | "error" = "full";
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) {
+      if (mode === "error") return errorResponse("호가 조회 실패", { code: "internal", status: 503 });
+      return jsonResponse(mode === "full" ? makeSnapshot(70_000, 145, 245) : makeSnapshot(70_000, 0, 0, true));
+    }
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe({ tick, venue = "combined" }: { tick: number; venue?: Venue }) {
+    latest = useBookFeed(CODE, venue, tick > 0 ? { price: 70_000, t: tick } : null, true);
+    return null;
+  }
+
+  const { client, rerender, unmount } = mountWithQuery(<Probe tick={0} />);
+  await waitFor(() => expect(latest.book.phase).toBe("snapshot"));
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+
+  mode = "empty";
+  await act(async () => {
+    latest.retry();
+    await flushFrame();
+  });
+  await waitFor(() => {
+    expect(latest.book.phase).toBe("snapshot");
+    if (latest.book.phase !== "snapshot") return;
+    expect(latest.book.view.asks).toHaveLength(10);
+  });
+
+  const beforeTick = latest.book;
+  rerender(<Probe tick={1} />);
+  expect(latest.book).toBe(beforeTick);
+  rerender(<Probe tick={2} />);
+  expect(latest.book).toBe(beforeTick);
+
+  mode = "error";
+  await act(async () => {
+    latest.retry();
+    await flushFrame();
+  });
+  await waitFor(() => {
+    expect(latest.snapshotFailed).toBe(true);
+    expect(latest.book.phase).toBe("empty");
+  });
+
+  mode = "empty";
+  await act(async () => {
+    latest.retry();
+    await flushFrame();
+  });
+  await waitFor(() => {
+    expect(latest.snapshotFailed).toBe(false);
+    expect(latest.book.phase).toBe("snapshot");
+    if (latest.book.phase !== "snapshot") return;
+    expect(latest.book.view.asks).toHaveLength(0);
+    expect(latest.book.view.bids).toHaveLength(0);
+  });
+
+  unmount();
+  client.clear();
+});

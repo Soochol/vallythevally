@@ -185,6 +185,9 @@ export class ViExpectedStore {
 
   private onEvent(event: ViEvent): void {
     switch (event.type) {
+      case "vi_reset":
+        this.clear();
+        return;
       case "vi_expected_snapshot":
         this.mergeSnapshot(event.symbol, event.market, event.triggeredAt, event.points);
         return;

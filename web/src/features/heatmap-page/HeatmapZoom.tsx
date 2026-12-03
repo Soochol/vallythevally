@@ -105,7 +105,6 @@ export function HeatmapZoom({
     listRootRef.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`)?.focus();
     setMenu({ code, kind: "actions", x, y });
   }, []);
-  const removeRow = useCallback((code: SymbolCode, name: string) => edit.removeSymbol(section.key, code, name), [edit, section.key]);
   const reorderRow = useCallback((code: SymbolCode, targetCode: SymbolCode, after: boolean) => edit.reorderSymbol(section.key, code, targetCode, after), [edit, section.key]);
   const transferRow = useCallback((fromId: string, code: SymbolCode, copy: boolean, targetCode: SymbolCode, after: boolean) => {
     edit.transferStock(fromId, section.key, code, { copy, targetCode, after });
@@ -270,7 +269,6 @@ export function HeatmapZoom({
                   onClearMarks={clearMarks}
                   onSend={sendRow}
                   onMenu={openListMenu}
-                  onRemove={removeRow}
                   onReorderSymbol={reorderRow}
                   onTransferStock={transferRow}
                 />

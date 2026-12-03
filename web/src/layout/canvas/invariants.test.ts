@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { WINDOW_KIND_LIST, type WindowRef } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { bringToFront, fitCanvas, rectsForArea, tidyWindows } from "./arrange";
+import { bringToFront, fitCanvas, rectsForArea, tidyWindows, toggleAlwaysOnTop } from "./arrange";
 import { minWindowSize, toRatio, type Area } from "./geometry";
 import { moveRect, resizeRect, type ResizeHandle } from "./snap";
 import { area, AREA, expectPlacementInvariants, win, WINDOWS } from "./testing";
@@ -27,7 +27,7 @@ function step(state: State, rng: ReturnType<typeof random>): State {
     ...state,
     placement: bringToFront({ ...placement, rects: { ...placement.rects, [target.id]: toRatio(rect, area) } }, target.id),
   });
-  switch (rng.int(6)) {
+  switch (rng.int(7)) {
     case 0:
       return store(moveRect(drawn[target.id]!, offset, others, area).rect);
     case 1:
@@ -44,6 +44,8 @@ function step(state: State, rng: ReturnType<typeof random>): State {
       const added = [...windows, win(`n${state.added}`, rng.pick(WINDOW_KIND_LIST))];
       return { ...state, windows: added, added: state.added + 1, placement: fitCanvas(placement, added, area) };
     }
+    case 5:
+      return { ...state, placement: toggleAlwaysOnTop(placement, target.id) };
     default: {
       if (windows.length <= 1 || target.kind === "chart") return state;
       const left = windows.filter((window) => window !== target);

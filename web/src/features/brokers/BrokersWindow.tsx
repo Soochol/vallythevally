@@ -11,7 +11,9 @@ import { REPLAY_REASON } from "../book-replay/replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
+import { MarketStatusLine, MarketStatusSlot } from "../market-window/MarketStatusBar";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
+import { feedDownText } from "../market-window/feedStatus";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -272,7 +274,17 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" />}
       {showReplayUncollected && <EmptyState title={uncollectedReason} />}
       {showReplayGap && <EmptyState title={REPLAY_REASON.gap} />}
-      {showEmpty && <EmptyState title={isToday ? "거래원 스냅샷을 기다리는 중입니다" : "이 날의 거래원 자료가 없습니다"} />}
+      {showEmpty && (
+        <EmptyState
+          title={
+            !isToday
+              ? "이 날의 거래원 자료가 없습니다"
+              : day.mode === "live" && day.downReason === "connection_limit"
+                ? feedDownText(null, day.downReason)
+                : "거래원 스냅샷을 기다리는 중입니다"
+          }
+        />
+      )}
       {showContent && view === "board" && (
         <>
           <BoardView
@@ -325,6 +337,11 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       )}
       {showContent && view === "transfer" && (
         <TransferView key={displayDate} snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
+      )}
+      {!replayPointed && !replayInProgress && day.mode === "live" && day.downReason === "connection_limit" && (
+        <MarketStatusSlot testId="brokers-status-slot">
+          <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(null, day.downReason)} />
+        </MarketStatusSlot>
       )}
     </div>
   );

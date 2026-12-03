@@ -466,11 +466,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       const state = get();
       if (!canvasActive() || session !== state.session || expected !== state.layout.placement.canvas) return false;
       const sameOrder = next.order.length === expected.order.length && next.order.every((id, index) => id === expected.order[index]);
+      const nextTop = next.alwaysOnTop ?? [];
+      const expectedTop = expected.alwaysOnTop ?? [];
+      const sameAlwaysOnTop = nextTop.length === expectedTop.length && nextTop.every((id, index) => id === expectedTop[index]);
       const sameRects = Object.keys(next.rects).length === Object.keys(expected.rects).length && Object.entries(next.rects).every(([id, rect]) => {
         const before = expected.rects[windowId(id)];
         return before && rect.x === before.x && rect.y === before.y && rect.w === before.w && rect.h === before.h;
       });
-      if (sameOrder && sameRects) return true;
+      if (sameOrder && sameAlwaysOnTop && sameRects) return true;
       arrangeCanvas(state.layout.windows, next);
       return true;
     },

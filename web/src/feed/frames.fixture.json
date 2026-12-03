@@ -190,5 +190,262 @@
         }
       }
     }
+  },
+  {
+    "name": "index-snapshot-combined",
+    "hex": "02010500650000000a00000000000000e86156eea101000071e10300012efbffff140c3a1b00000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 101,
+      "sequence": 10,
+      "body": {
+        "channel": "index",
+        "data": {
+          "atMs": 1795000001000,
+          "levelCenti": 254321,
+          "changeCenti": -1234,
+          "cumulativeVolume": 456789012
+        }
+      }
+    }
+  },
+  {
+    "name": "index-delta-combined",
+    "hex": "02020500650000000b00000000000000d06556eea1010000c0e103000000000000f00f3a1b00000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 101,
+      "sequence": 11,
+      "body": {
+        "channel": "index",
+        "data": {
+          "atMs": 1795000002000,
+          "levelCenti": 254400,
+          "changeCenti": null,
+          "cumulativeVolume": 456790000
+        }
+      }
+    }
+  },
+  {
+    "name": "program-snapshot-combined",
+    "hex": "020106000700000032000000000000000200b86956eea1010000014c170100e8030000000000004700000000000000c409000000000000b200000000000000dc050000000000002c010000000000006b000000000000001500000000000000a06d56eea10100000000000000b80b000000000000d600000000000000b0040000000000005500000000000000f8f8ffffffffffff1cf3ffffffffffff7fffffffffffffff14ffffffffffffff",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 50,
+      "body": {
+        "channel": "program",
+        "data": [
+          {
+            "atMs": 1795000003000,
+            "price": 71500,
+            "sellQty": 1000,
+            "sellAmountMw": 71,
+            "buyQty": 2500,
+            "buyAmountMw": 178,
+            "netQty": 1500,
+            "netQtyChange": 300,
+            "netAmountMw": 107,
+            "netAmountChangeMw": 21
+          },
+          {
+            "atMs": 1795000004000,
+            "price": null,
+            "sellQty": 3000,
+            "sellAmountMw": 214,
+            "buyQty": 1200,
+            "buyAmountMw": 85,
+            "netQty": -1800,
+            "netQtyChange": -3300,
+            "netAmountMw": -129,
+            "netAmountChangeMw": -236
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "program-delta-combined",
+    "hex": "020206000700000033000000000000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 51,
+      "body": {
+        "channel": "program",
+        "data": []
+      }
+    }
+  },
+  {
+    "name": "brokers-snapshot-combined",
+    "hex": "02010700070000003c00000000000000887156eea10100000101033030310cebafb8eb9e98ec9790ec858bc0d40100000000006ceeffffffffffff03303434084a50ebaaa8eab084708203000000000008200000000000000118730100000000000150fbffffffffffff",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 60,
+      "body": {
+        "channel": "brokers",
+        "data": {
+          "atMs": 1795000005000,
+          "sells": [
+            {
+              "code": "001",
+              "name": "미래에셋",
+              "cumulativeQty": 120000,
+              "changeQty": -4500
+            }
+          ],
+          "buys": [
+            {
+              "code": "044",
+              "name": "JP모간",
+              "cumulativeQty": 230000,
+              "changeQty": 8200
+            }
+          ],
+          "foreignNet": 95000,
+          "foreignChange": -1200
+        }
+      }
+    }
+  },
+  {
+    "name": "brokers-delta-combined",
+    "hex": "02020700070000003d00000000000000707556eea10100000000000000000000000000000000000000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 61,
+      "body": {
+        "channel": "brokers",
+        "data": {
+          "atMs": 1795000006000,
+          "sells": [],
+          "buys": [],
+          "foreignNet": null,
+          "foreignChange": null
+        }
+      }
+    }
+  },
+  {
+    "name": "after-hours-snapshot-combined",
+    "hex": "02010800070000004600000000000000587956eea101000006120f000000000087d6120000000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 70,
+      "body": {
+        "channel": "after_hours",
+        "data": {
+          "atMs": 1795000007000,
+          "totalAsk": 987654,
+          "totalBid": 1234567
+        }
+      }
+    }
+  },
+  {
+    "name": "after-hours-delta-combined",
+    "hex": "02020800070000004700000000000000407d56eea10100000000000000000000ffffffffffff1f00",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 7,
+      "sequence": 71,
+      "body": {
+        "channel": "after_hours",
+        "data": {
+          "atMs": 1795000008000,
+          "totalAsk": 0,
+          "totalBid": 9007199254740991
+        }
+      }
+    }
+  },
+  {
+    "name": "vi-snapshot-combined",
+    "hex": "02010900e703000050000000000000000103003030353933300101010fa432010058150100288156eea1010000e85558eea10100003030303636300200020920bf0200000000000000000000000000201d59eea101000030333534323001000000000000000000000000000000000000000000000000000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 999,
+      "sequence": 80,
+      "body": {
+        "channel": "vi",
+        "data": {
+          "reset": true,
+          "rows": [
+            {
+              "code": "005930",
+              "market": "krx",
+              "active": true,
+              "direction": "up",
+              "triggerPrice": 78500,
+              "base": 71000,
+              "triggeredAtMs": 1795000009000,
+              "releasedAtMs": 1795000129000
+            },
+            {
+              "code": "000660",
+              "market": "nxt",
+              "active": false,
+              "direction": "down",
+              "triggerPrice": 180000,
+              "base": null,
+              "triggeredAtMs": null,
+              "releasedAtMs": 1795000180000
+            },
+            {
+              "code": "035420",
+              "market": "krx",
+              "active": false,
+              "direction": null,
+              "triggerPrice": null,
+              "base": null,
+              "triggeredAtMs": null,
+              "releasedAtMs": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "vi-delta-combined",
+    "hex": "02020900e70300005100000000000000000100303035393330010001060000000058150100288156eea10100000000000000000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 999,
+      "sequence": 81,
+      "body": {
+        "channel": "vi",
+        "data": {
+          "reset": false,
+          "rows": [
+            {
+              "code": "005930",
+              "market": "krx",
+              "active": false,
+              "direction": "up",
+              "triggerPrice": null,
+              "base": 71000,
+              "triggeredAtMs": 1795000009000,
+              "releasedAtMs": null
+            }
+          ]
+        }
+      }
+    }
   }
 ]
