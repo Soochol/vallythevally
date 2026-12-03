@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, retainBookLevels, stripTotals } from "./bookModel";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, resumeAfterHours, resumeBook, stripTotals } from "./bookModel";
 
 const snapshot: OrderBook = { symbol: "005930", asks: [{ price: 101, quantity: 10 }], bids: [{ price: 100, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null };
 const live = (asks: [number, number][], bids: [number, number][]): FeedBook => ({
@@ -16,11 +16,12 @@ const live = (asks: [number, number][], bids: [number, number][]): FeedBook => (
 test("스냅샷은 빈 상태에서 보이고 첫 실시간 호가가 오면 버려진다", () => {
   const shown = acceptSnapshot(EMPTY_BOOK, snapshot);
   expect(shown.phase).toBe("snapshot");
-  const replaced = acceptLive(shown, live([[102, 5]], [[101, 6]]));
+  const replaced = acceptLive(shown, live([[101, 50], [102, 5]], [[100, 80], [101, 6]]));
   expect(replaced.phase).toBe("live");
   if (replaced.phase !== "live") return;
-  expect(replaced.view.asks.map((l) => l.price)).toEqual([102]);
-  expect(replaced.view.asks[0]!.change).toBe(0);
+  expect(replaced.view.asks.map((l) => l.price)).toEqual([101, 102]);
+  expect(replaced.view.asks.every((l) => l.change === 0)).toBe(true);
+  expect(replaced.view.bids.every((l) => l.change === 0)).toBe(true);
 });
 
 test("실시간 호가 뒤에 늦게 온 스냅샷은 무시한다", () => {
@@ -203,13 +204,14 @@ test("양쪽 모두 빈 실시간 호가가 오면 직전 실시간 호가와 �
   const emptyArray: FeedBook = { t: 205, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null };
   const keptAgain = acceptLive(kept, emptyArray);
   if (keptAgain.phase !== "live") throw new Error("live");
-  expect(keptAgain.view.asks).toEqual(kept.view.asks);
-  expect(keptAgain.view.bids).toEqual(kept.view.bids);
+  expect(keptAgain.view.asks).toBe(kept.view.asks);
+  expect(keptAgain.view.bids).toBe(kept.view.bids);
   expect(keptAgain.view.t).toBe(205);
   expect(keptAgain.view.expected).toBeNull();
+  expect(acceptLive(keptAgain, emptyArray)).toBe(keptAgain);
 });
 
-test("직전 상태가 스냅샷일 때도 양쪽 모두 빈 실시간 호가가 오면 직전 호가와 총잔량을 유지한다", () => {
+test("유효 실시간 호가 전 빈 실시간 프레임은 snapshot 단계를 유지해 직후 유효 스냅샷을 차단하지 않는다", () => {
   const shown = acceptSnapshot(EMPTY_BOOK, snapshot);
   const kept = acceptLive(shown, {
     t: 300,
@@ -219,13 +221,30 @@ test("직전 상태가 스냅샷일 때도 양쪽 모두 빈 실시간 호가가
     totalBidQty: 0,
     expected: { price: 100, qty: 15 },
   });
-  if (kept.phase !== "live") throw new Error("live");
-  expect(kept.view.asks).toEqual([{ price: 101, quantity: 10, change: 0 }]);
-  expect(kept.view.bids).toEqual([{ price: 100, quantity: 20, change: 0 }]);
+  if (kept.phase !== "snapshot") throw new Error("snapshot");
+  expect(kept.view.asks).toBe(shown.phase === "snapshot" ? shown.view.asks : null);
+  expect(kept.view.bids).toBe(shown.phase === "snapshot" ? shown.view.bids : null);
   expect(kept.view.totalAsk).toBe(10);
   expect(kept.view.totalBid).toBe(20);
   expect(kept.view.t).toBe(300);
   expect(kept.view.expected).toEqual({ price: 100, qty: 15 });
+
+  const nextSession = acceptSnapshot(kept, {
+    ...snapshot,
+    asks: [{ price: 105, quantity: 30 }],
+    bids: [{ price: 104, quantity: 40 }],
+    totalAskQuantity: 30,
+    totalBidQuantity: 40,
+  });
+  if (nextSession.phase !== "snapshot") throw new Error("snapshot");
+  expect(nextSession.view.asks).toEqual([{ price: 105, quantity: 30, change: 0 }]);
+  expect(nextSession.view.totalAsk).toBe(30);
+
+  const emptyBeforeSnapshot = acceptLive(EMPTY_BOOK, { t: 310, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null });
+  expect(emptyBeforeSnapshot.phase).toBe("snapshot");
+  const arrived = acceptSnapshot(emptyBeforeSnapshot, snapshot);
+  if (arrived.phase !== "snapshot") throw new Error("snapshot");
+  expect(arrived.view.asks).toEqual([{ price: 101, quantity: 10, change: 0 }]);
 });
 
 test("상한가와 하한가처럼 한쪽만 비어 있는 실시간 호가는 빈 쪽을 그대로 비운다", () => {
@@ -297,7 +316,7 @@ test("스냅샷 상태에서 양쪽 모두 빈 스냅샷이 다시 오면 직전
   expect(upperLimitRefetch.view.totalAsk).toBe(0);
 });
 
-test("retainBookLevels는 직전 유효 호가가 있을 때 양쪽 빈 다음 상태에서만 호가를 유지한다", () => {
+test("resumeBook과 resumeAfterHours는 복귀 기준선을 snapshot 단계와 change 0으로 내리고 기존 배열 참조를 재사용한다", () => {
   const prevLive = acceptLive(
     acceptLive(EMPTY_BOOK, fullFrame()),
     {
@@ -307,21 +326,19 @@ test("retainBookLevels는 직전 유효 호가가 있을 때 양쪽 빈 다음 �
       totalAskQty: 5_510,
     },
   );
-  const emptySnap = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: { price: 71_000, qty: 50 } }, 400);
-  const kept = retainBookLevels(prevLive, emptySnap);
-  if (kept.phase !== "snapshot" || prevLive.phase !== "live") throw new Error("phase");
-  expect(kept.view.asks).toEqual(prevLive.view.asks.map((level) => ({ ...level, change: 0 })));
-  expect(kept.view.bids).toEqual(prevLive.view.bids.map((level) => ({ ...level, change: 0 })));
-  expect(kept.view.totalAsk).toBe(5_510);
-  expect(kept.view.totalBid).toBe(550);
-  expect(kept.view.expected).toEqual({ price: 71_000, qty: 50 });
-  expect(kept.view.t).toBe(400);
+  const resumed = resumeBook(prevLive);
+  if (resumed.phase !== "snapshot" || prevLive.phase !== "live") throw new Error("phase");
+  expect(resumed.view.asks).toEqual(prevLive.view.asks.map((level) => ({ ...level, change: 0 })));
+  expect(resumed.view.bids).toBe(prevLive.view.bids);
+  expect(resumeBook(resumed)).toBe(resumed);
 
-  const nonEmptySnap = acceptSnapshot(EMPTY_BOOK, snapshot);
-  expect(retainBookLevels(prevLive, nonEmptySnap)).toBe(nonEmptySnap);
+  const emptyState = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 });
+  expect(resumeBook(emptyState)).toBe(EMPTY_BOOK);
+  expect(resumeBook(EMPTY_BOOK)).toBe(EMPTY_BOOK);
 
-  const upperLimitSnap = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], totalAskQuantity: 0 });
-  expect(retainBookLevels(prevLive, upperLimitSnap)).toBe(upperLimitSnap);
-
-  expect(retainBookLevels(EMPTY_BOOK, emptySnap)).toBe(emptySnap);
+  const liveAh = acceptAfterHoursLive({ t: 200, askQty: 6000, bidQty: 0 });
+  const resumedAh = resumeAfterHours(liveAh);
+  expect(resumedAh).toEqual({ source: "snapshot", totals: { t: 200, askQty: 6000, bidQty: 0 } });
+  expect(resumeAfterHours(resumedAh)).toBe(resumedAh);
+  expect(resumeAfterHours(null)).toBeNull();
 });

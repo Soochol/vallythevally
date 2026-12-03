@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
@@ -10,7 +10,7 @@ import { useFrameFold } from "../../lib/useFrameFold";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../trades/tape";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, retainBookLevels, type AfterHoursState, type BookState } from "./bookModel";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, resumeAfterHours, resumeBook, type AfterHoursState, type BookState } from "./bookModel";
 
 export interface BookFeed {
   readonly book: BookState;
@@ -37,14 +37,20 @@ interface Live {
 
 const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, socketOpen, rejected: null });
 
-interface Shown {
-  readonly code: SymbolCode;
-  readonly venue: Venue;
-  readonly book: BookState;
-  readonly afterHours: AfterHoursState | null;
-}
+const sameTarget = (state: Live, code: SymbolCode, venue: Venue) => state.code === code && state.venue === venue;
 
-const isCurrent = (state: Live, code: SymbolCode, venue: Venue, epoch: number) => state.code === code && state.venue === venue && state.epoch === epoch;
+function alignSession(state: Live, code: SymbolCode, venue: Venue, epoch: number): Live {
+  if (!sameTarget(state, code, venue)) return fresh(code, venue, epoch, state.socketOpen);
+  if (state.epoch === epoch) return state;
+  return {
+    ...state,
+    epoch,
+    book: resumeBook(state.book),
+    afterHours: resumeAfterHours(state.afterHours),
+    linkLive: true,
+    rejected: null,
+  };
+}
 
 export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade | null, enabled = true): BookFeed {
   const [resumeState, setResumeState] = useState({ enabled, epoch: 0 });
@@ -53,27 +59,33 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     resumeEpoch = enabled ? resumeState.epoch + 1 : resumeState.epoch;
     setResumeState({ enabled, epoch: resumeEpoch });
   }
-  const [live, fold] = useFrameFold<Live>(() => fresh(code, venue, resumeEpoch, true));
-  const current = isCurrent(live, code, venue, resumeEpoch) ? live : fresh(code, venue, resumeEpoch, live.socketOpen);
-  const lastShown = useRef<Shown | null>(null);
+  const [live, fold, commit] = useFrameFold<Live>(() => fresh(code, venue, resumeEpoch, true));
+
+  useEffect(() => {
+    commit((state) => (sameTarget(state, code, venue) ? state : fresh(code, venue, resumeEpoch, state.socketOpen)));
+  }, [code, venue, resumeEpoch, commit]);
 
   useEffect(() => {
     if (!enabled) return;
-    const update = (change: (state: Live) => Live) => fold((state) => change(isCurrent(state, code, venue, resumeEpoch) ? state : fresh(code, venue, resumeEpoch, state.socketOpen)));
-    const stopWatch = marketSocket.watch((connection) => update((state) => ({ ...state, socketOpen: connection.socket === "open" })));
+    commit((state) => alignSession(state, code, venue, resumeEpoch));
+    const update = (change: (state: Live) => Live) => fold((state) => change(alignSession(state, code, venue, resumeEpoch)));
+    const stopWatch = marketSocket.watch((connection) => update((state) => (state.socketOpen === (connection.socket === "open") ? state : { ...state, socketOpen: connection.socket === "open" })));
     const stopBook = marketSocket.subscribeFeed({ symbol: code, kind: "book", venue }, (m) => {
-      if (m.type === "feed_book") update((state) => ({ ...state, book: acceptLive(state.book, m.book) }));
+      if (m.type === "feed_book") update((state) => {
+        const book = acceptLive(state.book, m.book);
+        return book === state.book ? state : { ...state, book };
+      });
       else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
-      else if (m.type === "feed_subscribed") update((state) => ({ ...state, linkLive: true, rejected: null }));
-      else if (m.type === "feed_link") update((state) => ({ ...state, linkLive: m.live }));
-      else if (m.type === "sub_error") update((state) => ({ ...state, rejected: m.code }));
-      else if (m.type === "resync") update((state) => ({ ...state, rejected: null }));
+      else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.rejected === null ? state : { ...state, linkLive: true, rejected: null }));
+      else if (m.type === "feed_link") update((state) => (state.linkLive === m.live ? state : { ...state, linkLive: m.live }));
+      else if (m.type === "sub_error") update((state) => (state.rejected === m.code ? state : { ...state, rejected: m.code }));
+      else if (m.type === "resync") update((state) => (state.rejected === null ? state : { ...state, rejected: null }));
     });
     return () => {
       stopWatch();
       stopBook();
     };
-  }, [code, venue, enabled, resumeEpoch, fold]);
+  }, [code, venue, enabled, resumeEpoch, fold, commit]);
 
   const snapshot = useQuery({
     queryKey: ["order-book", code, venue, resumeEpoch],
@@ -83,21 +95,41 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     gcTime: 0,
     retry: false,
   });
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (snapshot.isError && snapshot.errorUpdatedAt >= snapshot.dataUpdatedAt) {
+      commit((state) => {
+        const base = alignSession(state, code, venue, resumeEpoch);
+        if (base.book.phase === "live") return base;
+        const afterHours = base.afterHours?.source === "live" ? base.afterHours : null;
+        return base.book.phase === "empty" && base.afterHours === afterHours ? base : { ...base, book: EMPTY_BOOK, afterHours };
+      });
+      return;
+    }
+    const data = snapshot.data;
+    if (data === undefined || snapshot.dataUpdatedAt === 0) return;
+    const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
+    commit((state) => {
+      const base = alignSession(state, code, venue, resumeEpoch);
+      const book = acceptSnapshot(base.book, data, fetchedAt);
+      const afterHours = acceptAfterHoursSnapshot(base.afterHours, data, fetchedAt);
+      return book === base.book && afterHours === base.afterHours ? base : { ...base, book, afterHours };
+    });
+  }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, commit]);
+
   const summary = useQuery({ ...daySummaryQuery(code, venue), enabled });
   const open = summary.data?.open ?? null;
   const high = summary.data?.high ?? null;
   const low = summary.data?.low ?? null;
   const dayPrices = useMemo<DayPrices>(() => ({ open, high, low }), [open, high, low]);
 
-  const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
-  const freshBook = snapshot.data ? acceptSnapshot(current.book, snapshot.data, fetchedAt) : current.book;
-  const freshAfterHours = snapshot.data ? acceptAfterHoursSnapshot(current.afterHours, snapshot.data, fetchedAt) : current.afterHours;
-  if (lastShown.current !== null && (lastShown.current.code !== code || lastShown.current.venue !== venue)) lastShown.current = null;
-  const previous = lastShown.current;
-  const keepPrevious = freshBook.phase === "empty" && !snapshot.isError && previous !== null;
-  const book = keepPrevious ? previous.book : retainBookLevels(previous?.book ?? EMPTY_BOOK, freshBook);
-  const afterHours = keepPrevious ? previous.afterHours : freshAfterHours;
-  if (book.phase !== "empty") lastShown.current = { code, venue, book, afterHours };
+  const matched = sameTarget(live, code, venue);
+  const book = matched ? live.book : EMPTY_BOOK;
+  const afterHours = matched ? live.afterHours : null;
+  const connected = matched ? live.socketOpen && live.linkLive : live.socketOpen;
+  const rejected = matched ? live.rejected : null;
+  const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
   return {
     book,
@@ -105,10 +137,10 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     lastPrice: laterPrice(lastTrade, quoted),
     previousClose: summary.data?.previousClose ?? null,
     dayPrices,
-    connected: current.socketOpen && current.linkLive,
-    rejected: current.rejected,
-    snapshotFailed: snapshot.isError && current.book.phase === "empty",
-    retry: () => { void snapshot.refetch(); },
+    connected,
+    rejected,
+    snapshotFailed: snapshot.isError && book.phase === "empty",
+    retry,
   };
 }
 

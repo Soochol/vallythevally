@@ -398,9 +398,7 @@ test("상한가에 매도 호가가 정말 없으면 매도 쪽이 비고 매수
   await expect(ladderRows(page).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveCount(10);
 });
 
-test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 와도 직전 10호가를 증감 0으로 유지하고 이후 새 호가가 오면 교체한다", async ({ page, scenario }) => {
-  await open(page, scenario, 70_000);
-  const bookSub = await subOf(scenario, "book");
+async function emitChangedTenLevels(page: Page, scenario: Scenario, bookSub: string): Promise<string[]> {
   const asks = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 + 100 * i, 10 + i]);
   const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
@@ -408,7 +406,13 @@ test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 �
   const updatedBids: [number, number][] = bids.map(([price, qty], i) => [price, i === 0 ? qty - 10 : qty]);
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: 2 } });
   await expect(page.locator(".mw-qty-change")).toHaveCount(2);
-  const shown = await ladderRows(page).locator(".mw-qty-value").allTextContents();
+  return ladderRows(page).locator(".mw-qty-value").allTextContents();
+}
+
+test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 와도 직전 10호가를 증감 0으로 유지하고 이후 새 호가가 오면 교체한다", async ({ page, scenario }) => {
+  await open(page, scenario, 70_000);
+  const bookSub = await subOf(scenario, "book");
+  const shown = await emitChangedTenLevels(page, scenario, bookSub);
 
   scenario.live.emit({
     type: "feed_book",
@@ -1518,24 +1522,20 @@ test("작업 영역으로 돌아오면 호가 스냅샷을 다시 받는 동안 
 test("작업 영역으로 돌아와 재조회한 스냅샷이 양쪽 모두 비어 있어도 직전 호가와 총잔량을 유지한다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   const bookSub = await subOf(scenario, "book");
-  const asks = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 + 100 * i, 10 + i]);
-  const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
-  const updatedAsks: [number, number][] = asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]);
-  const updatedBids: [number, number][] = bids.map(([price, qty], i) => [price, i === 0 ? qty - 10 : qty]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: 2 } });
-  await expect(page.locator(".mw-qty-change")).toHaveCount(2);
-  const shown = await ladderRows(page).locator(".mw-qty-value").allTextContents();
+  const shown = await emitChangedTenLevels(page, scenario, bookSub);
 
   await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
   await expect(book(page)).toBeHidden();
   const refetch = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
+  const response = page.waitForResponse((res) => new URL(res.url()).pathname === `/api/symbols/${CODE}/order-book`);
   await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
   await refetch.received;
   refetch.reply({
     body: { ...snapshotOf(70000), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 },
   });
+  await response;
   await expect(book(page)).toBeVisible();
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.locator(".mw-qty-change")).toHaveCount(0);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveText(shown);
   await expect(page.getByTestId("book-total-ask")).toHaveText("1,020");
