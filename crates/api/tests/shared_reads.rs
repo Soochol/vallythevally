@@ -77,7 +77,7 @@ async fn operator_key_reads_are_limited_per_account_and_say_when_to_ask_again() 
     let dir = tempfile::Builder::new().prefix("api-read-limit").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
-    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None };
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
     let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
