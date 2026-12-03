@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::collections::VecDeque;
 
 use super::exact::{Decimal, Exact};
@@ -33,6 +34,7 @@ impl Kind {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn columns(&self) -> Vec<BarField> {
         match *self {
             Kind::NewExtreme { field, .. } | Kind::ValueRange { field, .. } | Kind::Surge { field, .. } => vec![field],
@@ -56,6 +58,7 @@ impl Line {
         self.kind.needed_bars()
     }
 
+    #[cfg(test)]
     pub(super) fn last_candidate(&self, series: &Series) -> Option<Cell> {
         let end = series.len();
         let recent = series.len().saturating_sub(usize::try_from(u64::from(self.recent_bars)).unwrap_or(usize::MAX));
@@ -98,6 +101,7 @@ impl Line {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Default)]
 pub(super) struct Series {
     cells: Vec<Cell>,
@@ -105,6 +109,7 @@ pub(super) struct Series {
     traded_in_won: bool,
 }
 
+#[cfg(test)]
 impl Series {
     pub(super) fn clear(&mut self) {
         self.cells.clear();
@@ -149,13 +154,14 @@ impl Series {
     }
 }
 
-fn extreme_field(extreme: Extreme) -> BarField {
+pub(super) fn extreme_field(extreme: Extreme) -> BarField {
     match extreme {
         Extreme::High => BarField::High,
         Extreme::Low => BarField::Low,
     }
 }
 
+#[cfg(test)]
 fn window_extremes(values: &[u128], n: usize, recent: usize, extreme: Extreme) -> Vec<u128> {
     if recent >= values.len() {
         return Vec::new();
@@ -181,6 +187,7 @@ fn window_extremes(values: &[u128], n: usize, recent: usize, extreme: Extreme) -
     best
 }
 
+#[cfg(test)]
 fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Option<usize> {
     let first = recent.max(n);
     if first >= values.len() {
@@ -199,7 +206,7 @@ fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Optio
     last
 }
 
-fn natural_value(field: BarField, stored: u128, traded_in_won: bool) -> f64 {
+pub(super) fn natural_value(field: BarField, stored: u128, traded_in_won: bool) -> f64 {
     match field {
         BarField::Open | BarField::High | BarField::Low | BarField::Close => stored as f64 / 100.0,
         BarField::Volume => stored as f64,
@@ -207,7 +214,7 @@ fn natural_value(field: BarField, stored: u128, traded_in_won: bool) -> f64 {
     }
 }
 
-fn stored_exponent(period: ScreenPeriod, field: BarField) -> i32 {
+pub(super) fn stored_exponent(period: ScreenPeriod, field: BarField) -> i32 {
     match field {
         BarField::Open | BarField::High | BarField::Low | BarField::Close => CENTI_EXPONENT,
         BarField::Volume => 0,
@@ -215,7 +222,7 @@ fn stored_exponent(period: ScreenPeriod, field: BarField) -> i32 {
     }
 }
 
-fn near(extreme: Extreme, close: u128, extreme_value: u128, within_pct: Decimal) -> bool {
+pub(super) fn near(extreme: Extreme, close: u128, extreme_value: u128, within_pct: Decimal) -> bool {
     let gap = match extreme {
         Extreme::High => extreme_value.saturating_sub(close),
         Extreme::Low => close.saturating_sub(extreme_value),
@@ -223,7 +230,7 @@ fn near(extreme: Extreme, close: u128, extreme_value: u128, within_pct: Decimal)
     Exact::new(false, gap * 100, 0) <= within_pct.times(extreme_value)
 }
 
-fn within(value: Exact, min: Option<Decimal>, max: Option<Decimal>, per: u128) -> bool {
+pub(super) fn within(value: Exact, min: Option<Decimal>, max: Option<Decimal>, per: u128) -> bool {
     min.is_none_or(|lo| value >= lo.times(per)) && max.is_none_or(|hi| value <= hi.times(per))
 }
 

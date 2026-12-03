@@ -1,3 +1,5 @@
+pub(in crate::screener) mod fold;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -152,6 +154,7 @@ pub struct ClosedPeriodEdition {
     close_won: Vec<u32>,
     volume: Vec<u64>,
     value_won: Vec<u64>,
+    fold_cache: fold::MinuteFoldCache,
 }
 
 impl ClosedPeriodEdition {
@@ -167,6 +170,7 @@ impl ClosedPeriodEdition {
             close_won: Vec::new(),
             volume: Vec::new(),
             value_won: Vec::new(),
+            fold_cache: fold::MinuteFoldCache::default(),
         }
     }
 
@@ -201,6 +205,25 @@ impl ClosedPeriodEdition {
 
     pub fn bar_starts(&self, range: Range<usize>) -> &[i64] {
         &self.bar_starts[range]
+    }
+
+    pub(crate) fn bar_start_at(&self, idx: usize) -> i64 {
+        self.bar_starts[idx]
+    }
+
+    pub(crate) fn field_at(&self, idx: usize, field: BarField) -> u128 {
+        match field {
+            BarField::Open => u128::from(self.open_won[idx]) * 100,
+            BarField::High => u128::from(self.high_won[idx]) * 100,
+            BarField::Low => u128::from(self.low_won[idx]) * 100,
+            BarField::Close => u128::from(self.close_won[idx]) * 100,
+            BarField::Volume => u128::from(self.volume[idx]),
+            BarField::TradedValue => u128::from(self.value_won[idx]),
+        }
+    }
+
+    pub(in crate::screener) fn fold_cache(&self) -> &fold::MinuteFoldCache {
+        &self.fold_cache
     }
 
     pub fn append_column(&self, field: BarField, range: Range<usize>, out: &mut Vec<u128>) {
@@ -345,6 +368,7 @@ impl ClosedMinuteProvider for MemoryClosedProvider {
             close_won: existing.close_won.clone(),
             volume: existing.volume.clone(),
             value_won: existing.value_won.clone(),
+            fold_cache: fold::MinuteFoldCache::default(),
         })
     }
 }
