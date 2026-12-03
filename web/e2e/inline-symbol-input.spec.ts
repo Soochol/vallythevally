@@ -1,11 +1,11 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -379,4 +379,96 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
     expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
     await page.keyboard.press("Escape");
   }
+});
+
+async function hoverDrag(page: Page, source: Locator, target: Locator) {
+  const from = (await source.boundingBox())!;
+  const to = (await target.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height / 2);
+}
+
+test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 앤 드롭해 관심종목과 다른 창에 넣을 수 있다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [
+      { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "book", link: "a", kind: "book" },
+      { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS },
+      { id: "watchlist", link: "a", kind: "watchlist" },
+    ],
+    placement: {
+      v: 1,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0.0, y: 0.0, w: 0.34, h: 0.49 },
+          book: { x: 0.35, y: 0.0, w: 0.33, h: 0.49 },
+          "cell-1": { x: 0.0, y: 0.51, w: 0.68, h: 0.49 },
+          watchlist: { x: 0.69, y: 0.0, w: 0.31, h: 1.0 },
+        },
+        order: ["cell-0", "book", "cell-1", "watchlist"],
+      },
+    },
+  });
+  const lists = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: [], groups: [{ id: "g1", name: "관찰", symbols: [] }] } : list)),
+    revision: lists.revision + 1,
+  });
+
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
+
+  const watchPanel = page.getByRole("complementary", { name: "관심종목" });
+  const dropArea = watchPanel.locator("[data-watch-drop-area]");
+  const watchGroupHead = watchPanel.getByRole("button", { name: /^관찰 \d+종목$/ }).locator("xpath=..");
+
+  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  await expect(chartTrigger).toHaveAttribute("draggable", "true");
+  await expect(chartTrigger).toHaveCSS("cursor", "grab");
+  await chartTrigger.dragTo(dropArea);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930"]);
+  await expect(watchPanel.locator('li[data-code="005930"]')).toBeVisible();
+  await expect(page.getByTestId("inline-symbol-input")).toHaveCount(0);
+
+  await chartTrigger.click();
+  const chartInput = page.getByTestId("inline-symbol-input");
+  await chartInput.fill("카카오");
+  const kakaoOption = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="035720"]');
+  await expect(kakaoOption).toBeVisible();
+  await expect(kakaoOption).not.toHaveAttribute("data-stale");
+  await expect(kakaoOption).toHaveAttribute("draggable", "true");
+  await expect(kakaoOption).toHaveCSS("cursor", "grab");
+
+  await hoverDrag(page, kakaoOption, watchGroupHead);
+  const popover = page.getByTestId("inline-symbol-popover");
+  await expect(popover).toHaveAttribute("data-dragging", "");
+  await expect(popover).toHaveCSS("opacity", "0");
+  await expect(popover).toHaveCSS("pointer-events", "none");
+  await expect(page.locator("[data-symbol-drag-chip]")).toContainText("카카오");
+  await expect(watchGroupHead).toHaveAttribute("data-drop-state", "accept");
+
+  await page.mouse.up();
+  await expect(popover).toHaveCount(0);
+  await expect(page.getByTestId("inline-symbol-input")).toHaveCount(0);
+  await expect(page.locator("[data-symbol-drag-chip]")).toHaveCount(0);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["035720"]);
+  await expect(watchPanel.locator('li[data-code="035720"]')).toBeVisible();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
+
+  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  const bookInput = page.getByTestId("market-symbol-name-input");
+  await bookInput.fill("NAVER");
+  const naverOption = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="035420"]');
+  await expect(naverOption).toBeVisible();
+  await expect(naverOption).not.toHaveAttribute("data-stale");
+  await naverOption.dragTo(canvasWindow(page, "cell-1").locator(".window-panel"));
+  await expect(page.getByTestId("inline-symbol-popover")).toHaveCount(0);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: NAVER /);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
 });
