@@ -4,7 +4,9 @@ import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { readFeedHubUrl } from "../feed/config";
 import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
+import { hubWatchRoute } from "../feed/quotes";
 import { startHubFeed } from "../feed/start";
+import { hubViRoute } from "../feed/vi";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../public-mode/restFeeds";
 import { serverNow, useServerClock } from "./serverClock";
@@ -30,8 +32,10 @@ export function startRealtime(mode: ServerModeKind): void {
   if (mode === "local") return marketSocket.start();
   marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
   marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, restFeedRoute()));
-  marketSocket.routeWatch(restWatchRoute());
+  const restWatch = restWatchRoute();
+  marketSocket.routeWatch(hubFeed ? hubWatchRoute(hubFeed, restWatch) : restWatch);
   marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
+  marketSocket.routeVi(hubFeed ? hubViRoute(hubFeed) : null);
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });

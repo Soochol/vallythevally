@@ -56,6 +56,10 @@ export interface WatchRoute {
   watch(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void): void;
 }
 
+export interface ViRoute {
+  subscribe(emit: (event: ViEvent) => void): () => void;
+}
+
 export interface Transport {
   send(text: string): void;
   close(): void;
@@ -126,6 +130,8 @@ export class MarketSocket implements MarketSocketLike {
   private feedRoute: FeedRoute | null = null;
   private watchRoute: WatchRoute | null = null;
   private barRoute: BarRoute | null = null;
+  private viRoute: ViRoute | null = null;
+  private stopViRoute: (() => void) | null = null;
   private readonly routedBars = new Set<string>();
   private readonly routedFeeds = new Set<string>();
 
@@ -181,6 +187,15 @@ export class MarketSocket implements MarketSocketLike {
     route?.watch(this.watchSymbols, this.watchVenue, (event) => this.emitQuotes(event));
   }
 
+  routeVi(route: ViRoute | null): void {
+    this.stopViRoute?.();
+    this.stopViRoute = null;
+    this.viRoute = route;
+    if (route !== null && this.viHandlers.size > 0) {
+      this.stopViRoute = route.subscribe((event) => this.emitVi(event));
+    }
+  }
+
   subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
     if (this.feedRoute?.handles(request)) {
@@ -219,8 +234,18 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   onVi(handler: (e: ViEvent) => void): () => void {
+    const wasEmpty = this.viHandlers.size === 0;
     this.viHandlers.add(handler);
-    return () => this.viHandlers.delete(handler);
+    if (wasEmpty && this.viRoute !== null && this.stopViRoute === null) {
+      this.stopViRoute = this.viRoute.subscribe((event) => this.emitVi(event));
+    }
+    return () => {
+      this.viHandlers.delete(handler);
+      if (this.viHandlers.size === 0 && this.stopViRoute !== null) {
+        this.stopViRoute();
+        this.stopViRoute = null;
+      }
+    };
   }
 
   subscribeWhales(handler: (e: WhaleSocketEvent) => void): () => void {
@@ -321,6 +346,8 @@ export class MarketSocket implements MarketSocketLike {
         return this.emitQuotes(m);
       case "vi_snapshot":
       case "vi_update":
+        if (this.viRoute !== null) return;
+        return this.emitVi(m);
       case "vi_expected_snapshot":
         return this.emitVi(m);
       case "whale_snapshot":
