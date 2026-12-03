@@ -61,7 +61,7 @@ function ScreenDialogBody({ window }: { window: WindowId | null }) {
       </div>
 
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className="flex min-h-0 flex-1 flex-col">
-        <ScreenFields ids={ids} draft={draft} nameError={nameError} nameRef={nameRef} locked={busy} onChange={editing.edit} />
+        <ScreenFields key={chosen.source.id} ids={ids} draft={draft} nameError={nameError} nameRef={nameRef} locked={busy} onChange={editing.edit} />
 
         {alerts.length > 0 && (
           <div className="flex-none border-t border-line px-4 py-2 text-s leading-[1.45] text-danger">

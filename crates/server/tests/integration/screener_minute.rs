@@ -485,3 +485,560 @@ async fn shared_screener_reads_closed_minute_editions_from_disk_and_stitches_wit
     assert_eq!(second, first);
     assert_eq!(screener.result_reuse().map(|r| (r.misses, r.hits)), Some((1, 1)));
 }
+
+fn write_closed_period_file(
+    shared_dir: &Path,
+    date: KstDate,
+    period: server::shared_data::ClosedMinutePeriod,
+    per_stock: &BTreeMap<String, BTreeMap<u16, MinuteBar>>,
+    written_at: i64,
+) {
+    let encoded = server::shared_data::encode_day(&server::shared_data::aggregate_day(date, period, per_stock, written_at));
+    let path = server::shared_data::closed_period_path(shared_dir, &date.yyyymmdd(), period);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, encoded).unwrap();
+}
+
+fn open_store_with_flat_stocks(dir: &Path, stored_days: &[KstDate], codes: &[(&str, u64)]) -> Store {
+    let store = Store::open(&dir.join("screener.duckdb")).unwrap();
+    let listing: Vec<ScreenerListing> = codes
+        .iter()
+        .map(|&(code, _)| ScreenerListing {
+            code: StockCode::parse(code).unwrap(),
+            name: format!("종목{code}"),
+            listed_on: Some(stored_days[0]),
+            excludable_as: vec![],
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+        })
+        .collect();
+    store.replace_listing(&listing).unwrap();
+    store.extend_calendar(stored_days).unwrap();
+    let writes: Vec<Write> = codes
+        .iter()
+        .map(|&(code, close)| {
+            let p = Price::from_centi(close * 100).unwrap();
+            let bars = stored_days
+                .iter()
+                .map(|&d| DayBar { day: d, ohlcv: Ohlcv::try_new(p, p, p, p, Volume(1_000)).unwrap(), traded: MillionWon(10) })
+                .collect();
+            Write::Replace { code: StockCode::parse(code).unwrap(), bars }
+        })
+        .collect();
+    store.write(&writes).unwrap();
+    store.set_last_day(*stored_days.last().unwrap()).unwrap();
+    store
+}
+
+#[tokio::test]
+async fn closed_day_after_hours_krx_trades_do_not_contaminate_closed_bars_or_trigger_false_matches() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("420001", 20_000)]);
+
+    let now = kst(today, 7, 50, 0);
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, prev, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody { closing: true, requested: 1, missing: 0, indices: vec![], stocks: vec![snapshot_row("420001", prev, 20_000, now.unix())] },
+    )
+    .unwrap();
+
+    let mut per_stock = BTreeMap::new();
+    let mut bars = BTreeMap::new();
+    bars.insert(15 * 60, minute_bar("420001", 15 * 60, 20_000.0, 100, 2_000_000, 15 * 3600 + 30));
+    bars.insert(15 * 60 + 15, minute_bar("420001", 15 * 60 + 15, 20_000.0, 100, 2_000_000, 15 * 3600 + 15 * 60 + 30));
+    bars.insert(15 * 60 + 30, minute_bar("420001", 15 * 60 + 30, 20_000.0, 100, 2_000_000, 15 * 3600 + 30 * 60 + 5));
+    bars.insert(15 * 60 + 40, minute_bar("420001", 15 * 60 + 40, 35_000.0, 10_000, 350_000_000, 15 * 3600 + 40 * 60 + 5));
+    bars.insert(15 * 60 + 59, minute_bar("420001", 15 * 60 + 59, 40_000.0, 10_000, 400_000_000, 15 * 3600 + 59 * 60 + 5));
+    per_stock.insert("420001".to_owned(), bars);
+
+    for period in [server::shared_data::ClosedMinutePeriod::M15, server::shared_data::ClosedMinutePeriod::M30, server::shared_data::ClosedMinutePeriod::M60] {
+        write_closed_period_file(&shared_dir, prev, period, &per_stock, now.unix());
+    }
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(now));
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    for period_str in ["15m", "30m", "60m"] {
+        let screen: Screen = serde_json::from_value(json!({
+            "id": format!("AH-{period_str}"),
+            "name": "시간외 오염 방지",
+            "markets": [],
+            "exclude": [],
+            "conditions": [{"kind": "value_range", "period": period_str, "recentBars": 1, "field": "close", "min": 25_000.0, "max": null}]
+        }))
+        .unwrap();
+        let res = screener.run_shared(&screen).await.unwrap();
+        assert_eq!(res.missing_summary, 0);
+        assert!(res.rows.is_empty(), "{period_str}에서 15:40~15:59 시간외 체결이 닫힌 봉을 오염시키면 안 된다: {res:?}");
+
+        let clean_screen: Screen = serde_json::from_value(json!({
+            "id": format!("REG-{period_str}"),
+            "name": "정규장 종가 확인",
+            "markets": [],
+            "exclude": [],
+            "conditions": [{"kind": "value_range", "period": period_str, "recentBars": 1, "field": "close", "min": 20_000.0, "max": 20_000.0}]
+        }))
+        .unwrap();
+        let clean = screener.run_shared(&clean_screen).await.unwrap();
+        assert_eq!(clean.rows.len(), 1, "{period_str} 정규장 종가 20,000원 봉은 정상 매칭돼야 한다: {clean:?}");
+    }
+}
+
+#[tokio::test]
+async fn first_bar_confirm_margin_does_not_cache_empty_result_past_confirm_time() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("430001", 20_000)]);
+
+    let clock = Clock::fake(kst(today, 9, 5, 5));
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, kst(today, 9, 5, 5).unix(), kst(today, 9, 5, 5).unix(), Vec::new()),
+        SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![snapshot_row("430001", today, 20_000, kst(today, 9, 5, 5).unix())],
+        },
+    )
+    .unwrap();
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let code = StockCode::parse("430001").unwrap();
+    let mut mins = BTreeMap::new();
+    mins.insert(9 * 60, minute_bar("430001", 9 * 60, 20_000.0, 100, 2_000_000, 9 * 3600 + 4 * 60 + 55));
+    shared_data.minutes.publish_krx_bars(today, [(code, mins)]);
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock.clone());
+    screener.read_shared_snapshots(shared_data.clone(), Duration::from_secs(120));
+
+    let screen_5m: Screen = serde_json::from_value(json!({
+        "id": "FIRST-5M",
+        "name": "첫 5분봉 확정 여유",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "value_range", "period": "5m", "recentBars": 1, "field": "traded_value", "min": 1_000_000.0, "max": null}]
+    }))
+    .unwrap();
+    let before = screener.run_shared(&screen_5m).await.unwrap();
+    assert!(before.rows.is_empty());
+    assert_eq!(before.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(prev, 15, 30, 0).unix());
+
+    clock.jump(7);
+    let after = screener.run_shared(&screen_5m).await.unwrap();
+    assert_eq!(after.rows.len(), 1);
+    assert_eq!(after.rows[0].symbol.0, "430001");
+    assert_eq!(after.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(today, 9, 0, 0).unix());
+    assert!(after.minute_basis.as_ref().unwrap().periods[0].confirmed);
+
+    clock.jump(kst(today, 10, 0, 5).unix() - clock.now().unix());
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, kst(today, 10, 0, 5).unix(), kst(today, 10, 0, 5).unix(), Vec::new()),
+        SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![snapshot_row("430001", today, 20_000, kst(today, 10, 0, 5).unix())],
+        },
+    )
+    .unwrap();
+    shared_data.poll_once(&shared_dir).await;
+    let mut mins_60 = BTreeMap::new();
+    mins_60.insert(9 * 60, minute_bar("430001", 9 * 60, 20_000.0, 100, 2_000_000, 9 * 3600 + 59 * 60 + 55));
+    shared_data.minutes.publish_krx_bars(today, [(code, mins_60)]);
+
+    let screen_60m: Screen = serde_json::from_value(json!({
+        "id": "FIRST-60M",
+        "name": "첫 60분봉 확정 여유",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "value_range", "period": "60m", "recentBars": 1, "field": "traded_value", "min": 1_000_000.0, "max": null}]
+    }))
+    .unwrap();
+    let before_60 = screener.run_shared(&screen_60m).await.unwrap();
+    assert!(before_60.rows.is_empty());
+    assert_eq!(before_60.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(prev, 15, 0, 0).unix());
+
+    clock.jump(7);
+    let after_60 = screener.run_shared(&screen_60m).await.unwrap();
+    assert_eq!(after_60.rows.len(), 1);
+    assert_eq!(after_60.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(today, 9, 0, 0).unix());
+    assert!(after_60.minute_basis.as_ref().unwrap().periods[0].confirmed);
+}
+
+#[tokio::test]
+async fn confirmed_cache_invalidates_on_partial_closing_flush_and_on_closed_edition_appearance() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("440001", 20_000), ("440002", 20_000)]);
+
+    let clock = Clock::fake(kst(today, 15, 31, 20));
+    let shared_dir = dir.path().join("shared");
+    let snap_at = kst(today, 15, 30, 10).unix();
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, snap_at, snap_at, Vec::new()),
+        SnapshotBody {
+            closing: true,
+            requested: 2,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![snapshot_row("440001", today, 20_000, snap_at), snapshot_row("440002", today, 20_000, snap_at)],
+        },
+    )
+    .unwrap();
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let s1 = StockCode::parse("440001").unwrap();
+    let s2 = StockCode::parse("440002").unwrap();
+    let mut b1 = BTreeMap::new();
+    b1.insert(15 * 60 + 30, minute_bar("440001", 15 * 60 + 30, 20_000.0, 200, 4_000_000, 15 * 3600 + 30 * 60 + 5));
+    shared_data.minutes.publish_krx_bars(today, [(s1, b1.clone())]);
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock.clone());
+    screener.read_shared_snapshots(shared_data.clone(), Duration::from_secs(120));
+
+    let screen: Screen = serde_json::from_value(json!({
+        "id": "CLOSE-FLUSH",
+        "name": "종가 분할 플러시",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "value_range", "period": "5m", "recentBars": 1, "field": "traded_value", "min": 1_000_000.0, "max": null}]
+    }))
+    .unwrap();
+
+    let partial = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(partial.rows.iter().map(|r| r.symbol.0.as_str()).collect::<Vec<_>>(), vec!["440001"]);
+
+    let mut b2 = BTreeMap::new();
+    b2.insert(15 * 60 + 30, minute_bar("440002", 15 * 60 + 30, 20_000.0, 200, 4_000_000, 15 * 3600 + 30 * 60 + 6));
+    shared_data.minutes.publish_krx_bars(today, [(s1, b1), (s2, b2)]);
+
+    let complete = screener.run_shared(&screen).await.unwrap();
+    let mut symbols: Vec<&str> = complete.rows.iter().map(|r| r.symbol.0.as_str()).collect();
+    symbols.sort_unstable();
+    assert_eq!(symbols, vec!["440001", "440002"]);
+
+    let pre_dir = tempfile::tempdir().unwrap();
+    let pre_store = open_store_with_flat_stocks(pre_dir.path(), &days[..days.len() - 1], &[("440001", 20_000)]);
+    let pre_now = kst(today, 7, 50, 0);
+    let pre_shared_dir = pre_dir.path().join("shared");
+    write_snapshot(
+        &pre_shared_dir,
+        Header::new(DataKind::SnapshotKrx, prev, pre_now.unix(), pre_now.unix(), Vec::new()),
+        SnapshotBody { closing: true, requested: 1, missing: 0, indices: vec![], stocks: vec![snapshot_row("440001", prev, 20_000, pre_now.unix())] },
+    )
+    .unwrap();
+    let pre_shared = SharedData::new();
+    pre_shared.enable(pre_shared_dir.clone());
+    pre_shared.poll_once(&pre_shared_dir).await;
+    let pre_screener = server::shared_reads::shared_screener(pre_store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(pre_now));
+    pre_screener.read_shared_snapshots(pre_shared, Duration::from_secs(120));
+
+    let empty_before = pre_screener.run_shared(&screen).await.unwrap();
+    assert!(empty_before.rows.is_empty());
+    assert_eq!(empty_before.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(prev, 15, 30, 0).unix());
+
+    let mut per_stock = BTreeMap::new();
+    let mut prev_bars = BTreeMap::new();
+    prev_bars.insert(15 * 60 + 30, minute_bar("440001", 15 * 60 + 30, 20_000.0, 200, 4_000_000, 15 * 3600 + 30 * 60 + 5));
+    per_stock.insert("440001".to_owned(), prev_bars);
+    write_closed_period_file(&pre_shared_dir, prev, server::shared_data::ClosedMinutePeriod::M5, &per_stock, pre_now.unix());
+
+    let loaded_after = pre_screener.run_shared(&screen).await.unwrap();
+    assert_eq!(loaded_after.rows.len(), 1);
+    assert_eq!(loaded_after.rows[0].symbol.0, "440001");
+}
+
+#[tokio::test]
+async fn minute_edition_cache_and_result_cache_invalidate_when_same_date_closed_file_is_resealed() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("450001", 20_000)]);
+
+    let clock = Clock::fake(kst(today, 7, 50, 0));
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, prev, clock.now().unix(), clock.now().unix(), Vec::new()),
+        SnapshotBody { closing: true, requested: 1, missing: 0, indices: vec![], stocks: vec![snapshot_row("450001", prev, 20_000, clock.now().unix())] },
+    )
+    .unwrap();
+
+    let mut low = BTreeMap::new();
+    let mut low_bars = BTreeMap::new();
+    low_bars.insert(15 * 60 + 30, minute_bar("450001", 15 * 60 + 30, 20_000.0, 10, 200_000, 15 * 3600 + 30 * 60 + 5));
+    low.insert("450001".to_owned(), low_bars);
+    write_closed_period_file(&shared_dir, prev, server::shared_data::ClosedMinutePeriod::M5, &low, 1_700_000_100);
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock.clone());
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    let screen: Screen = serde_json::from_value(json!({
+        "id": "RESEAL-5M",
+        "name": "같은 날 재마감 무효화",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "value_range", "period": "5m", "recentBars": 1, "field": "traded_value", "min": 1_000_000.0, "max": null}]
+    }))
+    .unwrap();
+
+    let first = screener.run_shared(&screen).await.unwrap();
+    assert!(first.rows.is_empty());
+
+    let mut high = BTreeMap::new();
+    let mut high_bars = BTreeMap::new();
+    high_bars.insert(15 * 60 + 30, minute_bar("450001", 15 * 60 + 30, 20_000.0, 200, 4_000_000, 15 * 3600 + 30 * 60 + 5));
+    high.insert("450001".to_owned(), high_bars);
+    write_closed_period_file(&shared_dir, prev, server::shared_data::ClosedMinutePeriod::M5, &high, 1_700_000_200);
+
+    clock.jump(30);
+    let second = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(second.rows.len(), 1);
+    assert_eq!(second.rows[0].symbol.0, "450001");
+}
+
+#[tokio::test]
+async fn catchup_first_page_adjustment_records_minute_cutoff_and_prevents_split_false_drop() {
+    let days = last_open_days(6, day(2026, 12, 3));
+    let d_initial = &days[..3];
+    let d_gap_prev = days[3];
+    let d_target = days[4];
+    let today = days[5];
+
+    let pre_split_stock = KrxStock {
+        code: "460001".into(),
+        name: "액면분할주".into(),
+        market_code: "0".into(),
+        company_class_name: String::new(),
+        reg_day: days[0],
+        audit_info: "정상".into(),
+        listed_shares: Some(1_000_000),
+        quoted: true,
+        daily: DailyAnswer::Bars,
+        bars: d_initial.iter().map(|&d| flat_bar(d, 50_000)).collect(),
+    };
+    let (dir, fake) = prepare_store_and_server(vec![pre_split_stock], d_initial.to_vec(), days[..5].to_vec()).await;
+
+    let post_split_stock = KrxStock {
+        code: "460001".into(),
+        name: "액면분할주".into(),
+        market_code: "0".into(),
+        company_class_name: String::new(),
+        reg_day: days[0],
+        audit_info: "정상".into(),
+        listed_shares: Some(5_000_000),
+        quoted: true,
+        daily: DailyAnswer::Bars,
+        bars: days[..5].iter().map(|&d| flat_bar(d, 10_000)).collect(),
+    };
+    fake.set_krx_market(KrxMarket { days: days[..5].to_vec(), stocks: vec![post_split_stock] });
+
+    let updater = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new(&at(d_target, "203000")))]);
+    let base = format!("http://{}/api/screener", updater.addr().await);
+    let client = reqwest::Client::new();
+    client.post(format!("{base}/update")).header("content-type", "application/json").body(json!({"full": false}).to_string()).send().await.unwrap();
+    for _ in 0..2_400 {
+        let status: Value = serde_json::from_str(&client.get(format!("{base}/status")).send().await.unwrap().text().await.unwrap()).unwrap();
+        if status["update"].is_null() && status["lastDay"] == json!(d_target.to_string()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    updater.stop().await;
+
+    let store = Store::open(&dir.path().join("run/screener.duckdb")).unwrap();
+    let shared_dir = dir.path().join("shared");
+    let now = kst(today, 9, 5, 20);
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody { closing: false, requested: 1, missing: 0, indices: vec![], stocks: vec![snapshot_row("460001", today, 10_000, now.unix())] },
+    )
+    .unwrap();
+
+    let mut pre_split_closed = BTreeMap::new();
+    let mut pre_bars = BTreeMap::new();
+    pre_bars.insert(15 * 60 + 30, minute_bar("460001", 15 * 60 + 30, 50_000.0, 100, 5_000_000, 15 * 3600 + 30 * 60 + 5));
+    pre_split_closed.insert("460001".to_owned(), pre_bars);
+    write_closed_period_file(&shared_dir, d_gap_prev, server::shared_data::ClosedMinutePeriod::M5, &pre_split_closed, now.unix());
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+    let code = StockCode::parse("460001").unwrap();
+    let mut today_mins = BTreeMap::new();
+    today_mins.insert(9 * 60, minute_bar("460001", 9 * 60, 10_000.0, 100, 1_000_000, 9 * 3600 + 4 * 60 + 55));
+    shared_data.minutes.publish_krx_bars(today, [(code, today_mins)]);
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(now));
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    let crash_screen: Screen = serde_json::from_value(json!({
+        "id": "SPLIT-CRASH",
+        "name": "분할 급락 오매칭 방지",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "change", "period": "5m", "recentBars": 1, "back": 1, "minPct": null, "maxPct": -50.0}]
+    }))
+    .unwrap();
+    let res = screener.run_shared(&crash_screen).await.unwrap();
+    assert!(res.rows.is_empty(), "Catchup::FirstPage 수정주가 교체 후 액면분할 전 닫힌 분봉과 이어져 허위 -80% 급락으로 매칭되면 안 된다: {res:?}");
+    assert_eq!(res.excluded.history_short, 1);
+}
+
+#[tokio::test]
+async fn weekday_holiday_unresolved_observation_runs_minute_screen_on_previous_closed_bars() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let holiday_weekday = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("470001", 20_000)]);
+
+    let now = kst(holiday_weekday, 10, 30, 0);
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, prev, kst(prev, 15, 35, 0).unix(), kst(prev, 15, 35, 0).unix(), Vec::new()),
+        SnapshotBody {
+            closing: true,
+            requested: 1,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![snapshot_row("470001", holiday_weekday, 20_000, kst(prev, 15, 35, 0).unix())],
+        },
+    )
+    .unwrap();
+
+    let mut per_stock = BTreeMap::new();
+    let mut prev_bars = BTreeMap::new();
+    prev_bars.insert(15 * 60 + 30, minute_bar("470001", 15 * 60 + 30, 20_000.0, 200, 4_000_000, 15 * 3600 + 30 * 60 + 5));
+    per_stock.insert("470001".to_owned(), prev_bars);
+    write_closed_period_file(&shared_dir, prev, server::shared_data::ClosedMinutePeriod::M5, &per_stock, now.unix());
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(now));
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    let screen: Screen = serde_json::from_value(json!({
+        "id": "HOLIDAY-5M",
+        "name": "평일 공휴일 분봉",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{"kind": "value_range", "period": "5m", "recentBars": 1, "field": "traded_value", "min": 1_000_000.0, "max": null}]
+    }))
+    .unwrap();
+
+    let res = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(res.minute_basis.as_ref().map(|b| b.session), Some(MinuteSession::Holiday));
+    assert_eq!(res.rows.len(), 1);
+    assert_eq!(res.rows[0].symbol.0, "470001");
+}
+
+#[tokio::test]
+async fn ichimoku_cross_needed_bars_includes_displacement_in_validation_and_history_short() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let prev = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("480001", 20_000)]);
+
+    let now = kst(today, 7, 50, 0);
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, prev, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody { closing: true, requested: 1, missing: 0, indices: vec![], stocks: vec![snapshot_row("480001", prev, 20_000, now.unix())] },
+    )
+    .unwrap();
+
+    let mut per_stock = BTreeMap::new();
+    let mut bars = BTreeMap::new();
+    for i in 0..12_u16 {
+        let minute = 9 * 60 + i * 5;
+        let price = 20_000.0 + f64::from(i) * 100.0;
+        bars.insert(minute, minute_bar("480001", minute, price, 100, (price as i64) * 100, u32::from(minute) * 60 + 30));
+    }
+    per_stock.insert("480001".to_owned(), bars);
+    write_closed_period_file(&shared_dir, prev, server::shared_data::ClosedMinutePeriod::M5, &per_stock, now.unix());
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(now));
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    let over_retention: Screen = serde_json::from_value(json!({
+        "id": "ICHI-OVER",
+        "name": "일목 1m 보관 한도 초과",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "ichimoku",
+            "period": "1m",
+            "recentBars": 1,
+            "conversion": 9,
+            "base": 26,
+            "spanB": 750,
+            "displacement": 26,
+            "test": {"kind": "cross", "direction": "up"}
+        }]
+    }))
+    .unwrap();
+    let err = screener.run_shared(&over_retention).await.unwrap_err();
+    assert_eq!(axum::response::IntoResponse::into_response(err).status(), axum::http::StatusCode::BAD_REQUEST);
+
+    let short_screen: Screen = serde_json::from_value(json!({
+        "id": "ICHI-SHORT",
+        "name": "일목 교차 이력 부족",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "ichimoku",
+            "period": "5m",
+            "recentBars": 1,
+            "conversion": 3,
+            "base": 5,
+            "spanB": 10,
+            "displacement": 3,
+            "test": {"kind": "cross", "direction": "up"}
+        }]
+    }))
+    .unwrap();
+    let res = screener.run_shared(&short_screen).await.unwrap();
+    assert!(res.rows.is_empty());
+    assert_eq!(res.excluded.history_short, 1);
+}

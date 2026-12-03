@@ -6,7 +6,8 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
-import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
+import { EMPTY_REFETCH_STATUS, PUBLIC_UPDATE_TOOLTIP } from "../../lib/screener";
+import { useServerModeStore } from "../../public-mode/serverMode";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -33,6 +34,7 @@ const WEEKLY_HIGH: Screen = {
 };
 
 beforeEach(() => {
+  useServerModeStore.setState({ kind: "local" });
   useScreenerStore.setState({ runs: {}, storeVersion: 0, seen: null });
   useSelectionStore.setState({ dialog: null, activeCell: windowId("cell-0"), toasts: [], toast: null });
 });
@@ -150,5 +152,114 @@ test("프로그램 순매수와 신고가 조건식을 만들고 실행해 프�
   fireEvent.click(screen.getByRole("button", { name: "필터 초기화" }));
   expect(screen.getByText("가상교차급증")).toBeTruthy();
   expect(env.runBodies).toHaveLength(1);
+  client.clear();
+});
+
+test("상태 조회 실패 시 오류 알림과 다시 시도 버튼을 보이고 재시도로 복구한다(로컬·공용)", async () => {
+  for (const mode of ["local", "public"] as const) {
+    useServerModeStore.setState({ kind: mode });
+    let failStatus = true;
+    let statusCalls = 0;
+    stubFetch(({ pathname }) => {
+      if (pathname === "/api/screener/status") {
+        statusCalls += 1;
+        if (failStatus) return { status: 500, body: { error: { code: "internal", message: "저장소 점검 중" } } };
+        return { body: STATUS };
+      }
+      if (pathname === "/api/screens") return { body: { revision: 1, screens: [WEEKLY_HIGH] } satisfies Screens };
+      return { body: {} };
+    });
+
+    const { client, unmount } = renderWithProviders(<ScreenerPanel id={null} />);
+    const alert = await screen.findByRole("alert", { name: "저장소 상태 오류" });
+    expect(alert.textContent).toContain("저장소 상태를 읽지 못했습니다");
+    expect(alert.textContent).toContain("저장소 점검 중");
+    if (mode === "local") {
+      await screen.findByText("주봉 신고가");
+      expect(screen.getByRole("button", { name: "실행" }).hasAttribute("disabled")).toBe(true);
+    }
+
+    failStatus = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(screen.queryByRole("alert", { name: "저장소 상태 오류" })).toBeNull());
+    if (mode === "local") {
+      await waitFor(() => expect(screen.getByRole("button", { name: "실행" }).hasAttribute("disabled")).toBe(false));
+    }
+    expect(statusCalls).toBeGreaterThanOrEqual(2);
+    unmount();
+    client.clear();
+  }
+});
+
+test("공용 모드에서는 처음 받기·업데이트·전체 다시 받기 버튼이 모두 비활성화되고 update API를 호출하지 않는다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  let updateCalls = 0;
+  let currentStatus: ScreenerStatus = { ...STATUS, lastDay: null, needDay: "2026-11-06" };
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/screener/status") return { body: currentStatus };
+    if (pathname === "/api/screens") return { body: { revision: 1, screens: [WEEKLY_HIGH] } satisfies Screens };
+    if (pathname === "/api/screener/update") {
+      updateCalls += 1;
+      return { status: 404, body: {} };
+    }
+    return { body: {} };
+  });
+
+  const { client, unmount } = renderWithProviders(<ScreenerPanel id={null} />);
+  const firstFetchBtn = await screen.findByRole("button", { name: "처음 받기" });
+  expect(firstFetchBtn.hasAttribute("disabled")).toBe(true);
+  expect(firstFetchBtn.getAttribute("title")).toBe(PUBLIC_UPDATE_TOOLTIP);
+
+  fireEvent.click(screen.getByRole("button", { name: "스크리너 메뉴" }));
+  const fullReloadItem = await screen.findByRole("menuitem", { name: /전체 다시 받기/ });
+  expect(fullReloadItem.hasAttribute("disabled")).toBe(true);
+  unmount();
+  client.clear();
+
+  currentStatus = { ...STATUS, lastDay: "2026-11-05", needDay: "2026-11-06" };
+  const second = renderWithProviders(<ScreenerPanel id={null} />);
+  const updateBtn = await screen.findByRole("button", { name: "업데이트" });
+  expect(updateBtn.hasAttribute("disabled")).toBe(true);
+  expect(updateBtn.getAttribute("title")).toBe(PUBLIC_UPDATE_TOOLTIP);
+  expect(updateCalls).toBe(0);
+  second.client.clear();
+});
+
+test("조건식 전환과 프리셋 적용 시 기본 주기 로컬 선택값이 이전 조건식에서 누수되지 않는다", async () => {
+  const dailyA: Screen = {
+    id: "daily-a",
+    name: "일봉 조건 A",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 }],
+  };
+  const dailyB: Screen = {
+    id: "daily-b",
+    name: "일봉 조건 B",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "D", recentBars: 1, field: "high", n: 20 }],
+  };
+  setupScreener([dailyA, dailyB]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText("일봉 조건 A");
+  fireEvent.click(screen.getByRole("button", { name: "편집" }));
+  const dialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "기본 주기" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^5분봉/ }));
+  expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("5m");
+
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "일봉 조건 B" }));
+  await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("D"));
+
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "기본 주기" }));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^5분봉/ }));
+  expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("5m");
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "60일 신고가" }));
+  await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "기본 주기" }).getAttribute("data-value")).toBe("D"));
   client.clear();
 });

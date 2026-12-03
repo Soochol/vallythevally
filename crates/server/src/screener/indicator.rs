@@ -152,18 +152,6 @@ impl Indicator {
         Indicator::new(vec![Spec::Ichimoku { conversion, base, span_b, displacement }], test)
     }
 
-    fn bars_ahead(&self, operand: Operand) -> usize {
-        match operand {
-            Operand::Line(k, id) => self.specs[k].shift_of(id).and_then(|shift| usize::try_from(shift).ok()).unwrap_or(0),
-            Operand::Price(_) | Operand::Level(_) => 0,
-        }
-    }
-
-    fn bars_read_before(&self) -> usize {
-        let ahead = self.test.operands().into_iter().map(|operand| self.bars_ahead(operand)).max().unwrap_or(0);
-        ahead + usize::from(self.test.reads_the_bar_before())
-    }
-
     fn bars_checked_before(&self) -> usize {
         let ahead = self.specs.iter().flat_map(|spec| spec.lines().into_iter().filter_map(|id| spec.shift_of(id))).filter_map(|shift| usize::try_from(shift).ok()).max().unwrap_or(0);
         ahead + usize::from(self.test.reads_the_bar_before())
@@ -183,7 +171,7 @@ impl Indicator {
 
     pub(super) fn needed_bars(&self) -> i64 {
         let warmup = self.specs.iter().map(|spec| spec.warmup()).max().unwrap_or(1);
-        i64::try_from(warmup + self.bars_read_before()).unwrap_or(i64::MAX)
+        i64::try_from(warmup + self.bars_checked_before()).unwrap_or(i64::MAX)
     }
 
     pub(super) fn last_candidate(&self, series: &Series, recent: usize, end: usize) -> Option<usize> {

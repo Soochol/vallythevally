@@ -405,3 +405,84 @@ test("분봉 matchedAt은 오늘이면 HH:MM, 지난 날이면 MM/DD HH:MM으로
   ];
   expect(order(sortRows(minuteRows, DEFAULT_SORT))).toEqual(["000200", "000100"]);
 });
+
+test("일목 교차 조건의 필요 봉 수는 선행스팬 이동분(displacement)을 포함한다", () => {
+  expect(
+    conditionNeededBars({
+      kind: "ichimoku",
+      period: "5m",
+      recentBars: 1,
+      conversion: 9,
+      base: 26,
+      spanB: 52,
+      displacement: 26,
+      test: { kind: "cross", direction: "up" },
+    }),
+  ).toBe(78);
+  expect(
+    conditionNeededBars({
+      kind: "ichimoku",
+      period: "1m",
+      recentBars: 1,
+      conversion: 9,
+      base: 26,
+      spanB: 750,
+      displacement: 26,
+      test: { kind: "cross", direction: "up" },
+    }),
+  ).toBe(776);
+});
+
+test("nextMinuteConfirm은 장마감 동시호가 걸쳐 있는 봉과 60분봉 종료를 서버 확정 시각 규칙과 일치시킨다", () => {
+  const sec = (hm: string) => Date.parse(`2026-12-03T${hm}:00+09:00`) / 1000;
+  const ms = (hms: string) => Date.parse(`2026-12-03T${hms}+09:00`);
+
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "3m", barStart: sec("15:15"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "3m",
+    barStart: sec("15:18"),
+    confirmAtMs: ms("15:21:10"),
+  });
+  expect(nextMinuteConfirm({ session: "closing_auction", periods: [{ period: "3m", barStart: sec("15:18"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "3m",
+    barStart: sec("15:30"),
+    confirmAtMs: ms("15:31:10"),
+  });
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "15m", barStart: sec("15:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "15m",
+    barStart: sec("15:15"),
+    confirmAtMs: ms("15:30:10"),
+  });
+  expect(nextMinuteConfirm({ session: "closing_auction", periods: [{ period: "15m", barStart: sec("15:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "15m",
+    barStart: sec("15:15"),
+    confirmAtMs: ms("15:30:10"),
+  });
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "30m", barStart: sec("14:30"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "30m",
+    barStart: sec("15:00"),
+    confirmAtMs: ms("15:30:10"),
+  });
+  expect(nextMinuteConfirm({ session: "closing_auction", periods: [{ period: "30m", barStart: sec("15:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "30m",
+    barStart: sec("15:30"),
+    confirmAtMs: ms("15:31:10"),
+  });
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "60m", barStart: sec("14:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "60m",
+    barStart: sec("15:00"),
+    confirmAtMs: ms("15:31:10"),
+  });
+  expect(nextMinuteConfirm({ session: "closing_auction", periods: [{ period: "60m", barStart: sec("14:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toEqual({
+    period: "60m",
+    barStart: sec("15:00"),
+    confirmAtMs: ms("15:31:10"),
+  });
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "60m", barStart: sec("15:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toBeNull();
+  expect(nextMinuteConfirm({ session: "closing_auction", periods: [{ period: "60m", barStart: sec("15:00"), confirmed: true }] }, "2026-12-03", "confirmed")).toBeNull();
+  expect(nextMinuteConfirm({ session: "closed", periods: [{ period: "15m", barStart: sec("15:15"), confirmed: true }] }, "2026-12-03", "confirmed", ms("15:30:15") / 1000)).toEqual({
+    period: "15m",
+    barStart: sec("15:30"),
+    confirmAtMs: ms("15:31:10"),
+  });
+  expect(nextMinuteConfirm({ session: "closed", periods: [{ period: "15m", barStart: sec("15:15"), confirmed: true }] }, "2026-12-03", "confirmed", ms("15:31:15") / 1000)).toBeNull();
+});

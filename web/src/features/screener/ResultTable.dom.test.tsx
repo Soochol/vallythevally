@@ -352,3 +352,43 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
     priceSpy.mockRestore();
   }
 });
+
+test("전년도 60분봉 기준 봉 시각은 충분한 열 폭과 말줄임·툴팁으로 넘침을 막는다", () => {
+  const minuteScreen: Screen = {
+    id: "m60",
+    name: "60분봉 신고가",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "60m", recentBars: 1, field: "high", n: 60 }],
+  };
+  const prevYearAt = Date.parse("2025-11-06T15:30:00+09:00") / 1000;
+  renderWithProviders(
+    <ResultTable
+      screen={minuteScreen}
+      asOf="2026-02-10"
+      rows={[
+        {
+          symbol: "005930",
+          name: "삼성전자",
+          close: 70_000,
+          changeRate: 1.2,
+          matchedDate: "2025-11-06",
+          matchedAt: prevYearAt,
+          latestBarDate: "2026-02-10",
+          provisional: false,
+        },
+      ]}
+      selected={null}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  const cols = document.querySelectorAll("colgroup col");
+  const lastCol = cols[cols.length - 1] as HTMLElement;
+  expect(parseInt(lastCol.style.width, 10)).toBeGreaterThanOrEqual(120);
+  const cell = screen.getByTitle("2025/11/06 15:30");
+  expect(cell.textContent).toBe("2025/11/06 15:30");
+  expect(cell.className).toContain("truncate");
+});

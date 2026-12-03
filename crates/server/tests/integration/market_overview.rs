@@ -611,3 +611,38 @@ async fn index_card_uses_previous_observation_day_before_0745_kst() {
     assert_eq!(new_day["investors"]["status"], "ok");
     assert_eq!(h.calls("ka10051")[1].body["base_dt"], "20261110");
 }
+
+#[tokio::test]
+async fn index_investors_inflight_across_0745_rollover_does_not_poison_new_day_cache() {
+    let h = Harness::start(at(MONDAY + 1, 7, 44, 59), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-999", "+888", "+777")]));
+    let hold = h.fake.hold("ka10051-rollover", |call| call.api_id == "ka10051" && call.body["base_dt"] == "20261109");
+
+    let inflight = tokio::spawn({
+        let app = h.app.clone();
+        async move {
+            let response = app.oneshot(Request::get("/api/market-overview/index?market=kospi").body(Body::empty()).unwrap()).await.unwrap();
+            let status = response.status().as_u16();
+            let body: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+            (status, body)
+        }
+    });
+
+    hold.arrived().await;
+    h.clock.jump(2);
+    hold.release();
+
+    let (status, first) = inflight.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(first["investors"]["value"], json!({"individualEok": -999, "foreignEok": 888, "institutionEok": 777}));
+
+    h.clock.jump(1);
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-11", "+22", "+33")]));
+    let after = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(after["investors"]["value"], json!({"individualEok": -11, "foreignEok": 22, "institutionEok": 33}));
+    let ka10051_calls = h.calls("ka10051");
+    assert_eq!(ka10051_calls.len(), 2);
+    assert_eq!(ka10051_calls[0].body["base_dt"], "20261109");
+    assert_eq!(ka10051_calls[1].body["base_dt"], "20261110");
+}

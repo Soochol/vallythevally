@@ -8,7 +8,9 @@ use super::Observation;
 use super::period::MinutePeriod;
 use crate::api::{ApiErrorReason, BarField, MinuteBarMode, MinutePeriodBasis, MinuteSession, ScreenPeriod, ScreenerMinuteBasis, UnixSeconds};
 use crate::http::ApiFailure;
-use crate::shared_data::minute_closed::{self, ClosedMinutePeriod, ClosedPeriodDays};
+use crate::shared_data::minute_closed::{
+    self, ClosedDayStamp, ClosedMinutePeriod, ClosedPeriodDays, KRX_REGULAR_CLOSE_MINUTE, KRX_REGULAR_CONTINUOUS_END_MINUTE, KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute,
+};
 use crate::shared_data::{MinuteBar, SharedData};
 
 pub(crate) const CONFIRM_MARGIN_SECS: i64 = 10;
@@ -17,9 +19,9 @@ pub(crate) const CURRENT_CACHE_BUCKET_SECS: i64 = 5;
 pub(crate) const CLOSED_IDLE_EVICT_SECS: i64 = 30 * 60;
 
 pub const KRX_MINUTE_STEPS: [u16; 7] = [1, 3, 5, 10, 15, 30, 60];
-const KRX_OPEN_MINUTE: u16 = 9 * 60;
-const KRX_CONTINUOUS_END_MINUTE: u16 = 15 * 60 + 19;
-const KRX_CLOSE_MINUTE: u16 = 15 * 60 + 30;
+const KRX_OPEN_MINUTE: u16 = KRX_REGULAR_OPEN_MINUTE;
+const KRX_CONTINUOUS_END_MINUTE: u16 = KRX_REGULAR_CONTINUOUS_END_MINUTE;
+const KRX_CLOSE_MINUTE: u16 = KRX_REGULAR_CLOSE_MINUTE;
 const KRX_SESSION_END_MINUTE: u16 = 15 * 60 + 31;
 const STALE_CHECK_START_SECS: u32 = 9 * 3600 + 60;
 
@@ -99,10 +101,6 @@ impl KrxMinuteSnapshot {
     }
 }
 
-fn is_krx_regular_minute(minute: u16) -> bool {
-    (KRX_OPEN_MINUTE..=KRX_CONTINUOUS_END_MINUTE).contains(&minute) || minute == KRX_CLOSE_MINUTE
-}
-
 fn won_u32(price: f64) -> u32 {
     if !price.is_finite() || price <= 0.0 {
         return 0;
@@ -140,10 +138,16 @@ pub struct ClosedStockBars {
     pub value_won: Vec<u64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClosedEditionVersion {
+    pub days: Vec<ClosedDayStamp>,
+}
+
 #[derive(Debug)]
 pub struct ClosedPeriodEdition {
     pub period: MinutePeriod,
     pub last_day: Option<KstDate>,
+    pub version: ClosedEditionVersion,
     index: HashMap<StockCode, Range<usize>>,
     bar_starts: Vec<i64>,
     open_won: Vec<u32>,
@@ -159,6 +163,7 @@ impl ClosedPeriodEdition {
         ClosedPeriodEdition {
             period,
             last_day: None,
+            version: ClosedEditionVersion::default(),
             index: HashMap::new(),
             bar_starts: Vec::new(),
             open_won: Vec::new(),
@@ -187,6 +192,16 @@ impl ClosedPeriodEdition {
             edition.volume.extend_from_slice(&stock.volume);
             edition.value_won.extend_from_slice(&stock.value_won);
             edition.index.insert(stock.code, start..start + count);
+        }
+        if let Some(date) = last_day {
+            edition.version = ClosedEditionVersion {
+                days: vec![ClosedDayStamp {
+                    date,
+                    written_at: 0,
+                    stock_count: u32::try_from(edition.index.len()).unwrap_or(u32::MAX),
+                    bar_count: u32::try_from(edition.bar_starts.len()).unwrap_or(u32::MAX),
+                }],
+            };
         }
         edition
     }
@@ -220,7 +235,7 @@ impl ClosedPeriodEdition {
 }
 
 pub trait ClosedMinuteProvider: Send + Sync {
-    fn latest_closed_day(&self, period: MinutePeriod, before_day: KstDate) -> Option<KstDate>;
+    fn closed_version(&self, period: MinutePeriod, before_day: KstDate) -> ClosedEditionVersion;
     fn load_period(&self, period: MinutePeriod, before_day: KstDate) -> Result<ClosedPeriodEdition, String>;
 }
 
@@ -248,6 +263,18 @@ impl DiskClosedMinuteProvider {
 
 fn edition_from_closed_days(period: MinutePeriod, loaded: ClosedPeriodDays) -> ClosedPeriodEdition {
     let last_day = loaded.days.last().map(|day| day.date);
+    let version = ClosedEditionVersion {
+        days: loaded
+            .days
+            .iter()
+            .map(|day| ClosedDayStamp {
+                date: day.date,
+                written_at: day.written_at,
+                stock_count: u32::try_from(day.symbols.len()).unwrap_or(u32::MAX),
+                bar_count: u32::try_from(day.bar_count()).unwrap_or(u32::MAX),
+            })
+            .collect(),
+    };
     let mut by_stock: HashMap<StockCode, ClosedStockBars> = HashMap::new();
     for day in loaded.days {
         let midnight_unix = KstTime::from_kst_civil(day.date, TimeOfDay::MIDNIGHT).unix();
@@ -281,14 +308,18 @@ fn edition_from_closed_days(period: MinutePeriod, loaded: ClosedPeriodDays) -> C
             }
         }
     }
-    ClosedPeriodEdition::from_stocks(period, last_day, by_stock.into_values())
+    let mut edition = ClosedPeriodEdition::from_stocks(period, last_day, by_stock.into_values());
+    edition.version = version;
+    edition
 }
 
 impl ClosedMinuteProvider for DiskClosedMinuteProvider {
-    fn latest_closed_day(&self, period: MinutePeriod, before_day: KstDate) -> Option<KstDate> {
-        let dir = self.shared.dir()?;
-        let days = minute_closed::available_days(dir, to_closed_period(period)).ok()?;
-        days.into_iter().filter(|&day| day < before_day).max()
+    fn closed_version(&self, period: MinutePeriod, before_day: KstDate) -> ClosedEditionVersion {
+        let Some(dir) = self.shared.dir() else {
+            return ClosedEditionVersion::default();
+        };
+        let days = minute_closed::period_stamps_before(dir, to_closed_period(period), before_day).unwrap_or_default();
+        ClosedEditionVersion { days }
     }
 
     fn load_period(&self, period: MinutePeriod, before_day: KstDate) -> Result<ClosedPeriodEdition, String> {
@@ -304,8 +335,8 @@ impl ClosedMinuteProvider for DiskClosedMinuteProvider {
 pub struct EmptyClosedProvider;
 
 impl ClosedMinuteProvider for EmptyClosedProvider {
-    fn latest_closed_day(&self, _period: MinutePeriod, _before_day: KstDate) -> Option<KstDate> {
-        None
+    fn closed_version(&self, _period: MinutePeriod, _before_day: KstDate) -> ClosedEditionVersion {
+        ClosedEditionVersion::default()
     }
 
     fn load_period(&self, period: MinutePeriod, _before_day: KstDate) -> Result<ClosedPeriodEdition, String> {
@@ -326,8 +357,8 @@ impl MemoryClosedProvider {
 }
 
 impl ClosedMinuteProvider for MemoryClosedProvider {
-    fn latest_closed_day(&self, period: MinutePeriod, _before_day: KstDate) -> Option<KstDate> {
-        self.editions.get(&period).and_then(|e| e.last_day)
+    fn closed_version(&self, period: MinutePeriod, _before_day: KstDate) -> ClosedEditionVersion {
+        self.editions.get(&period).map(|e| e.version.clone()).unwrap_or_default()
     }
 
     fn load_period(&self, period: MinutePeriod, _before_day: KstDate) -> Result<ClosedPeriodEdition, String> {
@@ -337,6 +368,7 @@ impl ClosedMinuteProvider for MemoryClosedProvider {
         Ok(ClosedPeriodEdition {
             period: existing.period,
             last_day: existing.last_day,
+            version: existing.version.clone(),
             index: existing.index.clone(),
             bar_starts: existing.bar_starts.clone(),
             open_won: existing.open_won.clone(),
@@ -351,7 +383,7 @@ impl ClosedMinuteProvider for MemoryClosedProvider {
 
 struct CachedPeriod {
     before_day: KstDate,
-    observed_latest: Option<KstDate>,
+    observed_version: ClosedEditionVersion,
     last_used_unix: i64,
     edition: Arc<ClosedPeriodEdition>,
 }
@@ -404,13 +436,13 @@ impl MinuteEditionCache {
             }
             (inner.provider.clone(), inner.provider_generation)
         };
-        let observed_latest = provider.latest_closed_day(period, before_day);
+        let observed_version = provider.closed_version(period, before_day);
         {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if inner.provider_generation == generation
                 && let Some(entry) = &mut inner.slots[idx]
                 && entry.before_day == before_day
-                && entry.observed_latest == observed_latest
+                && entry.observed_version == observed_version
             {
                 entry.last_used_unix = now_unix;
                 return Ok(entry.edition.clone());
@@ -421,7 +453,7 @@ impl MinuteEditionCache {
         if inner.provider_generation == generation {
             inner.slots[idx] = Some(CachedPeriod {
                 before_day,
-                observed_latest,
+                observed_version: loaded.version.clone(),
                 last_used_unix: now_unix,
                 edition: loaded.clone(),
             });
@@ -436,12 +468,25 @@ impl MinuteEditionCache {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConfirmedPeriodKey {
+    pub(crate) period: ScreenPeriod,
+    pub(crate) bar_start: i64,
+    pub(crate) confirmed: bool,
+    pub(crate) closed_version: ClosedEditionVersion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MinuteCacheKey {
-    Confirmed(Vec<(ScreenPeriod, i64)>),
+    Confirmed {
+        periods: Vec<ConfirmedPeriodKey>,
+        live_day: Option<KstDate>,
+        live_generation: Option<u64>,
+    },
     Current {
         time_bucket: i64,
         book_day: Option<KstDate>,
-        has_bars: bool,
+        live_generation: Option<u64>,
+        closed_versions: Vec<(ScreenPeriod, ClosedEditionVersion)>,
     },
 }
 
@@ -478,7 +523,7 @@ pub(super) fn minute_session(now: KstTime, observation: Observation) -> MinuteSe
     if matches!(today.weekday(), Weekday::Sat | Weekday::Sun) {
         return MinuteSession::Holiday;
     }
-    if matches!(observation, Observation::PreviousOnly(_)) {
+    if matches!(observation, Observation::PreviousOnly(_) | Observation::Unresolved) {
         return if tod < open { MinuteSession::PreOpen } else { MinuteSession::Holiday };
     }
     if tod < open {
@@ -530,9 +575,40 @@ pub(crate) fn check_minute_freshness(session: MinuteSession, today: KstDate, liv
     Ok(())
 }
 
+fn closing_bucket_minute(period: MinutePeriod) -> u16 {
+    KRX_CLOSE_MINUTE - KRX_CLOSE_MINUTE % period.step()
+}
+
 fn theoretical_prev_bar_start(previous_day: KstDate, period: MinutePeriod) -> i64 {
-    let start_min = KRX_CLOSE_MINUTE - KRX_CLOSE_MINUTE % period.step();
-    today_midnight_unix(previous_day) + i64::from(start_min) * 60
+    today_midnight_unix(previous_day) + i64::from(closing_bucket_minute(period)) * 60
+}
+
+fn latest_confirmed_today_minute(today: KstDate, period: MinutePeriod, now: KstTime) -> Option<u16> {
+    let step = period.step();
+    let closing = closing_bucket_minute(period);
+    if is_today_bar_confirmed(today, closing, period, now) {
+        return Some(closing);
+    }
+    let mut candidate = KRX_CONTINUOUS_END_MINUTE - KRX_CONTINUOUS_END_MINUTE % step;
+    loop {
+        if is_today_bar_confirmed(today, candidate, period, now) {
+            return Some(candidate);
+        }
+        if candidate < KRX_OPEN_MINUTE + step {
+            return None;
+        }
+        candidate -= step;
+    }
+}
+
+fn latest_regular_minute_at_or_before(now_min: u16, period: MinutePeriod) -> u16 {
+    let step = period.step();
+    let closing = closing_bucket_minute(period);
+    if now_min >= closing {
+        return closing;
+    }
+    let clamped = now_min.clamp(KRX_OPEN_MINUTE, KRX_CONTINUOUS_END_MINUTE);
+    clamped - clamped % step
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -575,15 +651,6 @@ fn period_basis(
                 confirmed,
             };
         }
-        if mode == MinuteBarMode::Confirmed && session != MinuteSession::PreOpen {
-            let now_min = (now.kst_time_of_day().secs() / 60) as u16;
-            if now_min >= KRX_OPEN_MINUTE
-                && now_min < KRX_OPEN_MINUTE + period.step()
-                && let Some(prev) = closed.latest_bar_start().or_else(|| previous_day.map(|d| theoretical_prev_bar_start(d, period)))
-            {
-                return MinutePeriodBasis { period: period.screen_period(), bar_start: UnixSeconds(prev), confirmed: true };
-            }
-        }
     }
     if let Some(last_closed) = closed.latest_bar_start() {
         return MinutePeriodBasis {
@@ -592,27 +659,40 @@ fn period_basis(
             confirmed: true,
         };
     }
-    let fallback_day = previous_day.unwrap_or(today);
-    let fallback_start = if matches!(session, MinuteSession::PreOpen | MinuteSession::Holiday) {
-        theoretical_prev_bar_start(fallback_day, period)
-    } else {
-        let now_min = ((now.kst_time_of_day().secs() / 60) as u16).clamp(KRX_OPEN_MINUTE, KRX_CLOSE_MINUTE);
-        let start_min = now_min - now_min % period.step();
-        let confirmed = is_today_bar_confirmed(today, start_min, period, now);
-        if mode == MinuteBarMode::Confirmed && !confirmed {
-            if start_min >= KRX_OPEN_MINUTE + period.step() {
-                today_midnight_unix(today) + i64::from(start_min - period.step()) * 60
-            } else {
-                theoretical_prev_bar_start(fallback_day, period)
-            }
-        } else {
-            today_midnight_unix(today) + i64::from(start_min) * 60
+    if matches!(session, MinuteSession::PreOpen | MinuteSession::Holiday) {
+        return MinutePeriodBasis {
+            period: period.screen_period(),
+            bar_start: UnixSeconds(theoretical_prev_bar_start(previous_day.unwrap_or(today), period)),
+            confirmed: true,
+        };
+    }
+    if mode == MinuteBarMode::Confirmed {
+        if let Some(confirmed_min) = latest_confirmed_today_minute(today, period, now) {
+            return MinutePeriodBasis {
+                period: period.screen_period(),
+                bar_start: UnixSeconds(today_midnight_unix(today) + i64::from(confirmed_min) * 60),
+                confirmed: true,
+            };
         }
-    };
-    let confirmed = mode == MinuteBarMode::Confirmed || matches!(session, MinuteSession::PreOpen | MinuteSession::Holiday | MinuteSession::Closed);
+        if let Some(prev) = previous_day {
+            return MinutePeriodBasis {
+                period: period.screen_period(),
+                bar_start: UnixSeconds(theoretical_prev_bar_start(prev, period)),
+                confirmed: true,
+            };
+        }
+        return MinutePeriodBasis {
+            period: period.screen_period(),
+            bar_start: UnixSeconds(today_midnight_unix(today) + i64::from(KRX_OPEN_MINUTE) * 60),
+            confirmed: false,
+        };
+    }
+    let now_min = (now.kst_time_of_day().secs() / 60) as u16;
+    let start_min = latest_regular_minute_at_or_before(now_min, period);
+    let confirmed = is_today_bar_confirmed(today, start_min, period, now);
     MinutePeriodBasis {
         period: period.screen_period(),
-        bar_start: UnixSeconds(fallback_start),
+        bar_start: UnixSeconds(today_midnight_unix(today) + i64::from(start_min) * 60),
         confirmed,
     }
 }
@@ -624,6 +704,7 @@ pub(super) fn build_minute_context(
     closed: Vec<(MinutePeriod, Arc<ClosedPeriodEdition>)>,
 ) -> (MinuteContext, MinuteCacheKey) {
     let mut period_bases = Vec::with_capacity(periods.len());
+    let mut closed_versions = Vec::with_capacity(periods.len());
     for &period in periods {
         let closed_ed = closed.iter().find(|(p, _)| *p == period).map(|(_, e)| e.as_ref());
         let empty;
@@ -635,13 +716,30 @@ pub(super) fn build_minute_context(
             }
         };
         period_bases.push(period_basis(period, input, ed, &live));
+        closed_versions.push((period.screen_period(), ed.version.clone()));
     }
+    let include_today = !matches!(input.session, MinuteSession::PreOpen | MinuteSession::Holiday) && live.day == Some(input.today);
+    let live_generation = include_today.then_some(live.generation);
     let cache_key = match input.mode {
-        MinuteBarMode::Confirmed => MinuteCacheKey::Confirmed(period_bases.iter().map(|b| (b.period, b.bar_start.0)).collect()),
+        MinuteBarMode::Confirmed => MinuteCacheKey::Confirmed {
+            periods: period_bases
+                .iter()
+                .zip(closed_versions)
+                .map(|(basis, (_, closed_version))| ConfirmedPeriodKey {
+                    period: basis.period,
+                    bar_start: basis.bar_start.0,
+                    confirmed: basis.confirmed,
+                    closed_version,
+                })
+                .collect(),
+            live_day: include_today.then_some(input.today),
+            live_generation,
+        },
         MinuteBarMode::Current => MinuteCacheKey::Current {
             time_bucket: input.now.unix() / CURRENT_CACHE_BUCKET_SECS,
             book_day: live.day,
-            has_bars: !live.stocks.is_empty(),
+            live_generation,
+            closed_versions,
         },
     };
     let ctx = MinuteContext {
@@ -703,6 +801,9 @@ mod tests {
         assert_eq!(minute_session(time(thu, 15, 30, 0), Observation::Current), MinuteSession::Closed);
         assert_eq!(minute_session(time(sat, 11, 0, 0), Observation::PreviousOnly(day(2026, 12, 4))), MinuteSession::Holiday);
         assert_eq!(minute_session(time(thu, 11, 0, 0), Observation::PreviousOnly(wed)), MinuteSession::Holiday);
+        assert_eq!(minute_session(time(thu, 8, 40, 0), Observation::Unresolved), MinuteSession::PreOpen);
+        assert_eq!(minute_session(time(thu, 11, 0, 0), Observation::Unresolved), MinuteSession::Holiday);
+        assert_eq!(minute_session(time(thu, 15, 35, 0), Observation::Unresolved), MinuteSession::Holiday);
     }
 
     #[test]
@@ -766,7 +867,7 @@ mod tests {
         let shared = SharedData::new();
         shared.enable(tmp.path().to_path_buf());
         let provider = DiskClosedMinuteProvider::new(shared);
-        assert_eq!(provider.latest_closed_day(MinutePeriod::M5, today), Some(d2));
+        assert_eq!(provider.closed_version(MinutePeriod::M5, today).days.last().map(|d| d.date), Some(d2));
         let edition = provider.load_period(MinutePeriod::M5, today).unwrap();
         assert_eq!(edition.last_day, Some(d2));
         let range = edition.range(&code).unwrap();
@@ -777,5 +878,75 @@ mod tests {
         let mut closes = Vec::new();
         edition.append_column(BarField::Close, range, &mut closes);
         assert_eq!(closes, vec![60_500 * 100, 62_500 * 100]);
+    }
+
+    #[test]
+    fn first_bar_confirm_margin_does_not_mark_unconfirmed_bar_confirmed_or_collide_cache_keys() {
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        let book = MinuteBook::new();
+        let mut mins = BTreeMap::new();
+        mins.insert(9 * 60, sample_bar("005930", 9 * 60, 70_000.0, 100, 9 * 3600 + 290));
+        book.publish_krx_bars(today, [(code, mins)]);
+        let live = book.krx_snapshot();
+
+        for (period, before_confirm, after_confirm) in [
+            (MinutePeriod::M5, time(today, 9, 5, 5), time(today, 9, 5, 12)),
+            (MinutePeriod::M60, time(today, 10, 0, 5), time(today, 10, 0, 12)),
+        ] {
+            let empty_closed = vec![(period, Arc::new(ClosedPeriodEdition::empty(period)))];
+            let (before_ctx, before_key) = build_minute_context(
+                &[period],
+                MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now: before_confirm },
+                live.clone(),
+                empty_closed.clone(),
+            );
+            let (after_ctx, after_key) = build_minute_context(
+                &[period],
+                MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now: after_confirm },
+                live.clone(),
+                empty_closed,
+            );
+            assert_eq!(before_ctx.basis.periods[0].bar_start.0, theoretical_prev_bar_start(prev, period));
+            assert_eq!(after_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + i64::from(KRX_OPEN_MINUTE) * 60);
+            assert!(after_ctx.basis.periods[0].confirmed);
+            assert_ne!(before_key, after_key);
+        }
+    }
+
+    #[test]
+    fn minute_edition_cache_reloads_when_same_date_file_is_resealed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        let write_closed = |close: f64, written_at: i64| {
+            let mut per_stock = BTreeMap::new();
+            let mut bars = BTreeMap::new();
+            bars.insert(15 * 60 + 30, sample_bar("005930", 15 * 60 + 30, close, 100, 15 * 3600 + 30 * 60 + 5));
+            per_stock.insert("005930".to_owned(), bars);
+            let agg = minute_closed::aggregate_day(prev, ClosedMinutePeriod::M5, &per_stock, written_at);
+            let path = minute_closed::closed_period_path(tmp.path(), &prev.yyyymmdd(), ClosedMinutePeriod::M5);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, minute_closed::encode_day(&agg)).unwrap();
+        };
+
+        write_closed(60_000.0, 1_700_000_001);
+        let shared = SharedData::new();
+        shared.enable(tmp.path().to_path_buf());
+        let cache = MinuteEditionCache::new(Arc::new(DiskClosedMinuteProvider::new(shared)));
+
+        let first = cache.get_or_load(MinutePeriod::M5, today, time(today, 9, 10, 0)).unwrap();
+        let mut first_close = Vec::new();
+        first.append_column(BarField::Close, first.range(&code).unwrap(), &mut first_close);
+        assert_eq!(first_close, vec![60_000 * 100]);
+
+        write_closed(65_000.0, 1_700_000_099);
+        let second = cache.get_or_load(MinutePeriod::M5, today, time(today, 9, 11, 0)).unwrap();
+        let mut second_close = Vec::new();
+        second.append_column(BarField::Close, second.range(&code).unwrap(), &mut second_close);
+        assert_eq!(second_close, vec![65_000 * 100]);
+        assert_ne!(first.version, second.version);
     }
 }

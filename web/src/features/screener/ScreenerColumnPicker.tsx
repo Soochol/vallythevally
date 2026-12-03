@@ -21,6 +21,17 @@ export const SCREENER_EXTRA_WIDTH: Record<ScreenerExtraColumn, number> = {
   matchedDate: 54,
 };
 
+export const MINUTE_MATCH_WIDTH = 72;
+export const MINUTE_PREV_YEAR_MATCH_WIDTH = 108;
+
+export function screenerColumnWidth(column: ScreenerExtraColumn, minute = false, hasPrevYearMinute = false): number {
+  if (column === "matchedDate") {
+    if (hasPrevYearMinute) return MINUTE_PREV_YEAR_MATCH_WIDTH;
+    if (minute) return MINUTE_MATCH_WIDTH;
+  }
+  return SCREENER_EXTRA_WIDTH[column];
+}
+
 const SCREENER_BASE_WIDTH = LIST_EDGE * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
 
 export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number): readonly ScreenerExtraColumn[] {

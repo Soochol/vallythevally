@@ -203,9 +203,9 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     const matched = result?.rows.find((row) => row.symbol === code);
     if (matched?.matchedAt !== undefined && result) {
       const matchedDay = kstDateFromUnix(matched.matchedAt);
-      if (matchedDay < result.asOf) return { period, jumpDate: matchedDay };
+      return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null };
     }
-    return { period };
+    return { period, jumpDate: null };
   }, [screen, result]);
   const select = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
@@ -261,6 +261,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
       {offline && status?.lastDay && <p className="flex-none border-b border-line px-3 py-1.5 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
+          {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
           {band && <UpdateBand status={status} />}
           {chosen && desktop ? (
             <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={!status || block !== null} menu={(screenItems) => <PanelMenu screen={screen} rows={filteredRows} status={status} lead={screenItems} />} editing={editing} onEditingChange={setEditing} onRun={execute} />
@@ -438,6 +439,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
       : [];
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
+  const publicMode = usePublicMode();
   const reload = async () => {
     if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
   };
@@ -448,7 +450,13 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
     { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
     ...newList,
     { kind: "separator" },
-    { kind: "action", label: "전체 다시 받기…", hint: waiting?.from ?? (needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined), disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom, onSelect: reload },
+    {
+      kind: "action",
+      label: "전체 다시 받기…",
+      hint: waiting?.from ?? (publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined),
+      disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom || publicMode,
+      onSelect: reload,
+    },
   ];
   return (
     <div ref={root} className="relative flex-none">
@@ -584,7 +592,7 @@ interface ResultsProps {
 function useMinuteConfirmRerun(result: ScreenerResult | null, mode: MinuteBarMode): Rerun | null {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const [wakes, wake] = useReducer((n: number) => n + 1, 0);
-  const next = result?.minuteBasis ? nextMinuteConfirm(result.minuteBasis, result.asOf, mode) : null;
+  const next = result?.minuteBasis ? nextMinuteConfirm(result.minuteBasis, result.asOf, mode, result.collectionCompletedAt) : null;
   const now = serverNow(origin);
   const due = next !== null && now >= next.confirmAtMs;
   useEffect(() => {
@@ -1018,6 +1026,19 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
   );
 }
 
+function StatusErrorBand({ message, onRetry }: { message: string; onRetry(): void }) {
+  return (
+    <section aria-label="저장소 상태 오류" role="alert" className="flex-none border-b border-line bg-surface px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        <span className="conn-dot flex-none" data-tone="red" />
+        <span className="min-w-0 flex-1 text-s font-[600] text-danger">저장소 상태를 읽지 못했습니다</span>
+        <RetryButton onClick={onRetry} />
+      </div>
+      {message && <p className="mt-1 text-xs leading-[1.45] text-text-2">{message}</p>}
+    </section>
+  );
+}
+
 const todayNote = (status: ScreenerStatus) => (todayConfirmed(status) ? "오늘 자료까지 받습니다." : "당일 봉은 20:00 뒤에 받습니다.");
 
 function UpdateBand({ status }: { status: ScreenerStatus }) {
@@ -1165,7 +1186,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">아직 받은 KRX 일봉이 없습니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "처음 받기 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("처음 받기")}
           </button>
         </div>
@@ -1183,7 +1204,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
           <span className="conn-dot" data-tone="amber" />
           <span className="text-s font-[600]">자료가 모자랍니다</span>
           <span className="flex-1" />
-          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={offline || needsKiwoom} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
+          <button type="button" className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11" disabled={cannotUpdate} title={refreshTitle} aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined} onClick={() => run(false)}>
             {waitLabel("업데이트")}
           </button>
         </div>

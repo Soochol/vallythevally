@@ -376,7 +376,8 @@ impl Screener {
             return Ok(Ok(Write::Extend { code, bars: fresh, reached_origin }));
         }
         tracing::info!(code = code.as_str(), reaches_stored, "최근 일봉이 저장된 봉과 달라 전체 이력을 다시 받습니다");
-        let req = RefetchRequest { code, observed_day: None, base_centi: None };
+        let observed_day = self.clock.now().kst_date().max(target);
+        let req = RefetchRequest { code, observed_day: Some(observed_day), base_centi: None };
         self.with_store(move |s| s.require_refetch(&[req], None)).await?;
         Ok(self.whole_history(code, target).await?.map(|bars| Write::Replace { code, bars }))
     }

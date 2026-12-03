@@ -7,6 +7,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import {
   hasMinuteConditions,
+  kstDateFromUnix,
   matchedDateText,
   nextSort,
   SCREENER_COLUMN_LABEL,
@@ -26,7 +27,7 @@ import { addRowToCompare } from "../list/symbolRowMenu";
 import { ClockIcon, SortIcon } from "../icons";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
-import { activeScreenerColumns, SCREENER_EXTRA_WIDTH } from "./ScreenerColumnPicker";
+import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
 import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
@@ -234,7 +235,7 @@ const ResultRow = memo(function ResultRow({
         }
         const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
         return (
-          <td key={col} className={`${pad} whitespace-nowrap text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
+          <td key={col} title={matched.text} className={`${pad} truncate text-right ${row.matchedAt !== undefined ? "text-row-sub" : "text-row"} ${matched.current ? "font-[600] text-accent" : "text-text-3"}`}>
             {matched.text}
           </td>
         );
@@ -373,6 +374,11 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
   );
   const activeExtra = fittedExtra ?? computedExtra;
   const isMinuteResult = hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined);
+  const asOfYear = asOf.slice(0, 4);
+  const hasPrevYearMinute = useMemo(
+    () => rows.some((row) => row.matchedAt !== undefined && kstDateFromUnix(row.matchedAt).slice(0, 4) !== asOfYear),
+    [rows, asOfYear],
+  );
   const columns: { key: ResultSortKey; label: string }[] = useMemo(
     () => [
       ...BASE_COLUMNS,
@@ -425,7 +431,7 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
       {activeExtra.map((col, extraIdx) => (
         <col
           key={col}
-          style={{ width: SCREENER_EXTRA_WIDTH[col] + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
+          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
         />
       ))}
     </colgroup>

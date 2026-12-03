@@ -277,12 +277,20 @@ impl MarketOverview {
             .map(|entry| (entry.flow, entry.fetched_at))
     }
 
-    pub fn cache_index_investors(&self, now: KstTime, broker: Broker, market: Market, flow: MarketOverviewInvestorFlow, started: GenerationTicket) {
+    pub fn cache_index_investors(
+        &self,
+        requested_at: KstTime,
+        completed_at: KstTime,
+        broker: Broker,
+        market: Market,
+        flow: MarketOverviewInvestorFlow,
+        started: GenerationTicket,
+    ) {
         let mut cache = self.index_investors.lock().expect("지수 투자자 캐시 잠금");
         let current = self.generation.ticket();
-        cache.roll(now, current);
-        if started == current {
-            cache.entries.insert((broker, market), CachedIndexInvestors { fetched_at: now, flow });
+        cache.roll(completed_at, current);
+        if started == current && observation_day(requested_at) == observation_day(completed_at) {
+            cache.entries.insert((broker, market), CachedIndexInvestors { fetched_at: completed_at, flow });
         }
     }
 

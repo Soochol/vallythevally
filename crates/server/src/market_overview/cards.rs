@@ -148,7 +148,7 @@ async fn index_investors(
         institution_eok: row.institution,
     });
     if let Some(flow) = flow {
-        env.book.cache_index_investors(env.clock.now(), env.broker, market, flow, started);
+        env.book.cache_index_investors(now, env.clock.now(), env.broker, market, flow, started);
     }
     Ok(flow)
 }

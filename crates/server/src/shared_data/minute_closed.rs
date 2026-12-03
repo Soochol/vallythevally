@@ -16,7 +16,14 @@ const HEADER_LEN: usize = 32;
 const VOLUME_WIDTH_NARROW: u8 = 4;
 const VOLUME_WIDTH_WIDE: u8 = 8;
 const MINUTES_PER_DAY: u16 = 1440;
+pub const KRX_REGULAR_OPEN_MINUTE: u16 = 9 * 60;
+pub const KRX_REGULAR_CONTINUOUS_END_MINUTE: u16 = 15 * 60 + 19;
+pub const KRX_REGULAR_CLOSE_MINUTE: u16 = 15 * 60 + 30;
 const FIXED_COLUMNS_PER_BAR_BYTES: usize = 2 + 4 + 4 + 4 + 4 + 8;
+
+pub const fn is_krx_regular_minute(minute: u16) -> bool {
+    (minute >= KRX_REGULAR_OPEN_MINUTE && minute <= KRX_REGULAR_CONTINUOUS_END_MINUTE) || minute == KRX_REGULAR_CLOSE_MINUTE
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ClosedMinutePeriod {
@@ -458,7 +465,7 @@ pub fn aggregate_day(
             if bar.instrument != MinuteInstrument::Stock || bar.venue != Some(MinuteVenue::Krx) {
                 continue;
             }
-            if minute >= MINUTES_PER_DAY || bar.minute >= MINUTES_PER_DAY {
+            if !is_krx_regular_minute(minute) || !is_krx_regular_minute(bar.minute) {
                 continue;
             }
             let Ok(bar_volume) = u64::try_from(bar.volume) else {
@@ -559,6 +566,66 @@ pub fn read_day(shared_dir: &Path, date: KstDate, period: ClosedMinutePeriod) ->
         return Err(invalid_data("닫힌 분봉 파일의 날짜 또는 주기가 경로와 다릅니다"));
     }
     Ok(Some(day))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClosedDayStamp {
+    pub date: KstDate,
+    pub written_at: i64,
+    pub stock_count: u32,
+    pub bar_count: u32,
+}
+
+pub fn read_day_stamp(shared_dir: &Path, date: KstDate, period: ClosedMinutePeriod) -> io::Result<Option<ClosedDayStamp>> {
+    use std::io::Read;
+    let path = closed_period_path(shared_dir, &date.yyyymmdd(), period);
+    let mut file = match fs::File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut header = [0u8; HEADER_LEN];
+    if let Err(error) = file.read_exact(&mut header) {
+        return if error.kind() == io::ErrorKind::UnexpectedEof {
+            Err(invalid_data("닫힌 분봉 머리가 짧습니다"))
+        } else {
+            Err(error)
+        };
+    }
+    if header[0..4] != MAGIC {
+        return Err(invalid_data("닫힌 분봉 매직이 다릅니다"));
+    }
+    if read_u32(&header, 4) != CLOSED_MINUTE_FORMAT_VERSION {
+        return Err(invalid_data("모르는 닫힌 분봉 형식 버전입니다"));
+    }
+    let header_date = date_from_u32(read_u32(&header, 8)).ok_or_else(|| invalid_data("닫힌 분봉 날짜가 올바르지 않습니다"))?;
+    let header_period = ClosedMinutePeriod::from_minutes(read_u16(&header, 12))
+        .ok_or_else(|| invalid_data("닫힌 분봉 주기가 올바르지 않습니다"))?;
+    if header_date != date || header_period != period {
+        return Err(invalid_data("닫힌 분봉 파일의 날짜 또는 주기가 경로와 다릅니다"));
+    }
+    Ok(Some(ClosedDayStamp {
+        date: header_date,
+        written_at: read_i64(&header, 24),
+        stock_count: read_u32(&header, 16),
+        bar_count: read_u32(&header, 20),
+    }))
+}
+
+pub fn period_stamps_before(shared_dir: &Path, period: ClosedMinutePeriod, before: KstDate) -> io::Result<Vec<ClosedDayStamp>> {
+    let mut dates = available_days(shared_dir, period)?;
+    dates.retain(|day| *day < before);
+    let retain = period.retain_days();
+    if dates.len() > retain {
+        dates = dates.split_off(dates.len() - retain);
+    }
+    let mut stamps = Vec::with_capacity(dates.len());
+    for date in dates {
+        if let Ok(Some(stamp)) = read_day_stamp(shared_dir, date, period) {
+            stamps.push(stamp);
+        }
+    }
+    Ok(stamps)
 }
 
 pub fn read_period(shared_dir: &Path, period: ClosedMinutePeriod) -> io::Result<ClosedPeriodDays> {
@@ -949,5 +1016,50 @@ mod tests {
         let before_d4 = read_period_before(tmp.path(), ClosedMinutePeriod::M1, d4).unwrap();
         assert_eq!(before_d4.skipped_corrupt, 1);
         assert_eq!(before_d4.days.iter().map(|d| d.date).collect::<Vec<_>>(), vec![d2]);
+    }
+
+    #[test]
+    fn aggregate_day_excludes_after_hours_and_pre_market_trades_across_all_periods() {
+        let date = KstDate::new(2026, 11, 25).unwrap();
+        let bars = map_of(vec![
+            krx_bar("005930", 8 * 60 + 30, [99_000.0; 4], 999, 99_000_000),
+            krx_bar("005930", 15 * 60, [70_000.0, 70_200.0, 69_900.0, 70_100.0], 100, 7_010_000),
+            krx_bar("005930", 15 * 60 + 15, [70_100.0, 70_300.0, 70_000.0, 70_200.0], 150, 10_530_000),
+            krx_bar("005930", 15 * 60 + 25, [98_000.0; 4], 500, 49_000_000),
+            krx_bar("005930", 15 * 60 + 30, [70_500.0; 4], 200, 14_100_000),
+            krx_bar("005930", 15 * 60 + 40, [95_000.0, 96_000.0, 94_000.0, 95_500.0], 5_000, 477_500_000),
+            krx_bar("005930", 15 * 60 + 59, [97_000.0; 4], 4_000, 388_000_000),
+            krx_bar("005930", 16 * 60, [99_000.0; 4], 3_000, 297_000_000),
+        ]);
+
+        let m15 = aggregate_day(date, ClosedMinutePeriod::M15, &bars, 100);
+        assert_eq!(
+            m15.stock_bars("005930").collect::<Vec<_>>(),
+            vec![
+                ClosedBar { minute: 15 * 60, open: 70_000, high: 70_200, low: 69_900, close: 70_100, volume: 100, value: 7_010_000 },
+                ClosedBar { minute: 15 * 60 + 15, open: 70_100, high: 70_300, low: 70_000, close: 70_200, volume: 150, value: 10_530_000 },
+                ClosedBar { minute: 15 * 60 + 30, open: 70_500, high: 70_500, low: 70_500, close: 70_500, volume: 200, value: 14_100_000 },
+            ]
+        );
+
+        let m30 = aggregate_day(date, ClosedMinutePeriod::M30, &bars, 100);
+        assert_eq!(
+            m30.stock_bars("005930").collect::<Vec<_>>(),
+            vec![
+                ClosedBar { minute: 15 * 60, open: 70_000, high: 70_300, low: 69_900, close: 70_200, volume: 250, value: 17_540_000 },
+                ClosedBar { minute: 15 * 60 + 30, open: 70_500, high: 70_500, low: 70_500, close: 70_500, volume: 200, value: 14_100_000 },
+            ]
+        );
+
+        let m60 = aggregate_day(date, ClosedMinutePeriod::M60, &bars, 100);
+        assert_eq!(
+            m60.stock_bars("005930").collect::<Vec<_>>(),
+            vec![ClosedBar { minute: 15 * 60, open: 70_000, high: 70_500, low: 69_900, close: 70_500, volume: 450, value: 31_640_000 }]
+        );
+
+        for period in ClosedMinutePeriod::ALL {
+            let agg = aggregate_day(date, period, &bars, 100);
+            assert!(agg.stock_bars("005930").all(|b| is_krx_regular_minute(b.minute)));
+        }
     }
 }
