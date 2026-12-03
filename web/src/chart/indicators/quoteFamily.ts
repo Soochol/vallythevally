@@ -19,14 +19,22 @@ import { marketSocket } from "../../stores/realtime";
 import { TrackedValues } from "../legendShapes";
 import { QuoteFeed, type QuoteKey, type QuoteRange, type QuoteState, type QuoteView } from "../quotes/feed";
 import { FreshWallFeed, type FreshWallFeedState } from "../quotes/freshWallFeed";
-import { absorbMinutes, barIndexAtOrBefore, FreshWallOverlay, type FreshWallBand, type FreshWallLayer, formatWallSummary } from "../quotes/freshWalls";
+import {
+  absorbMinutes,
+  FreshWallOverlay,
+  type FreshWallBand,
+  type FreshWallLayer,
+  formatWallSummary,
+  projectBandsAtCursor,
+  wallBarSpan,
+} from "../quotes/freshWalls";
 import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../time";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteTotals, specName } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
-import { avgTurnoverPerMinAt, barIndexAt, formatQuoteTotalValue, quoteTotalValue } from "./quoteTotals";
+import { avgTurnoverPerMinAt, barIndexAt, formatQuoteTotalValue, periodMinutes, quoteTotalValue } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -77,8 +85,8 @@ export function freshWallStateMessage(state: FreshWallFeedState): string | null 
   return FRESH_WALL_STATE_TEXT[state] ?? null;
 }
 
-function freshWallFeedKey(symbol: SymbolCode, venue: ShownVenue | null, windowMin: number): string {
-  return `${symbol}|${venue ?? ""}|${windowMin}`;
+function freshWallFeedKey(symbol: SymbolCode, windowMin: number): string {
+  return `${symbol}|${windowMin}`;
 }
 
 function thickestLevel(levels: readonly (readonly [number, number])[]): readonly [number, number] | null {
@@ -95,16 +103,7 @@ function formatDepthLevel(level: readonly [number, number] | null): string {
 }
 
 function periodSeconds(period: Period): number {
-  switch (period) {
-    case "1m": return 60;
-    case "3m": return 180;
-    case "5m": return 300;
-    case "10m": return 600;
-    case "15m": return 900;
-    case "30m": return 1_800;
-    case "60m": return 3_600;
-    default: return 60;
-  }
+  return periodMinutes(period) * 60;
 }
 
 const defaultNowSeconds = (): UnixSeconds => Math.floor(Date.now() / 1000);
@@ -126,6 +125,7 @@ export class QuoteIndicatorController {
   private depthOverrides: ReadonlyMap<string, QuoteView<QuoteDepthPoint>> | null = null;
   private totalsActive = false;
   private active = true;
+  private replayCursorMs: number | null = null;
   private disposed = false;
 
   setActive(active: boolean): void {
@@ -136,6 +136,18 @@ export class QuoteIndicatorController {
     for (const feed of this.wallFeeds.values()) feed.setActive(active);
     if (!active) return;
     for (const feed of this.wallFeeds.values()) feed.cover(this.host.bars());
+    this.wallOverlay.redraw();
+  }
+
+  setReplayCursor(cursorMs: number | null): void {
+    if (this.disposed || this.replayCursorMs === cursorMs) return;
+    this.replayCursorMs = cursorMs;
+    const liveEnabled = cursorMs === null;
+    for (const feed of this.wallFeeds.values()) feed.setLiveEnabled(liveEnabled);
+    if (this.wallFeeds.size > 0) {
+      this.wallOverlay.redraw();
+      this.host.onDepthChanged();
+    }
   }
 
   constructor(private readonly host: QuoteFamilyHost, deps: QuoteFamilyDeps = {}) {
@@ -243,7 +255,7 @@ export class QuoteIndicatorController {
     for (const config of active) {
       if (!isFreshWall(config.spec) || target === null) continue;
       const windowMin = Math.min(FRESH_WALL_WINDOW_MAX, Math.max(1, Math.round(config.spec.windowMin)));
-      const key = freshWallFeedKey(target.symbol, target.venue, windowMin);
+      const key = freshWallFeedKey(target.symbol, windowMin);
       wanted.add(key);
       if (this.wallFeeds.has(key)) continue;
       const feed = new FreshWallFeed(target.symbol, target.venue, windowMin, {
@@ -257,6 +269,7 @@ export class QuoteIndicatorController {
         },
       });
       feed.setActive(this.active);
+      feed.setLiveEnabled(this.replayCursorMs === null);
       this.wallFeeds.set(key, feed);
     }
     for (const [key, feed] of this.wallFeeds) {
@@ -269,7 +282,7 @@ export class QuoteIndicatorController {
   private wallFeedFor(config: IndicatorConfig): FreshWallFeed | undefined {
     if (!isFreshWall(config.spec) || this.target === null) return undefined;
     const windowMin = Math.min(FRESH_WALL_WINDOW_MAX, Math.max(1, Math.round(config.spec.windowMin)));
-    return this.wallFeeds.get(freshWallFeedKey(this.target.symbol, this.target.venue, windowMin));
+    return this.wallFeeds.get(freshWallFeedKey(this.target.symbol, windowMin));
   }
 
   freshWallState(config: IndicatorConfig): FreshWallFeedState {
@@ -285,29 +298,37 @@ export class QuoteIndicatorController {
     const color = spec.showAsk ? askColor : bidColor;
     if (!config.visible) return { id: config.id, name, color, values: [], state: "hidden", panel: null };
     const feed = this.wallFeedFor(config);
-    const state = feed?.state ?? "loading";
+    const hoverDate = time !== null ? kstYyyymmdd(time * 1000) : null;
+    const state = !feed ? "loading" : hoverDate !== null ? feed.stateForDate(hoverDate) : feed.state;
     if (state === "loading") return { id: config.id, name, color, values: [], state: "pending", panel: null };
     const statusText = freshWallStateMessage(state);
     if (statusText !== null || !feed) return { id: config.id, name, color, values: [{ text: statusText ?? "—", color: tokens.text2 }], state: "ok", panel: null };
-    if (time === null) return { id: config.id, name, color, values: [{ text: "—", color }], state: "ok", panel: null };
+    const isSingleVenue = this.target !== null && this.target.venue !== null && this.target.venue !== "combined";
+    if (time === null) {
+      const values: LegendValue[] = [{ text: "—", color }];
+      if (isSingleVenue) values.push({ text: "통합호가 기준", color: tokens.text2 });
+      return { id: config.id, name, color, values, state: "ok", panel: null };
+    }
     const span = this.target ? periodSeconds(this.target.period) : 60;
-    const live = feed.book.liveAt(time * 1000, (time + span) * 1000).filter((band) => (band.side === "ask" ? spec.showAsk : spec.showBid));
+    const live = feed.book.liveAt(time * 1000, (time + span) * 1000, this.replayCursorMs).filter((band) => (band.side === "ask" ? spec.showAsk : spec.showBid));
     const values: LegendValue[] = [];
     for (const side of ["ask", "bid"] as const) {
       const biggest = live.filter((band) => band.side === side).reduce<FreshWallBand | null>((best, band) => (best === null || band.peakQty > best.peakQty ? band : best), null);
       if (biggest) values.push({ text: formatWallSummary(biggest, this.wallMinutes(biggest)), color: side === "ask" ? askColor : bidColor });
     }
     if (values.length === 0) values.push({ text: "—", color });
-    const windowMs = feed.windowMsOn(kstYyyymmdd(time * 1000));
+    if (isSingleVenue) values.push({ text: "통합호가 기준", color: tokens.text2 });
+    const windowMs = feed.windowMsOn(hoverDate!);
     if (windowMs !== null && windowMs !== feed.windowMin * 60_000) values.push({ text: `이 날은 ${Math.round(windowMs / 60_000)}분 기준`, color: tokens.text2 });
     return { id: config.id, name, color, values, state: "ok", panel: null };
   }
 
   private wallMinutes(band: FreshWallBand): number | null {
     const bars = this.host.bars();
-    const index = barIndexAtOrBefore(bars, Math.floor(band.bornMs / 1000));
-    if (index < 0) return null;
-    return absorbMinutes(band, avgTurnoverPerMinAt(bars, index, this.host.period?.() ?? this.target?.period ?? "1m"));
+    const period = this.host.period?.() ?? this.target?.period ?? "1m";
+    const span = wallBarSpan(bars, band, period);
+    if (!span) return null;
+    return absorbMinutes(band, avgTurnoverPerMinAt(bars, span.start, period));
   }
 
   private freshWallLayers(): FreshWallLayer[] {
@@ -315,7 +336,7 @@ export class QuoteIndicatorController {
     for (const config of this.host.configs()) {
       if (!config.visible || !isFreshWall(config.spec)) continue;
       const feed = this.wallFeedFor(config);
-      if (feed) out.push({ spec: config.spec, style: config.style, bands: feed.book.bands() });
+      if (feed) out.push({ spec: config.spec, style: config.style, bands: projectBandsAtCursor(feed.book.bands(), this.replayCursorMs) });
     }
     return out;
   }
@@ -326,7 +347,14 @@ export class QuoteIndicatorController {
     if (!first || !last) return;
     if (this.totalsActive) this.totalsFeed.cover(first.t, last.t);
     for (const feed of this.depthFeeds.values()) feed.cover(first.t, last.t);
-    if (this.active) for (const feed of this.wallFeeds.values()) feed.cover(bars);
+    if (this.active && this.wallFeeds.size > 0) {
+      for (const feed of this.wallFeeds.values()) feed.cover(bars);
+      this.wallOverlay.redraw();
+    }
+  }
+
+  redrawWalls(): void {
+    if (this.wallFeeds.size > 0) this.wallOverlay.redraw();
   }
 
   redrawHeatmap(): void {

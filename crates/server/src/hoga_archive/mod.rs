@@ -14,7 +14,7 @@ use crate::collected_store::{FileStamp, read_path_stamp};
 const HOGAPLAY_DIR: &str = "hogaplay";
 const PARQUET_SUBDIR: &str = "parquet";
 const META_FILE: &str = "meta.json";
-const SNAPSHOTS_FILE: &str = "snapshots.parquet";
+pub(crate) const SNAPSHOTS_FILE: &str = "snapshots.parquet";
 const TRADES_FILE: &str = "trades.parquet";
 const BROKERS_FILE: &str = "brokers.parquet";
 const MS_PER_HOUR: i64 = 3_600_000;

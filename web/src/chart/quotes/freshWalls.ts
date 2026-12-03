@@ -11,13 +11,14 @@ import type {
 import type { Bar } from "../../api/generated/Bar";
 import type { FreshWall } from "../../api/generated/FreshWall";
 import type { FreshWallChange } from "../../api/generated/FreshWallChange";
+import type { FreshWallPoint } from "../../api/generated/FreshWallPoint";
 import type { FreshWallSpan } from "../../api/generated/FreshWallSpan";
 import type { MicroSide } from "../../api/generated/MicroSide";
 import type { Period } from "../../api/generated/Period";
 import { kstYyyymmdd } from "../../api/microEvents";
 import { formatVolume } from "../../lib/format";
 import type { FreshWallDisplay, FreshWallSpec } from "../indicators/kinds";
-import { avgTurnoverPerMinAt } from "../indicators/quoteTotals";
+import { avgTurnoverPerMinAt, periodMinutes } from "../indicators/quoteTotals";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../time";
@@ -25,6 +26,15 @@ import { toChartTime } from "../time";
 export const WALL_MATCH_TOLERANCE_MS = 5_000;
 export const MIN_WALL_OPACITY = 0.12;
 export const FULL_INTENSITY_MINUTES = 30;
+export const FRESH_WALL_MAX_CACHED_DATES = 32;
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+export function kstNextDayStartMs(ms: number): number {
+  const dayIndex = Math.floor((ms + KST_OFFSET_MS) / DAY_MS);
+  return (dayIndex + 1) * DAY_MS - KST_OFFSET_MS;
+}
 
 export interface FreshWallBand {
   readonly side: MicroSide;
@@ -37,9 +47,10 @@ export interface FreshWallBand {
   readonly peakQty: number;
   readonly levelMedianQty: number;
   readonly endedMs: number | null;
+  readonly points?: readonly FreshWallPoint[];
 }
 
-function bandOf(wall: FreshWall, endedMs: number | null): FreshWallBand {
+function bandOf(wall: FreshWall, endedMs: number | null, points?: readonly FreshWallPoint[]): FreshWallBand {
   return {
     side: wall.side,
     lowWon: wall.lowWon,
@@ -51,7 +62,44 @@ function bandOf(wall: FreshWall, endedMs: number | null): FreshWallBand {
     peakQty: wall.peakQty,
     levelMedianQty: wall.levelMedianQty,
     endedMs,
+    points,
   };
+}
+
+export function projectBandAtCursor(band: FreshWallBand, cursorMs: number): FreshWallBand | null {
+  if (band.bornMs > cursorMs) return null;
+  const endedMs = band.endedMs !== null && band.endedMs <= cursorMs ? band.endedMs : null;
+  const points = band.points;
+  if (points && points.length > 0) {
+    let matched = false;
+    let qty = 0;
+    let peakQty = 0;
+    for (const point of points) {
+      if (point.recvMs > cursorMs) continue;
+      matched = true;
+      qty = point.qty;
+      if (point.qty > peakQty) peakQty = point.qty;
+    }
+    if (matched) {
+      return { ...band, endedMs, qty, peakQty };
+    }
+    const firstQty = points[0]!.qty;
+    return { ...band, endedMs, qty: firstQty, peakQty: firstQty };
+  }
+  if (endedMs === null && band.endedMs !== null) {
+    return { ...band, endedMs: null, qty: band.qty > 0 ? band.qty : band.peakQty };
+  }
+  return band;
+}
+
+export function projectBandsAtCursor(bands: readonly FreshWallBand[], cursorMs: number | null): readonly FreshWallBand[] {
+  if (cursorMs === null) return bands;
+  const projected: FreshWallBand[] = [];
+  for (const band of bands) {
+    const next = projectBandAtCursor(band, cursorMs);
+    if (next !== null) projected.push(next);
+  }
+  return projected;
 }
 
 export function sameWall(a: Pick<FreshWallBand, "side" | "lowWon" | "highWon" | "bornMs">, b: Pick<FreshWallBand, "side" | "lowWon" | "highWon" | "bornMs">): boolean {
@@ -62,28 +110,63 @@ export class FreshWallBook {
   private readonly byDate = new Map<string, FreshWallBand[]>();
   private sorted: FreshWallBand[] | null = [];
 
-  replaceDay(date: string, spans: readonly FreshWallSpan[]): void {
-    const fetched = spans.map((span) => bandOf(span.wall, span.endedMs));
+  constructor(private readonly maxDates = FRESH_WALL_MAX_CACHED_DATES) {}
+
+  replaceDay(date: string, spans: readonly FreshWallSpan[], keepDates?: ReadonlySet<string>): void {
+    const fetched = spans.map((span) => bandOf(span.wall, span.endedMs, span.points));
     const liveOnly = (this.byDate.get(date) ?? []).filter((band) => !fetched.some((other) => sameWall(band, other)));
+    this.byDate.delete(date);
     this.byDate.set(date, [...fetched, ...liveOnly]);
+    this.prune(keepDates);
     this.sorted = null;
   }
 
-  applyChange(change: FreshWallChange): void {
+  applyChange(change: FreshWallChange, keepDates?: ReadonlySet<string>): void {
     const date = kstYyyymmdd(change.wall.bornMs);
     const list = this.byDate.get(date) ?? [];
     const index = list.findIndex((band) => sameWall(band, change.wall));
     const previous = index >= 0 ? list[index]! : null;
     const endedMs = change.kind === "ended" ? change.recvMs : previous?.endedMs ?? null;
+    const prevPoints = previous?.points ?? [];
+    const nextPoints: FreshWallPoint[] = [...prevPoints, { recvMs: change.recvMs, qty: change.wall.qty }];
     const next: FreshWallBand = {
-      ...bandOf(change.wall, endedMs),
+      ...bandOf(change.wall, endedMs, nextPoints),
       bornMs: previous?.bornMs ?? change.wall.bornMs,
       peakQty: Math.max(previous?.peakQty ?? 0, change.wall.peakQty),
     };
     if (index >= 0) list[index] = next;
     else list.push(next);
+    this.byDate.delete(date);
     this.byDate.set(date, list);
+    this.prune(keepDates);
     this.sorted = null;
+  }
+
+  touchDates(dates: readonly string[]): void {
+    for (const date of dates) {
+      const existing = this.byDate.get(date);
+      if (existing !== undefined) {
+        this.byDate.delete(date);
+        this.byDate.set(date, existing);
+      }
+    }
+  }
+
+  deleteDay(date: string): void {
+    if (this.byDate.delete(date)) this.sorted = null;
+  }
+
+  prune(keepDates?: ReadonlySet<string>): string[] {
+    const evicted: string[] = [];
+    if (this.byDate.size <= this.maxDates) return evicted;
+    for (const date of this.byDate.keys()) {
+      if (this.byDate.size <= this.maxDates) break;
+      if (keepDates?.has(date)) continue;
+      this.byDate.delete(date);
+      evicted.push(date);
+    }
+    if (evicted.length > 0) this.sorted = null;
+    return evicted;
   }
 
   clear(): void {
@@ -101,8 +184,12 @@ export class FreshWallBook {
     return this.sorted;
   }
 
-  liveAt(timeMs: number, endMs: number): FreshWallBand[] {
-    return this.bands().filter((band) => band.bornMs < endMs && (band.endedMs === null || band.endedMs >= timeMs));
+  liveAt(timeMs: number, endMs: number, cursorMs: number | null = null): FreshWallBand[] {
+    const source = projectBandsAtCursor(this.bands(), cursorMs);
+    return source.filter((band) => {
+      const effectiveEndMs = band.endedMs ?? kstNextDayStartMs(band.bornMs) - 1;
+      return band.bornMs < endMs && effectiveEndMs >= timeMs;
+    });
   }
 }
 
@@ -139,15 +226,26 @@ export interface WallSpanIndex {
   readonly end: number;
 }
 
-export function wallBarSpan(bars: readonly { t: number }[], band: FreshWallBand): WallSpanIndex | null {
+function firstBarEndingAfter(bars: readonly { t: number }[], sec: number, barDurSec: number): number {
+  let lo = 0;
+  let hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (bars[mid]!.t + barDurSec <= sec) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function wallBarSpan(bars: readonly { t: number }[], band: FreshWallBand, period: Period = "1m"): WallSpanIndex | null {
   if (bars.length === 0) return null;
-  const last = bars.length - 1;
-  const endSec = band.endedMs === null ? null : Math.floor(band.endedMs / 1000);
-  if (endSec !== null && endSec < bars[0]!.t) return null;
+  const barDurSec = periodMinutes(period) * 60;
   const bornSec = Math.floor(band.bornMs / 1000);
-  if (bornSec > bars[last]!.t + 86_400) return null;
-  const start = Math.max(0, barIndexAtOrBefore(bars, bornSec));
-  const end = endSec === null ? last : Math.max(start, barIndexAtOrBefore(bars, endSec));
+  const endSec = band.endedMs === null ? Math.floor((kstNextDayStartMs(band.bornMs) - 1) / 1000) : Math.floor(band.endedMs / 1000);
+  if (endSec < bars[0]!.t || bornSec >= bars[bars.length - 1]!.t + barDurSec) return null;
+  const start = firstBarEndingAfter(bars, bornSec, barDurSec);
+  const end = barIndexAtOrBefore(bars, endSec);
+  if (start >= bars.length || end < 0 || start > end) return null;
   return { start, end };
 }
 
@@ -250,7 +348,7 @@ export class FreshWallOverlay implements ISeriesPrimitive<Time> {
       context.textBaseline = "bottom";
       for (const band of layer.bands) {
         if (band.side === "ask" ? !layer.spec.showAsk : !layer.spec.showBid) continue;
-        const span = wallBarSpan(bars, band);
+        const span = wallBarSpan(bars, band, period);
         if (!span || span.end < from || span.start > to) continue;
         const left = x(Math.max(span.start, from));
         const right = x(Math.min(span.end, to));
@@ -283,8 +381,24 @@ export class FreshWallOverlay implements ISeriesPrimitive<Time> {
         if (mode.label) {
           context.globalAlpha = 1;
           const label = `+${formatVolume(band.peakQty)}`;
-          if (span.start >= from && x1 - x0 >= context.measureText(label).width + 6 * horizontalPixelRatio) {
+          const labelFits = x1 - x0 >= context.measureText(label).width + 6 * horizontalPixelRatio;
+          if (labelFits) {
             context.fillText(label, x0 + 3 * horizontalPixelRatio, y0 - verticalPixelRatio);
+          } else if (!mode.band) {
+            const yMid = (y0 + y1) / 2;
+            const xMid = (x0 + x1) / 2;
+            const halfSpan = Math.max((x1 - x0) / 2, 3 * horizontalPixelRatio);
+            context.strokeStyle = color;
+            context.globalAlpha = 0.85;
+            context.lineWidth = Math.max(2, 2 * verticalPixelRatio);
+            context.beginPath();
+            context.moveTo(xMid - halfSpan, yMid);
+            context.lineTo(xMid + halfSpan, yMid);
+            context.stroke();
+            context.globalAlpha = 1;
+            context.beginPath();
+            context.arc(xMid, yMid, Math.max(2, 2.5 * horizontalPixelRatio), 0, Math.PI * 2);
+            context.fill();
           }
         }
       }

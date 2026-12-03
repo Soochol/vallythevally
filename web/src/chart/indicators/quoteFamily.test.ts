@@ -427,4 +427,104 @@ describe("QuoteIndicatorController", () => {
 
     controller.dispose();
   });
+
+  it("shows hover-date empty/failed status, single-venue combined notice, redraws on setActive(true), and projects tick replay cursor", async () => {
+    const day1Bar = bar(0);
+    const day2T0 = Date.parse("2026-11-26T09:00:00+09:00") / 1000;
+    const day2Bar: Bar = { t: day2T0 as UnixSeconds, o: 100, h: 110, l: 90, c: 105, v: 1000 };
+    const day3T0 = Date.parse("2026-11-27T09:00:00+09:00") / 1000;
+    const day3Bar: Bar = { t: day3T0 as UnixSeconds, o: 100, h: 110, l: 90, c: 105, v: 1000 };
+    const bars = [day1Bar, bar(1), bar(2), day2Bar, day3Bar];
+    const wallConfig: IndicatorConfig = {
+      id: "walls",
+      spec: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["down", "up"], width: 1 },
+    };
+    const wallFetch = vi.fn(async (_symbol: string, date: string): Promise<FreshWallsPage> => {
+      if (date === "20261126") return { symbol: "005930", date, source: "none", windowMs: 600_000, walls: [] };
+      if (date === "20261127") throw new Error("boom");
+      return {
+        symbol: "005930",
+        date,
+        source: "store",
+        windowMs: 600_000,
+        walls: [
+          {
+            wall: {
+              id: 1,
+              side: "ask",
+              lowWon: 18_370,
+              highWon: 18_390,
+              bornMs: (T0 + 10) * 1000,
+              addedFromMs: (T0 + 5) * 1000,
+              addedToMs: (T0 + 8) * 1000,
+              qty: 0,
+              peakQty: 9_500,
+              levelMedianQty: 500,
+            },
+            endedMs: (T0 + 130) * 1000,
+            points: [
+              { recvMs: (T0 + 10) * 1000, qty: 5_000 },
+              { recvMs: (T0 + 80) * 1000, qty: 9_500 },
+              { recvMs: (T0 + 130) * 1000, qty: 0 },
+            ],
+          },
+        ],
+      };
+    });
+
+    const requestUpdate = vi.fn();
+    const chart = {
+      timeScale: () => ({
+        getVisibleLogicalRange: () => ({ from: 0, to: 4 }),
+        options: () => ({ barSpacing: 20 }),
+        timeToCoordinate: () => 100,
+      }),
+    } as unknown as IChartApi;
+    const series = {
+      attachPrimitive: vi.fn((primitive: ISeriesPrimitive<Time>) => {
+        if (primitive instanceof FreshWallOverlay) {
+          primitive.attached({ chart, series, requestUpdate, horzScaleBehavior: {} as never });
+        }
+      }),
+      detachPrimitive: vi.fn(),
+      priceToCoordinate: () => 50,
+    } as unknown as ISeriesApi<SeriesType, Time>;
+
+    const controller = new QuoteIndicatorController(
+      { bars: () => bars, tokens: () => TOKENS, configs: () => [wallConfig], onTotalsChanged: () => {}, onDepthChanged: () => {} },
+      { fetchFreshWalls: wallFetch, subscribeFeed: () => () => {}, now: () => (day3T0 + 300) as UnixSeconds },
+    );
+    controller.attachMainSeries(series);
+    controller.setTarget({ symbol: "005930", venue: "krx" as ShownVenue, period: "1m" });
+
+    await vi.waitFor(() => {
+      expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+9,500");
+      expect(controller.freshWallRow(wallConfig, day2Bar.t, TOKENS).values[0]!.text).toBe("수집 자료 없음");
+      expect(controller.freshWallRow(wallConfig, day3Bar.t, TOKENS).values[0]!.text).toBe("호가 벽 조회 실패");
+    });
+
+    const krxRow = controller.freshWallRow(wallConfig, day1Bar.t, TOKENS);
+    expect(krxRow.values.some((v) => v.text === "통합호가 기준")).toBe(true);
+
+    requestUpdate.mockClear();
+    controller.setActive(false);
+    controller.setActive(true);
+    expect(requestUpdate).toHaveBeenCalledTimes(1);
+
+    controller.setReplayCursor((T0 + 5) * 1000);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toBe("—");
+
+    controller.setReplayCursor((T0 + 30) * 1000);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+5,000");
+
+    controller.setReplayCursor((T0 + 90) * 1000);
+    expect(controller.freshWallRow(wallConfig, bar(1).t, TOKENS).values[0]!.text).toContain("+9,500");
+
+    controller.setReplayCursor(null);
+    expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+9,500");
+    controller.dispose();
+  });
 });

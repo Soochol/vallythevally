@@ -472,6 +472,7 @@ async fn every_public_shared_route(site: &Site, who: &Session) -> Vec<(String, u
         "/api/symbols/005930/financial-source",
         "/api/symbols/005930/quote-totals?period=1m&from=2026-11-06&to=2026-11-06",
         "/api/symbols/005930/quote-depth?period=1m&from=2026-11-06&to=2026-11-06",
+        "/api/symbols/005930/fresh-walls?date=20261106&window=10",
         "/api/heatmap/board?venue=krx",
         "/api/heatmap/flow?symbols=005930,000660,200010&venue=krx",
         "/api/market-overview/index?market=kospi",
@@ -514,6 +515,7 @@ async fn every_shared_public_route_answers_many_accounts_without_one_kiwoom_tran
             "GET /api/symbols/005930",
             "GET /api/symbols/005930/quote-totals?period=1m&from=2026-11-06&to=2026-11-06",
             "GET /api/symbols/005930/quote-depth?period=1m&from=2026-11-06&to=2026-11-06",
+            "GET /api/symbols/005930/fresh-walls?date=20261106&window=10",
             "GET /api/screener/status",
             "GET /api/heatmap/board?venue=krx",
             "GET /api/heatmap/flow?symbols=005930,000660,200010&venue=krx",
@@ -984,4 +986,41 @@ async fn when_shared_folder_is_empty_public_listener_never_calls_kiwoom_while_op
     assert_eq!(op_vi.json()["events"]["status"], "ok");
 
     assert!(transport_calls(&site) > before, "운영자 리스너는 공용 자료가 비어 있으면 자기 키로 폴백한다");
+}
+
+#[tokio::test]
+async fn public_listener_serves_fresh_walls_to_authenticated_sessions_only() {
+    let site = Site::start_frozen(ScriptedTransport::new()).await;
+    site.load_symbols();
+    let born_ms = friday(9, 15, 0) * 1000;
+    let wall = domain::FreshWall {
+        id: 2,
+        side: domain::MicroSide::Ask,
+        low_won: 51_000,
+        high_won: 51_200,
+        born_ms,
+        added_from_ms: born_ms - 5_000,
+        added_to_ms: born_ms - 1_000,
+        qty: 8_000,
+        peak_qty: 8_000,
+        level_median_qty: 500,
+    };
+    let path = server::shared_data::flow_path(&site.shared, DAY, server::fresh_walls::FRESH_WALL_TYPE_CODE, "005930", "k1");
+    let mut writer = server::shared_data::FlowWriter::open(
+        &path,
+        server::shared_data::FlowDescription::new(server::fresh_walls::FRESH_WALL_TYPE_CODE, "005930", DAY, "k1", &server::fresh_walls::FRESH_WALL_FIDS),
+    )
+    .unwrap();
+    writer.append(&[server::fresh_walls::change_to_flow_row(born_ms, domain::FreshWallChange::Appeared(wall))]).unwrap();
+
+    let anon = site.http.get(format!("{}/api/symbols/005930/fresh-walls?date={DAY}", site.public)).send().await.unwrap();
+    assert_eq!(anon.status(), 401);
+
+    let who = site.login("alice").await;
+    let reply = site.get(&who, &format!("/api/symbols/005930/fresh-walls?date={DAY}")).await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(body["source"], "flow");
+    assert_eq!(body["walls"].as_array().unwrap().len(), 1);
+    assert_eq!(body["walls"][0]["wall"]["peakQty"], 8_000);
 }

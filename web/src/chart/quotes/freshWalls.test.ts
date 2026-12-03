@@ -16,6 +16,7 @@ import {
   FreshWallOverlay,
   formatWallSummary,
   MIN_WALL_OPACITY,
+  projectBandAtCursor,
   sameWall,
   WALL_MATCH_TOLERANCE_MS,
   wallBarSpan,
@@ -71,6 +72,39 @@ describe("FreshWallBook", () => {
     book.clear();
     expect(book.bands()).toEqual([]);
   });
+
+  it("clamps open walls to the end of their KST date in liveAt and evicts least-recently-used dates", () => {
+    const day2Start = Date.parse("2026-11-26T09:00:00+09:00");
+    const book = new FreshWallBook(2);
+    book.replaceDay("20261125", [{ wall: wall({ bornMs: T0 + 30_000 }), endedMs: null, points: [{ recvMs: T0 + 30_000, qty: 7_000 }] }]);
+    expect(book.liveAt(T0 + 60_000, T0 + 120_000)).toHaveLength(1);
+    expect(book.liveAt(day2Start, day2Start + 60_000)).toHaveLength(0);
+
+    book.replaceDay("20261126", [{ wall: wall({ id: 2, bornMs: day2Start + 10_000 }), endedMs: null, points: [] }]);
+    book.touchDates(["20261125"]);
+    const day3Start = Date.parse("2026-11-27T09:00:00+09:00");
+    book.replaceDay("20261127", [{ wall: wall({ id: 3, bornMs: day3Start + 10_000 }), endedMs: null, points: [] }]);
+    expect(book.bands().map((b) => b.bornMs)).toEqual([T0 + 30_000, day3Start + 10_000]);
+  });
+
+  it("projects walls to a tick replay cursor using points without leaking future quantities or endings", () => {
+    const spanned = band({
+      bornMs: T0 + 30_000,
+      endedMs: T0 + 150_000,
+      qty: 0,
+      peakQty: 12_000,
+      points: [
+        { recvMs: T0 + 30_000, qty: 7_000 },
+        { recvMs: T0 + 90_000, qty: 12_000 },
+        { recvMs: T0 + 120_000, qty: 4_000 },
+        { recvMs: T0 + 150_000, qty: 0 },
+      ],
+    });
+    expect(projectBandAtCursor(spanned, T0 + 29_999)).toBeNull();
+    expect(projectBandAtCursor(spanned, T0 + 60_000)).toMatchObject({ endedMs: null, qty: 7_000, peakQty: 7_000 });
+    expect(projectBandAtCursor(spanned, T0 + 130_000)).toMatchObject({ endedMs: null, qty: 4_000, peakQty: 12_000 });
+    expect(projectBandAtCursor(spanned, T0 + 150_000)).toMatchObject({ endedMs: T0 + 150_000, qty: 0, peakQty: 12_000 });
+  });
 });
 
 describe("wall intensity", () => {
@@ -105,6 +139,38 @@ describe("wallBarSpan", () => {
   it("lists each KST date of the bars once", () => {
     const day2 = Date.parse("2026-11-26T09:00:00+09:00") / 1000;
     expect(barDates([...bars, { t: day2 as UnixSeconds }])).toEqual(["20261125", "20261126"]);
+  });
+
+  it("clamps open walls to the same KST date and excludes out-of-session and future walls", () => {
+    const day1Close = Date.parse("2026-11-25T15:25:00+09:00") / 1000;
+    const day1EndBar = Date.parse("2026-11-25T15:30:00+09:00") / 1000;
+    const day2Open = Date.parse("2026-11-26T09:00:00+09:00") / 1000;
+    const day2Next = Date.parse("2026-11-26T09:05:00+09:00") / 1000;
+    const regularBars = [
+      { t: (T0 / 1000) as UnixSeconds },
+      { t: (T0 / 1000 + 300) as UnixSeconds },
+      { t: day1Close as UnixSeconds },
+      { t: day1EndBar as UnixSeconds },
+      { t: day2Open as UnixSeconds },
+      { t: day2Next as UnixSeconds },
+    ];
+
+    expect(wallBarSpan(regularBars, band({ bornMs: day1Close * 1000 + 30_000, endedMs: null }), "5m")).toEqual({ start: 2, end: 3 });
+
+    const afterHoursStart = Date.parse("2026-11-25T16:00:00+09:00");
+    const afterHoursEnd = Date.parse("2026-11-25T17:00:00+09:00");
+    expect(wallBarSpan(regularBars, band({ bornMs: afterHoursStart, endedMs: afterHoursEnd }), "5m")).toBeNull();
+    expect(wallBarSpan(regularBars, band({ bornMs: afterHoursStart, endedMs: null }), "5m")).toBeNull();
+
+    const preMarketOnlyStart = Date.parse("2026-11-26T08:10:00+09:00");
+    const preMarketOnlyEnd = Date.parse("2026-11-26T08:50:00+09:00");
+    expect(wallBarSpan(regularBars, band({ bornMs: preMarketOnlyStart, endedMs: preMarketOnlyEnd }), "5m")).toBeNull();
+
+    const survivingEnd = Date.parse("2026-11-26T09:06:00+09:00");
+    expect(wallBarSpan(regularBars, band({ bornMs: preMarketOnlyStart, endedMs: survivingEnd }), "5m")).toEqual({ start: 4, end: 5 });
+
+    const futureBorn = Date.parse("2026-11-26T09:10:00+09:00");
+    expect(wallBarSpan(regularBars, band({ bornMs: futureBorn, endedMs: null }), "5m")).toBeNull();
   });
 });
 
@@ -185,6 +251,8 @@ describe("FreshWallOverlay", () => {
     const moveTo = vi.fn();
     const lineTo = vi.fn();
     const stroke = vi.fn();
+    const arc = vi.fn();
+    const fill = vi.fn();
     const fillText = vi.fn(() => {
       fillTextSnapshot.push({
         fillStyle: context.fillStyle,
@@ -202,6 +270,8 @@ describe("FreshWallOverlay", () => {
       moveTo,
       lineTo,
       stroke,
+      arc,
+      fill,
       fillText,
       measureText: vi.fn(() => ({ width: measuredWidth })),
       font: "",
@@ -218,7 +288,7 @@ describe("FreshWallOverlay", () => {
         cb({ context, horizontalPixelRatio: 2, verticalPixelRatio: 2 }),
     } as never);
 
-    return { context, fillRect, strokeRect, beginPath, moveTo, lineTo, stroke, fillText, fillTextSnapshot };
+    return { context, fillRect, strokeRect, beginPath, moveTo, lineTo, stroke, arc, fill, fillText, fillTextSnapshot };
   }
 
   it("draws only the +qty label in number mode", () => {
@@ -226,6 +296,7 @@ describe("FreshWallOverlay", () => {
     expect(draw.fillRect).not.toHaveBeenCalled();
     expect(draw.strokeRect).not.toHaveBeenCalled();
     expect(draw.stroke).not.toHaveBeenCalled();
+    expect(draw.arc).not.toHaveBeenCalled();
     expect(draw.fillText).toHaveBeenCalledTimes(1);
     expect(draw.fillText).toHaveBeenCalledWith("+7,000", 186, 94);
     expect(draw.fillTextSnapshot).toEqual([
@@ -233,9 +304,17 @@ describe("FreshWallOverlay", () => {
     ]);
   });
 
-  it("skips the +qty label when the wall starts before the visible range or is narrower than the label", () => {
-    expect(renderOverlay({ display: "number", visibleRange: { from: 1, to: 2 } }).fillText).not.toHaveBeenCalled();
-    expect(renderOverlay({ display: "number", measuredWidth: 109 }).fillText).not.toHaveBeenCalled();
+  it("pins the +qty label to the left visible edge when a wall starts before from and draws a marker when narrower than the label", () => {
+    const clippedLeft = renderOverlay({ display: "number", visibleRange: { from: 1, to: 2 } });
+    expect(clippedLeft.fillText).toHaveBeenCalledTimes(1);
+    expect(clippedLeft.fillText).toHaveBeenCalledWith("+7,000", 226, 94);
+    expect(clippedLeft.arc).not.toHaveBeenCalled();
+
+    const narrow = renderOverlay({ display: "number", measuredWidth: 109 });
+    expect(narrow.fillText).not.toHaveBeenCalled();
+    expect(narrow.stroke).toHaveBeenCalledTimes(1);
+    expect(narrow.arc).toHaveBeenCalledTimes(1);
+    expect(narrow.fill).toHaveBeenCalledTimes(1);
   });
 
   it("draws only the band and end line in line mode", () => {
