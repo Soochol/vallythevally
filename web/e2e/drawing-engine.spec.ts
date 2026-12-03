@@ -151,10 +151,13 @@ test("drawing engine: settings preview, cancellation, coordinates and text", asy
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { width: 4 } });
   await dialog.getByRole("button", { name: "선 색 선택", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "선 색", exact: true });
+  await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
+  await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
   await picker.getByRole("tab", { name: "사용자 지정", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#224466");
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toMatchObject({ line: { color: "#224466", width: 4 } });
-  await picker.getByRole("button", { name: "선택", exact: true }).click();
+  await picker.getByRole("button", { name: "색상 선택 닫기", exact: true }).click();
+  await expect(picker).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await pollSaved(async () => (await drawings(scenario))[0]?.style).toEqual(original.style);
