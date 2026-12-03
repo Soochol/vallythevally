@@ -45,7 +45,7 @@ pub(crate) async fn saved(conn: &mut SqliteConnection, kind: DocumentKind, id: &
 
 pub(crate) async fn deleted(conn: &mut SqliteConnection, kind: DocumentKind, id: &str, floor: i64) -> Result<i64, sqlx::Error> {
     let known: Option<i64> = sqlx::query_scalar("SELECT revision FROM sync_documents WHERE kind = ? AND id = ?").bind(kind.wire_name()).bind(id).fetch_optional(&mut *conn).await?;
-    let revision = known.map_or(floor, |known| (known + 1).max(floor));
+    let revision = known.map_or(floor, |known| known.saturating_add(1).max(floor));
     sqlx::query(
         "INSERT INTO sync_documents (kind, id, revision, deleted) VALUES (?, ?, ?, 1)
          ON CONFLICT (kind, id) DO UPDATE SET revision = excluded.revision, deleted = 1",
@@ -56,6 +56,9 @@ pub(crate) async fn deleted(conn: &mut SqliteConnection, kind: DocumentKind, id:
     .execute(&mut *conn)
     .await?;
     forget_refusal(conn, kind, id).await?;
+    if kind == DocumentKind::SimilarPattern {
+        forget_push_refusals_of_kind(conn, kind).await?;
+    }
     Ok(revision)
 }
 
@@ -79,7 +82,11 @@ pub(crate) async fn received(conn: &mut SqliteConnection, document: &Document) -
     .bind(i64::from(document.deleted))
     .execute(&mut *conn)
     .await?;
-    forget_refusal(conn, document.kind, &document.id).await
+    forget_refusal(conn, document.kind, &document.id).await?;
+    if document.deleted && document.kind == DocumentKind::SimilarPattern {
+        forget_push_refusals_of_kind(conn, document.kind).await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn acked(conn: &mut SqliteConnection, kind: DocumentKind, id: &str, revision: i64) -> Result<(), sqlx::Error> {
@@ -108,12 +115,21 @@ async fn forget_refusal(conn: &mut SqliteConnection, kind: DocumentKind, id: &st
     Ok(())
 }
 
+async fn forget_push_refusals_of_kind(conn: &mut SqliteConnection, kind: DocumentKind) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM sync_refusals WHERE kind = ? AND direction = ?")
+        .bind(kind.wire_name())
+        .bind(Direction::Push.wire())
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn pending(conn: &mut SqliteConnection) -> Result<Vec<Entry>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT kind, id, revision, deleted FROM sync_documents d
          WHERE (acked_revision IS NULL OR acked_revision <> revision)
            AND NOT EXISTS (SELECT 1 FROM sync_refusals r WHERE r.kind = d.kind AND r.id = d.id)
-         ORDER BY kind, id",
+         ORDER BY deleted DESC, kind, id",
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -169,6 +185,7 @@ pub(crate) async fn raise_revisions(conn: &mut SqliteConnection, floor: i64) -> 
     sqlx::query("UPDATE layouts SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE drawings SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE strategies SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
+    sqlx::query("UPDATE similar_patterns SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE screens SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE ui_state SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;
     sqlx::query("UPDATE watchlist_revision SET revision = MAX(revision, ?)").bind(floor).execute(&mut *conn).await?;

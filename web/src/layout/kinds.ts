@@ -38,7 +38,7 @@ export const WINDOW_KINDS = Object.freeze({
 export type WindowKind = keyof typeof WINDOW_KINDS;
 
 export const WINDOW_KIND_LIST: readonly WindowKind[] = Object.freeze(Object.keys(WINDOW_KINDS) as WindowKind[]);
-const UNCREATABLE_WINDOW_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(["similar"]);
+const UNCREATABLE_WINDOW_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>();
 export const canCreateWindow = (kind: WindowKind): boolean => !UNCREATABLE_WINDOW_KINDS.has(kind);
 export const CREATABLE_WINDOW_KINDS: readonly WindowKind[] = Object.freeze(WINDOW_KIND_LIST.filter(canCreateWindow));
 

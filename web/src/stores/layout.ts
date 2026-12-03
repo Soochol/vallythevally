@@ -249,6 +249,7 @@ interface LayoutState {
   setWindowList(window: WindowId, list: string | null): void;
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
+  setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -764,6 +765,38 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setWindowList: (id, list) => patchWindows((w) => (w.id === id && w.kind === "watchlist" ? withOptional(w, "list", list) : w)),
     setWindowScreen: (id, screen) => patchWindows((w) => (w.id === id && w.kind === "screener" ? withOptional(w, "screen", screen) : w)),
     setWindowRanking: (id, ranking) => patchWindows((w) => (w.id === id && w.kind === "ranking" ? { ...w, ranking } : w)),
+    setWindowSimilar: (id, patch) =>
+      patchWindows((w) => {
+        if (w.id !== id || w.kind !== "similar") return w;
+        const nextLastRef = patch.lastRef === null ? undefined : patch.lastRef !== undefined ? patch.lastRef : w.lastRef;
+        const nextFilters = patch.filters === null ? undefined : patch.filters !== undefined ? patch.filters : w.filters;
+        const sameRef =
+          w.lastRef === nextLastRef ||
+          (w.lastRef !== undefined &&
+            nextLastRef !== undefined &&
+            w.lastRef.code === nextLastRef.code &&
+            w.lastRef.start === nextLastRef.start &&
+            w.lastRef.end === nextLastRef.end);
+        const sameFilters =
+          w.filters === nextFilters ||
+          (w.filters !== undefined &&
+            nextFilters !== undefined &&
+            w.filters.align === nextFilters.align &&
+            w.filters.pos === nextFilters.pos &&
+            w.filters.dtw === nextFilters.dtw &&
+            w.filters.vol === nextFilters.vol &&
+            w.filters.slope === nextFilters.slope &&
+            w.filters.slope60 === nextFilters.slope60 &&
+            w.filters.barPosition === nextFilters.barPosition &&
+            w.filters.dir === nextFilters.dir &&
+            w.filters.period === nextFilters.period &&
+            w.filters.scope === nextFilters.scope);
+        if (sameRef && sameFilters) return w;
+        const next: SimilarWindowState = { id: w.id, link: w.link, kind: "similar" };
+        if (nextLastRef !== undefined) next.lastRef = nextLastRef;
+        if (nextFilters !== undefined) next.filters = nextFilters;
+        return next;
+      }),
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
     setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),

@@ -1,0 +1,281 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bar } from "../../api/generated/Bar";
+import type { PatternSimilarResponse } from "../../api/generated/PatternSimilarResponse";
+import * as api from "../../api/similarPatterns";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
+import { useSimilarStore } from "../../stores/similar";
+import { attachController } from "../grid/controllers";
+import { findTargetChartForSimilar } from "./linkedSimilar";
+import {
+  applyPendingFocus,
+  installSimilarLayoutWatcher,
+  jumpChartToRange,
+  navigateStepCase,
+  navigateToCase,
+  navigateToRef,
+  resumeFromFree,
+} from "./navigate";
+
+function sampleResponse(): PatternSimilarResponse {
+  return {
+    generation: 21,
+    lastDay: "2026-11-06",
+    reference: {
+      code: "005930",
+      name: "삼성전자",
+      start: "2026-11-02",
+      end: "2026-11-06",
+      barCount: 5,
+      frame: { alignment: "full_bullish", slope20: "up", slope60: "up", position: "above5" },
+      features: [],
+      bars: [],
+      coreStartIndex: 0,
+    },
+    scanned: { total: 5000, passedFrame: 120, aboveMinScore: 2 },
+    matches: [
+      {
+        code: "000660",
+        name: "SK하이닉스",
+        start: "2026-09-07",
+        end: "2026-09-11",
+        score: 88,
+        components: { body: 90, tail: 85, gap: 84, maPosition: null, volume: null },
+        dtwShift: 0,
+        dirMismatches: 0,
+        frame: { alignment: "full_bullish", slope20: "up", slope60: "up", position: "above5" },
+        bars: [],
+        coreStartIndex: 0,
+      },
+      {
+        code: "035420",
+        name: "NAVER",
+        start: "2026-08-10",
+        end: "2026-08-14",
+        score: 81,
+        components: { body: 82, tail: 80, gap: 79, maPosition: null, volume: null },
+        dtwShift: 0,
+        dirMismatches: 0,
+        frame: { alignment: "full_bullish", slope20: "up", slope60: "up", position: "above5" },
+        bars: [],
+        coreStartIndex: 0,
+      },
+    ],
+    elapsedMs: 6,
+    cached: false,
+  };
+}
+
+describe("similar navigate state machine", () => {
+  let stopWatcher: (() => void) | null = null;
+
+  beforeEach(() => {
+    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const linkedLayout = {
+      ...base,
+      windows: base.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" as const } : w)),
+    };
+    useLayoutStore.setState({ layout: linkedLayout, lockedWindows: [], groupSymbols: {} });
+    vi.restoreAllMocks();
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValue(sampleResponse());
+  });
+
+  afterEach(() => {
+    stopWatcher?.();
+    stopWatcher = null;
+  });
+
+  it("jumps to case without triggering markCellFree, transitions to free on user change, and resumes", async () => {
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "005930" });
+    layout.setPeriod(firstChart.id, "D");
+    useSelectionStore.getState().setActiveCell(firstChart.id);
+    const simId = layout.openWindow("similar")!;
+
+    stopWatcher = installSimilarLayoutWatcher();
+
+    await useSimilarStore.getState().searchByBars(simId, {
+      code: "005930",
+      start: "2026-11-02",
+      end: "2026-11-06",
+    });
+
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(true);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "000660@2026-09-11",
+      cellId: firstChart.id,
+    });
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("000660");
+
+    expect(navigateStepCase(simId, 1, firstChart.id)).toBe(true);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "035420@2026-08-14",
+      cellId: firstChart.id,
+    });
+
+    useLayoutStore.getState().setPeriod(firstChart.id, "W");
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "free",
+      resume: { kind: "case", key: "035420@2026-08-14" },
+      cellId: firstChart.id,
+    });
+
+    expect(resumeFromFree(simId)).toBe(true);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "035420@2026-08-14",
+      cellId: firstChart.id,
+    });
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.period).toBe("D");
+
+    expect(navigateToRef(simId, firstChart.id)).toBe(true);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
+  });
+
+  it("refuses case jump on locked chart and preserves or transitions nav during filter refine", async () => {
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "005930" });
+    layout.setPeriod(firstChart.id, "D");
+    useSelectionStore.getState().setActiveCell(firstChart.id);
+    const simId = layout.openWindow("similar")!;
+
+    await useSimilarStore.getState().searchByBars(simId, {
+      code: "005930",
+      start: "2026-11-02",
+      end: "2026-11-06",
+    });
+
+    useLayoutStore.setState({ lockedWindows: [firstChart.id] });
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(false);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === firstChart.id)?.symbol).toBe("005930");
+
+    useLayoutStore.setState({ lockedWindows: [] });
+    expect(navigateToCase(simId, "000660@2026-09-11", firstChart.id)).toBe(true);
+
+    await useSimilarStore.getState().updateFilters(simId, { pos: true });
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "000660@2026-09-11",
+      cellId: firstChart.id,
+    });
+
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({
+      ...sampleResponse(),
+      matches: [sampleResponse().matches[1]!],
+    });
+    await useSimilarStore.getState().updateFilters(simId, { dtw: true });
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "free",
+      resume: { kind: "ref" },
+      cellId: firstChart.id,
+    });
+  });
+
+  it("jumps to pending.start when range straddles bars[0] with older bars, clears pendingFocus on layout switch, dismisses other free bars on navigateToRef, and respects link changes", async () => {
+    const makeBar = (iso: string): Bar => ({
+      t: Math.floor(Date.parse(`${iso}T09:00:00+09:00`) / 1000),
+      o: 100,
+      h: 110,
+      l: 95,
+      c: 105,
+      v: 1000,
+    });
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "000660" });
+    layout.setPeriod(firstChart.id, "D");
+
+    let currentBars: Bar[] = [makeBar("2026-09-09"), makeBar("2026-09-10"), makeBar("2026-09-11")];
+    let hasOlder = true;
+    const focusVisibleRange = vi.fn();
+    const jumpToDate = vi.fn(async (date: string) => {
+      if (date <= "2026-09-07") {
+        currentBars = [
+          makeBar("2026-09-07"),
+          makeBar("2026-09-08"),
+          ...currentBars,
+        ];
+        hasOlder = false;
+      }
+      return "moved" as const;
+    });
+    const unregister = attachController(firstChart.id, {
+      viewportSnapshot: () => ({
+        bars: currentBars,
+        hasOlderBars: hasOlder,
+        venue: null,
+        symbol: "000660",
+        period: "D",
+        ready: true,
+        plotRect: { left: 0, top: 0, width: 400, height: 300 },
+        barSpacing: 8,
+        xToLogical: (x: number) => x / 8,
+        logicalToX: (i: number) => i * 8,
+      }),
+      focusVisibleRange,
+      jumpToDate,
+    } as never);
+    try {
+      expect(jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10)).toBe(true);
+      await vi.waitFor(() => {
+        expect(jumpToDate).toHaveBeenCalledWith("2026-09-07");
+        expect(focusVisibleRange).toHaveBeenCalledTimes(1);
+      });
+
+      hasOlder = true;
+      currentBars = [makeBar("2026-09-09")];
+      jumpToDate.mockClear();
+      focusVisibleRange.mockClear();
+      useLayoutStore.getState().setSymbol(firstChart.id, { code: "005930" });
+      jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10);
+      useSimilarStore.getState().switchLayout("other-layout");
+      expect(applyPendingFocus(firstChart.id)).toBe(false);
+    } finally {
+      unregister();
+    }
+
+    const resetBase = structuredClone(DEFAULT_LAYOUT);
+    useLayoutStore.setState({
+      layout: {
+        ...resetBase,
+        windows: resetBase.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" as const } : w)),
+      },
+      lockedWindows: [],
+      groupSymbols: {},
+    });
+    const sim1 = useLayoutStore.getState().openWindow("similar")!;
+    const sim2 = useLayoutStore.getState().openWindow("similar")!;
+    const chart0 = chartWindows(useLayoutStore.getState().layout)[0]!;
+    await useSimilarStore.getState().searchByBars(sim1, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
+    await useSimilarStore.getState().searchByBars(sim2, { code: "005930", start: "2026-11-02", end: "2026-11-06" });
+    expect(navigateToCase(sim1, "000660@2026-09-11", chart0.id)).toBe(true);
+    expect(navigateToCase(sim2, "035420@2026-08-14", chart0.id)).toBe(true);
+    expect(navigateToRef(sim2, chart0.id)).toBe(true);
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toMatchObject({ kind: "free", dismissed: true });
+
+    const curLayout = useLayoutStore.getState().layout;
+    useLayoutStore.setState({
+      layout: {
+        ...curLayout,
+        windows: curLayout.windows.map((w) =>
+          w.id === sim1 ? { ...w, link: "a" } : w.kind === "chart" ? { ...w, link: "b" } : w,
+        ),
+      },
+    });
+    expect(findTargetChartForSimilar(sim1)).toBeNull();
+    expect(findTargetChartForSimilar(sim1, chart0.id)).toBeNull();
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toEqual({ kind: "ref" });
+
+    const symbolBefore = chartWindows(useLayoutStore.getState().layout).find((c) => c.id === chart0.id)?.symbol;
+    expect(navigateToCase(sim1, "035420@2026-08-14", chart0.id)).toBe(true);
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === chart0.id)?.symbol).toBe(symbolBefore);
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toEqual({ kind: "ref" });
+  });
+});
