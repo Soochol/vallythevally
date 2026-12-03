@@ -68,7 +68,7 @@ const shown = (locator: Locator) => locator.evaluateAll((els) => els.filter((el)
 
 const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   const cut: string[] = [];
-  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-time, .pg-change em")) {
+  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-net b, .pg-date, .pg-time, .pg-change em")) {
     if (el.getClientRects().length === 0 || !el.textContent) continue;
     const box = el.getBoundingClientRect();
     let clip = el.parentElement;
@@ -195,6 +195,65 @@ test("체결은 W0에서 시각을 MM:SS로 줄이고 전체 시각은 풍선말
   expect(changeBox.width).toBeGreaterThan(rowBox.width / 2);
   expect(await clippedTexts(program)).toEqual([]);
   await shot(page, info, "program", "program-W1");
+});
+
+test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서 금액·접미를 접어 헤더·배지·표가 겹치거나 넘치지 않는다", async ({ page, scenario }, info) => {
+  seed(scenario, { ...SPREAD, program: { x: 0.57, y: 0.46, w: 0.01, h: 0.01 } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, {
+    body: {
+      symbol: CODE,
+      date: "20261106",
+      truncated: true,
+      points: [
+        point("09:01:00", 10_000_000),
+        point("09:02:00", 11_234_567),
+        point("09:03:00", 12_345_678),
+      ],
+      skippedRows: 0,
+    },
+  });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const program = frame(page, "program").getByTestId("program-window");
+  await expect(program.getByTestId("program-row")).toHaveCount(2);
+  await expect.poll(async () => {
+    const box = (await frame(page, "program").boundingBox())!;
+    return { w: Math.round(box.width), h: Math.round(box.height) };
+  }).toEqual({ w: 200, h: 274 });
+  await expect.poll(() => hostSize(page, "program")).toEqual({ w: 198, h: 238 });
+
+  await expect(program.getByTestId("market-symbol-name")).toBeVisible();
+  await expect(program.getByTestId("program-net-qty")).toBeVisible();
+  await expect(program.getByTestId("program-net-amount")).toBeHidden();
+  await expect(program.getByTestId("program-trend")).toBeHidden();
+  await expect(program.locator(".pg-th .pg-price")).toBeHidden();
+  await expect(program.getByTestId("program-fallback-date")).toBeVisible();
+  await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06");
+  await expect(program.getByTestId("program-truncated")).toBeVisible();
+
+  const [nameBox, netBox, dateBox, headBox] = await Promise.all([
+    program.getByTestId("market-symbol-name").boundingBox(),
+    program.locator(".pg-net").boundingBox(),
+    program.getByTestId("program-fallback-date").boundingBox(),
+    program.locator(".pg-head").boundingBox(),
+  ]);
+  expect(nameBox!.x + nameBox!.width).toBeLessThanOrEqual(netBox!.x + 0.5);
+  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
+  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(headBox!.x + headBox!.width + 0.5);
+
+  const overflows = await program.evaluate((root) =>
+    [root, ...root.querySelectorAll<HTMLElement>(".pg-head, .pg-table, .pg-body, .pg-th, .pg-tr, .pg-truncated")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`),
+  );
+  expect(overflows).toEqual([]);
+  expect(await clippedTexts(program)).toEqual([]);
+  await shot(page, info, "program", "program-200x240");
+
+  await resize(page, "program", { w: 300 });
+  await expect(program.getByTestId("program-net-amount")).toBeVisible();
+  await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06 마감");
 });
 
 test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
