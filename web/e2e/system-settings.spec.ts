@@ -4,6 +4,9 @@ import type { Page } from "@playwright/test";
 import { cell, expect, test } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
+import { readyStatus } from "./fixtures/screener";
+import { EMPTY_REFETCH_STATUS } from "../src/lib/screener";
+import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const menu = (page: Page, name: string) => dialog(page).getByRole("tab", { name: new RegExp(`^${name}`) });
@@ -80,6 +83,46 @@ test("일반·데이터·정보는 서버 설정 값을 읽기 전용으로 보�
   await menu(page, "정보").click();
   await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.serverVersion);
   await expect(panel.locator("input, textarea, select")).toHaveCount(0);
+});
+
+test("데이터 · 저장소 탭에서 KRX 일봉 저장소 상태와 수동 업데이트를 수행한다", async ({ page, scenario }) => {
+  let current: ScreenerStatus = {
+    ...readyStatus(),
+    needDay: "2026-11-06",
+    todayAvailable: false,
+    fullHistory: { done: 4, total: 10 },
+    unconfirmed: 1,
+    refetch: {
+      ...EMPTY_REFETCH_STATUS,
+      persistentMismatchCount: 1,
+      persistentMismatches: [
+        { symbol: "110030", name: "가상분할", observedDay: "2026-11-06", basePrice: 100, storedClose: 200, attempts: 1, lastCheckedAt: 1_762_420_000 },
+      ],
+    },
+  };
+  let updateCalls = 0;
+  scenario.on("/api/screener/status", () => ({ body: current }));
+  scenario.on("/api/screener/update", () => {
+    updateCalls += 1;
+    current = { ...readyStatus(), lastDay: "2026-11-06", needDay: "2026-11-06", todayAvailable: false };
+    return { body: current };
+  });
+
+  await openDesktop(page);
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await menu(page, "데이터 · 저장소").click();
+
+  const storage = dialog(page).getByRole("region", { name: "KRX 일봉 저장소" });
+  await expect(storage).toContainText("KRX 일봉 · 11-06(금)까지");
+  await expect(storage).toContainText("확정 일봉 20:00 뒤 적재");
+  await expect(storage).not.toContainText("당일 봉은 20:00 뒤에 받습니다");
+  await expect(storage).toContainText("과거 이력 4/10종목");
+  await expect(storage).toContainText("확인 안 됨 1종목 (불일치 지속 1종목)");
+
+  await storage.getByRole("button", { name: "업데이트", exact: true }).click();
+  await expect.poll(() => updateCalls).toBe(1);
+  await expect(storage).toContainText("전체 10종목 완료");
+  await expect(storage).not.toContainText("불일치 지속");
 });
 
 test("연결 상태 메시지가 오면 상태 점과 문장이 바뀐다", async ({ page, scenario }) => {

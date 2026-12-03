@@ -1,6 +1,6 @@
 import { environmentManager, focusManager, onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { EMPTY_REFETCH_STATUS, statusFooter } from "../lib/screener";
+import { EMPTY_REFETCH_STATUS } from "../lib/screener";
 import type { Screen } from "./generated/Screen";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { Screens } from "./generated/Screens";
@@ -89,24 +89,23 @@ test("탭이 다시 보이면 상태를 다시 묻는다", async () => {
   stop();
 });
 
-test("상태를 한 번 읽은 뒤 탭 복귀 조회가 실패하면 아래 줄이 오류와 다시 시도를 보이고, 다시 읽으면 저장소 줄로 돌아간다", async () => {
+test("상태를 한 번 읽은 뒤 탭 복귀 조회가 실패하면 이전 상태를 유지한 채 오류를 기록하고, 다시 읽으면 오류가 지워진다", async () => {
   const observer = statusObserver();
   const stop = observer.subscribe(() => {});
   await vi.waitFor(() => expect(cached()).toEqual(idle));
-  const footer = () => {
-    const shown = observer.getCurrentResult();
-    return statusFooter(shown.data, shown.error);
-  };
-  expect(footer()).toEqual({ kind: "store", lastDay: "2026-11-10" });
+  expect(observer.getCurrentResult().data).toEqual(idle);
+  expect(observer.getCurrentResult().error).toBeNull();
 
   answerStatus = async () => new Response(JSON.stringify({ error: { code: "internal", message: "저장소를 열지 못했습니다" } }), { status: 500 });
   focusManager.setFocused(false);
   focusManager.setFocused(true);
-  await vi.waitFor(() => expect(footer()).toEqual({ kind: "unreadable", message: "저장소를 열지 못했습니다", stale: true }));
+  await vi.waitFor(() => expect(observer.getCurrentResult().error?.message).toBe("저장소를 열지 못했습니다"));
+  expect(observer.getCurrentResult().data).toEqual(idle);
 
   answerStatus = async () => reply(idle);
   await observer.refetch();
-  expect(footer()).toEqual({ kind: "store", lastDay: "2026-11-10" });
+  expect(observer.getCurrentResult().data).toEqual(idle);
+  expect(observer.getCurrentResult().error).toBeNull();
   focusManager.setFocused(undefined);
   stop();
 });

@@ -368,8 +368,8 @@ export const ResultTable = memo(function ResultTable({ windowId = null, screen, 
   }, [selected, rows, revealCode]);
 
   const computedExtra = useMemo(
-    () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
-    [rows, extraColumns, hiddenAutoColumns],
+    () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
+    [screen.conditions, extraColumns, hiddenAutoColumns],
   );
   const activeExtra = fittedExtra ?? computedExtra;
   const isMinuteResult = hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined);

@@ -1,0 +1,326 @@
+// @vitest-environment happy-dom
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { VaultBlob } from "../api/generated/contract/VaultBlob";
+import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
+import { readWizardProgress } from "../features/key-wizard/flow";
+import { useWizardStore } from "../features/setup-wizard/wizardOpen";
+import * as ticketModule from "../feed/ticket";
+import { useAccountStore } from "../stores/account";
+import { useSelectionStore } from "../stores/selection";
+import { renderWithProviders, stubFetch } from "../test/domHarness";
+import { resetDomAfterEach } from "../test/domSetup";
+import type { VaultReply } from "../vault/protocol";
+import { SyncResetDialog } from "../vault-client/SyncResetDialog";
+import { PublicSetupWizard } from "./PublicSetupWizard";
+import { PublicSystemSettings } from "./PublicSystemSettings";
+import { useServerModeStore } from "./serverMode";
+
+const VAULT_ORIGIN = "https://vault.tikk.test";
+
+const SAMPLE_BLOB = (version: number): VaultBlob => ({
+  format: 1,
+  version,
+  kdf: { kind: "pbkdf2_sha256", iterations: 600_000 },
+  salt: "c2FsdA",
+  iv: "aXY",
+  ciphertext: "Y2lwaGVy",
+});
+
+const SAMPLE_VIEW = (version: number): VaultBlobView => ({
+  blob: SAMPLE_BLOB(version),
+  updatedAtMs: 1_762_650_000_000,
+});
+
+function installVaultMetas() {
+  const vaultMeta = document.createElement("meta");
+  vaultMeta.name = "tikk-vault";
+  vaultMeta.content = `${VAULT_ORIGIN}/vault.html`;
+  const gwMeta = document.createElement("meta");
+  gwMeta.name = "tikk-gw";
+  gwMeta.content = "wss://gw.tikk.test/v1/gateway";
+  document.head.append(vaultMeta, gwMeta);
+  return () => {
+    vaultMeta.remove();
+    gwMeta.remove();
+  };
+}
+
+function attachFakeVault(iframe: HTMLIFrameElement) {
+  const sent: Array<{ type: string; id: number; [key: string]: unknown }> = [];
+  const fakeWindow = {
+    postMessage(message: unknown) {
+      sent.push(message as { type: string; id: number });
+    },
+  };
+  Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
+  const deliver = (reply: VaultReply) => {
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", { origin: VAULT_ORIGIN, source: fakeWindow as unknown as Window, data: reply }));
+    });
+  };
+  return { sent, deliver };
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  vi.spyOn(ticketModule, "browserDeviceSigner").mockReturnValue({
+    publicKey: async () => new Uint8Array(65).fill(1),
+    sign: async () => new Uint8Array(64).fill(2),
+  });
+  useServerModeStore.setState({ kind: "public" });
+  useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
+  useWizardStore.getState().show();
+  useAccountStore.setState({
+    status: {
+      state: "signed_in",
+      provider: "google",
+      accountId: "user-pub-1",
+      signedInAt: 1_762_650_000,
+      sync: { state: "running", lastSuccessAt: 1_762_650_000, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    },
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+resetDomAfterEach();
+
+test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    stubFetch(({ pathname }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
+      if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+
+    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "게이트웨이에 연결" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
+    const firstConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
+    vault.deliver({ type: "failed", id: firstConnect.id, code: "key_rejected", status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
+
+    vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } });
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    const reconnect = screen.getByRole("button", { name: "게이트웨이에 연결" });
+    expect(reconnect).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeNull();
+
+    fireEvent.click(reconnect);
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "connect")).toHaveLength(2));
+    const secondConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
+    vault.deliver({ type: "failed", id: secondConnect.id, code: "gateway_key_untrusted", status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByRole("heading", { name: "tikk 게이트웨이에 연결하지 못했습니다" })).toBeTruthy();
+    const stages = screen.getByRole("list", { name: "연결 단계" }).querySelectorAll("li");
+    expect(stages[1]!.getAttribute("data-stage-state")).toBe("fail");
+    expect(stages[3]!.getAttribute("data-stage-state")).toBe("idle");
+
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("동기화 PUT 409 충돌 시 거짓 성공을 띄우지 않고 재업로드를 허용하며, 대기 중 로컬 전환 시 프롬프트를 취소해 syncBusy를 푼다", async () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    let putCount = 0;
+    stubFetch(({ pathname, method }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 404, body: { code: "not_found" } };
+      if (pathname === "/v1/vault-blob" && method === "PUT") {
+        putCount += 1;
+        if (putCount === 1) return { status: 409, body: { code: "version_conflict", latest: SAMPLE_VIEW(3) } };
+        return { status: 200, body: SAMPLE_VIEW(4) };
+      }
+      return { body: {} };
+    });
+
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByRole("group", { name: "키 보관 방식" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /기기 간 암호화 동기화/ }));
+    fireEvent.click(screen.getByLabelText("이해했습니다"));
+
+    const uploadBtn = screen.getByRole("button", { name: "금고에서 비밀번호 정하고 올리기" }) as HTMLButtonElement;
+    fireEvent.click(uploadBtn);
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "view" && m.view === "sync")).toBe(true));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_seal")).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: /이 브라우저에만 보관/ }));
+    expect(vault.sent.some((m) => m.type === "view" && m.view === "keys")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /기기 간 암호화 동기화/ }));
+    expect((screen.getByRole("button", { name: "금고에서 비밀번호 정하고 올리기" }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "금고에서 비밀번호 정하고 올리기" }));
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "view" && m.view === "sync")).toHaveLength(2));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "sync_seal")).toHaveLength(2));
+    vault.deliver({ type: "sync_sealed", id: vault.sent.at(-1)!.id, blob: SAMPLE_BLOB(1), status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByText(/다른 기기가 먼저 올렸습니다/)).toBeTruthy();
+    expect(screen.queryByText(/암호화 묶음 3판을 올렸습니다/)).toBeNull();
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "금고에서 비밀번호 정하고 올리기" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "금고에서 비밀번호 정하고 올리기" }));
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "view" && m.view === "sync")).toHaveLength(3));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "sync_seal")).toHaveLength(3));
+    expect(vault.sent.at(-1)!.version).toBe(4);
+    vault.deliver({ type: "sync_sealed", id: vault.sent.at(-1)!.id, blob: SAMPLE_BLOB(4), status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByText(/암호화 묶음 4판을 올렸습니다/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(false);
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 않으며, 초기화 409 재시도는 최신 버전을 쓰고 오류를 모달 안에 표시한다", async () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    const deleteVersions: number[] = [];
+    let deleteAttempt = 0;
+    const api = stubFetch(({ pathname, method, rawBody }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
+      if (pathname === "/v1/vault-blob" && method === "DELETE") {
+        deleteVersions.push((JSON.parse(rawBody ?? "{}") as { readVersion: number }).readVersion);
+        deleteAttempt += 1;
+        if (deleteAttempt <= 2) return { status: 409, body: { code: "version_conflict", latest: SAMPLE_VIEW(5) } };
+        return { status: 204, body: "" };
+      }
+      if (pathname === "/v1/accumulate/lease" && method === "DELETE") return { status: 204, body: "" };
+      return { body: {} };
+    });
+
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+
+    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    expect(await screen.findByText("동기화한 금고가 있습니다")).toBeTruthy();
+    expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호로 되살리기" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
+    vault.deliver({ type: "failed", id: vault.sent.at(-1)!.id, code: "wrong_password", status: { keys: 0, brokers: [], connected: false } });
+
+    expect(await screen.findByText(/동기화 비밀번호가 맞지 않습니다/)).toBeTruthy();
+    expect(screen.getByText("동기화한 금고가 있습니다")).toBeTruthy();
+    expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호로 되살리기" }));
+    await waitFor(() => expect(vault.sent.filter((m) => m.type === "sync_open")).toHaveLength(2));
+    vault.deliver({ type: "failed", id: vault.sent.at(-1)!.id, code: "reset_requested", status: { keys: 0, brokers: [], connected: false } });
+
+    const resetModal = await screen.findByRole("alertdialog", { name: "동기화 금고를 초기화합니다" });
+    fireEvent.click(screen.getByRole("button", { name: "동기화 금고 초기화" }));
+    await waitFor(() => expect(resetModal.textContent).toContain("다른 기기가 막 올려서 지우지 못했습니다"));
+    expect(deleteVersions).toEqual([2, 5]);
+
+    fireEvent.click(screen.getByRole("button", { name: "동기화 금고 초기화" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(deleteVersions).toEqual([2, 5, 5]);
+
+    vault.deliver({ type: "changed", reason: "key_removed", status: { keys: 0, brokers: [], connected: false } });
+    await waitFor(() => expect(api.callsTo("DELETE", "/v1/accumulate/lease")).toHaveLength(1));
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("되살리기 성공 뒤 3단계로 돌아가면 동기화 선택이 유지되고, 완료 시 계정 진행 기록을 지운다", async () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    stubFetch(({ pathname, method }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
+      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
+      return { body: {} };
+    });
+
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+
+    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    expect(await screen.findByText("동기화한 금고가 있습니다")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "비밀번호로 되살리기" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
+
+    expect(await screen.findByRole("button", { name: "게이트웨이에 연결" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "이전" }));
+    expect(screen.getByRole("button", { name: /기기 간 암호화 동기화/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "게이트웨이에 연결" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kiwoom"], connected: true } });
+
+    fireEvent.click(await screen.findByRole("button", { name: "완료" }));
+    expect(readWizardProgress("user-pub-1")).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("SyncResetDialog에서 Escape를 누르면 부모 PublicSystemSettings가 아니라 SyncResetDialog만 닫힌다", () => {
+  stubFetch(() => ({ body: {} }));
+  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "account" } });
+  function Host() {
+    const [resetOpen, setResetOpen] = useState(true);
+    return (
+      <>
+        <PublicSystemSettings menu="account" />
+        <SyncResetDialog open={resetOpen} busy={false} error="오류 테스트" onCancel={() => setResetOpen(false)} onConfirm={() => {}} />
+      </>
+    );
+  }
+  const { client } = renderWithProviders(<Host />);
+
+  const resetDialog = screen.getByRole("alertdialog", { name: "동기화 금고를 초기화합니다" });
+  expect(resetDialog.textContent).toContain("오류 테스트");
+  fireEvent.keyDown(resetDialog, { key: "Escape" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", menu: "account" });
+  expect(screen.getByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
+  client.clear();
+});

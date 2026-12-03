@@ -1,33 +1,34 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { loadKiwoomLink } from "../../api/system";
 import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
+import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../api/system";
+import { formatKstMinute } from "../../chart/time";
 import { useAccountStore } from "../../stores/account";
-import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { PROVIDER_NAME } from "../account/provider";
-import { BrandWordmark } from "../brand";
-import { BrandIcon } from "../icons";
-import { Kbd } from "../ui/Kbd";
-import { KiwoomIpHelp } from "../system-settings/KiwoomIpHelp";
+import { IpRegisterCard } from "../key-wizard/IpRegisterCard";
+import { RecoveryCard } from "../key-wizard/RecoveryCard";
+import { WizardShell } from "../key-wizard/WizardShell";
+import {
+  canAdvanceStep,
+  clearWizardProgress,
+  nextWizardStep,
+  prevWizardStep,
+  readWizardProgress,
+  refusalFromLocalProblem,
+  resumeStep,
+  STEP_TITLE,
+  stepsFor,
+  type WizardStepId,
+  writeWizardProgress,
+} from "../key-wizard/flow";
 import { KiwoomKeyForm } from "../system-settings/KiwoomKeyForm";
-import { KeyPortalNote } from "../system-settings/KiwoomKeyFields";
-import { Confirm, KiwoomStatusCard } from "../system-settings/KiwoomStatusCard";
+import { CONNECT_STEPS, formatRemaining } from "../system-settings/kiwoomPanel";
 import { useKiwoomPanel } from "../system-settings/useKiwoomPanel";
+import { Kbd } from "../ui/Kbd";
 import { SetupStepPanel, SyncNote } from "./SetupStepPanel";
-import { advancesOnConnect, canAdvance, firstStep, isSkippable, MARK_TEXT, nextStep, previousStep, skipTarget, stepMark, wizardSteps, type WizardStepId } from "./wizardSteps";
+import { localConnectStageIndex, localIpToRegister, localWizardFacts } from "./localDriver";
 import { needsChoice, useWizardStore } from "./wizardOpen";
-
-const STEP_TITLE: Record<WizardStepId, string> = {
-  prepare: "키움 포털에서 준비합니다",
-  paste: "키를 붙여넣습니다",
-  setup: "셋업을 고릅니다",
-  done: "준비를 마쳤습니다",
-};
-
-const STEP_HELP: Partial<Record<WizardStepId, string>> = {
-  prepare: "키움은 포털에 등록한 공인 IP에서 오는 요청만 받습니다. 앱키를 받고 지금 공인 IP를 등록해 두세요.",
-  paste: "키움 Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장되고 계정 서버에는 올라가지 않습니다. 저장하면 바로 키움에 연결하고 진행을 여기서 보입니다.",
-};
 
 const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
   { title: "종목 찾기", body: <><Kbd>/</Kbd> 키로 종목을 검색해 차트에 엽니다</> },
@@ -36,48 +37,42 @@ const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
 ];
 
 export function SetupWizard() {
-  const link = useKiwoomLinkStore((s) => s.status);
-  const choosing = useAccountStore((s) => needsChoice(s.status));
+  const account = useAccountStore((s) => s.status);
+  const link = useKiwoomOnlyLink();
+  const choosing = needsChoice(account);
   const hide = useWizardStore((s) => s.hide);
   useEffect(() => {
     const load = new AbortController();
     void loadKiwoomLink(load.signal);
     return () => load.abort();
   }, []);
-  useEffect(() => {
-    if (choosing) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelectorAll('[role="dialog"], [role="alertdialog"]').length > 1) return;
-      hide();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [choosing, hide]);
-  return (
-    <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
-      <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-10">
-        {link === null ? <p className="text-m text-text-2">연결 상태를 불러오는 중입니다</p> : <WizardBody initial={firstStep(link, choosing)} />}
+
+  if (link === null) {
+    return (
+      <div role="dialog" aria-modal="true" aria-labelledby="setup-wizard-title" className="fixed inset-0 z-[var(--z-modal)] overflow-y-auto bg-bg">
+        <div className="mx-auto flex min-h-full w-full flex-col items-center gap-4 px-4 py-6 md:py-10">
+          <h1 id="setup-wizard-title" className="sr-only">처음 설정</h1>
+          <p className="text-m text-text-2">연결 상태를 불러오는 중입니다</p>
+        </div>
       </div>
-    </div>
-  );
+    );
+  }
+
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const savedProgress = readWizardProgress(accountId);
+  const initial = resumeStep("local", localWizardFacts(link, savedProgress.ipConfirmedAt !== null, choosing));
+  return <WizardBody key={accountId ?? ""} initial={initial} initialIpConfirmed={savedProgress.ipConfirmedAt !== null || link.registeredIp !== null} onClose={hide} />;
 }
 
-function Logo() {
-  return (
-    <span className="flex items-center gap-2 text-l">
-      <span className="text-accent"><BrandIcon size={24} /></span>
-      <BrandWordmark />
-    </span>
-  );
-}
-
-function WizardBody({ initial }: { initial: WizardStepId }) {
+function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardStepId; initialIpConfirmed: boolean; onClose(): void }) {
   const account = useAccountStore((s) => s.status);
-  const hide = useWizardStore((s) => s.hide);
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
   const panel = useKiwoomPanel(true);
+  const orders = useOrdersStatus();
   const [step, setStep] = useState<WizardStepId>(initial);
   const [chosen, setChosen] = useState<InitialSyncChoice | null>(null);
   const [editingKey, setEditingKey] = useState(false);
+  const [ipConfirmed, setIpConfirmed] = useState(initialIpConfirmed);
   const choosing = needsChoice(account);
   const [withChoice, setWithChoice] = useState(choosing);
   if (choosing && !withChoice) setWithChoice(true);
@@ -85,74 +80,205 @@ function WizardBody({ initial }: { initial: WizardStepId }) {
   const connected = panel.status?.state === "connected";
   const wasConnected = useRef(connected);
   useEffect(() => {
-    if (advancesOnConnect(step, wasConnected.current, connected)) setStep(nextStep(step, withChoice));
+    if (step === "connect" && !wasConnected.current && connected && withChoice && choosing) {
+      setStep("setup");
+    }
     wasConnected.current = connected;
-  }, [connected]);
+  }, [connected, step, withChoice, choosing]);
 
   if (account?.state !== "signed_in" || !panel.status) return null;
 
-  const steps = wizardSteps(withChoice);
-  const facts = { link: panel.status, portalIpConfirmed: panel.confirmations.registeredIp };
-  const label = steps.find((s) => s.id === step)!.label;
-  const help = STEP_HELP[step];
-  const ipHelp = <KiwoomIpHelp status={panel.status} inline openByItself checked={panel.checkedIp} onChecked={panel.setCheckedIp} command={panel.ipCommand} />;
+  const status = panel.status;
+  const steps = stepsFor("local", withChoice);
+  const facts = { ...localWizardFacts(status, ipConfirmed, choosing), ipConfirmed: ipConfirmed || connected };
+  const ipInfo = localIpToRegister(panel.checkedIp, status);
+  const localIps = [panel.checkedIp?.ip, status.registeredIp?.ip].filter((ip): ip is string => Boolean(ip));
+  const uniqueLocalIps = [...new Set(localIps)];
+
+  const handleIpConfirm = (checked: boolean) => {
+    setIpConfirmed(checked);
+    const current = readWizardProgress(accountId);
+    writeWizardProgress(accountId, { ...current, ipConfirmedAt: checked ? Date.now() : null });
+    panel.confirm({ ...panel.confirmations, registeredIp: checked }, checked);
+  };
+
+  const handleCheckLocalIp = () => {
+    void panel.ipCommand.run(async () => {
+      panel.setCheckedIp(await checkPublicIp());
+    });
+  };
+
+  const handleFinish = () => {
+    clearWizardProgress(accountId);
+    onClose();
+  };
+
+  const handleLater = () => {
+    if (choosing) setStep("setup");
+    else onClose();
+  };
+
+  const showLater = step !== "setup";
+  const canGoPrev = step !== "prepare" && !(step === "setup" && choosing);
+
+  const title = step === "connect" && connected ? "키움에 연결했습니다" : STEP_TITLE[step];
+
+  let footerActions: ReactNode = null;
+  if (step === "prepare") {
+    footerActions = (
+      <button type="button" className="btn-primary" disabled={!canAdvanceStep("prepare", facts)} onClick={() => setStep(nextWizardStep(steps, "prepare"))}>
+        다음
+      </button>
+    );
+  } else if (step === "keys" && status.keySource !== "none" && !editingKey) {
+    footerActions = (
+      <button type="button" className="btn-primary" onClick={() => setStep(nextWizardStep(steps, "keys"))}>
+        다음
+      </button>
+    );
+  } else if (step === "connect" && connected) {
+    footerActions =
+      withChoice && choosing ? (
+        <button type="button" className="btn-primary" onClick={() => setStep("setup")}>
+          다음
+        </button>
+      ) : (
+        <button type="button" className="btn-primary" onClick={handleFinish}>
+          차트 보기
+        </button>
+      );
+  } else if (step === "setup" && !choosing) {
+    footerActions = (
+      <button type="button" className="btn-primary" onClick={handleFinish}>
+        차트 보기
+      </button>
+    );
+  }
 
   return (
-    <>
-      <header className="flex w-full max-w-140 items-center justify-between">
-        <Logo />
-        {isSkippable(step) && <button type="button" className="btn" onClick={() => setStep(skipTarget(choosing))}>나중에 하기</button>}
-      </header>
-      <section className="flex w-full max-w-140 flex-col gap-4 rounded-l border border-line bg-surface p-5 md:p-6">
-        <ol aria-label="설정 단계" className={`grid gap-2 ${withChoice ? "grid-cols-4" : "grid-cols-3"}`}>
-          {steps.map((s, i) => {
-            const mark = stepMark(steps, s.id, step, facts);
-            return (
-              <li key={s.id} aria-current={mark === "current" ? "step" : undefined} data-mark={mark} className="flex min-w-0 flex-col gap-1 break-keep text-s text-text-3 data-[mark=current]:font-semibold data-[mark=current]:text-accent data-[mark=done]:text-success data-[mark=later]:text-warning">
-                <span aria-hidden="true" className="h-1 rounded-full bg-current opacity-60" />
-                <span>{i + 1}. {s.label}</span>
-                <span className="min-h-4 text-xs">{MARK_TEXT[mark]}</span>
-              </li>
-            );
-          })}
-        </ol>
+    <WizardShell
+      kicker="처음 설정"
+      title={title}
+      subtitle={`${PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. 키움 연결과 셋업을 차례로 맞춥니다.`}
+      steps={steps}
+      current={step}
+      facts={facts}
+      allowClose={!choosing}
+      onClose={onClose}
+      onLater={showLater ? handleLater : undefined}
+      onPrev={canGoPrev ? () => setStep(prevWizardStep(steps, step)) : undefined}
+      footerActions={footerActions}
+    >
+      {step === "prepare" && (
+        <IpRegisterCard
+          mode="local"
+          ipInfo={ipInfo}
+          ipConfirmed={ipConfirmed}
+          onIpConfirmed={handleIpConfirm}
+          keysStored={status.keySource !== "none"}
+          onCheckLocalIp={handleCheckLocalIp}
+          checkingIp={panel.ipCommand.busy}
+          ipError={panel.ipCommand.error}
+          lastCheckedText={panel.checkedIp ? formatKstMinute(panel.checkedIp.checkedAt) : null}
+        />
+      )}
 
-        <div className="flex flex-col gap-1">
-          <h1 id="setup-wizard-title" className="text-s font-semibold text-text-2">처음 설정</h1>
-          <h2 className="text-h font-semibold">{step === "done" && !connected ? "나중에 이어서 설정합니다" : STEP_TITLE[step]}</h2>
-          <p className="text-m text-text-2">{PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. 키움 연결과 셋업을 차례로 맞춥니다.</p>
-        </div>
+      {step === "keys" && (
+        <>
+          <p className="text-m text-text-2">
+            키움 Open API 앱키와 시크릿을 넣습니다. 키는 이 PC에만 저장되고 계정 서버에는 올라가지 않습니다.
+          </p>
+          <KiwoomKeyForm
+            status={status}
+            command={panel.command}
+            onSaved={() => {
+              panel.clearConfirmations();
+              setStep("connect");
+            }}
+            onOpenIpHelp={() => setStep("prepare")}
+            onEditingChange={setEditingKey}
+          />
+          {panel.command.error && <p role="alert" className="text-m text-danger">{panel.command.error}</p>}
+        </>
+      )}
 
-        <div role="group" aria-label={label} className="flex flex-col gap-4">
-          {help && <p className="text-m text-text-2">{help}</p>}
-          {step === "prepare" && (
-            <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
-              <CheckItem number={1} title="포털에서 앱키 받기" done={panel.status.keySource !== "none"}>
-                <KeyPortalNote />
-              </CheckItem>
-              <CheckItem number={2} title="공인 IP 확인하고 포털에 등록하기" done={panel.confirmations.registeredIp}>
-                {ipHelp}
-                {panel.ipCommand.error && <p role="alert" className="text-m text-danger">{panel.ipCommand.error}</p>}
-                <Confirm lock={false} confirmations={panel.confirmations} onConfirm={panel.confirm} />
-              </CheckItem>
-            </ol>
-          )}
-          {step === "paste" && (
-            <>
-              <KiwoomKeyForm status={panel.status} command={panel.command} onSaved={panel.clearConfirmations} onOpenIpHelp={() => setStep("prepare")} onEditingChange={setEditingKey} />
-              {panel.status.state !== "noKey" && !editingKey && (
-                <KiwoomStatusCard status={panel.status} view={panel.view} confirmations={panel.confirmations} onConfirm={panel.confirm} busy={panel.command.busy} onConnect={panel.connect} onDisconnect={panel.disconnect} onRecheckTokenFile={panel.recheckTokenFile} ipHelp={ipHelp} />
+      {step === "connect" && (
+        <div className="flex flex-col gap-4">
+          <LocalConnectStages status={status} />
+
+          {status.state === "connecting" && (
+            <div className="flex flex-col gap-2 rounded-m border border-line bg-raised p-4">
+              <h3 className="text-m font-semibold">
+                {status.step === "issueInterval" ? "발급 간격 대기" : "연결 중"}
+              </h3>
+              <p className="text-s text-text-2">{status.message}</p>
+              {panel.view.countdown && panel.view.countdown.remainingSeconds > 0 && (
+                <p className="text-s text-warning">
+                  {formatRemaining(panel.view.countdown.remainingSeconds)} 뒤 저절로 이어 연결합니다
+                </p>
               )}
-              {panel.command.error && <p role="alert" className="text-m text-danger">{panel.command.error}</p>}
-            </>
+            </div>
           )}
-          {step === "setup" && <SetupStepPanel sync={account.sync} chosen={chosen} onChosen={(choice) => { setChosen(choice); useSetupChangeStore.getState().settleChoice(); setStep("done"); }} />}
-          {step === "done" && (
+
+          {status.state === "disconnected" && (
+            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
+              {panel.view.startNote && <p className="text-m text-text">{panel.view.startNote}</p>}
+              <button type="button" className="btn-primary" disabled={panel.command.busy} onClick={() => panel.connect(false)}>
+                키움에 연결
+              </button>
+            </div>
+          )}
+
+          {status.state === "noKey" && (
+            <div className="flex flex-col items-start gap-3 rounded-m border border-line bg-raised p-4">
+              <p className="text-m text-text-2">아직 저장된 키움 키가 없습니다. 이전 단계에서 키를 저장하세요.</p>
+              <button type="button" className="btn-primary" onClick={() => setStep("keys")}>
+                키 입력으로
+              </button>
+            </div>
+          )}
+
+          {status.state === "failed" && (
+            status.problem === "tokenFileUnusable" ? (
+              <div role="alert" className="flex flex-col items-start gap-3 rounded-m border border-danger bg-danger-soft p-4">
+                <h3 className="text-m font-semibold">토큰 파일을 읽지 못했습니다</h3>
+                <p className="text-s text-text-2">{status.message}</p>
+                <button type="button" className="btn-primary" disabled={panel.command.busy} onClick={panel.recheckTokenFile}>
+                  파일 다시 확인
+                </button>
+              </div>
+            ) : (
+              <RecoveryCard
+                mode="local"
+                refusal={refusalFromLocalProblem(status.problem, status.message, "kiwoom", status.needsAcknowledgement)}
+                ips={uniqueLocalIps}
+                detail={status.message}
+                remainingSeconds={panel.view.countdown?.remainingSeconds ?? 0}
+                busy={panel.command.busy}
+                checkingIp={panel.ipCommand.busy}
+                ipError={panel.ipCommand.error}
+                onCheckLocalIp={handleCheckLocalIp}
+                onRetry={panel.view.connect ? (acknowledged) => panel.connect(acknowledged) : undefined}
+                onEditKeys={() => setStep("keys")}
+              />
+            )
+          )}
+
+          {status.state === "connected" && (
             <>
-              {connected ? (
-                <p role="status" className="text-m text-success">키움에 연결했습니다. 다음부터는 서버를 켜면 자동으로 연결합니다</p>
-              ) : (
-                <p className="text-m text-text-2">아직 키움에 연결하지 않았습니다. 시스템 설정의 키움에서 언제든 이어서 넣을 수 있습니다.</p>
+              <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
+                <strong className="text-m font-semibold text-text">키움에 연결했습니다</strong>
+                <p className="text-s text-text-2">다음부터는 서버를 켜면 자동으로 연결합니다</p>
+              </div>
+              {orders.data && orders.data.accounts.length > 0 && (
+                <ul aria-label="연결된 계좌" className="flex flex-col gap-2">
+                  {orders.data.accounts.map((item) => (
+                    <li key={item.keyId} className="flex items-center justify-between rounded-m border border-line bg-raised px-3 py-2 text-m">
+                      <span className="font-semibold">{item.alias}</span>
+                      <span className="font-mono text-text-2">{item.accountTail ? `****-**${item.accountTail}` : "계좌 확인 중"}</span>
+                    </li>
+                  ))}
+                </ul>
               )}
               <SyncNote sync={account.sync} chosen={chosen} />
               <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
@@ -165,30 +291,62 @@ function WizardBody({ initial }: { initial: WizardStepId }) {
               </ul>
             </>
           )}
-        </div>
 
-        <div className="flex items-center gap-2 border-t border-line pt-4">
-          {step !== "prepare" && step !== "setup" && <button type="button" className="btn" onClick={() => setStep(previousStep(step))}>이전</button>}
-          <span className="flex-1" />
-          {step === "prepare" && <button type="button" className="btn-primary" disabled={!canAdvance(step, facts)} onClick={() => setStep(nextStep(step, withChoice))}>다음</button>}
-          {step === "paste" && connected && !editingKey && <button type="button" className="btn-primary" onClick={() => setStep(nextStep(step, withChoice))}>다음</button>}
-          {step === "setup" && !choosing && <button type="button" className="btn-primary" onClick={() => setStep("done")}>다음</button>}
-          {step === "done" && <button type="button" className="btn-primary" onClick={hide}>차트 보기</button>}
+          {panel.command.error && <p role="alert" className="text-m text-danger">{panel.command.error}</p>}
         </div>
-      </section>
-    </>
+      )}
+
+      {step === "setup" && (
+        <>
+          <SetupStepPanel
+            sync={account.sync}
+            chosen={chosen}
+            onChosen={(choice) => {
+              setChosen(choice);
+              useSetupChangeStore.getState().settleChoice();
+            }}
+          />
+          {!choosing && (
+            <ul aria-label="다음 할 일" className="grid grid-cols-3 gap-2 max-md:grid-cols-1">
+              {NEXT_THINGS.map((thing) => (
+                <li key={thing.title} className="flex flex-col gap-1 rounded-m border border-line bg-raised p-3">
+                  <span className="text-m font-semibold">{thing.title}</span>
+                  <span className="text-s text-text-2">{thing.body}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </WizardShell>
   );
 }
 
-function CheckItem({ number, title, done, children }: { number: number; title: string; done: boolean; children: ReactNode }) {
+function LocalConnectStages({ status }: { status: NonNullable<ReturnType<typeof useKiwoomPanel>["status"]> }) {
+  const stageIndex = localConnectStageIndex(status);
   return (
-    <li className="flex flex-col gap-3 rounded-m border border-line bg-raised p-3">
-      <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="grid size-5 flex-none place-items-center rounded-full bg-accent-soft text-xs font-semibold text-accent">{number}</span>
-        <h3 className="text-m font-semibold">{title}</h3>
-        {done && <span className="text-s text-success">끝</span>}
-      </div>
-      {children}
-    </li>
+    <ol aria-label="연결 단계" className="grid grid-cols-4 gap-2 max-md:grid-cols-2">
+      {CONNECT_STEPS.map((item, index) => {
+        const state =
+          status.state === "connected" || index < stageIndex
+            ? "done"
+            : status.state === "connecting" && index === stageIndex
+              ? "run"
+              : status.state === "failed" && index === stageIndex
+                ? "fail"
+                : "idle";
+        return (
+          <li
+            key={item.step}
+            aria-current={state === "run" ? "step" : undefined}
+            data-stage-state={state}
+            className="flex flex-col gap-1 text-s text-text-3 data-[stage-state=done]:text-success data-[stage-state=fail]:text-danger data-[stage-state=run]:font-semibold data-[stage-state=run]:text-accent"
+          >
+            <span aria-hidden="true" className="h-1 rounded-round bg-current opacity-60" />
+            <span>{index + 1}. {item.label}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }

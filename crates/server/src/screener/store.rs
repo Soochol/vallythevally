@@ -12,7 +12,7 @@ use duckdb::{AccessMode, Config, Connection, OptionalExt, Transaction, params};
 
 use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
-use crate::shared_data::daily_micro_dir;
+use crate::shared_data::{MicroLiveRow, daily_micro_dir};
 
 const SCHEMA_VERSION: i32 = 11;
 const BEFORE_MINUTE_ADJUSTMENTS: i32 = 10;
@@ -804,43 +804,11 @@ impl Store {
         if self.read_only {
             return Ok(0);
         }
-        let dir = daily_micro_dir(shared_dir);
-        let mut files: Vec<(i32, PathBuf, u64, i64)> = Vec::new();
-        match std::fs::read_dir(&dir) {
-            Ok(entries) => {
-                for entry in entries {
-                    let entry = entry.map_err(|error| StoreError(format!("{} 항목을 읽을 수 없습니다: {error}", dir.display())))?;
-                    let name = entry.file_name();
-                    let Some(name) = name.to_str() else { continue };
-                    let Some(stem) = name.strip_suffix(".parquet") else { continue };
-                    if stem.len() != 8 || !stem.bytes().all(|byte| byte.is_ascii_digit()) {
-                        continue;
-                    }
-                    let Ok(date) = stem.parse::<i32>() else { continue };
-                    let metadata = match entry.metadata() {
-                        Ok(metadata) if metadata.is_file() => metadata,
-                        _ => continue,
-                    };
-                    let mtime_ns = metadata
-                        .modified()
-                        .ok()
-                        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-                        .map_or(0, |duration| duration.as_nanos().min(i64::MAX as u128) as i64);
-                    files.push((date, entry.path(), metadata.len(), mtime_ns));
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(StoreError(format!("{}를 읽을 수 없습니다: {error}", dir.display()))),
-        }
-        files.sort_unstable_by_key(|(date, ..)| *date);
+        let files = list_daily_micro_parquet_files(shared_dir)?;
         let present_dates: HashSet<i32> = files.iter().map(|(date, ..)| *date).collect();
 
         let mut conn = self.conn();
-        let existing: HashMap<i32, (u64, i64)> = {
-            let mut stmt = conn.prepare("SELECT date, size, mtime_ns FROM daily_micro_files")?;
-            let rows = stmt.query_map([], |row| Ok((row.get::<_, i32>(0)?, (row.get::<_, u64>(1)?, row.get::<_, i64>(2)?))))?;
-            rows.collect::<Result<HashMap<_, _>, _>>()?
-        };
+        let existing = load_daily_micro_files(&conn)?;
         let mut removed: Vec<i32> = existing.keys().copied().filter(|date| !present_dates.contains(date)).collect();
         removed.sort_unstable();
         let changed: Vec<(i32, PathBuf, u64, i64)> = files
@@ -890,7 +858,13 @@ impl Store {
         Ok(updated)
     }
 
-    pub(super) fn micro_windows(&self, as_of: KstDate, days_list: &[u32]) -> Result<HashMap<u32, HashMap<StockCode, MicroSums>>, StoreError> {
+    pub(super) fn micro_windows(
+        &self,
+        as_of: KstDate,
+        days_list: &[u32],
+        live_today: Option<&HashMap<StockCode, MicroLiveRow>>,
+        shared_dir: Option<&Path>,
+    ) -> Result<HashMap<u32, HashMap<StockCode, MicroSums>>, StoreError> {
         if days_list.is_empty() {
             return Ok(HashMap::new());
         }
@@ -900,6 +874,13 @@ impl Store {
         }
         let as_of_date = yyyymmdd(as_of);
         let conn = self.conn();
+        let (ignored_db_dates, changed_parquets) = if self.read_only
+            && let Some(dir) = shared_dir
+        {
+            diff_read_only_daily_micro(&conn, dir)?
+        } else {
+            (HashSet::new(), HashMap::new())
+        };
         let mut trading_days = {
             let mut cal_stmt = conn.prepare(
                 "SELECT day FROM (
@@ -917,13 +898,24 @@ impl Store {
             trading_days.insert(0, as_of);
             trading_days.truncate(max_days);
         }
-        let mut stmt = conn.prepare(
+        let exclude_clause = if ignored_db_dates.is_empty() {
+            String::new()
+        } else {
+            let mut sorted: Vec<i32> = ignored_db_dates.iter().copied().collect();
+            sorted.sort_unstable();
+            let list: Vec<String> = sorted.into_iter().map(|date| date.to_string()).collect();
+            format!(" AND date NOT IN ({})", list.join(","))
+        };
+        let query_sql = format!(
             "SELECT symbol, COALESCE(CAST(sum(program_net_won) AS BIGINT), 0), COALESCE(CAST(sum(whale_net_won) AS BIGINT), 0), COALESCE(CAST(sum(vi_count) AS BIGINT), 0)
              FROM daily_micro
-             WHERE date >= ? AND date <= ?
-             GROUP BY symbol",
-        )?;
+             WHERE date >= ? AND date <= ?{exclude_clause}
+             GROUP BY symbol"
+        );
+        let mut stmt = conn.prepare(&query_sql)?;
         let mut by_days = HashMap::with_capacity(days_list.len());
+        let mut window_starts: Vec<(u32, i32)> = Vec::with_capacity(days_list.len());
+        let mut min_start_date: Option<i32> = None;
         for &days in days_list {
             if by_days.contains_key(&days) {
                 continue;
@@ -932,7 +924,10 @@ impl Store {
                 by_days.insert(days, HashMap::new());
                 continue;
             };
-            let rows = stmt.query_map(params![yyyymmdd(start_day), as_of_date], |row| {
+            let start_date = yyyymmdd(start_day);
+            window_starts.push((days, start_date));
+            min_start_date = Some(min_start_date.map_or(start_date, |current| current.min(start_date)));
+            let rows = stmt.query_map(params![start_date, as_of_date], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
             })?;
             let mut sums = HashMap::new();
@@ -950,6 +945,69 @@ impl Store {
                 }
             }
             by_days.insert(days, sums);
+        }
+        let mut overlay_has_as_of = false;
+        if let Some(min_start) = min_start_date
+            && !changed_parquets.is_empty()
+        {
+            let mut parquet_dates: Vec<(i32, &PathBuf)> = changed_parquets
+                .iter()
+                .filter_map(|(date, path)| (*date >= min_start && *date <= as_of_date).then_some((*date, path)))
+                .collect();
+            parquet_dates.sort_unstable_by_key(|(date, _)| *date);
+            for (date, path) in parquet_dates {
+                match read_parquet_micro_sums(&conn, path) {
+                    Ok(rows) => {
+                        if date == as_of_date && !rows.is_empty() {
+                            overlay_has_as_of = true;
+                        }
+                        for &(days, start_date) in &window_starts {
+                            if date < start_date || date > as_of_date {
+                                continue;
+                            }
+                            if let Some(sums) = by_days.get_mut(&days) {
+                                for (code, row) in &rows {
+                                    let entry = sums.entry(*code).or_insert(MicroSums {
+                                        program_net_won: 0,
+                                        whale_net_won: 0,
+                                        vi_count: 0,
+                                    });
+                                    entry.program_net_won += row.program_net_won;
+                                    entry.whale_net_won += row.whale_net_won;
+                                    entry.vi_count = entry.vi_count.saturating_add(row.vi_count);
+                                }
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(date, path = %path.display(), %error, "손상된 일별 미시 parquet 파일을 건너뜁니다");
+                    }
+                }
+            }
+        }
+        if let Some(live_rows) = live_today
+            && !live_rows.is_empty()
+        {
+            let db_has_as_of = !ignored_db_dates.contains(&as_of_date)
+                && conn.query_row("SELECT EXISTS(SELECT 1 FROM daily_micro WHERE date = ?)", params![as_of_date], |row| row.get::<_, bool>(0))?;
+            let has_finalized = db_has_as_of || overlay_has_as_of;
+            if !has_finalized {
+                for (&days, sums) in &mut by_days {
+                    if days == 0 {
+                        continue;
+                    }
+                    for (&code, live) in live_rows {
+                        let entry = sums.entry(code).or_insert(MicroSums {
+                            program_net_won: 0,
+                            whale_net_won: 0,
+                            vi_count: 0,
+                        });
+                        entry.program_net_won += i128::from(live.program_net_won);
+                        entry.whale_net_won += i128::from(live.whale_net_won);
+                        entry.vi_count = entry.vi_count.saturating_add(live.vi_count);
+                    }
+                }
+            }
         }
         Ok(by_days)
     }
@@ -996,6 +1054,86 @@ impl Store {
             |row| row.get(0),
         )?)
     }
+}
+
+fn list_daily_micro_parquet_files(shared_dir: &Path) -> Result<Vec<(i32, PathBuf, u64, i64)>, StoreError> {
+    let dir = daily_micro_dir(shared_dir);
+    let mut files: Vec<(i32, PathBuf, u64, i64)> = Vec::new();
+    match std::fs::read_dir(&dir) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry.map_err(|error| StoreError(format!("{} 항목을 읽을 수 없습니다: {error}", dir.display())))?;
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else { continue };
+                let Some(stem) = name.strip_suffix(".parquet") else { continue };
+                if stem.len() != 8 || !stem.bytes().all(|byte| byte.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(date) = stem.parse::<i32>() else { continue };
+                let metadata = match entry.metadata() {
+                    Ok(metadata) if metadata.is_file() => metadata,
+                    _ => continue,
+                };
+                let mtime_ns = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |duration| duration.as_nanos().min(i64::MAX as u128) as i64);
+                files.push((date, entry.path(), metadata.len(), mtime_ns));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(StoreError(format!("{}를 읽을 수 없습니다: {error}", dir.display()))),
+    }
+    files.sort_unstable_by_key(|(date, ..)| *date);
+    Ok(files)
+}
+
+fn load_daily_micro_files(conn: &Connection) -> Result<HashMap<i32, (u64, i64)>, StoreError> {
+    let mut stmt = conn.prepare("SELECT date, size, mtime_ns FROM daily_micro_files")?;
+    let rows = stmt.query_map([], |row| Ok((row.get::<_, i32>(0)?, (row.get::<_, u64>(1)?, row.get::<_, i64>(2)?))))?;
+    Ok(rows.collect::<Result<HashMap<_, _>, _>>()?)
+}
+
+fn diff_read_only_daily_micro(conn: &Connection, shared_dir: &Path) -> Result<(HashSet<i32>, HashMap<i32, PathBuf>), StoreError> {
+    let files = list_daily_micro_parquet_files(shared_dir)?;
+    let existing = load_daily_micro_files(conn)?;
+    let present_dates: HashSet<i32> = files.iter().map(|(date, ..)| *date).collect();
+    let mut ignored: HashSet<i32> = existing.keys().copied().filter(|date| !present_dates.contains(date)).collect();
+    let mut changed = HashMap::new();
+    for (date, path, size, mtime_ns) in files {
+        if existing.get(&date) != Some(&(size, mtime_ns)) {
+            ignored.insert(date);
+            changed.insert(date, path);
+        }
+    }
+    Ok((ignored, changed))
+}
+
+fn read_parquet_micro_sums(conn: &Connection, path: &Path) -> Result<HashMap<StockCode, MicroSums>, duckdb::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT symbol, COALESCE(CAST(sum(program_net_won) AS BIGINT), 0), COALESCE(CAST(sum(whale_net_won) AS BIGINT), 0), COALESCE(CAST(sum(vi_count) AS BIGINT), 0)
+         FROM read_parquet(?)
+         GROUP BY symbol",
+    )?;
+    let rows = stmt.query_map(params![path.to_string_lossy().as_ref()], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?, row.get::<_, i64>(3)?))
+    })?;
+    let mut sums = HashMap::new();
+    for row in rows {
+        let (symbol, program_net_won, whale_net_won, vi_count) = row?;
+        if let Ok(code) = StockCode::parse(&symbol) {
+            sums.insert(
+                code,
+                MicroSums {
+                    program_net_won: i128::from(program_net_won),
+                    whale_net_won: i128::from(whale_net_won),
+                    vi_count: vi_count.clamp(0, i64::from(u32::MAX)) as u32,
+                },
+            );
+        }
+    }
+    Ok(sums)
 }
 
 fn anchored_latest_day(conn: &Connection) -> Result<Option<KstDate>, StoreError> {

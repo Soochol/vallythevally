@@ -4,6 +4,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from 
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -171,4 +172,68 @@ test("모으기 규칙은 기기 키로 서명해 accumulate_rules 문서에 두
   await page.reload();
   await expect(main.getByRole("region", { name: "모으기 실행 기록" })).toContainText("주문 접수 0000777");
   listenerOnlyForbidden(scenario);
+});
+
+test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법사가 자동으로 열리고 출구 IP·금고 키 저장·보관·연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
+  const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
+  scenario.publicMode.enable(SESSION);
+  const gateway = await SyntheticGateway.install(context, appOrigin);
+  await context.addInitScript((gwUrl: string) => {
+    sessionStorage.setItem("vv.login-started", "1");
+    const add = () => {
+      if (!document.head) return false;
+      if (!document.querySelector('meta[name="tikk-gw"]')) {
+        const meta = document.createElement("meta");
+        meta.name = "tikk-gw";
+        meta.content = gwUrl;
+        document.head.append(meta);
+      }
+      return true;
+    };
+    if (!add()) {
+      const observer = new MutationObserver(() => { if (add()) observer.disconnect(); });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  }, `wss://${new URL(GATEWAY_ORIGIN).host}/v1/gateway`);
+
+  await context.route(`${GATEWAY_ORIGIN}/v1/gateway-egress`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ips: ["203.0.113.24"], assignment: "register_all" }),
+      headers: { "access-control-allow-origin": appOrigin, vary: "Origin" },
+    }),
+  );
+
+  await page.goto("/");
+  const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(dlg).toContainText("203.0.113.24");
+  await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
+
+  await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
+  await dlg.getByRole("button", { name: "다음" }).click();
+
+  await expect(dlg).toContainText(`${VAULT_ORIGIN} (금고 iframe)`);
+  const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
+  await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
+  await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");
+  await frame.getByRole("button", { name: "키 저장" }).click();
+  await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
+  await dlg.getByRole("button", { name: "다음" }).click();
+
+  await expect(dlg.getByRole("button", { name: /이 브라우저에만 보관/ })).toHaveAttribute("aria-pressed", "true");
+  await dlg.getByRole("button", { name: /기기 간 암호화 동기화/ }).click();
+  await expect(dlg).toContainText("비밀번호를 잊으면 서버에서도 복구할 수 없으며");
+  await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
+  await dlg.getByRole("button", { name: /이 브라우저에만 보관/ }).click();
+  await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
+  await dlg.getByRole("button", { name: "다음" }).click();
+
+  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  expect(gateway.received).toHaveLength(1);
+  await dlg.getByRole("button", { name: "완료" }).click();
+  await expect(dlg).toHaveCount(0);
 });

@@ -12,7 +12,7 @@ use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary
 use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MicroLiveVersion, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
 
 const KEPT_RESULTS: usize = 64;
 
@@ -34,27 +34,22 @@ pub(super) struct Snapshot {
     loaded: Arc<Loaded<SnapshotBody>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct ResultKey {
-    screen: String,
-    snapshot: SnapshotId,
-    basis: CollectionBasis,
-    today: KstDate,
-    observation: Observation,
-    minute_basis: Option<MinuteCacheKey>,
+impl Snapshot {
+    pub(super) fn id(&self) -> SnapshotId {
+        self.id
+    }
 }
 
-impl ResultKey {
-    pub(super) fn new(
-        screen: String,
-        snapshot: &Snapshot,
-        basis: CollectionBasis,
-        today: KstDate,
-        observation: Observation,
-        minute_basis: Option<MinuteCacheKey>,
-    ) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, minute_basis }
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ResultKey {
+    pub(super) screen: String,
+    pub(super) snapshot: SnapshotId,
+    pub(super) basis: CollectionBasis,
+    pub(super) today: KstDate,
+    pub(super) observation: Observation,
+    pub(super) minute_basis: Option<MinuteCacheKey>,
+    pub(super) micro_live: Option<MicroLiveVersion>,
+    pub(super) daily_micro_stamp: u64,
 }
 
 pub(super) type Slot = Arc<OnceCell<Arc<ScreenerResult>>>;
@@ -108,6 +103,10 @@ impl SharedQuotes {
     pub(super) fn observation_day(&self) -> Option<KstDate> {
         let loaded = self.data.snapshot(Venue::Krx).current()?;
         KstDate::parse_yyyymmdd(&loaded.header.observation_date)
+    }
+
+    pub(super) fn daily_micro_stamp(&self) -> u64 {
+        self.data.daily_micro_stamp.current()
     }
 
     pub(super) fn snapshot(&self, observation: Observation, today: KstDate, previous_day: Option<KstDate>) -> Option<Snapshot> {

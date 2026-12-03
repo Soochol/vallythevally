@@ -3,10 +3,11 @@ import { useLayoutEffect, useReducer } from "react";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { SystemSettings } from "../../api/generated/SystemSettings";
 import { deleteKiwoomKey, saveKiwoomKey, useSystemSettings } from "../../api/system";
+import { checkKeyPairShape } from "../../lib/keyShape";
 import { confirmAction } from "../overlay/Confirm";
 import { Badge } from "../ui/Badge";
 import { SecretField } from "../ui/Field";
-import { FormActions, KeyPortalNote, TRIMMED_HELP, useTrimNotice } from "./KiwoomKeyFields";
+import { FormActions, KeyPortalNote, ShapeNotice, TRIMMED_HELP, useTrimNotice } from "./KiwoomKeyFields";
 import { canSaveKey, EMPTY_KEY_FORM, keyFormReducer, keyLocked, keySaveNote, maskedAppKey } from "./kiwoomPanel";
 import type { Command } from "./useCommand";
 
@@ -28,6 +29,7 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
   const locked = keyLocked(status);
   const stored = status.keySource !== "none";
   const inputs = !stored || form.editing;
+  const shape = checkKeyPairShape(form.appKey, form.appSecret);
 
   const save = async () => {
     const input = { appKey: form.appKey.trim(), appSecret: form.appSecret.trim() };
@@ -55,8 +57,14 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
       ) : inputs ? (
         <form className="flex flex-col gap-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (canSaveKey(form) && !command.busy) void save(); }}>
           <KeyPortalNote />
-          <SecretField label="앱키" name="kiwoom-app-key" disabled={locked || command.busy} value={form.appKey} help={trimmed.has("appKey") ? TRIMMED_HELP : undefined} onChange={change("appKey")} />
-          <SecretField label="시크릿" name="kiwoom-app-secret" disabled={locked || command.busy} value={form.appSecret} help={trimmed.has("appSecret") ? TRIMMED_HELP : undefined} onChange={change("appSecret")} />
+          <div className="flex flex-col gap-1">
+            <SecretField label="앱키" name="kiwoom-app-key" disabled={locked || command.busy} value={form.appKey} help={trimmed.has("appKey") ? TRIMMED_HELP : undefined} onChange={change("appKey")} />
+            <ShapeNotice issue={shape.appKey} onApply={(value) => dispatch({ type: "appKey", value })} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <SecretField label="시크릿" name="kiwoom-app-secret" disabled={locked || command.busy} value={form.appSecret} help={trimmed.has("appSecret") ? TRIMMED_HELP : undefined} onChange={change("appSecret")} />
+            <ShapeNotice issue={shape.appSecret} onApply={(value) => dispatch({ type: "appSecret", value })} />
+          </div>
           <FormActions>
             {form.editing && <button type="button" className="btn" onClick={() => dispatch({ type: "cancel" })}>취소</button>}
             <button type="submit" className="btn-primary" disabled={locked || command.busy || !canSaveKey(form)}>저장</button>

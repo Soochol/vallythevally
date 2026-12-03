@@ -66,7 +66,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
   test.describe(viewport.name, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
-    test("로그인 직후 돌아오면 키 준비부터 열리고, IP 확인 → 키 저장 → 연결 진행이 한 화면에서 이어져 끝에 닿는다. 키 저장 뒤 화면은 연결 요청을 따로 보내지 않는다", async ({ page, scenario }) => {
+    test("로그인 직후 돌아오면 준비·IP 등록부터 열리고, IP 확인 → 키 저장 → 연결 테스트로 이어져 완료된다. 키 저장 뒤 화면은 연결 요청을 따로 보내지 않는다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
       scenario.live.kiwoomLink = NO_KEY;
       answerKiwoom(scenario);
@@ -74,7 +74,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await page.goto("/");
       await expect(wizard(page)).toBeVisible();
-      await expect(current(page)).toContainText("1. 키 준비");
+      await expect(current(page)).toContainText("1. 준비·IP 등록");
       await expect(steps(page).getByRole("listitem")).toHaveCount(3);
       await expect(wizard(page)).toContainText("Google 계정으로 로그인했습니다");
       await expect(wizard(page).getByRole("button", { name: "이전" })).toHaveCount(0);
@@ -88,23 +88,22 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await shot(page, `setup-wizard-${viewport.tag}-1-prepare.png`);
       await wizard(page).getByRole("button", { name: "다음" }).click();
 
-      await expect(current(page)).toContainText("2. 키 붙여넣기");
+      await expect(current(page)).toContainText("2. 키 입력");
       await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveCount(0);
       await expect(wizard(page)).toContainText("저장하면 바로 키움에 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요");
       await shot(page, `setup-wizard-${viewport.tag}-2-paste.png`);
       await page.getByLabel("앱키", { exact: true }).fill(FAKE_KEY.appKey);
       await page.getByLabel("시크릿", { exact: true }).fill(FAKE_KEY.appSecret);
       await wizard(page).getByRole("button", { name: "저장" }).click();
-      await expect(wizard(page).getByRole("button", { name: "바꾸기" })).toBeVisible();
+      await expect(current(page)).toContainText("3. 연결 테스트");
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key").map((r) => r.postDataJSON())).toEqual([FAKE_KEY]);
 
       scenario.live.link({ ...CONNECTED_KIWOOM, state: "connecting", step: "token", realtimeRegistered: null, symbolCount: null });
       await expect(wizard(page).getByRole("heading", { name: "연결 중" })).toBeVisible();
       await expect(wizard(page).getByRole("list", { name: "연결 단계" })).toBeVisible();
-      await expect(current(page)).toContainText("2. 키 붙여넣기");
+      await expect(current(page)).toContainText("3. 연결 테스트");
       await shot(page, `setup-wizard-${viewport.tag}-3-connect.png`);
       scenario.live.link(CONNECTED_KIWOOM);
-      await expect(current(page)).toContainText("3. 끝");
       await expect(wizard(page)).toContainText("다음부터는 서버를 켜면 자동으로 연결합니다");
       await expect(wizard(page)).not.toContainText("이 PC의 셋업이 계정과 이미 맞습니다");
       expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect")).toHaveLength(0);
@@ -114,63 +113,78 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     });
 
-    test("키 붙여넣기 화면에서 연결 안 함이면 연결 단추를 보이고, 연결되면 저절로 끝으로 간다", async ({ page, scenario }) => {
+    test("이미 키가 저장된 연결 안 함이면 3단계 연결 테스트로 바로 열리고 연결 뒤 차트 보기가 켜진다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
       scenario.live.kiwoomLink = { ...DISCONNECTED, atStart: "keptDisconnected" };
       answerKiwoom(scenario);
       await justLoggedIn(page);
       await page.goto("/");
-      await wizard(page).getByRole("button", { name: "내 공인 IP 확인" }).click();
-      await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
-      await wizard(page).getByRole("button", { name: "다음" }).click();
-      await expect(current(page)).toContainText("2. 키 붙여넣기");
+      await expect(current(page)).toContainText("3. 연결 테스트");
       await expect(wizard(page)).toContainText("연결하면 다음부터 서버를 켤 때 자동으로 연결합니다");
       await wizard(page).getByRole("button", { name: "키움에 연결" }).click();
-      await expect(current(page)).toContainText("3. 끝");
+      await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
       expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect").map((r) => r.postDataJSON())).toEqual([{ acknowledged: false }]);
     });
 
-    test("키 붙여넣기 화면에서 네트워크 실패면 다시 시도 단추를 보이고, 누르면 다시 연결해 끝으로 간다", async ({ page, scenario }) => {
+    test("연결 테스트에서 8050·키 오류·네트워크 실패별로 복구 카드가 갈린다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
-      scenario.live.kiwoomLink = { ...DISCONNECTED, state: "failed", problem: "network", message: "키움 서버에 닿지 못했습니다", retryAt: null };
+      scenario.live.kiwoomLink = { ...DISCONNECTED, state: "failed", problem: "authBlocked8050", message: "지정단말기 인증 거절(8050)", retryAt: null, needsAcknowledgement: true, registeredIp: { ip: "203.0.113.7", at: 1 } };
       answerKiwoom(scenario);
       await justLoggedIn(page);
       await page.goto("/");
-      await wizard(page).getByRole("button", { name: "내 공인 IP 확인" }).click();
-      await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
-      await wizard(page).getByRole("button", { name: "다음" }).click();
-      await expect(current(page)).toContainText("2. 키 붙여넣기");
-      const retry = wizard(page).getByRole("button", { name: "다시 시도" });
+      await expect(current(page)).toContainText("3. 연결 테스트");
+      await expect(wizard(page).getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeVisible();
+      const retry = wizard(page).getByRole("button", { name: "다시 연결" });
+      await expect(retry).toBeDisabled();
+      await wizard(page).getByLabel("포털에 이 IP를 등록했습니다").check();
+      await wizard(page).getByLabel("반복 발급 잠금이 풀렸는지 확인했습니다").check();
       await expect(retry).toBeEnabled();
-      await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveCount(0);
-      expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect")).toHaveLength(0);
       await retry.click();
-      await expect(current(page)).toContainText("3. 끝");
-      expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect").map((r) => r.postDataJSON())).toEqual([{ acknowledged: false }]);
+      await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
+      expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect").map((r) => r.postDataJSON())).toEqual([{ acknowledged: true }]);
+
+      scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "keyNeedsCheck", message: "앱키 오류", retryAt: null });
+      await expect(wizard(page).getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeVisible();
+      await wizard(page).getByRole("button", { name: "키 다시 넣기" }).click();
+      await expect(current(page)).toContainText("2. 키 입력");
+
+      scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "network", message: "키움 서버에 닿지 못했습니다", retryAt: null });
+      await wizard(page).getByRole("button", { name: "다음" }).click();
+      await expect(wizard(page).getByRole("heading", { name: "키움이 지금 응답하지 않습니다" })).toBeVisible();
+      await wizard(page).getByRole("button", { name: "다시 시도" }).click();
+      await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     });
 
-    test("나중에 하기로 키 준비와 붙여넣기를 건너뛰면 끝에서 나중에로 남고 연결 전 안내 카드가 이어 받는다", async ({ page, scenario }) => {
+    test("나중에 하기로 닫으면 연결 전 안내 카드가 이어 받고, 다시 열면 확인한 사실에서 다음 단계로 재개한다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
       scenario.live.kiwoomLink = NO_KEY;
+      answerKiwoom(scenario);
       await justLoggedIn(page);
       await page.goto("/");
+      await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
-      await expect(current(page)).toContainText("3. 끝");
-      await expect(steps(page).getByRole("listitem").filter({ hasText: "1. 키 준비" })).toContainText("나중에");
-      await expect(steps(page).getByRole("listitem").filter({ hasText: "2. 키 붙여넣기" })).toContainText("나중에");
-      await wizard(page).getByRole("button", { name: "차트 보기" }).click();
+      await expect(wizard(page)).toHaveCount(0);
       await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
+
+      if (viewport.width < 768) await openPhoneMoreItem(page, "시스템 설정");
+      else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+      if ((await dialog.getByTestId("kiwoom-wizard-callout").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
+      await expect(dialog.getByTestId("kiwoom-wizard-callout")).toContainText("키 등록을 2단계에서 멈췄습니다");
+      await dialog.getByRole("button", { name: "이어서 하기" }).click();
+      await expect(wizard(page)).toBeVisible();
+      await expect(current(page)).toContainText("2. 키 입력");
     });
 
-    test(".env 키여도 키 준비부터 열리고, 키 붙여넣기의 키는 읽기 전용이다", async ({ page, scenario }) => {
+    test(".env 키는 3단계로 열리고 이전으로 돌아가면 키 입력이 읽기 전용이다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
       scenario.live.kiwoomLink = { ...DISCONNECTED, keySource: "env" };
       await justLoggedIn(page);
       await page.goto("/");
-      await expect(current(page)).toContainText("1. 키 준비");
-      await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
-      await wizard(page).getByRole("button", { name: "다음" }).click();
+      await expect(current(page)).toContainText("3. 연결 테스트");
+      await wizard(page).getByRole("button", { name: "이전" }).click();
+      await expect(current(page)).toContainText("2. 키 입력");
       await expect(wizard(page)).toContainText(".env에서 읽음");
       await expect(wizard(page).locator("input[type=password], input[type=text]")).toHaveCount(0);
       await expect(wizard(page)).not.toContainText("저장하면 바로 키움에 연결합니다");
@@ -188,7 +202,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await page.goto("/");
       await expect(wizard(page)).toBeVisible();
-      await expect(current(page)).toContainText("3. 셋업 고르기");
+      await expect(current(page)).toContainText("4. 셋업 고르기");
       await expect(steps(page).getByRole("listitem")).toHaveCount(4);
       await expect(wizard(page).getByRole("button", { name: /이 PC 셋업 올리기/ })).toContainText("이 PC의 문서 4개를 계정에 올립니다.");
       await expect(wizard(page).getByRole("button", { name: /계정 셋업 받기/ })).toContainText("계정의 문서 9개를 이 PC로 받습니다.");
@@ -205,7 +219,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await wizard(page).getByRole("button", { name: "계정 셋업으로 덮어쓰기" }).click();
       await expect(wizard(page)).toContainText("계정의 셋업을 이 PC로 받았습니다.");
-      await expect(current(page)).toContainText("4. 끝");
+      await expect(current(page)).toContainText("4. 셋업 고르기");
       expect(sent).toEqual([{ choice: "take_account" }]);
       await pollSaved(() => setupCalls(scenario).length).toBeGreaterThan(0);
       await wizard(page).getByRole("button", { name: "차트 보기" }).click();
@@ -271,7 +285,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
 
       await dialog.getByRole("button", { name: "셋업 마법사 다시 열기" }).click();
       await expect(wizard(page)).toBeVisible();
-      await expect(current(page)).toContainText("3. 끝");
+      await expect(current(page)).toContainText("3. 연결 테스트");
       await wizard(page).getByRole("button", { name: "차트 보기" }).click();
       await expect(wizard(page)).toHaveCount(0);
     });
@@ -292,7 +306,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       scenario.live.kiwoomLink = NO_KEY;
       await justLoggedIn(page);
       await page.goto("/");
-      await expect(current(page)).toContainText("1. 키 준비");
+      await expect(current(page)).toContainText("1. 준비·IP 등록");
       const box = await steps(page).boundingBox();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
@@ -355,7 +369,7 @@ test.describe("로그인 사슬이 끝나기 전의 옛 문서", () => {
     await expect(cell(page)).toBeVisible();
     await page.goto("/?returned=1");
     await expect(wizard(page)).toBeVisible();
-    await expect(current(page)).toContainText("1. 키 준비");
+    await expect(current(page)).toContainText("1. 준비·IP 등록");
   });
 });
 

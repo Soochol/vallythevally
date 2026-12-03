@@ -5,22 +5,15 @@ import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } 
 import { confirmAction } from "../overlay/Confirm";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
-import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
-import type { KstDate } from "../../api/generated/KstDate";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
-import type { RefetchMismatch } from "../../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
-import type { ScreenerUpdate } from "../../api/generated/ScreenerUpdate";
 import type { Screens } from "../../api/generated/Screens";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { UpdatePhase } from "../../api/generated/UpdatePhase";
-import { useScreenerStatus, useUpdateCommands } from "../../api/screener";
-import { formatKstClockSeconds } from "../../chart/time";
+import { useUpdateCommands } from "../../api/screener";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
@@ -31,6 +24,8 @@ import {
   excludedText,
   firstMinutePeriod,
   formatKstHm,
+  formatMismatchSample,
+  formatPendingSample,
   hasCalendarConditions,
   hasMinuteConditions,
   isUpdating,
@@ -40,28 +35,30 @@ import {
   nextMinuteConfirm,
   PERIOD_NAME,
   PHASE_LABEL,
+  PHASE_NOTE,
+  progressLabel,
+  progressPercent,
+  progressText,
+  PUBLIC_UPDATE_TOOLTIP,
   type RunBlock,
   runBlock,
   SCREENER_QUICK_PRESETS,
   type ScreenerQuickPreset,
   showsUpdateBand,
   sortRows,
-  type StatusFooter,
-  statusFooter,
   todayConfirmed,
   updateBandKind,
-  type UpdateRetry,
-  updateRetry,
 } from "../../lib/screener";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { listNameFrom, MAX_WATCHLISTS } from "../../lib/watchlist";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { activeListWindow } from "../../stores/activeWindow";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import type { WindowId } from "../../layout/kinds";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "./useScreenerStatusHooks";
 import { ChevronIcon, CloseIcon, EmptyBoxIcon, InfoIcon, MoreIcon, PenIcon, PlayIcon, PlusIcon, SearchIcon, SpinnerIcon, WarningIcon } from "../icons";
 import { OVERLAY_GAP, placeOverlay } from "../overlay/position";
 import { Skeleton } from "../overlay/State";
@@ -77,7 +74,6 @@ import { sendSymbolsToNewWatchlist } from "../watch/membershipActions";
 import { WatchBulkGroupMenu } from "../watch/WatchGroupPickerMenu";
 import { nextResult, resultKeyAction } from "./results";
 
-const PANEL_POLL_MS = 1_000;
 const RAIL_POLL_MS = 10_000;
 const BADGE_MAX = 999;
 const FULL_RELOAD_CONFIRM =
@@ -101,23 +97,12 @@ function useMountedWindow(id: WindowId | null) {
 }
 
 const toast = (text: string) => useSelectionStore.getState().showToast(text);
-const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const showCommandError = (e: unknown) => toast(`업데이트 명령을 보내지 못했습니다: ${reasonOf(e)}`);
 const openDialog = (window: WindowId | null) => useSelectionStore.getState().openScreenEditor(window);
 const createInDialog = (screenEditing: ScreenEditing, window: WindowId | null) => {
   screenEditing.create();
   openDialog(window);
 };
 const count = (n: number) => n.toLocaleString("ko-KR");
-
-function useStoreStatus(pollWhileUpdatingMs: number) {
-  const query = useScreenerStatus(pollWhileUpdatingMs);
-  const seeStatus = useScreenerStore((s) => s.seeStatus);
-  useEffect(() => {
-    if (query.data) seeStatus(query.data);
-  }, [query.data, query.dataUpdatedAt, seeStatus]);
-  return query;
-}
 
 function useWatchedSymbol(sender: WindowId | null): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -173,7 +158,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const { chosen } = view;
   const screen = chosen?.screen ?? null;
   const run = chosen?.run ?? null;
-  const statusQuery = useStoreStatus(PANEL_POLL_MS);
+  const statusQuery = useStoreStatus(STATUS_POLL_MS);
   const status = statusQuery.data;
   const block = status ? runBlock(status) : null;
   const sort = useScreenerStore((s) => s.sort);
@@ -299,7 +284,6 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
           )}
         </div>
       </div>
-      <StatusFooterLine footer={statusFooter(status, statusQuery.error)} status={status} onRetry={() => void statusQuery.refetch()} />
     </aside>
   );
 }
@@ -455,7 +439,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const reload = async () => {
-    if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showCommandError);
+    if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
   };
   const items: MenuItem[] = [
     ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
@@ -568,21 +552,6 @@ const NOT_RUN: Record<RunBlock | "ready", { title: string; body: string }> = {
   empty: { title: "저장소가 비어 있습니다", body: "위에서 처음 받기를 누르면 KRX 일봉을 받습니다." },
 };
 
-const PUBLIC_UPDATE_TOOLTIP = "공용 서버에서는 운영자가 업데이트합니다";
-
-function formatMismatchSample(mismatches: readonly RefetchMismatch[], total: number): string {
-  const shown = mismatches.slice(0, 3).map((item) => `${item.symbol} ${item.name}`);
-  const rest = total - shown.length;
-  if (shown.length === 0) return `${count(total)}종목`;
-  return rest > 0 ? `${shown.join(", ")} 외 ${count(rest)}종목` : shown.join(", ");
-}
-
-function formatPendingSample(sample: readonly SymbolCode[], total: number): string {
-  if (sample.length === 0) return `${count(total)}종목`;
-  const joined = sample.join(", ");
-  return total > sample.length ? `${joined} 등` : joined;
-}
-
 interface ResultFilterState {
   query: string;
   onlyRising: boolean;
@@ -644,7 +613,7 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, r
     : failure?.error.message;
   const cannotManualUpdate = offline || needsKiwoom || publicMode;
   const manualUpdateTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
-  const startManualUpdate = () => void start(false).catch(showCommandError);
+  const startManualUpdate = () => void start(false).catch(showUpdateCommandError);
   const renderFailureBanner = () => {
     if (!failure) return null;
     if (reason === "minute_unavailable") {
@@ -882,8 +851,8 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
   const sectionRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const chosenExtra = useMemo(
-    () => activeScreenerColumns(rows, extraColumns, hiddenAutoColumns),
-    [rows, extraColumns, hiddenAutoColumns],
+    () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
+    [screen.conditions, extraColumns, hiddenAutoColumns],
   );
   const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
@@ -905,7 +874,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
         <span className="min-w-0 flex-1 truncate text-right">
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
+        {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={hiddenExtra} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
         <ResultInfo screen={screen} result={result} refetch={refetch} />
       </div>
       {minuteBasis && (
@@ -948,7 +917,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
             className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
             disabled={cannotRecheck}
             title={recheckTitle}
-            onClick={() => void start(false).catch(showCommandError)}
+            onClick={() => void start(false).catch(showUpdateCommandError)}
           >
             다시 확인
           </button>
@@ -1049,47 +1018,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
   );
 }
 
-const PHASE_NOTE: Record<UpdatePhase, string> = {
-  symbols: "종목 목록과 종목 상태를 새로 받습니다.",
-  recent: "받는 동안에도 차트는 그대로 쓸 수 있습니다.",
-  refetch: "기준가 차이가 큰 종목의 확정 이력을 다시 받습니다. 끝나면 바로 실행할 수 있습니다.",
-  backfill: "지금도 실행할 수 있고, 아직 덜 찬 과거는 이력 부족으로 빠집니다.",
-};
-
-const progressPercent = ({ done, total }: ScreenerUpdate) => (total > 0 ? Math.floor((done * 100) / total) : 0);
-const progressText = (update: ScreenerUpdate) =>
-  update.phase === "symbols" ? `${progressPercent(update)}%` : `${count(update.done)}/${count(update.total)}종목`;
-const progressLabel = (update: ScreenerUpdate) =>
-  update.phase === "symbols" ? progressText(update) : `${progressPercent(update)}% · ${progressText(update)}`;
-
 const todayNote = (status: ScreenerStatus) => (todayConfirmed(status) ? "오늘 자료까지 받습니다." : "당일 봉은 20:00 뒤에 받습니다.");
-
-function useUpdateRetry(error: ApiErrorBody | null): UpdateRetry | null {
-  const origin = useServerClock((s) => s.serverTimeOrigin);
-  const [wakes, wake] = useReducer((n: number) => n + 1, 0);
-  const retry = error && updateRetry(error, serverNow(origin));
-  const opensAt = retry?.kind === "waiting" ? retry.opensAt : null;
-  useEffect(() => {
-    if (opensAt === null) return;
-    const id = setTimeout(wake, opensAt * 1000 - serverNow(origin));
-    return () => clearTimeout(id);
-  }, [opensAt, origin, wakes]);
-  return retry;
-}
-
-function useAutoRetryClock(retryAt: UnixSeconds | null): string | null {
-  const origin = useServerClock((s) => s.serverTimeOrigin);
-  const [wakes, wake] = useReducer((n: number) => n + 1, 0);
-  const now = serverNow(origin);
-  const opensAt = retryAt !== null ? retryAt + 1 : null;
-  const active = opensAt !== null && opensAt * 1000 > now ? opensAt : null;
-  useEffect(() => {
-    if (active === null) return;
-    const id = setTimeout(wake, active * 1000 - serverNow(origin));
-    return () => clearTimeout(id);
-  }, [active, origin, wakes]);
-  return active === null ? null : `${formatKstClockSeconds(active)}부터`;
-}
 
 function UpdateBand({ status }: { status: ScreenerStatus }) {
   const { start, cancel } = useUpdateCommands();
@@ -1101,7 +1030,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
   const cannotUpdate = offline || needsKiwoom || publicMode;
   const refreshTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
   const waitLabel = (label: string) => (offline ? "연결 뒤" : label);
-  const run = (full: boolean) => void start(full).catch(showCommandError);
+  const run = (full: boolean) => void start(full).catch(showUpdateCommandError);
   const update = status.update;
   const retry = useUpdateRetry(update?.error ?? null);
   const autoRetryFrom = useAutoRetryClock(status.refetch.autoRetryAt);
@@ -1136,7 +1065,7 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
             className="btn btn-sm flex-none phone:h-11 phone:min-w-11"
             onClick={() => {
               cancelAutoRerun();
-              void cancel().catch(showCommandError);
+              void cancel().catch(showUpdateCommandError);
             }}
           >
             취소
@@ -1266,57 +1195,4 @@ function UpdateBand({ status }: { status: ScreenerStatus }) {
   }
 
   return null;
-}
-
-function StatusFooterLine({ footer, status, onRetry }: { footer: StatusFooter; status: ScreenerStatus | undefined; onRetry(): void }) {
-  if (footer.kind === "none") return null;
-  if (footer.kind === "store" && status) return <StoreLine status={status} lastDay={footer.lastDay} />;
-  const failed = footer.kind === "unreadable";
-  return (
-    <footer role={failed ? "alert" : undefined} className="flex h-7 flex-none items-center gap-2 border-t border-line px-3 phone:h-auto phone:py-1.5">
-      <span className={`min-w-0 flex-1 truncate text-xs ${failed ? "text-danger" : "text-text-3"}`} title={failed ? footer.message : undefined}>
-        {failed ? `저장소 상태를 ${footer.stale ? "다시 " : ""}읽지 못했습니다: ${footer.message}` : "저장소 상태를 읽는 중"}
-      </span>
-      {failed && <RetryButton onClick={onRetry} />}
-    </footer>
-  );
-}
-
-function StoreLine({ status, lastDay }: { status: ScreenerStatus; lastDay: KstDate }) {
-  const { start } = useUpdateCommands();
-  const offline = useFeedBeforeConnect() !== null;
-  const needsKiwoom = useScreenerRefreshNeedsKiwoom();
-  const today = status.todayAvailable;
-  const mismatchCount = status.refetch.persistentMismatchCount;
-  const history = status.fullHistory.done < status.fullHistory.total ? `과거 이력 ${count(status.fullHistory.done)}/${count(status.fullHistory.total)}종목` : null;
-  const unconfirmed =
-    status.unconfirmed > 0
-      ? mismatchCount > 0
-        ? `확인 안 됨 ${count(status.unconfirmed)}종목 (불일치 지속 ${count(mismatchCount)}종목)`
-        : `확인 안 됨 ${count(status.unconfirmed)}종목`
-      : mismatchCount > 0
-        ? `불일치 지속 ${count(mismatchCount)}종목`
-        : null;
-  const notes = [today ? "오늘 자료를 받을 수 있습니다" : todayConfirmed(status) ? "빠진 관측일 없음" : "당일 봉은 20:00 뒤에 받습니다", history, unconfirmed].filter((n) => n !== null);
-  const titleText = `KRX 일봉 · ${dayLabel(lastDay, status.needDay ?? lastDay)}까지`;
-  const noteText = notes.join(" · ");
-  return (
-    <footer aria-label="KRX 일봉 저장소" title={noteText ? `${titleText} · ${noteText}` : titleText} className="flex h-7 flex-none items-center gap-1.5 border-t border-line px-3 phone:h-auto phone:py-1.5">
-      <span className="conn-dot" data-tone={today || mismatchCount > 0 ? "amber" : "mint"} />
-      <span className="min-w-0 flex-1 truncate text-xs">
-        <span className="font-[600] text-text">{titleText}</span>
-        {noteText && <span className={today ? "text-accent" : "text-text-3"}> · {noteText}</span>}
-      </span>
-      <button
-        type="button"
-        className={`btn btn-sm flex-none phone:h-11 phone:min-w-11 ${today ? "border-accent text-accent" : ""}`}
-        disabled={offline || needsKiwoom}
-        title={needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined}
-        aria-label={offline ? "업데이트 (연결 뒤에 쓸 수 있습니다)" : undefined}
-        onClick={() => void start(false).catch(showCommandError)}
-      >
-        {offline ? "연결 뒤" : "업데이트"}
-      </button>
-    </footer>
-  );
 }

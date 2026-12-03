@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -53,6 +53,7 @@ pub struct GatewaySettings {
     pub proof_seed: Seed,
     pub api_url: String,
     pub internal_token: SecretText,
+    pub egress_ips: Vec<IpAddr>,
 }
 
 fn fail<T>(message: impl Into<String>) -> Result<T, SettingsError> {
@@ -71,6 +72,18 @@ pub fn parse_seed(name: &str, text: &str) -> Result<Seed, SettingsError> {
 
 pub fn parse_origin(name: &str, text: &str) -> Result<String, SettingsError> {
     service_env::parse_origin(text).ok_or_else(|| SettingsError(format!("{name}는 경로 없는 https 출처여야 합니다(개발용 localhost만 http)")))
+}
+
+pub fn parse_egress_ips(text: &str) -> Result<Vec<IpAddr>, SettingsError> {
+    let mut ips = Vec::new();
+    for part in text.split(',') {
+        let trimmed = part.trim();
+        let ip = trimmed.parse::<IpAddr>().map_err(|_| SettingsError("TIKK_GW_EGRESS_IPS는 쉼표로 구분한 IP 주소 목록이어야 합니다".into()))?;
+        if !ips.contains(&ip) {
+            ips.push(ip);
+        }
+    }
+    Ok(ips)
 }
 
 fn key_setting(seed_name: &str, certificate_name: &str, seed: &str, certificate: &str, root: &RootPublicKey, now_secs: i64) -> Result<KeySetting, SettingsError> {
@@ -118,6 +131,10 @@ impl GatewaySettings {
         if !(api_url.starts_with("http://") || api_url.starts_with("https://")) {
             return fail("TIKK_GW_API_URL은 http(s) 주소여야 합니다");
         }
+        let egress_ips = match get("TIKK_GW_EGRESS_IPS") {
+            None => Vec::new(),
+            Some(text) => parse_egress_ips(text)?,
+        };
         Ok(GatewaySettings {
             bind,
             cell: CellConfig { capacity, ..CellConfig::new(CellId(cell)) },
@@ -129,6 +146,7 @@ impl GatewaySettings {
             proof_seed: parse_seed("TIKK_GW_PROOF_SEED", required("TIKK_GW_PROOF_SEED")?)?,
             api_url: api_url.trim_end_matches('/').to_owned(),
             internal_token: SecretText::new(internal_token.to_owned()),
+            egress_ips,
         })
     }
 }

@@ -25,7 +25,7 @@ pub use audit::{AuditSink, HttpAudit, MemoryAudit, NoAudit};
 pub use order::ORDER_RATE_LIMIT_RESENDS;
 pub use broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 pub use desk::{MAX_PAGES, MAX_RATE_LIMITED, MAX_WINDOW_WAIT_MS, handle};
-pub use live::{CallFailure, KIS_APPROVAL_PATH, KIS_TOKEN_PATH, KisCredentials, Page, Transports, kis_code, kiwoom_code};
+pub use live::{CallFailure, KIS_APPROVAL_PATH, KIS_TOKEN_PATH, KisCredentials, Page, Transports, kis_code, kis_refusal, kiwoom_code, kiwoom_refusal};
 pub use cell::{Cell, CellConfig, ConnectError, Connected, DEFAULT_CAPACITY, DEFAULT_GRACE_MS, TOKEN_REUSE_MARGIN_SECS, connect, connect_keys, market_close_on};
 pub use lease::{LeaseKey, LeaseTable, MemoryLeases};
 pub use limit::{KIS_SENDS_PER_WINDOW, KIS_WINDOW, ORDER_WRITE_TRS, Priority, RateWindows, REAL_SENDS_PER_WINDOW, SCREEN_ACTIVITY_SPAN_MS, SCREEN_RESERVED_SLOTS, SEND_WINDOW_MS, WINDOW_MARGIN_MS, WindowKey};

@@ -3,17 +3,11 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../../api/generated/PublicIpCheck";
 import { checkPublicIp } from "../../api/system";
 import { formatKstMinute } from "../../chart/time";
+import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ChevronIcon, ExternalLinkIcon } from "../icons";
-import { PORTAL_URL } from "./KiwoomKeyFields";
+import { IpCopyChip, KiwoomPortalSteps, useClipboardCopy } from "../ui/IpCopyChip";
 import { ipDiffers } from "./kiwoomPanel";
 import type { Command } from "./useCommand";
-
-const PORTAL_STEPS = [
-  "키움 Open API 포털에 로그인합니다.",
-  "앱 관리에서 지정단말기(허용 IP) 항목을 엽니다.",
-  "위에서 확인한 IP를 추가하고 저장합니다.",
-  "이 화면으로 돌아와 확인 칸을 체크합니다.",
-];
 
 interface Props {
   status: KiwoomLinkStatus | null;
@@ -58,11 +52,8 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
           <IpCheck status={status} checked={checked} command={command} onCheck={check} checkButton={checkButton} />
           <div className="flex flex-col gap-2">
             {inline && <p className="font-semibold">포털에 등록</p>}
-            <ol className="flex list-decimal flex-col gap-1 pl-5 text-m text-text-2">
-              {PORTAL_STEPS.map((step) => <li key={step}>{step}</li>)}
-            </ol>
-            <p className="text-s text-text-3">메뉴 이름은 실제 화면과 다를 수 있습니다.</p>
-            <a className="btn self-start" href={PORTAL_URL} target="_blank" rel="noopener noreferrer">키움 포털 열기 (새 탭) <ExternalLinkIcon size={14} /></a>
+            <KiwoomPortalSteps />
+            <a className="btn self-start" href={KIWOOM_PORTAL_URL} target="_blank" rel="noopener noreferrer">키움 포털 열기 (새 탭) <ExternalLinkIcon size={14} /></a>
           </div>
         </div>
       )}
@@ -71,26 +62,14 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
 }
 
 function IpCheck({ status, checked, command, onCheck, checkButton }: { status: KiwoomLinkStatus | null; checked: PublicIpCheck | null; command: Command; onCheck(): void; checkButton: RefObject<HTMLButtonElement | null> }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    if (!checked) return;
-    try {
-      await navigator.clipboard.writeText(checked.ip);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+  const { copiedText, copy } = useClipboardCopy();
   return (
     <div className="flex flex-col items-start gap-2">
       <button ref={checkButton} type="button" className="btn" disabled={command.busy} onClick={onCheck}>내 공인 IP 확인</button>
       <p className="text-s text-text-2">누를 때만 서버가 외부 서비스에 한 번 묻습니다. 서버의 공인 IP가 그 서비스에 알려지고, 키와 토큰은 보내지 않습니다.</p>
       {checked && (
         <div className="flex w-full flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex h-9 min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-3 font-mono text-text">{checked.ip}</span>
-            <button type="button" className="btn" onClick={() => void copy()}>{copied ? "복사됨" : "복사"}</button>
-          </div>
+          <IpCopyChip ip={checked.ip} copied={copiedText === checked.ip} onCopy={(ip) => void copy(ip)} />
           <p className="text-s text-text-2">마지막 확인 <time>{formatKstMinute(checked.checkedAt)}</time></p>
         </div>
       )}

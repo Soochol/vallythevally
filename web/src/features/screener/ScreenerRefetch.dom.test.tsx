@@ -191,8 +191,8 @@ test("불일치 지속 종목이 있어도 정상 결과를 표시하고 Amber �
   fireEvent.click(runBtn);
 
   await waitFor(() => expect(screen.getByText("가상전자")).toBeTruthy());
+  expect(screen.queryByLabelText("KRX 일봉 저장소")).toBeNull();
   expect(screen.getByText(/수정 이력 불일치 지속 1종목 제외 \(300001 가상분할\)/)).toBeTruthy();
-  expect(screen.getByText(/확인 안 됨 1종목 \(불일치 지속 1종목\)/)).toBeTruthy();
   const recheck = screen.getByRole("button", { name: "다시 확인" });
   expect(recheck.hasAttribute("disabled")).toBe(false);
   fireEvent.click(recheck);

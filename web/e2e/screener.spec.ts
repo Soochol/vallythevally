@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 import { openPhoneMoreItem } from "./phone";
 import { activateWindow, windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
-import { editor, excludedLine, expectCellOn, expectRows, openScreener, panel, pickPeriod, pickVenue, results, rows, runButton, savedTo, screenChooser, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { editor, excludedLine, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, runButton, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
@@ -36,7 +36,7 @@ async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page:
   await openPanel(page);
   await expect(screenChooser(page)).toHaveText(SCREEN_NAME);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
   await runButton(page).click();
   await expect(rows(page)).toHaveCount(4);
 }
@@ -74,8 +74,13 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await expect(updateBand(page)).toContainText("아직 받은 KRX 일봉이 없습니다");
     await expect(panel(page).getByText("저장한 조건식이 없습니다")).toBeVisible();
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
-    await expect(storeLine(page)).toContainText("빠진 관측일 없음");
+    await waitForUpdateToFinish(page);
+    await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
+    await openDataStorageSettings(page);
+    await expect(storageSection(page)).toContainText("KRX 일봉 · 11-06(금)까지");
+    await expect(storageSection(page)).toContainText("빠진 관측일 없음");
+    await page.keyboard.press("Escape");
+    await expect(systemSettingsDialog(page)).toBeHidden();
   });
 
   await test.step("조건식 만들기", async () => {
@@ -171,7 +176,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await expect(panel(page).getByText("새 자료가 필요합니다")).toBeVisible();
 
     await updateBand(page).getByRole("button", { name: "업데이트" }).click();
-    await waitForUpdateToFinish(page, "11-09(월)");
+    await waitForUpdateToFinish(page);
     await page.reload();
     await openScreener(page);
     await runButton(page).click();
@@ -337,17 +342,19 @@ test.describe("20:00 뒤", () => {
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await expect(panel(page).getByRole("status")).toContainText(/과거 이력 이어 받기[\s\S]*오늘 자료까지 받습니다\./);
     screener.showStatus(previous);
-    await waitForUpdateToFinish(page, "11-05(목)");
-    await expect(storeLine(page)).toContainText("빠진 관측일 없음");
+    await waitForUpdateToFinish(page);
+    await openDataStorageSettings(page);
+    await expect(storageSection(page)).toContainText("KRX 일봉 · 11-05(목)까지");
+    await expect(storageSection(page)).toContainText("빠진 관측일 없음");
     screener.showStatus({ ...previous, needDay: "2026-11-05", todayAvailable: true });
     screener.updateTo(readyStatus());
     await page.reload();
-    await openScreener(page);
-    await expect(storeLine(page)).toContainText("KRX 일봉 · 11-05(목)까지");
-    await expect(storeLine(page)).toContainText("오늘 자료를 받을 수 있습니다");
-    await storeLine(page).getByRole("button", { name: "업데이트" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
-    await expect(storeLine(page)).toContainText("빠진 관측일 없음");
+    await openDataStorageSettings(page);
+    await expect(storageSection(page)).toContainText("KRX 일봉 · 11-05(목)까지");
+    await expect(storageSection(page)).toContainText("오늘 자료를 받을 수 있습니다");
+    await storageSection(page).getByRole("button", { name: "업데이트" }).click();
+    await expect(storageSection(page)).toContainText("KRX 일봉 · 11-06(금)까지");
+    await expect(storageSection(page)).toContainText("빠진 관측일 없음");
   });
 });
 
@@ -378,13 +385,17 @@ test("최근 관측일 수집 중 실행을 막고 이력 이어 받기 취소�
   await runButton(page).click();
   await expect(excludedLine(page)).toHaveText(/^대상 10종목 · 빠짐: 상장 기간 부족 6 · 이력 덜 참 [1-4]$/);
   await expect(updateBand(page)).toBeHidden();
-  await expect(storeLine(page)).toContainText(/과거 이력 \d\/10종목/);
+  await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
+  await openDataStorageSettings(page);
+  await expect(storageSection(page)).toContainText(/과거 이력 \d\/10종목/);
 
   screener.updateTo(readyStatus());
   screener.showResult(resultRows([["110060", "가상200", "09-30"], ["110010", "가상전자", "08-03"], ["110020", "가상화학", "07-14"]], { universe: 10, excluded: { listedTooShort: 6, historyShort: 0, unconfirmed: 0 } }));
-  await storeLine(page).getByRole("button", { name: "업데이트" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
-  await expect(storeLine(page)).not.toContainText("과거 이력");
+  await storageSection(page).getByRole("button", { name: "업데이트" }).click();
+  await expect(storageSection(page)).toContainText("KRX 일봉 · 11-06(금)까지");
+  await expect(storageSection(page)).toContainText("전체 10종목 완료");
+  await page.keyboard.press("Escape");
+  await expect(systemSettingsDialog(page)).toBeHidden();
   await results(page).getByRole("button", { name: "새 자료로 다시 실행" }).click();
   await expect(excludedLine(page)).toHaveText("대상 10종목 · 빠짐: 상장 기간 부족 6 · 이력 덜 참 0");
   await expectRows(page, [
@@ -410,7 +421,7 @@ test("운영자 확인이 필요한 업데이트 오류는 이유만 보이고 �
   await page.reload();
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
 });
 
 test.describe("서버와 시계가 어긋난 브라우저", () => {
@@ -466,7 +477,7 @@ test.describe("서버와 시계가 어긋난 브라우저", () => {
     const requested = ahead.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/screener/update");
     await retryButton(ahead).click();
     expect((await requested).postDataJSON()).toEqual({ full: false });
-    await waitForUpdateToFinish(ahead, "11-06(금)");
+    await waitForUpdateToFinish(ahead);
     await behindContext.close();
   });
 

@@ -19,7 +19,7 @@ async function prepare(scenario: Scenario, page: Page, open = openScreener) {
   await page.goto("/");
   await open(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
 }
 
 async function execute(page: Page): Promise<void> {
@@ -218,7 +218,16 @@ test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 
 
 test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않고 빠진 열은 열 팝오버에 숨김으로 표시한다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  scenario.documents.saveScreens({ screens: [screen], revision: 1 });
+  const microScreen: Screen = {
+    ...screen,
+    conditions: [
+      ...screen.conditions,
+      { kind: "program_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "whale_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "vi_triggered", days: 1, minCount: 1 },
+    ],
+  };
+  scenario.documents.saveScreens({ screens: [microScreen], revision: 1 });
   screener.showStatus(readyStatus());
   const baseline = currentResult();
   screener.showResult({
@@ -246,4 +255,37 @@ test("폭 280px에서 추가 열이 있어도 가로 스크롤이 생기지 않�
   await results(page).getByRole("button", { name: "스크리너 열 설정" }).click();
   const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
   await expect(pop).toContainText("창이 좁아 숨김");
+});
+
+test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설정에서 켜면 숫자를 바로 보여 준다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  scenario.documents.saveScreens({ screens: [screen], revision: 1 });
+  screener.showStatus(readyStatus());
+  const baseline = currentResult();
+  screener.showResult({
+    ...baseline,
+    rows: baseline.rows.map((r, index) => ({
+      ...r,
+      programNetMillionWon: 1200 + index * 50,
+      whaleNetMillionWon: 800 + index * 30,
+      viCount: 2,
+    })),
+  });
+
+  await page.goto("/");
+  await openScreener(page);
+  await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
+  await runButton(page).click();
+  await expect(rows(page)).toHaveCount(baseline.rows.length);
+  await expect(rowOf(page, "110010").getByRole("cell")).toHaveCount(3);
+  await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toHaveCount(0);
+
+  await results(page).getByRole("button", { name: "스크리너 열 설정" }).click();
+  const pop = page.getByRole("dialog", { name: "스크리너 열 설정" });
+  const programCheck = pop.getByRole("checkbox", { name: "프로그램" });
+  await expect(programCheck).toHaveAttribute("aria-checked", "false");
+  await expect(programCheck).not.toContainText("조건");
+  await programCheck.click();
+  await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toBeVisible();
+  await expect(rowOf(page, "110010")).toContainText("+12.0억");
 });

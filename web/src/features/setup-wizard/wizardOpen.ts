@@ -39,22 +39,34 @@ export const wizardVisible = (status: AccountStatus | null, open: boolean): bool
 
 interface WizardStore {
   open: boolean;
+  autoOpened: boolean;
   show(): void;
+  showAuto(): void;
   hide(): void;
 }
 
-export const useWizardStore = create<WizardStore>()((set) => ({ open: false, show: () => set({ open: true }), hide: () => set({ open: false }) }));
+export const useWizardStore = create<WizardStore>()((set) => ({
+  open: false,
+  autoOpened: false,
+  show: () => set({ open: true, autoOpened: false }),
+  showAuto: () => set({ open: true, autoOpened: true }),
+  hide: () => set({ open: false, autoOpened: false }),
+}));
+
+export function openKeyWizard(): void {
+  useWizardStore.getState().show();
+}
 
 export function useWizardOpening(status: AccountStatus | null): void {
-  const show = useWizardStore((s) => s.show);
+  const showAuto = useWizardStore((s) => s.showAuto);
   const state = status?.state;
   const choosing = needsChoice(status);
   useEffect(() => {
     if (!status || startedInThisDocument) return;
     const marked = takeLoginMarker(status.state === "owner_mismatch");
-    if (loginReturn(status, marked) === "open") show();
+    if (loginReturn(status, marked) === "open") showAuto();
   }, [state]);
   useEffect(() => {
-    if (choosing) show();
-  }, [choosing, show]);
+    if (choosing) showAuto();
+  }, [choosing, showAuto]);
 }

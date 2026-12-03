@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, KeyBundle, TokenReturn};
-use contract::gateway::{ConnectReply, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse, LeaseUntil};
+use contract::gateway::{BrokerRefusal, ConnectReply, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse, LeaseUntil};
 use contract::ticket::{AccountId, CellId};
 
 use crate::actor::{Actor, Credential, KeySlot, Presence};
@@ -42,7 +42,7 @@ pub enum ConnectError {
     CellFull,
     KeyInUse,
     Revoked,
-    Broker(GatewayErrorCode),
+    Broker { code: GatewayErrorCode, refusal: Option<BrokerRefusal> },
 }
 
 #[derive(Debug)]
@@ -400,8 +400,8 @@ pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, b
                 }
                 Err(failure) => {
                     drop(guard);
-                    tracing::warn!(broker = ?key.broker, code = ?failure.code(), "토큰을 발급받지 못했다");
-                    return Err(ConnectError::Broker(failure.code()));
+                    tracing::warn!(broker = ?key.broker, code = ?failure.code(), refusal = ?failure.refusal(), "토큰을 발급받지 못했다");
+                    return Err(ConnectError::Broker { code: failure.code(), refusal: failure.refusal() });
                 }
             },
         };

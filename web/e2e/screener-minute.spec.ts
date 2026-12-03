@@ -149,7 +149,7 @@ test("공용 자료 없음과 수집 지연 오류를 분봉 전용 안내로 �
   await page.goto("/");
   await openScreener(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
 
   screener.failRun(runError("분봉 조건은 수집 공용 자료가 있는 서버에서만 실행됩니다", "minute_unavailable"), 503);
   await runButton(page).click();

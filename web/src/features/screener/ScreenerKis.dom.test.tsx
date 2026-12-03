@@ -12,6 +12,7 @@ import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { Toast } from "../toast/Toast";
+import { ScreenerStorageSection } from "../system-settings/ScreenerStorageSection";
 import { ScreenerPanel } from "./ScreenerPanel";
 
 const REFUSAL = "스크리너 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다";
@@ -50,6 +51,16 @@ function mountScreener() {
   return render(
     <QueryClientProvider client={activeClient}>
       <ScreenerPanel id={null} />
+      <Toast />
+    </QueryClientProvider>,
+  );
+}
+
+function mountStorageSettings() {
+  activeClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={activeClient}>
+      <ScreenerStorageSection />
       <Toast />
     </QueryClientProvider>,
   );
@@ -100,11 +111,12 @@ test("실행 단추가 눌리고 결과가 보인다", async () => {
   fireEvent.click(runBtn);
   await waitFor(() => expect(screen.getByRole("region", { name: "결과" }).getAttribute("aria-busy")).toBe("false"));
   expect(screen.getAllByRole("row").length).toBeGreaterThan(1);
+  expect(screen.queryByLabelText("KRX 일봉 저장소")).toBeNull();
   activeClient?.clear();
 });
 
 test("업데이트 단추는 꺼져 있고 키움 키가 필요하다고 알려 준다", async () => {
-  mountScreener();
+  mountStorageSettings();
   const update = await screen.findByRole("button", { name: /^업데이트/ });
   expect(update.hasAttribute("disabled")).toBe(true);
   expect(update.getAttribute("title")).toBe("키움 키가 있어야 갱신합니다");
@@ -113,7 +125,7 @@ test("업데이트 단추는 꺼져 있고 키움 키가 필요하다고 알려 
 
 test("업데이트 단추가 눌린 사이 서버가 거절하면 서버의 거절 문구가 보인다", async () => {
   updateFail = true;
-  mountScreener();
+  mountStorageSettings();
   const update = await screen.findByRole("button", { name: /^업데이트/ });
   act(() => {
     useKiwoomLinkStore.getState().receiveSourcePush(KIS_SOURCE_WITH_KIWOOM_FEED);

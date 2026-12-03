@@ -20,7 +20,7 @@ async fn serve() -> Result<(), String> {
     let transports = Transports::live().map_err(|error| format!("증권사 HTTP 클라이언트를 만들지 못했다: {error}"))?;
     let audit = HttpAudit::new(&settings.api_url, settings.internal_token.clone()).map_err(|error| format!("감사 클라이언트를 만들지 못했다: {error}"))?;
     let cell = Cell::new(settings.cell, MemoryLeases::default(), GatewaySecret::from_seed(&settings.proof_seed));
-    let config = GatewayConfig { app_origin: settings.app_origin.clone(), vault_origin: settings.vault_origin.clone(), ticket_key: settings.ticket_key, certificate: settings.key.certificate };
+    let config = GatewayConfig { app_origin: settings.app_origin.clone(), vault_origin: settings.vault_origin.clone(), ticket_key: settings.ticket_key, certificate: settings.key.certificate, egress_ips: settings.egress_ips.clone() };
     let mut gateway = Gateway::new(cell, transports, settings.key.key(), config, SystemNow).with_account_socket(Arc::new(LiveAccountSockets::live())).with_audit(Arc::new(audit));
     match settings.lease_key.as_ref() {
         Some(lease) => gateway = gateway.with_lease_runner(LeaseRunner { key: lease.key(), certificate: lease.certificate, internal_token: settings.internal_token.expose().to_owned() }),
