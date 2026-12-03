@@ -214,9 +214,16 @@ test("고른 줄은 data-active를 가져 흐린 글자를 --text-2로 올리는
 });
 
 test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리고 원래 백만 단위는 title에 남긴다", () => {
+  const microScreen: Screen = {
+    ...SCREEN,
+    conditions: [
+      { kind: "program_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "whale_net_buy", days: 1, minMillionWon: null, maxMillionWon: null },
+    ],
+  };
   renderWithProviders(
     <ResultTable
-      screen={SCREEN}
+      screen={microScreen}
       asOf="2026-11-12"
       rows={[
         {
@@ -242,6 +249,53 @@ test("프로그램·고래 순매수 큰 값은 조·억 축약 표기로 그리
   const whaleCell = screen.getByTitle("−34,500백만");
   expect(programCell.textContent).toBe("+1.2조");
   expect(whaleCell.textContent).toBe("−345억");
+});
+
+test("일반 조건식은 미시 값이 있어도 미시 열을 자동 표시하지 않고 수동 선택 시 숫자를 바로 보여 준다", () => {
+  const rowsWithMicro: ScreenerRow[] = [
+    {
+      symbol: "005930",
+      name: "삼성전자",
+      close: 70_000,
+      changeRate: 2.5,
+      matchedDate: "2026-11-12",
+      latestBarDate: "2026-11-12",
+      provisional: false,
+      programNetMillionWon: 1_200,
+      whaleNetMillionWon: 500,
+      viCount: 1,
+    },
+  ];
+  const { rerender } = renderWithProviders(
+    <ResultTable
+      screen={SCREEN}
+      asOf="2026-11-12"
+      rows={rowsWithMicro}
+      selected={null}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("columnheader", { name: "프로그램" })).toBeNull();
+  expect(screen.queryByTitle("+1,200백만")).toBeNull();
+
+  rerender(
+    <ResultTable
+      screen={SCREEN}
+      asOf="2026-11-12"
+      rows={rowsWithMicro}
+      selected={null}
+      fittedExtra={["programNetMillionWon"]}
+      sort={DEFAULT_SORT}
+      onSort={vi.fn()}
+      onSelect={vi.fn()}
+      onOpenInCell={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("columnheader", { name: "프로그램" })).toBeTruthy();
+  expect(screen.getByTitle("+1,200백만").textContent).toBe("+12.0억");
 });
 
 test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 뒤 결과 줄 렌더 횟수가 0이다", () => {

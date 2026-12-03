@@ -274,17 +274,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" />}
       {showReplayUncollected && <EmptyState title={uncollectedReason} />}
       {showReplayGap && <EmptyState title={REPLAY_REASON.gap} />}
-      {showEmpty && (
-        <EmptyState
-          title={
-            !isToday
-              ? "이 날의 거래원 자료가 없습니다"
-              : day.mode === "live" && day.downReason === "connection_limit"
-                ? feedDownText(null, day.downReason)
-                : "거래원 스냅샷을 기다리는 중입니다"
-          }
-        />
-      )}
+      {showEmpty && <EmptyState title={isToday ? "거래원 스냅샷을 기다리는 중입니다" : "이 날의 거래원 자료가 없습니다"} />}
       {showContent && view === "board" && (
         <>
           <BoardView
@@ -338,7 +328,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {showContent && view === "transfer" && (
         <TransferView key={displayDate} snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
       )}
-      {!replayPointed && !replayInProgress && day.mode === "live" && day.downReason === "connection_limit" && (
+      {!replayPointed && !replayInProgress && !failed && day.mode === "live" && day.downReason === "connection_limit" && (
         <MarketStatusSlot testId="brokers-status-slot">
           <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(null, day.downReason)} />
         </MarketStatusSlot>

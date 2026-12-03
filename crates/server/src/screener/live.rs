@@ -9,8 +9,10 @@ use super::shared::SnapshotId;
 use super::summary::CollectionId;
 use crate::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LiveCadence, LiveToken, ScreenerResult, UnixSeconds};
 use crate::http::ApiFailure;
+use crate::shared_data::MicroLiveVersion;
 
 pub(super) const SNAPSHOT_PERIOD_SECS: i64 = 30;
+pub(super) const MICRO_LIVE_PERIOD_SECS: i64 = 5;
 pub(super) const SNAPSHOT_POLL_SLACK_SECS: i64 = 1;
 pub(super) const SNAPSHOT_RETRY_BACKOFF_SECS: i64 = 2;
 pub(super) const LOCAL_COLLECT_INTERVAL_SECS: i64 = 60;
@@ -96,7 +98,8 @@ pub(super) struct DataVersion {
     pub today: KstDate,
     pub observation: Observation,
     pub quote_source: QuoteVersion,
-    pub micro_stamp: Option<u64>,
+    pub micro_live: Option<MicroLiveVersion>,
+    pub daily_micro_stamp: u64,
     pub minute_stamp: Option<u64>,
 }
 
@@ -107,6 +110,8 @@ impl DataVersion {
         today: KstDate,
         observation: Observation,
         quote_source: QuoteVersion,
+        micro_live: Option<MicroLiveVersion>,
+        daily_micro_stamp: u64,
     ) -> Self {
         DataVersion {
             generation,
@@ -114,7 +119,8 @@ impl DataVersion {
             today,
             observation,
             quote_source,
-            micro_stamp: None,
+            micro_live,
+            daily_micro_stamp,
             minute_stamp: None,
         }
     }
@@ -125,8 +131,10 @@ impl DataVersion {
         today: KstDate,
         observation: Observation,
         snapshot: SnapshotId,
+        micro_live: Option<MicroLiveVersion>,
+        daily_micro_stamp: u64,
     ) -> Self {
-        Self::new(generation, update_epoch, today, observation, QuoteVersion::Shared(snapshot))
+        Self::new(generation, update_epoch, today, observation, QuoteVersion::Shared(snapshot), micro_live, daily_micro_stamp)
     }
 
     pub(super) fn for_local(
@@ -135,8 +143,9 @@ impl DataVersion {
         today: KstDate,
         observation: Observation,
         batch_id: Option<CollectionId>,
+        micro_live: Option<MicroLiveVersion>,
     ) -> Self {
-        Self::new(generation, update_epoch, today, observation, QuoteVersion::Local(batch_id))
+        Self::new(generation, update_epoch, today, observation, QuoteVersion::Local(batch_id), micro_live, 0)
     }
 
     pub(super) fn shared_snapshot(self) -> Option<SnapshotId> {
@@ -172,7 +181,16 @@ impl DataVersion {
                 h.opt_u64(id.map(CollectionId::raw));
             }
         }
-        h.opt_u64(self.micro_stamp);
+        match self.micro_live {
+            None => h.u8(0),
+            Some(v) => {
+                h.u8(1);
+                h.u32(v.date);
+                h.i64(v.updated_at_ms);
+                h.u64(v.fingerprint);
+            }
+        }
+        h.u64(self.daily_micro_stamp);
         h.opt_u64(self.minute_stamp);
         h.finish()
     }
@@ -235,12 +253,25 @@ pub(super) fn is_market_closed(observation: Observation, now: KstTime) -> bool {
     matches!(observation, Observation::PreviousOnly(_)) || Period::Day.bucket(now).is_confirmed_at(now)
 }
 
-pub(super) fn schedule_shared(observation: Observation, now: KstTime, snapshot: SnapshotId) -> (LiveCadence, Option<UnixSeconds>) {
+pub(super) fn schedule_shared(
+    observation: Observation,
+    now: KstTime,
+    snapshot: SnapshotId,
+    micro_live: Option<MicroLiveVersion>,
+    uses_micro_conditions: bool,
+) -> (LiveCadence, Option<UnixSeconds>) {
     if is_market_closed(observation, now) {
         return (LiveCadence::Closed, None);
     }
-    let next = (snapshot.as_of() + SNAPSHOT_PERIOD_SECS + SNAPSHOT_POLL_SLACK_SECS).max(now.unix() + SNAPSHOT_RETRY_BACKOFF_SECS);
-    (LiveCadence::Snapshot, Some(UnixSeconds(next)))
+    let snapshot_next = (snapshot.as_of() + SNAPSHOT_PERIOD_SECS + SNAPSHOT_POLL_SLACK_SECS).max(now.unix() + SNAPSHOT_RETRY_BACKOFF_SECS);
+    if uses_micro_conditions
+        && let Some(live) = micro_live
+    {
+        let micro_at = live.updated_at_ms.div_euclid(1_000);
+        let micro_next = (micro_at + MICRO_LIVE_PERIOD_SECS + SNAPSHOT_POLL_SLACK_SECS).max(now.unix() + SNAPSHOT_RETRY_BACKOFF_SECS);
+        return (LiveCadence::MicroLive, Some(UnixSeconds(snapshot_next.min(micro_next))));
+    }
+    (LiveCadence::Snapshot, Some(UnixSeconds(snapshot_next)))
 }
 
 pub(super) fn schedule_local(observation: Observation, now: KstTime, completed_at: KstTime) -> (LiveCadence, Option<UnixSeconds>) {
@@ -383,16 +414,16 @@ mod tests {
         let day = sample_date();
         let now = kst(day, 10, 0, 10);
         let snap = SnapshotId::for_test(day, kst(day, 10, 0, 0).unix(), kst(day, 10, 0, 1).unix());
-        let (cadence, next) = schedule_shared(Observation::Current, now, snap);
+        let (cadence, next) = schedule_shared(Observation::Current, now, snap, None, false);
         assert_eq!(cadence, LiveCadence::Snapshot);
         assert_eq!(next, Some(UnixSeconds(kst(day, 10, 0, 31).unix())));
 
         let late_now = kst(day, 10, 0, 40);
-        let (_, late_next) = schedule_shared(Observation::Current, late_now, snap);
+        let (_, late_next) = schedule_shared(Observation::Current, late_now, snap, None, false);
         assert_eq!(late_next, Some(UnixSeconds(late_now.unix() + SNAPSHOT_RETRY_BACKOFF_SECS)));
 
         let closed_now = kst(day, 20, 30, 0);
-        assert_eq!(schedule_shared(Observation::Current, closed_now, snap), (LiveCadence::Closed, None));
-        assert_eq!(schedule_shared(Observation::PreviousOnly(day), now, snap), (LiveCadence::Closed, None));
+        assert_eq!(schedule_shared(Observation::Current, closed_now, snap, None, false), (LiveCadence::Closed, None));
+        assert_eq!(schedule_shared(Observation::PreviousOnly(day), now, snap, None, false), (LiveCadence::Closed, None));
     }
 }

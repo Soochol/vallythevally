@@ -132,6 +132,10 @@ impl SharedQuotes {
         KstDate::parse_yyyymmdd(&loaded.header.observation_date)
     }
 
+    pub(super) fn daily_micro_stamp(&self) -> u64 {
+        self.data.daily_micro_stamp.current()
+    }
+
     pub(super) fn snapshot(&self, observation: Observation, today: KstDate, previous_day: Option<KstDate>) -> Option<Snapshot> {
         let loaded = self.data.snapshot(Venue::Krx).current()?;
         let observation_day = KstDate::parse_yyyymmdd(&loaded.header.observation_date)?;

@@ -132,6 +132,51 @@ test("호가 미니 그리드 카드는 connection_limit 끊김 시 전용 안�
   expect(screen.getByTestId("tape-disconnected-000660").textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
 });
 
+test("호가 미니 그리드 카드는 거절과 끊김이 겹쳐도 거절 안내만 보이고 상한 배너를 함께 띄우지 않는다", () => {
+  const retry = vi.fn();
+  const base: BookFeed = {
+    book: EMPTY_BOOK,
+    afterHours: null,
+    lastPrice: null,
+    previousClose: null,
+    dayPrices: { open: null, high: null, low: null },
+    connected: false,
+    downReason: "connection_limit",
+    rejected: "unknown_symbol",
+    snapshotFailed: false,
+    retry,
+  };
+  feeds.set("005930", base);
+  feeds.set("000660", {
+    ...base,
+    rejected: "realtime_limit",
+    book: {
+      phase: "live",
+      view: {
+        t: 1,
+        asks: [{ price: 70_100, quantity: 10, change: 0 }],
+        bids: [{ price: 70_000, quantity: 20, change: 0 }],
+        totalAsk: 10,
+        totalBid: 20,
+        expected: null,
+      },
+    },
+  });
+
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930", "000660"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("tape-rejected-005930").textContent).toContain("종목");
+  expect(screen.queryByTestId("tape-disconnected-005930")).toBeNull();
+  expect(screen.getByTestId("tape-limit-000660")).toBeTruthy();
+  expect(screen.queryByTestId("tape-disconnected-000660")).toBeNull();
+});
+
 test("화면 밖으로 나간 카드는 IntersectionObserver로 호가 구독을 일시 정지한다", () => {
   const callbacks = new Map<Element, IntersectionObserverCallback>();
   vi.stubGlobal(
