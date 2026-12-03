@@ -8,6 +8,8 @@ import { ClockIcon } from "../icons";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
+import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
+import { type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
 import { ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
@@ -157,10 +159,12 @@ function OrderLadderHead({
   slot,
   previousClose,
   explorer,
+  panelControl,
 }: {
   readonly slot: LadderHeadSlot;
   readonly previousClose: number | null;
   readonly explorer: OrderExplorerControl;
+  readonly panelControl?: ExpectedHeaderPanelControl;
 }) {
   switch (slot.kind) {
     case "replay": {
@@ -178,6 +182,7 @@ function OrderLadderHead({
           viState={slot.viState}
           auctionState={slot.auctionState}
           previousClose={previousClose}
+          panelControl={panelControl}
           variant="order"
           explorerOn={explorer.explorerOn}
           explorerUnavailable={explorer.explorerUnavailable}
@@ -407,6 +412,15 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
 
   const headSlot = resolveHeadSlot({ replayLocked, onReplayUnlock, viState, auctionState });
   const explorerControl: OrderExplorerControl = { explorerOn: exploring, explorerUnavailable, explorerTitle, onToggleExplorer };
+  const expectedPanel = useExpectedPanel({
+    viState,
+    auctionState,
+    containerRef: ladder,
+    rows,
+    rowHeightPx,
+    headSelector: ".od-colhead",
+    enabled: headSlot.kind === "expected" && !exploring,
+  });
 
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-explorer={exploring ? "" : undefined} data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}
@@ -426,10 +440,32 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
         actions.place(resolved.side, resolved.price);
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group: null }); }}>
-      <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} />
+      <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} panelControl={expectedPanel.headerControl} />
       {exploring
         ? <div className="od-explorer-rows" data-testid="order-explorer-rows" style={{ paddingTop: range.start * rowHeightPx, paddingBottom: (rowCount - range.end) * rowHeightPx }}>{ladderView}</div>
-        : ladderView}
+        : (
+          <div className="xh-stage">
+            {ladderView}
+            {expectedPanel.view.kind === "docked" && (
+              <ExpectedHistoryPanel
+                mode="docked"
+                session={expectedPanel.view.session}
+                previousClose={previousClose}
+                dock={expectedPanel.view.dock}
+                sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
+                onClose={expectedPanel.onClosePanel}
+              />
+            )}
+            {expectedPanel.view.kind === "mini" && (
+              <ExpectedHistoryPanel
+                mode="mini"
+                session={expectedPanel.view.session}
+                previousClose={previousClose}
+                onClose={expectedPanel.onClosePanel}
+              />
+            )}
+          </div>
+        )}
       {menu && <OrderList label={menu.group ? "주문 목록" : "주문 취소"} root={ladder} point={{ x: menu.x, y: menu.y }} drag={drag} items={items(menu)} onClose={() => setMenu(null)} />}
     </div>
   );

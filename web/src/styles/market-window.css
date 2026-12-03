@@ -156,7 +156,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .bk-settings { position:relative; flex:none; display:inline-flex; align-items:center; margin-left:auto; padding-left:var(--size-4); border-left:var(--size-1) solid var(--line); }
 .bk-gear { justify-content:center; width:var(--ctl-xs); height:var(--ctl-xs); padding:0; }
 .bk-ladder { flex:1; transition:opacity var(--dur) var(--ease); }
-.bk > .bk-ladder { flex:1 1 0; overflow-x:hidden; overflow-y:auto; min-height:calc(4 * var(--mw-row-h, var(--size-24)) + var(--s2) + var(--s3)); max-height:calc(20 * var(--mw-row-h, var(--size-24)) + var(--s2) + var(--s3)); }
+.bk > .bk-ladder { position:relative; flex:1 1 0; overflow-x:hidden; overflow-y:auto; min-height:calc(4 * var(--mw-row-h, var(--size-24)) + var(--s2) + var(--s3)); max-height:calc(20 * var(--mw-row-h, var(--size-24)) + var(--s2) + var(--s3)); }
 .bk > .bk-ladder[data-state] { display:flex; flex-direction:column; max-height:none; }
 .bk-ladder[data-state] > .ui-state { flex:1; }
 :is(.bk-ladder, .od-ladder)[data-divider] .mw-lr:not([data-empty]) + .mw-lr:not([data-empty]) { box-shadow:inset 0 var(--size-1) 0 var(--line); }
@@ -195,6 +195,7 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
   .bk .mw-qty-value { padding:0; font-size:var(--mw-card-fs); }
   .mw-lhead.od-xhead { gap:var(--size-4); padding-inline:var(--size-4); }
   .mw-lhead.od-xhead .od-xbar-qty { display:none; }
+  .bk .xh-panel .xh-foot-rate, .bk .xh-panel .xh-inline-qty { display:none; }
 }
 @container win (height < 360px) {
   .bk > .mw-status-slot:empty { height:0; }

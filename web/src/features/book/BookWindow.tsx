@@ -5,7 +5,7 @@ import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiSt
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useViSession } from "../../stores/viSession";
-import { buildDefaultLadder, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
+import { buildDefaultLadder, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats } from "../market-window/ladder";
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
@@ -15,12 +15,16 @@ import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
 import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
+import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
+import { useExpectedPanel } from "../expected-history/useExpectedPanel";
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useRowsPerSide, visibleLadderRows } from "./useRowsPerSide";
+
+const EMPTY_ROWS: readonly LadderRow[] = [];
 
 function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: InfoPager }) {
   const windowVisible = useWindowVisible();
@@ -30,7 +34,8 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const highlightThreshold = useTradeHighlightThreshold();
   const { divider, skipSpreadGap, rate } = settings;
   const resolvedLadderDensity = useLadderDensity();
-  const rowsPerSide = useRowsPerSide(ladderBox, ladderRowHeightPx(resolvedLadderDensity));
+  const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
+  const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
   const { feed, replay, totals, view, liveView, trades } = market;
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
@@ -39,6 +44,19 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, market.symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
   const expectedBarActive = viState.kind === "active" || auctionState.kind === "active";
+  const liveRows = useMemo<readonly LadderRow[]>(() => {
+    if (replay.kind !== "live" || liveView === null || market.liveQuotes === null) return EMPTY_ROWS;
+    const fullRows = buildDefaultLadder({ ...market.liveQuotes, bounds: market.bounds, skipSpreadGap, tickRule: market.tickRule });
+    return rowsPerSide >= ROWS_ABOVE_BASE ? fullRows : withVisibleRepeats(visibleLadderRows(fullRows, rowsPerSide), feed.lastPrice);
+  }, [replay.kind, liveView, market.liveQuotes, market.bounds, skipSpreadGap, market.tickRule, rowsPerSide, feed.lastPrice]);
+  const expectedPanel = useExpectedPanel({
+    viState,
+    auctionState,
+    containerRef: ladderBox,
+    rows: liveRows,
+    rowHeightPx,
+    enabled: view !== null && replay.kind === "live" && expectedBarActive,
+  });
   const settingsPopover = useMemo(
     () => <BookSettingsPopover settings={settings} onChange={setSettings} />,
     [settings, setSettings],
@@ -56,10 +74,8 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={ref.previousClose} dayPrices={replay.dayPrices} rateShown={rate} expectedPrice={null} rowSlots={{ bottomLeft: replayTradeSlot(replay.trades, ref.previousClose, highlightThreshold) }} />;
     }
     if (liveView === null || market.liveQuotes === null) return feed.snapshotFailed ? <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} /> : <Skeleton label="호가 불러오는 중" shape="line" rows={10} />;
-    const fullRows = buildDefaultLadder({ ...market.liveQuotes, bounds: market.bounds, skipSpreadGap, tickRule: market.tickRule });
-    const rows = rowsPerSide >= ROWS_ABOVE_BASE ? fullRows : withVisibleRepeats(visibleLadderRows(fullRows, rowsPerSide), feed.lastPrice);
-    const infoSlots = placeInfoItems(rows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));
-    return <PriceLadder rows={rows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
+    const infoSlots = placeInfoItems(liveRows, market.info, expectedItemsOnPage(pager.page, market.expected, feed.previousClose, pager.flipped));
+    return <PriceLadder rows={liveRows} firstBidIndex={rowsPerSide} previousClose={feed.previousClose} dayPrices={feed.dayPrices} rateShown={rate} expectedPrice={market.expected?.price ?? null} rowSlots={{ infoCard: infoSlot(infoSlots, pager), bottomLeft: tradeSlot(trades, feed.previousClose, highlightThreshold) }} />;
   })();
 
   return (
@@ -70,11 +86,31 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
       {view !== null && (expectedBarActive ? (
-        <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} variant="book" />
+        <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : (
         <BookColumnHead />
       ))}
-      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-state={view === null ? "" : undefined}>{ladder}</div>
+      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-state={view === null ? "" : undefined}>
+        {ladder}
+        {expectedPanel.view.kind === "docked" && (
+          <ExpectedHistoryPanel
+            mode="docked"
+            session={expectedPanel.view.session}
+            previousClose={market.headPreviousClose}
+            dock={expectedPanel.view.dock}
+            sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
+            onClose={expectedPanel.onClosePanel}
+          />
+        )}
+        {expectedPanel.view.kind === "mini" && (
+          <ExpectedHistoryPanel
+            mode="mini"
+            session={expectedPanel.view.session}
+            previousClose={market.headPreviousClose}
+            onClose={expectedPanel.onClosePanel}
+          />
+        )}
+      </div>
       <LadderFooter
         className="mw-strip"
         testId="book-totals"
