@@ -57,10 +57,12 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(20);
+  expect(conditionChoices("")).toHaveLength(21);
   expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
   expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
-  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "traded_value_high", "surge"]);
+  expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["volume_high", "traded_value_high", "surge", "volume_percent"]);
+  expect(conditionChoices("거래량 %").map((choice) => choice.kind)).toEqual(["volume_percent"]);
+  expect(conditionChoices("%").map((choice) => choice.kind)).toEqual(["volume_percent"]);
   expect(conditionChoices("수급").map((choice) => choice.kind)).toEqual(["program_net_buy", "whale_net_buy", "vi_triggered"]);
   expect(conditionChoices("프로그램").map((choice) => choice.kind)).toEqual(["program_net_buy"]);
   expect(conditionChoices("고래").map((choice) => choice.kind)).toEqual(["whale_net_buy"]);
@@ -100,5 +102,14 @@ test("RSI·스토캐스틱·볼린저·일목의 세부 판정과 이동평균 �
     expect(markup).toContain(kind === "ma_alignment" ? "이평 더하기" : 'aria-label="조건 1 판정"');
     if (kind === "rsi") expect(markup).toContain('aria-label="조건 1 돌파 값"');
     if (kind === "bollinger") expect(markup).toContain('aria-label="조건 1 밴드"');
+  }
+});
+
+test("거래량 % 문장은 봉 주기에 맞춰 전일·전주·전월대비 거래량과 % 단위를 그린다", () => {
+  const base = changeKind(addCondition(draftOf(null)), 0, "volume_percent");
+  for (const [period, compare] of [["D", "전일대비"], ["W", "전주대비"], ["M", "전월대비"]] as const) {
+    const markup = markupOf(editCondition(base, { ...base.conditions[0]!, period }));
+    expect(markup).toContain(`<span>${compare} 거래량</span>`);
+    expect(markup).toMatch(/aria-label="조건 1 거래량 %"[^>]*>200<\/button>%<\/span><span>이상인<\/span>/);
   }
 });
