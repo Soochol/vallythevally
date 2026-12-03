@@ -23,6 +23,10 @@ export function hubViRoute(feed: Pick<HubFeed, "subscribe">): ViRoute {
   return {
     subscribe: (emit) =>
       feed.subscribe({ channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL }, (event) => {
+        if (event.type === "rejected" || (event.type === "link" && !event.live)) {
+          emit({ type: "vi_reset" });
+          return;
+        }
         if (event.type !== "frame" || event.frame.body.channel !== "vi") return;
         const { reset, rows } = event.frame.body.data;
         if (reset) {

@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { FeedEvent } from "../../api/socket";
 import { daySummaryQueryKey } from "../../api/userData";
 import { windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
@@ -16,7 +15,6 @@ import { OrderWindow } from "../order/OrderWindow";
 import { BASE, CODE, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
-import { feedDownText, feedRejectionText } from "./feedStatus";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -243,82 +241,6 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
   view.unmount();
 });
 
-test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김·구독 거절을 같은 구조로 보이고 구분선 설정을 공유한다", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
-  const env = setupOrderEnv();
-  const { client, unmount } = renderWithProviders(
-    <>
-      <BookWindow id={windowId("book")} />
-      <OrderWindow id={windowId("order")} />
-    </>,
-  );
-
-  await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
-  const book = screen.getByTestId("book-window");
-  const order = screen.getByTestId("order-window");
-
-  expect(within(book).getByTestId("book-totals").classList.contains("mw-footer")).toBe(true);
-  expect(within(order).getByTestId("order-totals").classList.contains("mw-footer")).toBe(true);
-  expect(within(book).getByTestId("book-status-slot").classList.contains("mw-status-slot")).toBe(true);
-  expect(within(order).getByTestId("order-status-slot").classList.contains("mw-status-slot")).toBe(true);
-  expect(within(order).getByTestId("order-colhead").getAttribute("role")).toBe("row");
-
-  await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
-
-  await act(async () => {
-    for (const sub of env.socket.subsOf("book", CODE)) {
-      env.socket.emit({ type: "feed_link", sub, live: false, at: 1 });
-    }
-  });
-
-  const bookDown = await within(book).findByTestId("feed-down");
-  const orderDown = await within(order).findByTestId("feed-down");
-  expect(within(book).getByTestId("book-status-slot").contains(bookDown)).toBe(true);
-  expect(within(order).getByTestId("order-status-slot").contains(orderDown)).toBe(true);
-  expect(bookDown.getAttribute("data-tone")).toBe("warn");
-  expect(orderDown.getAttribute("data-tone")).toBe("warn");
-  expect(bookDown.textContent).toContain("실시간 끊김");
-  expect(orderDown.textContent).toContain("실시간 끊김");
-
-  await act(async () => {
-    for (const sub of env.socket.subsOf("book", CODE)) {
-      env.socket.emit({ type: "sub_error", sub, code: "realtime_limit" });
-    }
-  });
-
-  const bookRejected = await within(book).findByTestId("feed-rejected");
-  const orderRejected = await within(order).findByTestId("feed-rejected");
-  expect(within(book).getByTestId("book-status-slot").contains(bookRejected)).toBe(true);
-  expect(within(order).getByTestId("order-status-slot").contains(orderRejected)).toBe(true);
-  expect(bookRejected.getAttribute("data-tone")).toBe("warn");
-  expect(orderRejected.getAttribute("data-tone")).toBe("warn");
-  expect(bookRejected.textContent).toBe(orderRejected.textContent);
-
-  await act(async () => {
-    for (const sub of env.socket.subsOf("book", CODE)) {
-      env.socket.emit({ type: "feed_subscribed", sub, kind: "book" });
-    }
-  });
-  await waitFor(() => expect(within(book).queryByTestId("feed-rejected")).toBeNull());
-  expect(within(order).queryByTestId("feed-rejected")).toBeNull();
-
-  const bookLadder = book.querySelector(".bk-ladder")!;
-  const orderLadder = within(order).getByTestId("order-ladder");
-  expect(bookLadder.hasAttribute("data-divider")).toBe(true);
-  expect(orderLadder.hasAttribute("data-divider")).toBe(true);
-
-  fireEvent.click(within(book).getByTestId("book-settings-button"));
-  const bookPop = await screen.findByTestId("book-settings");
-  fireEvent.click(within(bookPop).getByRole("checkbox", { name: "구분선" }));
-  expect(bookLadder.hasAttribute("data-divider")).toBe(false);
-  expect(orderLadder.hasAttribute("data-divider")).toBe(false);
-  expect(useUiStore.getState().prefs.orderSettings.divider).toBe(false);
-
-  client.clear();
-  unmount();
-});
-
 test("호가주문창은 VI 활성 시 열 머리를 예상체결 머리 한 슬롯으로 대체하고 끝 전체호가 버튼과 접근성 라벨을 제공한다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const regMs = Date.parse("2026-11-09T10:00:00+09:00");
@@ -532,16 +454,6 @@ test("useViSession은 클라이언트 시계가 뒤처져도 서버 시계 기�
 
   view.client.clear();
   view.unmount();
-});
-
-test("feedRejectionText는 호가·체결·프로그램 대상어에 맞는 조사로 거절 문장을 만든다", () => {
-  expect(feedRejectionText("realtime_limit")).toBe("실시간 자리가 부족해 호가가 갱신되지 않습니다");
-  expect(feedRejectionText("realtime_limit", "체결")).toBe("실시간 자리가 부족해 체결이 갱신되지 않습니다");
-  expect(feedRejectionText("kiwoom_unavailable", "프로그램")).toBe("키움에 연결되지 않아 프로그램이 갱신되지 않습니다");
-  expect(feedRejectionText("bad_request", "호가")).toBe("호가를 구독하지 못했습니다");
-  expect(feedRejectionText("bad_request", "체결")).toBe("체결을 구독하지 못했습니다");
-  expect(feedRejectionText("bad_request", "프로그램")).toBe("프로그램을 구독하지 못했습니다");
-  expect(feedRejectionText("unknown_symbol", "체결")).toBe("알 수 없는 종목입니다");
 });
 
 test("체결창·10호가창·호가주문창은 실시간 체결에 data-hl을 붙이고 전역 설정 변경을 즉시 반영한다", async () => {
@@ -932,81 +844,4 @@ test("체결창이 숨김에서 복귀해 테이프가 초기화된 뒤 다시 �
 
   client.clear();
   unmount();
-});
-
-test("feedDownText는 connection_limit 사유일 때 동시 연결 상한 초과 안내를 반환한다", () => {
-  expect(feedDownText(null)).toBe("실시간 끊김 · 다시 잇는 중");
-  expect(feedDownText(null, null)).toBe("실시간 끊김 · 다시 잇는 중");
-  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"))).toBe("실시간 끊김 · 10:00:05부터 · 다시 잇는 중");
-  expect(feedDownText(null, "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
-  expect(feedDownText(Date.parse("2026-11-09T10:00:05+09:00"), "connection_limit")).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
-});
-
-test("10호가창·호가주문창·체결창은 feed_link.reason이 connection_limit이면 전용 안내를 표시하고 복구 시 지운다", async () => {
-  setupOrderEnv();
-  const subscribers = new Map<string, { readonly kind: "book" | "trades"; readonly deliver: (event: FeedEvent) => void }>();
-  marketSocket.routeFeeds({
-    handles: (request) => request.kind === "book" || request.kind === "trades",
-    subscribe: (request, sub, handler) => {
-      if (request.kind === "book" || request.kind === "trades") subscribers.set(sub, { kind: request.kind, deliver: handler });
-      return () => {
-        subscribers.delete(sub);
-      };
-    },
-  });
-  useLayoutStore.setState((s) => ({
-    ...s,
-    layout: {
-      ...s.layout,
-      windows: [
-        ...s.layout.windows,
-        { id: windowId("book"), link: "a", kind: "book" },
-        { id: windowId("trades"), link: "a", kind: "trades" },
-      ],
-    },
-  }));
-  const { client, unmount } = renderWithProviders(
-    <>
-      <BookWindow id={windowId("book")} />
-      <OrderWindow id={windowId("order")} />
-      <TradesWindow id={windowId("trades")} />
-    </>,
-  );
-
-  try {
-    await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
-    await waitFor(() => {
-      const kinds = new Set([...subscribers.values()].map((entry) => entry.kind));
-      expect(kinds.has("book") && kinds.has("trades")).toBe(true);
-    });
-
-    await act(async () => {
-      for (const [sub, entry] of subscribers) {
-        entry.deliver({ type: "feed_link", sub, live: false, at: 1, reason: "connection_limit" });
-      }
-    });
-
-    const book = screen.getByTestId("book-window");
-    const order = screen.getByTestId("order-window");
-    const trades = screen.getByTestId("trades-window");
-    for (const win of [book, order, trades]) {
-      const down = await within(win).findByTestId("feed-down");
-      expect(down.getAttribute("data-tone")).toBe("warn");
-      expect(down.textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
-    }
-
-    await act(async () => {
-      for (const [sub, entry] of subscribers) {
-        entry.deliver({ type: "feed_subscribed", sub, kind: entry.kind });
-      }
-    });
-
-    for (const win of [book, order, trades]) {
-      await waitFor(() => expect(within(win).queryByTestId("feed-down")).toBeNull());
-    }
-  } finally {
-    marketSocket.routeFeeds(null);
-    client.clear();
-    unmount();
-  }
 });

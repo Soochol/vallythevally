@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
+import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { MarketSocket, type ViEvent } from "../api/socket";
+import { bindPublicViRoute } from "../stores/realtime";
 import { ViBook } from "../stores/viBook";
 import type { HubFeed } from "./client";
 import { VI_STREAM_SYMBOL } from "./frame";
@@ -100,5 +102,73 @@ describe("허브 VI 경로", () => {
 
     socket.routeVi(null);
     expect(sub.live).toBe(false);
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+  });
+
+  test("공개 모드에서 허브 link(live:false)나 rejected가 오면 ViBook의 active VI와 known을 초기화한다", () => {
+    const { feed, subs } = fakeFeed();
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const book = new ViBook(socket);
+    socket.serveWithoutSocket(1_795_000_000);
+    socket.routeVi(hubViRoute(feed));
+
+    const sub = subs[0]!;
+    sub.handler({ type: "frame", stream: sub.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [row()] } } } });
+    expect(book.isKnown()).toBe(true);
+    expect(book.get("005930", "krx")?.active).toBe(true);
+
+    sub.handler({ type: "link", stream: sub.ref, live: false, atMs: 1_795_000_050_000, reason: "connection_limit" });
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+
+    sub.handler({ type: "frame", stream: sub.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 2, body: { channel: "vi", data: { reset: true, rows: [row()] } } } });
+    expect(book.isKnown()).toBe(true);
+    sub.handler({ type: "rejected", stream: sub.ref, reason: "subscription_limit" });
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+  });
+
+  test("bindPublicViRoute는 로그아웃·미확인 상태에서는 VI:ALL을 구독하지 않고 로그인 시에만 연결한다", () => {
+    const { feed, subs } = fakeFeed();
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const book = new ViBook(socket);
+    socket.serveWithoutSocket(1_795_000_000);
+
+    let status: AccountStatus | null = null;
+    const listeners = new Set<(state: { readonly status: AccountStatus | null }) => void>();
+    const setStatus = (next: AccountStatus | null) => {
+      status = next;
+      for (const listener of listeners) listener({ status });
+    };
+    const stop = bindPublicViRoute(socket, feed, {
+      getState: () => ({ status }),
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+
+    expect(subs).toHaveLength(0);
+    setStatus({ state: "signed_out" });
+    expect(subs).toHaveLength(0);
+
+    setStatus({
+      state: "signed_in",
+      provider: "google",
+      accountId: "acc-1",
+      signedInAt: 1,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    });
+    expect(subs).toHaveLength(1);
+    expect(subs[0]!.live).toBe(true);
+    subs[0]!.handler({ type: "frame", stream: subs[0]!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [row()] } } } });
+    expect(book.get("005930", "krx")?.active).toBe(true);
+
+    setStatus({ state: "signed_out" });
+    expect(subs[0]!.live).toBe(false);
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+    stop();
   });
 });

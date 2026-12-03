@@ -5,10 +5,10 @@ use contract::ingest::DemandKey;
 use server::clock::Clock;
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::stream::KiwoomStream;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 
-use crate::broker::{BarWants, StreamSession, ViWants, forward, serves};
+use crate::broker::{BarWants, Normalizer, StreamSession, forward, serves};
 use crate::engine::{KeySession, SessionEvent, SessionFactory};
 use crate::expected::NxtListing;
 use crate::listing;
@@ -55,9 +55,10 @@ impl SessionFactory for KiwoomFactory {
         let (stream, stream_events) = KiwoomStream::spawn_market_lane(self.url.clone(), rest, self.clock.clone());
         let stream = Arc::new(stream);
         let wants = BarWants::default();
-        let vi_wants = ViWants::default();
-        forward(key.name.clone(), stream.clone(), stream_events, events, wants.clone(), vi_wants.clone(), self.listing.clone());
-        Box::new(StreamSession::new(stream, wants, vi_wants))
+        let vi_snapshot = Arc::new(Notify::new());
+        let normalizer = Normalizer::new(wants.clone(), self.listing.clone());
+        forward(key.name.clone(), stream.clone(), stream_events, events, normalizer, vi_snapshot.clone(), self.clock.clone());
+        Box::new(StreamSession::new(stream, wants, vi_snapshot))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {

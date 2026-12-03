@@ -238,6 +238,49 @@ fn market_data_keys_bind_the_new_channels_to_combined_and_vi_all() {
     assert_eq!(DemandKey::vi(), DemandKey { symbol: symbol(VI_STREAM_SYMBOL), channel: FeedChannel::Vi, venue: FeedVenue::Combined });
 }
 
+#[test]
+fn supported_stream_rules_reject_quote_and_validate_shapes() {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
+        for venue in FeedVenue::ALL {
+            assert!(is_supported_stream(channel, venue, &symbol("005930")));
+            assert!(!is_supported_stream(channel, venue, &symbol("IDX:001")));
+            assert!(!is_supported_stream(channel, venue, &symbol(VI_STREAM_SYMBOL)));
+        }
+    }
+    for venue in FeedVenue::ALL {
+        assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("005930")));
+        assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("IDX:001")));
+    }
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+        assert!(is_supported_stream(channel, FeedVenue::Combined, &symbol("005930")));
+        assert!(!is_supported_stream(channel, FeedVenue::Krx, &symbol("005930")));
+        assert!(!is_supported_stream(channel, FeedVenue::Nxt, &symbol("005930")));
+    }
+    assert!(is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &symbol("IDX:001")));
+    assert!(!is_supported_stream(FeedChannel::Index, FeedVenue::Krx, &symbol("IDX:001")));
+    assert!(is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &symbol(VI_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Vi, FeedVenue::Krx, &symbol(VI_STREAM_SYMBOL)));
+}
+
+#[test]
+fn broker_name_preserves_leading_utf8_bom() {
+    let frame = FeedFrame {
+        kind: FrameKind::Snapshot,
+        venue: FeedVenue::Combined,
+        symbol: SymbolId(1),
+        sequence: Sequence(1),
+        body: FeedBody::Brokers(BrokersState {
+            at_ms: 1_764_460_800_000,
+            sells: vec![BrokerRow { code: "001".into(), name: "\u{FEFF}키움증권".into(), cumulative_qty: 10, change_qty: 1 }],
+            buys: Vec::new(),
+            foreign_net: None,
+            foreign_change: None,
+        }),
+    };
+    let encoded = frame.to_bytes().unwrap();
+    assert_eq!(FeedFrame::decode(&encoded).unwrap(), frame);
+}
+
 fn account(byte: u8) -> AccountId {
     AccountId::from_bytes([byte; 16])
 }

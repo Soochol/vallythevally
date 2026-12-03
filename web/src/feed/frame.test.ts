@@ -132,5 +132,28 @@ describe("허브 이진 프레임", () => {
     for (const code of ["00593", "0059301", "한글"]) {
       expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 999, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [{ ...viRow, code }] } } })).toThrow(FrameEncodeError);
     }
+
+    const bomFrame = {
+      kind: "snapshot" as const,
+      venue: "combined" as const,
+      symbol: 1,
+      sequence: 1,
+      body: {
+        channel: "brokers" as const,
+        data: {
+          atMs: 1_764_460_800_000,
+          sells: [{ code: "001", name: "\uFEFF키움증권", cumulativeQty: 10, changeQty: 1 }],
+          buys: [],
+          foreignNet: null,
+          foreignChange: null,
+        },
+      },
+    };
+    expect(decodeFeedFrame(encodeFeedFrame(bomFrame))).toEqual(bomFrame);
+
+    expect(() => encodeFeedFrame({ kind: "bogus" as never, venue: "combined", symbol: 1, sequence: 1, body: { channel: "after_hours", data: { atMs: 1, totalAsk: 0, totalBid: 0 } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "bogus" as never, symbol: 1, sequence: 1, body: { channel: "after_hours", data: { atMs: 1, totalAsk: 0, totalBid: 0 } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [{ atMs: 1, price: 1, quantity: 1, side: "bogus" as never, venue: "unknown" }] } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [{ ...viRow, market: "bogus" as never }] } } })).toThrow(FrameEncodeError);
   });
 });

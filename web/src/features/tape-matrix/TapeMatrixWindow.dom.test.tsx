@@ -90,6 +90,48 @@ test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구�
   expect(screen.getByTestId("tape-card-035720").textContent).toContain("호가 대기 중");
 });
 
+test("호가 미니 그리드 카드는 connection_limit 끊김 시 전용 안내 문구를 표시한다", () => {
+  const retry = vi.fn();
+  const base: BookFeed = {
+    book: EMPTY_BOOK,
+    afterHours: null,
+    lastPrice: null,
+    previousClose: null,
+    dayPrices: { open: null, high: null, low: null },
+    connected: false,
+    downReason: "connection_limit",
+    rejected: null,
+    snapshotFailed: false,
+    retry,
+  };
+  feeds.set("005930", base);
+  feeds.set("000660", {
+    ...base,
+    book: {
+      phase: "live",
+      view: {
+        t: 1,
+        asks: [{ price: 70_100, quantity: 10, change: 0 }],
+        bids: [{ price: 70_000, quantity: 20, change: 0 }],
+        totalAsk: 10,
+        totalBid: 20,
+        expected: null,
+      },
+    },
+  });
+
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930", "000660"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("tape-disconnected-005930").textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+  expect(screen.getByTestId("tape-disconnected-000660").textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
+});
+
 test("화면 밖으로 나간 카드는 IntersectionObserver로 호가 구독을 일시 정지한다", () => {
   const callbacks = new Map<Element, IntersectionObserverCallback>();
   vi.stubGlobal(

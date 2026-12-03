@@ -1,39 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
 
 use contract::SymbolCode;
-use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, StreamKey, SymbolId, VI_STREAM_SYMBOL};
+pub use contract::feed::is_supported_stream;
+use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, StreamKey, SymbolId};
 use contract::ingest::{DemandKey, IngestEvent};
 
 use crate::outbox::{Outbound, Outbox};
 use crate::stream::{Delivery, Stream};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SymbolShape {
-    Stock,
-    Index,
-    ViAll,
-}
-
-fn symbol_shape(symbol: &SymbolCode) -> Option<SymbolShape> {
-    let text = symbol.as_str();
-    if text == VI_STREAM_SYMBOL {
-        return Some(SymbolShape::ViAll);
-    }
-    if let Some(code) = text.strip_prefix("IDX:") {
-        return (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(SymbolShape::Index);
-    }
-    (text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())).then_some(SymbolShape::Stock)
-}
-
-pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &SymbolCode) -> bool {
-    let Some(shape) = symbol_shape(symbol) else { return false };
-    match channel {
-        FeedChannel::Trades | FeedChannel::Book | FeedChannel::Quote | FeedChannel::Bars => shape == SymbolShape::Stock,
-        FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
-        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
-        FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
-    }
-}
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
 
@@ -202,7 +175,7 @@ impl Hub {
 
     pub fn flush(&mut self) -> Vec<ConnId> {
         let config = self.config;
-        self.streams.retain(|_, stream| stream.idle() <= config.idle_flushes);
+        self.streams.retain(|key, stream| key.channel == FeedChannel::Vi || stream.idle() <= config.idle_flushes);
         for (key, stream) in &mut self.streams {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }

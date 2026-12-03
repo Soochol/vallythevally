@@ -85,4 +85,38 @@ describe("탭 쪽 시세 허브", () => {
     h.send({ type: "socket", open: true });
     expect(opens).toEqual([false, true]);
   });
+
+  test("같은 탭에서 두 번째 창이 이미 구독 중인 스트림에 붙으면 subscribed·캐시 스냅샷·끊김 사유를 즉시 재전달한다", () => {
+    const h = harness();
+    const AFTER: StreamRef = { channel: "after_hours", venue: "combined", symbol: "005930" };
+    const first: HubEvent[] = [];
+    const second: HubEvent[] = [];
+    h.feed.subscribe(AFTER, (event) => first.push(event));
+    h.send({ type: "socket", open: true });
+    h.send({ type: "event", event: { type: "subscribed", stream: AFTER } });
+    h.send({
+      type: "event",
+      event: {
+        type: "frame",
+        stream: AFTER,
+        frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
+      },
+    });
+
+    h.feed.subscribe(AFTER, (event) => second.push(event));
+    expect(second).toEqual([
+      { type: "subscribed", stream: AFTER },
+      {
+        type: "frame",
+        stream: AFTER,
+        frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
+      },
+    ]);
+
+    h.send({ type: "event", event: { type: "link", stream: AFTER, live: false, atMs: 2_000, reason: "connection_limit" } });
+    h.send({ type: "socket", open: false });
+    const third: HubEvent[] = [];
+    h.feed.subscribe(AFTER, (event) => third.push(event));
+    expect(third).toEqual([{ type: "link", stream: AFTER, live: false, atMs: 2_000, reason: "connection_limit" }]);
+  });
 });

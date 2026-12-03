@@ -481,4 +481,59 @@ describe("끊김과 이어 받기", () => {
     advance(1);
     expect(a.ticketAsks()).toBe(2);
   });
+
+  test("마지막 보이는 탭이 가려졌다가 resumeAfter로 복귀해도 캐시가 유지되어 후발 탭에 전체 VI 스냅샷이 전달된다", () => {
+    const VI: StreamRef = { channel: "vi", venue: "combined", symbol: "VI:ALL" };
+    const rowA = { code: "005930", market: "krx" as const, active: true, direction: "up" as const, triggerPrice: 77_000, base: 70_000, triggeredAtMs: 1_000, releasedAtMs: null };
+    const rowB = { code: "000660", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 180_000, base: 200_000, triggeredAtMs: 2_000, releasedAtMs: null };
+    const a = new Tab();
+    state(a, true, [VI]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...VI, symbolId: 9, epoch: 11 });
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [rowA] } } });
+
+    state(a, false, [VI]);
+    state(a, true, [VI]);
+    socket().reply({ type: "subscribed", ...VI, symbolId: 9, epoch: 11 });
+
+    const b = new Tab();
+    state(b, true, [VI]);
+    expect(b.events().at(-1)).toEqual({
+      type: "frame",
+      stream: VI,
+      frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [rowA] } } },
+    });
+
+    socket().frame({ kind: "delta", venue: "combined", symbol: 9, sequence: 2, body: { channel: "vi", data: { reset: false, rows: [rowB] } } });
+    const c = new Tab();
+    state(c, true, [VI]);
+    expect(c.events().at(-1)).toEqual({
+      type: "frame",
+      stream: VI,
+      frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 2, body: { channel: "vi", data: { reset: true, rows: [rowA, rowB] } } },
+    });
+  });
+
+  test("4029 백오프 뒤 재시도가 티켓 실패나 비-4029 종료로 일반 재시도로 바뀌면 connection_limit 사유를 지운다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    expect(a.ticketAsks()).toBe(2);
+    hub.receive(a, { type: "ticket", grant: null });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+
+    advance(RECONNECT_DELAYS_MS[0]);
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next" } });
+    socket().on.close(1006, "");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+  });
 });

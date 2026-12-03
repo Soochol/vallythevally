@@ -393,7 +393,7 @@ describe("MarketSocket", () => {
     socket.routeVi(null);
     expect(stops).toBe(2);
     last().receive({ type: "vi_update", state });
-    expect(heard).toHaveLength(2);
+    expect(heard).toEqual([{ type: "vi_snapshot", states: [state] }, { type: "vi_reset" }, { type: "vi_update", state }]);
     off2();
   });
 });

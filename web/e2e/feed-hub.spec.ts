@@ -325,4 +325,15 @@ test.describe("확장 실시간 채널", () => {
     hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:01:05"), price: 72_300, quantity: 9, side: "buy", venue: "unknown" }] });
     await expect(rows(page).first()).toContainText("72,300");
   });
+
+  test("공개 모드 로그아웃 화면에서는 허브 연결과 입장권 발급을 시도하지 않는다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(null);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(page.getByTestId("landing")).toBeVisible();
+    expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/tickets")).toHaveLength(0);
+    expect(hub.connections).toHaveLength(0);
+    expect(hub.bindings).toHaveLength(0);
+    expect(hub.issued).toHaveLength(0);
+  });
 });

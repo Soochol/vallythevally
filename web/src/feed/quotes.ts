@@ -3,6 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import type { IndexState } from "../api/generated/contract/IndexState";
 import type { QuoteEvent, WatchRoute } from "../api/socket";
+import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { HubFeed } from "./client";
 
@@ -49,9 +50,15 @@ export function hubWatchRoute(feed: Pick<HubFeed, "subscribe">, rest: WatchRoute
       for (const code of indexes) {
         if (active.has(code)) continue;
         let baseCenti: number | undefined;
+        let baseDay: number | null = null;
         const stop = feed.subscribe({ channel: "index", venue: "combined", symbol: code }, (event) => {
           if (event.type !== "frame" || event.frame.body.channel !== "index") return;
           const data = event.frame.body.data;
+          const day = kstDay(Math.floor(data.atMs / 1000));
+          if (event.frame.kind === "snapshot" || (baseDay !== null && baseDay !== day)) {
+            baseCenti = undefined;
+          }
+          baseDay = day;
           const resolvedBase = baseCentiOf(data, baseCenti);
           if (resolvedBase === null) return;
           baseCenti = resolvedBase;
@@ -61,6 +68,12 @@ export function hubWatchRoute(feed: Pick<HubFeed, "subscribe">, rest: WatchRoute
         active.set(code, stop);
       }
       rest.watch(stocks, venue, emit);
+    },
+    stop: () => {
+      for (const stop of active.values()) stop();
+      active.clear();
+      currentEmit = null;
+      rest.stop();
     },
   };
 }

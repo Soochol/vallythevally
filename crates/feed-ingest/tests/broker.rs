@@ -8,16 +8,17 @@ use contract::feed::{
 };
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{BarWants, Normalizer, StreamSession, ViWants, desired_feeds, forward, serves};
+use feed_ingest::broker::{BarWants, Normalizer, StreamSession, desired_feeds, forward, serves};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
+use server::clock::Clock;
 use server::kiwoom::stream::KiwoomSeats;
 use server::market_source::stream::{
-    self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedTrade, MarketStream, RealProgramTrade, RealTick, SeatRules, StreamEvent,
-    StreamKind,
+    self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedQuote, ExpectedTrade, MarketStream, RealProgramTrade, RealTick, SeatRules,
+    StreamEvent, StreamKind,
 };
 use server::market_source::vi::{ViAlert, ViDirection as SourceViDirection, ViHistory, ViMarket as SourceViMarket, ViSignal};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Duration, sleep};
 
 fn received_at() -> KstTime {
@@ -231,9 +232,22 @@ impl MarketStream for Recording {
 
 type Lane = (KeyName, mpsc::Sender<StreamEvent>, watch::Receiver<DesiredFeeds>);
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct BrokerFactory {
     lanes: Arc<Mutex<Vec<Lane>>>,
+    clock: Clock,
+}
+
+impl Default for BrokerFactory {
+    fn default() -> Self {
+        BrokerFactory { lanes: Arc::new(Mutex::new(Vec::new())), clock: Clock::frozen(kst(9, 0, 0)) }
+    }
+}
+
+impl BrokerFactory {
+    fn with_clock(clock: Clock) -> BrokerFactory {
+        BrokerFactory { lanes: Arc::new(Mutex::new(Vec::new())), clock }
+    }
 }
 
 impl SessionFactory for BrokerFactory {
@@ -243,9 +257,10 @@ impl SessionFactory for BrokerFactory {
         self.lanes.lock().unwrap().push((key.name.clone(), stream_tx, desired.subscribe()));
         let stream = Arc::new(Recording::new(desired));
         let wants = BarWants::default();
-        let vi_wants = ViWants::default();
-        forward(key.name.clone(), stream.clone(), stream_rx, events, wants.clone(), vi_wants.clone(), NxtListing::default());
-        Box::new(StreamSession::new(stream, wants, vi_wants))
+        let vi_snapshot = Arc::new(Notify::new());
+        let normalizer = Normalizer::new(wants.clone(), NxtListing::default());
+        forward(key.name.clone(), stream.clone(), stream_rx, events, normalizer, vi_snapshot.clone(), self.clock.clone());
+        Box::new(StreamSession::new(stream, wants, vi_snapshot))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
@@ -331,7 +346,7 @@ async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
     let (stream_tx, stream_rx) = mpsc::channel(4);
     let (events, mut received) = mpsc::channel(4);
     let stream = Arc::new(Recording::new(watch::channel(DesiredFeeds::new()).0));
-    let task = forward(KeyName("live".into()), stream, stream_rx, events, BarWants::default(), ViWants::default(), NxtListing::default());
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, Normalizer::default(), Arc::new(Notify::new()), Clock::frozen(kst(9, 0, 0)));
     drop(stream_tx);
     task.await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
@@ -726,7 +741,7 @@ async fn live_triggers_vi_history_backfill_and_emits_reset_snapshot() {
         watch::channel(DesiredFeeds::new()).0,
         [Some(vec![backfill_alert])],
     ));
-    let task = forward(KeyName("live".into()), stream, stream_rx, events, BarWants::default(), ViWants::default(), NxtListing::default());
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, Normalizer::default(), Arc::new(Notify::new()), Clock::frozen(kst(9, 30, 0)));
 
     stream_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
     assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Live)));
@@ -809,5 +824,112 @@ async fn vi_failover_moves_ownership_to_spare_and_emits_reset_snapshot_immediate
     assert_eq!(
         out.try_recv().unwrap(),
         IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![expected_row] } }
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_periodic_tick_expires_vi_and_resets_at_midnight_without_events() {
+    let clock = Clock::frozen(kst(10, 0, 0));
+    let (stream_tx, stream_rx) = mpsc::channel(16);
+    let (events, mut received) = mpsc::channel(16);
+    let stream = Arc::new(Recording::new(watch::channel(DesiredFeeds::new()).0));
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, Normalizer::default(), Arc::new(Notify::new()), clock.clone());
+
+    let alert = vi_alert("005930", SourceViMarket::Krx, (10, 0, 0), None);
+    stream_tx.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: kst(10, 0, 1) }).await.unwrap();
+    let first = received.recv().await.unwrap();
+    assert!(matches!(first, (_, SessionEvent::Data(MarketData::Vi { reset: false, ref rows })) if rows.len() == 1 && rows[0].active));
+
+    clock.jump(301);
+    let expired = received.recv().await.unwrap();
+    assert!(matches!(expired, (_, SessionEvent::Data(MarketData::Vi { reset: false, ref rows })) if rows.len() == 1 && !rows[0].active));
+
+    clock.jump(14 * 3600);
+    let midnight = received.recv().await.unwrap();
+    assert_eq!(midnight, (KeyName("live".into()), SessionEvent::Data(MarketData::Vi { reset: true, rows: Vec::new() })));
+
+    drop(stream_tx);
+    task.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn vi_failover_settles_expired_and_previous_day_rows_before_snapshot() {
+    let clock = Clock::frozen(kst(10, 0, 0));
+    let factory = BrokerFactory::with_clock(clock.clone());
+    let (outlet, mut out) = mpsc::channel(64);
+    let keys = vec![
+        KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 },
+        KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 },
+    ];
+    let (_commands, _task) = spawn(IngestConfig::default(), keys, factory.clone(), outlet);
+    sleep(Duration::from_millis(1)).await;
+    let _ = out.try_recv().unwrap();
+
+    let (live, _) = factory.lane("live");
+    let (spare, _) = factory.lane("spare");
+    let alert = vi_alert("005930", SourceViMarket::Krx, (10, 0, 0), None);
+    spare.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: kst(10, 0, 1) }).await.unwrap();
+    sleep(Duration::from_millis(1)).await;
+
+    clock.jump(301);
+    live.send(StreamEvent::Halted).await.unwrap();
+    sleep(Duration::from_millis(1)).await;
+
+    let mut snapshots = Vec::new();
+    while let Ok(event) = out.try_recv() {
+        if let IngestEvent::Data { data: MarketData::Vi { reset: true, rows } } = event {
+            snapshots.push(rows);
+        }
+    }
+    let last = snapshots.last().expect("예비 키 승계 스냅샷이 와야 한다");
+    assert_eq!(last.len(), 1);
+    assert!(!last[0].active, "만료된 VI가 active:true로 되살아나면 안 된다");
+}
+
+#[test]
+fn kst_day_rollover_clears_nxt_seen_so_delisted_stock_stops_routing_to_nxt() {
+    let listing = NxtListing::default();
+    let mut normalizer = Normalizer::new(BarWants::default(), listing.clone());
+
+    let day1_nxt_tick = StreamEvent::Tick {
+        tick: RealTick {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(10, 0, 0).unwrap(),
+            price: won_price(71_500),
+            qty: Volume(1),
+            side: Some(stream::TradeSide::Buy),
+            exchange: Some(Exchange::Nxt),
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            day: None,
+        },
+        received_at: kst(10, 0, 1),
+    };
+    let _ = normalizer.push(day1_nxt_tick);
+
+    listing.replace(Vec::new());
+    let day2 = KstDate::new(2026, 12, 1).unwrap();
+    let day2_at = |h, m, s| KstTime::from_kst_civil(day2, TimeOfDay::hms(h, m, s).unwrap());
+    let mut nxt_book = plain_book(Venue::Nxt, (15, 31, 0), None);
+    if let StreamEvent::Book { ref mut received_at, ref mut book } = nxt_book {
+        *received_at = day2_at(15, 31, 0);
+        book.asks = [None; stream::BOOK_DEPTH];
+    }
+    let _ = normalizer.push(nxt_book);
+
+    let expected = StreamEvent::Expected {
+        quote: ExpectedQuote {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(15, 32, 0).unwrap(),
+            price: won_price(71_600),
+            change_centi: 0,
+            expected_qty: Volume(50),
+        },
+        received_at: day2_at(15, 32, 0),
+    };
+    let events = normalizer.push(expected);
+    assert!(
+        !events.iter().any(|event| matches!(event, SessionEvent::Data(MarketData::Book { venue: FeedVenue::Nxt, .. }))),
+        "전날 nxt_seen이 다음 날까지 남아 NXT로 라우팅되면 안 된다: {events:?}"
     );
 }

@@ -63,8 +63,7 @@ export class ViBook {
     for (const listener of this.knownListeners) listener();
   }
 
-  private onConnection(connection: Connection): void {
-    if (connection.socket === "open") return;
+  private clear(): void {
     this.setKnown(false);
     const cleared = new Set<SymbolCode>();
     for (const market of MARKETS) {
@@ -73,6 +72,11 @@ export class ViBook {
       bucket.clear();
     }
     for (const code of cleared) this.notify(code);
+  }
+
+  private onConnection(connection: Connection): void {
+    if (connection.socket === "open") return;
+    this.clear();
   }
 
   private onEvent(event: ViEvent): void {
@@ -112,6 +116,9 @@ export class ViBook {
         this.setKnown(true);
         return;
       }
+      case "vi_reset":
+        this.clear();
+        return;
       case "vi_expected_snapshot":
         return;
     }

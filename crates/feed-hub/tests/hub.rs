@@ -529,7 +529,6 @@ fn latest_channels_collapse_within_a_batch_and_skip_intermediate_frames_when_lag
     hub.client_message(ConnId(1), subscribe(FeedChannel::Index, "IDX:001", None));
     hub.client_message(ConnId(1), subscribe(FeedChannel::Brokers, "005930", None));
     hub.client_message(ConnId(1), subscribe(FeedChannel::AfterHours, "005930", None));
-    hub.client_message(ConnId(1), subscribe(FeedChannel::Quote, "005930", None));
     drain(&outbox);
 
     let mut received = Vec::new();
@@ -560,22 +559,6 @@ fn latest_channels_collapse_within_a_batch_and_skip_intermediate_frames_when_lag
                     state: AfterHoursState { at_ms: i64::from(value), total_ask: u64::from(value), total_bid: u64::from(value) * 2 },
                 },
             });
-            hub.ingest(IngestEvent::Data {
-                data: MarketData::Quote {
-                    symbol: code("005930"),
-                    venue: FeedVenue::Combined,
-                    state: QuoteState {
-                        at_ms: i64::from(value),
-                        price: 70_000 + value,
-                        previous_close: 70_000,
-                        open: 70_000,
-                        high: 70_000 + value,
-                        low: 70_000,
-                        volume: u64::from(value),
-                        traded_won: u64::from(value) * 70_000,
-                    },
-                },
-            });
         }
         hub.flush();
         if step % 10 == 0 {
@@ -585,14 +568,13 @@ fn latest_channels_collapse_within_a_batch_and_skip_intermediate_frames_when_lag
     hub.flush();
     received.extend(frames(drain(&outbox)));
 
-    for channel in [FeedChannel::Index, FeedChannel::Brokers, FeedChannel::AfterHours, FeedChannel::Quote] {
+    for channel in [FeedChannel::Index, FeedChannel::Brokers, FeedChannel::AfterHours] {
         let per_channel: Vec<&FeedFrame> = received.iter().filter(|frame| frame.key().channel == channel).collect();
         assert!(!per_channel.is_empty() && per_channel.len() < 20, "{channel:?}: {}", per_channel.len());
         match &per_channel.last().unwrap().body {
             FeedBody::Index(state) => assert_eq!(state.level_centi, 250_201),
             FeedBody::Brokers(state) => assert_eq!(state.sells[0].cumulative_qty, 201),
             FeedBody::AfterHours(state) => assert_eq!((state.total_ask, state.total_bid), (201, 402)),
-            FeedBody::Quote(state) => assert_eq!(state.price, 70_201),
             other => panic!("{other:?}"),
         }
     }
@@ -727,6 +709,7 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
         (FeedChannel::Trades, FeedVenue::Combined, "IDX:001"),
         (FeedChannel::Book, FeedVenue::Combined, VI_STREAM_SYMBOL),
         (FeedChannel::Bars, FeedVenue::Combined, "12345"),
+        (FeedChannel::Quote, FeedVenue::Combined, "005930"),
         (FeedChannel::Quote, FeedVenue::Krx, "IDX:001"),
     ];
     for (channel, venue, symbol) in rejected {
@@ -763,11 +746,14 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
 
 #[test]
 fn supported_stream_allowlist_covers_all_channels_and_venues() {
-    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Quote, FeedChannel::Bars] {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
         for venue in FeedVenue::ALL {
             assert!(feed_hub::is_supported_stream(channel, venue, &code("005930")));
             assert!(feed_hub::is_supported_stream(channel, venue, &code("03481K")));
         }
+    }
+    for venue in FeedVenue::ALL {
+        assert!(!feed_hub::is_supported_stream(FeedChannel::Quote, venue, &code("005930")));
     }
     for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
         assert!(feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code("005930")));
@@ -777,4 +763,42 @@ fn supported_stream_allowlist_covers_all_channels_and_venues() {
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:001")));
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:101")));
     assert!(feed_hub::is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)));
+}
+
+#[test]
+fn vi_stream_survives_idle_eviction_and_keeps_earlier_rows_in_snapshot() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 2, ..config() });
+    let first = vi_row("005930", ViMarket::Krx, true);
+    let second = vi_row("000660", ViMarket::Nxt, true);
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![first.clone()] } });
+    hub.flush();
+
+    for _ in 0..5 {
+        hub.flush();
+    }
+    assert_eq!(hub.streams(), 1);
+
+    let late = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&late);
+    hub.flush();
+    let initial = frames(drain(&late));
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].kind, FrameKind::Snapshot);
+    assert_eq!(initial[0].body, FeedBody::Vi(ViFrame { reset: true, rows: vec![first.clone()] }));
+
+    hub.disconnect(ConnId(1));
+    for _ in 0..5 {
+        hub.flush();
+    }
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![second.clone()] } });
+    hub.flush();
+
+    let after_delta = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&after_delta);
+    hub.flush();
+    let combined = frames(drain(&after_delta));
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].body, FeedBody::Vi(ViFrame { reset: true, rows: vec![second, first] }));
 }

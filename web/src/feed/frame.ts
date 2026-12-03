@@ -52,7 +52,7 @@ const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
 const VI_MARKETS: readonly ViMarket[] = ["krx", "nxt"];
 const VI_DIRECTIONS: readonly (ViDirection | null)[] = [null, "up", "down"];
 
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const UTF8_ENCODER = new TextEncoder();
 
 export class FrameDecodeError extends Error {}
@@ -62,6 +62,12 @@ function tag<T>(table: readonly T[], value: number, offset: number, field: strin
   const found = table[value - offset];
   if (found === undefined) throw new FrameDecodeError(`${field} 값 ${value}을 모른다`);
   return found;
+}
+
+function tagIndex<T>(table: readonly T[], value: T, offset: number, field: string): number {
+  const index = table.indexOf(value);
+  if (index < 0) throw new FrameEncodeError(`${field} 값 ${String(value)}을 모른다`);
+  return index + offset;
 }
 
 function isAsciiBytes(bytes: Uint8Array): boolean {
@@ -386,8 +392,8 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
             w.i64(print.atMs);
             w.u32(print.price);
             w.u32(print.quantity);
-            w.u8(SIDES.indexOf(print.side));
-            w.u8(PRINT_VENUES.indexOf(print.venue));
+            w.u8(tagIndex(SIDES, print.side, 0, "side"));
+            w.u8(tagIndex(PRINT_VENUES, print.venue, 0, "printVenue"));
           }
         },
       };
@@ -536,9 +542,9 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
               (row.triggeredAtMs !== null ? VI_FLAG_TRIGGERED_AT_MS : 0) |
               (row.releasedAtMs !== null ? VI_FLAG_RELEASED_AT_MS : 0);
             w.bytes(code);
-            w.u8(VI_MARKETS.indexOf(row.market) + 1);
+            w.u8(tagIndex(VI_MARKETS, row.market, 1, "viMarket"));
             w.u8(row.active ? 1 : 0);
-            w.u8(VI_DIRECTIONS.indexOf(row.direction));
+            w.u8(tagIndex(VI_DIRECTIONS, row.direction, 0, "viDirection"));
             w.u8(flags);
             w.u32(row.triggerPrice ?? 0);
             w.u32(row.base ?? 0);
@@ -560,9 +566,9 @@ export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
   const out = new Uint8Array(FEED_HEADER_BYTES + prepared.size);
   const w = new Writer(out);
   w.u8(FEED_FRAME_VERSION);
-  w.u8(KINDS.indexOf(frame.kind) + 1);
-  w.u8(CHANNELS.indexOf(frame.body.channel) + 1);
-  w.u8(VENUES.indexOf(frame.venue));
+  w.u8(tagIndex(KINDS, frame.kind, 1, "kind"));
+  w.u8(tagIndex(CHANNELS, frame.body.channel, 1, "channel"));
+  w.u8(tagIndex(VENUES, frame.venue, 0, "venue"));
   w.u32(frame.symbol);
   w.u64(frame.sequence);
   prepared.write(w);

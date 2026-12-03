@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
-import type { QuoteEvent, WatchRoute } from "../api/socket";
+import { MarketSocket, type QuoteEvent, type WatchRoute } from "../api/socket";
 import type { HubFeed } from "./client";
 import type { HubEvent, StreamRef } from "./protocol";
 import { hubWatchRoute, indexQuote } from "./quotes";
@@ -59,6 +59,7 @@ describe("허브 관심종목 경로", () => {
       watch: (symbols, venue) => {
         restCalls.push({ symbols: [...symbols], venue });
       },
+      stop: () => {},
     };
     const emitted: QuoteEvent[] = [];
     const route = hubWatchRoute(feed, rest);
@@ -104,5 +105,57 @@ describe("허브 관심종목 경로", () => {
     expect(restCalls.at(-1)).toEqual({ symbols: [], venue: "nxt" });
     route.watch([], "nxt", (event) => emitted.push(event));
     expect(subs[0]!.live).toBe(false);
+  });
+
+  test("스냅샷 재수신이나 KST 날짜 변경 시 이전 기준가를 버리고, routeWatch 교체·해제 시 이전 구독과 REST 타이머를 정리한다", () => {
+    const { feed, subs } = fakeFeed();
+    let restStopped = 0;
+    const rest: WatchRoute = {
+      watch: () => {},
+      stop: () => {
+        restStopped += 1;
+      },
+    };
+    const route = hubWatchRoute(feed, rest);
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const received: QuoteEvent[] = [];
+    socket.onQuotes((event) => received.push(event));
+    socket.setWatch(["IDX:001", "005930"], "combined");
+    socket.routeWatch(route);
+
+    const kospi = subs[0]!;
+    const day1 = Date.parse("2026-11-09T10:00:00+09:00");
+    const day2 = Date.parse("2026-11-10T09:00:01+09:00");
+    kospi.handler({
+      type: "frame",
+      stream: kospi.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "index", data: { atMs: day1, levelCenti: 250_000, changeCenti: 1_000, cumulativeVolume: 10 } } },
+    });
+    expect(received).toHaveLength(1);
+
+    kospi.handler({
+      type: "frame",
+      stream: kospi.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "index", data: { atMs: day2, levelCenti: 255_000, changeCenti: null, cumulativeVolume: 20 } } },
+    });
+    expect(received).toHaveLength(1);
+
+    kospi.handler({
+      type: "frame",
+      stream: kospi.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 3, body: { channel: "index", data: { atMs: day2 + 1_000, levelCenti: 255_000, changeCenti: 500, cumulativeVolume: 25 } } },
+    });
+    expect(received).toHaveLength(2);
+
+    kospi.handler({
+      type: "frame",
+      stream: kospi.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 4, body: { channel: "index", data: { atMs: day2 + 2_000, levelCenti: 255_100, changeCenti: null, cumulativeVolume: 30 } } },
+    });
+    expect(received).toHaveLength(2);
+
+    socket.routeWatch(null);
+    expect(kospi.live).toBe(false);
+    expect(restStopped).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import type { BrokerDay } from "../../api/brokers";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { BrokerDaySource } from "../../api/generated/BrokerDaySource";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -21,6 +22,7 @@ export interface BrokerDaySnapshot {
   readonly state: BrokerState;
   readonly gaps: readonly (readonly [UnixSeconds, UnixSeconds])[];
   readonly failed: boolean;
+  readonly downReason?: FeedCloseReason | null;
 }
 
 export interface TodayBrokerFeedDeps {
@@ -138,6 +140,7 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
   let unsubscribeLive: (() => void) | null = null;
   let frameId: number | null = null;
   let pendingLive: BrokerEvent[] = [];
+  let downReason: FeedCloseReason | null = null;
 
   const emit = (next: BrokerDaySnapshot) => {
     if (next === current) return;
@@ -174,6 +177,7 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
     inFlight = false;
     paused = false;
     cursor = "";
+    downReason = null;
     stopLive();
   };
 
@@ -190,20 +194,22 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       if (batch.length === 0) return;
       pendingLive = [];
       liveState = reduceBrokerEvents(liveState, batch);
-      emit({ mode: "live", date: null, source: "none", state: liveState, gaps: EMPTY_BROKER_GAPS, failed: current.failed });
+      emit({ mode: "live", date: null, source: "none", state: liveState, gaps: EMPTY_BROKER_GAPS, failed: current.failed, downReason });
     });
   };
 
   const startLive = (expectedSession: number, preserveFallback: boolean) => {
     stopLive();
+    downReason = null;
     if (!preserveFallback) {
-      emit({ mode: "live", date: null, source: "none", state: liveState, gaps: EMPTY_BROKER_GAPS, failed: false });
+      emit({ mode: "live", date: null, source: "none", state: liveState, gaps: EMPTY_BROKER_GAPS, failed: false, downReason: null });
       if (hadLiveSubscription) enqueueLive({ type: "resync" });
       hadLiveSubscription = true;
     }
     unsubscribeLive = deps.subscribeLive(code, (event) => {
       if (disposed || sessionId !== expectedSession) return;
       if (event.type === "feed_brokers") {
+        downReason = null;
         if (recheckingFallback) {
           recheckingFallback = false;
           clearPollTimer();
@@ -216,12 +222,19 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       } else if (current.mode === "fallback") {
         return;
       } else if (event.type === "feed_link") {
+        const nextReason = event.live ? null : (event.reason ?? null);
+        downReason = nextReason;
         enqueueLive({ type: "link", live: event.live });
+        if (current.mode === "live" && (current.downReason ?? null) !== nextReason) {
+          emit({ ...current, downReason: nextReason });
+        }
       } else if (event.type === "resync") {
+        downReason = null;
         enqueueLive({ type: "resync" });
       } else if (event.type === "feed_subscribed") {
-        if (current.mode === "live" && current.failed) {
-          emit({ ...current, failed: false });
+        downReason = null;
+        if (current.mode === "live" && (current.failed || current.downReason != null)) {
+          emit({ ...current, failed: false, downReason: null });
         }
       } else if (event.type === "sub_error") {
         if (current.mode === "live" && !current.failed) {

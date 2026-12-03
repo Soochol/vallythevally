@@ -50,6 +50,7 @@ interface Upstream {
   cursor: Cursor | null;
   cache: FeedBody | null;
   symbolId: number | null;
+  limitNotified: boolean;
 }
 
 type Link =
@@ -77,7 +78,7 @@ function nextVi(cache: ViFrame | null, incoming: ViFrame): ViFrame {
   return { reset: true, rows: [...byKey.values()] };
 }
 
-function nextCache(cache: FeedBody | null, frame: { kind: FrameKind; body: FeedBody }): FeedBody {
+export function nextFeedCache(cache: FeedBody | null, frame: { kind: FrameKind; body: FeedBody }): FeedBody {
   const { body } = frame;
   switch (body.channel) {
     case "vi":
@@ -167,10 +168,11 @@ export class FeedHub {
   }
 
   private watch(port: TabPort, id: StreamId, ref: StreamRef): void {
-    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, cursor: null, cache: null, symbolId: null };
+    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, cursor: null, cache: null, symbolId: null, limitNotified: false };
     this.streams.set(id, stream);
     stream.watchers++;
     if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
+      stream.limitNotified = true;
       port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit" } });
     }
     if (stream.watchers === 1) {
@@ -190,10 +192,13 @@ export class FeedHub {
     if (!stream) return;
     stream.watchers = Math.max(0, stream.watchers - 1);
     if (stream.watchers > 0) return;
-    if (!keepCursor) stream.cursor = null;
+    stream.limitNotified = false;
+    if (!keepCursor) {
+      stream.cursor = null;
+      stream.cache = null;
+    }
     if (stream.sent && this.link.kind === "socket" && this.link.open) this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
     stream.sent = false;
-    stream.cache = null;
     if (stream.cursor === null) this.streams.delete(id);
   }
 
@@ -261,6 +266,13 @@ export class FeedHub {
   }
 
   private retry(): void {
+    const atMs = this.deps.now();
+    for (const stream of this.streams.values()) {
+      if (stream.watchers > 0 && stream.limitNotified) {
+        stream.limitNotified = false;
+        this.emit(stream.ref, { type: "link", stream: stream.ref, live: false, atMs });
+      }
+    }
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
     this.attempt++;
     this.retryAfter(delay);
@@ -300,14 +312,19 @@ export class FeedHub {
     this.bySymbolId.clear();
     for (const [id, stream] of [...this.streams]) {
       const wasLive = stream.sent && stream.epoch !== null;
+      const notifyLimit = closeReason === "connection_limit";
+      const clearLimit = !notifyLimit && stream.limitNotified;
       stream.sent = false;
       stream.epoch = null;
       stream.symbolId = null;
-      if (stream.watchers > 0 && (wasLive || closeReason === "connection_limit")) {
-        const event: HubEvent = closeReason === "connection_limit"
+      if (stream.watchers > 0 && (wasLive || notifyLimit || clearLimit)) {
+        stream.limitNotified = notifyLimit;
+        const event: HubEvent = notifyLimit
           ? { type: "link", stream: stream.ref, live: false, atMs, reason: "connection_limit" }
           : { type: "link", stream: stream.ref, live: false, atMs };
         this.emit(stream.ref, event);
+      } else {
+        stream.limitNotified = false;
       }
       if (stream.watchers === 0) this.streams.delete(id);
     }
@@ -332,9 +349,13 @@ export class FeedHub {
       case "subscribed": {
         const stream = this.streams.get(streamId(message));
         if (!stream || !stream.sent) return;
-        if (stream.cursor && stream.cursor.epoch !== message.epoch) stream.cursor = null;
+        if (stream.cursor && stream.cursor.epoch !== message.epoch) {
+          stream.cursor = null;
+          stream.cache = null;
+        }
         stream.epoch = message.epoch;
         stream.symbolId = message.symbolId;
+        stream.limitNotified = false;
         this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), streamId(message));
         this.emit(stream.ref, { type: "subscribed", stream: stream.ref });
         return;
@@ -371,7 +392,7 @@ export class FeedHub {
     const stale = frame.kind === "delta" && stream.cursor !== null && stream.cursor.epoch === stream.epoch && frame.sequence <= stream.cursor.sequence;
     if (stale) return;
     stream.cursor = { epoch: stream.epoch, sequence: frame.sequence };
-    stream.cache = nextCache(stream.cache, frame);
+    stream.cache = nextFeedCache(stream.cache, frame);
     this.emit(stream.ref, { type: "frame", stream: stream.ref, frame });
   }
 

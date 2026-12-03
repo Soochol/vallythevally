@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use axum::body::Bytes;
 use contract::feed::{
-    AfterHoursState, BookState, BrokersState, FeedBody, FeedChannel, FeedFrame, FrameKind, IndexState, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME,
-    MinuteBar, MinuteBars, ProgramRow, QuoteState, Sequence, StreamKey, TradePrint, ViFrame, ViMarket, ViRow,
+    FeedBody, FeedChannel, FeedFrame, FrameKind, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MinuteBar, MinuteBars, ProgramRow, Sequence, StreamKey,
+    TradePrint, ViFrame, ViMarket, ViRow,
 };
 use contract::ingest::MarketData;
 
@@ -54,24 +54,14 @@ enum AppendState {
     Program(AppendBuffer<ProgramRow>),
 }
 
-#[derive(Debug, Clone)]
-enum LatestValue {
-    Book(BookState),
-    Quote(QuoteState),
-    Index(IndexState),
-    Brokers(BrokersState),
-    AfterHours(AfterHoursState),
-}
-
-impl LatestValue {
-    fn into_body(self) -> FeedBody {
-        match self {
-            LatestValue::Book(state) => FeedBody::Book(state),
-            LatestValue::Quote(state) => FeedBody::Quote(state),
-            LatestValue::Index(state) => FeedBody::Index(state),
-            LatestValue::Brokers(state) => FeedBody::Brokers(state),
-            LatestValue::AfterHours(state) => FeedBody::AfterHours(state),
-        }
+fn latest_body(data: MarketData) -> Option<FeedBody> {
+    match data {
+        MarketData::Book { state, .. } => Some(FeedBody::Book(state)),
+        MarketData::Quote { state, .. } => Some(FeedBody::Quote(state)),
+        MarketData::Index { state, .. } => Some(FeedBody::Index(state)),
+        MarketData::Brokers { state, .. } => Some(FeedBody::Brokers(state)),
+        MarketData::AfterHours { state, .. } => Some(FeedBody::AfterHours(state)),
+        _ => None,
     }
 }
 
@@ -79,7 +69,7 @@ impl LatestValue {
 enum StreamState {
     Append(AppendState),
     Latest {
-        value: Option<LatestValue>,
+        value: Option<FeedBody>,
         pending: bool,
     },
     Bars {
@@ -116,25 +106,11 @@ impl StreamState {
         match (self, data) {
             (StreamState::Append(AppendState::Trades(buffer)), MarketData::Trades { prints, .. }) => buffer.push(prints),
             (StreamState::Append(AppendState::Program(buffer)), MarketData::Program { rows, .. }) => buffer.push(rows),
-            (StreamState::Latest { value, pending }, MarketData::Book { state, .. }) => {
-                *value = Some(LatestValue::Book(state));
-                *pending = true;
-            }
-            (StreamState::Latest { value, pending }, MarketData::Quote { state, .. }) => {
-                *value = Some(LatestValue::Quote(state));
-                *pending = true;
-            }
-            (StreamState::Latest { value, pending }, MarketData::Index { state, .. }) => {
-                *value = Some(LatestValue::Index(state));
-                *pending = true;
-            }
-            (StreamState::Latest { value, pending }, MarketData::Brokers { state, .. }) => {
-                *value = Some(LatestValue::Brokers(state));
-                *pending = true;
-            }
-            (StreamState::Latest { value, pending }, MarketData::AfterHours { state, .. }) => {
-                *value = Some(LatestValue::AfterHours(state));
-                *pending = true;
+            (StreamState::Latest { value, pending }, data) => {
+                if let Some(body) = latest_body(data) {
+                    *value = Some(body);
+                    *pending = true;
+                }
             }
             (StreamState::Bars { bars: stored, covered_from_ms, pending }, MarketData::Bars { bars, .. }) => {
                 if *covered_from_ms != Some(bars.covered_from_ms) {
@@ -174,7 +150,7 @@ impl StreamState {
                 if !std::mem::take(pending) {
                     return Vec::new();
                 }
-                value.clone().map(|latest| vec![latest.into_body()]).unwrap_or_default()
+                value.clone().into_iter().collect()
             }
             StreamState::Bars { covered_from_ms, pending, .. } => {
                 if pending.is_empty() {
@@ -199,7 +175,7 @@ impl StreamState {
         match self {
             StreamState::Append(AppendState::Trades(buffer)) => vec![FeedBody::Trades(buffer.snapshot(MAX_TRADES_PER_FRAME))],
             StreamState::Append(AppendState::Program(buffer)) => vec![FeedBody::Program(buffer.snapshot(MAX_PROGRAM_ROWS_PER_FRAME))],
-            StreamState::Latest { value, .. } => value.clone().map(|latest| vec![latest.into_body()]).unwrap_or_default(),
+            StreamState::Latest { value, .. } => value.clone().into_iter().collect(),
             StreamState::Bars { bars, covered_from_ms, .. } => {
                 let Some(covered_from_ms) = *covered_from_ms else { return Vec::new() };
                 vec![FeedBody::Bars(MinuteBars { covered_from_ms, bars: bars.values().copied().collect() })]

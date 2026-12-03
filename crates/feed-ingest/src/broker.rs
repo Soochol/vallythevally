@@ -4,14 +4,17 @@ use std::sync::{Arc, Mutex};
 use contract::{Broker, SymbolCode};
 use contract::feed::{
     AfterHoursState, BookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MinuteBar,
-    MinuteBars, PrintVenue, ProgramRow, TradePrint, TradeSide, VI_STREAM_SYMBOL,
+    MinuteBars, PrintVenue, ProgramRow, TradePrint, TradeSide, is_supported_stream,
 };
 use contract::ingest::{DemandKey, MarketData};
 use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue, Volume};
+use server::clock::Clock;
 use server::market_source::stream::{self, BookSnapshot, DesiredFeeds, Exchange, MarketStream, StreamEvent, StreamKind};
 use server::market_source::vi::ViAlert;
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
+
+const VI_SETTLE_TICK_SECS: i64 = 5;
 
 use crate::engine::{BlockReason, KeySession, SessionEvent};
 use crate::expected::{ExpectedCarry, NxtListing};
@@ -34,16 +37,13 @@ fn feed_venue(venue: Venue) -> FeedVenue {
 }
 
 pub fn serves(broker: Broker, key: &DemandKey) -> bool {
+    if !is_supported_stream(key.channel, key.venue, &key.symbol) {
+        return false;
+    }
     match key.channel {
-        FeedChannel::Vi => broker == Broker::Kiwoom && key.venue == FeedVenue::Combined && key.symbol.as_str() == VI_STREAM_SYMBOL,
-        FeedChannel::Index => broker == Broker::Kiwoom && key.venue == FeedVenue::Combined && matches!(Symbol::parse(key.symbol.as_str()), Ok(Symbol::Index(_))),
-        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => {
-            broker == Broker::Kiwoom && key.venue == FeedVenue::Combined && matches!(Symbol::parse(key.symbol.as_str()), Ok(Symbol::Stock(_)))
-        }
-        FeedChannel::Book => matches!(Symbol::parse(key.symbol.as_str()), Ok(Symbol::Stock(_))),
-        FeedChannel::Trades | FeedChannel::Bars => {
-            matches!(Symbol::parse(key.symbol.as_str()), Ok(Symbol::Stock(_))) && (key.venue == FeedVenue::Combined || broker == Broker::Kiwoom)
-        }
+        FeedChannel::Book => true,
+        FeedChannel::Trades | FeedChannel::Bars => key.venue == FeedVenue::Combined || broker == Broker::Kiwoom,
+        FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
         FeedChannel::Quote => false,
     }
 }
@@ -157,45 +157,6 @@ impl BarWants {
     }
 }
 
-#[derive(Debug, Default)]
-struct ViOwnership {
-    owned: bool,
-    snapshot_needed: bool,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct ViWants {
-    state: Arc<Mutex<ViOwnership>>,
-    notify: Arc<Notify>,
-}
-
-impl ViWants {
-    pub fn replace(&self, desired: &BTreeSet<DemandKey>) {
-        let now_owned = desired.contains(&DemandKey::vi());
-        let newly_owned = {
-            let mut state = self.state.lock().expect("VI 수요 잠금");
-            let newly_owned = now_owned && !state.owned;
-            state.owned = now_owned;
-            if newly_owned {
-                state.snapshot_needed = true;
-            }
-            newly_owned
-        };
-        if newly_owned {
-            self.notify.notify_one();
-        }
-    }
-
-    fn take_snapshot_request(&self) -> bool {
-        let mut state = self.state.lock().expect("VI 수요 잠금");
-        std::mem::take(&mut state.snapshot_needed)
-    }
-
-    async fn notified(&self) {
-        self.notify.notified().await;
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 struct BarCursor {
     generation: u64,
@@ -223,8 +184,12 @@ impl Normalizer {
         Normalizer { wants, bars: HashMap::new(), carry: ExpectedCarry::new(listing) }
     }
 
-    pub fn vi_snapshot(&self) -> MarketData {
-        self.carry.vi_snapshot()
+    pub fn vi_snapshot(&mut self, now: KstTime) -> MarketData {
+        self.carry.vi_snapshot(now)
+    }
+
+    pub fn settle(&mut self, now: KstTime) -> Option<MarketData> {
+        self.carry.settle(now)
     }
 
     pub fn on_vi_history(&mut self, alerts: &[ViAlert], now: KstTime) -> MarketData {
@@ -264,19 +229,17 @@ impl Normalizer {
     }
 
     pub fn push(&mut self, event: StreamEvent) -> Vec<SessionEvent> {
+        let settled = settle_time(&event).and_then(|at| self.carry.settle(at));
+        let mut out = Vec::new();
+        if !matches!(event, StreamEvent::Live { .. })
+            && let Some(vi) = settled.clone()
+        {
+            out.push(SessionEvent::Data(vi));
+        }
         match event {
             StreamEvent::Tick { tick, received_at } => {
-                let mut out = Vec::new();
-                let Some(symbol) = code(tick.symbol) else {
-                    if let Some(vi) = self.carry.settle(received_at) {
-                        out.push(SessionEvent::Data(vi));
-                    }
-                    return out;
-                };
+                let Some(symbol) = code(tick.symbol) else { return out };
                 if matches!(tick.symbol, Symbol::Index(_)) {
-                    if let Some(vi) = self.carry.settle(received_at) {
-                        out.push(SessionEvent::Data(vi));
-                    }
                     let state = IndexState {
                         at_ms: at_ms(received_at, tick.hhmmss),
                         level_centi: u32::try_from(tick.price.centi()).unwrap_or(u32::MAX),
@@ -297,10 +260,8 @@ impl Normalizer {
                     None => (None, PrintVenue::Unknown),
                 };
                 let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
-                if let Symbol::Stock(stock) = tick.symbol
-                    && let Some(vi) = self.carry.on_tick(stock, tick.exchange, tick.hhmmss, received_at)
-                {
-                    out.push(SessionEvent::Data(vi));
+                if let Symbol::Stock(stock) = tick.symbol {
+                    self.carry.on_tick(stock, tick.exchange, tick.hhmmss, received_at);
                 }
                 for venue in std::iter::once(FeedVenue::Combined).chain(exchange) {
                     out.push(SessionEvent::Data(MarketData::Trades { symbol: symbol.clone(), venue, prints: vec![print] }));
@@ -311,21 +272,18 @@ impl Normalizer {
                 out
             }
             StreamEvent::Book { book, received_at } => {
-                let (resolved, vi) = self.carry.on_book(&book, received_at);
-                let mut out: Vec<SessionEvent> = vi.map(SessionEvent::Data).into_iter().collect();
+                let resolved = self.carry.on_book(&book, received_at);
                 if let Some(data) = book_data(&resolved, received_at) {
                     out.push(SessionEvent::Data(data));
                 }
                 out
             }
             StreamEvent::Expected { quote, received_at } => {
-                let (books, vi) = self.carry.on_expected(&quote, received_at);
-                let mut out: Vec<SessionEvent> = vi.map(SessionEvent::Data).into_iter().collect();
+                let books = self.carry.on_expected(&quote, received_at);
                 out.extend(books.iter().filter_map(|(book, at)| book_data(book, *at)).map(SessionEvent::Data));
                 out
             }
             StreamEvent::Program { row, received_at } => {
-                let mut out: Vec<SessionEvent> = self.carry.settle(received_at).map(SessionEvent::Data).into_iter().collect();
                 if matches!(row.symbol, Symbol::Stock(_))
                     && let Some(symbol) = code(row.symbol)
                 {
@@ -346,7 +304,6 @@ impl Normalizer {
                 out
             }
             StreamEvent::Broker { snapshot, received_at } => {
-                let mut out: Vec<SessionEvent> = self.carry.settle(received_at).map(SessionEvent::Data).into_iter().collect();
                 if matches!(snapshot.symbol, Symbol::Stock(_))
                     && let Some(symbol) = code(snapshot.symbol)
                 {
@@ -362,7 +319,6 @@ impl Normalizer {
                 out
             }
             StreamEvent::AfterHours { totals, received_at } => {
-                let mut out: Vec<SessionEvent> = self.carry.settle(received_at).map(SessionEvent::Data).into_iter().collect();
                 if matches!(totals.symbol, Symbol::Stock(_))
                     && let Some(symbol) = code(totals.symbol)
                 {
@@ -375,12 +331,17 @@ impl Normalizer {
                 }
                 out
             }
-            StreamEvent::Vi { signal, received_at } => self.carry.on_vi(&signal, received_at).into_iter().map(SessionEvent::Data).collect(),
-            StreamEvent::Live { since } => {
+            StreamEvent::Vi { signal, received_at } => {
+                if let Some(vi) = self.carry.on_vi(&signal, received_at) {
+                    out.push(SessionEvent::Data(vi));
+                }
+                out
+            }
+            StreamEvent::Live { .. } => {
                 self.bars.clear();
                 self.carry.reset_books();
-                let mut out = vec![SessionEvent::Live];
-                if let Some(vi) = self.carry.settle(since) {
+                out.push(SessionEvent::Live);
+                if let Some(vi) = settled {
                     out.push(SessionEvent::Data(vi));
                 }
                 out
@@ -388,14 +349,16 @@ impl Normalizer {
             StreamEvent::Down { .. } => {
                 self.bars.clear();
                 self.carry.reset_books();
-                vec![SessionEvent::Blocked(BlockReason::Disconnected)]
+                out.push(SessionEvent::Blocked(BlockReason::Disconnected));
+                out
             }
             StreamEvent::Halted => {
                 self.bars.clear();
                 self.carry.reset_books();
-                vec![SessionEvent::Blocked(BlockReason::AuthBlocked)]
+                out.push(SessionEvent::Blocked(BlockReason::AuthBlocked));
+                out
             }
-            StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle => Vec::new(),
+            StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle => out,
         }
     }
 }
@@ -403,24 +366,29 @@ impl Normalizer {
 pub struct StreamSession<S: MarketStream> {
     stream: Arc<S>,
     wants: BarWants,
-    vi_wants: ViWants,
+    vi_owned: bool,
+    vi_snapshot: Arc<Notify>,
 }
 
 impl<S: MarketStream> StreamSession<S> {
-    pub fn new(stream: Arc<S>, wants: BarWants, vi_wants: ViWants) -> StreamSession<S> {
-        StreamSession { stream, wants, vi_wants }
+    pub fn new(stream: Arc<S>, wants: BarWants, vi_snapshot: Arc<Notify>) -> StreamSession<S> {
+        StreamSession { stream, wants, vi_owned: false, vi_snapshot }
     }
 }
 
 impl<S: MarketStream> KeySession for StreamSession<S> {
     fn set_desired(&mut self, desired: BTreeSet<DemandKey>) {
         self.wants.replace(&desired);
-        self.vi_wants.replace(&desired);
+        let now_owned = desired.contains(&DemandKey::vi());
+        if now_owned && !self.vi_owned {
+            self.vi_snapshot.notify_one();
+        }
+        self.vi_owned = now_owned;
         self.stream.set_desired(desired_feeds(&desired));
     }
 }
 
-fn event_time(event: &StreamEvent) -> Option<KstTime> {
+fn settle_time(event: &StreamEvent) -> Option<KstTime> {
     match event {
         StreamEvent::Tick { received_at, .. }
         | StreamEvent::Expected { received_at, .. }
@@ -430,8 +398,7 @@ fn event_time(event: &StreamEvent) -> Option<KstTime> {
         | StreamEvent::AfterHours { received_at, .. }
         | StreamEvent::Vi { received_at, .. } => Some(*received_at),
         StreamEvent::Live { since } => Some(*since),
-        StreamEvent::Down { at } => Some(*at),
-        StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle | StreamEvent::Halted => None,
+        StreamEvent::Down { .. } | StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle | StreamEvent::Halted => None,
     }
 }
 
@@ -440,24 +407,26 @@ pub fn forward<S: MarketStream>(
     stream: Arc<S>,
     mut stream_events: mpsc::Receiver<StreamEvent>,
     events: mpsc::Sender<(KeyName, SessionEvent)>,
-    wants: BarWants,
-    vi_wants: ViWants,
-    listing: NxtListing,
+    mut normalizer: Normalizer,
+    vi_snapshot: Arc<Notify>,
+    clock: Clock,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let mut normalizer = Normalizer::new(wants, listing);
         let (vi_tx, mut vi_rx) = mpsc::channel::<(Vec<ViAlert>, KstTime)>(4);
         let mut last_at: Option<KstTime> = None;
+        let mut next_tick = clock.now().plus_secs(VI_SETTLE_TICK_SECS);
         loop {
-            if vi_wants.take_snapshot_request()
-                && events.send((name.clone(), SessionEvent::Data(normalizer.vi_snapshot()))).await.is_err()
-            {
-                return;
-            }
             tokio::select! {
+                biased;
+                () = vi_snapshot.notified() => {
+                    let now = last_at.map_or_else(|| clock.now(), |seen| seen.max(clock.now()));
+                    if events.send((name.clone(), SessionEvent::Data(normalizer.vi_snapshot(now)))).await.is_err() {
+                        return;
+                    }
+                }
                 event = stream_events.recv() => {
                     let Some(event) = event else { break };
-                    if let Some(at) = event_time(&event) {
+                    if let Some(at) = settle_time(&event) {
                         last_at = Some(last_at.map_or(at, |seen| seen.max(at)));
                     }
                     let live_since = match &event {
@@ -481,16 +450,24 @@ pub fn forward<S: MarketStream>(
                     }
                 }
                 Some((alerts, since)) = vi_rx.recv() => {
-                    if last_at.is_some_and(|seen| seen.kst_date() != since.kst_date()) {
+                    let now = last_at.map_or_else(|| clock.now().max(since), |seen| seen.max(clock.now()).max(since));
+                    if now.kst_date() != since.kst_date() {
                         continue;
                     }
-                    let now = last_at.map_or(since, |seen| seen.max(since));
                     let snapshot = normalizer.on_vi_history(&alerts, now);
                     if events.send((name.clone(), SessionEvent::Data(snapshot))).await.is_err() {
                         return;
                     }
                 }
-                () = vi_wants.notified() => {}
+                () = clock.sleep_until(next_tick) => {
+                    let now = clock.now();
+                    next_tick = now.plus_secs(VI_SETTLE_TICK_SECS);
+                    if let Some(vi) = normalizer.settle(now)
+                        && events.send((name.clone(), SessionEvent::Data(vi))).await.is_err()
+                    {
+                        return;
+                    }
+                }
             }
         }
         let _ = events.send((name, SessionEvent::Blocked(BlockReason::Disconnected))).await;

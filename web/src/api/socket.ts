@@ -27,7 +27,9 @@ export type FeedEvent =
   | (Extract<ServerMessage, { type: "feed_link" }> & { readonly reason?: FeedCloseReason })
   | { type: "resync" };
 
-export type ViEvent = Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" | "vi_expected_snapshot" }>;
+export type ViEvent =
+  | Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" | "vi_expected_snapshot" }>
+  | { readonly type: "vi_reset" };
 
 export type WhaleSocketEvent = Extract<ServerMessage, { type: "whale_snapshot" | "whale_tick" }>;
 
@@ -56,6 +58,7 @@ export interface MarketSocketLike {
 
 export interface WatchRoute {
   watch(symbols: readonly SymbolCode[], venue: Venue, emit: (event: QuoteEvent) => void): void;
+  stop(): void;
 }
 
 export interface ViRoute {
@@ -185,15 +188,21 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   routeWatch(route: WatchRoute | null): void {
+    if (this.watchRoute !== route) this.watchRoute?.stop();
     this.watchRoute = route;
     route?.watch(this.watchSymbols, this.watchVenue, (event) => this.emitQuotes(event));
   }
 
   routeVi(route: ViRoute | null): void {
+    const hadRoute = this.stopViRoute !== null;
     this.stopViRoute?.();
     this.stopViRoute = null;
     this.viRoute = route;
-    if (route !== null && this.viHandlers.size > 0) {
+    if (route === null) {
+      if (hadRoute) this.emitVi({ type: "vi_reset" });
+      return;
+    }
+    if (this.viHandlers.size > 0) {
       this.stopViRoute = route.subscribe((event) => this.emitVi(event));
     }
   }
