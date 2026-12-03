@@ -831,3 +831,48 @@ test("volumeProfile 설정 파싱은 유효 범위(bins 4~200, valueAreaPct 10~1
   });
   expect(invalidVa.indicators.some((i) => i.id === "vp-low-va")).toBe(false);
 });
+
+test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 설정은 number로 읽으며 잘못된 값은 거절한다", () => {
+  const base = { kind: "freshWall" as const, windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 };
+  expect(readSpecShape(base)).toEqual({ ...base, display: "number" });
+
+  for (const display of ["number", "line", "both"] as const) {
+    const spec = { ...base, display };
+    expect(readSpecShape(spec)).toEqual(spec);
+    const saved: ChartSettings = {
+      ...DEFAULT_CHART_SETTINGS,
+      panels: [],
+      indicators: [
+        { id: `fw-${display}`, spec, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
+      ],
+    };
+    expect(parseChartSettings(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  }
+
+  const legacySaved = {
+    ...DEFAULT_CHART_SETTINGS,
+    panels: [],
+    indicators: [
+      { id: "fw-legacy", spec: base, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
+    ],
+  };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(legacySaved))).indicators[0]!.spec).toEqual({
+    ...base,
+    display: "number",
+  });
+
+  for (const invalidDisplay of ["box", "", null, 1, true]) {
+    expect(readSpecShape({ ...base, display: invalidDisplay })).toBeNull();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const parsed = parseChartSettings({
+      ...DEFAULT_CHART_SETTINGS,
+      panels: [],
+      indicators: [
+        { id: "fw-bad", spec: { ...base, display: invalidDisplay }, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
+      ],
+    });
+    expect(parsed).toEqual(DEFAULT_CHART_SETTINGS);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  }
+});

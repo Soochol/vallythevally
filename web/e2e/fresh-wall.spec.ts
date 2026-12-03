@@ -1,6 +1,11 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
-import { cell, expect, test } from "./harness";
+import { parseChartSettings } from "../src/chart/settings";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
 import { openAdd } from "./indicator-ui";
+
+const savedFreshWall = (scenario: Scenario) =>
+  parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings)
+    .indicators.find((i) => i.spec.kind === "freshWall");
 
 test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸면 그 기준창으로 다시 받는다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
@@ -66,4 +71,49 @@ test("새 호가 벽을 더하면 벽이 범례에 보이고 기준창을 바꾸
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(wallRow).toHaveCount(0);
+});
+
+test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘다 전환이 레이아웃 설정에 저장된다", async ({ page, scenario }) => {
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/fresh-walls$/.test(url.pathname),
+    (request) => {
+      const url = new URL(request.url());
+      const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+      const window = url.searchParams.get("window") ?? "10";
+      const date = url.searchParams.get("date") ?? "";
+      const body: FreshWallsPage = {
+        symbol,
+        date,
+        source: "store",
+        windowMs: Number(window) * 60_000,
+        walls: [],
+      };
+      return { body };
+    },
+  );
+
+  await page.goto("/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const dialog = await openAdd(page);
+  await dialog.getByRole("option", { name: "새 호가 벽", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+
+  const wallRow = page.locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" });
+  await expect(wallRow).toHaveCount(1);
+  await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "number" });
+
+  await wallRow.getByRole("button", { name: /^새 호가 벽.* 설정 열기$/ }).click();
+  const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
+  const displayGroup = panel.getByRole("group", { name: "표시 방식", exact: true });
+  await expect(displayGroup.getByRole("button", { name: "숫자만", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await displayGroup.getByRole("button", { name: "라인만", exact: true }).click();
+  await expect(displayGroup.getByRole("button", { name: "라인만", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "line" });
+
+  await displayGroup.getByRole("button", { name: "둘다", exact: true }).click();
+  await expect(displayGroup.getByRole("button", { name: "둘다", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "both" });
 });
