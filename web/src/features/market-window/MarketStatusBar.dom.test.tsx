@@ -175,6 +175,7 @@ test("10호가창·호가주문창·체결창·거래원창은 connection_limit 
     expect(down.getAttribute("data-tone")).toBe("warn");
     expect(down.textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도");
   }
+  expect(within(brokers).getAllByText("동시 연결 상한 초과 · 60초마다 다시 시도")).toHaveLength(1);
 
   await act(async () => {
     for (const [sub, entry] of subscribers) {
@@ -185,6 +186,29 @@ test("10호가창·호가주문창·체결창·거래원창은 connection_limit 
     await waitFor(() => expect(within(win).getByTestId("feed-down").textContent).toContain("실시간 끊김"));
   }
   await waitFor(() => expect(within(brokers).queryByTestId("feed-down")).toBeNull());
+
+  await act(async () => {
+    for (const [sub, entry] of subscribers) {
+      if (entry.kind === "brokers") entry.deliver({ type: "feed_link", sub, live: false, at: 3, reason: "connection_limit" });
+    }
+  });
+  await waitFor(() => expect(within(brokers).getByTestId("feed-down").textContent).toBe("동시 연결 상한 초과 · 60초마다 다시 시도"));
+
+  await act(async () => {
+    for (const [sub, entry] of subscribers) {
+      if (entry.kind === "brokers") entry.deliver({ type: "sub_error", sub, code: "realtime_limit" });
+    }
+  });
+  await waitFor(() => expect(within(brokers).getByText("거래원을 받지 못했습니다")).toBeTruthy());
+  expect(within(brokers).queryByTestId("feed-down")).toBeNull();
+
+  await act(async () => {
+    for (const [sub, entry] of subscribers) {
+      if (entry.kind === "brokers") entry.deliver({ type: "feed_link", sub, live: false, at: 4, reason: "connection_limit" });
+    }
+  });
+  await waitFor(() => expect(within(brokers).getByText("거래원을 받지 못했습니다")).toBeTruthy());
+  expect(within(brokers).queryByTestId("feed-down")).toBeNull();
 
   await act(async () => {
     for (const [sub, entry] of subscribers) {

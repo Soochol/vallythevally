@@ -1,6 +1,5 @@
-import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import { nextFeedCache } from "./hub";
-import { type HubEvent, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { type HubEvent, type HubFrame, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
   post(message: TabMessage): void;
@@ -20,7 +19,7 @@ interface Want {
   subscribed: boolean;
   rejected: Extract<HubEvent, { type: "rejected" }> | null;
   link: Extract<HubEvent, { type: "link" }> | null;
-  snapshot: FeedFrame | null;
+  snapshot: HubFrame | null;
 }
 
 export class HubFeed {
@@ -111,12 +110,13 @@ export class HubFeed {
         } else if (event.type === "rejected") {
           want.subscribed = false;
           want.rejected = event;
+          want.link = null;
           want.snapshot = null;
         } else if (event.type === "link") {
           want.link = event;
         } else if (event.type === "frame") {
           const body = nextFeedCache(want.snapshot?.body ?? null, event.frame);
-          want.snapshot = { ...event.frame, kind: "snapshot", body };
+          want.snapshot = { ...event.frame, kind: "cache", body };
         }
         for (const handler of [...want.handlers]) handler(event);
         return;

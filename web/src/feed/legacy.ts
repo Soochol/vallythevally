@@ -19,7 +19,7 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
-import type { HubEvent, StreamRef } from "./protocol";
+import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
 
 export interface FeedRoute {
   handles(request: FeedRequest): boolean;
@@ -93,6 +93,7 @@ export class LegacyFeedEvents {
   private seen = false;
   private down = false;
   private resynced = false;
+  private lastBrokersAtMs: number | null = null;
 
   constructor(
     private readonly sub: string,
@@ -121,9 +122,17 @@ export class LegacyFeedEvents {
         const { frame } = event;
         const body = frame.body;
         if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
-        if (body.channel === "brokers") return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
         if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
+        if (body.channel === "brokers") {
+          if (frame.kind === "cache" && this.lastBrokersAtMs !== null && body.data.atMs <= this.lastBrokersAtMs) return;
+          this.lastBrokersAtMs = body.data.atMs;
+          return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
+        }
         if (body.channel !== "trades" && body.channel !== "program") return;
+        if (frame.kind === "cache") {
+          this.seen = true;
+          return;
+        }
         if (frame.kind === "snapshot") {
           if (this.seen && !this.resynced) this.deliver({ type: "resync" });
           this.resynced = false;
@@ -205,10 +214,11 @@ export class MinuteStore {
   readonly minutes = new Map<number, MinuteBar>();
   coveredFromMs: number | null = null;
 
-  apply(kind: "snapshot" | "delta", data: MinuteBars): MinuteChange {
+  apply(kind: HubFrameKind, data: MinuteBars): MinuteChange {
     const known = this.coveredFromMs !== null;
-    const restart = known && (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs);
-    if (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs) this.minutes.clear();
+    const reset = kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs;
+    const restart = known && reset;
+    if (reset) this.minutes.clear();
     this.coveredFromMs = data.coveredFromMs;
     for (const bar of data.bars) this.minutes.set(bar.startMs, bar);
     const latest = this.latest();

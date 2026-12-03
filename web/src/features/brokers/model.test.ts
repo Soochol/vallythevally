@@ -82,9 +82,14 @@ describe("끊김과 중복", () => {
     expect(state.grid.gapBefore).toEqual([false, true]);
   });
 
-  it("다시 연결되며 같은 스냅샷이 오면 칸을 늘리지 않는다", () => {
+  it("다시 연결되며 같은 스냅샷이 오면 칸을 늘리지 않고 gapPending을 유지해 다음 칸 앞에 끊김을 표시한다", () => {
     const state = run([snapshot(60, [["a", 1]], []), { type: "resync" }, snapshot(60, [["a", 1]], [])]);
     expect(state.grid.times).toEqual([60]);
+    expect(state.gapPending).toBe(true);
+    const next = reduceBrokers(state, snapshot(120, [["a", 2]], []));
+    expect(next.grid.times).toEqual([60, 120]);
+    expect(next.grid.gapBefore).toEqual([false, true]);
+    expect(next.gapPending).toBe(false);
   });
 
   it("처음 기록된 시각을 준다", () => {
