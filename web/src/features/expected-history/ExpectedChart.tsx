@@ -18,6 +18,7 @@ export function ExpectedInlineSpark({
   height,
   className,
   testId,
+  ended = false,
 }: {
   readonly series: readonly ViExpectedPoint[];
   readonly direction: ExpectedSparkDirection;
@@ -25,6 +26,7 @@ export function ExpectedInlineSpark({
   readonly height: number;
   readonly className: string;
   readonly testId?: string;
+  readonly ended?: boolean;
 }) {
   if (series.length === 0) {
     return (
@@ -60,7 +62,7 @@ export function ExpectedInlineSpark({
     <svg
       className={className}
       data-testid={testId}
-      data-direction={direction ?? "unknown"}
+      data-direction={ended ? "ended" : (direction ?? "unknown")}
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       role="img"
@@ -99,6 +101,8 @@ interface ExpectedChartProps {
   readonly widthPx: number;
   readonly heightPx: number;
   readonly showAxis: boolean;
+  readonly ended?: boolean;
+  readonly outcomePrice?: number | null;
   readonly testId?: string;
 }
 
@@ -108,6 +112,8 @@ export function ExpectedChart({
   widthPx,
   heightPx,
   showAxis,
+  ended = false,
+  outcomePrice = null,
   testId,
 }: ExpectedChartProps) {
   const series = session.expectedSeries;
@@ -153,6 +159,7 @@ export function ExpectedChart({
   if (session.kind === "vi" && session.triggerPrice !== null && session.triggerPrice > 0) {
     refCandidates.push(session.triggerPrice);
   }
+  if (outcomePrice !== null && outcomePrice > 0) refCandidates.push(outcomePrice);
 
   const mid = (lo + hi) / 2;
   const span = Math.max(hi - lo, mid * 0.015, 1);
@@ -188,8 +195,9 @@ export function ExpectedChart({
   const lastPlotted = plotted[plotted.length - 1]!;
   const refForTone =
     previousClose ?? (session.kind === "vi" ? session.triggerPrice : null);
-  const priceTone =
-    refForTone !== null && refForTone > 0
+  const priceTone = ended
+    ? "ended"
+    : refForTone !== null && refForTone > 0
       ? toneOf(lastPoint.price - refForTone)
       : session.kind === "vi" && session.direction !== null
         ? session.direction
@@ -201,7 +209,7 @@ export function ExpectedChart({
     const yy = pt.y.toFixed(1);
     stepPath += index === 0 ? `M${xx},${yy}` : `H${xx}V${yy}`;
   });
-  const extendSec = useTimeX
+  const extendSec = !ended && useTimeX
     ? session.kind === "vi"
       ? Math.min(domainEnd, Math.max(rawOffsets[rawOffsets.length - 1]!, session.elapsedSec))
       : Math.min(domainEnd, Math.max(rawOffsets[rawOffsets.length - 1]!, session.durationSec - session.remainingSec))
@@ -230,6 +238,7 @@ export function ExpectedChart({
     && session.triggerPrice !== null
     && session.triggerPrice >= lo
     && session.triggerPrice <= hi;
+  const outcomeInRange = ended && outcomePrice !== null && outcomePrice >= lo && outcomePrice <= hi;
 
   return (
     <svg
@@ -326,6 +335,16 @@ export function ExpectedChart({
       >
         {formatPrice(lastPoint.price, false)}
       </text>
+
+      {outcomeInRange && (
+        <circle
+          className="xh-outcome-dot"
+          cx={(padL + innerW).toFixed(1)}
+          cy={yOfPrice(outcomePrice).toFixed(1)}
+          r="3"
+          fill="none"
+        />
+      )}
 
       {showAxis && axisLeftLabel !== "" && (
         <>

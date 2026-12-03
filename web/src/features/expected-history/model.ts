@@ -1,7 +1,7 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViDirection } from "../../api/generated/ViDirection";
 import type { CallAuctionKind, CallAuctionViewState } from "../../stores/callAuctionSession";
-import { VI_DURATION_SEC, type ViExpectedPoint, type ViTrapAlert, type ViViewState } from "../../stores/viSession";
+import { formatCountdown, VI_DURATION_SEC, type ViExpectedPoint, type ViTrapAlert, type ViViewState } from "../../stores/viSession";
 
 export type ExpectedSessionTone = "up" | "down" | "warning";
 
@@ -162,6 +162,49 @@ export function spokenCountdown(remainingSec: number): string {
   const minutes = Math.floor(clamped / 60);
   const seconds = clamped % 60;
   return minutes > 0 ? `${minutes}분 ${seconds}초` : `${seconds}초`;
+}
+
+export interface ExpectedTimerDisplay {
+  readonly fullText: string;
+  readonly shortText: string;
+  readonly spoken: string;
+  readonly late: boolean;
+  readonly overtime: boolean;
+}
+
+export function resolveViTimer(elapsedSec: number, remainingSec: number): ExpectedTimerDisplay {
+  const overtimeSec = Math.floor(elapsedSec - VI_DURATION_SEC);
+  if (overtimeSec > 0) {
+    return {
+      fullText: `해제 대기 +${overtimeSec}초`,
+      shortText: `+${overtimeSec}초`,
+      spoken: `해제 대기 ${overtimeSec}초 경과`,
+      late: true,
+      overtime: true,
+    };
+  }
+  const clock = formatCountdown(remainingSec);
+  return {
+    fullText: clock,
+    shortText: clock,
+    spoken: `남은 시간 ${spokenCountdown(remainingSec)}`,
+    late: remainingSec <= 15,
+    overtime: false,
+  };
+}
+
+export function resolveExpectedTimer(session: ActiveExpectedSession): ExpectedTimerDisplay {
+  if (session.kind === "vi") {
+    return resolveViTimer(session.elapsedSec, session.remainingSec);
+  }
+  const clock = formatCountdown(session.remainingSec);
+  return {
+    fullText: clock,
+    shortText: clock,
+    spoken: `남은 시간 ${spokenCountdown(session.remainingSec)}`,
+    late: session.remainingSec <= 15,
+    overtime: false,
+  };
 }
 
 export function kstClockParts(unixSeconds: UnixSeconds): { readonly h: number; readonly m: number; readonly s: number } {

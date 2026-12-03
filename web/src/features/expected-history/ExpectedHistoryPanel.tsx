@@ -1,10 +1,14 @@
 import { useEffect } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
-import { formatCountdown } from "../../stores/viSession";
 import { ChevronIcon, CloseIcon } from "../icons";
 import type { DockPlacement } from "./emptyRowDock";
 import { ExpectedChart } from "./ExpectedChart";
-import { type ActiveExpectedSession, latestExpectedOf } from "./model";
+import {
+  type ActiveExpectedSession,
+  latestExpectedOf,
+  resolveExpectedTimer,
+  trapAlertLabel,
+} from "./model";
 
 const PANEL_TOP_H = 22;
 const PANEL_FOOT_H = 18;
@@ -17,6 +21,9 @@ interface ExpectedHistoryPanelProps {
   readonly previousClose: number | null;
   readonly dock?: DockPlacement;
   readonly sparkTestId?: string;
+  readonly showTrapInPanel?: boolean;
+  readonly ended?: boolean;
+  readonly outcomePrice?: number | null;
   readonly onClose: () => void;
 }
 
@@ -26,15 +33,23 @@ export function ExpectedHistoryPanel({
   previousClose,
   dock,
   sparkTestId,
+  showTrapInPanel = false,
+  ended = false,
+  outcomePrice = null,
   onClose,
 }: ExpectedHistoryPanelProps) {
   const { latest, rate } = latestExpectedOf(session, previousClose);
+  const timer = resolveExpectedTimer(session);
   const showDetails = mode === "docked" ? (dock?.showDetails ?? false) : false;
   const chartW = mode === "docked" ? (dock?.widthPx ?? 260) : MINI_CARD_W;
   const chartH =
     mode === "docked"
       ? Math.max(32, (dock?.heightPx ?? 96) - PANEL_TOP_H - (showDetails ? PANEL_FOOT_H : 0))
       : MINI_CHART_H;
+  const trapText =
+    showTrapInPanel && !ended && session.kind === "vi" && session.trapAlert !== null
+      ? trapAlertLabel(session.direction, session.trapAlert)
+      : null;
 
   useEffect(() => {
     if (mode !== "mini") return;
@@ -50,6 +65,13 @@ export function ExpectedHistoryPanel({
       ? { top: `${dock.topPx}px`, height: `${dock.heightPx}px` }
       : undefined;
 
+  const outcomeDiff =
+    ended && outcomePrice !== null && latest !== null ? outcomePrice - latest.price : null;
+  const outcomeTone =
+    outcomePrice !== null && previousClose !== null && previousClose > 0
+      ? toneOf(outcomePrice - previousClose)
+      : "flat";
+
   return (
     <div
       className="xh-panel"
@@ -60,27 +82,46 @@ export function ExpectedHistoryPanel({
       data-mode={mode}
       data-position={mode === "docked" ? dock?.position : undefined}
       data-kind={session.kind}
-      data-tone={session.tone}
+      data-tone={ended ? "ended" : session.tone}
+      data-ended={ended ? "" : undefined}
       style={panelStyle}
       onDoubleClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
     >
       <div className="xh-panel-top">
         {mode === "mini" ? (
-          <>
-            <span className="ui-badge od-xbar-badge" data-tone={session.tone}>
-              {session.fullLabel}
-            </span>
-            {session.kind === "vi" && session.triggerPrice !== null && (
-              <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
-            )}
-            <span className="od-xbar-timer" data-late={session.remainingSec <= 15 ? "" : undefined}>
-              {formatCountdown(session.remainingSec)}
-            </span>
-          </>
+          ended ? (
+            <>
+              <span className="ui-badge od-xbar-badge" data-tone="neutral">
+                종료
+              </span>
+              <span className="xh-title">{session.fullLabel}</span>
+            </>
+          ) : (
+            <>
+              <span className="ui-badge od-xbar-badge" data-tone={session.tone}>
+                {session.fullLabel}
+              </span>
+              {session.kind === "vi" && session.triggerPrice !== null && (
+                <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
+              )}
+              <span
+                className="od-xbar-timer"
+                data-late={timer.late ? "" : undefined}
+                data-overtime={timer.overtime ? "" : undefined}
+              >
+                {timer.fullText}
+              </span>
+            </>
+          )
         ) : (
           <>
             <span className="xh-title">예상체결 추이</span>
+            {trapText !== null && (
+              <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
+                {trapText}
+              </span>
+            )}
             {session.kind === "vi" && session.triggerPrice !== null && chartW >= 280 && (
               <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
             )}
@@ -109,6 +150,8 @@ export function ExpectedHistoryPanel({
           widthPx={chartW}
           heightPx={chartH}
           showAxis={showDetails}
+          ended={ended}
+          outcomePrice={outcomePrice}
           testId={sparkTestId}
         />
       </div>
@@ -133,7 +176,32 @@ export function ExpectedHistoryPanel({
         </div>
       )}
 
-      {mode === "mini" && latest !== null && (
+      {mode === "mini" && ended && (
+        <div className="xh-panel-foot">
+          {outcomePrice !== null ? (
+            <>
+              <span>
+                {session.outcomeLabel}{" "}
+                <b className="xh-mini-price" data-tone={outcomeTone}>
+                  {formatPrice(outcomePrice, false)}
+                </b>
+              </span>
+              {outcomeDiff !== null && (
+                <span className="xh-foot-cov" data-tone={toneOf(outcomeDiff)}>
+                  예상 대비 {outcomeDiff > 0 ? "+" : ""}
+                  {formatPrice(outcomeDiff, false)}
+                </span>
+              )}
+            </>
+          ) : latest !== null ? (
+            <span>
+              최종 예상 <b>{formatPrice(latest.price, false)}</b>
+            </span>
+          ) : null}
+        </div>
+      )}
+
+      {mode === "mini" && !ended && latest !== null && (
         <div className="xh-panel-foot">
           <b className="xh-mini-price" data-tone={rate === null ? "flat" : toneOf(rate)}>
             {formatPrice(latest.price, false)}

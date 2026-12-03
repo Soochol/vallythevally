@@ -116,6 +116,18 @@ async function bookSubs(scenario: Scenario): Promise<string[]> {
   return [...new Set(subs)];
 }
 
+async function tradeSubs(scenario: Scenario): Promise<string[]> {
+  let subs: string[] = [];
+  await pollSaved(() => {
+    subs = scenario.live.messages
+      .filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === CODE)
+      .map((m) => (m.type === "subscribe_feed" ? m.sub : ""))
+      .filter((s) => s !== "");
+    return subs.length;
+  }).toBeGreaterThan(0);
+  return [...new Set(subs)];
+}
+
 test.describe("장전 동시호가 전환 점프 0과 전체호가 접근", () => {
   test.use({ clockStart: "20261118084800" });
 
@@ -594,5 +606,148 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
 
     await miniCard.getByTestId("expected-mini-close").click();
     await expect(miniCard).toHaveCount(0);
+  });
+});
+
+test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
+  test.use({ clockStart: "20261118085950" });
+
+  test("동시호가 종료 후 60초 동안 실제 체결가와 마지막 예상가 차이를 머리 자리에 표시하고 이후 칩으로 접는다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const bSubs = await bookSubs(scenario);
+    const tSubs = await tradeSubs(scenario);
+    const startSec = Math.floor(scenario.now / 1000);
+
+    for (const sub of bSubs) {
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, startSec, { price: 71_200, qty: 15_000 }) });
+    }
+    await expect(orderWin.getByTestId("expected-history-panel")).toBeVisible();
+    await expect(orderWin.getByTestId("order-auction-expected-latest")).toContainText("71,200");
+
+    const orderRowBefore = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
+    const bookRowBefore = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
+
+    await page.clock.fastForward(12_000);
+    const afterSec = Math.floor((scenario.now + 12_000) / 1000);
+    for (const sub of tSubs) {
+      scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: afterSec, price: 71_400, qty: 200, venue: null, strength: 105 }] });
+    }
+    for (const sub of bSubs) {
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(71_400, afterSec, null) });
+    }
+
+    const orderEnded = orderWin.getByTestId("order-expected-ended");
+    const bookEnded = bookWin.getByTestId("order-expected-ended");
+    await expect(orderEnded).toBeVisible();
+    await expect(bookEnded).toBeVisible();
+    await expect(orderWin.getByTestId("order-auction-top")).toHaveCount(0);
+    await expect(orderWin.getByTestId("expected-history-panel")).toHaveCount(0);
+    await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("시가");
+    await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("71,400");
+    await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("예상 대비 +200");
+
+    const orderRowEnded = (await orderWin.getByTestId("order-ladder").locator(".mw-lr").first().boundingBox())!;
+    const bookRowEnded = (await bookWin.getByTestId("price-ladder").locator(".mw-lr").first().boundingBox())!;
+    expect(Math.abs(orderRowEnded.y - orderRowBefore.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bookRowEnded.y - bookRowBefore.y)).toBeLessThanOrEqual(1);
+
+    await page.evaluate(() => {
+      const orderGroup = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      const bookGroup = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      if (orderGroup) orderGroup.style.width = "272px";
+      if (bookGroup) bookGroup.style.width = "220px";
+    });
+    await assertSlotNoOverflowOrOverlap(orderEnded);
+    await assertSlotNoOverflowOrOverlap(bookEnded);
+
+    await page.clock.fastForward(61_000);
+    await expect(orderEnded).toHaveCount(0);
+    await expect(bookEnded).toHaveCount(0);
+
+    const orderChip = orderWin.getByTestId("expected-ended-chip");
+    const bookChip = bookWin.getByTestId("expected-ended-chip");
+    await expect(orderChip).toBeVisible();
+    await expect(bookChip).toBeVisible();
+
+    await orderChip.click();
+    const endedCard = orderWin.getByTestId("order-expected-popover");
+    await expect(endedCard).toBeVisible();
+    await expect(endedCard).toHaveAttribute("data-ended", "");
+    await expect(endedCard.locator("circle.xh-outcome-dot")).toHaveCount(1);
+    await endedCard.getByTestId("expected-mini-close").click();
+    await expect(endedCard).toHaveCount(0);
+  });
+});
+
+test.describe("VI 해제 대기 표시·함정 위치 이동·세션 접기 기억", () => {
+  test.use({ clockStart: "20261118100000" });
+
+  test("VI 00:00 이후 해제 대기 +n초를 표시하고 도킹 시 함정 경보가 패널로 이동하며 접기 기억은 그 세션에만 적용된다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const bSubs = await bookSubs(scenario);
+    const nowSec = Math.floor(scenario.now / 1000);
+    const triggeredAt = nowSec - 115;
+
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAt, releasedAt: null },
+    });
+    for (const sub of bSubs) {
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, triggeredAt + 10, { price: 78_000, qty: 600 }) });
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, nowSec, { price: 77_200, qty: 500 }) });
+    }
+
+    const orderPanel = orderWin.getByTestId("expected-history-panel");
+    const bookPanel = bookWin.getByTestId("expected-history-panel");
+    await expect(orderPanel).toBeVisible();
+    await expect(bookPanel).toBeVisible();
+    await expect(orderPanel.getByTestId("order-vi-trap")).toHaveText("막판급락");
+    await expect(orderPanel.getByTestId("order-vi-trap")).toHaveAttribute("role", "alert");
+    await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveCount(0);
+
+    await page.clock.fastForward(12_000);
+    const orderCountdown = orderWin.getByTestId("order-vi-countdown");
+    await expect(orderCountdown).toHaveAttribute("data-overtime", "");
+    await expect(orderCountdown).toContainText("해제 대기 +7초");
+
+    await page.evaluate(() => {
+      const orderGroup = document.querySelector('[data-testid="order-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      const bookGroup = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      if (orderGroup) orderGroup.style.width = "272px";
+      if (bookGroup) bookGroup.style.width = "220px";
+    });
+    await assertSlotNoOverflowOrOverlap(orderWin.getByTestId("order-vi-top"));
+    await assertSlotNoOverflowOrOverlap(bookWin.getByTestId("order-vi-top"));
+
+    await orderPanel.getByTestId("expected-panel-collapse").click();
+    await expect(orderPanel).toHaveCount(0);
+    await expect(bookPanel).toBeVisible();
+    await expect(orderWin.getByTestId("order-vi-top").getByTestId("order-vi-trap")).toHaveText("막판급락");
+
+    const releaseSec = nowSec + 12;
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: false, direction: "up", triggerPrice: 77_000, base: null, triggeredAt, releasedAt: releaseSec },
+    });
+    await expect(orderWin.getByTestId("order-expected-ended")).toBeVisible();
+
+    const secondTriggeredAt = releaseSec + 5;
+    await page.clock.fastForward(5_000);
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 78_500, base: 70_000, triggeredAt: secondTriggeredAt, releasedAt: null },
+    });
+    for (const sub of bSubs) {
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, secondTriggeredAt + 1, { price: 78_600, qty: 400 }) });
+    }
+    await expect(orderPanel).toBeVisible();
   });
 });

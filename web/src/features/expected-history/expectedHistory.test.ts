@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { LadderRow } from "../market-window/ladder";
+import {
+  clearCollapseMemory,
+  isSessionCollapsed,
+  setSessionCollapsed,
+  toggleSessionCollapsed,
+} from "./collapseMemory";
 import { computeEmptyRowDock, LADDER_TOP_PAD_PX } from "./emptyRowDock";
+import { resolveViTimer } from "./model";
+import { ENDED_HOLD_SEC, remainingHoldSeconds } from "./useExpectedSessionLatch";
+
+afterEach(clearCollapseMemory);
 
 function makeRow(index: number, price: number | null): LadderRow {
   return {
@@ -139,5 +149,60 @@ describe("computeEmptyRowDock", () => {
     expect(dock!.rowCount).toBe(5);
     expect(dock!.heightPx).toBe(70);
     expect(dock!.showDetails).toBe(false);
+  });
+});
+
+describe("resolveViTimer", () => {
+  it("120초 이하는 MM:SS 카운트다운을, 120초 초과는 해제 대기 +n초를 반환한다", () => {
+    expect(resolveViTimer(100, 20)).toEqual({
+      fullText: "00:20",
+      shortText: "00:20",
+      spoken: "남은 시간 20초",
+      late: false,
+      overtime: false,
+    });
+    expect(resolveViTimer(110, 10)).toEqual({
+      fullText: "00:10",
+      shortText: "00:10",
+      spoken: "남은 시간 10초",
+      late: true,
+      overtime: false,
+    });
+    expect(resolveViTimer(120, 0)).toEqual({
+      fullText: "00:00",
+      shortText: "00:00",
+      spoken: "남은 시간 0초",
+      late: true,
+      overtime: false,
+    });
+    expect(resolveViTimer(127, 0)).toEqual({
+      fullText: "해제 대기 +7초",
+      shortText: "+7초",
+      spoken: "해제 대기 7초 경과",
+      late: true,
+      overtime: true,
+    });
+  });
+});
+
+describe("collapseMemory", () => {
+  it("접기 상태는 창과 세션 키 단위로만 기억하고 다른 창·다음 세션에는 영향을 주지 않는다", () => {
+    setSessionCollapsed("order-1", "auction:005930:1:opening", true);
+    expect(isSessionCollapsed("order-1", "auction:005930:1:opening")).toBe(true);
+    expect(isSessionCollapsed("book-1", "auction:005930:1:opening")).toBe(false);
+    expect(isSessionCollapsed("order-1", "vi:005930:krx:up:200")).toBe(false);
+
+    toggleSessionCollapsed("order-1", "auction:005930:1:opening");
+    expect(isSessionCollapsed("order-1", "auction:005930:1:opening")).toBe(false);
+  });
+});
+
+describe("remainingHoldSeconds", () => {
+  it("종료 시각 기준 60초 동안 남은 초를 반환하고 60초 이후 0이 된다", () => {
+    const start = 1_000_000;
+    expect(remainingHoldSeconds(start, start)).toBe(ENDED_HOLD_SEC);
+    expect(remainingHoldSeconds(start, start + 30_000)).toBe(30);
+    expect(remainingHoldSeconds(start, start + 60_000)).toBe(0);
+    expect(remainingHoldSeconds(start, start + 90_000)).toBe(0);
   });
 });

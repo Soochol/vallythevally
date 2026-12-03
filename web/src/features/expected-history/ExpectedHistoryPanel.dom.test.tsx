@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
 import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
-import type { ActiveViSession } from "./model";
+import type { ActiveExpectedSession, ActiveViSession } from "./model";
+import { ENDED_HOLD_SEC, useExpectedSessionLatch } from "./useExpectedSessionLatch";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function sampleViSession(): ActiveViSession {
   const start = Math.floor(Date.parse("2026-11-18T10:00:00+09:00") / 1000);
@@ -133,5 +137,128 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("도킹 패널은 showTrapInPanel이 켜지면 VI 함정 경보를 role alert로 표시한다", () => {
+    const session: ActiveViSession = {
+      ...sampleViSession(),
+      elapsedSec: 112,
+      remainingSec: 8,
+      trapAlert: { reason: "price_drop", changePct: -1.2, detectedAt: 100 },
+    };
+    render(
+      <ExpectedHistoryPanel
+        mode="docked"
+        session={session}
+        previousClose={70_000}
+        dock={{
+          position: "top",
+          startRow: 0,
+          rowCount: 7,
+          topPx: 4,
+          heightPx: 168,
+          widthPx: 320,
+          showDetails: true,
+        }}
+        showTrapInPanel
+        onClose={vi.fn()}
+      />,
+    );
+    const trap = screen.getByTestId("order-vi-trap");
+    expect(trap.getAttribute("role")).toBe("alert");
+    expect(trap.textContent).toBe("막판급락");
+  });
+
+  it("종료 미니 카드는 실제 체결가와 예상 대비 차이, 체결가 마커를 표시한다", () => {
+    const session = sampleViSession();
+    const { container } = render(
+      <ExpectedHistoryPanel
+        mode="mini"
+        session={session}
+        previousClose={70_000}
+        ended
+        outcomePrice={100_500}
+        onClose={vi.fn()}
+      />,
+    );
+    const card = screen.getByTestId("order-expected-popover");
+    expect(card.hasAttribute("data-ended")).toBe(true);
+    expect(card.textContent).toContain("종료");
+    expect(card.textContent).toContain("해제가");
+    expect(card.textContent).toContain("100,500");
+    expect(card.textContent).toContain("예상 대비 +500");
+    expect(container.querySelector("circle.xh-outcome-dot")).not.toBeNull();
+  });
+});
+
+function LatchHarness({
+  session,
+  scopeKey,
+  enabled,
+  lastPrice,
+}: {
+  readonly session: ActiveExpectedSession | null;
+  readonly scopeKey: string;
+  readonly enabled: boolean;
+  readonly lastPrice: number | null;
+}) {
+  const { state, foldToChip } = useExpectedSessionLatch({
+    activeSession: session,
+    scopeKey,
+    enabled,
+    lastPrice,
+    previousClose: 70_000,
+  });
+  return (
+    <div>
+      <span data-testid="phase">{state.phase}</span>
+      <span data-testid="outcome">
+        {state.phase === "ended_hold" || state.phase === "ended_chip" ? (state.ended.outcomePrice ?? "none") : "none"}
+      </span>
+      <button type="button" data-testid="fold" onClick={foldToChip}>fold</button>
+    </div>
+  );
+}
+
+describe("useExpectedSessionLatch", () => {
+  it("세션 종료 시 60초 동안 ended_hold를 유지하고 체결가를 갱신한 뒤 ended_chip으로 접는다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const session = sampleViSession();
+
+    const view = render(<LatchHarness session={session} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("active");
+
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
+    expect(screen.getByTestId("outcome").textContent).toBe("70000");
+
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={77_400} />);
+    expect(screen.getByTestId("outcome").textContent).toBe("77400");
+
+    act(() => {
+      vi.advanceTimersByTime(ENDED_HOLD_SEC * 1000);
+    });
+    expect(screen.getByTestId("phase").textContent).toBe("ended_chip");
+
+    view.rerender(<LatchHarness session={null} scopeKey="000660:krx" enabled lastPrice={200_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("idle");
+  });
+
+  it("수동 접기는 즉시 ended_chip으로 전환하고 종목·거래소 전환이나 비활성화 때는 종료 상태를 만들지 않는다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(2_000_000);
+    const session = sampleViSession();
+
+    const view = render(<LatchHarness session={session} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled={false} lastPrice={70_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("idle");
+
+    view.rerender(<LatchHarness session={session} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={71_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
+
+    fireEvent.click(screen.getByTestId("fold"));
+    expect(screen.getByTestId("phase").textContent).toBe("ended_chip");
   });
 });

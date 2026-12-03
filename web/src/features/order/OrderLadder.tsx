@@ -9,8 +9,9 @@ import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } f
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
 import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
-import { type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
-import { ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
+import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
+import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
+import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
@@ -37,6 +38,9 @@ export interface ExplorerSource {
 }
 
 interface Props {
+  readonly windowId?: string;
+  readonly sessionScope?: string;
+  readonly lastPrice?: number | null;
   readonly rows: readonly LadderRow[];
   readonly previousClose: number | null;
   readonly groups: ReadonlyMap<string, PriceGroup>;
@@ -112,22 +116,28 @@ const HEAD_COLUMNS = ladderColumns(true, true);
 type LadderHeadSlot =
   | { readonly kind: "replay"; readonly onUnlock: () => void; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "expected"; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
-  | { readonly kind: "columns" };
+  | { readonly kind: "ended"; readonly ended: EndedSessionSnapshot }
+  | { readonly kind: "columns"; readonly endedChip: EndedSessionSnapshot | null };
 
 function resolveHeadSlot({
   replayLocked,
   onReplayUnlock,
   viState,
   auctionState,
+  endedHold,
+  endedChip,
 }: {
   readonly replayLocked: boolean;
   readonly onReplayUnlock: (() => void) | undefined;
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
+  readonly endedHold: EndedSessionSnapshot | null;
+  readonly endedChip: EndedSessionSnapshot | null;
 }): LadderHeadSlot {
   if (replayLocked && onReplayUnlock) return { kind: "replay", onUnlock: onReplayUnlock, viState, auctionState };
   if (viState.kind === "active" || auctionState.kind === "active") return { kind: "expected", viState, auctionState };
-  return { kind: "columns" };
+  if (endedHold !== null) return { kind: "ended", ended: endedHold };
+  return { kind: "columns", endedChip };
 }
 
 export function OrderReplayBanner({ onUnlock, chip }: { readonly onUnlock: () => void; readonly chip?: ReactNode }) {
@@ -143,12 +153,31 @@ export function OrderReplayBanner({ onUnlock, chip }: { readonly onUnlock: () =>
   );
 }
 
-const LadderHead = memo(function LadderHead({ explorerOn, explorerUnavailable, explorerTitle, onToggleExplorer }: OrderExplorerControl) {
+const LadderHead = memo(function LadderHead({
+  explorerOn,
+  explorerUnavailable,
+  explorerTitle,
+  onToggleExplorer,
+  endedChip,
+  endedExpanded,
+  onToggleEnded,
+}: OrderExplorerControl & {
+  readonly endedChip: EndedSessionSnapshot | null;
+  readonly endedExpanded: boolean;
+  readonly onToggleEnded: () => void;
+}) {
   return (
     <div className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
       <span role="columnheader" data-short="매도"><i>매도주문</i></span>
       <span role="columnheader" data-short="잔량"><i>매도잔량</i></span>
-      <button type="button" className="od-colhead-explorer" data-testid="order-explorer" aria-pressed={explorerOn} disabled={explorerUnavailable} title={explorerTitle} onClick={onToggleExplorer}>전체호가</button>
+      {endedChip !== null ? (
+        <div className="od-colhead-center">
+          <button type="button" className="od-colhead-explorer" data-testid="order-explorer" aria-pressed={explorerOn} disabled={explorerUnavailable} title={explorerTitle} data-short="전체" onClick={onToggleExplorer}><i>전체호가</i></button>
+          <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
+        </div>
+      ) : (
+        <button type="button" className="od-colhead-explorer" data-testid="order-explorer" aria-pressed={explorerOn} disabled={explorerUnavailable} title={explorerTitle} onClick={onToggleExplorer}>전체호가</button>
+      )}
       <span role="columnheader" data-short="잔량"><i>매수잔량</i></span>
       <span role="columnheader" data-short="매수"><i>매수주문</i></span>
     </div>
@@ -160,11 +189,13 @@ function OrderLadderHead({
   previousClose,
   explorer,
   panelControl,
+  endedControl,
 }: {
   readonly slot: LadderHeadSlot;
   readonly previousClose: number | null;
   readonly explorer: OrderExplorerControl;
   readonly panelControl?: ExpectedHeaderPanelControl;
+  readonly endedControl: ExpectedEndedControl;
 }) {
   switch (slot.kind) {
     case "replay": {
@@ -190,6 +221,18 @@ function OrderLadderHead({
           onToggleExplorer={explorer.onToggleExplorer}
         />
       );
+    case "ended":
+      return (
+        <ExpectedEndedHeaderBar
+          ended={slot.ended}
+          control={endedControl}
+          variant="order"
+          explorerOn={explorer.explorerOn}
+          explorerUnavailable={explorer.explorerUnavailable}
+          explorerTitle={explorer.explorerTitle}
+          onToggleExplorer={explorer.onToggleExplorer}
+        />
+      );
     case "columns":
       return (
         <LadderHead
@@ -197,6 +240,9 @@ function OrderLadderHead({
           explorerUnavailable={explorer.explorerUnavailable}
           explorerTitle={explorer.explorerTitle}
           onToggleExplorer={explorer.onToggleExplorer}
+          endedChip={slot.endedChip}
+          endedExpanded={endedControl.expanded}
+          onToggleEnded={endedControl.onToggle}
         />
       );
     default: {
@@ -293,7 +339,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, rows, previousClose, groups, writable, replayLocked = false, onReplayBlocked, onReplayUnlock, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, dayPrices = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, explorerSource, explorerUnavailable, explorerTitle, onToggleExplorer, ladder, drag, rowSlots, expectedPrice, viState, auctionState }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -410,16 +456,27 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
     : rows;
   const ladderView = <PriceLadder rows={shown} previousClose={previousClose} rateShown={rateShown} slots={slots} rowSlots={exploring ? undefined : rowSlots} mark={{ price: averagePrice, label: "평단가" }} dayPrices={dayPrices} expectedPrice={expectedPrice} firstBidIndex={exploring ? Math.max(0, (centerIndex < 0 ? rowCount : centerIndex) - range.start) : undefined} onRowPointerEnter={hoveredPrice ? handleRowEnter : undefined} onRowPointerLeave={hoveredPrice ? handleRowLeave : undefined} />;
 
-  const headSlot = resolveHeadSlot({ replayLocked, onReplayUnlock, viState, auctionState });
   const explorerControl: OrderExplorerControl = { explorerOn: exploring, explorerUnavailable, explorerTitle, onToggleExplorer };
   const expectedPanel = useExpectedPanel({
+    windowId,
+    scopeKey: sessionScope,
     viState,
     auctionState,
     containerRef: ladder,
     rows,
     rowHeightPx,
     headSelector: ".od-colhead",
-    enabled: headSlot.kind === "expected" && !exploring,
+    enabled: !replayLocked && !exploring,
+    lastPrice,
+    previousClose,
+  });
+  const headSlot = resolveHeadSlot({
+    replayLocked,
+    onReplayUnlock,
+    viState,
+    auctionState,
+    endedHold: expectedPanel.latch.phase === "ended_hold" ? expectedPanel.latch.ended : null,
+    endedChip: expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null,
   });
 
   return (
@@ -440,7 +497,7 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
         actions.place(resolved.side, resolved.price);
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group: null }); }}>
-      <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} panelControl={expectedPanel.headerControl} />
+      <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} panelControl={expectedPanel.headerControl} endedControl={expectedPanel.endedControl} />
       {exploring
         ? <div className="od-explorer-rows" data-testid="order-explorer-rows" style={{ paddingTop: range.start * rowHeightPx, paddingBottom: (rowCount - range.end) * rowHeightPx }}>{ladderView}</div>
         : (
@@ -453,6 +510,7 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
                 previousClose={previousClose}
                 dock={expectedPanel.view.dock}
                 sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
+                showTrapInPanel
                 onClose={expectedPanel.onClosePanel}
               />
             )}
@@ -461,6 +519,16 @@ export function OrderLadder({ rows, previousClose, groups, writable, replayLocke
                 mode="mini"
                 session={expectedPanel.view.session}
                 previousClose={previousClose}
+                onClose={expectedPanel.onClosePanel}
+              />
+            )}
+            {expectedPanel.view.kind === "ended_mini" && (
+              <ExpectedHistoryPanel
+                mode="mini"
+                session={expectedPanel.view.ended.session}
+                previousClose={expectedPanel.view.ended.previousClose}
+                ended
+                outcomePrice={expectedPanel.view.ended.outcomePrice}
                 onClose={expectedPanel.onClosePanel}
               />
             )}

@@ -17,8 +17,9 @@ import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
 import { useExpectedPanel } from "../expected-history/useExpectedPanel";
+import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ladderRowHeightPx } from "../order/orderSettings";
-import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
+import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
@@ -50,12 +51,16 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     return rowsPerSide >= ROWS_ABOVE_BASE ? fullRows : withVisibleRepeats(visibleLadderRows(fullRows, rowsPerSide), feed.lastPrice);
   }, [replay.kind, liveView, market.liveQuotes, market.bounds, skipSpreadGap, market.tickRule, rowsPerSide, feed.lastPrice]);
   const expectedPanel = useExpectedPanel({
+    windowId: id,
+    scopeKey: `${code}:${market.venue}`,
     viState,
     auctionState,
     containerRef: ladderBox,
     rows: liveRows,
     rowHeightPx,
-    enabled: view !== null && replay.kind === "live" && expectedBarActive,
+    enabled: view !== null && replay.kind === "live",
+    lastPrice: replay.kind === "live" ? feed.lastPrice : null,
+    previousClose: market.headPreviousClose,
   });
   const settingsPopover = useMemo(
     () => <BookSettingsPopover settings={settings} onChange={setSettings} />,
@@ -87,8 +92,14 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       )}
       {view !== null && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
+      ) : expectedPanel.latch.phase === "ended_hold" ? (
+        <ExpectedEndedHeaderBar ended={expectedPanel.latch.ended} control={expectedPanel.endedControl} variant="book" />
       ) : (
-        <BookColumnHead />
+        <BookColumnHead
+          endedChip={expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null}
+          endedExpanded={expectedPanel.endedControl.expanded}
+          onToggleEnded={expectedPanel.endedControl.onToggle}
+        />
       ))}
       <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-state={view === null ? "" : undefined}>
         {ladder}
@@ -99,6 +110,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
             previousClose={market.headPreviousClose}
             dock={expectedPanel.view.dock}
             sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
+            showTrapInPanel
             onClose={expectedPanel.onClosePanel}
           />
         )}
@@ -107,6 +119,16 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
             mode="mini"
             session={expectedPanel.view.session}
             previousClose={market.headPreviousClose}
+            onClose={expectedPanel.onClosePanel}
+          />
+        )}
+        {expectedPanel.view.kind === "ended_mini" && (
+          <ExpectedHistoryPanel
+            mode="mini"
+            session={expectedPanel.view.ended.session}
+            previousClose={expectedPanel.view.ended.previousClose}
+            ended
+            outcomePrice={expectedPanel.view.ended.outcomePrice}
             onClose={expectedPanel.onClosePanel}
           />
         )}
@@ -136,11 +158,26 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 
 const BOOK_COLUMNS = ladderColumns(false, false);
 
-function BookColumnHead() {
+function BookColumnHead({
+  endedChip,
+  endedExpanded,
+  onToggleEnded,
+}: {
+  readonly endedChip: EndedSessionSnapshot | null;
+  readonly endedExpanded: boolean;
+  readonly onToggleEnded: () => void;
+}) {
   return (
     <div className="mw-lhead" role="row" data-testid="book-column-head" style={{ gridTemplateColumns: BOOK_COLUMNS }}>
       <span role="columnheader">매도잔량</span>
-      <span role="columnheader">호가</span>
+      {endedChip !== null ? (
+        <div className="mw-lhead-center" role="columnheader">
+          <span>호가</span>
+          <ExpectedEndedChip ended={endedChip} expanded={endedExpanded} onToggle={onToggleEnded} />
+        </div>
+      ) : (
+        <span role="columnheader">호가</span>
+      )}
       <span role="columnheader">매수잔량</span>
     </div>
   );
