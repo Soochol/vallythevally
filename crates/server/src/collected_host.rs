@@ -95,6 +95,9 @@ pub trait CollectedHost: Send + Sync + Sized + 'static {
     fn source_budget(&self) -> SourceBudget;
     fn overview_source(&self) -> Option<Picked<dyn OverviewSource>>;
     fn screener(&self) -> Option<&Screener>;
+    fn live_expected_history(&self) -> Option<&crate::market::hub::HubHandle> {
+        None
+    }
 
     fn answer<T>(&self, work: impl Future<Output = Result<T, ApiFailure>> + Send) -> impl Future<Output = Result<T, Self::Failure>> + Send {
         async move { work.await.map_err(|failure| self.fail(failure)) }
@@ -147,6 +150,10 @@ impl CollectedHost for AppState {
 
     fn screener(&self) -> Option<&Screener> {
         Some(&self.screener)
+    }
+
+    fn live_expected_history(&self) -> Option<&crate::market::hub::HubHandle> {
+        Some(&self.hub)
     }
 }
 
