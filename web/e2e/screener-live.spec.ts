@@ -238,6 +238,64 @@ test.describe("장중 자동 갱신", () => {
     expect(requests[1]?.known).toBeNull();
     expect(requests[1]?.screen.conditions.length).toBe(2);
   });
+
+  test("신규 진입은 배지와 함께 맨 위에 오르고 이탈 종목은 제자리에 흐리게 남아 복귀하거나 이탈 제외로 일괄 제거된다", async ({ scenario, screener, page }) => {
+    await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
+    let call = 0;
+    const snap1 = resultRows([["110010", "가상전자", "당일"], ["110020", "가상화학", "당일"]]);
+    const snap2 = resultRows([["110010", "가상전자", "당일"], ["110030", "가상분할", "당일"]]);
+    const snap3 = resultRows([["110010", "가상전자", "당일"], ["110020", "가상화학", "당일"], ["110030", "가상분할", "당일"]]);
+    const snap4 = resultRows([["110010", "가상전자", "당일"], ["110030", "가상분할", "당일"]]);
+    scenario.on("/api/screener/live", () => {
+      call += 1;
+      if (call === 1) {
+        return { body: { token: "0000000000000001.0000000000000001", cadence: "snapshot", nextCheckAt: kstSec("2026-11-09T10:00:15"), result: snap1 } satisfies ScreenerLive };
+      }
+      if (call === 2) {
+        return { body: { token: "0000000000000002.0000000000000002", cadence: "snapshot", nextCheckAt: kstSec("2026-11-09T10:00:30"), result: snap2 } satisfies ScreenerLive };
+      }
+      if (call === 3) {
+        return { body: { token: "0000000000000003.0000000000000003", cadence: "snapshot", nextCheckAt: kstSec("2026-11-09T10:00:45"), result: snap3 } satisfies ScreenerLive };
+      }
+      return { body: { token: "0000000000000004.0000000000000004", cadence: "snapshot", nextCheckAt: kstSec("2026-11-09T10:01:30"), result: snap4 } satisfies ScreenerLive };
+    });
+
+    await runButton(page).click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(results(page).locator("[data-exited-bar]")).toHaveCount(0);
+
+    await page.clock.fastForward(16_000);
+    await pollSaved(() => call).toBe(2);
+    await expect(rows(page)).toHaveCount(3);
+    await expect(rows(page).first()).toHaveAttribute("data-code", "110030");
+    await expect(rows(page).first()).toHaveAttribute("data-diff", "entered");
+    await expect(rows(page).first().locator("[data-new-badge]")).toHaveText("신규");
+    await expect(results(page).locator('tr[data-code="110020"]')).toHaveAttribute("data-diff", "exited");
+    await expect(results(page).locator("[data-diff-counts]")).toContainText("+1");
+    await expect(results(page).locator("[data-diff-counts]")).toContainText("−1");
+    await expect(results(page).locator("[data-exited-bar]")).toContainText("이탈 1종목");
+
+    await page.clock.fastForward(16_000);
+    await pollSaved(() => call).toBe(3);
+    await expect(rows(page)).toHaveCount(3);
+    await expect(results(page).locator('tr[data-code="110020"]')).not.toHaveAttribute("data-diff", "exited");
+    await expect(results(page).locator("[data-exited-bar]")).toHaveCount(0);
+
+    await page.clock.fastForward(16_000);
+    await pollSaved(() => call).toBe(4);
+    await expect(results(page).locator('tr[data-code="110020"]')).toHaveAttribute("data-diff", "exited");
+    await results(page).locator("[data-exited-bar]").getByRole("button", { name: "이탈 제외", exact: true }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await expect(results(page).locator('tr[data-code="110020"]')).toHaveCount(0);
+    await expect(results(page).locator("[data-exited-bar]")).toHaveCount(0);
+
+    await panel(page).getByRole("button", { name: "스크리너 메뉴", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "스크리너 메뉴", exact: true });
+    const badgeToggle = menu.getByRole("menuitemcheckbox", { name: "신규 배지", exact: true });
+    await expect(badgeToggle).toHaveAttribute("aria-checked", "true");
+    await badgeToggle.click();
+    await expect(rows(page).first().locator("[data-new-badge]")).toHaveCount(0);
+  });
 });
 
 test.describe("장 마감 뒤 08:00 자동 재개", () => {

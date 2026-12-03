@@ -100,7 +100,6 @@ pub(super) struct DataVersion {
     pub quote_source: QuoteVersion,
     pub micro_live: Option<MicroLiveVersion>,
     pub daily_micro_stamp: u64,
-    pub minute_stamp: Option<u64>,
 }
 
 impl DataVersion {
@@ -121,7 +120,6 @@ impl DataVersion {
             quote_source,
             micro_live,
             daily_micro_stamp,
-            minute_stamp: None,
         }
     }
 
@@ -153,6 +151,12 @@ impl DataVersion {
             QuoteVersion::Shared(id) => Some(id),
             QuoteVersion::Local(_) => None,
         }
+    }
+
+    pub(super) fn without_micro(mut self) -> Self {
+        self.micro_live = None;
+        self.daily_micro_stamp = 0;
+        self
     }
 
     pub(super) fn fingerprint(self) -> u64 {
@@ -191,7 +195,6 @@ impl DataVersion {
             }
         }
         h.u64(self.daily_micro_stamp);
-        h.opt_u64(self.minute_stamp);
         h.finish()
     }
 }

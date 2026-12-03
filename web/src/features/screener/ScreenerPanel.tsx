@@ -35,7 +35,6 @@ import {
   SCREENER_QUICK_PRESETS,
   type ScreenerQuickPreset,
   showsUpdateBand,
-  sortRows,
   todayConfirmed,
   updateBandKind,
 } from "../../lib/screener";
@@ -57,6 +56,14 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { LiveControl, LiveStatusLine } from "./LiveControl";
 import { type LivePhase, useScreenerLive } from "./useScreenerLive";
+import {
+  installScreenerEntrySoundPrimer,
+  type EntryAlertPrefs,
+  type EntryNotificationAccess,
+  useEntryAlertPrefs,
+  useEntryNotificationAccess,
+} from "./entryAlert";
+import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useFitted } from "../list/useFitted";
@@ -154,7 +161,34 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const block = status ? runBlock(status) : null;
   const sort = useScreenerStore((s) => s.sort);
   const result = shownResult(run);
-  const rows = useMemo(() => (result ? sortRows(result.rows, sort) : []), [result, sort]);
+  const { prefs: alertPrefs, setBadge: setAlertBadge, setSound: setAlertSound, setBrowser: setAlertBrowser } = useEntryAlertPrefs();
+  const { access: notificationAccess, requestPermission: requestNotificationPermission } = useEntryNotificationAccess();
+  useEffect(() => installScreenerEntrySoundPrimer(() => alertPrefs.sound), [alertPrefs.sound]);
+  const [liveSession, setLiveSession] = useState(0);
+  const diffScopeKey = useMemo(
+    () => (screen ? `${liveSession}:${screen.id}:${JSON.stringify(screen.conditions)}:${screen.markets.join(",")}:${screen.exclude.join(",")}` : null),
+    [liveSession, screen],
+  );
+  const diffInputRows = result && !(result.rows.length === 0 && result.missingSummary > 0) ? result.rows : null;
+  const resultDiff = useResultDiff({
+    scopeKey: diffScopeKey,
+    rows: diffInputRows,
+    sort,
+    screenId: screen?.id,
+    screenName: screen?.name,
+    alertPrefs,
+  });
+  const rows = resultDiff.rows;
+  const tableDiff: ResultTableDiff = useMemo(
+    () => ({
+      entries: resultDiff.entries,
+      enteredCount: resultDiff.enteredCount,
+      exitedCount: resultDiff.exitedCount,
+      announcement: resultDiff.announcement,
+      showNewBadge: resultDiff.showNewBadge,
+    }),
+    [resultDiff.entries, resultDiff.enteredCount, resultDiff.exitedCount, resultDiff.announcement, resultDiff.showNewBadge],
+  );
   const [filterText, setFilterText] = useState("");
   const [onlyRising, setOnlyRising] = useState(false);
   const [onlyBothBuy, setOnlyBothBuy] = useState(false);
@@ -183,6 +217,25 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
       return true;
     });
   }, [rows, filterText, onlyRising, onlyBothBuy]);
+  const activeFilteredRows = useMemo(
+    () => (resultDiff.exitedCount === 0 ? filteredRows : filteredRows.filter((row) => resultDiff.entries.get(row.symbol)?.status.kind !== "exited")),
+    [filteredRows, resultDiff.entries, resultDiff.exitedCount],
+  );
+  const alertMenuControl: EntryAlertMenuControl = {
+    prefs: alertPrefs,
+    notificationAccess,
+    onToggleBadge: () => setAlertBadge(!alertPrefs.badge),
+    onToggleSound: () => setAlertSound(!alertPrefs.sound),
+    onToggleBrowser: () => {
+      if (alertPrefs.browser) {
+        setAlertBrowser(false);
+        return;
+      }
+      void requestNotificationPermission().then((next) => {
+        if (next === "granted") setAlertBrowser(true);
+      });
+    },
+  };
   const queryClient = useQueryClient();
   const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
   const watched = useWatchedSymbol(id);
@@ -217,6 +270,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
       return;
     }
     if (!status || block !== null) return;
+    setLiveSession((n) => n + 1);
     live.start(chosen.screen);
   }, [live, chosen, screenEditing, status, block, desktop]);
   const toggleLive = useCallback(() => {
@@ -268,20 +322,20 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} menu={(screenItems) => <PanelMenu screen={screen} rows={filteredRows} status={status} lead={screenItems} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
+            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} menu={(screenItems) => <PanelMenu screen={screen} rows={activeFilteredRows} status={status} lead={screenItems} alertControl={alertMenuControl} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
           ) : chosen ? (
-            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={filteredRows} livePhase={live.phase} onRun={toggleLive} />
+            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={activeFilteredRows} livePhase={live.phase} alertControl={alertMenuControl} onRun={toggleLive} />
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line bg-[var(--strip-bg,var(--surface))] pl-3 pr-1.5 phone:h-[52px]">
               <h2 className="text-b font-[700]">스크리너</h2>
               <span className="flex-1" />
-              <PanelMenu screen={null} rows={filteredRows} status={status} />
+              <PanelMenu screen={null} rows={activeFilteredRows} status={status} />
             </header>
           )}
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
-            <Results windowId={id} screen={screen} run={run} livePhase={live.phase} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={startLive} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
+            <Results windowId={id} screen={screen} run={run} livePhase={live.phase} rows={rows} filteredRows={filteredRows} diff={tableDiff} onPurgeExited={resultDiff.purgeExited} filter={resultFilter} status={status} block={block} onRun={startLive} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
@@ -327,6 +381,14 @@ function useResultKeys({ rows, active, onSelect, onRun }: ResultKeys, owns: () =
   }, [rows, active, onSelect, onRun]);
 }
 
+interface EntryAlertMenuControl {
+  readonly prefs: EntryAlertPrefs;
+  readonly notificationAccess: EntryNotificationAccess;
+  onToggleBadge(): void;
+  onToggleSound(): void;
+  onToggleBrowser(): void;
+}
+
 interface HeaderProps {
   windowId: WindowId | null;
   screenEditing: ScreenEditing;
@@ -336,6 +398,7 @@ interface HeaderProps {
   status: ScreenerStatus | undefined;
   rows: readonly ScreenerRow[];
   livePhase: LivePhase;
+  alertControl: EntryAlertMenuControl;
   onRun(): void;
 }
 
@@ -353,7 +416,7 @@ function runHint(block: RunBlock | null, status: ScreenerStatus | undefined): Re
   return "실행할 때 KRX 최신 자료를 수집합니다";
 }
 
-function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, livePhase, onRun }: HeaderProps) {
+function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, livePhase, alertControl, onRun }: HeaderProps) {
   const { screen } = chosen;
   return (
     <header className="flex-none border-b border-line px-3 pb-3 pt-2">
@@ -365,7 +428,7 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
           <PenIcon size={14} />
           편집
         </button>
-        <PanelMenu screen={screen} rows={rows} status={status} />
+        <PanelMenu screen={screen} rows={rows} status={status} alertControl={alertControl} />
       </div>
       <div className="mt-2.5 flex items-center gap-2.5">
         <LiveControl
@@ -411,7 +474,7 @@ function ScreenPicker({ windowId, screenEditing, entries, chosen }: { windowId: 
   );
 }
 
-function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null; rows: readonly ScreenerRow[]; status: ScreenerStatus | undefined; lead?: readonly MenuItem[] }) {
+function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: Screen | null; rows: readonly ScreenerRow[]; status: ScreenerStatus | undefined; lead?: readonly MenuItem[]; alertControl?: EntryAlertMenuControl }) {
   const [step, setStep] = useState<null | "main" | "groups">(null);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -435,11 +498,28 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   const reload = async () => {
     if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
   };
+  const alertItems: MenuItem[] = alertControl
+    ? [
+        { kind: "separator" },
+        { kind: "heading", label: "신규 진입 알림" },
+        { kind: "check", label: "신규 배지", checked: alertControl.prefs.badge, onSelect: alertControl.onToggleBadge },
+        { kind: "check", label: "알림 소리", checked: alertControl.prefs.sound, onSelect: alertControl.onToggleSound },
+        {
+          kind: "check",
+          label: "브라우저 알림",
+          checked: alertControl.prefs.browser,
+          disabled: alertControl.notificationAccess === "unsupported" || alertControl.notificationAccess === "denied",
+          hint: alertControl.notificationAccess === "denied" ? "차단됨" : undefined,
+          onSelect: alertControl.onToggleBrowser,
+        },
+      ]
+    : [];
   const items: MenuItem[] = [
     ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
     { kind: "heading", label: nothing ? "결과를 관심종목으로 보내기" : `결과 ${count(codes.length)}종목을 관심종목으로 보내기` },
     { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
     ...newList,
+    ...alertItems,
     { kind: "separator" },
     { kind: "action", label: "전체 다시 받기…", hint: waiting?.from ?? (needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined), disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom, onSelect: reload },
   ];
@@ -562,6 +642,8 @@ interface ResultsProps {
   livePhase: LivePhase;
   rows: readonly ScreenerRow[];
   filteredRows: readonly ScreenerRow[];
+  diff: ResultTableDiff;
+  onPurgeExited(): void;
   filter: ResultFilterState;
   status: ScreenerStatus | undefined;
   block: RunBlock | null;
@@ -573,7 +655,7 @@ interface ResultsProps {
   onOpenInCell(code: SymbolCode): void;
 }
 
-function Results({ windowId, screen, run, livePhase, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+function Results({ windowId, screen, run, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -647,7 +729,7 @@ function Results({ windowId, screen, run, livePhase, rows, filteredRows, filter,
   if (result) return (
     <>
       {renderFailureBanner()}
-      <ResultList windowId={windowId} screen={screen} result={result} livePhase={livePhase} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList windowId={windowId} screen={screen} result={result} livePhase={livePhase} rows={rows} filteredRows={filteredRows} diff={diff} onPurgeExited={onPurgeExited} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
   const topLiveStatus = livePhase.kind !== "idle" && livePhase.kind !== "polling" ? (
@@ -783,7 +865,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
   );
 }
 
-function ResultList({ windowId, screen, result, livePhase, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ windowId, screen, result, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
@@ -807,11 +889,19 @@ function ResultList({ windowId, screen, result, livePhase, rows, filteredRows, f
   const cannotRecheck = offline || needsKiwoom || publicMode || isUpdating(status);
   const recheckTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
   const dimOnManualRun = running && livePhase.kind === "idle";
+  const activeCount = result.rows.length;
   return (
     <section ref={sectionRef} aria-label="결과" aria-busy={running || livePhase.kind === "polling"} className={`flex min-h-0 flex-1 flex-col ${dimOnManualRun ? "opacity-50" : ""}`}>
       <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s phone:h-auto phone:min-h-11">
         <span className="flex-none whitespace-nowrap text-text-2">
-          <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
+          <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(activeCount)}종목</span>
+          {(diff.enteredCount > 0 || diff.exitedCount > 0) && (
+            <span data-diff-counts className="ml-1 inline-flex items-center gap-1 text-xs font-[600] tabular-nums">
+              {diff.enteredCount > 0 && <span className="text-accent">+{count(diff.enteredCount)}</span>}
+              {diff.exitedCount > 0 && <span className="text-text-3">−{count(diff.exitedCount)}</span>}
+            </span>
+          )}
+          {" "}· {dayLabel(result.asOf, result.asOf)} 기준
         </span>
         <span className="min-w-0 flex-1 truncate text-right">
           {livePhase.kind === "idle" ? <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" /> : <LiveStatusLine phase={livePhase} />}
@@ -928,7 +1018,7 @@ function ResultList({ windowId, screen, result, livePhase, rows, filteredRows, f
         </div>
       ) : (
         <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-          <ResultTable windowId={windowId} screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+          <ResultTable windowId={windowId} screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} diff={diff} onPurgeExited={onPurgeExited} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
         </div>
       )}
     </section>

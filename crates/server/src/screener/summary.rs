@@ -158,7 +158,17 @@ impl SummaryCollector {
         self.collect_observing(codes, basis, Observation::Unresolved).await
     }
 
-    pub(super) async fn collect_observing(self: &Arc<Self>, mut codes: Vec<StockCode>, basis: CollectionBasis, observation: Observation) -> Outcome {
+    pub(super) async fn collect_observing(self: &Arc<Self>, codes: Vec<StockCode>, basis: CollectionBasis, observation: Observation) -> Outcome {
+        self.collect_observing_with_priority(codes, basis, observation, Priority::Screen).await
+    }
+
+    pub(super) async fn collect_observing_with_priority(
+        self: &Arc<Self>,
+        mut codes: Vec<StockCode>,
+        basis: CollectionBasis,
+        observation: Observation,
+        priority: Priority,
+    ) -> Outcome {
         codes.sort_unstable();
         codes.dedup();
         let mut receiver = {
@@ -185,8 +195,8 @@ impl SummaryCollector {
                 let targets = codes.clone();
                 let task = tokio::spawn(async move {
                     let result = match kis {
-                        Some(rest) => me.receive_from_kis(&rest, Collecting { id, basis, target, started_at }, observation, &targets).await,
-                        None => me.receive(id, basis, target, started_at, &targets).await,
+                        Some(rest) => me.receive_from_kis(&rest, Collecting { id, basis, target, started_at }, observation, &targets, priority).await,
+                        None => me.receive(id, basis, target, started_at, &targets, priority).await,
                     };
                     me.finish(id, result);
                 });
@@ -204,12 +214,12 @@ impl SummaryCollector {
         }
     }
 
-    async fn receive(&self, id: CollectionId, basis: CollectionBasis, target: KstDate, started_at: KstTime, codes: &[StockCode]) -> Outcome {
+    async fn receive(&self, id: CollectionId, basis: CollectionBasis, target: KstDate, started_at: KstTime, codes: &[StockCode], priority: Priority) -> Outcome {
         let mut stocks = BTreeMap::new();
         for chunk in codes.chunks(StockQuotes::MAX) {
             self.check_date(target)?;
             let request = StockQuotes::new(chunk, Venue::Krx).expect("1~MAX 종목 묶음");
-            let page = self.kiwoom.rest().map_err(CollectionError::Kiwoom)?.call(&request, None, Priority::Screen, MergeScope::Summary(id.0)).await.map_err(CollectionError::Kiwoom)?;
+            let page = self.kiwoom.rest().map_err(CollectionError::Kiwoom)?.call(&request, None, priority, MergeScope::Summary(id.0)).await.map_err(CollectionError::Kiwoom)?;
             let received_at = self.clock.now();
             self.check_date(target)?;
             if page.next.is_some() {
@@ -221,13 +231,13 @@ impl SummaryCollector {
         Ok(Arc::new(SummaryBatch { id, basis, target, broker: Broker::Kiwoom, venue: Venue::Krx, started_at, completed_at: self.clock.now(), stocks }))
     }
 
-    async fn receive_from_kis(&self, rest: &KisRest, collecting: Collecting, observation: Observation, codes: &[StockCode]) -> Outcome {
+    async fn receive_from_kis(&self, rest: &KisRest, collecting: Collecting, observation: Observation, codes: &[StockCode], priority: Priority) -> Outcome {
         let Collecting { id, basis, target, started_at } = collecting;
         let mut stocks = BTreeMap::new();
         for chunk in codes.chunks(MULTI_PRICE_MAX_ROWS) {
             self.check_date(target)?;
             let wanted: Vec<(StockCode, Venue)> = chunk.iter().map(|code| (*code, Venue::Krx)).collect();
-            let rows = multi_price_day_rows(rest, &wanted, Priority::Screen).await.map_err(CollectionError::Kis)?;
+            let rows = multi_price_day_rows(rest, &wanted, priority).await.map_err(CollectionError::Kis)?;
             let received_at = self.clock.now();
             self.check_date(target)?;
             stocks.extend(read_kis_stocks(chunk, rows, KisReading { observation, target, received_at }));

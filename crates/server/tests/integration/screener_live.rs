@@ -15,7 +15,7 @@ use server::clock::kst;
 use server::config::Config;
 use server::http::AppState;
 use server::kiwoom::rest::Access;
-use server::shared_data::{DataKind, Header, SnapshotBody, SnapshotRow, write_snapshot};
+use server::shared_data::{DataKind, Header, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, SnapshotBody, SnapshotRow, write_micro_live, write_snapshot};
 use server::symbols::Directory;
 use support::{APP_KEY, APP_SECRET, ScriptedTransport};
 use tower::ServiceExt;
@@ -287,6 +287,32 @@ impl LiveSite {
         Reply { status, retry_after: None, body: http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes().to_vec() }
     }
 
+    async fn operator_post_json(&self, path: &str, body: &Value) -> Reply {
+        let request = axum::http::Request::post(path)
+            .header("host", &self.operator_host)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let response = self.operator_router.clone().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        Reply { status, retry_after, body: http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes().to_vec() }
+    }
+
+    async fn write_micro_live_rows(&self, updated_at_ms: i64, samsung_won: i64, hynix_won: i64) {
+        let mut rows = BTreeMap::new();
+        rows.insert("005930".to_owned(), MicroLiveRow { program_net_won: samsung_won, program_recv_ms: updated_at_ms, whale_net_won: 0, vi_count: 0 });
+        rows.insert("000660".to_owned(), MicroLiveRow { program_net_won: hynix_won, program_recv_ms: updated_at_ms, whale_net_won: 0, vi_count: 0 });
+        let snapshot = MicroLiveSnapshot {
+            format_version: MICRO_LIVE_FORMAT_VERSION,
+            date: 20261106,
+            key: "kiwoom-main".to_owned(),
+            updated_at_ms,
+            rows,
+        };
+        write_micro_live(&self.shared, &snapshot).unwrap();
+    }
+
     async fn usage(&self) -> Value {
         let reply = self.operator_get("/api/public-usage").await;
         assert_eq!(reply.status, 200, "{}", reply.text());
@@ -510,4 +536,162 @@ async fn public_live_allows_many_unchanged_polls_and_enforces_judge_and_screen_c
     assert_eq!(usage["bundles"]["screener_live"]["tooManyRequests"], json!(2), "{usage}");
     assert_eq!(usage["screenerLive"]["unchanged"], json!(10), "{usage}");
     assert_eq!(usage["screenerLive"]["rejected"], json!(2), "{usage}");
+}
+
+#[tokio::test]
+async fn micro_live_update_reuses_bar_stage_and_bar_only_screen_skips_micro_ticks() {
+    let site = LiveSite::start("20261106100000", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    assert!(site.state.screener.judge_concurrency_limit() >= 1);
+    let t0 = friday(10, 0, 0);
+    site.write_krx_snapshot(t0, t0 + 1, 120).await;
+    site.write_micro_live_rows(t0 * 1_000, 200_000_000, 50_000_000).await;
+    let alice = site.login("alice").await;
+
+    let bar_only = screen_with_min_close("BAR", 100.0);
+    let micro_screen = json!({
+        "id": "MICRO",
+        "name": "MICRO",
+        "markets": [],
+        "exclude": [],
+        "conditions": [
+            {"kind": "value_range", "period": "D", "recentBars": 1, "field": "close", "min": 100.0, "max": null},
+            {"kind": "program_net_buy", "days": 1, "minMillionWon": 100.0, "maxMillionWon": null}
+        ]
+    });
+
+    let bar_first = site.post_live(&alice, &bar_only, None).await;
+    assert_eq!(bar_first.status, 200, "{}", bar_first.text());
+    let bar_first_body = bar_first.json();
+    assert_eq!(bar_first_body["cadence"], "snapshot");
+    let bar_token = bar_first_body["token"].as_str().unwrap().to_owned();
+
+    let micro_first = site.post_live(&alice, &micro_screen, None).await;
+    assert_eq!(micro_first.status, 200, "{}", micro_first.text());
+    let micro_first_body = micro_first.json();
+    assert_eq!(micro_first_body["cadence"], "micro_live");
+    assert_eq!(micro_first_body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(micro_first_body["result"]["rows"][0]["symbol"], "005930");
+    let micro_token = micro_first_body["token"].as_str().unwrap().to_owned();
+    let bar_counts_after_first = site.state.screener.bar_stage_reuse().unwrap();
+    assert_eq!(bar_counts_after_first.misses, 1);
+    assert_eq!(bar_counts_after_first.hits, 0);
+
+    site.state.clock.jump(5);
+    let t1 = friday(10, 0, 5);
+    site.write_micro_live_rows(t1 * 1_000, 200_000_000, 300_000_000).await;
+
+    let bar_second = site.post_live(&alice, &bar_only, Some(&bar_token)).await;
+    assert_eq!(bar_second.status, 200, "{}", bar_second.text());
+    assert!(bar_second.json()["result"].is_null(), "일봉 전용 조건식은 5초 미시 변화에 재판정하지 않는다");
+
+    let micro_second = site.post_live(&alice, &micro_screen, Some(&micro_token)).await;
+    assert_eq!(micro_second.status, 200, "{}", micro_second.text());
+    let micro_second_body = micro_second.json();
+    let rows = micro_second_body["result"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    let bar_counts_after_second = site.state.screener.bar_stage_reuse().unwrap();
+    assert_eq!(bar_counts_after_second.misses, 1, "5초 미시 갱신에서 봉 단계를 다시 판정하지 않는다");
+    assert_eq!(bar_counts_after_second.hits, 1, "5초 미시 갱신에서 봉 단계 캐시를 재사용한다");
+
+    let direct_run = site.operator_post_json("/api/screener/run", &micro_screen).await;
+    assert_eq!(direct_run.status, 200, "{}", direct_run.text());
+    assert_eq!(direct_run.json()["rows"], micro_second_body["result"]["rows"]);
+}
+
+#[tokio::test]
+async fn local_live_reuses_summary_batch_within_60s_and_all_day_when_closed() {
+    let fake = ScriptedTransport::new();
+    fake.set_krx_market(screener_market());
+    fake.respond_with("ka10051", 200, json!({"return_code": 0, "return_msg": "정상", "inds_netprps": []}));
+    fake.respond_with("ka90005", 200, json!({"return_code": 0, "return_msg": "정상", "prm_trde_trnsn": []}));
+    let work = tempfile::tempdir().unwrap();
+    let dist = work.path().join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(dist.join("index.html"), "<!doctype html><title>vally</title>").unwrap();
+    let vars = operator_vars(work.path(), "20261106100000");
+    let (config, _) = Config::from_values(vars).unwrap();
+    support::template_db::seed_vally_db(&config.db_path);
+    support::template_db::seed_screener_duckdb(&config.screener_db_path);
+    let lock = server::instance::InstanceLock::acquire(&config.lock_path).unwrap();
+    let (_events, stream_events) = tokio::sync::mpsc::channel(16);
+    let adapters = Adapters { kiwoom: fake.transport(), kis: None, kis_feed: None, stream: StreamSource::Detached(stream_events), kiwoom_spacing: Some(Duration::from_millis(1)) };
+    let started = server::app::start_with(&config, &lock, adapters, server::app::StartOptions { public_listener: None, frozen_clock: true })
+        .await
+        .unwrap();
+    let server::app::Started { state, router, listener, .. } = started;
+    state.rest.set_access(Access::Open);
+    let host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+    state.link.connect(false).await;
+
+    let post_op = |path: &'static str, body: Value| {
+        let router = router.clone();
+        let host = host.clone();
+        async move {
+            let req = axum::http::Request::post(path)
+                .header("host", &host)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap();
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status().as_u16();
+            let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes().to_vec();
+            Reply { status, retry_after: None, body: bytes }
+        }
+    };
+
+    assert_eq!(post_op("/api/screener/update", json!({"full": false})).await.status, 200);
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let req = axum::http::Request::get("/api/screener/status").header("host", &host).body(axum::body::Body::empty()).unwrap();
+        let resp = router.clone().oneshot(req).await.unwrap();
+        let status: Value = serde_json::from_slice(&http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes()).unwrap();
+        if !status["lastDay"].is_null() && status["update"].is_null() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "스크리너 저장소 준비 실패: {status}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+
+    let summary_calls = || fake.api_ids().iter().filter(|id| *id == "ka10095").count();
+    let screen = screen_with_min_close("LOCAL", 100.0);
+    let calls_before = summary_calls();
+
+    let first = post_op("/api/screener/live", json!({"screen": screen, "known": null})).await;
+    assert_eq!(first.status, 200, "{}", first.text());
+    let first_body = first.json();
+    assert_eq!(first_body["cadence"], "local_collect");
+    assert_eq!(first_body["nextCheckAt"], json!(friday(10, 1, 0)));
+    let calls_1 = summary_calls();
+    assert_eq!(calls_1, calls_before + 1);
+
+    state.clock.jump(30);
+    let within_60_known = post_op("/api/screener/live", json!({"screen": screen, "known": first_body["token"]})).await;
+    assert_eq!(within_60_known.status, 200, "{}", within_60_known.text());
+    assert!(within_60_known.json()["result"].is_null());
+    assert_eq!(summary_calls(), calls_1, "60초 이내 known 폴링은 요약을 다시 받지 않는다");
+
+    let within_60_fresh = post_op("/api/screener/live", json!({"screen": screen, "known": null})).await;
+    assert_eq!(within_60_fresh.status, 200, "{}", within_60_fresh.text());
+    assert!(!within_60_fresh.json()["result"].is_null());
+    assert_eq!(summary_calls(), calls_1, "60초 이내 신규 탭 폴링도 완료 묶음을 재사용한다");
+
+    state.clock.jump(31);
+    let after_60 = post_op("/api/screener/live", json!({"screen": screen, "known": null})).await;
+    assert_eq!(after_60.status, 200, "{}", after_60.text());
+    assert_eq!(summary_calls(), calls_1 + 1, "60초 경과 뒤에는 새로 수집한다");
+
+    state.clock.jump(friday(20, 5, 0) - state.clock.now().unix());
+    let closed_first = post_op("/api/screener/live", json!({"screen": screen, "known": null})).await;
+    assert_eq!(closed_first.status, 200, "{}", closed_first.text());
+    let closed_body = closed_first.json();
+    assert_eq!(closed_body["cadence"], "closed");
+    assert!(closed_body["nextCheckAt"].is_null());
+    let calls_closed = summary_calls();
+
+    state.clock.jump(300);
+    let closed_later = post_op("/api/screener/live", json!({"screen": screen, "known": null})).await;
+    assert_eq!(closed_later.status, 200, "{}", closed_later.text());
+    assert_eq!(summary_calls(), calls_closed, "장 마감 뒤에는 완료 묶음을 그날 내내 재사용한다");
 }
