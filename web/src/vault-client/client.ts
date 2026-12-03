@@ -12,7 +12,8 @@ export class VaultClient {
   private next = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
-  private readonly changeWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -29,7 +30,8 @@ export class VaultClient {
       return;
     }
     if (reply.type === "changed") {
-      for (const watcher of this.changeWatchers) watcher(reply.status);
+      const watchers = reply.reason === "key_saved" ? this.keySavedWatchers : this.keyRemovedWatchers;
+      for (const watcher of watchers) watcher(reply.status);
       return;
     }
     if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed") return;
@@ -40,8 +42,13 @@ export class VaultClient {
   }
 
   onKeyRemoved(watcher: (status: VaultStatus) => void): () => void {
-    this.changeWatchers.add(watcher);
-    return () => this.changeWatchers.delete(watcher);
+    this.keyRemovedWatchers.add(watcher);
+    return () => this.keyRemovedWatchers.delete(watcher);
+  }
+
+  onKeySaved(watcher: (status: VaultStatus) => void): () => void {
+    this.keySavedWatchers.add(watcher);
+    return () => this.keySavedWatchers.delete(watcher);
   }
 
   onReady(watcher: (status: VaultStatus) => void): () => void {

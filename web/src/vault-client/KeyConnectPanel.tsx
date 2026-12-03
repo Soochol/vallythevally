@@ -1,14 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ORDERS_QUERY_KEY } from "../api/system";
+import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flow";
+import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
+import { useAccountStore } from "../stores/account";
+import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
+import type { VaultLocation } from "./config";
+import { publicWizardFacts } from "./vaultDriver";
 
 export const END_LEASE_ATTEMPTS = 3;
 
@@ -24,12 +31,12 @@ export async function endActorAndLease(end: () => Promise<void> = () => endLease
   }
   return false;
 }
-import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
 export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cancelled: "금고에서 취소했습니다.",
+  reset_requested: "동기화 금고 초기화를 요청했습니다.",
   wrong_password: "동기화 비밀번호가 맞지 않습니다. 서버에는 아무것도 보내지 않았습니다.",
   weak_kdf: "보안 하한보다 약하게 암호화된 묶음이라 풀지 않았습니다.",
   bad_blob: "서버의 금고 묶음을 읽지 못했습니다.",
@@ -41,6 +48,11 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   gateway_key_untrusted: "게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.",
   gateway_unreachable: "게이트웨이에 닿지 못했습니다.",
   key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
+  ip_not_registered: "키움이 이 IP를 거절했습니다(8050). 포털 지정단말기에 게이트웨이 출구 IP를 등록하세요.",
+  key_rejected: "키움이 앱키·시크릿을 받지 않았습니다. 키를 다시 확인하세요.",
+  broker_unavailable: "키움이 지금 응답하지 않습니다. 잠시 뒤 다시 시도하세요.",
+  busy: "다른 탭에서 연결하고 있습니다. 잠시 뒤 다시 시도하세요.",
+  cell_full: "지금 연결 자리가 없습니다. 잠시 뒤 다시 시도하세요.",
   rejected: "게이트웨이가 키를 받지 않았습니다.",
   unsupported: "이 금고에서는 지원하지 않는 동작입니다.",
   unknown_command: "금고가 모르는 명령입니다.",
@@ -66,6 +78,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const onMessage = (event: MessageEvent) => client.receive(event);
     window.addEventListener("message", onMessage);
     const stop = client.onReady(setStatus);
+    const stopSaved = client.onKeySaved(setStatus);
     const stopRemoved = client.onKeyRemoved((next) => {
       setStatus(next);
       void endActorAndLease().then((ended) => {
@@ -76,6 +89,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     return () => {
       window.removeEventListener("message", onMessage);
       stop();
+      stopSaved();
       stopRemoved();
     };
   }, [client, queryClient]);
@@ -99,8 +113,32 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     }
   };
 
+  const account = useAccountStore((s) => s.status);
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const closeDialog = useSelectionStore((s) => s.closeDialog);
+  const savedProgress = readWizardProgress(accountId);
+  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, accountId ? rememberedVersion(accountId) : null, null));
+
+  const launchWizard = () => {
+    closeDialog();
+    openKeyWizard();
+  };
+
   return (
     <div className="flex flex-col gap-3" data-testid="key-connect">
+      {status !== null && status.keys === 0 && (
+        <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line bg-surface p-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="text-m font-semibold">
+              {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음이라면 마법사로 차례대로 연결하세요"}
+            </h3>
+            <p className="text-s text-text-2">출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다.</p>
+          </div>
+          <button type="button" className="btn-primary" onClick={launchWizard}>
+            {pausedStep > 1 ? "이어서 하기" : "키 등록 마법사 열기"}
+          </button>
+        </section>
+      )}
       <iframe ref={frame} title="증권사 키 금고" src={vault.url} referrerPolicy="no-referrer" className="h-80 w-full rounded-m border border-line bg-surface" />
       <div className="flex items-center gap-3">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>

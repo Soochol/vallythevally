@@ -21,6 +21,19 @@ test("금고 응답은 금고 출처와 그 창에서 온 것만 받는다", asy
   expect(ready).toEqual([STATUS]);
 });
 
+test("changed 이벤트는 reason에 따라 key_saved와 key_removed 구독자를 갈라 부른다", () => {
+  const vault: VaultWindow = { postMessage: () => {} };
+  const client = new VaultClient(() => vault, ORIGIN);
+  const saved: number[] = [];
+  const removed: number[] = [];
+  client.onKeySaved((status) => saved.push(status.keys));
+  client.onKeyRemoved((status) => removed.push(status.keys));
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "changed", reason: "key_saved", status: { ...STATUS, keys: 2 } } });
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "changed", reason: "key_removed", status: { ...STATUS, keys: 1 } } });
+  expect(saved).toEqual([2]);
+  expect(removed).toEqual([1]);
+});
+
 test("금고 주소는 https이거나 loopback의 http만 받는다", () => {
   expect(vaultLocation("https://vault.tikk.trading/vault.html")).toEqual({ url: "https://vault.tikk.trading/vault.html", origin: "https://vault.tikk.trading" });
   expect(vaultLocation("http://127.0.0.1:9/vault.html")?.origin).toBe("http://127.0.0.1:9");

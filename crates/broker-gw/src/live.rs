@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use contract::Broker;
 use contract::envelope::BrokerKey;
-use contract::gateway::GatewayErrorCode;
+use contract::gateway::{BrokerRefusal, GatewayErrorCode};
 use contract::secret::SecretText;
 use serde::Deserialize;
 use server::config::Secret;
 use server::kis::error::{Category as KisCategory, judge_issue, judge_market};
 use server::kis::transport::{HttpRequest as KisRequest, Method, Transport as KisTransport};
 use server::kiwoom::api::Endpoint;
-use server::kiwoom::error::{Category as KiwoomCategory, judge};
+use server::kiwoom::error::{Category as KiwoomCategory, CodeKey, judge};
 use server::kiwoom::rest::ContKey;
 use server::kiwoom::transport::{HttpRequest as KiwoomRequest, Transport as KiwoomTransport};
 use server::kiwoom::wire::{TokenResponse, parse_kst_datetime};
@@ -75,6 +75,24 @@ pub fn kis_code(category: KisCategory) -> GatewayErrorCode {
     }
 }
 
+pub fn kiwoom_refusal(failure: &server::kiwoom::error::Failure) -> Option<BrokerRefusal> {
+    match failure.category() {
+        KiwoomCategory::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => Some(BrokerRefusal::IpNotRegistered),
+        KiwoomCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
+        KiwoomCategory::Transient | KiwoomCategory::Protocol => Some(BrokerRefusal::BrokerDown),
+        _ if failure.http_status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
+        _ => None,
+    }
+}
+
+pub fn kis_refusal(failure: &server::kis::error::Failure) -> Option<BrokerRefusal> {
+    match failure.category() {
+        KisCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
+        _ if failure.status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
+        _ => None,
+    }
+}
+
 fn kst_unix(text: &str) -> Option<i64> {
     let digits: String = text.chars().filter(char::is_ascii_digit).collect();
     parse_kst_datetime(&digits).map(domain::KstTime::unix)
@@ -106,7 +124,12 @@ impl Transports {
         let request = KiwoomRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(body) };
         let response = self.kiwoom.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Err(failure) = judge(Endpoint::ISSUE, response.status, &response.body) {
-            return Err(BrokerFailure::Rejected(kiwoom_code(failure.category())));
+            let code = if failure.category() == KiwoomCategory::Unknown && failure.http_status().is_some_and(|status| status >= 500) {
+                GatewayErrorCode::BrokerUnavailable
+            } else {
+                kiwoom_code(failure.category())
+            };
+            return Err(BrokerFailure::Rejected { code, refusal: kiwoom_refusal(&failure) });
         }
         let parsed: TokenResponse = serde_json::from_str(&response.body).map_err(|_| BrokerFailure::Unavailable)?;
         let expires_at = kst_unix(&parsed.expires_dt).ok_or(BrokerFailure::Unavailable)?;
@@ -121,7 +144,12 @@ impl Transports {
         let request = KisRequest { method: Method::Post, path: KIS_TOKEN_PATH, headers: Vec::new(), query: Vec::new(), body: Some(Secret::new(body)) };
         let response = self.kis.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Some(failure) = judge_issue(response.status, &response.body) {
-            return Err(BrokerFailure::Rejected(kis_code(failure.category())));
+            let code = if failure.category() == KisCategory::Unknown && failure.status().is_some_and(|status| status >= 500) {
+                GatewayErrorCode::BrokerUnavailable
+            } else {
+                kis_code(failure.category())
+            };
+            return Err(BrokerFailure::Rejected { code, refusal: kis_refusal(&failure) });
         }
         let parsed: KisToken = serde_json::from_str(&response.body).map_err(|_| BrokerFailure::Unavailable)?;
         let expires_at = parsed.access_token_token_expired.as_deref().and_then(kst_unix).or_else(|| parsed.expires_in.filter(|secs| *secs > 0).map(|secs| now_unix() + secs)).ok_or(BrokerFailure::Unavailable)?;

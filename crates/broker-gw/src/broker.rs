@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use contract::envelope::BrokerKey;
-use contract::gateway::GatewayErrorCode;
+use contract::gateway::{BrokerRefusal, GatewayErrorCode};
 use contract::secret::SecretText;
 
 #[derive(Debug)]
@@ -13,15 +13,22 @@ pub struct IssuedToken {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrokerFailure {
-    Rejected(GatewayErrorCode),
+    Rejected { code: GatewayErrorCode, refusal: Option<BrokerRefusal> },
     Unavailable,
 }
 
 impl BrokerFailure {
     pub const fn code(self) -> GatewayErrorCode {
         match self {
-            BrokerFailure::Rejected(code) => code,
+            BrokerFailure::Rejected { code, .. } => code,
             BrokerFailure::Unavailable => GatewayErrorCode::BrokerUnavailable,
+        }
+    }
+
+    pub const fn refusal(self) -> Option<BrokerRefusal> {
+        match self {
+            BrokerFailure::Rejected { refusal, .. } => refusal,
+            BrokerFailure::Unavailable => Some(BrokerRefusal::BrokerDown),
         }
     }
 }

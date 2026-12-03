@@ -1,14 +1,16 @@
 import { type Dispatch, type ReactNode, useState } from "react";
+import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue } from "../../lib/keyShape";
+import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ExternalLinkIcon } from "../icons";
 import { Field, type SecretEdit, SecretField } from "../ui/Field";
 import { ACCOUNT_NUMBER_HINT, ACCOUNT_SHAPE_HINT, HTS_ID_PLACEHOLDER } from "./kisAccount";
 import type { KeyEntry, KeyEntryEvent, KeyFieldErrors, KeyFieldName } from "./kiwoomKeys";
 
-export const PORTAL_URL = "https://openapi.kiwoom.com";
+export const PORTAL_URL = KIWOOM_PORTAL_URL;
 
 type SecretName = Exclude<KeyFieldName, "alias">;
 
-export const TRIMMED_HELP = "앞뒤 공백을 지웠습니다";
+export const TRIMMED_HELP = KEY_TRIMMED_NOTICE;
 
 export function useTrimNotice<Name extends SecretName>(dispatch: (event: { type: Name; value: string }) => void) {
   const [trimmed, setTrimmed] = useState<ReadonlySet<Name>>(new Set());
@@ -42,13 +44,35 @@ export function KeyPortalNote({ broker = "kiwoom" }: { broker?: "kiwoom" | "kis"
   );
 }
 
+export function ShapeNotice({ issue, onApply }: { issue: KeyShapeIssue | null; onApply?(value: string): void }) {
+  if (!issue) return null;
+  const { suggestedValue } = issue;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-s" data-shape-code={issue.code}>
+      <span className={issue.severity === "error" ? "text-danger" : "text-warning"}>{issue.message}</span>
+      {suggestedValue && onApply && (
+        <button type="button" className="btn btn-sm" onClick={() => onApply(suggestedValue)}>
+          이름표 떼기
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function KeyFields({ entry, dispatch, disabled, keyHint, errors = {} }: { entry: KeyEntry; dispatch: Dispatch<KeyEntryEvent>; disabled: boolean; keyHint?: string; errors?: KeyFieldErrors }) {
   const { trimmed, change } = useTrimNotice(dispatch);
+  const shape = checkKeyPairShape(entry.appKey, entry.appSecret);
   return (
     <>
       <Field label="별칭" name="kiwoom-key-alias" autoComplete="off" maxLength={20} disabled={disabled} value={entry.alias} error={errors.alias} onChange={(e) => dispatch({ type: "alias", value: e.target.value })} />
-      <SecretField label="앱키" name="kiwoom-app-key" placeholder={keyHint} disabled={disabled} value={entry.appKey} error={errors.appKey} help={trimmed.has("appKey") ? TRIMMED_HELP : undefined} onChange={change("appKey")} />
-      <SecretField label="시크릿" name="kiwoom-app-secret" placeholder={keyHint} disabled={disabled} value={entry.appSecret} error={errors.appSecret} help={trimmed.has("appSecret") ? TRIMMED_HELP : undefined} onChange={change("appSecret")} />
+      <div className="flex flex-col gap-1">
+        <SecretField label="앱키" name="kiwoom-app-key" placeholder={keyHint} disabled={disabled} value={entry.appKey} error={errors.appKey} help={trimmed.has("appKey") ? TRIMMED_HELP : undefined} onChange={change("appKey")} />
+        {!errors.appKey && <ShapeNotice issue={shape.appKey} onApply={(value) => dispatch({ type: "appKey", value })} />}
+      </div>
+      <div className="flex flex-col gap-1">
+        <SecretField label="시크릿" name="kiwoom-app-secret" placeholder={keyHint} disabled={disabled} value={entry.appSecret} error={errors.appSecret} help={trimmed.has("appSecret") ? TRIMMED_HELP : undefined} onChange={change("appSecret")} />
+        {!errors.appSecret && <ShapeNotice issue={shape.appSecret} onApply={(value) => dispatch({ type: "appSecret", value })} />}
+      </div>
     </>
   );
 }

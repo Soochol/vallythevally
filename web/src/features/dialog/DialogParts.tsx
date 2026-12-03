@@ -29,6 +29,7 @@ function onDialogKeyDown(e: React.KeyboardEvent<HTMLElement>, close: (reason?: "
 
 interface FrameProps {
   labelledBy: string;
+  role?: "dialog" | "alertdialog";
   width: string;
   onClose(reason?: "escape" | "outside"): void;
   panelRef?: Ref<HTMLDivElement>;
@@ -44,7 +45,7 @@ interface FrameProps {
 
 const OPEN_FRAME = ".ui-dialog-backdrop:not([data-command-frame])";
 
-export function DialogFrame({ labelledBy, width, onClose, panelRef, panelStyle, panelClassName, children, variant, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
+export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panelRef, panelStyle, panelClassName, children, variant, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
   const [nested] = useState(() => typeof document !== "undefined" && document.querySelector(OPEN_FRAME) !== null);
   const innerRef = useRef<HTMLDivElement | null>(null);
   const bindPanelRef = useCallback(
@@ -71,7 +72,7 @@ export function DialogFrame({ labelledBy, width, onClose, panelRef, panelStyle, 
       <div
         ref={bindPanelRef}
         style={panelStyle}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
         data-drawer={variant === "drawer" ? "" : undefined}

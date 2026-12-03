@@ -15,8 +15,6 @@ import "../features/system-settings/system-settings.css";
 
 type PublicMenuId = Extract<SystemMenuId, "hotkeys" | "collector" | "account" | "kiwoom">;
 
-const vault = readVaultLocation();
-
 const MENUS: readonly { id: PublicMenuId; label: string; icon: ReactNode }[] = [
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon /> },
   { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} /> },
@@ -25,6 +23,7 @@ const MENUS: readonly { id: PublicMenuId; label: string; icon: ReactNode }[] = [
 ];
 
 export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
+  const vault = readVaultLocation();
   const close = useSelectionStore((s) => s.closeDialog);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const ids = useId();
