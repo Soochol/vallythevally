@@ -1,4 +1,4 @@
-import { type KeyboardEvent as ReactKeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ActiveTickReplayState, useTickReplayStore } from "../../stores/tickReplay";
 import { ChevronIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
@@ -32,6 +32,9 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const modeSwitchRef = useRef<HTMLDivElement>(null);
+  const prevKindRef = useRef(prefs.kind);
 
   if (prevOpen !== open) {
     setPrevOpen(open);
@@ -45,6 +48,18 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
   });
 
   const popoverOpen = open && settingsOpen;
+
+  useLayoutEffect(() => {
+    const prevKind = prevKindRef.current;
+    prevKindRef.current = prefs.kind;
+    if (!popoverOpen || prevKind === prefs.kind) return;
+    const panel = popoverRef.current;
+    if (!panel || panel.contains(document.activeElement)) return;
+    const target =
+      modeSwitchRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+      ?? panel;
+    target.focus({ preventScroll: true });
+  }, [popoverOpen, prefs.kind]);
   const label = speedChipLabel(mode);
   const engine = active?.engine ?? null;
   const hasActiveOption = hasActiveReplayOption(prefs);
@@ -87,6 +102,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
       </button>
       {popoverOpen && (
         <Popover
+          panelRef={popoverRef}
           anchor={triggerRef}
           follow
           placement="bottom"
@@ -102,7 +118,7 @@ export function ReplaySettingsControl({ active, open }: ReplaySettingsControlPro
               <span>재생 방식</span>
               <kbd>M</kbd>
             </div>
-            <div data-testid="tick-replay-mode-switch">
+            <div ref={modeSwitchRef} data-testid="tick-replay-mode-switch">
               <Segmented
                 label="재생 방식"
                 options={PLAYBACK_KIND_OPTIONS}

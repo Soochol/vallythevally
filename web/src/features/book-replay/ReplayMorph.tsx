@@ -5,6 +5,7 @@ import { clearActiveWindow } from "../../stores/activeWindow";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { ClockIcon } from "../icons";
+import { hasBlockingLayer } from "../overlay/topLayer";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import type { ReplayBarState } from "./replayControls";
 import { ReplayDesktopBar } from "./TickReplayToolbar";
@@ -44,8 +45,9 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
     if (mode === "explore" || mode === "tick") {
       const activeEl = document.activeElement;
       const insideOpenOverlay =
-        activeEl instanceof Element
-        && activeEl.closest('[role="dialog"], [role="alertdialog"], [popover]') !== null;
+        hasBlockingLayer()
+        || (activeEl instanceof Element
+          && activeEl.closest('[role="dialog"], [role="alertdialog"], [popover]') !== null);
       if (!insideOpenOverlay && toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
         toolbarRef.current.focus({ preventScroll: true });
       }

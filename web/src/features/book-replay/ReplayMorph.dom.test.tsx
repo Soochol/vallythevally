@@ -476,15 +476,30 @@ describe("ReplayMorph", () => {
     expect(document.activeElement).toBe(idleBtn);
   });
 
-  test("재생 설정 팝오버가 열린 상태에서 explore→tick 전환 시 팝오버 내부 포커스를 빼앗지 않는다", () => {
+  test("재생 설정 팝오버가 열린 상태에서 explore→tick 전환 및 언마운트 컨트롤 KeyM 전환 시에도 팝오버 내부 포커스를 유지한다", () => {
     vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 100, 30)] as unknown as DOMRectList);
 
     const { rerenderMode } = renderMorph("explore");
     fireEvent.click(screen.getByTestId("tick-replay-speed-trigger"));
     const popover = screen.getByTestId("tick-replay-settings-popover");
-    const activeBefore = document.activeElement;
-    expect(activeBefore).not.toBeNull();
-    expect(popover.contains(activeBefore)).toBe(true);
+    const skipBtn = within(popover).getByTestId("tick-replay-skip-idle");
+    skipBtn.focus();
+    expect(document.activeElement).toBe(skipBtn);
+
+    fireEvent.keyDown(skipBtn, { code: "KeyM", key: "m" });
+    expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("tick");
+    expect(popover.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+
+    fireEvent.keyDown(document.activeElement!, { code: "KeyM", key: "m" });
+    expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("time");
+    expect(popover.contains(document.activeElement)).toBe(true);
+
+    const skipAgain = within(popover).getByTestId("tick-replay-skip-idle");
+    skipAgain.focus();
+    fireEvent.keyDown(skipAgain, { code: "KeyM", key: "m" });
+    expect(useTickReplayStore.getState().playbackPrefs.kind).toBe("tick");
+    expect(popover.contains(document.activeElement)).toBe(true);
 
     const fake = makeFakeEngine();
     useTickReplayStore.setState({ state: makeActiveTick(fake.engine) });

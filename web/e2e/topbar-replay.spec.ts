@@ -146,17 +146,50 @@ const SPAN_540_BYTES = new Uint8Array(
   }),
 );
 
-function seedReplayScenario(scenario: Scenario, options?: { archive?: boolean; mock?: boolean }) {
+function seedReplayScenario(
+  scenario: Scenario,
+  options?: { archive?: boolean; mock?: boolean; crowded?: boolean; withGap?: boolean },
+) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows: LayoutWindow[] = [
-    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SETTINGS },
-  ];
+  const chartSettings = options?.crowded
+    ? {
+      ...SETTINGS,
+      indicators: [
+        { id: "ma-20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+        { id: "ma-60", spec: { kind: "ma", method: "sma", period: 60 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } },
+      ],
+    }
+    : SETTINGS;
+  const windows: LayoutWindow[] = options?.crowded
+    ? [
+      { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings },
+      { id: "cell-1", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: SETTINGS },
+    ]
+    : [
+      { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings },
+    ];
   scenario.documents.saveLayout({
     ...layout,
+    name: options?.crowded ? "가".repeat(20) : layout.name,
     windows,
-    placement: { v: 1, dock: { root: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" }, floats: [] }, canvas: null },
+    placement: options?.crowded
+      ? {
+        v: 1,
+        dock: null,
+        canvas: {
+          rects: {
+            "cell-0": { x: 0.04, y: 0.04, w: 0.55, h: 0.54 },
+            "cell-1": { x: 0.22, y: 0.18, w: 0.55, h: 0.54 },
+          },
+          order: ["cell-1", "cell-0"],
+        },
+      }
+      : { v: 1, dock: { root: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" }, floats: [] }, canvas: null },
     revision: layout.revision + 1,
   });
+  if (options?.crowded) {
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
+  }
 
   if (options?.mock) {
     scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, environment: "mock" };
@@ -165,7 +198,12 @@ function seedReplayScenario(scenario: Scenario, options?: { archive?: boolean; m
     });
   }
 
-  const meta = options?.archive ? { ...REPLAY_META, venueScope: "krx_archive" as const } : REPLAY_META;
+  const covered: [number, number][] = options?.withGap ? [[540, 545], [550, 555]] : [[540, 545]];
+  const meta: BookReplayMeta = {
+    ...REPLAY_META,
+    covered,
+    ...(options?.archive ? { venueScope: "krx_archive" as const } : {}),
+  };
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   scenario.reply(`/api/symbols/${CODE}/book-replay/days`, { body: { symbol: CODE, days: [DATE] } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
@@ -174,7 +212,7 @@ function seedReplayScenario(scenario: Scenario, options?: { archive?: boolean; m
       date: DATE,
       coverage: "collected",
       previousClose: 70_000,
-      covered: [[540, 545]],
+      covered,
       books: [],
       trades: [],
       ...(options?.archive ? { venueScope: "krx_archive" as const } : {}),
@@ -371,6 +409,10 @@ test("상단 바 호가 복기 버튼이 컴팩트 고정폭 통합 툴바로 �
   await page.keyboard.press("Space");
   await expect(skipIdleBtn).toHaveAttribute("aria-pressed", "false");
   await expect(morphToolbar.getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+  await page.keyboard.press("KeyM");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
+  await page.keyboard.press("KeyM");
+  await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("10x");
   await page.keyboard.press("KeyM");
   await expect(morphToolbar.getByTestId("tick-replay-speed-value")).toHaveText("15틱/s");
 
@@ -676,7 +718,123 @@ test("재생 설정 팝오버는 모프 전환 중 클릭 및 배속 라벨 폭 
 
   await expect.poll(async () => (await measureDrift()).leftDelta).toBeLessThan(1);
   await expect.poll(async () => (await measureDrift()).topDelta).toBeLessThan(1);
+
+  scenario.live.link({ ...CONNECTED_KIWOOM, environment: "mock" });
+  await expect(bar.locator(".mock-badge")).toBeVisible();
+  await expect.poll(async () => (await measureDrift()).leftDelta).toBeLessThan(1);
+  await expect.poll(async () => (await measureDrift()).topDelta).toBeLessThan(1);
 });
+
+for (const [width, expectedReplayW] of [[1280, 320], [1024, 240], [832, 224], [768, 220]] as const) {
+  test(`bento-dark ${width}px에서 MockBadge·지표·겹침·긴 레이아웃명이 공존해도 인접 구역과 0px 겹침을 유지한다`, async ({ page, scenario }) => {
+    seedReplayScenario(scenario, { archive: true, mock: true, crowded: true, withGap: true });
+    await page.addInitScript(() => {
+      localStorage.setItem("vally.theme", "bento-dark");
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
+    const replay = bar.getByRole("button", { name: "호가 복기", exact: true });
+    const morphToolbar = bar.getByRole("toolbar", { name: "호가 복기 툴바" });
+
+    await expect(bar.locator(".mock-badge")).toBeVisible();
+    await expect(bar.locator(".topbar-pill-count")).toBeVisible();
+    await expect(bar.locator('[data-zone="workspace"] .ui-badge')).toBeVisible();
+
+    await replay.click();
+    await expect(morphToolbar).toHaveAttribute("data-mode", "explore");
+    await expect.poll(async () => (await measureMorphGeometry(page)).runningAnimations).toBe(0);
+
+    const measureZones = () =>
+      bar.evaluate((header) => {
+        const cellZone = header.querySelector<HTMLElement>('[data-zone="cell"]')!;
+        const slot = header.querySelector<HTMLElement>(".topbar-search-slot")!;
+        const wsZone = header.querySelector<HTMLElement>('[data-zone="workspace"]')!;
+        const cr = cellZone.getBoundingClientRect();
+        const sr = slot.getBoundingClientRect();
+        const wr = wsZone.getBoundingClientRect();
+        return {
+          barOverflow: header.scrollWidth - header.clientWidth,
+          slotOverflow: slot.scrollWidth - slot.clientWidth,
+          leftOverlap: cr.right - sr.left,
+          rightOverlap: sr.right - wr.left,
+        };
+      });
+
+    const exploreZones = await measureZones();
+    expect(exploreZones.barOverflow).toBeLessThanOrEqual(0);
+    expect(exploreZones.slotOverflow).toBeLessThanOrEqual(0);
+    expect(exploreZones.leftOverlap).toBeLessThanOrEqual(0.5);
+    expect(exploreZones.rightOverlap).toBeLessThanOrEqual(0.5);
+
+    await hoverCollectedBar(page, at(9, 2));
+    await expect(morphToolbar.getByTestId("tick-replay-play")).toBeEnabled();
+    await page.keyboard.press("Space");
+    await expect(morphToolbar).toHaveAttribute("data-mode", "tick");
+    await expect(morphToolbar.getByTestId("tick-replay-archive-badge")).toBeVisible();
+
+    const trigger = morphToolbar.getByTestId("tick-replay-speed-trigger");
+    await trigger.click();
+    const popover = page.getByTestId("tick-replay-settings-popover");
+    await expect(popover).toBeVisible();
+
+    const segContrast = await popover.evaluate((pop) => {
+      const seg = pop.querySelector<HTMLElement>(".ui-seg")!;
+      const pcs = getComputedStyle(pop);
+      const scs = getComputedStyle(seg);
+      return {
+        popBg: pcs.backgroundColor,
+        segBg: scs.backgroundColor,
+        segBorder: scs.borderTopWidth,
+      };
+    });
+    expect(segContrast.segBg).not.toBe(segContrast.popBg);
+    expect(segContrast.segBorder).toBe("1px");
+
+    await popover.getByTestId("tick-replay-mode-switch").getByRole("radio", { name: "틱 기준", exact: true }).click();
+    await popover.getByRole("button", { name: "15틱/s", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(popover).toHaveCount(0);
+
+    await morphToolbar.getByTestId("tick-replay-clock").click();
+    const jumpInput = morphToolbar.getByRole("textbox", { name: "시각 점프 (HH:MM:SS)" });
+    await jumpInput.fill("09:07:00");
+    await jumpInput.press("Enter");
+    await expect(morphToolbar.getByTestId("tick-replay-session")).toHaveText("수집 끊김");
+
+    const geom = await measureMorphGeometry(page);
+    expect(Math.round(geom.morphW)).toBe(expectedReplayW);
+
+    const tickZones = await measureZones();
+    expect(tickZones.barOverflow).toBeLessThanOrEqual(0);
+    expect(tickZones.slotOverflow).toBeLessThanOrEqual(0);
+    expect(tickZones.leftOverlap).toBeLessThanOrEqual(0.5);
+    expect(tickZones.rightOverlap).toBeLessThanOrEqual(0.5);
+
+    const innerLayout = await morphToolbar.evaluate((toolbar) => {
+      const layer = toolbar.querySelector<HTMLElement>(".replay-layer")!;
+      const l2 = toolbar.querySelector<HTMLElement>(".replay-stack-l2")!;
+      const session = toolbar.querySelector<HTMLElement>('[data-testid="tick-replay-session"]')!;
+      const arch = toolbar.querySelector<HTMLElement>('[data-testid="tick-replay-archive-badge"]')!;
+      const lr = l2.getBoundingClientRect();
+      const ar = arch.getBoundingClientRect();
+      return {
+        layerGap: getComputedStyle(layer).gap,
+        l2Overflow: l2.scrollWidth - l2.clientWidth,
+        archClip: ar.right - lr.right,
+        sessionOverflow: session.scrollWidth - session.clientWidth,
+      };
+    });
+    if (width <= 1024) {
+      expect(innerLayout.layerGap).toBe("2px");
+    }
+    expect(innerLayout.l2Overflow).toBeLessThanOrEqual(0);
+    expect(innerLayout.archClip).toBeLessThanOrEqual(0.5);
+    expect(innerLayout.sessionOverflow).toBeLessThanOrEqual(0);
+  });
+}
 
 test("390×844 모바일에서는 PhoneHeader 44px 호가 복기 버튼으로 통합 고정칸 탐색·틱 툴바와 스크러버에 진입하고 재생 버튼 x가 0px로 유지된다", async ({ page, scenario }) => {
   seedReplayScenario(scenario);
