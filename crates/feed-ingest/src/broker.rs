@@ -33,7 +33,17 @@ pub fn serves(broker: Broker, key: &DemandKey) -> bool {
     match (Symbol::parse(key.symbol.as_str()), key.channel) {
         (Ok(Symbol::Stock(_)), FeedChannel::Book) => true,
         (Ok(Symbol::Stock(_)), FeedChannel::Trades | FeedChannel::Bars) => key.venue == FeedVenue::Combined || broker == Broker::Kiwoom,
-        (Ok(Symbol::Stock(_)), FeedChannel::Quote) | (Ok(Symbol::Index(_)), _) | (Err(_), _) => false,
+        (
+            Ok(Symbol::Stock(_)),
+            FeedChannel::Quote
+            | FeedChannel::Index
+            | FeedChannel::Program
+            | FeedChannel::Brokers
+            | FeedChannel::AfterHours
+            | FeedChannel::Vi,
+        )
+        | (Ok(Symbol::Index(_)), _)
+        | (Err(_), _) => false,
     }
 }
 
@@ -44,7 +54,12 @@ pub fn desired_feeds(desired: &BTreeSet<DemandKey>) -> DesiredFeeds {
         let kind = match key.channel {
             FeedChannel::Book => StreamKind::Book(domain_venue(key.venue)),
             FeedChannel::Trades | FeedChannel::Bars => StreamKind::base(symbol),
-            FeedChannel::Quote => continue,
+            FeedChannel::Quote
+            | FeedChannel::Index
+            | FeedChannel::Program
+            | FeedChannel::Brokers
+            | FeedChannel::AfterHours
+            | FeedChannel::Vi => continue,
         };
         if kind.serves(symbol) {
             feeds.entry(symbol).or_default().insert(kind);
