@@ -1,6 +1,6 @@
 # Vally / Tikk 전체 핵심 정책 총괄 기준서
 
-최종 갱신: 2026-12-03
+최종 갱신: 2026-12-03 (`origin/main` `05cab2eb`)
 
 이 문서는 프로젝트 전반의 **아키텍처 · 로그인/계정/세션 · 사용자 DB/문서 동기화 · 사용자 키/금고/모으기 · 공용 데이터/조회 풀 · 워크스페이스 UX · 개발/리뷰/머지 파이프라인**의 핵심 정책을 빠짐없이 정리한 총괄 기준서입니다. 세부 설계 근거와 이력은 `docs/adr/`를 따르며, 인터랙티브 다이어그램은 `docs/architecture-and-policies.html`에서 확인할 수 있습니다.
 
@@ -18,7 +18,8 @@
 | **계좌·주문** | `gw.tikk.trading` | 직결 HTTPS·WSS → `broker-gw` 셀 | 60초 입장권 + 기기 서명 | 토큰(메모리) / 임대 개인키(셀 마운트) |
 
 - **엣지 분리**: 실시간 시세, 주문, 키 봉투, 금고 번들은 Cloudflare를 거치지 않고 서울 원본에서 직접 TLS를 종료합니다.
-- **정문 통일 방향**: `greenfield-v2` 전환 완료 후 운영자도 `tikk.trading` 정문을 사용하며, 기존 Tailscale 리스너는 서버 인프라 관리(SSH·프리뷰·수집기 제어)용으로만 유지합니다.
+- **정문 통일 및 병행 기동 현황**: `greenfield-v2` 핵심 평면(`tikk-api`·`broker-gw`·`feed-hub`·`rest-pool`·`shared-reads`)은 `main`에 반영 완료되었습니다. 현재 `100.84.241.32`에 `tikk-postgres`·`tikk-api`·`tikk-gw`·`tikk-caddy`가 병행 기동 중이며, `tikk-feed` 기동 및 `vault.`·`rt.`·`gw.` 서브도메인 3종 터널/직결 연결 마무리가 진행 중입니다. 남은 정문 전환 항목은 `screener-copy.duckdb` 읽기 사본 연결, 공개 모드 고래 창(`subscribe_whales`), 백테스트·일지·운영자 뒷문 종료 기준 확정입니다. 전환 완료 후 운영자도 `tikk.trading` 정문을 사용하며, 기존 Tailscale 리스너는 서버 인프라 관리(SSH·프리뷰·수집기 제어)용으로만 유지합니다.
+- **공용 시세 허브 확장 (PR #1411 · #1421)**: `feed-hub`/`feed-ingest`는 체결·호가·분봉 외 5개 추가 채널(지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h`)과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 계정당 동시 WebSocket 연결 상한은 `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT = 5`이며 초과 시 `4029 connection_limit`로 닫습니다.
 - **데스크톱 앱**: `rt.`·`gw.`에 붙는 얇은 껍데기(Tauri 2)로 동작합니다.
 
 ---
@@ -31,7 +32,7 @@
 - **리다이렉트 고정**: 로그인 성공 후 복귀 주소는 항상 공개 출처의 `/`로 고정해 오픈 리다이렉트를 구조적으로 차단합니다. 실패 시 `/?login=error&reason=<cancelled|idp_failed|account_limit|blocked>`로 이동합니다.
 
 ### 2.2 세션 쿠키 & 수명
-- **쿠키 이름·속성**: `__Host-vally_session` (`HttpOnly; Secure; SameSite=Lax; Path=/`). `__Host-` 접두로 같은 도메인/서브도메인에서의 쿠키 덮어쓰기를 차단합니다.
+- **쿠키 이름·속성**: 다중 사용자 `tikk-api`는 `__Host-tikk_session`(`crates/api/src/app.rs`, 구 `account-server`·공개 리스너는 `__Host-vally_session`)을 사용하며 속성은 `HttpOnly; Secure; SameSite=Lax; Path=/`입니다. `__Host-` 접두로 같은 도메인/서브도메인에서의 쿠키 덮어쓰기를 차단합니다.
 - **토큰 저장**: 원문은 32바이트 난수이며, DB에는 **SHA-256 해시만** 저장합니다.
 - **만료 규칙**: **30일 미사용(유휴 만료)** 또는 **생성 후 90일 경과(절대 수명)** 시 만료됩니다. 마지막 사용 시각(`last_used_at`)은 1시간 이상 지났을 때만 갱신해 DB 쓰기 부하를 줄입니다.
 - **CSRF·출처 보호**: 모든 요청의 `Host`가 공개 출처와 일치해야 하며, `GET`·`HEAD`·`OPTIONS` 외 요청은 `Origin` 일치와 `Content-Type: application/json`이 필수입니다.
@@ -70,8 +71,9 @@
 ## 4. 사용자 키 · 금고 · 모으기(자동 매수) 보안 (ADR 0060 · 0065)
 
 ### 4.1 브라우저 금고 (`vault.tikk.trading`)
-- **기본값(로컬 금고)**: 사용자 증권사 앱키·시크릿은 별도 출처(`vault.tikk.trading`)의 브라우저 로컬 금고에만 보관합니다.
-- **금고 동기화(선택, 기본 꺼짐, ADR 0066)**: 사용자가 켤 경우 금고 비밀번호로 브라우저에서 직접 암호화한 암호문 한 덩어리만 서버에 보관합니다. 개시 단계 실제 구현은 WebCrypto 네이티브 **PBKDF2-SHA256 600,000회**를 사용하며(CSP `wasm-unsafe-eval` 회피), 계약·서버는 **Argon2id (64MiB·3회)** 하한도 함께 수용하도록 준비돼 있어 추후 확장할 수 있습니다.
+- **기본값(로컬 금고)**: 사용자 증권사 앱키·시크릿은 별도 출처(`vault.tikk.trading`)의 브라우저 로컬 금고에만 보관합니다. 금고 메시지 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 8종입니다.
+- **키 등록 마법사 & 거절 복구 (PR #1416)**: 공개 모드는 **준비·IP 등록 → 키 입력 → 보관·동기화 → 연결 테스트** 4단계 마법사(`web/src/features/key-wizard/`)와 금고 동기화 UI(`VaultSyncControls`)를 제공합니다. `broker-gw`는 `GET /v1/gateway-egress`로 등록할 출구 IP를 내려주며, 키움 `8050` 거절(`BrokerRefusal::IpNotRegistered`) 시 확인 체크 기반 `RecoveryCard` 복구 흐름으로 연결합니다.
+- **금고 동기화(선택, 기본 꺼짐, ADR 0066)**: 사용자가 켤 경우 금고 비밀번호로 브라우저에서 직접 암호화한 암호문 한 덩어리만 서버(`vault_blobs`)에 보관합니다. 현재 구현은 WebCrypto 네이티브 **PBKDF2-SHA256 600,000회**를 사용하며(CSP `wasm-unsafe-eval` 회피), 계약·서버는 **Argon2id (64MiB·3회)** 하한도 함께 수용하도록 준비돼 있어 추후 확장할 예정입니다.
 - **분실 복구**: 서버가 비밀번호를 모르므로 복구 불가하며, 「동기화 금고 초기화」 후 새 비밀번호로 증권사 키를 재등록합니다.
 
 ### 4.2 모으기 다일 임대 (ADR 0065)
@@ -88,9 +90,14 @@
 - **장애 격리**: `rest-pool/src/breaker.rs` 회로 차단기는 특정 차선에서 **일시 오류 3연속** 또는 **분당 제한 응답(429) 10회**가 누적되면 그 차선만 **60초 냉각(`Cooling`)** 상태로 격리하고 나머지 정상 차선으로 자동 우회합니다.
 
 ### 5.2 공개 모드(키 없는 사용자) 데이터 제공 & 한도
-- **전 창 열람 허용(주문만 잠금)**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가를 모두 열람할 수 있으며, **주문(`order`) 창만 잠금**을 유지합니다.
+- **전 창 열람 허용(주문만 잠금)**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가를 모두 열람할 수 있으며, **주문(`order`) 창만 잠금**을 유지합니다. (단, 공개 모드 고래 창 `subscribe_whales` 연결은 정문 전환 마무리 항목으로 남아 있습니다.)
+- **수집기·공용 자료 및 스크리너 확장 (PR #1418 · #1420 · #1422 · #1424)**:
+  - 장중 5초 `daily-micro-live` 오버레이(`LIVE_MICRO_EVERY = 5s`)로 장중 프로그램·고래·VI 미시 열을 보강합니다.
+  - 동시호가·VI 예상체결은 허브 세션 보드(`ExpectedHistoryBoard`)와 수집기 `0H` 백필(`GET /api/symbols/{code}/expected-history`)로 복원하고 적응형 빈 행 도킹 패널로 표시합니다(ADR 0067).
+  - 수집기 전종목 고래 JSONL(`whales/<YYYYMMDD>/<키 이름>.jsonl`, 1,000만 원 이상 부호 있는 체결)을 250ms 주기로 tail해 당일 고래 이력을 영속화합니다.
+  - 스크리너는 닫힌 날 7주기 분봉 아카이브(`minute-closed/<YYYYMMDD>/<주기>.bin`, `1m`~`60m`, 주기당 약 780봉)와 오늘 1분봉 게시본(`MinuteBook`)을 읽어 증권사 호출 없이 분봉 조건식을 판정합니다(ADR 0068). 스크리너 주기적 자동 실행(ADR 0069 예정)은 진행 중입니다.
 - **요청 제한 & 오류 마스킹**:
-  - 계정별·전체·익명 토큰 버킷 + 동시 처리 상한(전체 64 / 계정당 8 / 익명 16), 초과 시 `429`/`503` + `retryAt`(1~5초 클램프).
+  - 조회 풀(`query.sock`) 경로는 `TIKK_API_QUERY_PER_SECOND = 5`·`TIKK_API_QUERY_BURST = 20` 토큰 버킷, `api` 경로별 읽기 한도(`read_limit.rs`: 운영자 경유 6/초·버스트 60, 공용 30/초·버스트 150)와 공개 리스너 동시 처리 상한(전체 64 / 계정당 8 / 익명 16)이 걸리며, 초과 시 `429`/`503` + `retryAt`(1~5초 클램프)으로 답합니다.
   - 공용 미시 지표 10일, `watch/micro` 40종목, 투자자별 자료 365~366일 하한.
   - `SharedFailure` 타입 경계에서 5xx 내부 진단·키움 원문 오류·`manualActionRequired=true`를 고정 문구로 마스킹합니다.
 
@@ -100,16 +107,17 @@
 
 - **관심종목 (ADR 0018)**: 한 종목이 여러 그룹에 중복 소속 가능. 우클릭 **그룹 체크리스트 피커**(연속 다중 토글·검색·즉석 새 그룹 생성)와 순위/스크리너 **드래그 앤 드롭 추가** 지원.
 - **연동 색 (`A~J` / 끔) — 스마트 시드**: 대상 색에 종목이 있으면 합류, 비어 있으면 현재 창 종목을 자동 시드(주식 전용 창은 `IDX:` 시드 차단). 마지막 창이 떠난 색은 즉시 정리(prune).
-- **창 밀집도·탐색·시각 통일**: 10호가 최소 `220×200`, 호가주문 최소 `280×360`(`<440px` 높이에서 빈 상태 줄·요약 접기), 순위 창 키보드 탐색(`ArrowUp`/`ArrowDown`/`Home`/`End`), 불필요한 호버 테두리 라인 제거, 모든 우클릭·드롭다운 메뉴(`.ui-popover[role=menu]`) 배경을 지표설정 기준 불투명 `var(--raised)`로 통일.
+- **일봉 과거 보기 시점 차단 (ADR 0070, PR #1426)**: 일봉(`D`)은 클라이언트(`web/src/chart/dayCutoff.ts` `cutHistory`)에서 기준일 끝까지만 봉 열을 잘라 지표·Y축·재무 패널(`cutFinancialsPage`)에 미래 봉·공시가 섞이지 않게 막습니다. 과거 보기 컨트롤은 고스트 인라인 C안(`ChartJumpChip`)으로 통일하고, 봉 우클릭 "이 날로 과거 보기"·단축키(`Alt+←`·`Alt+Shift+G`·`Alt+→`)·달력 단추로 진입합니다.
+- **창 밀집도·탐색·시각 통일 (PR #1427 · #1428 · #1429)**: 10호가 최소 `220×200`, 호가주문 최소 `280×360`(`<440px` 높이에서 빈 상태 줄·요약 접기), 순위 창 키보드 탐색(`ArrowUp`/`ArrowDown`/`Home`/`End`), 불필요한 호버 테두리 라인 제거, 모든 우클릭·드롭다운 메뉴(`.ui-popover[role=menu]`) 배경을 지표설정 기준 불투명 `var(--raised)`로 통일했습니다. 색상 팝오버는 즉시 적용·바깥 클릭/닫기/Enter 확정·Esc 복구로 통일했고, 검색창은 변경 대상 바를 없애고 단축키를 `/`로 단일화했으며, 인라인 종목 검색 결과·트리거에서 관심종목 등 드롭 대상로의 드래그 앤 드롭을 지원합니다.
 
 ---
 
 ## 7. 개발 · 리뷰 · 머지 파이프라인 (`$BOLT` + `chute`)
 
 - **저장소 규칙 (`AGENTS.md`)**: `GLOSSARY.md`·`docs/adr/` 준수, 새 코드 주석 줄 금지, `cargo fmt` 미실행, 키움 시험은 합성 transport만 사용, 결정적 부하/타이밍 시험, 모든 머지는 `chute` 전용.
-- **`$BOLT` 시리즈 파이프라인 (`land-once` + `pre-land`)**:
-  1. **의존성 분할 & 사전 충돌 차단**: 플래너 PR 묶음 중 순차 의존 묶음은 구현자 1명이 `land-once`(step 1→N)로, 파일이 안 겹치는 독립 묶음은 병렬 구현자로 분할합니다. `bolt.py plan --touch` & `overlap`으로 핫 파일 12개 겹침·`git merge-tree` 충돌을 사전 차단(`--land-after`)합니다.
+- **`$BOLT` 시리즈 파이프라인 (`land-once` + `pre-land` + `post-merge` 묶음 리뷰)**:
+  1. **의존성 분할 & 사전 충돌 차단**: 플래너 PR 묶음 중 순차 의존 묶음은 구현자 1명이 `land-once`(step 1→N)로, 파일이 안 겹치는 독립 묶음은 병렬 구현자(`fan-out`)로 분할합니다. `bolt.py plan --touch` & `overlap`으로 핫 파일 겹침·`git merge-tree` 충돌을 사전 차단(`--land-after`)합니다.
   2. **논스톱 구현**: `bolt.py report --kind step`으로 `step 1→N` 논스톱 커밋·보고 (`rebase`/`amend` 금지, 겹침 시에만 step 경계 `git merge origin/main`). pstack 구현 단계는 `deslop`·`no-comments`만 필수로 수행해 속도를 높입니다.
-  3. **머지 전 1회 일괄 리뷰**: `spawn.py --role review --series`로 `/thermos` + `/interrogate` 일괄 감사 → `bolt.py ready`(게이트 R)로 `merge-ready` 등록.
+  3. **선머지 후 묶음 리뷰 (`mode = "post-merge"`, 기본)**: 개별·시리즈·fan-out PR 모두 구현 검증(Rust/`web.py`/E2E/`deslop`/`no-comments`/`chute preflight`)을 통과하면 사전 리뷰 없이 `bolt.py ready` → `gate.py` → `chute submit`으로 바로 머지합니다. 미리뷰 머지 PR이 10개(`batch_size = 10`) 모이면 `origin/main`에서 `--batch --prs <PR목록> --range <기준커밋>..origin/main`으로 **묶음 리뷰 1회**(`/thermos` + `/interrogate`)를 돌리고 나온 결함만 수정 PR 1개로 해결합니다. 10개 미만이라도 누적 변경량이 `batch_max_changed_lines = 8000`줄 이상이면 오케스트레이터가 조기 묶음 리뷰를 제안합니다(`high_risk_pre_merge = true` 설정 시 고위험 경로만 사전 리뷰 예외).
   4. **직렬 착지 & 선제 `resync`**: `bolt.py land --next`로 PR 1개씩 `chute` 머지 → 머지 직후 대기열 자동 선제 `resync`(무충돌 시 기존 리뷰 승계).
   5. **자동 범인 탐색**: `post_failed` 시 `bolt.py bisect`가 실패 시험만 step 단위 이진 탐색해 `fix` 지시에 범인 step 자동 첨부.
