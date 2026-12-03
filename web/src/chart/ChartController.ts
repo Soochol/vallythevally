@@ -631,6 +631,7 @@ export class ChartController {
             : !keepsJump && keepEnabled && keep !== null && isIntraday(next.period) && keep.date < today
               ? keep.date
               : undefined;
+        const carriedPendingKeep = prevPendingKeep ?? (wasSettlingKeep ? preservedKeep : null);
         if (carryIntradayToDay) {
           this.dayCutoffState = { kind: "pendingLoad", date: minuteModeDate };
           this.jumpInterval = null;
@@ -641,7 +642,7 @@ export class ChartController {
           this.pendingKeep = { date: prevDayDate, interval: carriedInterval };
         } else {
           this.jumpInterval = keep?.interval ?? null;
-          this.pendingKeep = keepsJump || !keepEnabled ? null : keep;
+          this.pendingKeep = !keepEnabled ? null : keepsJump ? carriedPendingKeep : keep;
         }
         if (prev && prev.symbol !== next.symbol) this.resetAxisFloors();
         if (prev && isIndexCode(prev.symbol) !== isIndex) {
@@ -2097,17 +2098,36 @@ export class ChartController {
   }
 
   private restoreDayCutoffAfterCancel(previous: DayCutoff | null): void {
-    if (this.ready === null && this.rawHistory !== null) {
+    const raw = this.rawHistory;
+    if (this.ready === null && raw !== null) {
       this.applyDayCutoff(previous, previous !== null ? "cutoff" : "live");
       return;
     }
     this.dayCutoffState = previous !== null ? { kind: "active", cutoff: previous } : LIVE_DAY_CUTOFF;
+    if (raw !== null) {
+      const next = this.deriveHistory(raw);
+      if (next !== this.history) {
+        this.history = next;
+        const bars = displayBars(next);
+        this.hoverIndex = null;
+        this.financialHoverTime = null;
+        this.preserveTime(() => {
+          this.setBars(bars);
+          this.indicators.reset(next);
+          this.syncFinancials();
+        });
+        if (bars.length > 0) {
+          this.commitReady(this.isPastView());
+        }
+      }
+    }
     this.renderBadge();
   }
 
   private async enterDayCutoff(date: KstDate): Promise<JumpOutcome> {
     const view = this.view;
     if (!view || view.period !== "D" || this.disposed || this.tickReplay !== null) return "cancelled";
+    if (this.dayCutoffState.kind === "pendingLoad" && this.rawHistory === null) return "cancelled";
     const previous = activeCutoffOf(this.dayCutoffState);
     this.pendingKeep = null;
     this.settlingKeep = false;
@@ -2179,6 +2199,9 @@ export class ChartController {
   }
 
   private async stepDayCutoff(dir: -1 | 1, today: KstDate): Promise<{ readonly date: KstDate; readonly outcome: JumpOutcome | "live" | "noop" }> {
+    if (this.dayCutoffState.kind === "pendingLoad") {
+      return { date: this.dayCutoffState.date, outcome: "cancelled" };
+    }
     const entering = enteringDateOf(this.dayCutoffState);
     if (entering !== null) {
       const target = stepTradingWeekday(entering, dir);

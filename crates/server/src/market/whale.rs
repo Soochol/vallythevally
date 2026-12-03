@@ -187,7 +187,7 @@ impl WhaleBoard {
         if self.local_records.len() < WHALE_BOARD_MAX_EVENTS {
             self.local_records.push(record.clone());
         }
-        let (event, summary) = self.push_event(code, side, price_won, tick.qty.0, amount_won, UnixSeconds(at.unix()));
+        let (event, summary, _) = self.push_event(code, side, price_won, tick.qty.0, amount_won, UnixSeconds(at.unix()));
         Some(LocalWhaleApplied { event, summary, record })
     }
 
@@ -240,13 +240,26 @@ impl WhaleBoard {
     }
 
     pub fn apply_collector_batch(&mut self, records: Vec<KeyedWhaleRecord>) -> CollectorApply {
+        self.apply_collector_batch_with_active(records, true)
+    }
+
+    pub fn apply_collector_batch_with_active(&mut self, mut records: Vec<KeyedWhaleRecord>, collector_active: bool) -> CollectorApply {
         if !self.has_collector_events {
-            self.rebuild_merged(records, true);
+            self.rebuild_merged(records, collector_active);
             return CollectorApply::Snapshot;
         }
-        let repromoted = !self.collector_active;
-        self.collector_active = true;
+        let active_changed = self.collector_active != collector_active;
+        self.collector_active = collector_active;
+        records.sort_by(|a, b| {
+            a.record
+                .at_ms
+                .cmp(&b.record.at_ms)
+                .then_with(|| a.record.sec.cmp(&b.record.sec))
+                .then_with(|| a.key.cmp(&b.key))
+                .then_with(|| a.record.seq.cmp(&b.record.seq))
+        });
         let mut ticks = Vec::new();
+        let mut reordered = false;
         for keyed in records {
             let Some(parsed) = parse_record(&keyed.record) else {
                 continue;
@@ -255,10 +268,13 @@ impl WhaleBoard {
             if self.deduper.is_duplicate_and_record(parsed.fingerprint, origin, keyed.record.at_ms) {
                 continue;
             }
-            let pair = self.push_event(parsed.code, parsed.side, parsed.price_won, parsed.qty, parsed.amount_won, parsed.at);
-            ticks.push(pair);
+            let (event, summary, inserted_front) = self.push_event(parsed.code, parsed.side, parsed.price_won, parsed.qty, parsed.amount_won, parsed.at);
+            if !inserted_front {
+                reordered = true;
+            }
+            ticks.push((event, summary));
         }
-        if repromoted || ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
+        if active_changed || reordered || ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
             CollectorApply::Snapshot
         } else {
             CollectorApply::Ticks(ticks)
@@ -314,7 +330,7 @@ impl WhaleBoard {
         qty: u64,
         amount_won: i64,
         at: UnixSeconds,
-    ) -> (WhaleEvent, WhaleStockSummary) {
+    ) -> (WhaleEvent, WhaleStockSummary, bool) {
         self.next_id = self.next_id.wrapping_add(1);
         let symbol = SymbolCode(Symbol::Stock(code).as_wire());
         let price = price_won as f64;
@@ -327,9 +343,13 @@ impl WhaleBoard {
             quantity: qty,
             amount_won,
         };
-        self.events.push_front(event.clone());
-        if self.events.len() > WHALE_BOARD_MAX_EVENTS {
-            self.events.pop_back();
+        let insert_pos = self.events.partition_point(|existing| existing.at > at);
+        let inserted_front = insert_pos == 0;
+        if insert_pos < WHALE_BOARD_MAX_EVENTS {
+            self.events.insert(insert_pos, event.clone());
+            if self.events.len() > WHALE_BOARD_MAX_EVENTS {
+                self.events.pop_back();
+            }
         }
         let summary = self.summaries.entry(code).or_insert_with(|| WhaleStockSummary {
             symbol,
@@ -356,9 +376,11 @@ impl WhaleBoard {
             }
         }
         summary.net_won = summary.buy_won.saturating_sub(summary.sell_won);
-        summary.last_price = price;
-        summary.last_at = at;
-        (event, summary.clone())
+        if at >= summary.last_at {
+            summary.last_price = price;
+            summary.last_at = at;
+        }
+        (event, summary.clone(), inserted_front)
     }
 
     pub fn snapshot(&self, watched_count: u32) -> ServerMessage {
@@ -738,5 +760,44 @@ mod tests {
         assert_eq!(hynix.sell_count, 2);
         assert_eq!(hynix.sell_won, 80_000_000);
         assert_eq!(hynix.max_sell_won, 40_000_000);
+    }
+
+    #[test]
+    fn out_of_order_collector_record_preserves_newest_first_order_and_summary_last_price() {
+        let mut board = WhaleBoard::default();
+        let initial = vec![keyed_record("k1", 1, kst(100).unix() * 1_000, 32_500, "005930", WhaleLogSide::Buy, (80_000, 1_000))];
+        assert_eq!(board.apply_collector_batch(initial), CollectorApply::Snapshot);
+
+        let delayed_earlier = vec![keyed_record("k2", 1, kst(60).unix() * 1_000, 32_460, "005930", WhaleLogSide::Sell, (76_000, 1_000))];
+        assert_eq!(board.apply_collector_batch(delayed_earlier), CollectorApply::Snapshot);
+
+        let ServerMessage::WhaleSnapshot { events, summaries, .. } = board.snapshot(10) else {
+            panic!("expected WhaleSnapshot");
+        };
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].at, UnixSeconds(kst(100).unix()));
+        assert_eq!(events[0].price, 80_000.0);
+        assert_eq!(events[1].at, UnixSeconds(kst(60).unix()));
+        assert_eq!(events[1].price, 76_000.0);
+        let samsung = summaries.iter().find(|s| s.symbol.0 == "005930").unwrap();
+        assert_eq!(samsung.last_at, UnixSeconds(kst(100).unix()));
+        assert_eq!(samsung.last_price, 80_000.0);
+        assert_eq!(samsung.buy_count, 1);
+        assert_eq!(samsung.sell_count, 1);
+
+        assert!(board.set_collector_active(false));
+        let local_later = sample_tick("005930", 82_000, 1_000, Some(TradeSide::Buy));
+        assert!(board.on_local_trade(&local_later, kst(120)).is_some());
+        let delayed_after_demote = vec![keyed_record("k1", 2, kst(110).unix() * 1_000, 32_510, "005930", WhaleLogSide::Sell, (79_000, 1_000))];
+        assert_eq!(board.apply_collector_batch_with_active(delayed_after_demote, false), CollectorApply::Snapshot);
+        assert!(!board.is_collector_active());
+        let ServerMessage::WhaleSnapshot { events, summaries, .. } = board.snapshot(10) else {
+            panic!("expected WhaleSnapshot");
+        };
+        let times: Vec<i64> = events.iter().map(|e| e.at.0).collect();
+        assert_eq!(times, vec![kst(120).unix(), kst(110).unix(), kst(100).unix(), kst(60).unix()]);
+        let samsung = summaries.iter().find(|s| s.symbol.0 == "005930").unwrap();
+        assert_eq!(samsung.last_at, UnixSeconds(kst(120).unix()));
+        assert_eq!(samsung.last_price, 82_000.0);
     }
 }

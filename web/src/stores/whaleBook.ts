@@ -8,6 +8,54 @@ const RECENT_CAP = 1_000;
 const LARGE_MIN_WON = 100_000_000;
 const LARGE_CAP = 1_000;
 
+function sameWhaleEvent(a: WhaleEvent, b: WhaleEvent): boolean {
+  return (
+    a.at === b.at
+    && a.symbol === b.symbol
+    && a.side === b.side
+    && a.price === b.price
+    && a.quantity === b.quantity
+    && a.amountWon === b.amountWon
+  );
+}
+
+function hasSnapshotIdDiscontinuity(
+  prevEvents: readonly WhaleEvent[],
+  nextEvents: readonly WhaleEvent[],
+  prevMaxId: number,
+  snapMaxId: number,
+): boolean {
+  if (snapMaxId > 0 && snapMaxId < prevMaxId) return true;
+  if (prevEvents.length === 0 || nextEvents.length === 0) return false;
+  const nextById = new Map<number, WhaleEvent>();
+  let snapMinId = Number.POSITIVE_INFINITY;
+  for (const ev of nextEvents) {
+    nextById.set(ev.id, ev);
+    if (ev.id < snapMinId) snapMinId = ev.id;
+  }
+  let sharedCount = 0;
+  for (const prev of prevEvents) {
+    const next = nextById.get(prev.id);
+    if (next !== undefined) {
+      if (!sameWhaleEvent(prev, next)) return true;
+      sharedCount += 1;
+    }
+  }
+  if (nextEvents.length < MAX_EVENTS && sharedCount < prevEvents.length) {
+    return true;
+  }
+  const recentTail = nextEvents[Math.min(RECENT_CAP, nextEvents.length) - 1]!;
+  for (const prev of prevEvents) {
+    if (prev.at > recentTail.at && !nextById.has(prev.id)) {
+      return true;
+    }
+  }
+  if (sharedCount === 0 && snapMinId > prevMaxId && recentTail.at <= prevEvents[0]!.at) {
+    return true;
+  }
+  return false;
+}
+
 export function capTieredWhaleEvents(events: readonly WhaleEvent[]): WhaleEvent[] {
   if (events.length <= MAX_EVENTS) return Array.from(events);
   const recentEnd = Math.min(RECENT_CAP, events.length);
@@ -135,6 +183,7 @@ export class WhaleBook {
       this.pendingEvents = [];
       this.pendingSummaries.clear();
       this.pendingWatchedCount = null;
+      const prevEvents = this.events;
       this.events = capTieredWhaleEvents(event.events);
       const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
       for (const s of event.summaries) nextSummaries.set(s.symbol, s);
@@ -145,7 +194,7 @@ export class WhaleBook {
         if (ev.id > snapMaxId) snapMaxId = ev.id;
       }
       const isEmptyReset = this.initialized && event.events.length === 0 && event.summaries.length === 0;
-      const isIdReset = this.initialized && snapMaxId > 0 && snapMaxId < this.maxEventId;
+      const isIdReset = this.initialized && hasSnapshotIdDiscontinuity(prevEvents, event.events, this.maxEventId, snapMaxId);
       if (isEmptyReset || isIdReset) {
         this.epoch += 1;
         this.maxEventId = snapMaxId;

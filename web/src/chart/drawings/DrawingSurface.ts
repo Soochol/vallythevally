@@ -1130,10 +1130,23 @@ export class DrawingSurface implements ChartExtension {
     return this.bindingAtY(client.y - r.top)?.target ?? null;
   }
 
-  private pointOnBinding(binding: TargetBinding, hostX: number, hostY: number): { price: number; t: DrawingPoint["t"] | null } | null {
+  private leftPriceScaleWidth(): number {
+    try {
+      return this.host.chart.priceScale("left").width();
+    } catch {
+      return 0;
+    }
+  }
+
+  private plotWidth(): number {
+    return this.host.chart.timeScale().width();
+  }
+
+  private pointOnBinding(binding: TargetBinding, plotX: number, hostY: number): { price: number; t: DrawingPoint["t"] | null } | null {
     const localY = hostY - this.bindingBounds(binding.target).top;
     const frame = this.projection(binding.target);
-    const onBar = fromScreen(frame, { x: hostX, y: localY });
+    const inPlot = plotX >= 0 && plotX < this.plotWidth();
+    const onBar = inPlot ? fromScreen(frame, { x: plotX, y: localY }) : null;
     if (onBar) return onBar;
     const price = frame.axes.price.toPrice(localY);
     return price === null ? null : { price, t: null };
@@ -1141,23 +1154,17 @@ export class DrawingSurface implements ChartExtension {
 
   pointAt(client: ScreenPoint): { price: number; t: DrawingPoint["t"] | null; target: DrawingTarget } | null {
     const r = this.host.el.getBoundingClientRect();
-    const hostX = client.x - r.left;
+    const plotX = client.x - r.left - this.leftPriceScaleWidth();
     const hostY = client.y - r.top;
     const binding = this.bindingAtY(hostY) ?? this.priceBinding();
-    const point = this.pointOnBinding(binding, hostX, hostY);
+    const point = this.pointOnBinding(binding, plotX, hostY);
     return point ? { ...point, target: binding.target } : null;
   }
 
   barTimeAt(client: ScreenPoint): number | null {
     const r = this.host.el.getBoundingClientRect();
-    let leftWidth = 0;
-    try {
-      leftWidth = this.host.chart.priceScale("left").width();
-    } catch {
-      leftWidth = 0;
-    }
-    const plotX = client.x - r.left - leftWidth;
-    if (plotX < 0) return null;
+    const plotX = client.x - r.left - this.leftPriceScaleWidth();
+    if (plotX < 0 || plotX >= this.plotWidth()) return null;
     const logical = this.host.chart.timeScale().coordinateToLogical(plotX);
     if (logical === null) return null;
     const index = Math.round(logical);
@@ -1174,7 +1181,7 @@ export class DrawingSurface implements ChartExtension {
       if (this.hiddenPaneAt(hostAt)) toast("숨긴 지표 위에는 그릴 수 없습니다");
       return;
     }
-    const point = this.pointOnBinding(chosen, hostAt.x, hostAt.y);
+    const point = this.pointOnBinding(chosen, hostAt.x - this.leftPriceScaleWidth(), hostAt.y);
     const t = point?.t ?? this.host.bars().at(-1)?.t;
     if (point && t !== undefined) this.placeOn(chosen.target, tool, [{ t, price: point.price }]);
   }

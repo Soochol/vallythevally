@@ -701,3 +701,40 @@ async fn daily_reset_switches_collector_tailer_to_new_observation_day() {
     let _ = stop_tx.send(true);
     handle.finish().await;
 }
+
+#[test]
+fn delayed_flush_while_links_are_down_does_not_repromote_or_flap_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let local_dir = tmp.path().join("local");
+    let day = KstDate::new(2026, 12, 3).unwrap();
+    let day_str = "20261203";
+    let t0 = kst(2026, 12, 3, 10, 0, 0);
+
+    let mut w1 = WhaleLogWriter::open(&whale_log_path(&shared_dir, day_str, "k1")).unwrap();
+    w1.append_one(&log_record(1, t0.unix() * 1_000, 36_000, "005930", WhaleLogSide::Buy, 75_000, 1_000)).unwrap();
+    append_link_line(&shared_dir, day_str, "k1", t0, FlowLinkEvent::Start);
+    append_link_line(&shared_dir, day_str, "k1", t0, FlowLinkEvent::Live);
+
+    let mut state = WhaleSourceState::new(Some(shared_dir.clone()), local_dir.clone(), day);
+    let restored = state.initial_restore(t0);
+    assert!(restored.collector_active);
+    assert!(state.is_collector_active());
+
+    let down_at = t0.plus_secs(5);
+    append_link_line(&shared_dir, day_str, "k1", down_at, FlowLinkEvent::Down);
+    assert!(matches!(state.poll_collector(Some(&shared_dir), down_at), CollectorPollOutcome::Demoted));
+    assert!(!state.is_collector_active());
+
+    w1.append_one(&log_record(2, down_at.unix() * 1_000, 36_005, "000660", WhaleLogSide::Sell, 200_000, 200)).unwrap();
+    let delayed_outcome = state.poll_collector(Some(&shared_dir), down_at.plus_secs(1));
+    match delayed_outcome {
+        CollectorPollOutcome::Batch { poll, collector_active } => {
+            assert_eq!(poll.records.len(), 1);
+            assert!(!collector_active);
+        }
+        _ => panic!("expected inactive Batch for delayed flush"),
+    }
+    assert!(!state.is_collector_active());
+    assert!(matches!(state.poll_collector(Some(&shared_dir), down_at.plus_secs(2)), CollectorPollOutcome::Idle));
+}

@@ -95,6 +95,8 @@ function readLayoutMetrics(element: HTMLElement, headSelector: string | undefine
   };
 }
 
+const LAYOUT_ATTR_FILTER = ["data-rate-hidden", "data-ladder-density", "data-divider", "data-summary-open"];
+
 export function useEmptyRowDock({
   containerRef,
   rows,
@@ -104,24 +106,23 @@ export function useEmptyRowDock({
 }: UseEmptyRowDockInput): DockPlacement | null {
   const [dock, setDock] = useState<DockPlacement | null>(null);
   const metricsRef = useRef<LayoutMetrics | null>(null);
+  const rowsRef = useRef<readonly LadderRow[]>(rows);
+  rowsRef.current = rows;
 
-  const computeWithMetrics = useCallback(
-    (element: HTMLElement, metrics: LayoutMetrics) => {
-      const next = computeEmptyRowDock({
-        rows,
-        rowHeightPx: metrics.effectiveRowHeightPx,
-        scrollTop: element.scrollTop,
-        viewportHeight: metrics.viewportHeight,
-        headHeightPx: metrics.headHeightPx,
-        containerWidth: metrics.stageWidth,
-        topPadPx: metrics.topPadPx,
-        topSpan: metrics.topSpan,
-        bottomSpan: metrics.bottomSpan,
-      });
-      setDock((prev) => (sameDockPlacement(prev, next) ? prev : next));
-    },
-    [rows],
-  );
+  const computeWithMetrics = useCallback((element: HTMLElement, metrics: LayoutMetrics) => {
+    const next = computeEmptyRowDock({
+      rows: rowsRef.current,
+      rowHeightPx: metrics.effectiveRowHeightPx,
+      scrollTop: element.scrollTop,
+      viewportHeight: metrics.viewportHeight,
+      headHeightPx: metrics.headHeightPx,
+      containerWidth: metrics.stageWidth,
+      topPadPx: metrics.topPadPx,
+      topSpan: metrics.topSpan,
+      bottomSpan: metrics.bottomSpan,
+    });
+    setDock((prev) => (sameDockPlacement(prev, next) ? prev : next));
+  }, []);
 
   const measureLayout = useCallback(() => {
     const element = containerRef.current;
@@ -158,19 +159,75 @@ export function useEmptyRowDock({
 
     element.addEventListener("scroll", measureScroll, { passive: true });
 
-    let observer: ResizeObserver | null = null;
+    const observed = new Set<Element>();
+    let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(measureLayout);
-      observer.observe(element);
-      const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
-      if (ladderEl !== null) observer.observe(ladderEl);
+      resizeObserver = new ResizeObserver(measureLayout);
+    }
+
+    let observedLadder: HTMLElement | null = null;
+    let observedInfo: HTMLElement | null = null;
+    let observedBox: HTMLElement | null = null;
+
+    const syncResizeTargets = (): boolean => {
+      const nextLadder = element.querySelector<HTMLElement>(".mw-ladder");
+      const nextInfo = nextLadder?.querySelector<HTMLElement>(".mw-info-cell") ?? null;
+      const nextBox = nextLadder?.querySelector<HTMLElement>(".mw-box") ?? null;
+      const changed = nextLadder !== observedLadder || nextInfo !== observedInfo || nextBox !== observedBox;
+      observedLadder = nextLadder;
+      observedInfo = nextInfo;
+      observedBox = nextBox;
+      if (resizeObserver !== null) {
+        const wanted = new Set<Element>([element]);
+        if (nextLadder !== null) wanted.add(nextLadder);
+        if (nextInfo !== null) wanted.add(nextInfo);
+        if (nextBox !== null) wanted.add(nextBox);
+        for (const prev of observed) {
+          if (!wanted.has(prev)) {
+            resizeObserver.unobserve(prev);
+            observed.delete(prev);
+          }
+        }
+        for (const target of wanted) {
+          if (!observed.has(target)) {
+            resizeObserver.observe(target);
+            observed.add(target);
+          }
+        }
+      }
+      return changed;
+    };
+
+    syncResizeTargets();
+
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined") {
+      mutationObserver = new MutationObserver((records) => {
+        const attrChanged = records.some((record) => record.type === "attributes");
+        const structureChanged = syncResizeTargets();
+        if (attrChanged || structureChanged) {
+          measureLayout();
+        }
+      });
+      mutationObserver.observe(element, { childList: true, subtree: true });
+      const hostEl = element.closest<HTMLElement>(".bk, .od") ?? element.parentElement;
+      if (hostEl !== null) {
+        mutationObserver.observe(hostEl, { attributes: true, attributeFilter: LAYOUT_ATTR_FILTER });
+      }
+      mutationObserver.observe(element, { attributes: true, attributeFilter: LAYOUT_ATTR_FILTER });
     }
 
     return () => {
       element.removeEventListener("scroll", measureScroll);
-      observer?.disconnect();
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [enabled, measureLayout, measureScroll, containerRef]);
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    measureScroll();
+  }, [enabled, rows, measureScroll]);
 
   return enabled ? dock : null;
 }

@@ -690,4 +690,106 @@ describe("ChartController 일봉 시점 차단", () => {
     expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-09T14:55:00")));
     h.controller.dispose();
   });
+
+  test("1년 초과 과거 일봉에서 15m->5m 연속 분봉 전환 시 빈 응답에도 실시간 분봉으로 폴백한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("D", { keepDateOnPeriodChange: false }));
+    h.normal.shift()!.resolve(pageOf("D", [dayBar("2024-06-03"), dayBar("2026-11-09")]));
+    await flush();
+
+    expect(await h.controller.jumpToDate("2024-06-03")).toBe("moved");
+    h.controller.apply(h.view("15m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "15m", date: "2024-06-03" });
+
+    h.controller.apply(h.view("5m", { keepDateOnPeriodChange: false }));
+    expect(h.jumps).toHaveLength(2);
+    expect(h.jumps[1]!.q).toMatchObject({ period: "5m", date: "2024-06-03" });
+
+    h.jumps[1]!.resolve(jumpPageOf("5m", "2024-06-03", [], null));
+    await flush();
+
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.notices.length).toBeGreaterThan(0);
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q.period).toBe("5m");
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-09T14:55:00")));
+    h.controller.dispose();
+  });
+
+  test("5m 과거 보기에서 D 전환 직후 pendingLoad 중 stepJumpDate(-1)을 호출해도 과거 보기 대상을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("5m"));
+    h.normal.shift()!.resolve(pageOf("5m", [minBar("2026-11-09T14:55:00")]));
+    await flush();
+
+    const jump5m = h.controller.jumpToDate("2026-11-05");
+    h.jumps.shift()!.resolve(jumpPageOf("5m", "2026-11-05", [minBar("2026-11-05T15:25:00")]));
+    expect(await jump5m).toBe("moved");
+
+    h.controller.apply(h.view("D"));
+    expect(h.normal).toHaveLength(1);
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", receiving: true });
+
+    expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-11-05", outcome: "cancelled" });
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", receiving: true });
+
+    const daily = [dayBar("2026-11-04"), dayBar("2026-11-05"), dayBar("2026-11-06"), dayBar("2026-11-09")];
+    h.normal.shift()!.resolve(pageOf("D", daily));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-05", receiving: false });
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-05T00:00:00")));
+    h.controller.dispose();
+  });
+
+  test("라이브 일봉 entering 중 수신한 과거 페이지와 실시간 틱이 진입 실패 뒤에도 화면에 반영된다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const initialDaily = [
+      dayBar("2026-11-05", 70_000),
+      dayBar("2026-11-06", 71_000),
+    ];
+    const currentBar = dayBar("2026-11-09", 72_000);
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", initialDaily, initialDaily[0]!.t, currentBar));
+    await flush();
+    expect(h.el.dataset.barCount).toBe("3");
+    expect(h.el.dataset.lastClose).toBe("72000");
+
+    const entering = h.controller.jumpToDate("2026-10-01");
+    expect(h.normal).toHaveLength(1);
+    const firstOlder = h.normal.shift()!;
+
+    const olderPage = [dayBar("2026-11-03", 68_000), dayBar("2026-11-04", 69_000)];
+    firstOlder.resolve(pageOf("D", olderPage, olderPage[0]!.t));
+    await flush();
+
+    const updatedCurrent = dayBar("2026-11-09", 74_500);
+    h.emitLive({ type: "bar", sub: "s1", bar: updatedCurrent, seq: 1 });
+    await flush();
+
+    expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.reject(new Error("network"));
+    expect(await entering).toBe("failed");
+
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.el.dataset.barCount).toBe("5");
+    expect(h.el.dataset.firstBarT).toBe(String(kst("2026-11-03T00:00:00")));
+    expect(h.el.dataset.lastClose).toBe("74500");
+    const lastStatus = h.statuses.at(-1);
+    expect(lastStatus?.kind).toBe("ready");
+    if (lastStatus?.kind === "ready") {
+      expect(lastStatus.latest.c).toBe(74_500);
+    }
+    h.controller.dispose();
+  });
 });

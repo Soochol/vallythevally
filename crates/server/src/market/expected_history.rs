@@ -9,7 +9,7 @@ use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 pub const MAX_CALL_AUCTION_POINTS: usize = 1_800;
 pub const MAX_VI_POINTS: usize = 300;
 const MAX_SESSIONS: usize = 2_000;
-const MAX_EARLY_TRADES: usize = 16;
+const MAX_EARLY_TRADES: usize = 320;
 
 const fn clock(hour: u32, minute: u32) -> TimeOfDay {
     match TimeOfDay::hms(hour, minute, 0) {
@@ -423,10 +423,7 @@ impl ExpectedHistoryBoard {
                     }
                     if session.active {
                         if at >= session.started_at {
-                            session.early_trades.push_back(outcome);
-                            if session.early_trades.len() > MAX_EARLY_TRADES {
-                                session.early_trades.pop_front();
-                            }
+                            record_early_trade(&mut session.early_trades, outcome);
                         }
                     } else if let Some(ended_at) = session.ended_at
                         && at >= ended_at
@@ -539,6 +536,21 @@ fn next_vi_start_in_keys(keys: &[ExpectedSessionKey], market: ViMarket, triggere
             _ => None,
         })
         .min()
+}
+
+fn record_early_trade(early_trades: &mut VecDeque<BoardOutcome>, outcome: BoardOutcome) {
+    if early_trades.iter().any(|existing| existing.t == outcome.t) {
+        return;
+    }
+    if early_trades.len() < MAX_EARLY_TRADES {
+        early_trades.push_back(outcome);
+        return;
+    }
+    if let Some((max_idx, max_trade)) = early_trades.iter().enumerate().max_by_key(|(_, trade)| trade.t)
+        && outcome.t < max_trade.t
+    {
+        early_trades[max_idx] = outcome;
+    }
 }
 
 fn reconcile_vi_outcome(session: &mut StoredSession, next_vi_start: Option<KstTime>) {
@@ -864,5 +876,24 @@ mod tests {
         let clamped = out_of_order.sessions_for(code(SAMSUNG), Venue::Krx, day(), at(10, 5, 15));
         assert_eq!(clamped[0].ended_at, Some(fourth));
         assert_eq!(clamped[0].outcome, None);
+    }
+
+    #[test]
+    fn vi_release_preserves_first_release_trade_across_large_early_trade_burst() {
+        let mut board = ExpectedHistoryBoard::default();
+        let trig = at(9, 30, 0);
+        let release = at(9, 32, 14);
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(true, trig, None), trig);
+
+        for idx in 0..40u64 {
+            board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(88_400 + idx * 100), Volume(100 + idx), release);
+        }
+        for sec in 1..=30i64 {
+            board.record_trade_outcome(code(SAMSUNG), Some(Exchange::Krx), price(95_000 + sec as u64 * 100), Volume(50), release.plus_secs(sec));
+        }
+
+        board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, trig, Some(release)), release.plus_secs(31));
+        let session = &board.sessions_for(code(SAMSUNG), Venue::Krx, day(), release.plus_secs(32))[0];
+        assert_eq!(session.outcome, Some(BoardOutcome { t: release, price: price(88_400), qty: Volume(100) }));
     }
 }
