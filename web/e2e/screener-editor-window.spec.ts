@@ -162,7 +162,7 @@ test.describe("자료가 있는 저장소", () => {
     await page.goto("/");
     await openScreener(page);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-    await waitForUpdateToFinish(page, "11-06(금)");
+    await waitForUpdateToFinish(page);
     await editButton(page).click();
     await editorWindow(page).getByRole("button", { name: "실행", exact: true }).click();
     await expect(resultRows(page)).toHaveCount(4);

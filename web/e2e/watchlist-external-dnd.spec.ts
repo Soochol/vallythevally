@@ -171,7 +171,7 @@ test("스크리너 결과 행의 종목명에서 관심종목 그룹과 차트�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await updateBand(page).getByRole("button", { name: "처음 받기", exact: true }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
   await runButton(page).click();
   await expect(screenerRows(page)).toHaveCount(result.rows.length);
 

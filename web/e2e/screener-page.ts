@@ -4,7 +4,8 @@ import { activateWindow, cell, chartOf, expect, pickDesktopVenue, type VenueName
 
 export const panel = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
-export const storeLine = (page: Page) => panel(page).getByLabel("KRX 일봉 저장소");
+export const systemSettingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
+export const storageSection = (page: Page) => systemSettingsDialog(page).getByRole("region", { name: "KRX 일봉 저장소", exact: true });
 export const runButton = (page: Page) => panel(page).getByRole("button", { name: /^(실행|실행 중)$/ }).and(page.locator(":not([role=dialog] *)"));
 export const results = (page: Page) => panel(page).getByRole("region", { name: "결과" });
 export const excludedLine = (page: Page) => results(page).getByText(/^대상 \d+종목 · 빠짐: /);
@@ -20,9 +21,16 @@ export async function openScreener(page: Page) {
   await expect(panel(page)).toBeVisible();
 }
 
-export async function waitForUpdateToFinish(page: Page, lastDay: string) {
+export async function openDataStorageSettings(page: Page) {
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const dialog = systemSettingsDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: /^데이터 · 저장소/ }).click();
+  await expect(storageSection(page)).toBeVisible();
+}
+
+export async function waitForUpdateToFinish(page: Page) {
   await expect(updateBand(page)).toBeHidden({ timeout: 60_000 });
-  await expect(storeLine(page)).toContainText(`KRX 일봉 · ${lastDay}까지`);
 }
 
 export async function expectRows(page: Page, expected: readonly (readonly [code: string, name: string])[]) {

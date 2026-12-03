@@ -10,13 +10,16 @@ import type { KstDate } from "../api/generated/KstDate";
 import type { MaMethod } from "../api/generated/MaMethod";
 import type { MaOrder } from "../api/generated/MaOrder";
 import type { Market } from "../api/generated/Market";
+import type { RefetchMismatch } from "../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerExcluded } from "../api/generated/ScreenerExcluded";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
+import type { ScreenerUpdate } from "../api/generated/ScreenerUpdate";
 import type { ScreenPeriod } from "../api/generated/ScreenPeriod";
 import type { Side } from "../api/generated/Side";
+import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { KINDS } from "../chart/indicators/kinds";
@@ -108,6 +111,36 @@ export const PHASE_LABEL: Record<UpdatePhase, string> = {
   refetch: "수정 이력 다시 받기",
   backfill: "과거 이력 이어 받기",
 };
+
+export const PHASE_NOTE: Record<UpdatePhase, string> = {
+  symbols: "종목 목록과 종목 상태를 새로 받습니다.",
+  recent: "받는 동안에도 차트는 그대로 쓸 수 있습니다.",
+  refetch: "기준가 차이가 큰 종목의 확정 이력을 다시 받습니다. 끝나면 바로 실행할 수 있습니다.",
+  backfill: "지금도 실행할 수 있고, 아직 덜 찬 과거는 이력 부족으로 빠집니다.",
+};
+
+export const PUBLIC_UPDATE_TOOLTIP = "공용 서버에서는 운영자가 업데이트합니다";
+
+export const progressPercent = ({ done, total }: ScreenerUpdate): number => (total > 0 ? Math.floor((done * 100) / total) : 0);
+
+export const progressText = (update: ScreenerUpdate): string =>
+  update.phase === "symbols" ? `${progressPercent(update)}%` : `${count(update.done)}/${count(update.total)}종목`;
+
+export const progressLabel = (update: ScreenerUpdate): string =>
+  update.phase === "symbols" ? progressText(update) : `${progressPercent(update)}% · ${progressText(update)}`;
+
+export function formatMismatchSample(mismatches: readonly RefetchMismatch[], total: number): string {
+  const shown = mismatches.slice(0, 3).map((item) => `${item.symbol} ${item.name}`);
+  const rest = total - shown.length;
+  if (shown.length === 0) return `${count(total)}종목`;
+  return rest > 0 ? `${shown.join(", ")} 외 ${count(rest)}종목` : shown.join(", ");
+}
+
+export function formatPendingSample(sample: readonly SymbolCode[], total: number): string {
+  if (sample.length === 0) return `${count(total)}종목`;
+  const joined = sample.join(", ");
+  return total > sample.length ? `${joined} 등` : joined;
+}
 
 export const EMPTY_REFETCH_STATUS: RefetchStatus = {
   pendingCount: 0,
@@ -422,19 +455,6 @@ const SETTLE_MS = 5_000;
 export function msUntilStatusTurns(now: number): number {
   const sinceMidnight = (now + KST_OFFSET_MS) % DAY_MS;
   return (sinceMidnight < CLOSE_MS ? CLOSE_MS : DAY_MS) - sinceMidnight + SETTLE_MS;
-}
-
-export type StatusFooter =
-  | { kind: "reading" }
-  | { kind: "unreadable"; message: string; stale: boolean }
-  | { kind: "store"; lastDay: KstDate }
-  | { kind: "none" };
-
-export function statusFooter(status: ScreenerStatus | undefined, error: Error | null): StatusFooter {
-  if (error) return { kind: "unreadable", message: error.message, stale: status !== undefined };
-  if (!status) return { kind: "reading" };
-  if (showsUpdateBand(status) || status.lastDay === null) return { kind: "none" };
-  return { kind: "store", lastDay: status.lastDay };
 }
 
 export const todayConfirmed = ({ todayAvailable, lastDay, needDay }: ScreenerStatus): boolean =>

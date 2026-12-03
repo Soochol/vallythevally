@@ -19,7 +19,7 @@ async function prepare(scenario: Scenario, page: Page, open = openScreener) {
   await page.goto("/");
   await open(page);
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
-  await waitForUpdateToFinish(page, "11-06(금)");
+  await waitForUpdateToFinish(page);
 }
 
 async function execute(page: Page): Promise<void> {
