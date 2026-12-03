@@ -124,10 +124,10 @@ impl HubHandle {
         &self,
         day: KstDate,
         records: Vec<crate::shared_data::KeyedWhaleRecord>,
-        has_files: bool,
+        collector_active: bool,
         collector_configured: bool,
     ) {
-        self.send(HubInput::CollectorWhales { day, records, has_files, collector_configured });
+        self.send(HubInput::CollectorWhales { day, records, collector_active, collector_configured });
     }
 
     pub fn set_collector_whales_state(&self, day: KstDate, active: bool, configured: bool) {
@@ -202,7 +202,7 @@ enum HubInput {
     CollectorWhales {
         day: KstDate,
         records: Vec<crate::shared_data::KeyedWhaleRecord>,
-        has_files: bool,
+        collector_active: bool,
         collector_configured: bool,
     },
     SetCollectorWhalesState {
@@ -527,24 +527,24 @@ impl MarketHub {
                     self.broadcast_whale_snapshot();
                 }
             }
-            HubInput::CollectorWhales { day, records, has_files, collector_configured } => {
+            HubInput::CollectorWhales { day, records, collector_active, collector_configured } => {
                 let config_changed = self.collector_whales_configured != collector_configured;
                 self.collector_whales_configured = collector_configured;
                 if day != self.whale_day {
                     return;
                 }
-                if has_files || !records.is_empty() {
-                    match self.whales.apply_collector_batch(records) {
+                if !records.is_empty() {
+                    match self.whales.apply_collector_batch_with_active(records, collector_active) {
                         CollectorApply::Snapshot => self.broadcast_whale_snapshot(),
                         CollectorApply::Ticks(ticks) => {
                             if config_changed {
                                 self.broadcast_whale_snapshot();
-                            } else {
+                            } else if !ticks.is_empty() {
                                 self.broadcast_whale_ticks(ticks);
                             }
                         }
                     }
-                } else if config_changed {
+                } else if self.whales.set_collector_active(collector_active) || config_changed {
                     self.broadcast_whale_snapshot();
                 }
             }
@@ -1332,7 +1332,10 @@ impl MarketHub {
             && cached_at.kst_date() == book_at.kst_date()
             && (quotes::call_auction_window(book_at.kst_time_of_day(), book.venue, nxt_enabled)
                 .is_some_and(|window| quotes::call_auction_window(cached_at.kst_time_of_day(), book.venue, nxt_enabled) == Some(window))
-                || stock_code.is_some_and(|code| self.vi.active_accepts_expected(code, book.venue, cached_at)))
+                || stock_code.is_some_and(|code| {
+                    self.vi.active_accepts_expected(code, book.venue, cached_at)
+                        && self.vi.active_accepts_expected(code, book.venue, book_at)
+                }))
         {
             BookSnapshot { expected: Some(cached), ..*book }
         } else {
@@ -4984,6 +4987,40 @@ mod tests {
 
         vi_event(&h, vi_alert(SAMSUNG, TimeOfDay::hms(9, 32, 14))).await;
         until_desired(&h, "VI 해제 즉시 임시 홀더 반납", |desired| !desired.contains_key(&samsung_symbol())).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_vi_cached_expected_does_not_leak_onto_empty_book_before_settle_tick() {
+        let h = harness(at(9, 30, 0), morning_chart(), Duration::ZERO);
+        live(&h).await;
+        vi_event(&h, vi_alert(SAMSUNG, None)).await;
+        until_desired(&h, "VI 임시 홀더 등록", |desired| desired.contains_key(&samsung_symbol())).await;
+        let (conn, out) = connect(&h).await;
+        subscribe_feed(&h, conn, "b1", FeedKind::Book, Venue::Combined);
+        take(&out).await;
+
+        let StreamEvent::Book { mut book, .. } = book_event_on(&h, Venue::Combined, 881_000, 10) else { unreachable!() };
+        book.hhmmss = TimeOfDay::hms(9, 30, 15).unwrap();
+        h.events.send(StreamEvent::Book { book, received_at: at(9, 30, 15) }).await.unwrap();
+        take(&out).await;
+
+        let quote = ExpectedQuote {
+            symbol: samsung_symbol(),
+            hhmmss: TimeOfDay::hms(9, 30, 20).unwrap(),
+            price: won(885_000),
+            change_centi: 10_000,
+            expected_qty: Volume(420),
+        };
+        h.events.send(StreamEvent::Expected { quote, received_at: at(9, 30, 20) }).await.unwrap();
+        let after_0h = take(&out).await;
+        assert!(after_0h.iter().any(|m| matches!(m, ServerMessage::FeedBook { sub, book } if sub == "b1" && book.expected == Some(api::FeedExpected { price: 885_000.0, qty: 420 }))));
+
+        let StreamEvent::Book { book: mut expired_book, .. } = book_event_on(&h, Venue::Combined, 885_000, 20) else { unreachable!() };
+        expired_book.hhmmss = TimeOfDay::hms(9, 35, 0).unwrap();
+        expired_book.expected = None;
+        h.events.send(StreamEvent::Book { book: expired_book, received_at: at(9, 35, 0) }).await.unwrap();
+        let after_expiry = take(&out).await;
+        assert!(after_expiry.iter().any(|m| matches!(m, ServerMessage::FeedBook { sub, book } if sub == "b1" && book.expected.is_none())));
     }
 
     #[tokio::test(start_paused = true)]

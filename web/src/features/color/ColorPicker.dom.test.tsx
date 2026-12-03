@@ -348,4 +348,79 @@ test("ColorTable 직접 고르기 ColorDialog도 즉시 적용·확정·Esc 테�
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
   expect(screen.getByTestId("table-value").textContent).toBe("#336699");
   expect(readRecent().map(String)).toEqual(["#336699"]);
+  const recentGroup = screen.getByRole("group", { name: "최근 쓴 색상" });
+  expect(within(recentGroup).getByRole("button", { name: "최근 색상 #336699" })).toBeTruthy();
+});
+
+test("직접 고르기 중 다른 차트 설정을 변경한 뒤 Esc 취소해도 무관한 설정의 언두 이력이 유지된다", async () => {
+  const CELL = windowId("cell-0");
+  const initialIndicator = {
+    id: "rsi",
+    spec: { kind: "rsi" as const, period: 14, signal: null },
+    panel: "p2",
+    visible: true,
+    style: { colors: ["ind-1" as const], width: 1 as const },
+  };
+  useLayoutStore.setState({
+    layout: {
+      ...structuredClone(DEFAULT_LAYOUT),
+      windows: structuredClone(DEFAULT_LAYOUT).windows.map((w) =>
+        w.id === CELL && w.kind === "chart"
+          ? {
+            ...w,
+            chartSettings: {
+              ...w.chartSettings,
+              scale: "normal",
+              showOhlcChange: false,
+              indicators: [initialIndicator],
+              panels: [{ id: "p2", stretch: 1 }],
+            },
+          }
+          : w,
+      ),
+    },
+  });
+  let clock = 1000;
+  clearSettingsHistory();
+  const stopWatch = watchChartSettings(() => clock);
+
+  function IndicatorFormHarness() {
+    const live = useLiveIndicatorDraft(CELL, initialIndicator);
+    return <IndicatorSettingsForm draft={live.draft} errors={live.check.errors} onChange={live.setDraft} />;
+  }
+
+  try {
+    render(<IndicatorFormHarness />);
+    const settingsOf = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings;
+
+    fireEvent.click(screen.getByRole("button", { name: "직접 고르기" }));
+    const dialog = screen.getByRole("dialog", { name: "선 색" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#112233" } });
+    await waitFor(() => expect(settingsOf().indicators[0]!.style.colors[0]).toBe("#112233"));
+
+    clock += 1000;
+    useLayoutStore.getState().setChartSettings(CELL, { ...settingsOf(), scale: "log" });
+    clock += 1000;
+    useLayoutStore.getState().setChartSettings(CELL, { ...settingsOf(), showOhlcChange: true });
+
+    clock += 1000;
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(settingsOf().indicators[0]!.style.colors[0]).toBe("ind-1"));
+
+    expect(settingsOf().scale).toBe("log");
+    expect(settingsOf().showOhlcChange).toBe(true);
+
+    expect(undoChartSettings({ kind: "open" })).toBe(true);
+    expect(settingsOf().showOhlcChange).toBe(false);
+    expect(settingsOf().indicators[0]!.style.colors[0]).toBe("ind-1");
+
+    expect(undoChartSettings({ kind: "open" })).toBe(true);
+    expect(settingsOf().scale).toBe("normal");
+    expect(settingsOf().indicators[0]!.style.colors[0]).toBe("ind-1");
+
+    expect(undoChartSettings({ kind: "open" })).toBe(false);
+  } finally {
+    stopWatch();
+    clearSettingsHistory();
+  }
 });

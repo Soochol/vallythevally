@@ -346,7 +346,7 @@
   .hm-list-grip, .hm-list-head-actions, .hm-list-row-grip { opacity: 0.78; pointer-events: auto; }
   .hm-zoom-kbd { display: none; }
   .hm-list-row { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); height: auto; min-height: var(--touch-min); }
-  .hm-list-row[data-variant="chip"] { grid-template-columns: var(--size-10) minmax(var(--size-54), 1fr) var(--size-60) var(--size-60) var(--size-54) var(--touch-min); }
+  .hm-list-row[data-variant="chip"] { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-48) var(--touch-min); column-gap: var(--size-4); }
   .hm-zoom-cols { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); }
 }
 

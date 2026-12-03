@@ -23,7 +23,7 @@ pub struct InitialWhaleRestore {
 pub enum CollectorPollOutcome {
     Idle,
     Promoted,
-    Batch(WhaleDayPoll),
+    Batch { poll: WhaleDayPoll, collector_active: bool },
     Demoted,
 }
 
@@ -217,14 +217,18 @@ impl WhaleSourceState {
             .links_probe
             .as_mut()
             .map_or(CollectorLinksState::Absent, |probe| probe.poll(now, self.link_stale_timeout));
-        if !poll.records.is_empty() {
-            self.collector_active = true;
-            if let Some((_, writer)) = self.local_writer.take() {
-                let _ = writer.sync();
-            }
-            return CollectorPollOutcome::Batch(poll);
-        }
         let should_be_active = collector_is_active(links_state, poll.files_present);
+        if !poll.records.is_empty() {
+            if should_be_active {
+                self.collector_active = true;
+                if let Some((_, writer)) = self.local_writer.take() {
+                    let _ = writer.sync();
+                }
+            } else {
+                self.collector_active = false;
+            }
+            return CollectorPollOutcome::Batch { poll, collector_active: should_be_active };
+        }
         if should_be_active && !self.collector_active {
             self.collector_active = true;
             if let Some((_, writer)) = self.local_writer.take() {

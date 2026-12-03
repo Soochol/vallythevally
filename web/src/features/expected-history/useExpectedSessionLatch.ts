@@ -153,15 +153,25 @@ export function useExpectedSessionLatch({
         prev.session.kind === "auction"
           ? (prev.session.endAt ?? null)
           : (releasedVi?.releasedAt ?? null);
-      const timestampCaptured =
-        lastPrice !== null &&
+      const hasTimestamps =
         lastPriceAt !== undefined &&
         lastPriceAt !== null &&
-        sessionEndAt !== null &&
+        sessionEndAt !== null;
+      const timestampCaptured =
+        lastPrice !== null &&
+        hasTimestamps &&
         lastPriceAt >= sessionEndAt;
-      const capturedNewPrice = lastPrice !== null && lastPrice !== prev.lastPrice;
-      const outcomePrice = pending !== null ? pending.price : lastPrice;
+      const capturedNewPrice =
+        !hasTimestamps &&
+        lastPrice !== null &&
+        lastPrice !== prev.lastPrice;
       const outcomeLocked = pending !== null || timestampCaptured || capturedNewPrice;
+      const outcomePrice =
+        pending !== null
+          ? pending.price
+          : outcomeLocked
+            ? lastPrice
+            : null;
 
       setNowMs(endedAtMs);
       setLatched({

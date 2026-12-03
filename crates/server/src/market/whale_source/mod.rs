@@ -242,9 +242,9 @@ async fn run_loop(parts: WhaleLoopParts) {
                             hub.rollover_whales(active_day);
                         }
                         match outcome {
-                            CollectorPollOutcome::Batch(poll) => {
+                            CollectorPollOutcome::Batch { poll, collector_active: batch_active } => {
                                 collector_configured = configured_now;
-                                hub.apply_collector_whales(active_day, poll.records, poll.files_present > 0, configured_now);
+                                hub.apply_collector_whales(active_day, poll.records, batch_active, configured_now);
                             }
                             CollectorPollOutcome::Promoted => {
                                 collector_configured = configured_now;

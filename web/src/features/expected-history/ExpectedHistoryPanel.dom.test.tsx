@@ -467,6 +467,109 @@ describe("useEmptyRowDock 모바일 행 높이 측정", () => {
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
+
+  it("호가 틱으로 rows 참조가 바뀌어도 ResizeObserver를 재생성하거나 getComputedStyle을 다시 부르지 않고 data-rate-hidden 변화에는 topSpan을 재측정한다", async () => {
+    let createdObservers = 0;
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class CountingResizeObserver {
+      constructor(_cb: ResizeObserverCallback) {
+        createdObservers += 1;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", CountingResizeObserver);
+
+    let infoVisible = false;
+    function BookDockHarness({ rows, rateHidden }: { readonly rows: readonly LadderRow[]; readonly rateHidden: boolean }) {
+      const ref = useRef<HTMLDivElement>(null);
+      const dock = useEmptyRowDock({ containerRef: ref, rows, rowHeightPx: 24, enabled: true });
+      return (
+        <div className="bk" data-rate-hidden={rateHidden ? "" : undefined}>
+          <div
+            ref={(node) => {
+              ref.current = node;
+              if (node) {
+                Object.defineProperty(node, "clientHeight", { configurable: true, value: 440 });
+                Object.defineProperty(node, "clientWidth", { configurable: true, value: 310 });
+                Object.defineProperty(node, "scrollTop", { configurable: true, value: 0 });
+              }
+            }}
+          >
+            <div
+              className="mw-ladder"
+              ref={(ladder) => {
+                if (ladder) {
+                  Object.defineProperty(ladder, "clientWidth", { configurable: true, value: 310 });
+                  ladder.getBoundingClientRect = () => ({
+                    x: 0, y: 0, width: 310, height: 440, top: 0, right: 310, bottom: 440, left: 0, toJSON: () => ({}),
+                  });
+                }
+              }}
+            >
+              <div
+                className="mw-lr"
+                ref={(row) => {
+                  if (row) {
+                    row.getBoundingClientRect = () => ({
+                      x: 0, y: 0, width: 310, height: 24, top: 0, right: 310, bottom: 24, left: 0, toJSON: () => ({}),
+                    });
+                  }
+                }}
+              />
+              <div
+                className="mw-info-cell"
+                ref={(info) => {
+                  if (info) {
+                    info.getBoundingClientRect = () => (infoVisible
+                      ? { x: 209, y: 0, width: 101, height: 140, top: 0, right: 310, bottom: 140, left: 209, toJSON: () => ({}) }
+                      : { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0, toJSON: () => ({}) });
+                  }
+                }}
+              />
+            </div>
+            <span data-testid="dock-width">{dock ? String(dock.widthPx) : "none"}</span>
+          </div>
+        </div>
+      );
+    }
+
+    const makeRows = (priceOffset: number): LadderRow[] => Array.from({ length: 20 }, (_, i) => ({
+      key: `r${i}`,
+      price: i >= 10 && i <= 15 ? 70_000 + priceOffset - (i - 10) * 100 : null,
+      ask: null,
+      bid: null,
+      askRatio: 0,
+      bidRatio: 0,
+      current: i === 12,
+      repeat: false,
+      rate: null,
+    }));
+
+    const spy = vi.spyOn(window, "getComputedStyle");
+    try {
+      const view = render(<BookDockHarness rows={makeRows(0)} rateHidden={false} />);
+      expect(createdObservers).toBe(1);
+      expect(screen.getByTestId("dock-width").textContent).toBe("310");
+
+      spy.mockClear();
+      view.rerender(<BookDockHarness rows={makeRows(100)} rateHidden={false} />);
+      view.rerender(<BookDockHarness rows={makeRows(200)} rateHidden={false} />);
+      expect(createdObservers).toBe(1);
+      expect(spy).not.toHaveBeenCalled();
+
+      infoVisible = true;
+      view.rerender(<BookDockHarness rows={makeRows(200)} rateHidden />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("dock-width").textContent).toBe("209");
+    } finally {
+      spy.mockRestore();
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
+    }
+  });
 });
 
 function LatchHarness({
@@ -518,7 +621,7 @@ describe("useExpectedSessionLatch", () => {
 
     view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={70_000} />);
     expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
-    expect(screen.getByTestId("outcome").textContent).toBe("70000");
+    expect(screen.getByTestId("outcome").textContent).toBe("none");
 
     view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={77_400} />);
     expect(screen.getByTestId("outcome").textContent).toBe("77400");
@@ -648,5 +751,47 @@ describe("useExpectedSessionLatch", () => {
       />,
     );
     expect(screen.getByTestId("phase").textContent).toBe("idle");
+  });
+
+  it("종료 전환 시 미확정 전일 종가를 결과 체결가로 표시하지 않고 종료 이전 가격 변동을 고정하지 않는다", () => {
+    vi.useFakeTimers();
+    const endAt = Math.floor(Date.parse("2026-11-18T09:00:00+09:00") / 1000);
+    vi.setSystemTime(endAt * 1000);
+    const opening: ActiveAuctionSession = {
+      kind: "auction",
+      sessionKey: "auction:005930:1:opening",
+      auctionKind: "opening",
+      market: "krx",
+      tone: "warning",
+      badgeFull: "장전동시",
+      badgeShort: "장전",
+      fullLabel: "장전 동시호가 · KRX",
+      startSecond: 8 * 3600 + 30 * 60,
+      endSecond: 9 * 3600,
+      endAt,
+      remainingSec: 1,
+      durationSec: 1800,
+      expectedSeries: [{ t: endAt - 10, price: 71_200, qty: 500 }],
+      outcomeLabel: "시가",
+    };
+
+    const view = render(
+      <LatchHarness session={opening} scopeKey="005930:krx" enabled lastPrice={70_000} lastPriceAt={endAt - 600} />,
+    );
+    view.rerender(
+      <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={70_300} lastPriceAt={endAt - 1} />,
+    );
+    expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
+    expect(screen.getByTestId("outcome").textContent).toBe("none");
+
+    view.rerender(
+      <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={71_400} lastPriceAt={endAt} />,
+    );
+    expect(screen.getByTestId("outcome").textContent).toBe("71400");
+
+    view.rerender(
+      <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={72_900} lastPriceAt={endAt + 3} />,
+    );
+    expect(screen.getByTestId("outcome").textContent).toBe("71400");
   });
 });

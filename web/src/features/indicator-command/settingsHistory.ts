@@ -3,11 +3,15 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
   applyPeriodSettings,
   extractPeriodSettings,
+  type IndicatorConfig,
   type PeriodChartSettings,
   type PeriodProfile,
   periodProfileOf,
+  sameJsonValue,
   samePeriodSettings,
 } from "../../chart/settings";
+
+type IndicatorColor = IndicatorConfig["style"]["colors"][number];
 import type { WindowId } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -49,18 +53,18 @@ type Entry = PeriodEntry | CompareEntry | OhlcChangeEntry;
 
 export type UndoScope = { kind: "chart"; cellId: WindowId } | { kind: "workspace" } | { kind: "open" };
 
-interface CellSnapshot {
+interface TransactionTarget {
+  readonly cellId: WindowId;
   readonly period: Period;
   readonly profile: PeriodProfile;
-  readonly periodSettings: PeriodChartSettings;
-  readonly compare: readonly SymbolCode[];
-  readonly showOhlcChange: boolean;
+  readonly indicatorId: string;
+  readonly beforeColors: readonly IndicatorColor[];
 }
 
 interface TransactionState {
   readonly session: number;
   readonly layoutId: string;
-  readonly before: ReadonlyMap<WindowId, CellSnapshot>;
+  target: TransactionTarget | null;
   settled: "commit" | "cancel" | null;
   done: boolean;
 }
@@ -78,29 +82,116 @@ const settledTransactions = new Set<TransactionState>();
 let applying = false;
 let clockNow: () => number = () => performance.now();
 
+function singleIndicatorColorDiff(
+  a: PeriodChartSettings,
+  b: PeriodChartSettings,
+): { readonly indicatorId: string; readonly beforeColors: readonly IndicatorColor[] } | null {
+  if (
+    a.style !== b.style
+    || a.scale !== b.scale
+    || a.visibleBars !== b.visibleBars
+    || a.showExtremes !== b.showExtremes
+    || a.showLegend !== b.showLegend
+    || a.extremeBasis !== b.extremeBasis
+    || a.showDaySeparators !== b.showDaySeparators
+    || a.showHorzGrid !== b.showHorzGrid
+    || a.showVertGrid !== b.showVertGrid
+    || a.regularHoursOnly !== b.regularHoursOnly
+    || a.candlesOnTop !== b.candlesOnTop
+    || a.scalePriceOnly !== b.scalePriceOnly
+    || !sameJsonValue(a.panels, b.panels)
+    || a.indicators.length !== b.indicators.length
+  ) {
+    return null;
+  }
+  let diff: { readonly indicatorId: string; readonly beforeColors: readonly IndicatorColor[] } | null = null;
+  for (let i = 0; i < a.indicators.length; i += 1) {
+    const indA = a.indicators[i]!;
+    const indB = b.indicators[i]!;
+    if (indA === indB) continue;
+    if (
+      indA.id !== indB.id
+      || indA.panel !== indB.panel
+      || indA.visible !== indB.visible
+      || !sameJsonValue(indA.spec, indB.spec)
+      || indA.style.width !== indB.style.width
+      || !sameJsonValue({ ...indA.style, colors: [] }, { ...indB.style, colors: [] })
+    ) {
+      return null;
+    }
+    if (!sameJsonValue(indA.style.colors, indB.style.colors)) {
+      if (diff !== null) return null;
+      diff = { indicatorId: indA.id, beforeColors: [...indA.style.colors] };
+    }
+  }
+  return diff;
+}
+
+function replaceIndicatorColors(
+  period: PeriodChartSettings,
+  indicatorId: string,
+  colors: readonly IndicatorColor[],
+): PeriodChartSettings {
+  return {
+    ...period,
+    indicators: period.indicators.map((ind) =>
+      ind.id === indicatorId ? { ...ind, style: { ...ind.style, colors: [...colors] } } : ind,
+    ),
+  };
+}
+
+function normalizeAgainstActiveTransactions(cellId: WindowId, period: PeriodChartSettings): PeriodChartSettings {
+  let normalized = period;
+  for (const tx of activeTransactions) {
+    if (tx.target !== null && tx.target.cellId === cellId) {
+      normalized = replaceIndicatorColors(normalized, tx.target.indicatorId, tx.target.beforeColors);
+    }
+  }
+  return normalized;
+}
+
+function claimIndicatorColorTransaction(
+  cellId: WindowId,
+  period: Period,
+  indicatorId: string,
+  beforeColors: readonly IndicatorColor[],
+): boolean {
+  for (const tx of activeTransactions) {
+    if (tx.target !== null && tx.target.cellId === cellId && tx.target.indicatorId === indicatorId) {
+      return true;
+    }
+  }
+  for (const tx of activeTransactions) {
+    if (tx.target === null) {
+      tx.target = {
+        cellId,
+        period,
+        profile: periodProfileOf(period),
+        indicatorId,
+        beforeColors,
+      };
+      return true;
+    }
+  }
+  return false;
+}
+
 function finalizeTransaction(tx: TransactionState): void {
   if (tx.done) return;
   tx.done = true;
   activeTransactions.delete(tx);
   settledTransactions.delete(tx);
-  if (tx.settled !== "commit") return;
+  if (tx.settled !== "commit" || tx.target === null) return;
   const state = useLayoutStore.getState();
   if (state.session !== tx.session || state.layout.id !== tx.layoutId) return;
-  const now = clockNow();
-  for (const cell of chartWindows(state.layout)) {
-    const old = tx.before.get(cell.id);
-    if (old === undefined || old.period !== cell.period) continue;
-    const nextPeriod = extractPeriodSettings(cell.chartSettings);
-    if (!samePeriodSettings(old.periodSettings, nextPeriod)) {
-      recordPeriodChange(cell.id, old.profile, old.periodSettings, nextPeriod, now, false);
-    }
-    if (!sameCompare(old.compare, cell.chartSettings.compare)) {
-      recordCompareChange(cell.id, old.compare, cell.chartSettings.compare, now, false);
-    }
-    if (old.showOhlcChange !== cell.chartSettings.showOhlcChange) {
-      recordOhlcChange(cell.id, old.showOhlcChange, cell.chartSettings.showOhlcChange, now, false);
-    }
-  }
+  const target = tx.target;
+  const cell = chartWindows(state.layout).find((entry) => entry.id === target.cellId);
+  if (cell === undefined || cell.period !== target.period) return;
+  const indicator = cell.chartSettings.indicators.find((entry) => entry.id === target.indicatorId);
+  if (indicator === undefined || sameJsonValue(target.beforeColors, indicator.style.colors)) return;
+  const currentPeriod = extractPeriodSettings(cell.chartSettings);
+  const beforePeriod = replaceIndicatorColors(currentPeriod, target.indicatorId, target.beforeColors);
+  recordPeriodChange(cell.id, target.profile, beforePeriod, currentPeriod, clockNow(), false);
 }
 
 export function flushSettledSettingsTransactions(): void {
@@ -112,22 +203,10 @@ export function flushSettledSettingsTransactions(): void {
 export function beginSettingsTransaction(): SettingsTransaction {
   flushSettledSettingsTransactions();
   const state = useLayoutStore.getState();
-  const before = new Map<WindowId, CellSnapshot>(
-    chartWindows(state.layout).map((cell) => [
-      cell.id,
-      {
-        period: cell.period,
-        profile: periodProfileOf(cell.period),
-        periodSettings: extractPeriodSettings(cell.chartSettings),
-        compare: cell.chartSettings.compare,
-        showOhlcChange: cell.chartSettings.showOhlcChange,
-      },
-    ]),
-  );
   const tx: TransactionState = {
     session: state.session,
     layoutId: state.layout.id,
-    before,
+    target: null,
     settled: null,
     done: false,
   };
@@ -271,7 +350,7 @@ export function watchChartSettings(now: () => number = () => performance.now()):
   return useLayoutStore.subscribe((state, prev) => {
     if (state.layout === prev.layout) return;
     if (state.session !== prev.session || state.layout.id !== prev.layout.id) return clearSettingsHistory();
-    if (applying || activeTransactions.size > 0) return;
+    if (applying) return;
     const before = new Map(chartWindows(prev.layout).map((cell) => [cell.id, cell]));
     for (const cell of chartWindows(state.layout)) {
       const old = before.get(cell.id);
@@ -279,7 +358,15 @@ export function watchChartSettings(now: () => number = () => performance.now()):
       const oldPeriod = extractPeriodSettings(old.chartSettings);
       const nextPeriod = extractPeriodSettings(cell.chartSettings);
       if (!samePeriodSettings(oldPeriod, nextPeriod)) {
-        recordPeriodChange(cell.id, periodProfileOf(cell.period), oldPeriod, nextPeriod, now());
+        const colorDiff = activeTransactions.size > 0 ? singleIndicatorColorDiff(oldPeriod, nextPeriod) : null;
+        if (colorDiff !== null && claimIndicatorColorTransaction(cell.id, cell.period, colorDiff.indicatorId, colorDiff.beforeColors)) {
+          continue;
+        }
+        const normalizedOld = activeTransactions.size > 0 ? normalizeAgainstActiveTransactions(cell.id, oldPeriod) : oldPeriod;
+        const normalizedNext = activeTransactions.size > 0 ? normalizeAgainstActiveTransactions(cell.id, nextPeriod) : nextPeriod;
+        if (!samePeriodSettings(normalizedOld, normalizedNext)) {
+          recordPeriodChange(cell.id, periodProfileOf(cell.period), normalizedOld, normalizedNext, now());
+        }
       }
       if (!sameCompare(old.chartSettings.compare, cell.chartSettings.compare)) {
         recordCompareChange(cell.id, old.chartSettings.compare, cell.chartSettings.compare, now());

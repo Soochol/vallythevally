@@ -1,6 +1,6 @@
 import { Popover } from "../overlay/Popover";
 import { belowTopbar } from "../overlay/position";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FALLBACK_PICKED_COLOR, hexToHsv, hsvToHex, isHexColor, normalizeHex, type HexColor, type HsvColor } from "../../lib/colors";
 import { CheckIcon, ChevronIcon, CloseIcon } from "../icons";
 import { Switch } from "../ui/Switch";
@@ -8,10 +8,15 @@ import { ColorGrid } from "./ColorGrid";
 
 const RECENT_KEY = "vv.recent-colors.v1";
 const SELF_ENTER_CONTROL = "button, a[href], [role='button'], [role='tab'], [role='switch'], [role='link']";
-
+const EMPTY_RECENT: readonly HexColor[] = [];
+const recentListeners = new Set<() => void>();
+let cachedRecentRaw: string | null | undefined;
+let cachedRecentList: readonly HexColor[] = EMPTY_RECENT;
 
 export function rememberColor(color: HexColor): void {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify([color, ...readRecent().filter((c) => c !== color)].slice(0, 8))); } catch {}
+  cachedRecentRaw = undefined;
+  for (const listener of recentListeners) listener();
 }
 
 export function readRecent(): HexColor[] {
@@ -21,6 +26,28 @@ export function readRecent(): HexColor[] {
   } catch {
     return [];
   }
+}
+
+function recentSnapshot(): readonly HexColor[] {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(RECENT_KEY);
+  } catch {
+    raw = null;
+  }
+  if (raw === cachedRecentRaw) return cachedRecentList;
+  cachedRecentRaw = raw;
+  cachedRecentList = readRecent();
+  return cachedRecentList;
+}
+
+function subscribeRecentColors(listener: () => void): () => void {
+  recentListeners.add(listener);
+  return () => { recentListeners.delete(listener); };
+}
+
+export function useRecentColors(): readonly HexColor[] {
+  return useSyncExternalStore(subscribeRecentColors, recentSnapshot, () => EMPTY_RECENT);
 }
 
 export function resolvedColor(value: string): HexColor {
@@ -125,7 +152,7 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
   const [custom, setCustom] = useState(startCustom);
   const [hsv, setHsv] = useState(() => hexToHsv(initial));
   const [text, setText] = useState<string>(initial);
-  const [recent] = useState(readRecent);
+  const recent = useRecentColors();
   const color = hsvToHex(hsv);
   const valid = normalizeHex(text) !== null;
 

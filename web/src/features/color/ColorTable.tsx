@@ -7,7 +7,7 @@ import { beginSettingsTransaction, flushSettledSettingsTransactions, type Settin
 import { ColorGrid, Swatch } from "./ColorGrid";
 import { ChevronIcon } from "../icons";
 import { type ColorMore } from "./colorMore";
-import { ColorDialog, readRecent, rememberColor, resolvedColor } from "./ColorPicker";
+import { ColorDialog, rememberColor, resolvedColor, useRecentColors } from "./ColorPicker";
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string }
 
@@ -20,7 +20,7 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
   adaptContrast?: boolean;
   onChange(color: HexColor | T): void;
 }) {
-  const [recent] = useState(readRecent);
+  const recent = useRecentColors();
   const [custom, setCustom] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<(() => void) | null>(null);
