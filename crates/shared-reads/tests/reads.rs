@@ -187,6 +187,10 @@ fn index_card(market: &str, level: f64) -> Value {
     json!({"context": context(market), "index": {"status": "ok", "value": {"code": "001", "name": "종합", "level": level, "changeRate": 0.5, "breadth": {"rising": 1, "flat": 2, "falling": 3, "upperLimit": 4, "lowerLimit": 5}, "tradeValueEok": 9.0, "volatility": null}}})
 }
 
+fn index_card_with_investors(market: &str, level: f64) -> Value {
+    json!({"context": context(market), "index": {"status": "ok", "value": {"code": "001", "name": "종합", "level": level, "changeRate": 0.5, "breadth": {"rising": 1, "flat": 2, "falling": 3, "upperLimit": 4, "lowerLimit": 5}, "tradeValueEok": 9.0, "volatility": null}}, "investors": {"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}})
+}
+
 fn turnover_card(market: &str, period: &str, value: f64) -> Value {
     json!({"context": context(market), "period": period, "days": {"status": "ok", "value": [{"date": "2026-11-06", "tradeValueEok": value}]}})
 }
@@ -194,10 +198,13 @@ fn turnover_card(market: &str, period: &str, value: f64) -> Value {
 #[tokio::test]
 async fn market_overview_cards_come_from_the_board_and_a_missing_card_is_not_prepared() {
     let h = Harness::start();
-    let cards = |market: &str, level: f64| json!({"index": index_card(market, level), "turnover": [turnover_card(market, "5", 5.0), turnover_card(market, "20", 20.0)], "flow": []});
-    let body: OverviewBody = serde_json::from_value(json!({"kospi": cards("kospi", 2500.0), "kosdaq": cards("kosdaq", 800.0)})).unwrap();
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {"index": index_card_with_investors("kospi", 2500.0), "turnover": [turnover_card("kospi", "5", 5.0), turnover_card("kospi", "20", 20.0)], "flow": []},
+        "kosdaq": {"index": index_card("kosdaq", 800.0), "turnover": [turnover_card("kosdaq", "5", 5.0), turnover_card("kosdaq", "20", 20.0)], "flow": []}
+    })).unwrap();
     write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), header(DataKind::MarketOverview), body).unwrap();
     h.refresh().await;
+    assert_eq!(h.get("/api/market-overview/index?market=kospi").await, (200, index_card_with_investors("kospi", 2500.0)));
     assert_eq!(h.get("/api/market-overview/index?market=kosdaq").await, (200, index_card("kosdaq", 800.0)));
     assert_eq!(h.get("/api/market-overview/turnover?market=kospi&period=5").await, (200, turnover_card("kospi", "5", 5.0)));
     assert!(not_prepared(&h.get("/api/market-overview/turnover?market=kospi&period=60").await));

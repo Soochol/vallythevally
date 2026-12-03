@@ -270,6 +270,14 @@ fn index_card(market: &str, level: f64) -> Value {
     json!({"context": context(market), "index": ok(json!({"code": "001", "name": "종합", "level": level, "changeRate": 0.5, "breadth": {"rising": 1, "flat": 2, "falling": 3, "upperLimit": 4, "lowerLimit": 5}, "tradeValueEok": 9.0, "volatility": null}))})
 }
 
+fn index_card_with_investors(market: &str, level: f64) -> Value {
+    json!({
+        "context": context(market),
+        "index": ok(json!({"code": "001", "name": "종합", "level": level, "changeRate": 0.5, "breadth": {"rising": 1, "flat": 2, "falling": 3, "upperLimit": 4, "lowerLimit": 5}, "tradeValueEok": 9.0, "volatility": null})),
+        "investors": ok(json!({"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}))
+    })
+}
+
 fn sectors_card(market: &str) -> Value {
     json!({"context": context(market), "sectors": ok(json!([{"code": "013", "name": "전기전자", "level": 1.0, "changeRate": 2.0, "tradeValueEok": 3.0}])), "flows": ok(json!([{"code": "013", "name": "전기전자", "wholeMarket": false, "individualEok": 1, "foreignEok": 2, "institutionEok": 3}]))})
 }
@@ -322,6 +330,16 @@ async fn the_six_market_overview_cards_come_from_the_board_with_zero_kiwoom_call
         assert_eq!(default_period["period"], "20");
     }
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+
+    let mut with_investors = market_cards("kospi", 2500.0);
+    with_investors["index"] = index_card_with_investors("kospi", 2500.0);
+    write_overview(&h.shared, json!({"kospi": with_investors, "kosdaq": market_cards("kosdaq", 800.0)}));
+    h.poll().await;
+    for app in [&h.operator, &h.public] {
+        assert_eq!(h.get(app, "/api/market-overview/index?market=kospi").await, (200, index_card_with_investors("kospi", 2500.0)));
+        assert_eq!(h.get(app, "/api/market-overview/index?market=kosdaq").await, (200, index_card("kosdaq", 800.0)));
+    }
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -366,6 +384,15 @@ fn script_market_index(fake: &ScriptedTransport) {
             "return_msg": "정상적으로 처리되었습니다"
         }),
     );
+    fake.respond_with(
+        "ka10051",
+        200,
+        json!({
+            "inds_netprps": [{"inds_cd": "001_AL", "inds_nm": "종합(KOSPI)", "cur_prc": "+265000", "flu_rt": "125", "ind_netprps": "-8787", "frgnr_netprps": "+6473", "orgn_netprps": "+1893"}],
+            "return_code": 0,
+            "return_msg": "정상적으로 처리되었습니다"
+        }),
+    );
 }
 
 #[tokio::test]
@@ -390,7 +417,10 @@ async fn before_the_daemon_wrote_the_overview_public_is_not_prepared_and_operato
     assert_eq!(body["index"]["status"], "ok", "{body}");
     assert_eq!(body["index"]["value"]["level"], 2650.0);
     assert_eq!(body["index"]["value"]["changeRate"], 1.25);
-    assert_eq!(h.kiwoom_calls(), vec!["ka20003".to_owned()]);
+    assert_eq!(body["investors"], json!({"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}));
+    let mut calls = h.kiwoom_calls();
+    calls.sort();
+    assert_eq!(calls, vec!["ka10051".to_owned(), "ka20003".to_owned()]);
 }
 
 fn sample_line(at: KstTime, market: &str, value: Value) -> String {
