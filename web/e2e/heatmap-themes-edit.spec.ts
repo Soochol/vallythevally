@@ -28,7 +28,7 @@ test("그룹 헤더를 위·아래 절반에 끌어 놓으면 앞·뒤로 옮겨
   await pollSaved(() => storedShape(scenario).map(([name]) => name)).toEqual(["지주", "반도체"]);
 });
 
-test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로 자동 전환되고 호버 빼기 뒤 되돌리기로 복원된다", async ({ page, scenario }) => {
+test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로 자동 전환되고 컨텍스트 메뉴 빼기 뒤 되돌리기로 복원된다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table(), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
   await page.goto("/heatmap");
   const rowOf = (code: string) => listGroup(page, "반도체").locator(`.hm-list-row[data-code="${code}"]`);
@@ -40,7 +40,11 @@ test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "028260", "005930"]]]);
 
   await rowOf("028260").hover();
-  await rowOf("028260").getByRole("button", { name: "삼성물산 빼기" }).click();
+  await expect(rowOf("028260").locator(".hm-list-rm")).toHaveCount(0);
+  await expect(rowOf("028260").getByRole("button", { name: /빼기/ })).toHaveCount(0);
+
+  await rowOf("028260").click({ button: "right" });
+  await page.getByRole("menu", { name: "삼성물산 칸 동작" }).getByRole("menuitem", { name: "이 테마에서 빼기" }).click();
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["000660", "005930"]);
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "005930"]]]);
 
