@@ -1003,7 +1003,7 @@ impl Screener {
         let (minute_ctx, minute_key) = self.build_minute_basis(&screen, shared, now, observation, need_day).await?;
         let basis = CollectionBasis { generation, update_epoch };
         let micro_live_version = micro_live.as_ref().map(|live| live.version);
-        let version = DataVersion::for_shared(generation, update_epoch, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, daily_micro_stamp);
+        let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, daily_micro_stamp);
         let result_key = ResultKey::new(keys.full, version.clone());
         let slot = shared.slot(result_key.clone());
         let mut judged_here = false;
@@ -1095,9 +1095,9 @@ impl Screener {
         let micro_live_version = uses_micro.then(|| micro_live.as_ref().map(|live| live.version)).flatten();
         let effective_daily_micro_stamp = if uses_micro { daily_micro_stamp } else { 0 };
         let (cadence, next_check_at) = live::schedule_shared(observation, now, snapshot.id(), micro_live_version, uses_micro, minute_ctx.as_ref(), screen.has_calendar_lines());
+        let hint_basis = CollectionBasis { generation: self.generation_hint(), update_epoch };
         let hint_version = DataVersion::for_shared(
-            self.generation_hint(),
-            update_epoch,
+            hint_basis,
             now.kst_date(),
             observation,
             snapshot.id(),
@@ -1126,7 +1126,7 @@ impl Screener {
         let edition = self.memory.edition_for(&self.store, generation).await?;
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
         let basis = CollectionBasis { generation, update_epoch };
-        let version = DataVersion::for_shared(generation, update_epoch, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, effective_daily_micro_stamp);
+        let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, effective_daily_micro_stamp);
         let data_fp = version.fingerprint();
         let result_key = ResultKey::new(keys.full, version.clone());
         let slot = shared.slot(result_key.clone());
@@ -1180,7 +1180,7 @@ impl Screener {
                 && (closed || now.unix() - batch.completed_at.unix() < LOCAL_COLLECT_INTERVAL_SECS)
         });
         if let Some(batch) = &reusable {
-            let hint_version = DataVersion::for_local(batch.basis.generation, batch.basis.update_epoch, now.kst_date(), observation, Some(batch.id), micro_live_version);
+            let hint_version = DataVersion::for_local(batch.basis, now.kst_date(), observation, Some(batch.id), micro_live_version);
             let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
             if let Some(parsed) = parsed_known
                 && parsed.data == hint_version.fingerprint()
@@ -1208,7 +1208,7 @@ impl Screener {
                 error => data_changed(error.to_string()),
             })?,
         };
-        let version = DataVersion::for_local(generation, update_epoch, now.kst_date(), observation, Some(batch.id), micro_live_version);
+        let version = DataVersion::for_local(basis, now.kst_date(), observation, Some(batch.id), micro_live_version);
         let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
         let judged = self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute: None, micro_live }).await?;
         let rows_hash = live::rows_fingerprint(&judged);

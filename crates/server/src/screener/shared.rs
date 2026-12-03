@@ -373,7 +373,7 @@ mod tests {
         let day = KstDate::new(2026, 11, 9).unwrap();
         let snap = SnapshotId::for_test(day, snap_as_of, snap_as_of);
         let micro = micro_ms.map(|ms| MicroLiveVersion { date: 20261109, updated_at_ms: ms, fingerprint: ms as u64 });
-        DataVersion::for_shared(1, 1, day, Observation::Current, snap, None, micro, 0)
+        DataVersion::for_shared(CollectionBasis { generation: 1, update_epoch: 1 }, day, Observation::Current, snap, None, micro, 0)
     }
 
     #[test]

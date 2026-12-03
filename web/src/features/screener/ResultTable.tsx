@@ -384,7 +384,7 @@ export const ResultTable = memo(function ResultTable({
     if (fromPointer) blurRowFocus();
   }, [blurRowFocus]);
   const openMenu = useCallback((code: SymbolCode, x: number, y: number, restoreFocus: boolean) => {
-    const rowButton = table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${code}"] button`) ?? null;
+    const rowButton = table.current?.querySelector<HTMLButtonElement>(`tr[data-code="${CSS.escape(code)}"] button`) ?? null;
     if (restoreFocus) rowButton?.focus();
     else blurRowFocus();
     menuFocusRef.current = restoreFocus ? rowButton : null;

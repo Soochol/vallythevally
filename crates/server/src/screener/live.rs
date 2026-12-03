@@ -11,7 +11,7 @@ use super::minute::{
 };
 use super::period::MinutePeriod;
 use super::shared::SnapshotId;
-use super::summary::CollectionId;
+use super::summary::{CollectionBasis, CollectionId};
 use crate::api::{
     ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LiveCadence, LiveToken, MinuteBarMode, MinuteSession, ScreenPeriod, ScreenerResult, UnixSeconds,
 };
@@ -111,10 +111,8 @@ pub(super) struct DataVersion {
 }
 
 impl DataVersion {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
-        generation: u64,
-        update_epoch: u64,
+        basis: CollectionBasis,
         today: KstDate,
         observation: Observation,
         quote_source: QuoteVersion,
@@ -123,8 +121,8 @@ impl DataVersion {
         daily_micro_stamp: u64,
     ) -> Self {
         DataVersion {
-            generation,
-            update_epoch,
+            generation: basis.generation,
+            update_epoch: basis.update_epoch,
             today,
             observation,
             quote_source,
@@ -134,10 +132,8 @@ impl DataVersion {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn for_shared(
-        generation: u64,
-        update_epoch: u64,
+        basis: CollectionBasis,
         today: KstDate,
         observation: Observation,
         snapshot: SnapshotId,
@@ -145,18 +141,17 @@ impl DataVersion {
         micro_live: Option<MicroLiveVersion>,
         daily_micro_stamp: u64,
     ) -> Self {
-        Self::new(generation, update_epoch, today, observation, QuoteVersion::Shared(snapshot), minute_basis, micro_live, daily_micro_stamp)
+        Self::new(basis, today, observation, QuoteVersion::Shared(snapshot), minute_basis, micro_live, daily_micro_stamp)
     }
 
     pub(super) fn for_local(
-        generation: u64,
-        update_epoch: u64,
+        basis: CollectionBasis,
         today: KstDate,
         observation: Observation,
         batch_id: Option<CollectionId>,
         micro_live: Option<MicroLiveVersion>,
     ) -> Self {
-        Self::new(generation, update_epoch, today, observation, QuoteVersion::Local(batch_id), None, micro_live, 0)
+        Self::new(basis, today, observation, QuoteVersion::Local(batch_id), None, micro_live, 0)
     }
 
     pub(super) fn shared_snapshot(&self) -> Option<SnapshotId> {
@@ -602,12 +597,13 @@ mod tests {
     fn data_version_and_rows_fingerprint_reflect_minute_basis_and_matched_at() {
         let day = sample_date();
         let snap = SnapshotId::for_test(day, kst(day, 10, 0, 0).unix(), kst(day, 10, 0, 1).unix());
-        let v_bar1 = DataVersion::for_shared(1, 1, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 9, 55, 0).unix())])), None, 0);
-        let v_bar2 = DataVersion::for_shared(1, 1, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 10, 0, 0).unix())])), None, 0);
+        let basis = CollectionBasis { generation: 1, update_epoch: 1 };
+        let v_bar1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 9, 55, 0).unix())])), None, 0);
+        let v_bar2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Confirmed(vec![(ScreenPeriod::M5, kst(day, 10, 0, 0).unix())])), None, 0);
         assert_ne!(v_bar1.fingerprint(), v_bar2.fingerprint());
 
-        let v_cur1 = DataVersion::for_shared(1, 1, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), has_bars: true }), None, 0);
-        let v_cur2 = DataVersion::for_shared(1, 1, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), has_bars: true }), None, 0);
+        let v_cur1 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 100, book_day: Some(day), has_bars: true }), None, 0);
+        let v_cur2 = DataVersion::for_shared(basis, day, Observation::Current, snap, Some(MinuteCacheKey::Current { time_bucket: 101, book_day: Some(day), has_bars: true }), None, 0);
         assert_ne!(v_cur1.fingerprint(), v_cur2.fingerprint());
         assert_ne!(v_bar1.fingerprint(), v_cur1.fingerprint());
 
