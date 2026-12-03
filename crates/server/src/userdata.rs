@@ -229,6 +229,15 @@ struct StoredSimilarWindow {
     filters: Option<crate::api::SimilarWindowFilters>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredIndexIntradayWindow {
+    #[serde(default, deserialize_with = "crate::api::deserialize_index_series", skip_serializing_if = "Option::is_none")]
+    series: Option<Vec<crate::api::IndexSeries>>,
+    #[serde(default, deserialize_with = "crate::api::deserialize_index_intraday_view", skip_serializing_if = "crate::api::is_default_index_intraday_view")]
+    view: Option<crate::api::IndexIntradayView>,
+}
+
 fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
     let id = WindowId::try_from(r.get::<String, _>("id")).map_err(|e| corrupt("창 id", e))?;
     let link: Option<String> = r.get("link");
@@ -281,6 +290,13 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
                 WindowContent::Similar { last_ref: stored.last_ref, filters: stored.filters }
             }
             None => WindowContent::Similar { last_ref: None, filters: None },
+        },
+        "index_intraday" => match r.get::<Option<String>, _>("index_intraday") {
+            Some(raw) => {
+                let stored: StoredIndexIntradayWindow = serde_json::from_str(&raw).map_err(|e| corrupt("지수 당일 창", e))?;
+                WindowContent::IndexIntraday { series: stored.series, view: stored.view }
+            }
+            None => WindowContent::IndexIntraday { series: None, view: None },
         },
         "trades" | "book" | "program" | "premarket" => {
             let symbol: Option<String> = r.get("symbol");
@@ -351,6 +367,7 @@ struct WindowRowColumns {
     broker_cards: Option<String>,
     similar: Option<String>,
     watch_view: Option<String>,
+    index_intraday: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -397,6 +414,24 @@ impl WindowRowColumns {
                 },
                 ..Self::default()
             },
+            WindowContent::IndexIntraday { series, view } => {
+                let normalized_series = series.as_ref().map(|items| crate::api::dedup_index_series(items));
+                let normalized_view = view.clone().and_then(crate::api::IndexIntradayView::normalized);
+                Self {
+                    index_intraday: if normalized_series.is_none() && normalized_view.is_none() {
+                        None
+                    } else {
+                        Some(
+                            serde_json::to_string(&StoredIndexIntradayWindow {
+                                series: normalized_series,
+                                view: normalized_view,
+                            })
+                            .expect("StoredIndexIntradayWindow는 언제나 직렬화된다"),
+                        )
+                    },
+                    ..Self::default()
+                }
+            }
             WindowContent::Trades { symbol }
             | WindowContent::Book { symbol }
             | WindowContent::Program { symbol }
@@ -443,7 +478,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -461,6 +496,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.broker_cards)
         .bind(cols.similar)
         .bind(cols.watch_view)
+        .bind(cols.index_intraday)
         .execute(&mut *tx)
         .await?;
     }
@@ -1208,7 +1244,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } => unreachable!(),
+                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)
@@ -1752,5 +1788,104 @@ mod tests {
             tx.commit().await.unwrap();
             assert!(matches!(get_layout(&db, "L7").await, Err(StoreError::Db(_))), "{corrupt_json}");
         }
+    }
+
+    #[tokio::test]
+    async fn index_intraday_window_round_trips_normalizes_defaults_and_enforces_column_constraint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(40, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L8', '지수', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L8', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+
+        let mut custom_styles = std::collections::BTreeMap::new();
+        custom_styles.insert(
+            crate::api::IndexSeries::Kospi,
+            crate::api::IndexSeriesStyle { color: Some("ind-7".into()), width: Some(3) },
+        );
+        custom_styles.insert(
+            crate::api::IndexSeries::Kosdaq,
+            crate::api::IndexSeriesStyle { color: Some("#FF6B78".into()), width: Some(2) },
+        );
+        let custom_view = crate::api::IndexIntradayView {
+            span: Some(crate::api::IndexSpan::Extended),
+            scale: Some(crate::api::IndexScale::Tight),
+            arrangement: Some(crate::api::IndexArrangement::Grid),
+            styles: Some(custom_styles),
+        };
+
+        let mut default_styles = std::collections::BTreeMap::new();
+        default_styles.insert(
+            crate::api::IndexSeries::Kospi,
+            crate::api::IndexSeriesStyle { color: Some("ind-1".into()), width: Some(2) },
+        );
+        let default_view = crate::api::IndexIntradayView {
+            span: Some(crate::api::IndexSpan::Regular),
+            scale: Some(crate::api::IndexScale::Symmetric),
+            arrangement: Some(crate::api::IndexArrangement::Overlay),
+            styles: Some(default_styles),
+        };
+
+        let updated = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            LayoutWindow {
+                id: window_id("idx-default"),
+                link: Some(LinkColor::A),
+                content: WindowContent::IndexIntraday { series: None, view: Some(default_view) },
+            },
+            LayoutWindow {
+                id: window_id("idx-empty"),
+                link: None,
+                content: WindowContent::IndexIntraday { series: Some(vec![]), view: None },
+            },
+            LayoutWindow {
+                id: window_id("idx-custom"),
+                link: Some(LinkColor::B),
+                content: WindowContent::IndexIntraday {
+                    series: Some(vec![crate::api::IndexSeries::Kospi, crate::api::IndexSeries::Kosdaq]),
+                    view: Some(custom_view),
+                },
+            },
+        ];
+        assert!(crate::setup_documents::check_layout("L8", &layout_at("L8", "지수", updated.clone(), 2)).is_ok());
+        put_layout(&db, &layout_at("L8", "지수", updated.clone(), 2), UnixSeconds(100)).await.unwrap();
+
+        let loaded = get_layout(&db, "L8").await.unwrap();
+        assert_eq!(loaded.windows[1].content, WindowContent::IndexIntraday { series: None, view: None });
+        assert_eq!(loaded.windows[2].content, WindowContent::IndexIntraday { series: Some(vec![]), view: None });
+
+        let mut expected_styles = std::collections::BTreeMap::new();
+        expected_styles.insert(
+            crate::api::IndexSeries::Kospi,
+            crate::api::IndexSeriesStyle { color: Some("ind-7".into()), width: Some(3) },
+        );
+        expected_styles.insert(
+            crate::api::IndexSeries::Kosdaq,
+            crate::api::IndexSeriesStyle { color: Some("#FF6B78".into()), width: None },
+        );
+        assert_eq!(
+            loaded.windows[3].content,
+            WindowContent::IndexIntraday {
+                series: Some(vec![crate::api::IndexSeries::Kospi, crate::api::IndexSeries::Kosdaq]),
+                view: Some(crate::api::IndexIntradayView {
+                    span: Some(crate::api::IndexSpan::Extended),
+                    scale: Some(crate::api::IndexScale::Tight),
+                    arrangement: Some(crate::api::IndexArrangement::Grid),
+                    styles: Some(expected_styles),
+                }),
+            }
+        );
+
+        let stored_null: Option<String> = sqlx::query_scalar("SELECT index_intraday FROM layout_windows WHERE layout_id = 'L8' AND id = 'idx-default'").fetch_one(db.read()).await.unwrap();
+        assert!(stored_null.is_none());
+
+        let mut tx = db.begin_write().await.unwrap();
+        assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, index_intraday) VALUES ('L8', 'bad1', 90, 'trades', '{}')").execute(&mut *tx).await.is_err());
+        assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, index_intraday) VALUES ('L8', 'bad2', 91, 'index_intraday', 'not-json')").execute(&mut *tx).await.is_err());
     }
 }
