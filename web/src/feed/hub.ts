@@ -1,6 +1,7 @@
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
 import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
+import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { FrameKind } from "../api/generated/contract/FrameKind";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
@@ -60,6 +61,11 @@ type Link =
   | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
+
+function cachedFrame(stream: Upstream): FeedFrame | null {
+  if (!stream.cache || !stream.cursor || stream.symbolId === null) return null;
+  return { kind: "snapshot", venue: stream.ref.venue, symbol: stream.symbolId, sequence: stream.cursor.sequence, body: stream.cache };
+}
 
 function nextBars(cache: MinuteBars, delta: MinuteBars): MinuteBars {
   const kept = cache.coveredFromMs === delta.coveredFromMs ? cache.bars : [];
@@ -181,10 +187,8 @@ export class FeedHub {
       return;
     }
     if (stream.epoch !== null) port.post({ type: "event", event: { type: "subscribed", stream: ref } });
-    if (stream.cache && stream.cursor && stream.symbolId !== null) {
-      const frame = { kind: "snapshot" as const, venue: ref.venue, symbol: stream.symbolId, sequence: stream.cursor.sequence, body: stream.cache };
-      port.post({ type: "event", event: { type: "frame", stream: ref, frame } });
-    }
+    const frame = cachedFrame(stream);
+    if (frame !== null) port.post({ type: "event", event: { type: "frame", stream: ref, frame } });
   }
 
   private unwatch(id: StreamId, keepCursor: boolean): void {
@@ -358,6 +362,8 @@ export class FeedHub {
         stream.limitNotified = false;
         this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), streamId(message));
         this.emit(stream.ref, { type: "subscribed", stream: stream.ref });
+        const frame = cachedFrame(stream);
+        if (frame !== null) this.emit(stream.ref, { type: "frame", stream: stream.ref, frame });
         return;
       }
       case "rejected": {

@@ -1,12 +1,15 @@
 import { describe, expect, test } from "vitest";
 import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { FeedFrame } from "../api/generated/contract/FeedFrame";
+import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { MarketSocket, type ViEvent } from "../api/socket";
 import { bindPublicViRoute } from "../stores/realtime";
 import { ViBook } from "../stores/viBook";
-import type { HubFeed } from "./client";
-import { VI_STREAM_SYMBOL } from "./frame";
-import type { HubEvent, StreamRef } from "./protocol";
+import { HubFeed, type PageLife, type WorkerLink } from "./client";
+import { encodeFeedFrame, VI_STREAM_SYMBOL } from "./frame";
+import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECONNECT_DELAYS_MS, type StreamRef, type WorkerMessage } from "./protocol";
 import { hubViRoute, legacyViState } from "./vi";
 
 function fakeFeed() {
@@ -170,5 +173,97 @@ describe("허브 VI 경로", () => {
     expect(book.isKnown()).toBe(false);
     expect(book.get("005930", "krx")).toBeNull();
     stop();
+  });
+
+  test("공개 모드에서 일시 WS 끊김·티켓 실패·4029 복구 뒤 동일 epoch subscribed만 와도 ViBook이 캐시 스냅샷으로 복원된다", async () => {
+    const VI: StreamRef = { channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL };
+    let now = 1_000_000;
+    const timers: { at: number; run: () => void; live: boolean }[] = [];
+    const advance = (ms: number) => {
+      now += ms;
+      for (const timer of timers.filter((t) => t.live && t.at <= now)) {
+        timer.live = false;
+        timer.run();
+      }
+    };
+    const sockets: HubSocketEvents[] = [];
+    const hub = new FeedHub({
+      connect: (_url, on) => {
+        sockets.push(on);
+        return { send: () => {}, close: () => {} };
+      },
+      now: () => now,
+      later: (run, ms) => {
+        const timer = { at: now + ms, run, live: true };
+        timers.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+    });
+    let toTab: (message: WorkerMessage) => void = () => {};
+    const port: TabPort = { post: (message) => toTab(message) };
+    const worker: WorkerLink = {
+      post: (message) => hub.receive(port, message),
+      listen: (handler) => {
+        toTab = handler;
+      },
+    };
+    const page: PageLife = { visible: () => true, onChange: () => {}, onLeave: () => {}, every: () => {} };
+    let ticketCalls = 0;
+    const feed = new HubFeed(
+      worker,
+      async () => {
+        ticketCalls++;
+        if (ticketCalls === 2) throw new Error("ticket expired");
+        return { url: "wss://rt.example/v1/feed", ticket: `t-${ticketCalls}` };
+      },
+      page,
+    );
+    const flush = async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const reply = (message: FeedServerMessage) => sockets.at(-1)!.text(JSON.stringify(message));
+    const push = (frame: FeedFrame) => {
+      const bytes = encodeFeedFrame(frame);
+      sockets.at(-1)!.binary(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    };
+
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const book = new ViBook(socket);
+    socket.serveWithoutSocket(1_795_000_000);
+    socket.routeVi(hubViRoute(feed));
+    await flush();
+
+    sockets.at(-1)!.open();
+    reply({ type: "subscribed", ...VI, symbolId: 9, epoch: 11 });
+    push({ kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [row()] } } });
+    expect(book.isKnown()).toBe(true);
+    expect(book.get("005930", "krx")?.active).toBe(true);
+
+    sockets.at(-1)!.close(1006, "");
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+
+    advance(RECONNECT_DELAYS_MS[0]);
+    await flush();
+    advance(RECONNECT_DELAYS_MS[1]);
+    await flush();
+    sockets.at(-1)!.open();
+    reply({ type: "subscribed", ...VI, symbolId: 12, epoch: 11 });
+    expect(book.isKnown()).toBe(true);
+    expect(book.get("005930", "krx")?.active).toBe(true);
+
+    sockets.at(-1)!.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    expect(book.isKnown()).toBe(false);
+    expect(book.get("005930", "krx")).toBeNull();
+
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    await flush();
+    sockets.at(-1)!.open();
+    reply({ type: "subscribed", ...VI, symbolId: 15, epoch: 11 });
+    expect(book.isKnown()).toBe(true);
+    expect(book.get("005930", "krx")?.active).toBe(true);
   });
 });

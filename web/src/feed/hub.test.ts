@@ -417,8 +417,8 @@ describe("끊김과 이어 받기", () => {
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
     socket().frame(trades(7, 70_200));
     socket().frame(trades(8, 70_300));
-    const sequences = a.events().flatMap((e) => (e.type === "frame" ? [e.frame.sequence] : []));
-    expect(sequences).toEqual([5, 6, 7, 8]);
+    const deltas = a.events().flatMap((e) => (e.type === "frame" && e.frame.kind === "delta" ? [e.frame.sequence] : []));
+    expect(deltas).toEqual([6, 7, 8]);
   });
 
   test("창을 닫아 원하지 않게 된 스트림은 다음 구독 때 이어 받지 않는다", () => {
@@ -535,5 +535,35 @@ describe("끊김과 이어 받기", () => {
     hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next" } });
     socket().on.close(1006, "");
     expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+  });
+
+  test("탭 A가 bye로 떠난 뒤 열린 새 탭 B가 동일 epoch subscribed만 받아도 캐시 스냅샷을 수신한다", () => {
+    const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: "005930" };
+    const body = {
+      channel: "brokers" as const,
+      data: {
+        atMs: 3_000,
+        sells: [],
+        buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 5 }],
+        foreignNet: 10,
+        foreignChange: null,
+      },
+    };
+    const a = new Tab();
+    state(a, true, [BROKERS]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...BROKERS, symbolId: 11, epoch: 11 });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 11, sequence: 1, body });
+
+    hub.receive(a, { type: "bye" });
+    const b = new Tab();
+    state(b, true, [BROKERS]);
+    expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...BROKERS, resumeAfter: 1, resumeEpoch: 11 });
+
+    socket().reply({ type: "subscribed", ...BROKERS, symbolId: 14, epoch: 11 });
+    expect(b.events()).toEqual([
+      { type: "subscribed", stream: BROKERS },
+      { type: "frame", stream: BROKERS, frame: { kind: "snapshot", venue: "combined", symbol: 14, sequence: 1, body } },
+    ]);
   });
 });
