@@ -60,6 +60,7 @@ pub(crate) struct Runtime {
     pub(super) flight: gate::Flight,
     pub(super) guard: shared_guard::SharedGuard,
     pub(super) setup: user_data::Setup,
+    pub(super) http_log: crate::http_log::HttpLogConfig,
 }
 
 pub struct PublicListener {
@@ -113,6 +114,7 @@ pub async fn start(config: &Config, state: Arc<AppState>, financial_routes: Rout
         flight: gate::Flight::new(&limits),
         guard: shared_guard::SharedGuard::new(&limits),
         setup,
+        http_log: config.http_log,
         limits,
         state,
     });
@@ -202,6 +204,7 @@ impl PublicListener {
             .layer(TimeoutLayer::with_status_code(axum::http::StatusCode::SERVICE_UNAVAILABLE, runtime.limits.request_timeout))
             .layer(CatchPanicLayer::custom(|_| errors::internal()))
             .layer(from_fn_with_state(finish_state, finish))
+            .layer(from_fn_with_state(runtime.http_log, crate::http_log::observe))
             .layer(compression())
             .layer(map_response(|mut response: Response| async move {
                 errors::security_headers(&mut response, CSP.trim());

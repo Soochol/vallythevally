@@ -35,6 +35,7 @@ pub mod kiwoom_themes;
 pub mod intraday_feed;
 pub mod financials;
 pub mod http;
+pub mod http_log;
 pub mod instance;
 pub mod investors;
 pub mod jump_bars;

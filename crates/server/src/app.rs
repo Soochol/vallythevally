@@ -20,7 +20,7 @@ use crate::bars::BarService;
 use crate::clock::{Clock, next_daily};
 use crate::config::Config;
 use crate::db::AppDb;
-use crate::http::{AppState, Shutdown, router};
+use crate::http::{AppState, Shutdown, base_router};
 use crate::instance::InstanceLock;
 use crate::market::hub::MarketHub;
 use crate::kis::feed::{KisConnect, KisFeedParts};
@@ -523,10 +523,11 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let financials = crate::financials::Financials::read_only(&config.financial_db_path, clock.clone());
     let financial_routes = crate::financials::routes(financials, symbols.clone());
     let public = crate::public::start(config, state.clone(), financial_routes.clone(), public_listener).await?;
-    let router = router(state.clone())
+    let router = base_router(state.clone())
         .merge(financial_routes)
         .layer(axum::middleware::from_fn_with_state(state.clone(), crate::public::measure_operator_kiwoom))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::write_guard::guard_origin));
+        .layer(axum::middleware::from_fn_with_state(state.clone(), crate::write_guard::guard_origin))
+        .layer(axum::middleware::from_fn_with_state(config.http_log, crate::http_log::observe));
     Ok(Started { state, router, listener, public })
 }
 
