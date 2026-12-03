@@ -13,7 +13,7 @@ import type { Venue } from "../src/api/generated/Venue";
 import type { LadderSpacing } from "../src/features/order/orderSettings";
 import { densityStep } from "../src/persist/density";
 import { daySummaryOf } from "./fixtures/scenario";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect } from "./harness";
 
 export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 export const CODE = "005930";
@@ -235,7 +235,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   if (!bookFails) await expect(win(page).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 }

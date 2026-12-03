@@ -4,7 +4,7 @@ import type { FeedClientMessage } from "../src/api/generated/contract/FeedClient
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { StreamRef } from "../src/feed/protocol";
 import { FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test as base, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -32,13 +32,17 @@ function marketWindows(scenario: Scenario) {
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, () => ({ body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } }));
+  const fundamentals = { marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null };
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...fundamentals } });
+  const levels = (from: number, step: number, quantity: number) => Array.from({ length: 10 }, (_, i) => ({ price: from + step * i, quantity }));
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: { symbol: CODE, asks: levels(71_500, 100, 10), bids: levels(71_400, -100, 20), totalAskQuantity: 1_000, totalBidQuantity: 3_000, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
 }
 
 async function showTab(page: Page, name: RegExp, testId: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name }).click();
+  await activateWindow(page, name);
   await expect(page.getByTestId(testId)).toBeVisible();
 }
 

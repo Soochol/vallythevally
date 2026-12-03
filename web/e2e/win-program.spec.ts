@@ -66,9 +66,10 @@ const rowsOf = (page: Page) => page.getByTestId("program-row");
 test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라지며 누적 숫자와 증감 부호·색이 맞다", async ({ page, scenario }) => {
   linkStock(scenario, "005930", [point("09:00:00", 10), point("09:01:00", 30), point("09:02:00", 20)]);
   await openProgramWindow(page);
+  await page.locator('[data-canvas-window="program"]').evaluate((el) => { el.style.width = "420px"; });
   await expect(rowsOf(page)).toHaveCount(3);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+20");
-  await expect(page.getByRole("columnheader")).toHaveText(["시각", "현재가", "순매수 증감"]);
+  await expect(page.getByTestId("program-window").getByRole("columnheader")).toHaveText(["시각", "현재가", "순매수 증감"]);
 
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:02:00", 25, 5, 1_050) }));
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:03:00", 15, -10, 1_050) }));

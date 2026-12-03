@@ -504,6 +504,12 @@
   .chart-jump-chip-dot { animation:none; }
 }
 .chart-legend :is([data-indicator-row] button[data-indicator-command],[data-compare-row]>button) { width:var(--size-24); height:var(--size-24); }
+.chart-legend:not([data-bare])>[data-legend-head]>[role=heading] { flex:0 100 auto; min-width:min(100%, var(--size-48)); }
+.chart-legend>[data-legend-head]>[data-price-row] { flex:0 1 auto; min-width:0; overflow:hidden; }
+.chart-legend:has([data-inline-symbol-editing]) { right:var(--size-8); max-width:none !important; }
+.chart-legend>[data-legend-head]:has([data-inline-symbol-editing]) { max-width:100% !important; overflow:visible; }
+.chart-legend>[data-legend-head]:has([data-inline-symbol-editing])>[role=heading] { flex:1 1 auto; min-width:0; max-width:100%; overflow:visible; }
+.chart-legend>[data-legend-head]:has([data-inline-symbol-editing])>:not([role=heading]) { display:none; }
 [data-indicator-row][data-indicator-editing=true] { box-shadow:inset 0 0 0 var(--size-1) var(--accent); border-radius:var(--r-s); }
 [data-indicator-fold-box][data-folded]>:last-child { display:none; }
 [data-indicator-fold-box][data-folded][data-open]>:last-child {
@@ -573,7 +579,7 @@
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-price-row]>span.self-center { line-height:var(--size-14); }
   :is([data-legend-tier=compact],[data-legend-tier=minimal]) .chart-legend [data-ohlc] { font-size:var(--fs-xs); line-height:var(--size-14); }
   [data-legend-tier=minimal] .chart-legend:not([data-pointed],[data-bare]) [data-ohlc-line] { display:none; }
-  [data-legend-tier=minimal] .chart-legend>[data-legend-head]>:is([data-legend-sub],[data-legend-period]) { display:none; }
+  [data-legend-tier=minimal] .chart-legend:not([data-bare])>[data-legend-head]>:is([data-legend-sub],[data-legend-period]) { display:none; }
   [data-legend-tier=minimal] .chart-legend [data-price-row]>span:nth-child(2) { display:none !important; }
   [data-legend-tier=compact] .chart-legend [data-indicator-row] { position:relative; min-height:var(--size-18); }
 }

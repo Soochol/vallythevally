@@ -5,7 +5,7 @@ import type { Period } from "../src/api/generated/Period";
 import { barInterval } from "../src/chart/crosshairSync";
 import { formatBarTime, fromChartTime, toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test } from "./harness";
+import { type Scenario, activateWindowById, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, windowHeaderById } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
@@ -356,7 +356,7 @@ test("고르지 않은 탭에 숨은 분봉 차트도 모드에 들고, 그 탭�
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
   await expect.poll(() => jumpCalls(scenario).map((q) => q.get("date"))).toEqual([date]);
-  await page.getByRole("tab", { name: /5분/ }).click();
+  await activateWindowById(page, "cell-1");
   await expect(cell(page, 3)).toBeVisible();
   await expect(badge(page, 3)).toContainText(`과거 ${shortDate(date)}`);
   const expected = lastBarOfDate(scenario, date);
@@ -459,7 +459,7 @@ test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스
   await frames(page);
 
   const chartBox = (await chartOf(cell(page, 2)).boundingBox())!;
-  const headerBox = (await page.locator(".dock-group").filter({ has: cell(page, 2) }).locator(".dock-tabs").boundingBox())!;
+  const headerBox = (await page.locator("[data-canvas-window]").filter({ has: cell(page, 2) }).locator(".window-head").boundingBox())!;
   const badgeBox = (await jumpBadge.boundingBox())!;
   const legendBox = (await cell(page, 2).locator(".chart-legend").boundingBox())!;
   expect(Math.abs(legendBox.y - legendBoxBeforeJump.y)).toBeLessThanOrEqual(0.5);
@@ -1080,14 +1080,14 @@ test("단축키 Alt+← 연타 시 첫 점프 응답 전이라도 전전 거래�
   expect(jumpCalls(scenario).map((q) => q.get("date"))).toEqual(["2026-11-06", "2026-11-05"]);
 });
 
-test("단일 탭 도킹 탭에 포커스가 있어도 단축키 Alt+←와 Alt+End가 충돌 없이 동작한다", async ({ page, scenario }) => {
+test("캔버스 창 머리에 포커스가 있어도 단축키 Alt+←와 Alt+End가 충돌 없이 동작한다", async ({ page, scenario }) => {
   seed(scenario, [MINUTE]);
   await ready(page, 1);
   const latest5m = String(scenario.market.page({ symbol: SYMBOL, period: "5m" }).current!.t);
 
-  const tab = page.getByRole("tab", { name: /5분/ });
-  await tab.click();
-  await expect(tab).toBeFocused();
+  const header = windowHeaderById(page, "cell-1");
+  await header.focus();
+  await expect(header).toBeFocused();
 
   await page.keyboard.press("Alt+ArrowLeft");
   await expect(badge(page, 1)).toContainText("과거 11-06");
@@ -1218,64 +1218,6 @@ test("휴대폰 세로 화면에서 과거 보기 필로 달력을 열어도 모
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
-});
-
-test("280px 최소 도킹 그룹에서 비교·미반영 표식이 있는 15분 과거 보기 필도 설정 버튼이 넘치지 않는다", async ({ page, scenario }) => {
-  scenario.on("/api/bars/jump", (request) => {
-    const q = new URL(request.url()).searchParams;
-    const jump = scenario.market.jumpPage({
-      symbol: q.get("symbol")!,
-      period: q.get("period") as Period,
-      date: q.get("date")!,
-      before: q.has("before") ? Number(q.get("before")) : null,
-    });
-    return { body: { ...jump, unadjustedDays: ["2026-10-28"] } };
-  });
-
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const narrowMinute: Seeded = { id: "cell-1", symbol: SYMBOL, period: "15m", compare: ["000660"] };
-  scenario.documents.saveLayout({
-    ...layout,
-    windows: [DAILY, narrowMinute].map((w): LayoutWindow => ({
-      id: w.id,
-      link: null,
-      kind: "chart",
-      symbol: w.symbol,
-      venue: "combined",
-      period: w.period,
-      chartSettings: settings(w.compare),
-    })),
-    placement: {
-      v: 1,
-      dock: {
-        root: {
-          kind: "split",
-          dir: "row",
-          ratio: 0.9,
-          first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" },
-          second: { kind: "group", id: "g2", tabs: ["cell-1"], active: "cell-1" },
-        },
-        floats: [],
-      },
-      canvas: null,
-    },
-    revision: layout.revision + 1,
-  });
-  await ready(page);
-
-  await cell(page, 2).focus();
-  await page.keyboard.press("Alt+ArrowLeft");
-  await expect(badge(page, 2)).toBeVisible();
-  await expect(badge(page, 2)).toContainText("과거 11-06");
-  await frames(page);
-
-  const dockGroup = page.locator('[data-dock-group="g2"]');
-  const dockGroupBox = (await dockGroup.boundingBox())!;
-  const dockSettingsBox = (await dockGroup.locator(".dock-chart-settings").boundingBox())!;
-  const dockChipBox = (await badge(page, 2).boundingBox())!;
-  expect(dockGroupBox.width).toBeLessThanOrEqual(285);
-  expect(dockSettingsBox.x + dockSettingsBox.width).toBeLessThanOrEqual(dockGroupBox.x + dockGroupBox.width + 0.5);
-  expect(dockChipBox.x + dockChipBox.width).toBeLessThanOrEqual(dockGroupBox.x + dockGroupBox.width + 0.5);
 });
 
 test("280px 최소 캔버스 창에서 비교·미반영 표식이 있는 15분 과거 보기 필도 닫기 버튼이 넘치지 않는다", async ({ page, scenario }) => {

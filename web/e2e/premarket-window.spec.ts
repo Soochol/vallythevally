@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, windowTabs } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, windowHeaderById } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 test.use({ clockStart: "20261127093000" });
 const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
-const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
+const tabOf = (page: Page, id: string) => windowHeaderById(page, id);
 
 const TEN_DATES = [
   "20261116",

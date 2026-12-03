@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, expect, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, expect, test } from "./harness";
 import { type Api, BASE, openOrderWindow, ordersOn, snapshot, tradingApi, win, writesTo } from "./order-window";
 
 const book = (page: Page) => page.getByTestId("book-window");
@@ -17,7 +17,8 @@ async function openCrossed(page: Page, scenario: Scenario): Promise<Api> {
 
 test("교차 호가에서 사다리는 매도 열 줄 아래 매수 열 줄이고 정보란은 매수 잔량을 가리지 않는다", async ({ page, scenario }) => {
   await openCrossed(page, scenario);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
+  await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.width = "380px"; });
   for (const area of [book(page), win(page)]) {
     await expect(rows(area)).toHaveCount(20);
     const sides = await rows(area).evaluateAll((lines) => lines.map((line) => ({

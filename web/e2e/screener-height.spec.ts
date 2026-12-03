@@ -258,11 +258,15 @@ const wholeRowsShown = (page: Page) => rows(page).evaluateAll((list) => list.fil
 test("스크리너 창이 754px이면 결과가 18줄 이상 보이고, 패널이 274px이면 두 줄 이상 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  const tall = await panel(page).evaluate((el) => el.getBoundingClientRect().height);
-  await page.setViewportSize({ width: 1440, height: Math.round(900 + 754 - tall) });
+  const frame = page.locator('[data-canvas-window="screener"]');
+  const chromeHeight = await frame.evaluate((el) => {
+    const body = el.querySelector<HTMLElement>('aside[aria-label="스크리너"]')!;
+    return Math.round(el.getBoundingClientRect().height - body.getBoundingClientRect().height);
+  });
+  await frame.evaluate((el, h) => { el.style.top = "0px"; el.style.height = `${h}px`; }, 754 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(754);
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(18);
-  await page.setViewportSize({ width: 1440, height: Math.round(900 + 274 - tall) });
+  await frame.evaluate((el, h) => { el.style.height = `${h}px`; }, 274 + chromeHeight);
   await expect.poll(() => panel(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(274);
   expect(await wholeRowsShown(page)).toBeGreaterThanOrEqual(2);
 });

@@ -16,11 +16,6 @@ const OHLC = "flex flex-wrap gap-x-3 whitespace-nowrap text-s phone:gap-x-1.5";
 const VENUE_AND_OHLC = "flex min-w-0 items-baseline gap-x-2 gap-y-1 [&>:empty]:hidden";
 const OHLC_ALONE = { line: `w-max ${OHLC_LINE}`, group: VENUE_AND_OHLC, values: OHLC };
 const OHLC_ALONE_WITH_CHANGE = { ...OHLC_ALONE, line: `w-fit max-w-full ${OHLC_LINE}` };
-const OHLC_WITH_VENUE_AND_NOTICE = {
-  line: `w-fit max-w-full flex-wrap gap-x-2 gap-y-1 ${OHLC_LINE}`,
-  group: `flex-wrap ${VENUE_AND_OHLC}`,
-  values: `grow basis-0 ${OHLC}`,
-};
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const STATUS_PILL = "self-center rounded-s border px-1.5 text-xs";
 const NEUTRAL_PILL = `${STATUS_PILL} border-line text-text-2`;
@@ -96,8 +91,8 @@ function priceFields() {
   return { row, fields };
 }
 
-function ohlcClasses({ showLegend, showOhlcChange }: LegendDisplay) {
-  return !showLegend ? OHLC_WITH_VENUE_AND_NOTICE : showOhlcChange ? OHLC_ALONE_WITH_CHANGE : OHLC_ALONE;
+function ohlcClasses({ showOhlcChange }: LegendDisplay) {
+  return showOhlcChange ? OHLC_ALONE_WITH_CHANGE : OHLC_ALONE;
 }
 
 interface OhlcCellEls {
@@ -228,7 +223,9 @@ function sameGeometryInputs(first: LegendGeometryInputs, second: LegendGeometryI
 export class Legend {
   readonly root = el("div", "chart-legend pointer-events-none absolute left-5 top-4 flex max-w-[calc(100%-90px)] flex-col gap-2");
   readonly body = el("div", "relative z-[4] flex min-w-0 flex-col gap-2");
-  private readonly name = el("span", "pointer-events-none min-w-0 truncate text-l font-semibold");
+  private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-l font-semibold");
+  private readonly nameFallback = el("span", "pointer-events-none truncate");
+  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center");
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   private readonly period = el("span", "flex-none text-s text-text-3");
@@ -249,6 +246,7 @@ export class Legend {
   private lastShownStalledAt: UnixSeconds | null = null;
   private lastShownLegend = true;
   private lastShownOhlcChange = false;
+  private lastHeadName = "";
   private lastCloseText = "";
   private lastCloseClass = "";
   private lastChangeText = "";
@@ -300,6 +298,8 @@ export class Legend {
     this.regularBadge.title = "정규장(09:00~15:30) 봉만 표시 중 · 분봉에만 적용되며 통합·NXT 장외 봉을 숨깁니다";
     this.regularBadge.hidden = true;
     this.ohlcLine.dataset.ohlcLine = "";
+    this.symbolAnchor.dataset.chartControl = "";
+    this.name.append(this.nameFallback, this.symbolAnchor);
     this.head.append(this.name, this.sub, this.venueAnchor, this.period, this.regularBadge, this.price.row, this.notice);
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
@@ -315,8 +315,12 @@ export class Legend {
     parent.append(this.root);
     this.presentationResize = new ResizeObserver(() => this.fit("geometry"));
     this.presentationResize.observe(parent);
-    this.presentationMutations = new MutationObserver(() => this.fit("content"));
+    this.presentationMutations = new MutationObserver(() => {
+      this.syncNameFallback();
+      this.fit("content");
+    });
     this.presentationMutations.observe(this.venueAnchor, { subtree: true, childList: true, characterData: true, attributes: true });
+    this.presentationMutations.observe(this.symbolAnchor, { subtree: true, childList: true, characterData: true });
     document.fonts.addEventListener("loadingdone", this.fontsChanged);
     void document.fonts.ready.then(this.fontsChanged);
   }
@@ -341,20 +345,24 @@ export class Legend {
   private applyTopRowBudget(): void {
     const legendLeft = this.leftAxisWidth > 0 ? this.leftAxisWidth + 16 : 20;
     const budget = this.topRowMaxRight === null ? "" : `${Math.max(48, this.topRowMaxRight - legendLeft)}px`;
-    if (this.display.showLegend) {
-      if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
-      if (this.ohlcLine.style.maxWidth !== "") this.ohlcLine.style.maxWidth = "";
-    } else {
-      if (this.head.style.maxWidth !== "") this.head.style.maxWidth = "";
-      if (this.ohlcLine.style.maxWidth !== budget) this.ohlcLine.style.maxWidth = budget;
+    if (this.head.style.maxWidth !== budget) this.head.style.maxWidth = budget;
+  }
+
+  private syncNameFallback(): void {
+    if (this.symbolAnchor.children.length > 0) {
+      if (this.nameFallback.parentElement) this.nameFallback.remove();
+      return;
     }
+    this.nameFallback.textContent = this.lastHeadName;
+    if (!this.nameFallback.parentElement) this.name.prepend(this.nameFallback);
   }
 
   setHead(h: { name: string; sub: string; period: string; regularHoursOnly?: boolean }): void {
     const regularHidden = !h.regularHoursOnly;
-    if (this.name.textContent === h.name && this.sub.textContent === h.sub && this.period.textContent === h.period && this.regularBadge.hidden === regularHidden) return;
-    this.name.textContent = h.name;
+    if (this.lastHeadName === h.name && this.sub.textContent === h.sub && this.period.textContent === h.period && this.regularBadge.hidden === regularHidden) return;
+    this.lastHeadName = h.name;
     this.name.setAttribute("aria-label", h.name);
+    this.syncNameFallback();
     this.sub.textContent = h.sub;
     this.period.textContent = h.period;
     this.regularBadge.hidden = regularHidden;
@@ -376,15 +384,14 @@ export class Legend {
     this.fit("content");
     if (!moved) return;
     this.root.toggleAttribute("data-bare", !display.showLegend);
-    this.head.hidden = !display.showLegend;
+    this.sub.hidden = !display.showLegend;
+    const priceHidden = !display.showLegend || this.lastShownBar === null;
+    this.lastPriceHidden = priceHidden;
+    this.price.row.hidden = priceHidden;
     this.body.hidden = !display.showLegend;
     if (display.showLegend) {
-      this.period.before(this.venueAnchor);
-      this.head.append(this.notice);
       this.mountPriceRow();
     } else {
-      this.ohlc.before(this.venueAnchor);
-      this.ohlcLine.append(this.notice);
       this.head.after(this.ohlcLine);
     }
     this.applyTopRowBudget();
@@ -420,15 +427,16 @@ export class Legend {
       this.root.toggleAttribute("data-pointed", pointed);
     }
     const empty = v === null;
-    if (this.lastPriceHidden !== empty) {
-      this.lastPriceHidden = empty;
-      this.price.row.hidden = empty;
+    const priceHidden = empty || !this.display.showLegend;
+    if (this.lastPriceHidden !== priceHidden) {
+      this.lastPriceHidden = priceHidden;
+      this.price.row.hidden = priceHidden;
     }
     if (this.lastOhlcHidden !== empty) {
       this.lastOhlcHidden = empty;
       this.ohlc.hidden = empty;
     }
-    const lineHidden = empty && this.display.showLegend;
+    const lineHidden = empty;
     if (this.lastOhlcLineHidden !== lineHidden) {
       this.lastOhlcLineHidden = lineHidden;
       this.ohlcLine.hidden = lineHidden;
@@ -648,12 +656,21 @@ export class Legend {
 
   private projection(): LegendProjection {
     const root = el("div", this.root.className);
+    root.toggleAttribute("data-bare", !this.display.showLegend);
     root.setAttribute("aria-hidden", "true");
     root.inert = true;
     root.style.visibility = "hidden";
     root.style.pointerEvents = "none";
-    const head = this.head.cloneNode(true) as HTMLElement;
-    head.querySelector("[data-price-row]")?.remove();
+    const head = this.head.cloneNode(false) as HTMLElement;
+    const editingSymbol = this.symbolAnchor.querySelector("[data-inline-symbol-editing]") !== null;
+    for (const child of this.head.children) {
+      if (child === this.price.row) continue;
+      if (child === this.name && editingSymbol) {
+        head.append(el("span", this.name.className, this.lastHeadName));
+        continue;
+      }
+      head.append(child.cloneNode(true));
+    }
     const body = el("div", this.body.className);
     body.hidden = !this.display.showLegend;
     const price = priceFields();
@@ -669,12 +686,11 @@ export class Legend {
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";
-    if (!this.display.showLegend && this.ohlcLine.style.maxWidth) line.style.maxWidth = this.ohlcLine.style.maxWidth;
     const group = el("div", classes.group);
     const ohlc = el("div", classes.values);
     ohlc.dataset.ohlc = "";
     ohlc.hidden = !this.layout.present;
-    line.hidden = !this.layout.present && this.display.showLegend;
+    line.hidden = !this.layout.present;
     for (const { label, values } of this.layout.cells) {
       const alternatives = values.values;
       const root = el("span", "");
@@ -683,10 +699,8 @@ export class Legend {
       ohlc.append(root);
       fields.push({ element: slot, alternatives });
     }
-    if (!this.display.showLegend) group.append(this.venueAnchor.cloneNode(true));
     group.append(ohlc);
     line.append(group);
-    if (!this.display.showLegend) line.append(this.notice.cloneNode(true));
     if (this.display.showLegend) {
       head.append(price.row);
       body.append(line);

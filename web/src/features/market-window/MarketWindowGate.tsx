@@ -11,6 +11,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
+import { InlineSymbolInput } from "./InlineSymbolInput";
 
 export function useLinkedSymbol(id: WindowId): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -72,14 +73,52 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
   );
 }
 
+function GateSymbolHead({ id, code, testId }: { id: WindowId; code: SymbolCode | null; testId: string }) {
+  const name = useSymbolInfo(code).data?.name ?? null;
+  return (
+    <div className="mw-head">
+      <InlineSymbolInput
+        windowId={id}
+        code={code}
+        name={name}
+        placeholder="종목 미선택"
+        className="mw-head-name"
+        testId={testId}
+      />
+    </div>
+  );
+}
+
+export function StockSymbolGate({
+  id,
+  code,
+  testId = "market-symbol-name",
+}: {
+  id: WindowId;
+  code: SymbolCode | null;
+  testId?: string;
+}) {
+  return (
+    <div className="mw-frame">
+      <GateSymbolHead id={id} code={code} testId={testId} />
+      {code === null ? (
+        <UnlinkedEmptyState id={id} />
+      ) : (
+        <div className="mw-gate">
+          <EmptyState title="이 창은 주식만 보입니다" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MarketWindowGate({ id, children }: { id: WindowId; children(code: SymbolCode): ReactNode }) {
   const code = useLinkedSymbol(id);
   const link = useKiwoomLinkStore((s) => s.status);
   const pastReplay = usePastReplayActive(code, id);
   const everConnected = useRef(false);
   if (link?.state === "connected") everConnected.current = true;
-  if (code === null) return <UnlinkedEmptyState id={id} />;
-  if (isIndexCode(code)) return <EmptyState title="이 창은 주식만 보입니다" />;
+  if (code === null || isIndexCode(code)) return <StockSymbolGate id={id} code={code} />;
   const blocked =
     link !== null
     && !pastReplay

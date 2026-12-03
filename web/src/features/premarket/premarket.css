@@ -3,8 +3,11 @@
   50% { opacity:0.35; }
 }
 .pm { container:pm / inline-size; --pm-side-w:calc(var(--size-120) + var(--size-8)); display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow:hidden; background:var(--strip-bg, var(--surface)); color:var(--text); font-family:var(--font-sans); font-variant-numeric:tabular-nums; }
-.pm-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); height:var(--win-head-h); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-xs); }
+.pm-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--size-6); height:var(--win-head-h); padding:0 var(--s3); border-bottom:var(--size-1) solid var(--line); font-size:var(--fs-xs); overflow:hidden; }
+.pm-head:has([data-inline-symbol-editing]) > :not(.pm-head-left) { display:none; }
 .pm-head-left { display:flex; flex:1 1 auto; align-items:center; gap:var(--size-6); min-width:0; overflow:hidden; white-space:nowrap; }
+.pm-head-left:has([data-inline-symbol-editing]) > :not([data-inline-symbol-editing]) { display:none; }
+.pm-head-left:has([data-inline-symbol-editing]) > [data-inline-symbol-editing] { width:var(--size-180); min-width:0; max-width:100%; }
 .pm-sym-name { flex:0 1 auto; min-width:var(--size-42); color:var(--text); font-size:var(--fs-b); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pm-head-div { flex:none; width:var(--size-1); height:var(--size-12); background:var(--line); }
 .pm-head-date { flex:none; color:var(--text-2); font-size:var(--fs-xs); font-weight:600; }

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi, win } from "./order-window";
 
 const RATE_WIDTH = 48;
@@ -44,17 +44,6 @@ async function canvasWith(page: Page, scenario: Scenario, rects: Record<string, 
   await expect(rows(book(page))).toHaveCount(20);
 }
 
-async function dockSideBySide(page: Page, scenario: Scenario): Promise<void> {
-  await start(page, scenario);
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const windows = layout.windows.filter((w) => w.kind === "chart" || w.kind === "order");
-  const dock = { root: { kind: "split", dir: "row", ratio: 0.6, first: { kind: "group", id: "g1", tabs: ["cell-0"], active: "cell-0" }, second: { kind: "group", id: "g2", tabs: ["order"], active: "order" } }, floats: [] };
-  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock, canvas: null }, revision: layout.revision + 1 });
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(rows(win(page))).toHaveCount(20);
-}
-
 async function setRate(page: Page, on: boolean): Promise<void> {
   await page.getByTestId("order-settings-button").click();
   await page.getByRole("checkbox", { name: "등락률 표시" }).setChecked(on);
@@ -71,7 +60,7 @@ const rowColors = (area: Locator) => rows(area).evaluateAll((lines) => lines.fla
 
 test("사다리의 등락률 글자색은 같은 행의 호가 가격 글자색과 같다", async ({ page, scenario }) => {
   await start(page, scenario);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   for (const area of [book(page), win(page)]) {
     await expect(rows(area)).toHaveCount(20);
     const colors = await rowColors(area);
@@ -107,20 +96,6 @@ test("호가주문 창 최소 폭은 등락률과 무관하게 280px이고 그 �
   await expect.poll(() => width(order)).toBeCloseTo(280, 0);
   await setRate(page, true);
   await expect.poll(() => width(order)).toBeCloseTo(280, 0);
-});
-
-test("도킹에서 등락률을 끄면 호가주문 칸이 48px 좁아지고 옆 차트 칸이 그만큼 넓어진다", async ({ page, scenario }) => {
-  await dockSideBySide(page, scenario);
-  const order = win(page);
-  const chart = cell(page);
-  const before = { order: await width(order), chart: await width(chart) };
-  await setRate(page, false);
-  await expect(rates(order)).toHaveCount(0);
-  await expect.poll(() => width(order)).toBeCloseTo(before.order - RATE_WIDTH, 0);
-  await expect.poll(() => width(chart)).toBeCloseTo(before.chart + RATE_WIDTH, 0);
-  await setRate(page, true);
-  await expect.poll(() => width(order)).toBeCloseTo(before.order, 0);
-  await expect.poll(() => width(chart)).toBeCloseTo(before.chart, 0);
 });
 
 test("등락률을 끈 10호가 창은 W0(300px) 위에서 정보란이 남고 최소 폭 220px에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {

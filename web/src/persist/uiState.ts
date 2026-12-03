@@ -1,4 +1,5 @@
 import { isMinutePeriod, type MinutePeriod } from "../lib/symbol";
+import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { LinkColor } from "../api/generated/LinkColor";
@@ -18,6 +19,13 @@ import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } fro
 import { isMinAmountKey, type MinAmountKey } from "../features/trades/tape";
 
 export type Theme = UiState["theme"];
+
+export type CrosshairSyncPref = Readonly<{
+  enabled: boolean;
+  scope: CrosshairScope;
+}>;
+
+export const DEFAULT_CROSSHAIR_SYNC: CrosshairSyncPref = { enabled: true, scope: "all" };
 
 export const MAX_RECENT = 10;
 
@@ -43,6 +51,7 @@ export interface UiPrefs {
   tradeHighlight: TradeHighlight;
   tradesMinAmount: MinAmountKey;
   keepDateOnPeriodChange: boolean;
+  crosshairSync: CrosshairSyncPref;
 }
 
 export type UiExtra = Record<string, unknown>;
@@ -56,7 +65,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   drawing: DEFAULT_DRAWING_PREFS,
   lastMinute: "3m",
   collapsedWatchGroups: [],
-  layoutMode: "dock",
+  layoutMode: "canvas",
   venue: "combined",
   orderSettings: DEFAULT_ORDER_SETTINGS,
   orderEntries: NO_ORDER_ENTRIES,
@@ -68,7 +77,16 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   tradeHighlight: DEFAULT_TRADE_HIGHLIGHT,
   tradesMinAmount: "all",
   keepDateOnPeriodChange: false,
+  crosshairSync: DEFAULT_CROSSHAIR_SYNC,
 };
+
+const isCrosshairScope = (x: unknown): x is CrosshairScope => x === "all" || x === "symbol" || x === "link";
+const isCrosshairSyncPref = (x: unknown): x is CrosshairSyncPref =>
+  typeof x === "object"
+  && x !== null
+  && !Array.isArray(x)
+  && typeof (x as Record<string, unknown>).enabled === "boolean"
+  && isCrosshairScope((x as Record<string, unknown>).scope);
 
 const isStringArray = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
 const isColumns = (x: unknown): x is WatchColumn[] =>
@@ -79,7 +97,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -87,6 +105,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     return fallback;
   };
   pick("theme", theme, (x): x is Theme => x === "dark" || x === "light", DEFAULT_UI_PREFS.theme);
+  pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", DEFAULT_UI_PREFS.layoutMode, true);
   const parsedHotkeys = parseHotkeys(hotkeys);
   if (!parsedHotkeys.clean) bad.push("hotkeys");
   const parsedChartPeriodTemplates = parseChartPeriodTemplates(chartPeriodTemplates);
@@ -98,7 +117,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     activeWatchlistId: pick("activeWatchlistId", activeWatchlistId, (x): x is string | null => x === null || typeof x === "string", null, true),
     watchColumns: pick("watchColumns", watchColumns, isColumns, DEFAULT_WATCH_COLUMNS, true),
     drawing: parseDrawingPrefs(drawing),
-    layoutMode: pick("layoutMode", layoutMode, (x): x is LayoutMode => x === "dock" || x === "canvas", "dock", true),
+    layoutMode: "canvas",
     venue: pick("venue", venue, (x): x is Venue => typeof x === "string" && isVenue(x), DEFAULT_UI_PREFS.venue, true),
     orderSettings: parseOrderSettings(orderSettings),
     orderEntries: parseOrderEntries(orderEntries),
@@ -110,6 +129,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     tradeHighlight: parseTradeHighlight(tradeHighlight),
     tradesMinAmount: pick("tradesMinAmount", tradesMinAmount, isMinAmountKey, DEFAULT_UI_PREFS.tradesMinAmount, true),
     keepDateOnPeriodChange: pick("keepDateOnPeriodChange", keepDateOnPeriodChange, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.keepDateOnPeriodChange, true),
+    crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
     collapsedWatchGroups: [...new Set(pick("collapsedWatchGroups", collapsedWatchGroups, isStringArray, [], true))],
   };

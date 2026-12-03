@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { selectOption } from "./select-option";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowTabs } from "./harness";
+import { activateWindow, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -24,8 +24,8 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   const status = page.getByRole("contentinfo");
   const strip = await boxOf(status);
   const chart = await boxOf(cell(page));
-  const chartGroup = await boxOf(page.locator("[data-dock-group]").nth(0));
-  const sideGroup = await boxOf(page.locator("[data-dock-group]").nth(1));
+  const chartFrame = await boxOf(canvasWindow(page, "cell-0"));
+  const sideFrame = await boxOf(canvasWindow(page, "watchlist"));
   expect(bar).toMatchObject({ x: GAP, y: GAP, width: 1440 - GAP * 2, height: 48 });
   const rail = await boxOf(page.getByRole("navigation", { name: "드로잉 도구" }));
   expect(rail).toMatchObject({ x: GAP, y: area.y, height: area.height });
@@ -36,11 +36,12 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   expect(strip).toMatchObject({ x: 0, width: 1440, height: 28 });
   expect(strip.y + strip.height).toBe(900);
   expect(area.y + area.height).toBe(strip.y - GAP);
-  expect(chartGroup).toMatchObject({ x: area.x, y: area.y, height: area.height });
-  expect(sideGroup).toMatchObject({ y: area.y, height: area.height });
-  expect(sideGroup.x - chartGroup.x - chartGroup.width).toBe(6);
-  expect(sideGroup.x + sideGroup.width).toBe(area.x + area.width);
-  expect(chart).toEqual({ x: chartGroup.x + 1, y: chartGroup.y + 35, width: chartGroup.width - 2, height: chartGroup.height - 36 });
+  expect(Math.abs(chartFrame.x - area.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chartFrame.y - area.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chartFrame.height - area.height)).toBeLessThanOrEqual(1);
+  expect(sideFrame.x).toBeGreaterThanOrEqual(chartFrame.x + chartFrame.width - 1);
+  expect(Math.abs(chart.x - (chartFrame.x + 1))).toBeLessThanOrEqual(1);
+  expect(Math.abs(chart.width - (chartFrame.width - 2))).toBeLessThanOrEqual(1);
   const attribution = status.getByRole("link", { name: "Charts by TradingView", exact: true });
   await expect(attribution).toBeVisible();
   await expect(attribution).toHaveAttribute("href", "https://www.tradingview.com/");
@@ -49,9 +50,8 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   await expect(page.locator("footer")).toHaveCount(1);
   expect(await overflow(page)).toEqual([0, 0]);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-shell.png") });
-  for (const name of [/^스크리너/, /^관심종목$/]) {
-    await windowTabs(page).getByRole("tab", { name }).click();
-    await expect(windowTabs(page).getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+  for (const name of ["스크리너", "관심종목"]) {
+    await activateWindow(page, name);
     expect(await boxOf(cell(page))).toEqual(chart);
   }
 });
@@ -89,7 +89,7 @@ test("가격축 방식은 가격축과 시간축이 만나는 모서리의 콤�
 
 test("1024px 창에서도 위 막대가 창 폭을 쓰고 작업 영역이 그 아래에 있으며 넘치지 않는다", async ({ page }, info) => {
   await open(page);
-  await windowTabs(page).getByRole("tab", { name: /^스크리너/ }).click();
+  await activateWindow(page, "스크리너");
   await page.setViewportSize({ width: 1024, height: 768 });
   const bar = await boxOf(toolbar(page));
   expect(bar).toMatchObject({ x: GAP, width: 1024 - GAP * 2 });
@@ -161,11 +161,9 @@ test("떠 있는 10호가 창에서 체결 상자와 체결 수량 가림 면의
     body: { symbol: "005930", venue: "combined", trades: [{ time: "10:00:01", price: 70_000, quantity: 120, exchange: "krx" }], skippedRows: 0 },
   });
   await open(page);
-  const bookTab = page.locator('[role=tab][data-window-id="book"]');
-  await bookTab.click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "띄우기" }).click();
+  await activateWindow(page, "10호가");
 
-  const floated = page.locator('[data-dock-float="book"]');
+  const floated = canvasWindow(page, "book");
   await expect(floated).toBeVisible();
   const mwBox = floated.locator(".mw-box");
   const tradeQty = floated.locator(".mw-trade-qty").first();

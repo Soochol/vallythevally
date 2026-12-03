@@ -162,7 +162,7 @@ test.describe("데스크톱", () => {
     await expect(cell(page, 2).getByRole("button", { name: /^(KRX|NXT|통합)/ })).toHaveCount(0);
   });
 
-  test("범례를 끈 칸에서도 NXT 불가 종목은 봉 값 줄 앞에 통합 표시가 있다", async ({ page, scenario }) => {
+  test("범례를 끈 칸에서도 NXT 불가 종목은 최소 머리에 통합 표시가 있다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005935", "combined", LEGEND_OFF)]);
     await page.goto("/");
     await drawn(cell(page), /^칸 1: 삼성전자우 통합 일$/);
@@ -172,7 +172,7 @@ test.describe("데스크톱", () => {
     await expect(badge).toBeVisible();
     const ohlc = cell(page).locator("[data-ohlc]");
     const [b, o] = await Promise.all([badge.boundingBox(), ohlc.boundingBox()]);
-    expect(b!.x + b!.width).toBeLessThanOrEqual(o!.x + 1);
+    expect(b!.y).toBeLessThanOrEqual(o!.y + 1);
   });
 
   test("옛 레이아웃의 칸마다 거래소는 읽지 않고, 저장하면 주식 창은 combined 지수 창은 null이다", async ({ page, scenario }) => {

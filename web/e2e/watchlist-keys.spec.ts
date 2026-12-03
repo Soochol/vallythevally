@@ -4,7 +4,7 @@ import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
-import { windowTab } from "./harness";
+import { activateWindow } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -137,7 +137,7 @@ test("다른 창을 누르면 방향키가 관심종목을 바꾸지 않고 관�
   await cell(page).click();
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
-  await windowTab(page, "관심종목").click();
+  await activateWindow(page, "관심종목");
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "삼성전자우");
 });

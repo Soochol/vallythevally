@@ -37,74 +37,69 @@ async function seedLayout(scenario: Scenario) {
     ],
     placement: {
       v: 1,
-      dock: {
-        root: {
-          kind: "split",
-          dir: "row",
-          ratio: 0.25,
-          first: { kind: "group", id: "g-watch", tabs: ["watchlist"], active: "watchlist" },
-          second: {
-            kind: "split",
-            dir: "row",
-            ratio: 0.5,
-            first: { kind: "group", id: "g-charts", tabs: ["chart-1", "book-1", "book-pinned"], active: "chart-1" },
-            second: { kind: "group", id: "g-right", tabs: ["chart-2", "tape_matrix"], active: "chart-2" },
-          },
+      dock: null,
+      canvas: {
+        rects: {
+          watchlist: { x: 0, y: 0, w: 0.24, h: 0.96 },
+          "chart-1": { x: 0.25, y: 0, w: 0.36, h: 0.47 },
+          "chart-2": { x: 0.62, y: 0, w: 0.38, h: 0.47 },
+          "book-1": { x: 0.25, y: 0.49, w: 0.24, h: 0.47 },
+          "book-pinned": { x: 0.5, y: 0.49, w: 0.24, h: 0.47 },
+          tape_matrix: { x: 0.75, y: 0.49, w: 0.25, h: 0.47 },
         },
-        floats: [],
+        order: ["watchlist", "chart-1", "chart-2", "book-1", "book-pinned", "tape_matrix"],
       },
-      canvas: null,
     },
   });
 }
+
+const chartCell = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"] section[aria-label^="칸 "]`);
 
 test("관심종목에서 연동 차트에 드롭하면 같은 연동 그룹 차트가 모두 변경된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/");
   await expect(watchRow(page, "086520")).toBeVisible();
 
-  const chartPanel = page.locator('[data-dock-group="g-charts"] .dock-panel');
+  const chartPanel = page.locator('[data-canvas-window="chart-1"] .window-panel');
   await dragSymbolTo(watchRow(page, "086520"), chartPanel);
 
-  await expect(page.locator("#window-tab-chart-1")).toContainText("에코프로");
-  await expect(page.locator("#window-tab-chart-2")).toContainText("에코프로");
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /에코프로/);
+  await expect(chartCell(page, "chart-2")).toHaveAttribute("aria-label", /에코프로/);
 });
 
-test("관심종목에서 비활성 연동 보조창 탭에 드롭하면 고정 없이 연동 그룹 전체가 변경된다", async ({ scenario, page }) => {
+test("관심종목에서 연동 보조창에 드롭하면 고정 없이 연동 그룹 전체가 변경된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/");
   await expect(watchRow(page, "005935")).toBeVisible();
 
-  const bookTab = page.locator("#window-tab-book-1");
-  await dragSymbolTo(watchRow(page, "005935"), bookTab);
+  const bookBody = page.locator('[data-canvas-window="book-1"] .window-panel');
+  await dragSymbolTo(watchRow(page, "005935"), bookBody);
 
-  await expect(bookTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.locator("#window-tab-chart-1")).toContainText("삼성전자우");
-  await expect(page.locator("#window-tab-chart-2")).toContainText("삼성전자우");
-  await expect(page.locator('[data-dock-group="g-charts"] .dock-tab-group[data-selected] .link-dot[data-locked]')).toHaveCount(0);
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /삼성전자우/);
+  await expect(chartCell(page, "chart-2")).toHaveAttribute("aria-label", /삼성전자우/);
+  await expect(page.locator('[data-canvas-window="book-1"] .link-dot[data-locked]')).toHaveCount(0);
 });
 
-test("명시적으로 고정된 보조창 탭에 드롭하면 종목이 바뀌지 않는다", async ({ scenario, page }) => {
+test("명시적으로 고정된 보조창에 드롭하면 종목이 바뀌지 않는다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/");
   await expect(watchRow(page, "086520")).toBeVisible();
 
-  const pinnedTab = page.locator("#window-tab-book-pinned");
-  await dragSymbolTo(watchRow(page, "086520"), pinnedTab);
+  const pinnedBody = page.locator('[data-canvas-window="book-pinned"] .window-panel');
+  await dragSymbolTo(watchRow(page, "086520"), pinnedBody);
 
-  await expect(page.locator("#window-tab-chart-1")).toContainText("삼성전자");
-  await expect(page.locator('[data-dock-group="g-charts"] .dock-tab-group[data-selected] .link-dot[data-locked]')).toBeVisible();
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /삼성전자/);
+  await expect(page.locator('[data-canvas-window="book-pinned"] .link-dot[data-locked]')).toBeVisible();
 });
 
-test("관심종목에서 호가 미니 그리드 탭에 드롭하면 종목 카드가 추가된다", async ({ scenario, page }) => {
+test("관심종목에서 호가 미니 그리드 창에 드롭하면 종목 카드가 추가된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   await page.goto("/");
   await expect(watchRow(page, "086520")).toBeVisible();
 
-  const matrixTab = page.locator("#window-tab-tape_matrix");
-  await dragSymbolTo(watchRow(page, "086520"), matrixTab);
+  const matrixBody = page.locator('[data-canvas-window="tape_matrix"] .window-panel');
+  await dragSymbolTo(watchRow(page, "086520"), matrixBody);
 
-  await expect(matrixTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("tape-card-086520")).toBeVisible();
 });
 
@@ -132,11 +127,11 @@ test("연동 끔 상태의 관심종목에서 종목 클릭 시 외부 차트는
 
   await watchRow(page, "086520").locator("button[data-main]").click();
   await expect(watchRow(page, "086520").locator("button[data-main]")).toHaveAttribute("aria-current", "true");
-  await expect(page.locator("#window-tab-chart-1")).toContainText("삼성전자");
-  await expect(page.locator("#window-tab-chart-2")).toContainText("삼성전자");
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /삼성전자/);
+  await expect(chartCell(page, "chart-2")).toHaveAttribute("aria-label", /삼성전자/);
 
-  const chartPanel = page.locator('[data-dock-group="g-charts"] .dock-panel');
+  const chartPanel = page.locator('[data-canvas-window="chart-1"] .window-panel');
   await dragSymbolTo(watchRow(page, "086520"), chartPanel);
-  await expect(page.locator("#window-tab-chart-1")).toContainText("에코프로");
-  await expect(page.locator("#window-tab-chart-2")).toContainText("에코프로");
+  await expect(chartCell(page, "chart-1")).toHaveAttribute("aria-label", /에코프로/);
+  await expect(chartCell(page, "chart-2")).toHaveAttribute("aria-label", /에코프로/);
 });

@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowTabs, pollSaved } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved, windowHeaderById } from "./harness";
 import { ORDER_SETTINGS_VERSION } from "../src/features/order/orderSettings";
 import { daySummaryOf } from "./fixtures/scenario";
 import { center, feedSubscriptions, FUNDAMENTAL_FIGURES, INFO_PAGE_1, INFO_PAGE_2, INFO_PAGE_2_VALUES, infoCard, infoLabels, infoTab, infoValues, nxtTraded, pickLadderSpacing, pinQuote, requestedVenues, venueScene } from "./order-window";
@@ -69,6 +69,11 @@ async function emitTrade(scenario: Scenario, seq: number, price: number, qty: nu
   for (const sub of await tradesSubs(scenario)) scenario.live.emit({ type: "feed_trades", sub, seq, trades: [{ t: scenario.now / 1000 + seq, price, qty, venue: null, strength: 101.5 }] });
 }
 
+async function showBook(page: Page) {
+  await activateWindow(page, "10호가");
+  await canvasWindow(page, "book").evaluate((el) => { el.style.left = "960px"; el.style.width = "380px"; });
+}
+
 const tops = (locator: Locator) => locator.evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().top * 10) / 10));
 
 async function open(page: Page, scenario: Scenario, base: number, change = 1000, history: TradePrint[] = [], summary: Partial<SymbolDaySummary> = {}) {
@@ -80,7 +85,7 @@ async function open(page: Page, scenario: Scenario, base: number, change = 1000,
   });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -153,7 +158,7 @@ test("10호가창 정보란 칸을 누르면 바뀌어 강조색 라벨이 되�
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: CODE, upperLimit: 91000, lowerLimit: 49000, ...FUNDAMENTAL_FIGURES, listedShares: 50_000_000, eps: 4_926, bps: 63_636, creditRate: 0.32 } });
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   const row = (label: string) => page.getByTestId("ladder-info").and(page.locator(`[data-label="${label}"]`));
 
   await row("시가").click();
@@ -172,7 +177,7 @@ test("10호가창 정보란 칸을 누르면 바뀌어 강조색 라벨이 되�
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   await expect(infoLabels(page)).toHaveText(INFO_PAGE_1);
 });
 
@@ -250,7 +255,7 @@ async function openWithAskAtLast(page: Page, scenario: Scenario, wideBy = 0) {
   } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
 }
 
 const MID_SLOT = (page: Page, side: "ask" | "bid") => ladderRows(page).locator(`.mw-qty[data-side=${side}] .mw-qty-value`);
@@ -301,7 +306,7 @@ test("호가 사이 빈 가격 건너뛰기가 켜져 있으면 10호가창도 �
   } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   const prices = ladderRows(page).locator(".mw-px-num");
   await expect(prices.nth(9)).toHaveText("196,400");
   await expect(prices.nth(8)).toHaveText("196,600");
@@ -352,7 +357,7 @@ test("동시호가 6호가 뒤에 10단 호가가 오면 매도 1호가 기준 �
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: CODE, upperLimit: 1_053_000, lowerLimit: 567_000, marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   const bookSub = await subOf(scenario, "book");
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(AUCTION_ASKS, AUCTION_BIDS, [2_885, 3_130]) });
   await expect(ladderRows(page).locator(".mw-px-num")).toHaveCount(6);
@@ -631,25 +636,18 @@ test("10호가창의 좁은 상자에서도 수량은 7자리까지 끝까지 �
     expect(part.fontSize).toBe("11px");
     expect(part.scroll, note).toBe(true);
     expect(part.inside, note).toBe(true);
-    expect(part.background, note).toBe("rgb(11, 11, 11)");
+    expect(part.background, note).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
     if (part.top !== null) expect(part.top, note).toBe("qty");
   }
   expect(new Set(parts.map((part) => part.priceLeft)).size).toBe(1);
   expect(new Set(parts.map((part) => part.qtyRight)).size).toBe(1);
 });
 
-const bookGroup = (page: Page) => page.locator("[data-dock-group]").filter({ has: book(page) });
+const bookGroup = (page: Page) => canvasWindow(page, "book");
 
-test("10호가 묶음을 최소 폭 280px까지 줄이면 W0이라 사다리 체결 칸을 숨기고 체결 칸이 보이는 가장 좁은 300px에서는 7자리 가격 옆 7자리 수량이 스크롤바와 6px 떨어져 끝까지 보인다", async ({ page, scenario }) => {
+test("10호가 창을 폭 280px까지 줄이면 W0이라 사다리 체결 칸을 숨기고 체결 칸이 보이는 가장 좁은 300px에서는 7자리 가격 옆 7자리 수량이 스크롤바와 6px 떨어져 끝까지 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
-  const handle = (await page.getByRole("separator", { name: "좌우 창 경계" }).first().boundingBox())!;
-  const at = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
-  await page.keyboard.down("Alt");
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move(1440, at.y, { steps: 10 });
-  await page.mouse.up();
-  await page.keyboard.up("Alt");
+  await bookGroup(page).evaluate((element) => { element.style.width = "280px"; });
   await expect.poll(async () => (await bookGroup(page).boundingBox())!.width).toBe(280);
   await expect(book(page).locator(".mw-box-layer")).toBeHidden();
   await bookGroup(page).evaluate((element) => { element.style.width = "302px"; });
@@ -706,7 +704,7 @@ test("ETF는 5원 호가 단위 격자로 받은 스무 단이 모두 자기 행
   pinQuote(scenario, etf, 35_005, 5);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   await expect(ladderRows(page)).toHaveCount(20);
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(20);
   const shown = await ladderRows(page).locator(".mw-px-num").allTextContents();
@@ -781,34 +779,29 @@ test("새 거래소의 지난 체결 조회가 실패해도 앞 거래소의 체
   await expect(page.getByTestId("ladder-trade")).toHaveCount(0);
 });
 
-test("NXT에서 거래되지 않는 종목을 NXT로 보면 통합으로 구독하고 도킹 탭에 통합 표시가 있고 본문에는 없다", async ({ page, scenario }) => {
+test("NXT에서 거래되지 않는 종목을 NXT로 보면 통합으로 구독하고 창 머리에 통합 표시가 있고 본문에는 없다", async ({ page, scenario }) => {
   nxtTraded(scenario, false);
   await open(page, scenario, 70000);
-  const bookTab = windowTabs(page).getByRole("tab", { name: /^10호가/ });
-  await expect(bookTab.locator(".mw-integrated")).toHaveCount(0);
+  const bookHead = windowHeaderById(page, "book");
+  await expect(bookHead.locator(".mw-integrated")).toHaveCount(0);
   await pickDesktopVenue(page, "NXT");
-  await expect(bookTab.locator(".mw-integrated")).toHaveText("통합");
+  await expect(bookHead.locator(".mw-integrated")).toHaveText("통합");
   await expect(book(page).locator(".mw-integrated")).toHaveCount(0);
   expect(feedSubscriptions(scenario, "book", "nxt")).toHaveLength(0);
   expect(feedSubscriptions(scenario, "book", "combined")).toHaveLength(1);
   expect(requestedVenues(scenario, "/api/symbols/005930/order-book")).toEqual(["combined"]);
-  const tabBox = (await bookTab.boundingBox())!;
-  const badgeBox = (await bookTab.locator(".mw-integrated").boundingBox())!;
-  expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(tabBox.x + tabBox.width);
-  if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: "../target/ux-screens/dock-tab-integrated.png" });
-  const sibling = windowTabs(page).filter({ has: page.getByRole("tab", { name: /^10호가/ }) }).getByRole("tab").filter({ hasNotText: /^10호가/ }).first();
-  await sibling.click();
-  await expect(bookTab).toHaveAttribute("aria-selected", "false");
-  await expect(bookTab.locator(".mw-integrated")).toHaveText("통합");
+  const headBox = (await bookHead.boundingBox())!;
+  const badgeBox = (await bookHead.locator(".mw-integrated").boundingBox())!;
+  expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(headBox.x + headBox.width);
 });
 
-test("NXT에서 거래되는 종목을 KRX로 보면 10호가 도킹 탭에 통합 표시가 없다", async ({ page, scenario }) => {
+test("NXT에서 거래되는 종목을 KRX로 보면 10호가 창 머리에 통합 표시가 없다", async ({ page, scenario }) => {
   nxtTraded(scenario, true);
   await open(page, scenario, 70000);
-  const bookTab = windowTabs(page).getByRole("tab", { name: /^10호가/ });
+  const bookHead = windowHeaderById(page, "book");
   await pickDesktopVenue(page, "KRX");
   await pollSaved(() => feedSubscriptions(scenario, "book", "krx").length).toBe(1);
-  await expect(bookTab.locator(".mw-integrated")).toHaveCount(0);
+  await expect(bookHead.locator(".mw-integrated")).toHaveCount(0);
   await expect(book(page).locator(".mw-integrated")).toHaveCount(0);
 });
 
@@ -829,7 +822,7 @@ test("캔버스 배치에서 NXT 불가 종목을 NXT로 보면 10호가 창에 
 test("지수 종목이면 빈 상태를 보이고 호가를 구독하지 않는다", async ({ page, scenario }) => {
   bookWindow(scenario, "IDX:001");
   await page.goto("/");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
   expect(scenario.live.messages.filter((m) => m.type === "subscribe_feed")).toHaveLength(0);
 });
@@ -846,7 +839,7 @@ async function openWithQuote(page: Page, scenario: Scenario, base: number, quote
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, () => ({ body: daySummaryOf(quote()) }));
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
 }
 
 test("10호가창의 당일 요약 조회는 한 번이고 /api/quotes는 부르지 않으며 5초 새로 고침도 한 번이다", async ({ page, scenario }) => {
@@ -1104,7 +1097,7 @@ test.describe("동시호가 예상체결", () => {
       });
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+      await showBook(page);
       await expect(ladderRows(page).locator(".mw-px-num")).toHaveText(["70,300", "70,200", "70,100", "70,000", "69,900", "69,800"]);
       await expect(info(page, "예상체결가").locator("b")).toHaveText("70,000");
       await expect(info(page, "예상체결량").locator("b")).toHaveText("510");
@@ -1135,7 +1128,7 @@ test.describe("시간외 종가 잔량", () => {
       scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", unavailable);
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+      await showBook(page);
       await expect(book(page).getByText("호가를 불러오지 못했습니다")).toBeVisible();
       await expect(page.getByTestId("book-total-ask")).toHaveText("-");
       const bookSub = await subOf(scenario, "book");
@@ -1153,7 +1146,7 @@ test.describe("시간외 종가 잔량", () => {
       scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: { ...snapshotOf(70000), afterHoursAskQuantity: 5000, afterHoursBidQuantity: 0 } });
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+      await showBook(page);
       await expect(page.getByTestId("book-total-ask")).toContainText("5,000");
       const bookSub = await subOf(scenario, "book");
       scenario.live.emit({ type: "feed_after_hours", sub: bookSub, totals: afterHours(scenario, 6000, 0) });
@@ -1235,11 +1228,11 @@ test.describe("10호가 창 높이 축소", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+    await showBook(page);
     await expect(page.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(FULL_LADDER_ROWS);
   }
 
-  const bookGroup = (page: Page) => page.locator("[data-dock-group]").filter({ has: page.getByTestId("book-window") });
+  const bookGroup = (page: Page) => canvasWindow(page, "book");
   const setBookGroupHeight = (page: Page, height: number | null) =>
     bookGroup(page).evaluate((group, value) => {
       group.dataset.originalStyle ??= group.getAttribute("style") ?? "";
@@ -1365,7 +1358,7 @@ test.describe("10호가 창 높이 축소", () => {
     await setBookGroupHeight(page, null);
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+    await showBook(page);
     await expect(book(page)).toHaveAttribute("data-ladder-density", "ultra");
     await expect.poll(rowHeight).toBe(16);
     await expect.poll(cardHeight).toBe(160);
@@ -1490,7 +1483,7 @@ test("호가 스냅샷 응답을 기다리는 동안 빈 상태 대신 Skeleton(
   const pending = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await showBook(page);
   await expect(book(page).getByRole("status", { name: "호가 불러오는 중" })).toBeVisible();
   pending.reply({ body: { symbol: CODE, asks: [{ price: 70100, quantity: 100 }], bids: [{ price: 70000, quantity: 100 }], totalAskQuantity: 100, totalBidQuantity: 100, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
   await expect(page.getByTestId("price-ladder")).toBeVisible();

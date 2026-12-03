@@ -316,14 +316,12 @@ for (const height of [860, 360, 300, 240]) {
   }
 }
 
-test("관심종목 창이 낮고 떠 있어도 패널은 넘치지 않고 목록 칸만 줄어든다", async ({ scenario, page }) => {
+test("관심종목 창이 낮아도 패널은 넘치지 않고 목록 칸만 줄어든다", async ({ scenario, page }) => {
   await seedCrowded(scenario, false);
   await page.setViewportSize({ width: 1440, height: 360 });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("tab", { name: "관심종목" }).press("Shift+F10");
-  await page.getByRole("menuitem", { name: "띄우기", exact: true }).click();
-  await expect(page.locator('[data-dock-float="watchlist"]')).toBeVisible();
+  await expect(page.locator('[data-canvas-window="watchlist"]')).toBeVisible();
   expect(await overflowOf(page)).toBe(0);
   await expect(panel(page).getByRole("button", { name: "관심종목에 넣기" })).toBeInViewport();
 });
