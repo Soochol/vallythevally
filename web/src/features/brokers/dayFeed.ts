@@ -237,8 +237,9 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
           emit({ ...current, failed: false, downReason: null });
         }
       } else if (event.type === "sub_error") {
-        if (current.mode === "live" && !current.failed) {
-          emit({ ...current, failed: true });
+        downReason = null;
+        if (current.mode === "live" && (!current.failed || current.downReason != null)) {
+          emit({ ...current, failed: true, downReason: null });
         }
       }
     });

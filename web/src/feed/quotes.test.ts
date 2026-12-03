@@ -3,6 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { MarketSocket, type QuoteEvent, type WatchRoute } from "../api/socket";
 import type { HubFeed } from "./client";
+import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef } from "./protocol";
 import { hubWatchRoute, indexQuote } from "./quotes";
 
@@ -157,5 +158,42 @@ describe("허브 관심종목 경로", () => {
     socket.routeWatch(null);
     expect(kospi.live).toBe(false);
     expect(restStopped).toBe(1);
+  });
+
+  test("무손실 숨김·복귀 뒤 캐시 하이드레이션이 와도 지수 baseCenti를 지우지 않고 후속 changeCenti:null 델타와 후발 탭을 정상 갱신한다", async () => {
+    const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
+    const day1 = Date.parse("2026-11-09T10:00:00+09:00");
+    const h = createConnectedFeedHarness();
+    const rest: WatchRoute = { watch: () => {}, stop: () => {} };
+    const emitted: QuoteEvent[] = [];
+    const route = hubWatchRoute(h.feed, rest);
+    route.watch(["IDX:001"], "combined", (event) => emitted.push(event));
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...INDEX, symbolId: 10, epoch: 11 });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 10, sequence: 1, body: { channel: "index", data: { atMs: day1, levelCenti: 250_000, changeCenti: 1_000, cumulativeVolume: 10 } } });
+    h.push({ kind: "delta", venue: "combined", symbol: 10, sequence: 2, body: { channel: "index", data: { atMs: day1 + 1_000, levelCenti: 251_000, changeCenti: null, cumulativeVolume: 20 } } });
+
+    h.hide();
+    h.show();
+    h.reply({ type: "subscribed", ...INDEX, symbolId: 12, epoch: 11 });
+    h.push({ kind: "delta", venue: "combined", symbol: 12, sequence: 3, body: { channel: "index", data: { atMs: day1 + 2_000, levelCenti: 252_000, changeCenti: null, cumulativeVolume: 30 } } });
+
+    expect(emitted.at(-1)).toEqual({
+      type: "quotes",
+      venue: "combined",
+      quotes: [{ symbol: "IDX:001", price: 2520, change: 30, changeRate: (3_000 / 249_000) * 100, volume: 30, t: Math.floor((day1 + 2_000) / 1000), source: "realtime", venue: null }],
+    });
+
+    const lateTab = h.addTab();
+    const lateEmitted: QuoteEvent[] = [];
+    hubWatchRoute(lateTab.feed, rest).watch(["IDX:001"], "combined", (event) => lateEmitted.push(event));
+    expect(lateEmitted).toEqual([
+      {
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "IDX:001", price: 2520, change: 30, changeRate: (3_000 / 249_000) * 100, volume: 30, t: Math.floor((day1 + 2_000) / 1000), source: "realtime", venue: null }],
+      },
+    ]);
   });
 });

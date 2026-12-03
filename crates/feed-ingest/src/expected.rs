@@ -91,10 +91,14 @@ impl ExpectedCarry {
         MarketData::Vi { reset: true, rows: self.vi_rows() }
     }
 
+    fn is_stale_day(&self, at: KstTime) -> bool {
+        self.day.is_some_and(|day| at.kst_date() < day)
+    }
+
     pub fn settle(&mut self, now: KstTime) -> Option<MarketData> {
         let today = now.kst_date();
         match self.day {
-            Some(day) if day != today => {
+            Some(day) if today > day => {
                 self.day = Some(today);
                 self.vi.clear();
                 self.last_expected.clear();
@@ -103,6 +107,7 @@ impl ExpectedCarry {
                 self.nxt_seen.clear();
                 return Some(MarketData::Vi { reset: true, rows: Vec::new() });
             }
+            Some(day) if today < day => return None,
             None => self.day = Some(today),
             Some(_) => {}
         }
@@ -124,6 +129,9 @@ impl ExpectedCarry {
     }
 
     pub fn on_tick(&mut self, code: StockCode, exchange: Option<Exchange>, hhmmss: TimeOfDay, received_at: KstTime) {
+        if self.is_stale_day(received_at) {
+            return;
+        }
         let Ok(at) = resolve_trade_time(received_at, hhmmss) else { return };
         if let Some(exchange) = exchange {
             if exchange == Exchange::Nxt {
@@ -134,6 +142,9 @@ impl ExpectedCarry {
     }
 
     pub fn on_vi(&mut self, signal: &ViSignal, received_at: KstTime) -> Option<MarketData> {
+        if self.is_stale_day(received_at) {
+            return None;
+        }
         let changed = match signal {
             ViSignal::Alert(alert) => self.vi.apply_alert(alert, received_at, BaseAfterRelease::Unknown).then_some((alert.code, alert.market)),
             ViSignal::Reading(reading) => self.vi.apply_reading(reading, received_at).then_some((reading.code, ViMarket::Krx)),
@@ -145,13 +156,18 @@ impl ExpectedCarry {
 
     pub fn on_vi_history(&mut self, alerts: &[ViAlert], now: KstTime) -> MarketData {
         let _ = self.settle(now);
-        for alert in alerts {
-            self.vi.apply_alert(alert, now, BaseAfterRelease::Unknown);
+        if !self.is_stale_day(now) {
+            for alert in alerts {
+                self.vi.apply_alert(alert, now, BaseAfterRelease::Unknown);
+            }
         }
         self.vi_snapshot(now)
     }
 
     pub fn on_book(&mut self, book: &BookSnapshot, received_at: KstTime) -> BookSnapshot {
+        if self.is_stale_day(received_at) {
+            return *book;
+        }
         let Symbol::Stock(code) = book.symbol else { return *book };
         if book.venue == Venue::Nxt && book.asks.iter().chain(&book.bids).any(Option::is_some) {
             self.nxt_seen.insert(code);
@@ -193,6 +209,9 @@ impl ExpectedCarry {
     }
 
     pub fn on_expected(&mut self, quote: &ExpectedQuote, received_at: KstTime) -> Vec<(BookSnapshot, KstTime)> {
+        if self.is_stale_day(received_at) {
+            return Vec::new();
+        }
         let Ok(at) = resolve_trade_time(received_at, quote.hhmmss) else { return Vec::new() };
         let Symbol::Stock(code) = quote.symbol else { return Vec::new() };
         let nxt_enabled = self.nxt_enabled(code);

@@ -4,9 +4,11 @@ import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason"
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { FrameKind } from "../api/generated/contract/FrameKind";
+import type { IndexState } from "../api/generated/contract/IndexState";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
 import type { ViFrame } from "../api/generated/contract/ViFrame";
 import type { ViRow } from "../api/generated/contract/ViRow";
+import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
@@ -84,6 +86,14 @@ function nextVi(cache: ViFrame | null, incoming: ViFrame): ViFrame {
   return { reset: true, rows: [...byKey.values()] };
 }
 
+function nextIndex(cache: IndexState | null, kind: FrameKind, incoming: IndexState): IndexState {
+  if (kind === "snapshot" || cache === null || incoming.changeCenti !== null || cache.changeCenti === null) return incoming;
+  if (kstDay(Math.floor(cache.atMs / 1000)) !== kstDay(Math.floor(incoming.atMs / 1000))) return incoming;
+  const baseCenti = cache.levelCenti - cache.changeCenti;
+  if (baseCenti <= 0) return incoming;
+  return { ...incoming, changeCenti: incoming.levelCenti - baseCenti };
+}
+
 export function nextFeedCache(cache: FeedBody | null, frame: { kind: FrameKind; body: FeedBody }): FeedBody {
   const { body } = frame;
   switch (body.channel) {
@@ -98,9 +108,10 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: FrameKind; 
     case "bars":
       if (frame.kind === "snapshot" || cache?.channel !== "bars") return body;
       return { channel: "bars", data: nextBars(cache.data, body.data) };
+    case "index":
+      return { channel: "index", data: nextIndex(cache?.channel === "index" ? cache.data : null, frame.kind, body.data) };
     case "book":
     case "quote":
-    case "index":
     case "brokers":
     case "after_hours":
       return body;
@@ -186,9 +197,22 @@ export class FeedHub {
       else this.ensureLink();
       return;
     }
-    if (stream.epoch !== null) port.post({ type: "event", event: { type: "subscribed", stream: ref } });
-    const frame = cachedFrame(stream);
-    if (frame !== null) port.post({ type: "event", event: { type: "frame", stream: ref, frame } });
+    if (stream.epoch !== null) {
+      port.post({ type: "event", event: { type: "subscribed", stream: ref } });
+      const frame = cachedFrame(stream);
+      if (frame !== null) port.post({ type: "event", event: { type: "cache", stream: ref, frame } });
+    }
+  }
+
+  private anyTabWants(id: StreamId): boolean {
+    for (const tab of this.tabs.values()) if (tab.wants.has(id)) return true;
+    return false;
+  }
+
+  private deleteWireKey(id: StreamId, stream: Upstream): void {
+    if (stream.symbolId === null) return;
+    const key = wireKey(stream.ref.channel, stream.ref.venue, stream.symbolId);
+    if (this.bySymbolId.get(key) === id) this.bySymbolId.delete(key);
   }
 
   private unwatch(id: StreamId, keepCursor: boolean): void {
@@ -196,14 +220,19 @@ export class FeedHub {
     if (!stream) return;
     stream.watchers = Math.max(0, stream.watchers - 1);
     if (stream.watchers > 0) return;
-    stream.limitNotified = false;
     if (!keepCursor) {
       stream.cursor = null;
       stream.cache = null;
+      stream.limitNotified = false;
+    } else if (!this.anyTabWants(id)) {
+      stream.limitNotified = false;
     }
     if (stream.sent && this.link.kind === "socket" && this.link.open) this.send({ type: "unsubscribe", channel: stream.ref.channel, venue: stream.ref.venue, symbol: stream.ref.symbol });
+    this.deleteWireKey(id, stream);
     stream.sent = false;
-    if (stream.cursor === null) this.streams.delete(id);
+    stream.epoch = null;
+    stream.symbolId = null;
+    if (stream.cursor === null && !stream.limitNotified) this.streams.delete(id);
   }
 
   private subscribe(stream: Upstream): void {
@@ -327,10 +356,10 @@ export class FeedHub {
           ? { type: "link", stream: stream.ref, live: false, atMs, reason: "connection_limit" }
           : { type: "link", stream: stream.ref, live: false, atMs };
         this.emit(stream.ref, event);
-      } else {
+      } else if (stream.watchers > 0 || !this.anyTabWants(id)) {
         stream.limitNotified = false;
       }
-      if (stream.watchers === 0) this.streams.delete(id);
+      if (stream.watchers === 0 && !stream.limitNotified) this.streams.delete(id);
     }
     this.link = { kind: "idle" };
     this.broadcast({ type: "socket", open: false });
@@ -351,25 +380,34 @@ export class FeedHub {
     }
     switch (message.type) {
       case "subscribed": {
-        const stream = this.streams.get(streamId(message));
+        const id = streamId(message);
+        const stream = this.streams.get(id);
         if (!stream || !stream.sent) return;
         if (stream.cursor && stream.cursor.epoch !== message.epoch) {
           stream.cursor = null;
           stream.cache = null;
         }
+        this.deleteWireKey(id, stream);
         stream.epoch = message.epoch;
         stream.symbolId = message.symbolId;
         stream.limitNotified = false;
-        this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), streamId(message));
+        this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), id);
         this.emit(stream.ref, { type: "subscribed", stream: stream.ref });
         const frame = cachedFrame(stream);
-        if (frame !== null) this.emit(stream.ref, { type: "frame", stream: stream.ref, frame });
+        if (frame !== null) this.emit(stream.ref, { type: "cache", stream: stream.ref, frame });
         return;
       }
       case "rejected": {
-        const stream = this.streams.get(streamId(message));
+        const id = streamId(message);
+        const stream = this.streams.get(id);
         if (!stream || !stream.sent) return;
+        this.deleteWireKey(id, stream);
         stream.sent = false;
+        stream.epoch = null;
+        stream.symbolId = null;
+        stream.cursor = null;
+        stream.cache = null;
+        stream.limitNotified = false;
         this.emit(stream.ref, { type: "rejected", stream: stream.ref, reason: message.reason });
         return;
       }

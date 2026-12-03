@@ -121,7 +121,7 @@ describe("탭 여럿이 소켓 하나를 나눈다", () => {
     expect(socket().sent).toHaveLength(1);
     const [subscribed, frame] = b.events();
     expect(subscribed?.type).toBe("subscribed");
-    expect(frame).toMatchObject({ type: "frame", frame: { kind: "snapshot", sequence: 2, body: { channel: "trades", data: [{ price: 70_000 }, { price: 70_100 }] } } });
+    expect(frame).toMatchObject({ type: "cache", frame: { kind: "snapshot", sequence: 2, body: { channel: "trades", data: [{ price: 70_000 }, { price: 70_100 }] } } });
   });
 
   test("입장권을 줄 탭이 떠나면 다른 탭에 다시 묻는다", () => {
@@ -195,8 +195,8 @@ describe("확장 채널 캐시", () => {
     const b = new Tab();
     state(b, true, [PROGRAM]);
     const snapshot = b.events()[1];
-    expect(snapshot?.type).toBe("frame");
-    if (snapshot?.type === "frame" && snapshot.frame.body.channel === "program") {
+    expect(snapshot?.type).toBe("cache");
+    if (snapshot?.type === "cache" && snapshot.frame.body.channel === "program") {
       expect(snapshot.frame.kind).toBe("snapshot");
       expect(snapshot.frame.body.data).toHaveLength(RECENT_PROGRAM_ROWS);
       expect(snapshot.frame.body.data[0]?.price).toBe(70_003);
@@ -215,7 +215,7 @@ describe("확장 채널 캐시", () => {
     const b = new Tab();
     state(b, true, [VI]);
     expect(b.events()[1]).toEqual({
-      type: "frame",
+      type: "cache",
       stream: VI,
       frame: {
         kind: "snapshot",
@@ -236,7 +236,7 @@ describe("확장 채널 캐시", () => {
     const c = new Tab();
     state(c, true, [VI]);
     expect(c.events()[1]).toEqual({
-      type: "frame",
+      type: "cache",
       stream: VI,
       frame: {
         kind: "snapshot",
@@ -271,12 +271,38 @@ describe("확장 채널 캐시", () => {
 
     const b = new Tab();
     state(b, true, [INDEX, BROKERS, AFTER]);
-    const frames = b.events().filter((e) => e.type === "frame").map((e) => e.frame.body);
+    const frames = b.events().filter((e) => e.type === "cache").map((e) => e.frame.body);
     expect(frames).toEqual([
       { channel: "index", data: { atMs: 2_000, levelCenti: 251_000, changeCenti: 200, cumulativeVolume: 20 } },
       { channel: "brokers", data: { atMs: 3_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 5 }], foreignNet: 10, foreignChange: null } },
       { channel: "after_hours", data: { atMs: 4_000, totalAsk: 123, totalBid: 456 } },
     ]);
+  });
+
+  test("지수 델타에 changeCenti가 비어 있어도 같은 날 직전 스냅샷 기준가로 changeCenti를 보존해 캐시한다", () => {
+    const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
+    const day1 = Date.parse("2026-11-09T10:00:00+09:00");
+    const day2 = Date.parse("2026-11-10T09:00:01+09:00");
+    const a = new Tab();
+    state(a, true, [INDEX]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...INDEX, symbolId: 10, epoch: 11 });
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 10, sequence: 1, body: { channel: "index", data: { atMs: day1, levelCenti: 250_000, changeCenti: 1_000, cumulativeVolume: 10 } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 10, sequence: 2, body: { channel: "index", data: { atMs: day1 + 1_000, levelCenti: 251_500, changeCenti: null, cumulativeVolume: 20 } } });
+    const b = new Tab();
+    state(b, true, [INDEX]);
+    expect(b.events()[1]).toMatchObject({
+      type: "cache",
+      frame: { body: { channel: "index", data: { atMs: day1 + 1_000, levelCenti: 251_500, changeCenti: 2_500, cumulativeVolume: 20 } } },
+    });
+
+    socket().frame({ kind: "delta", venue: "combined", symbol: 10, sequence: 3, body: { channel: "index", data: { atMs: day2, levelCenti: 255_000, changeCenti: null, cumulativeVolume: 30 } } });
+    const c = new Tab();
+    state(c, true, [INDEX]);
+    expect(c.events()[1]).toMatchObject({
+      type: "cache",
+      frame: { body: { channel: "index", data: { atMs: day2, levelCenti: 255_000, changeCenti: null, cumulativeVolume: 30 } } },
+    });
   });
 });
 
@@ -415,10 +441,11 @@ describe("끊김과 이어 받기", () => {
     expect(socket().sent.at(-1)).toEqual({ type: "subscribe", ...TRADES, resumeAfter: 6, resumeEpoch: 11 });
     socket().frame(trades(7, 70_200));
     socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().frame(trades(6, 70_100));
     socket().frame(trades(7, 70_200));
     socket().frame(trades(8, 70_300));
-    const deltas = a.events().flatMap((e) => (e.type === "frame" && e.frame.kind === "delta" ? [e.frame.sequence] : []));
-    expect(deltas).toEqual([6, 7, 8]);
+    const sequences = a.events().flatMap((e) => (e.type === "frame" ? [e.frame.sequence] : []));
+    expect(sequences).toEqual([5, 6, 7, 8]);
   });
 
   test("창을 닫아 원하지 않게 된 스트림은 다음 구독 때 이어 받지 않는다", () => {
@@ -499,7 +526,7 @@ describe("끊김과 이어 받기", () => {
     const b = new Tab();
     state(b, true, [VI]);
     expect(b.events().at(-1)).toEqual({
-      type: "frame",
+      type: "cache",
       stream: VI,
       frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [rowA] } } },
     });
@@ -508,13 +535,13 @@ describe("끊김과 이어 받기", () => {
     const c = new Tab();
     state(c, true, [VI]);
     expect(c.events().at(-1)).toEqual({
-      type: "frame",
+      type: "cache",
       stream: VI,
       frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 2, body: { channel: "vi", data: { reset: true, rows: [rowA, rowB] } } },
     });
   });
 
-  test("4029 백오프 뒤 재시도가 티켓 실패나 비-4029 종료로 일반 재시도로 바뀌면 connection_limit 사유를 지운다", () => {
+  test("4029 백오프 뒤 재시도가 입장권 실패나 비-4029 종료로 일반 재시도로 바뀌면 connection_limit 사유를 지운다", () => {
     const a = new Tab();
     state(a, true, [TRADES]);
     openWith(a);
@@ -535,6 +562,59 @@ describe("끊김과 이어 받기", () => {
     hub.receive(a, { type: "ticket", grant: { url: "wss://rt.example/v1/feed", ticket: "t-next" } });
     socket().on.close(1006, "");
     expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+  });
+
+  test("4029 백오프 중 탭이 숨겨졌다가 60초 뒤 복귀해 일반 재시도로 전환해도 connection_limit 사유를 지운다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+
+    state(a, false, [TRADES]);
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    state(a, true, [TRADES]);
+    expect(a.ticketAsks()).toBe(2);
+    hub.receive(a, { type: "ticket", grant: null });
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+
+    advance(RECONNECT_DELAYS_MS[0]);
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    state(a, false, [TRADES]);
+    advance(CONNECTION_LIMIT_RETRY_MS);
+    state(a, true, [TRADES]);
+    hub.receive(a, { type: "ticket", grant: { url: URL_BASE, ticket: "t-next" } });
+    socket().on.close(1006, "");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+  });
+
+  test("재구독 응답 전이나 거절 뒤에 합류한 탭에는 선행 subscribed와 낡은 캐시를 보내지 않는다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().frame(trades(5, 70_000, "snapshot"));
+
+    state(a, false, [TRADES]);
+    state(a, true, [TRADES]);
+    const b = new Tab();
+    state(b, true, [TRADES]);
+    expect(b.events()).toEqual([]);
+
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 9, epoch: 11 });
+    expect(b.events()).toEqual([
+      { type: "subscribed", stream: TRADES },
+      { type: "cache", stream: TRADES, frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 5, body: { channel: "trades", data: [{ atMs: 5_000, price: 70_000, quantity: 1, side: "buy", venue: "unknown" }] } } },
+    ]);
+
+    state(a, false, [TRADES]);
+    state(b, false, [TRADES]);
+    state(a, true, [TRADES]);
+    socket().reply({ type: "rejected", ...TRADES, reason: "subscription_limit" });
+    const c = new Tab();
+    state(c, true, [TRADES]);
+    expect(c.events()).toEqual([]);
   });
 
   test("탭 A가 bye로 떠난 뒤 열린 새 탭 B가 동일 epoch subscribed만 받아도 캐시 스냅샷을 수신한다", () => {
@@ -563,7 +643,7 @@ describe("끊김과 이어 받기", () => {
     socket().reply({ type: "subscribed", ...BROKERS, symbolId: 14, epoch: 11 });
     expect(b.events()).toEqual([
       { type: "subscribed", stream: BROKERS },
-      { type: "frame", stream: BROKERS, frame: { kind: "snapshot", venue: "combined", symbol: 14, sequence: 1, body } },
+      { type: "cache", stream: BROKERS, frame: { kind: "snapshot", venue: "combined", symbol: 14, sequence: 1, body } },
     ]);
   });
 });

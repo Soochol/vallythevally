@@ -78,7 +78,7 @@ export class HubFeed {
   private replay(want: Want, handler: (event: HubEvent) => void): void {
     if (want.rejected !== null && want.handlers.has(handler)) handler(want.rejected);
     if (want.subscribed && want.handlers.has(handler)) handler({ type: "subscribed", stream: want.ref });
-    if (want.snapshot !== null && want.handlers.has(handler)) handler({ type: "frame", stream: want.ref, frame: want.snapshot });
+    if (want.snapshot !== null && want.handlers.has(handler)) handler({ type: "cache", stream: want.ref, frame: want.snapshot });
     if (want.link !== null && !want.link.live && want.handlers.has(handler)) handler(want.link);
   }
 
@@ -111,10 +111,11 @@ export class HubFeed {
         } else if (event.type === "rejected") {
           want.subscribed = false;
           want.rejected = event;
+          want.link = null;
           want.snapshot = null;
         } else if (event.type === "link") {
           want.link = event;
-        } else if (event.type === "frame") {
+        } else if (event.type === "frame" || event.type === "cache") {
           const body = nextFeedCache(want.snapshot?.body ?? null, event.frame);
           want.snapshot = { ...event.frame, kind: "snapshot", body };
         }

@@ -52,10 +52,10 @@ export function hubWatchRoute(feed: Pick<HubFeed, "subscribe">, rest: WatchRoute
         let baseCenti: number | undefined;
         let baseDay: number | null = null;
         const stop = feed.subscribe({ channel: "index", venue: "combined", symbol: code }, (event) => {
-          if (event.type !== "frame" || event.frame.body.channel !== "index") return;
+          if ((event.type !== "frame" && event.type !== "cache") || event.frame.body.channel !== "index") return;
           const data = event.frame.body.data;
           const day = kstDay(Math.floor(data.atMs / 1000));
-          if (event.frame.kind === "snapshot" || (baseDay !== null && baseDay !== day)) {
+          if ((event.type === "frame" && event.frame.kind === "snapshot") || (baseDay !== null && baseDay !== day)) {
             baseCenti = undefined;
           }
           baseDay = day;

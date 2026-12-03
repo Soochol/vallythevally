@@ -18,6 +18,7 @@ export const streamId = (stream: StreamRef): StreamId => `${stream.channel}|${st
 export type HubEvent =
   | { readonly type: "subscribed"; readonly stream: StreamRef }
   | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: FeedFrame }
+  | { readonly type: "cache"; readonly stream: StreamRef; readonly frame: FeedFrame }
   | { readonly type: "rejected"; readonly stream: StreamRef; readonly reason: FeedRejectReason }
   | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason };
 

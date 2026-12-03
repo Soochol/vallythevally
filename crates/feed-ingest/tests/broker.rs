@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
@@ -199,15 +200,17 @@ fn demand_becomes_one_registration_per_symbol_and_kind() {
 struct Recording {
     desired: watch::Sender<DesiredFeeds>,
     histories: Mutex<VecDeque<Option<Vec<ViAlert>>>>,
+    answered: AtomicBool,
+    forgotten: AtomicUsize,
 }
 
 impl Recording {
     fn new(desired: watch::Sender<DesiredFeeds>) -> Recording {
-        Recording { desired, histories: Mutex::new(VecDeque::new()) }
+        Recording { desired, histories: Mutex::new(VecDeque::new()), answered: AtomicBool::new(false), forgotten: AtomicUsize::new(0) }
     }
 
     fn with_histories(desired: watch::Sender<DesiredFeeds>, histories: impl IntoIterator<Item = Option<Vec<ViAlert>>>) -> Recording {
-        Recording { desired, histories: Mutex::new(histories.into_iter().collect()) }
+        Recording { desired, histories: Mutex::new(histories.into_iter().collect()), answered: AtomicBool::new(false), forgotten: AtomicUsize::new(0) }
     }
 }
 
@@ -225,8 +228,16 @@ impl MarketStream for Recording {
     }
 
     fn vi_history(&self) -> Option<ViHistory> {
+        if self.answered.swap(true, Ordering::SeqCst) {
+            return None;
+        }
         let next = self.histories.lock().unwrap().pop_front()?;
         Some(Box::pin(async move { next }))
+    }
+
+    fn forget_vi_history(&self) {
+        self.answered.store(false, Ordering::SeqCst);
+        self.forgotten.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -932,4 +943,148 @@ fn kst_day_rollover_clears_nxt_seen_so_delisted_stock_stops_routing_to_nxt() {
         !events.iter().any(|event| matches!(event, SessionEvent::Data(MarketData::Book { venue: FeedVenue::Nxt, .. }))),
         "전날 nxt_seen이 다음 날까지 남아 NXT로 라우팅되면 안 된다: {events:?}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn forward_periodic_tick_clamps_clock_to_last_at_and_never_reverts_day_or_wipes_vi() {
+    let day1_late = KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(23, 59, 50).unwrap());
+    let day2 = KstDate::new(2026, 12, 1).unwrap();
+    let day2_open = KstTime::from_kst_civil(day2, TimeOfDay::hms(9, 5, 1).unwrap());
+    let clock = Clock::frozen(day1_late);
+    let (stream_tx, stream_rx) = mpsc::channel(16);
+    let (events, mut received) = mpsc::channel(16);
+    let vi_snapshot = Arc::new(Notify::new());
+    let stream = Arc::new(Recording::new(watch::channel(DesiredFeeds::new()).0));
+    let task = forward(KeyName("live".into()), stream, stream_rx, events, Normalizer::default(), vi_snapshot.clone(), clock.clone());
+
+    let alert = vi_alert("005930", SourceViMarket::Krx, (9, 5, 0), None);
+    stream_tx.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: day2_open }).await.unwrap();
+    let first = received.recv().await.unwrap();
+    assert!(matches!(first, (_, SessionEvent::Data(MarketData::Vi { reset: false, ref rows })) if rows.len() == 1 && rows[0].active));
+
+    clock.jump(5);
+    sleep(Duration::from_millis(10)).await;
+    assert!(received.try_recv().is_err(), "시계가 전날이어도 5초 정산이 전날로 되돌리며 VI reset을 내면 안 된다");
+
+    vi_snapshot.notify_one();
+    let snap = received.recv().await.unwrap();
+    assert!(matches!(snap, (_, SessionEvent::Data(MarketData::Vi { reset: true, ref rows })) if rows.len() == 1 && rows[0].code == "005930" && rows[0].active));
+
+    drop(stream_tx);
+    task.await.unwrap();
+}
+
+#[test]
+fn settle_monotonic_day_rollover_ignores_delayed_previous_day_events_and_keeps_day2_vi() {
+    let mut normalizer = Normalizer::default();
+    let day1_late = KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(23, 59, 59).unwrap());
+    let day2 = KstDate::new(2026, 12, 1).unwrap();
+    let day2_at = |h, m, s| KstTime::from_kst_civil(day2, TimeOfDay::hms(h, m, s).unwrap());
+
+    assert_eq!(normalizer.settle(day2_at(9, 0, 1)), None);
+    let day2_alert = vi_alert("005930", SourceViMarket::Krx, (9, 5, 0), None);
+    let emitted = normalizer.push(StreamEvent::Vi { signal: ViSignal::Alert(day2_alert), received_at: day2_at(9, 5, 1) });
+    assert!(matches!(&emitted[..], [SessionEvent::Data(MarketData::Vi { reset: false, rows })] if rows.len() == 1 && rows[0].active));
+
+    let delayed_day1_alert = vi_alert("000660", SourceViMarket::Krx, (15, 20, 0), None);
+    assert!(normalizer.push(StreamEvent::Vi { signal: ViSignal::Alert(delayed_day1_alert), received_at: day1_late }).is_empty());
+    assert_eq!(normalizer.settle(day1_late), None);
+    assert_eq!(normalizer.settle(day2_at(9, 5, 5)), None);
+
+    let snapshot = normalizer.vi_snapshot(day2_at(9, 5, 6));
+    assert!(
+        matches!(snapshot, MarketData::Vi { reset: true, ref rows } if rows.len() == 1 && rows[0].code == "005930" && rows[0].active),
+        "전날 지연 이벤트 뒤에도 2일차 VI 보드가 보존되어야 한다: {snapshot:?}"
+    );
+}
+
+#[test]
+fn delayed_previous_day_nxt_tick_after_rollover_does_not_leak_nxt_seen_into_day2() {
+    let listing = NxtListing::default();
+    let mut normalizer = Normalizer::new(BarWants::default(), listing);
+    let day1_late = KstTime::from_kst_civil(KstDate::new(2026, 11, 30).unwrap(), TimeOfDay::hms(23, 59, 59).unwrap());
+    let day2 = KstDate::new(2026, 12, 1).unwrap();
+    let day2_at = |h, m, s| KstTime::from_kst_civil(day2, TimeOfDay::hms(h, m, s).unwrap());
+
+    assert_eq!(normalizer.settle(day2_at(0, 0, 1)), None);
+
+    let delayed_nxt_tick = StreamEvent::Tick {
+        tick: RealTick {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(23, 59, 59).unwrap(),
+            price: won_price(71_500),
+            qty: Volume(1),
+            side: Some(stream::TradeSide::Buy),
+            exchange: Some(Exchange::Nxt),
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            day: None,
+        },
+        received_at: day1_late,
+    };
+    let _ = normalizer.push(delayed_nxt_tick);
+
+    let mut nxt_book = plain_book(Venue::Nxt, (15, 31, 0), None);
+    if let StreamEvent::Book { ref mut received_at, ref mut book } = nxt_book {
+        *received_at = day2_at(15, 31, 0);
+        book.asks = [None; stream::BOOK_DEPTH];
+    }
+    let _ = normalizer.push(nxt_book);
+
+    let expected = StreamEvent::Expected {
+        quote: ExpectedQuote {
+            symbol: Symbol::parse("005930").unwrap(),
+            hhmmss: TimeOfDay::hms(15, 32, 0).unwrap(),
+            price: won_price(71_600),
+            change_centi: 0,
+            expected_qty: Volume(50),
+        },
+        received_at: day2_at(15, 32, 0),
+    };
+    let events = normalizer.push(expected);
+    assert!(
+        !events.iter().any(|event| matches!(event, SessionEvent::Data(MarketData::Book { venue: FeedVenue::Nxt, .. }))),
+        "자정 롤오버 뒤 도착한 전날 NXT 체결이 2일차 nxt_seen으로 누수되면 안 된다: {events:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn down_and_halted_forget_vi_history_so_reconnect_backfills_missed_vi() {
+    let (stream_tx, stream_rx) = mpsc::channel(16);
+    let (events, mut received) = mpsc::channel(16);
+    let missed_during_down = vi_alert("005930", SourceViMarket::Krx, (10, 5, 0), None);
+    let missed_during_halted = vi_alert("000660", SourceViMarket::Krx, (10, 8, 0), None);
+    let stream = Arc::new(Recording::with_histories(
+        watch::channel(DesiredFeeds::new()).0,
+        [Some(Vec::new()), Some(vec![missed_during_down]), Some(vec![missed_during_down, missed_during_halted])],
+    ));
+    let clock = Clock::frozen(kst(9, 30, 0));
+    let task = forward(KeyName("spare".into()), stream.clone(), stream_rx, events, Normalizer::default(), Arc::new(Notify::new()), clock.clone());
+
+    stream_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Live)));
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Data(MarketData::Vi { reset: true, rows: Vec::new() }))));
+
+    stream_tx.send(StreamEvent::Down { at: kst(10, 0, 0) }).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
+    assert_eq!(stream.forgotten.load(Ordering::SeqCst), 1);
+
+    clock.jump(2160);
+    stream_tx.send(StreamEvent::Live { since: kst(10, 6, 0) }).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Live)));
+    let after_down = received.recv().await.unwrap();
+    assert!(matches!(after_down, (_, SessionEvent::Data(MarketData::Vi { reset: true, ref rows })) if rows.len() == 1 && rows[0].code == "005930"));
+
+    stream_tx.send(StreamEvent::Halted).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Blocked(BlockReason::AuthBlocked))));
+    assert_eq!(stream.forgotten.load(Ordering::SeqCst), 2);
+
+    clock.jump(180);
+    stream_tx.send(StreamEvent::Live { since: kst(10, 9, 0) }).await.unwrap();
+    assert_eq!(received.recv().await, Some((KeyName("spare".into()), SessionEvent::Live)));
+    let after_halted = received.recv().await.unwrap();
+    assert!(matches!(after_halted, (_, SessionEvent::Data(MarketData::Vi { reset: true, ref rows })) if rows.iter().any(|row| row.code == "000660")));
+
+    drop(stream_tx);
+    task.await.unwrap();
 }

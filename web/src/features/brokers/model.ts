@@ -153,7 +153,8 @@ export function appendSnapshots(
   for (const entry of mutableRows.values()) {
     if (entry.hasPresent) rows.push({ code: entry.code, name: entry.name, cells: entry.cells });
   }
-  return { grid: { times, gapBefore, rows, snapshots: nextSnapshots }, gapPending: false };
+  const gapPending = totalCols > oldCols ? false : state.gapPending;
+  return { grid: { times, gapBefore, rows, snapshots: nextSnapshots }, gapPending };
 }
 
 export const MAX_LIVE_BROKER_COLUMNS = 720;

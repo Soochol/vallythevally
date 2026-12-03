@@ -93,6 +93,7 @@ export class LegacyFeedEvents {
   private seen = false;
   private down = false;
   private resynced = false;
+  private lastBrokersAtMs: number | null = null;
 
   constructor(
     private readonly sub: string,
@@ -117,11 +118,28 @@ export class LegacyFeedEvents {
             ? { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs), reason: event.reason }
             : { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs) },
         );
+      case "cache": {
+        const body = event.frame.body;
+        if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
+        if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
+        if (body.channel === "brokers") {
+          if (this.lastBrokersAtMs !== null && body.data.atMs <= this.lastBrokersAtMs) return;
+          this.lastBrokersAtMs = body.data.atMs;
+          this.seen = true;
+          return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
+        }
+        if (body.channel === "trades" || body.channel === "program") this.seen = true;
+        return;
+      }
       case "frame": {
         const { frame } = event;
         const body = frame.body;
         if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
-        if (body.channel === "brokers") return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
+        if (body.channel === "brokers") {
+          this.lastBrokersAtMs = body.data.atMs;
+          this.seen = true;
+          return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
+        }
         if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
         if (body.channel !== "trades" && body.channel !== "program") return;
         if (frame.kind === "snapshot") {
@@ -161,7 +179,7 @@ export function hubFeedRoute(feed: HubFeed): FeedRoute {
       const stopPrimary = feed.subscribe({ channel: request.kind, venue, symbol: request.symbol }, (event) => events.receive(event));
       if (request.kind !== "book" || venue === "nxt") return stopPrimary;
       const stopAfterHours = feed.subscribe({ channel: "after_hours", venue: "combined", symbol: request.symbol }, (event) => {
-        if (event.type === "frame" && event.frame.body.channel === "after_hours") events.receive(event);
+        if ((event.type === "frame" || event.type === "cache") && event.frame.body.channel === "after_hours") events.receive(event);
       });
       return () => {
         stopPrimary();
@@ -205,10 +223,11 @@ export class MinuteStore {
   readonly minutes = new Map<number, MinuteBar>();
   coveredFromMs: number | null = null;
 
-  apply(kind: "snapshot" | "delta", data: MinuteBars): MinuteChange {
+  apply(kind: "snapshot" | "delta" | "cache", data: MinuteBars): MinuteChange {
     const known = this.coveredFromMs !== null;
-    const restart = known && (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs);
-    if (kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs) this.minutes.clear();
+    const reset = kind === "snapshot" || this.coveredFromMs !== data.coveredFromMs;
+    const restart = known && reset;
+    if (reset) this.minutes.clear();
     this.coveredFromMs = data.coveredFromMs;
     for (const bar of data.bars) this.minutes.set(bar.startMs, bar);
     const latest = this.latest();
@@ -534,8 +553,8 @@ export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBa
         const views = new Set<BarView>();
         const stop = feed.subscribe(ref, (event) => {
           if (event.type === "rejected") for (const view of [...views]) view.rejected(event.reason);
-          if (event.type !== "frame" || event.frame.body.channel !== "bars") return;
-          const change = store.apply(event.frame.kind, event.frame.body.data);
+          if ((event.type !== "frame" && event.type !== "cache") || event.frame.body.channel !== "bars") return;
+          const change = store.apply(event.type === "cache" ? "cache" : event.frame.kind, event.frame.body.data);
           for (const view of [...views]) view.update(store, change);
         });
         entry = { store, views, stop };

@@ -1,11 +1,23 @@
-use contract::SymbolCode;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use contract::device::DeviceKeyFingerprint;
 use contract::feed::*;
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, TicketSigner};
+use contract::{Broker, SymbolCode};
+use domain::{KstDate, KstTime, Price, StockCode, TimeOfDay};
 use feed_hub::{DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubConfig, Now, router, spawn_hub};
+use feed_ingest::broker::{BarWants, Normalizer, StreamSession, forward, serves};
+use feed_ingest::expected::NxtListing;
+use feed_ingest::{IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn as spawn_ingest};
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use server::clock::Clock;
+use server::kiwoom::stream::KiwoomSeats;
+use server::market_source::stream::{DesiredFeeds, MarketStream, SeatRules, StreamEvent};
+use server::market_source::vi::{ViAlert, ViDirection as SourceViDirection, ViHistory, ViMarket as SourceViMarket, ViSignal};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::time::{Duration, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -174,4 +186,186 @@ async fn closing_a_connection_returns_its_account_slot() {
 
     let mut next = connect(&running, &ticket).await.unwrap();
     assert!(matches!(subscribe_trades(&mut next).await, FeedServerMessage::Subscribed { .. }));
+}
+
+struct BackfillStream {
+    desired: watch::Sender<DesiredFeeds>,
+    histories: Mutex<VecDeque<Vec<ViAlert>>>,
+    answered: AtomicBool,
+}
+
+impl BackfillStream {
+    fn new(histories: impl IntoIterator<Item = Vec<ViAlert>>) -> BackfillStream {
+        BackfillStream {
+            desired: watch::channel(DesiredFeeds::new()).0,
+            histories: Mutex::new(histories.into_iter().collect()),
+            answered: AtomicBool::new(false),
+        }
+    }
+}
+
+impl MarketStream for BackfillStream {
+    fn seat_rules(&self) -> Arc<dyn SeatRules> {
+        Arc::new(KiwoomSeats)
+    }
+
+    fn set_desired(&self, desired: DesiredFeeds) {
+        self.desired.send_replace(desired);
+    }
+
+    fn watch_desired(&self) -> watch::Receiver<DesiredFeeds> {
+        self.desired.subscribe()
+    }
+
+    fn vi_history(&self) -> Option<ViHistory> {
+        if self.answered.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        let alerts = self.histories.lock().unwrap().pop_front()?;
+        Some(Box::pin(async move { Some(alerts) }))
+    }
+
+    fn forget_vi_history(&self) {
+        self.answered.store(false, Ordering::SeqCst);
+    }
+}
+
+struct FailoverFactory {
+    clock: Clock,
+    histories: Mutex<HashMap<String, Vec<Vec<ViAlert>>>>,
+    senders: Arc<Mutex<HashMap<String, mpsc::Sender<StreamEvent>>>>,
+}
+
+impl SessionFactory for FailoverFactory {
+    fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession> {
+        let (tx, rx) = mpsc::channel(64);
+        self.senders.lock().unwrap().insert(key.name.0.clone(), tx);
+        let histories = self.histories.lock().unwrap().remove(&key.name.0).unwrap_or_default();
+        let stream = Arc::new(BackfillStream::new(histories));
+        let wants = BarWants::default();
+        let vi_snapshot = Arc::new(Notify::new());
+        let normalizer = Normalizer::new(wants.clone(), NxtListing::default());
+        forward(key.name.clone(), stream.clone(), rx, events, normalizer, vi_snapshot.clone(), self.clock.clone());
+        Box::new(StreamSession::new(stream, wants, vi_snapshot))
+    }
+
+    fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
+        serves(key.broker, demand)
+    }
+}
+
+async fn next_vi_frame(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> ViFrame {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let message = socket.next().await.unwrap().unwrap();
+            if let Message::Binary(bytes) = message {
+                let frame = FeedFrame::decode(&bytes).unwrap();
+                if let FeedBody::Vi(vi) = frame.body {
+                    return vi;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn spare_key_reconnect_after_down_backfills_missed_vi_and_delivers_it_through_feed_hub_on_failover() {
+    let day = KstDate::new(2026, 11, 30).unwrap();
+    let kst = |h, m, s| KstTime::from_kst_civil(day, TimeOfDay::hms(h, m, s).unwrap());
+    let alert = ViAlert {
+        code: StockCode::parse("005930").unwrap(),
+        market: SourceViMarket::Krx,
+        direction: Some(SourceViDirection::Up),
+        trigger_price: Some(Price::from_centi(8_810_000).unwrap()),
+        static_base: Some(Price::from_centi(8_000_000).unwrap()),
+        triggered: TimeOfDay::hms(10, 5, 0).unwrap(),
+        released: None,
+    };
+
+    let clock = Clock::frozen(kst(9, 30, 0));
+    let senders = Arc::new(Mutex::new(HashMap::new()));
+    let mut histories = HashMap::new();
+    histories.insert("live".to_owned(), vec![Vec::new()]);
+    histories.insert("spare".to_owned(), vec![Vec::new(), vec![alert]]);
+    let factory = FailoverFactory { clock: clock.clone(), histories: Mutex::new(histories), senders: senders.clone() };
+
+    let (ingest_tx, ingest_rx) = mpsc::channel(64);
+    let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
+    let keys = vec![
+        KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 },
+        KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 },
+    ];
+    let (commands, _ingest_task) = spawn_ingest(IngestConfig::default(), keys, factory, ingest_tx);
+    let (hub_handle, _hub_task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
+    tokio::spawn(async move {
+        while let Some(demand) = demand_rx.recv().await {
+            if commands.send(IngestCommand::Demand(demand)).await.is_err() {
+                return;
+            }
+        }
+    });
+
+    let app = router(hub_handle, signer().public_key(), Fixed, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let live_tx = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(tx) = senders.lock().unwrap().get("live").cloned() {
+                return tx;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let spare_tx = senders.lock().unwrap().get("spare").cloned().unwrap();
+
+    live_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
+    spare_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
+
+    let request = format!("{base}/v1/feed?ticket={}", ticket(Audience::Rt, NOW)).into_client_request().unwrap();
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let subscribe = FeedClientMessage::Subscribe {
+        channel: FeedChannel::Vi,
+        venue: FeedVenue::Combined,
+        symbol: SymbolCode::parse(VI_STREAM_SYMBOL).unwrap(),
+        resume_after: None,
+        resume_epoch: None,
+    };
+    socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
+    let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    assert!(matches!(reply, Message::Text(text) if matches!(serde_json::from_str::<FeedServerMessage>(&text).unwrap(), FeedServerMessage::Subscribed { .. })));
+
+    let initial = next_vi_frame(&mut socket).await;
+    assert!(initial.reset && initial.rows.is_empty());
+
+    spare_tx.send(StreamEvent::Down { at: kst(10, 0, 0) }).await.unwrap();
+    clock.jump(2100);
+    live_tx.send(StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: kst(10, 5, 1) }).await.unwrap();
+    let triggered = next_vi_frame(&mut socket).await;
+    assert!(triggered.rows.iter().any(|row| row.code == "005930" && row.active));
+
+    clock.jump(60);
+    spare_tx.send(StreamEvent::Live { since: kst(10, 6, 0) }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    live_tx.send(StreamEvent::Halted).await.unwrap();
+    let takeover = timeout(Duration::from_secs(5), async {
+        loop {
+            let vi = next_vi_frame(&mut socket).await;
+            if vi.reset {
+                return vi;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        takeover.rows.iter().any(|row| row.code == "005930" && row.active),
+        "spare 키가 Down 뒤 재연결 시 VI 이력을 다시 백필해 승계 스냅샷에 005930을 포함해야 한다: {takeover:?}"
+    );
 }

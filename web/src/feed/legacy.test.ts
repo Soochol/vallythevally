@@ -1,10 +1,12 @@
 import { describe, expect, test, vi } from "vitest";
 import type { FeedEvent, SubEvent } from "../api/socket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
-import type { HubFeed } from "./client";
 import type { Bar } from "../api/generated/Bar";
+import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features/brokers/model";
+import type { HubFeed } from "./client";
+import { createConnectedFeedHarness } from "./feedTestHarness";
 import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./legacy";
-import type { HubEvent, StreamRef } from "./protocol";
+import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
 
@@ -561,5 +563,163 @@ describe("허브 분봉으로 일봉 이상 만들기", () => {
     expect(fetched).toEqual([BASE]);
     expect(got).toEqual([{ type: "subscribed", sub: "d1", seq: UNSEQUENCED_HUB_BAR, current: { t: KST_DAY / 1000, o: 69_000, h: 70_200, l: 69_000, c: 70_200, v: 12 } }]);
     expect(fetched).toHaveLength(1);
+  });
+});
+
+describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", () => {
+  test("bars는 무손실 숨김·복귀에서 120분 버퍼와 시드를 유지하고 링 유실 스냅샷에서만 resync를 1회 낸다", async () => {
+    const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
+    const h = createConnectedFeedHarness();
+    const seed: Bar = { t: KST_DAY / 1000, o: 69_000, h: 70_000, l: 69_000, c: 70_000, v: 10 };
+    let seedFetches = 0;
+    const route = hubBarRoute(
+      h.feed,
+      async () => {
+        seedFetches += 1;
+        return seed;
+      },
+      () => BASE + 90 * 60_000,
+    );
+    const minuteEvents: SubEvent[] = [];
+    const dayEvents: SubEvent[] = [];
+    route.subscribe({ symbol: "005930", venue: "combined", period: "60m" }, "m60", (event) => minuteEvents.push(event));
+    route.subscribe({ symbol: "005930", venue: "combined", period: "D" }, "d1", (event) => dayEvents.push(event));
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...BARS, symbolId: 1, epoch: 11 });
+
+    const initial = Array.from({ length: 60 }, (_, i) => minute(i, 70_000 + i, 1));
+    h.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: BASE, bars: initial } } });
+    for (let i = 60; i < 90; i++) {
+      h.push({ kind: "delta", venue: "combined", symbol: 1, sequence: i - 58, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(i, 70_000 + i, 1)] } } });
+    }
+    await h.flush();
+    expect(seedFetches).toBe(1);
+    expect(minuteEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(dayEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+
+    h.hide();
+    h.show();
+    h.reply({ type: "subscribed", ...BARS, symbolId: 4, epoch: 11 });
+    await h.flush();
+    expect(seedFetches).toBe(1);
+    expect(minuteEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(dayEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+
+    h.push({ kind: "delta", venue: "combined", symbol: 4, sequence: 32, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(120, 70_120, 1)] } } });
+    const confirmed = minuteEvents.filter((event): event is Extract<SubEvent, { type: "confirmed" }> => event.type === "confirmed").at(-1);
+    expect(confirmed?.bar.t).toBe(at(60));
+    expect(confirmed?.bar.v).toBe(30);
+
+    h.close(1006, "");
+    h.advance(RECONNECT_DELAYS_MS[0]);
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...BARS, symbolId: 7, epoch: 11 });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 7, sequence: 40, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(120, 70_120, 1)] } } });
+    await h.flush();
+    expect(seedFetches).toBe(2);
+    expect(minuteEvents.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(dayEvents.filter((event) => event.type === "resync")).toHaveLength(1);
+  });
+
+  test("trades와 program은 무손실 숨김·복귀에서 허위 resync를 내지 않고 링 유실 재연결에서도 resync를 1회만 낸다", async () => {
+    const TRADE_REF: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
+    const PROGRAM_REF: StreamRef = { channel: "program", venue: "combined", symbol: "005930" };
+    const h = createConnectedFeedHarness();
+    const route = hubFeedRoute(h.feed);
+    const tradeEvents: FeedEvent[] = [];
+    const programEvents: FeedEvent[] = [];
+    route.subscribe({ symbol: "005930", kind: "trades", venue: "combined" }, "t1", (event) => tradeEvents.push(event));
+    route.subscribe({ symbol: "005930", kind: "program" }, "p1", (event) => programEvents.push(event));
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADE_REF, symbolId: 1, epoch: 11 });
+    h.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 2, epoch: 11 });
+
+    const programRow = (sec: number) => ({
+      atMs: sec * 1_000,
+      price: 70_000,
+      sellQty: 1,
+      sellAmountMw: 1,
+      buyQty: 2,
+      buyAmountMw: 2,
+      netQty: 1,
+      netQtyChange: 1,
+      netAmountMw: 1,
+      netAmountChangeMw: 1,
+    });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [print(70_000, "buy")] } });
+    h.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "trades", data: [print(70_100, "buy")] } });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 2, sequence: 1, body: { channel: "program", data: [programRow(10)] } });
+    h.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 2, body: { channel: "program", data: [programRow(11)] } });
+
+    h.hide();
+    h.show();
+    h.reply({ type: "subscribed", ...TRADE_REF, symbolId: 3, epoch: 11 });
+    h.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 4, epoch: 11 });
+    h.push({ kind: "delta", venue: "combined", symbol: 3, sequence: 3, body: { channel: "trades", data: [print(70_200, "buy")] } });
+    h.push({ kind: "delta", venue: "combined", symbol: 4, sequence: 3, body: { channel: "program", data: [programRow(12)] } });
+    expect(tradeEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+    expect(programEvents.filter((event) => event.type === "resync")).toHaveLength(0);
+
+    h.close(1006, "");
+    h.advance(RECONNECT_DELAYS_MS[0]);
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADE_REF, symbolId: 5, epoch: 11 });
+    h.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 6, epoch: 11 });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 5, sequence: 9, body: { channel: "trades", data: [print(70_900, "buy")] } });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 6, sequence: 9, body: { channel: "program", data: [programRow(19)] } });
+    expect(tradeEvents.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(programEvents.filter((event) => event.type === "resync")).toHaveLength(1);
+  });
+
+  test("brokers는 끊김 뒤 동일 epoch 재연결 캐시에서 gapPending을 지우지 않고 새 스냅샷에 끊김 표시를 남긴다", async () => {
+    const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: "005930" };
+    const h = createConnectedFeedHarness();
+    const route = hubFeedRoute(h.feed);
+    let brokerState: BrokerState = EMPTY_BROKER_STATE;
+    route.subscribe({ symbol: "005930", kind: "brokers" }, "b1", (event) => {
+      if (event.type === "feed_brokers") brokerState = reduceBrokers(brokerState, { type: "snapshot", brokers: event.brokers });
+      else if (event.type === "feed_link") brokerState = reduceBrokers(brokerState, { type: "link", live: event.live });
+      else if (event.type === "resync") brokerState = reduceBrokers(brokerState, { type: "resync" });
+    });
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...BROKERS, symbolId: 8, epoch: 11 });
+    const firstBody = {
+      channel: "brokers" as const,
+      data: { atMs: 1_000_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 50 }], foreignNet: 10, foreignChange: 10 },
+    };
+    h.push({ kind: "snapshot", venue: "combined", symbol: 8, sequence: 1, body: firstBody });
+    expect(brokerState.grid.times).toEqual([1_000]);
+
+    h.close(1006, "");
+    expect(brokerState.gapPending).toBe(true);
+
+    h.advance(RECONNECT_DELAYS_MS[0]);
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...BROKERS, symbolId: 9, epoch: 11 });
+    expect(brokerState.gapPending).toBe(true);
+
+    const lateTab = h.addTab();
+    const lateEvents: FeedEvent[] = [];
+    hubFeedRoute(lateTab.feed).subscribe({ symbol: "005930", kind: "brokers" }, "b2", (event) => lateEvents.push(event));
+    expect(lateEvents.some((event) => event.type === "feed_brokers")).toBe(true);
+
+    h.push({
+      kind: "delta",
+      venue: "combined",
+      symbol: 9,
+      sequence: 2,
+      body: {
+        channel: "brokers",
+        data: { atMs: 1_060_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 80, changeQty: 30 }], foreignNet: 20, foreignChange: 10 },
+      },
+    });
+    expect(brokerState.grid.times).toEqual([1_000, 1_060]);
+    expect(brokerState.grid.gapBefore).toEqual([false, true]);
   });
 });

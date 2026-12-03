@@ -420,6 +420,7 @@ pub fn forward<S: MarketStream>(
                 biased;
                 () = vi_snapshot.notified() => {
                     let now = last_at.map_or_else(|| clock.now(), |seen| seen.max(clock.now()));
+                    last_at = Some(now);
                     if events.send((name.clone(), SessionEvent::Data(normalizer.vi_snapshot(now)))).await.is_err() {
                         return;
                     }
@@ -433,6 +434,9 @@ pub fn forward<S: MarketStream>(
                         StreamEvent::Live { since } => Some(*since),
                         _ => None,
                     };
+                    if matches!(event, StreamEvent::Down { .. } | StreamEvent::Halted) {
+                        stream.forget_vi_history();
+                    }
                     for normalized in normalizer.push(event) {
                         if events.send((name.clone(), normalized)).await.is_err() {
                             return;
@@ -451,6 +455,7 @@ pub fn forward<S: MarketStream>(
                 }
                 Some((alerts, since)) = vi_rx.recv() => {
                     let now = last_at.map_or_else(|| clock.now().max(since), |seen| seen.max(clock.now()).max(since));
+                    last_at = Some(now);
                     if now.kst_date() != since.kst_date() {
                         continue;
                     }
@@ -460,8 +465,10 @@ pub fn forward<S: MarketStream>(
                     }
                 }
                 () = clock.sleep_until(next_tick) => {
-                    let now = clock.now();
-                    next_tick = now.plus_secs(VI_SETTLE_TICK_SECS);
+                    let clock_now = clock.now();
+                    next_tick = clock_now.plus_secs(VI_SETTLE_TICK_SECS);
+                    let now = last_at.map_or(clock_now, |seen| seen.max(clock_now));
+                    last_at = Some(now);
                     if let Some(vi) = normalizer.settle(now)
                         && events.send((name.clone(), SessionEvent::Data(vi))).await.is_err()
                     {

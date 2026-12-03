@@ -1257,6 +1257,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "contract",
+ "domain",
  "feed-ingest",
  "futures-util",
  "serde",
