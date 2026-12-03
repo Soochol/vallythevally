@@ -2826,15 +2826,76 @@ pub struct StockProgramDailyDay {
     pub net_buy_qty: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum ScreenPeriod {
+    #[serde(rename = "1m")]
+    M1,
+    #[serde(rename = "3m")]
+    M3,
+    #[serde(rename = "5m")]
+    M5,
+    #[serde(rename = "10m")]
+    M10,
+    #[serde(rename = "15m")]
+    M15,
+    #[serde(rename = "30m")]
+    M30,
+    #[serde(rename = "60m")]
+    M60,
     #[serde(rename = "D")]
     Day,
     #[serde(rename = "W")]
     Week,
     #[serde(rename = "M")]
     Month,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MinuteBarMode {
+    #[default]
+    Confirmed,
+    Current,
+}
+
+impl MinuteBarMode {
+    fn is_default(&self) -> bool {
+        matches!(self, MinuteBarMode::Confirmed)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MinuteSession {
+    PreOpen,
+    Open,
+    ClosingAuction,
+    Closed,
+    Holiday,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MinutePeriodBasis {
+    pub period: ScreenPeriod,
+    pub bar_start: UnixSeconds,
+    pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerMinuteBasis {
+    pub session: MinuteSession,
+    pub periods: Vec<MinutePeriodBasis>,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3019,6 +3080,7 @@ pub enum Condition {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Screen {
     pub id: String,
@@ -3026,6 +3088,9 @@ pub struct Screen {
     pub markets: Vec<Market>,
     pub exclude: Vec<ExcludeKind>,
     pub conditions: Vec<Condition>,
+    #[serde(default, skip_serializing_if = "MinuteBarMode::is_default")]
+    #[ts(as = "Option<MinuteBarMode>", optional)]
+    pub minute_bars: MinuteBarMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3045,6 +3110,9 @@ pub struct ScreenerResult {
     pub missing_summary: u32,
     pub universe: u32,
     pub excluded: ScreenerExcluded,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub minute_basis: Option<ScreenerMinuteBasis>,
     pub rows: Vec<ScreenerRow>,
 }
 
@@ -3055,6 +3123,9 @@ pub struct ScreenerExcluded {
     pub listed_too_short: u32,
     pub history_short: u32,
     pub unconfirmed: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    #[ts(as = "Option<u32>", optional)]
+    pub minute_uncovered: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3066,6 +3137,9 @@ pub struct ScreenerRow {
     pub close: f64,
     pub change_rate: Option<f64>,
     pub matched_date: KstDate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub matched_at: Option<UnixSeconds>,
     pub latest_bar_date: KstDate,
     pub provisional: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3223,6 +3297,7 @@ pub enum ApiErrorReason {
     OrdersOff,
     AccountChanged,
     UnsupportedBySource,
+    MinuteUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -4352,13 +4427,59 @@ mod tests {
             collection_completed_at: UnixSeconds(2),
             missing_summary: 3,
             universe: 3957,
-            excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2 },
-            rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None }],
+            excluded: ScreenerExcluded { listed_too_short: 14, history_short: 120, unconfirmed: 2, minute_uncovered: 0 },
+            minute_basis: None,
+            rows: vec![ScreenerRow { symbol: SymbolCode("005930".into()), name: "삼성전자".into(), close: 193_400.0, change_rate: None, matched_date: day(2026, 11, 9), matched_at: None, latest_bar_date: day(2026, 11, 10), provisional: true, traded_million_won: None, program_net_million_won: None, whale_net_million_won: None, vi_count: None }],
         };
         let result_json = json!({"asOf": "2026-11-10", "collectionStartedAt": 1, "collectionCompletedAt": 2, "missingSummary": 3, "universe": 3957, "excluded": {"listedTooShort": 14, "historyShort": 120, "unconfirmed": 2},
                                  "rows": [{"symbol": "005930", "name": "삼성전자", "close": 193_400.0, "changeRate": null, "matchedDate": "2026-11-09", "latestBarDate": "2026-11-10", "provisional": true}]});
         assert_eq!(serde_json::to_value(&result).unwrap(), result_json);
         assert_eq!(serde_json::from_value::<ScreenerResult>(result_json).unwrap(), result);
+
+        let minute_screen: Screen = serde_json::from_value(json!({
+            "id": "M1",
+            "name": "5분봉 급증",
+            "markets": [],
+            "exclude": [],
+            "minuteBars": "current",
+            "conditions": [{"kind": "surge", "period": "5m", "recentBars": 2, "field": "volume", "n": 20, "times": 3.0}]
+        })).unwrap();
+        assert_eq!(minute_screen.minute_bars, MinuteBarMode::Current);
+        assert_eq!(serde_json::to_value(&minute_screen).unwrap()["minuteBars"], json!("current"));
+
+        let minute_result = ScreenerResult {
+            as_of: day(2026, 12, 3),
+            collection_started_at: UnixSeconds(1),
+            collection_completed_at: UnixSeconds(2),
+            missing_summary: 0,
+            universe: 3960,
+            excluded: ScreenerExcluded { listed_too_short: 0, history_short: 3, unconfirmed: 0, minute_uncovered: 1362 },
+            minute_basis: Some(ScreenerMinuteBasis {
+                session: MinuteSession::Open,
+                periods: vec![MinutePeriodBasis { period: ScreenPeriod::M5, bar_start: UnixSeconds(1_796_260_800), confirmed: true }],
+            }),
+            rows: vec![ScreenerRow {
+                symbol: SymbolCode("005930".into()),
+                name: "삼성전자".into(),
+                close: 75_000.0,
+                change_rate: Some(1.5),
+                matched_date: day(2026, 12, 3),
+                matched_at: Some(UnixSeconds(1_796_260_800)),
+                latest_bar_date: day(2026, 12, 3),
+                provisional: true,
+                traded_million_won: Some(120_000),
+                program_net_million_won: None,
+                whale_net_million_won: None,
+                vi_count: None,
+            }],
+        };
+        let minute_result_json = serde_json::to_value(&minute_result).unwrap();
+        assert_eq!(minute_result_json["excluded"]["minuteUncovered"], json!(1362));
+        assert_eq!(minute_result_json["minuteBasis"]["session"], json!("open"));
+        assert_eq!(minute_result_json["minuteBasis"]["periods"][0]["period"], json!("5m"));
+        assert_eq!(minute_result_json["rows"][0]["matchedAt"], json!(1_796_260_800));
+        assert_eq!(serde_json::from_value::<ScreenerResult>(minute_result_json).unwrap(), minute_result);
+        assert_eq!(serde_json::to_value(ApiErrorReason::MinuteUnavailable).unwrap(), json!("minute_unavailable"));
 
         let status = ScreenerStatus {
             last_day: None,
@@ -4383,6 +4504,9 @@ mod tests {
 
     #[test]
     fn quarterly_and_yearly_bars_do_not_expand_screener_periods() {
+        for period in ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M"] {
+            assert!(serde_json::from_value::<ScreenPeriod>(json!(period)).is_ok(), "{period}");
+        }
         for period in ["Q", "Y"] {
             assert!(serde_json::from_value::<Period>(json!(period)).is_ok());
             assert!(serde_json::from_value::<ScreenPeriod>(json!(period)).is_err());

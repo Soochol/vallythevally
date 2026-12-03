@@ -98,6 +98,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
 | 조건 실행 | `POST /api/screener/run` | SR(스크리너 사본 `TIKK_API_SCREENER_DB` 켰을 때) | 연결됨 |
+| 분봉 조건 실행 | `POST /api/screener/run` (`1m`~`60m`) | SR(공용 자료 오늘 1분봉 `MinuteBook` + 닫힌 날 분봉 판 `minute-closed`, 확정 봉 단위 결과 재사용, 증권사 호출 없음) | 연결됨 |
 | 상태 | `GET /api/screener/status` | SR | 연결됨 |
 | 저장된 조건 | `/api/screens` | DOC `screens` | 연결됨 (공개 모드 웹 어댑터, 문서가 비면 빈 목록) |
 | 업데이트·취소 | `POST /api/screener/update`, `update/cancel` | 없음(운영자 작업) | 운영자·해당 없음 |

@@ -3,9 +3,10 @@ import type { KstDate } from "../api/generated/KstDate";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerResult } from "../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { runScreen } from "../api/screener";
-import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
+import { DEFAULT_SORT, hasPendingRefetch, isUpdating, type MinuteScreenPeriod, type ResultSort, type ScreenerExtraColumn } from "../lib/screener";
 
 interface CompletedRun {
   result: ScreenerResult;
@@ -17,7 +18,10 @@ export type ScreenRun =
   | ({ kind: "done"; screen: Screen; key: string } & CompletedRun)
   | { kind: "failed"; screen: Screen; key: string; shown: CompletedRun | null; error: ApiRequestError };
 
-export type Rerun = { kind: "new_day"; day: KstDate } | { kind: "store_changed" };
+export type Rerun =
+  | { kind: "new_day"; day: KstDate }
+  | { kind: "store_changed" }
+  | { kind: "minute_confirmed"; period: MinuteScreenPeriod; barStart: UnixSeconds };
 
 interface SeenStore {
   contents: string;
@@ -39,10 +43,12 @@ interface ScreenerState {
   extraColumns: readonly ScreenerExtraColumn[];
   hiddenAutoColumns: readonly ScreenerExtraColumn[];
   showBars: boolean;
+  followMinutePeriod: boolean;
   setSort(sort: ResultSort): void;
   toggleColumn(column: ScreenerExtraColumn, autoShown: boolean): void;
   resetColumns(): void;
   setShowBars(show: boolean): void;
+  setFollowMinutePeriod(follow: boolean): void;
   run(screen: Screen): Promise<void>;
   cancelAutoRerun(): void;
   seeStatus(status: ScreenerStatus): void;
@@ -54,7 +60,13 @@ const canonical = (value: unknown): unknown => {
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, field]) => [key, canonical(field)]));
 };
 
-export const screenKey = (screen: Screen) => JSON.stringify(canonical(screen));
+const normalizeScreen = (screen: Screen): Screen => {
+  if (screen.minuteBars !== "confirmed") return screen;
+  const { minuteBars: _defaultMode, ...rest } = screen;
+  return rest;
+};
+
+export const screenKey = (screen: Screen) => JSON.stringify(canonical(normalizeScreen(screen)));
 
 const matching = (run: ScreenRun | undefined, key: string) => (run?.key === key ? run : null);
 
@@ -95,6 +107,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     extraColumns: [],
     hiddenAutoColumns: [],
     showBars: true,
+    followMinutePeriod: true,
     setSort: (sort) => set({ sort }),
     toggleColumn: (column, autoShown) =>
       set((s) => {
@@ -114,6 +127,7 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
       }),
     resetColumns: () => set({ extraColumns: [], hiddenAutoColumns: [], showBars: true }),
     setShowBars: (showBars) => set({ showBars }),
+    setFollowMinutePeriod: (followMinutePeriod) => set({ followMinutePeriod }),
     cancelAutoRerun: () => set((s) => (s.autoRerunScreenId === null && s.autoRerunTarget === null ? s : { autoRerunScreenId: null, autoRerunTarget: null })),
     run: async (screen) => {
       const snapshot = structuredClone(screen);

@@ -10,10 +10,14 @@ import type { KstDate } from "../api/generated/KstDate";
 import type { MaMethod } from "../api/generated/MaMethod";
 import type { MaOrder } from "../api/generated/MaOrder";
 import type { Market } from "../api/generated/Market";
+import type { MinuteBarMode } from "../api/generated/MinuteBarMode";
+import type { MinutePeriodBasis } from "../api/generated/MinutePeriodBasis";
+import type { MinuteSession } from "../api/generated/MinuteSession";
 import type { RefetchMismatch } from "../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../api/generated/RefetchStatus";
 import type { Screen } from "../api/generated/Screen";
 import type { ScreenerExcluded } from "../api/generated/ScreenerExcluded";
+import type { ScreenerMinuteBasis } from "../api/generated/ScreenerMinuteBasis";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
 import type { ScreenerUpdate } from "../api/generated/ScreenerUpdate";
@@ -27,10 +31,49 @@ import { formatKstClockSeconds } from "../chart/time";
 import { MINUS } from "./format";
 import { endsWithFinalConsonant } from "./josa";
 
-export const PERIOD_NAME: Record<ScreenPeriod, string> = { D: "일봉", W: "주봉", M: "월봉" };
-export const UNIT: Record<ScreenPeriod, string> = { D: "일", W: "주", M: "개월" };
-const CURRENT_BAR: Record<ScreenPeriod, string> = { D: "당일", W: "이번 주", M: "이번 달" };
-export const PREV_BAR_COMPARE: Record<ScreenPeriod, string> = { D: "전일대비", W: "전주대비", M: "전월대비" };
+export type MinuteScreenPeriod = "1m" | "3m" | "5m" | "10m" | "15m" | "30m" | "60m";
+export type CalendarScreenPeriod = "D" | "W" | "M";
+
+export const MINUTE_PERIODS: readonly MinuteScreenPeriod[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"];
+export const CALENDAR_PERIODS: readonly CalendarScreenPeriod[] = ["D", "W", "M"];
+
+export const MINUTE_STEP: Record<MinuteScreenPeriod, number> = {
+  "1m": 1,
+  "3m": 3,
+  "5m": 5,
+  "10m": 10,
+  "15m": 15,
+  "30m": 30,
+  "60m": 60,
+};
+
+export const MINUTE_RETENTION: Record<MinuteScreenPeriod, { readonly bars: number; readonly days: number }> = {
+  "1m": { bars: 762, days: 2 },
+  "3m": { bars: 768, days: 6 },
+  "5m": { bars: 770, days: 10 },
+  "10m": { bars: 780, days: 20 },
+  "15m": { bars: 783, days: 29 },
+  "30m": { bars: 784, days: 56 },
+  "60m": { bars: 777, days: 111 },
+};
+
+export const isMinutePeriod = (period: ScreenPeriod): period is MinuteScreenPeriod =>
+  period !== "D" && period !== "W" && period !== "M";
+
+export const MINUTE_UNCOVERED_EXCLUDES: readonly ExcludeKind[] = ["etf", "etn", "reit", "infrastructure", "mutual_fund"];
+
+export const MINUTE_SESSION_LABEL: Record<MinuteSession, string> = {
+  pre_open: "장 전",
+  open: "장중",
+  closing_auction: "종가 단일가 중",
+  closed: "장 마감",
+  holiday: "휴장",
+};
+
+export const PERIOD_NAME: Record<ScreenPeriod, string> = { "1m": "1분봉", "3m": "3분봉", "5m": "5분봉", "10m": "10분봉", "15m": "15분봉", "30m": "30분봉", "60m": "60분봉", D: "일봉", W: "주봉", M: "월봉" };
+export const UNIT: Record<ScreenPeriod, string> = { "1m": "봉", "3m": "봉", "5m": "봉", "10m": "봉", "15m": "봉", "30m": "봉", "60m": "봉", D: "일", W: "주", M: "개월" };
+const CURRENT_BAR: Record<ScreenPeriod, string> = { "1m": "현재 봉", "3m": "현재 봉", "5m": "현재 봉", "10m": "현재 봉", "15m": "현재 봉", "30m": "현재 봉", "60m": "현재 봉", D: "당일", W: "이번 주", M: "이번 달" };
+export const PREV_BAR_COMPARE: Record<ScreenPeriod, string> = { "1m": "직전 봉 대비", "3m": "직전 봉 대비", "5m": "직전 봉 대비", "10m": "직전 봉 대비", "15m": "직전 봉 대비", "30m": "직전 봉 대비", "60m": "직전 봉 대비", D: "전일대비", W: "전주대비", M: "전월대비" };
 export const FIELD_LABEL: Record<BarField, string> = { open: "시가", high: "고가", low: "저가", close: "종가", volume: "거래량", traded_value: "거래대금" };
 export const NEW_HIGH_NAME: Record<BarField, string> = { open: "신고가", high: "신고가", low: "신고가", close: "신고가", volume: "신고거래량", traded_value: "신고거래대금" };
 export const NEW_LOW_NAME: Record<BarField, string> = { open: "신저가", high: "신저가", low: "신저가", close: "신저가", volume: "신저거래량", traded_value: "신저거래대금" };
@@ -82,6 +125,56 @@ export const isBarKind = (kind: ConditionKind): boolean => !NON_BAR_KINDS.has(ki
 export const isBarCondition = (condition: Condition): condition is BarCondition => !NON_BAR_KINDS.has(condition.kind);
 
 export const screenPeriod = (screen: Screen): ScreenPeriod => screen.conditions.find(isBarCondition)?.period ?? "D";
+
+export const firstMinutePeriod = (screen: Pick<Screen, "conditions">): MinuteScreenPeriod | null => {
+  for (const condition of screen.conditions) {
+    if (isBarCondition(condition) && isMinutePeriod(condition.period)) return condition.period;
+  }
+  return null;
+};
+
+export const hasMinuteConditions = (screen: Pick<Screen, "conditions">): boolean => firstMinutePeriod(screen) !== null;
+
+export const hasCalendarConditions = (screen: Pick<Screen, "conditions">): boolean =>
+  screen.conditions.some((condition) => isBarCondition(condition) && !isMinutePeriod(condition.period));
+
+export function conditionNeededBars(condition: BarCondition): number {
+  const base = (() => {
+    switch (condition.kind) {
+      case "new_high":
+      case "new_low":
+      case "near_extreme":
+        return condition.n;
+      case "value_range":
+        return 1;
+      case "change":
+        return condition.back + 1;
+      case "surge":
+        return condition.n + 1;
+      case "volume_percent":
+        return 2;
+      case "ma_position":
+        return condition.length;
+      case "ma_alignment":
+        return Math.max(1, ...condition.lengths);
+      case "ma_cross":
+        return condition.slow + 1;
+      case "rsi":
+        return condition.length + 1 + (condition.test.kind === "breakout" ? 1 : 0);
+      case "macd":
+        return Math.max(condition.fast, condition.slow) + condition.signal - 1 + (condition.test.kind === "vs_signal" ? 0 : 1);
+      case "stochastic":
+        return condition.k + condition.smooth + condition.d - 2 + (condition.test.kind === "cross" ? 1 : 0);
+      case "bollinger":
+        return condition.length + (condition.test.kind === "cross" ? 1 : 0);
+      case "ichimoku": {
+        const warmup = Math.max(condition.conversion, condition.base, condition.spanB);
+        return warmup + (condition.test.kind === "cloud" ? Math.max(0, condition.displacement - 1) : 1);
+      }
+    }
+  })();
+  return Math.max(1, base) + Math.max(0, condition.recentBars - 1);
+}
 
 export const EXCLUDE_LABEL: Record<ExcludeKind, string> = {
   etf: "ETF",
@@ -255,9 +348,11 @@ export function conditionSentence(condition: Condition): string {
   return `${PERIOD_NAME[period]} 최근 ${count(recentBars)}${UNIT[period]} 이내 ${"state" in claim ? `${claim.state}인` : `${claim.event}한`} 봉이 있다`;
 }
 
-export function excludedText({ listedTooShort, historyShort, unconfirmed }: ScreenerExcluded): string {
-  const counted = `상장 기간 부족 ${count(listedTooShort)} · 이력 덜 참 ${count(historyShort)}`;
-  return unconfirmed > 0 ? `${counted} · 확인 안 됨 ${count(unconfirmed)}` : counted;
+export function excludedText({ listedTooShort, historyShort, unconfirmed, minuteUncovered }: ScreenerExcluded): string {
+  const parts = [`상장 기간 부족 ${count(listedTooShort)}`, `이력 덜 참 ${count(historyShort)}`];
+  if (unconfirmed > 0) parts.push(`확인 안 됨 ${count(unconfirmed)}`);
+  if (minuteUncovered !== undefined && minuteUncovered > 0) parts.push(`분봉 미수집 ${count(minuteUncovered)}`);
+  return parts.join(" · ");
 }
 
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;
@@ -266,15 +361,85 @@ const utcOf = (day: KstDate) => new Date(`${day}T00:00:00Z`);
 const isoOf = (date: Date): KstDate => date.toISOString().slice(0, 10);
 const sameYear = (a: KstDate, b: KstDate) => a.slice(0, 4) === b.slice(0, 4);
 
+const KST_OFFSET_MS = 9 * 3_600_000;
+
+export function kstDateFromUnix(unixSeconds: UnixSeconds): KstDate {
+  return new Date(unixSeconds * 1000 + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function formatKstHm(unixSeconds: UnixSeconds): string {
+  return new Date(unixSeconds * 1000 + KST_OFFSET_MS).toISOString().slice(11, 16);
+}
+
+export function formatMinuteStamp(unixSeconds: UnixSeconds, asOf: KstDate): { text: string; sameDay: boolean } {
+  const day = kstDateFromUnix(unixSeconds);
+  const hm = formatKstHm(unixSeconds);
+  if (day === asOf) return { text: hm, sameDay: true };
+  const datePart = sameYear(day, asOf) ? day.slice(5).replace("-", "/") : day.replaceAll("-", "/");
+  return { text: `${datePart} ${hm}`, sameDay: false };
+}
+
+export function minutePeriodBadge(item: MinutePeriodBasis, session: MinuteSession, asOf: KstDate): string {
+  const { text } = formatMinuteStamp(item.barStart, asOf);
+  const name = PERIOD_NAME[item.period];
+  if (session === "pre_open" || session === "closed" || session === "holiday") return `${name} ${text} 기준`;
+  return item.confirmed ? `${name} ${text} 확정` : `${name} ${text} 진행 중`;
+}
+
+export interface NextMinuteConfirm {
+  readonly period: MinuteScreenPeriod;
+  readonly barStart: UnixSeconds;
+  readonly confirmAtMs: number;
+}
+
+const REGULAR_OPEN_MIN = 9 * 60;
+const CLOSING_AUCTION_START_MIN = 15 * 60 + 20;
+const CLOSING_AUCTION_BAR_MIN = 15 * 60 + 30;
+const CONFIRM_MARGIN_SEC = 10;
+
+export function nextMinuteConfirm(basis: ScreenerMinuteBasis, asOf: KstDate, mode: MinuteBarMode): NextMinuteConfirm | null {
+  if (mode !== "confirmed" || basis.session !== "open") return null;
+  const todayMidnightSec = Math.floor(Date.parse(`${asOf}T00:00:00+09:00`) / 1000);
+  let earliest: NextMinuteConfirm | null = null;
+  for (const item of basis.periods) {
+    if (!item.confirmed || !isMinutePeriod(item.period)) continue;
+    const step = MINUTE_STEP[item.period];
+    let nextBarStart: UnixSeconds;
+    let confirmSec: UnixSeconds;
+    if (item.barStart < todayMidnightSec) {
+      nextBarStart = todayMidnightSec + REGULAR_OPEN_MIN * 60;
+      confirmSec = todayMidnightSec + (REGULAR_OPEN_MIN + step) * 60 + CONFIRM_MARGIN_SEC;
+    } else {
+      const startMin = Math.floor((item.barStart - todayMidnightSec) / 60);
+      const nextMin = startMin + step;
+      if (nextMin < CLOSING_AUCTION_START_MIN) {
+        nextBarStart = todayMidnightSec + nextMin * 60;
+        const endMin = Math.min(nextMin + step, CLOSING_AUCTION_START_MIN);
+        confirmSec = todayMidnightSec + endMin * 60 + CONFIRM_MARGIN_SEC;
+      } else if (startMin < CLOSING_AUCTION_BAR_MIN) {
+        nextBarStart = todayMidnightSec + CLOSING_AUCTION_BAR_MIN * 60;
+        confirmSec = todayMidnightSec + (CLOSING_AUCTION_BAR_MIN + 1) * 60 + CONFIRM_MARGIN_SEC;
+      } else {
+        continue;
+      }
+    }
+    const candidate: NextMinuteConfirm = { period: item.period, barStart: nextBarStart, confirmAtMs: confirmSec * 1000 };
+    if (earliest === null || candidate.confirmAtMs < earliest.confirmAtMs) earliest = candidate;
+  }
+  return earliest;
+}
+
 export function dayLabel(day: KstDate, reference: KstDate): string {
   return `${sameYear(day, reference) ? day.slice(5) : day}(${WEEKDAY[utcOf(day).getUTCDay()]})`;
 }
 
 function bucketStart(period: ScreenPeriod, day: KstDate): KstDate {
-  if (period === "D") return day;
+  if (period === "W") {
+    const date = utcOf(day);
+    return isoOf(new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS));
+  }
   if (period === "M") return `${day.slice(0, 7)}-01`;
-  const date = utcOf(day);
-  return isoOf(new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS));
+  return day;
 }
 
 export interface MatchedDateText {
@@ -282,14 +447,20 @@ export interface MatchedDateText {
   current: boolean;
 }
 
-export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstDate): MatchedDateText {
+export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstDate, matchedAt?: UnixSeconds | null): MatchedDateText {
+  if (matchedAt !== undefined && matchedAt !== null) {
+    const { text, sameDay } = formatMinuteStamp(matchedAt, asOf);
+    return { text, current: sameDay };
+  }
   const period = screenPeriod(screen);
   if (bucketStart(period, matchedDate) === bucketStart(period, asOf)) return { text: CURRENT_BAR[period], current: true };
   const shown = sameYear(matchedDate, asOf) ? matchedDate.slice(5) : matchedDate;
-  if (period === "D") return { text: shown, current: false };
   if (period === "W") return { text: `${shown} 주`, current: false };
-  const month = `${Number(matchedDate.slice(5, 7))}월`;
-  return { text: sameYear(matchedDate, asOf) ? month : `${matchedDate.slice(0, 4)}년 ${month}`, current: false };
+  if (period === "M") {
+    const month = `${Number(matchedDate.slice(5, 7))}월`;
+    return { text: sameYear(matchedDate, asOf) ? month : `${matchedDate.slice(0, 4)}년 ${month}`, current: false };
+  }
+  return { text: shown, current: false };
 }
 
 export type ResultSortKey = "name" | "close" | "changeRate" | "tradedMillionWon" | "matchedDate" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount";
@@ -398,7 +569,13 @@ const COMPARE: Record<ResultSortKey, (a: ScreenerRow, b: ScreenerRow) => number>
   close: (a, b) => a.close - b.close,
   changeRate: (a, b) => (a.changeRate ?? 0) - (b.changeRate ?? 0),
   tradedMillionWon: (a, b) => (a.tradedMillionWon ?? 0) - (b.tradedMillionWon ?? 0),
-  matchedDate: (a, b) => byText(a.matchedDate, b.matchedDate),
+  matchedDate: (a, b) => {
+    if (a.matchedAt !== undefined || b.matchedAt !== undefined) {
+      const diff = (a.matchedAt ?? 0) - (b.matchedAt ?? 0);
+      if (diff !== 0) return diff;
+    }
+    return byText(a.matchedDate, b.matchedDate);
+  },
   programNetMillionWon: (a, b) => (a.programNetMillionWon ?? 0) - (b.programNetMillionWon ?? 0),
   whaleNetMillionWon: (a, b) => (a.whaleNetMillionWon ?? 0) - (b.whaleNetMillionWon ?? 0),
   viCount: (a, b) => (a.viCount ?? 0) - (b.viCount ?? 0),
@@ -448,7 +625,6 @@ export function updateBandKind(status: ScreenerStatus): UpdateBandKind | null {
 
 export const showsUpdateBand = (status: ScreenerStatus): boolean => updateBandKind(status) !== null;
 
-const KST_OFFSET_MS = 9 * 3_600_000;
 const CLOSE_MS = 20 * 3_600_000;
 const SETTLE_MS = 5_000;
 
