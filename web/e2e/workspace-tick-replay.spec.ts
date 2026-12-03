@@ -625,23 +625,25 @@ test("분봉 차트 우클릭 메뉴는 수집일에 틱 복기 2항목을 맨 �
 
   const collectedMenu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
   const collectedItems = collectedMenu.getByRole("menuitem");
-  await expect(collectedItems.nth(0)).toContainText("이 날 처음부터 틱 복기");
-  await expect(collectedItems.nth(0)).toContainText("11-25");
-  await expect(collectedItems.nth(0)).toBeEnabled();
-  await expect(collectedItems.nth(1)).toContainText("이 시각부터 틱 복기");
-  await expect(collectedItems.nth(1)).toContainText("09:02");
+  await expect(collectedItems.nth(0)).toContainText("이 날로 과거 보기");
+  await expect(collectedItems.nth(1)).toContainText("이 날 처음부터 틱 복기");
+  await expect(collectedItems.nth(1)).toContainText("11-25");
   await expect(collectedItems.nth(1)).toBeEnabled();
+  await expect(collectedItems.nth(2)).toContainText("이 시각부터 틱 복기");
+  await expect(collectedItems.nth(2)).toContainText("09:02");
+  await expect(collectedItems.nth(2)).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(collectedMenu).toBeHidden();
 
   const uncollectedMenu = await rightClickBar(page, at(UNCOLLECTED_MIDNIGHT, 9, 0));
   const uncollectedItems = uncollectedMenu.getByRole("menuitem");
-  await expect(uncollectedItems.nth(0)).toContainText("이 날 처음부터 틱 복기");
-  await expect(uncollectedItems.nth(0)).toBeDisabled();
-  await expect(uncollectedItems.nth(0)).toContainText("수집 데이터 없음");
-  await expect(uncollectedItems.nth(1)).toContainText("이 시각부터 틱 복기");
+  await expect(uncollectedItems.nth(0)).toContainText("이 날로 과거 보기");
+  await expect(uncollectedItems.nth(1)).toContainText("이 날 처음부터 틱 복기");
   await expect(uncollectedItems.nth(1)).toBeDisabled();
   await expect(uncollectedItems.nth(1)).toContainText("수집 데이터 없음");
+  await expect(uncollectedItems.nth(2)).toContainText("이 시각부터 틱 복기");
+  await expect(uncollectedItems.nth(2)).toBeDisabled();
+  await expect(uncollectedItems.nth(2)).toContainText("수집 데이터 없음");
 });
 
 test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주문 잠금·분봉 주기 전환을 동기화하고 차트 하단을 가리지 않는다", async ({ page, scenario }) => {

@@ -172,7 +172,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   const bindings = (window: WindowState): FrameBindings => ({
     activate: (event) => {
       const target = event.target;
-      if (target instanceof Element && (target.closest("[data-resize-handle]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
+      if (target instanceof Element && (target.closest("[data-resize-handle], [data-skip-canvas-activate]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
       choose(window);
       const state = useLayoutStore.getState();
       state.commitCanvas({ session: state.session, expected: canvas, next: bringToFront(canvas, window.id) });

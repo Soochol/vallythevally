@@ -155,11 +155,23 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       sendToLinkedChart(info);
     } else {
       const store = useLayoutStore.getState();
-      const { notice } = searchTarget.kind === "link"
-        ? (unlockOnApply && activeWin && activeWin.link === searchTarget.link && isWindowLocked(activeWin, store.lockedWindows)
-            ? store.setWindowSymbol(activeWin.id, info, { unlock: true })
-            : store.sendSymbolToLink(searchTarget.link, cellId, info))
-        : store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply });
+      let notice: string | null = null;
+      if (searchTarget.kind === "window") {
+        notice = store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply }).notice;
+      } else {
+        const targetFollowers = store.layout.windows.filter((w) => w.link === searchTarget.link && isFollowsWindow(w));
+        const hasUnlockedFollower = targetFollowers.some((w) => !isWindowLocked(w, store.lockedWindows));
+        const lockedActiveInTarget = activeWin !== undefined
+          && activeWin.link === searchTarget.link
+          && isWindowLocked(activeWin, store.lockedWindows);
+        if (lockedActiveInTarget && (unlockOnApply || !hasUnlockedFollower)) {
+          notice = store.setWindowSymbol(activeWin.id, info, { unlock: unlockOnApply }).notice;
+        } else if (targetFollowers.length > 0 && !hasUnlockedFollower) {
+          notice = "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.";
+        } else {
+          notice = store.sendSymbolToLink(searchTarget.link, cellId, info).notice;
+        }
+      }
       if (notice) selection.showToast(notice);
       selection.setPhoneTab("chart");
     }

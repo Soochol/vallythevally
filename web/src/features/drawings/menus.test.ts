@@ -25,11 +25,12 @@ function barAt(iso: string, price = 70000): Bar {
   };
 }
 
-function makeSurface(input: { period: Period; bars: readonly Bar[]; barTime: number | null }): DrawingSurface {
+function makeSurface(input: { period: Period; bars: readonly Bar[]; barTime: number | null; tickReplayActive?: boolean }): DrawingSurface {
   const stub = {
     cellId: CELL,
     selected: () => [],
     host: {
+      el: { dataset: input.tickReplayActive ? { tickReplay: "active" } : {} },
       view: () => ({ symbol: "005930", venue: "combined", period: input.period }),
       bars: () => input.bars,
     },
@@ -193,5 +194,15 @@ describe("drawingMenu past-view item", () => {
     expect(pastItem?.label).toBe("이 날로 과거 보기 · 2026-11-06");
     expect(pastItem?.disabled).toBe(false);
     expect(pastItem?.disabledReason).toBeUndefined();
+  });
+
+  test("틱 리플레이가 활성 중이면 과거 보기 메뉴 항목을 숨긴다", () => {
+    const target = minuteBars[0]!;
+    const items = drawingMenu(
+      makeSurface({ period: "5m", bars: minuteBars, barTime: target.t, tickReplayActive: true }),
+      true,
+      { x: 100, y: 120 },
+    );
+    expect(findPastViewItem(items)).toBeUndefined();
   });
 });

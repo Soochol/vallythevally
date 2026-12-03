@@ -45,9 +45,10 @@ export function cutHistory(h: History, cutoff: DayCutoff | null): History {
   const cached = byEnd?.get(cutoff.end);
   if (cached) return cached;
   const kept = countBefore(h.bars, cutoff.end);
-  const next: History = kept === h.bars.length && h.current === null
+  const current = h.current !== null && h.current.t < cutoff.end ? h.current : null;
+  const next: History = kept === h.bars.length && current === h.current
     ? h
-    : { bars: h.bars.slice(0, kept), current: null, nextBefore: h.nextBefore };
+    : { bars: h.bars.slice(0, kept), current, nextBefore: h.nextBefore };
   if (!byEnd) {
     byEnd = new Map();
     cutCache.set(h, byEnd);

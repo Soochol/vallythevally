@@ -5,7 +5,7 @@ import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
+import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { ChevronIcon, CloseIcon, CollapseIcon } from "../icons";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
@@ -158,7 +158,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
     const el = panelRef.current;
     if (!el || shownId === null || shownKind === null || !isSymbolDropKind(shownKind)) return;
     const onDragOver = (event: DragEvent) => {
-      if (!hasDraggedSymbol(event.dataTransfer)) return;
+      if (!canDropDraggedSymbol(event.dataTransfer, shownId)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
       useSymbolDragStore.getState().setTarget({ windowId: shownId, kind: shownKind, surface: "panel" });
@@ -171,7 +171,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
     };
     const onDrop = (event: DragEvent) => {
       const payload = readDraggedSymbol(event.dataTransfer);
-      if (!payload) return;
+      if (!payload || payload.sourceWindow === shownId) return;
       event.preventDefault();
       applySymbolDrop(shownId, shownKind, payload, "panel");
     };
@@ -187,7 +187,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   if (!shown) return null;
   const { overflow } = WINDOW_CONTENT[shown.kind];
   const select = interaction.selectTab;
-  const panelDropActive = dragPayload !== null && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
+  const panelDropActive = dragPayload !== null && dragPayload.sourceWindow !== shown.id && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
   const move = (event: KeyboardEvent<HTMLButtonElement>, from: WindowId) => {
     if (interaction.keyTab(event, from)) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -210,12 +210,12 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                 if (!window) return null;
                 const selected = tab === group.active;
                 const canDropTab = isSymbolDropKind(window.kind);
-                const tabDropActive = dragPayload !== null && dragTarget?.surface === "tab" && dragTarget.windowId === tab;
+                const tabDropActive = dragPayload !== null && dragPayload.sourceWindow !== tab && dragTarget?.surface === "tab" && dragTarget.windowId === tab;
                 return (
                   <span key={tab} className="dock-tab-group" data-selected={selected ? "" : undefined} data-active-cell={tab === activeCell ? "" : undefined} data-grabbed={tab === interaction.grabbed ? "" : undefined}
                     data-symbol-drop-target={tabDropActive ? "" : undefined}
                     onDragOver={canDropTab ? (event) => {
-                      if (!hasDraggedSymbol(event.dataTransfer)) return;
+                      if (!canDropDraggedSymbol(event.dataTransfer, tab)) return;
                       event.preventDefault();
                       event.stopPropagation();
                       event.dataTransfer.dropEffect = "copy";
@@ -229,7 +229,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
                     } : undefined}
                     onDrop={canDropTab ? (event) => {
                       const payload = readDraggedSymbol(event.dataTransfer);
-                      if (!payload) return;
+                      if (!payload || payload.sourceWindow === tab) return;
                       event.preventDefault();
                       event.stopPropagation();
                       applySymbolDrop(tab, window.kind, payload, "tab");

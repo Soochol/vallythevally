@@ -1150,7 +1150,15 @@ export class DrawingSurface implements ChartExtension {
 
   barTimeAt(client: ScreenPoint): number | null {
     const r = this.host.el.getBoundingClientRect();
-    const logical = this.host.chart.timeScale().coordinateToLogical(client.x - r.left);
+    let leftWidth = 0;
+    try {
+      leftWidth = this.host.chart.priceScale("left").width();
+    } catch {
+      leftWidth = 0;
+    }
+    const plotX = client.x - r.left - leftWidth;
+    if (plotX < 0) return null;
+    const logical = this.host.chart.timeScale().coordinateToLogical(plotX);
     if (logical === null) return null;
     const index = Math.round(logical);
     return this.host.bars()[index]?.t ?? null;

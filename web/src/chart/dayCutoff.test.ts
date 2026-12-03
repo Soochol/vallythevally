@@ -40,6 +40,27 @@ describe("dayCutoff", () => {
     expect(cut.nextBefore).toBe(raw.nextBefore);
   });
 
+  test("cutHistory는 주말·장전처럼 current.t < cutoff.end이면 current를 보존한다", () => {
+    const friday = dayBar("2026-11-06");
+    const raw: History = {
+      bars: [dayBar("2026-11-04"), dayBar("2026-11-05")],
+      current: friday,
+      nextBefore: kst("2026-11-04T00:00:00"),
+    };
+    const cutoff = cutoffAt([...raw.bars, friday], "2026-11-06")!;
+    const cut = cutHistory(raw, cutoff);
+    expect(cut).toBe(raw);
+    expect(cut.current).toEqual(friday);
+
+    const earlierCutoff = cutoffAt([...raw.bars, friday], "2026-11-05")!;
+    const earlierCut = cutHistory(raw, earlierCutoff);
+    expect(earlierCut.current).toBeNull();
+    expect(earlierCut.bars.map((b) => b.t)).toEqual([
+      kst("2026-11-04T00:00:00"),
+      kst("2026-11-05T00:00:00"),
+    ]);
+  });
+
   test("cutHistory는 같은 (raw, end) 입력에 WeakMap 캐시로 동일 객체를 반환한다", () => {
     const raw: History = {
       bars: [dayBar("2026-11-03"), dayBar("2026-11-04"), dayBar("2026-11-05")],

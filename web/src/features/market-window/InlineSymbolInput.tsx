@@ -149,6 +149,29 @@ export function InlineSymbolInput({
     pressAbort.current = null;
   };
 
+  useEffect(() => {
+    if (!dragging) return;
+    const finishDrag = () => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      if (useSymbolDragStore.getState().payload !== null) {
+        useSymbolDragStore.getState().end();
+      }
+      closeEdit(false);
+    };
+    const unsubscribe = useSymbolDragStore.subscribe((state) => {
+      if (state.payload === null) finishDrag();
+    });
+    window.addEventListener("dragend", finishDrag, true);
+    window.addEventListener("drop", finishDrag, false);
+    if (useSymbolDragStore.getState().payload === null) finishDrag();
+    return () => {
+      unsubscribe();
+      window.removeEventListener("dragend", finishDrag, true);
+      window.removeEventListener("drop", finishDrag, false);
+    };
+  }, [dragging]);
+
   useEffect(() => () => {
     requestId.current += 1;
     resolvingRef.current = false;
@@ -401,7 +424,7 @@ export function InlineSymbolInput({
               ? symbolDragProps({ code: row.info.code, name: row.info.name, sourceWindow: windowId })
               : null;
             return (
-              <Fragment key={`${row.group}-${row.info.code}`}>
+              <Fragment key={row.info.code}>
                 {showGroup && <div className="inline-sym-group">{GROUP_LABEL[row.group]}</div>}
                 <button
                   id={optionId(index)}
@@ -416,8 +439,8 @@ export function InlineSymbolInput({
                   draggable={rowDrag ? true : undefined}
                   onDragStart={rowDrag ? (event) => {
                     draggingRef.current = true;
-                    setDragging(true);
                     rowDrag.onDragStart(event);
+                    setDragging(true);
                   } : undefined}
                   onDragEnd={rowDrag || dragging ? () => {
                     if (rowDrag) rowDrag.onDragEnd();
