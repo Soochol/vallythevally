@@ -5,6 +5,7 @@ import type { ClientMessage } from "./generated/ClientMessage";
 import type { ConnectionStatus } from "./generated/ConnectionStatus";
 import type { DaemonJudgment } from "./generated/DaemonJudgment";
 import type { DocumentKind } from "./generated/DocumentKind";
+import type { FeedCloseReason } from "./generated/contract/FeedCloseReason";
 import type { FeedKind } from "./generated/FeedKind";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "./generated/MarketSourceStatus";
@@ -22,7 +23,8 @@ export type SubEvent =
 export type QuoteEvent = Extract<ServerMessage, { type: "quotes" | "watch_limited" }> | { type: "resync" };
 
 export type FeedEvent =
-  | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_fresh_wall" | "feed_ofi" | "feed_link" | "sub_error" }>
+  | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_fresh_wall" | "feed_ofi" | "sub_error" }>
+  | (Extract<ServerMessage, { type: "feed_link" }> & { readonly reason?: FeedCloseReason })
   | { type: "resync" };
 
 export type ViEvent = Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" | "vi_expected_snapshot" }>;

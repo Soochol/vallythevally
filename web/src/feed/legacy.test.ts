@@ -256,6 +256,20 @@ describe("허브 경로", () => {
     expect(subs.map((s) => s.ref)).toEqual([{ channel: "book", venue: "nxt", symbol: "005930" }]);
     stop();
   });
+
+  test("connection_limit 사유가 붙은 link 이벤트는 feed_link.reason으로 그대로 전달한다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: FeedEvent[] = [];
+    hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "trades", venue: "krx" }, "c1", (event) => got.push(event));
+    const sub = subs[0]!;
+    sub.handler({ type: "link", stream: TRADES, live: false, atMs: 12_900, reason: "connection_limit" });
+    sub.handler({ type: "subscribed", stream: TRADES });
+    expect(got).toEqual([
+      { type: "feed_link", sub: "c1", live: false, at: 12, reason: "connection_limit" },
+      { type: "feed_subscribed", sub: "c1", kind: "trades" },
+      { type: "resync" },
+    ]);
+  });
 });
 
 describe("호가의 예상 체결가", () => {

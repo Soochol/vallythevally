@@ -112,7 +112,11 @@ export class LegacyFeedEvents {
         return this.deliver({ type: "sub_error", sub: this.sub, code: rejectCode(event.reason) });
       case "link":
         this.down = !event.live;
-        return this.deliver({ type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs) });
+        return this.deliver(
+          event.reason !== undefined
+            ? { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs), reason: event.reason }
+            : { type: "feed_link", sub: this.sub, live: event.live, at: seconds(event.atMs) },
+        );
       case "frame": {
         const { frame } = event;
         const body = frame.body;

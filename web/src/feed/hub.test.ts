@@ -6,7 +6,7 @@ import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL } from "./frame";
 import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
-import { type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -443,5 +443,42 @@ describe("끊김과 이어 받기", () => {
     expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", open: true });
     state(a, true, [TRADES]);
     expect(a.got.filter((m) => m.type === "socket").at(-1)).toEqual({ type: "socket", open: false });
+  });
+
+  test("4029 connection_limit 닫힘을 받으면 사유와 함께 끊김을 알리고 60초 뒤에야 다시 시도한다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().on.close(CONNECTION_LIMIT_CLOSE_CODE, "connection_limit");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    expect(a.ticketAsks()).toBe(1);
+
+    const late = new Tab();
+    state(late, true, [TRADES]);
+    expect(late.events()).toEqual([{ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" }]);
+
+    advance(CONNECTION_LIMIT_RETRY_MS - 1);
+    expect(a.ticketAsks() + late.ticketAsks()).toBe(1);
+    advance(1);
+    expect(a.ticketAsks() + late.ticketAsks()).toBe(2);
+
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    socket().on.close();
+    advance(RECONNECT_DELAYS_MS[0]);
+    expect(a.ticketAsks() + late.ticketAsks()).toBe(3);
+  });
+
+  test("closing connection_limit 메시지 뒤 인자 없는 close도 60초 간격과 사유로 처리한다", () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "closing", reason: "connection_limit" });
+    socket().on.close();
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now, reason: "connection_limit" });
+    advance(CONNECTION_LIMIT_RETRY_MS - 1);
+    expect(a.ticketAsks()).toBe(1);
+    advance(1);
+    expect(a.ticketAsks()).toBe(2);
   });
 });
