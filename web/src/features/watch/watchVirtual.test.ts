@@ -9,7 +9,7 @@ const METRICS = {
 };
 
 describe("watchVirtual", () => {
-  test("1,000종목 목록에서 화면 높이와 여유 줄만 선택하고 lease 목록도 그 범위로 제한한다", () => {
+  test("1,000종목 목록에서 렌더 여유와 lease 범위를 분리해 기본 lease는 보이는 줄만 잡는다", () => {
     const symbols = Array.from({ length: 1000 }, (_, i) => String(100_000 + i));
     const sections: WatchSection[] = [{ group: null, symbols }];
     const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 640 }, 8);
@@ -18,9 +18,36 @@ describe("watchVirtual", () => {
     expect(plan.slices[0]!.end).toBe(28);
     expect(plan.slices[0]!.paddingTop).toBe(0);
     expect(plan.slices[0]!.paddingBottom).toBe((1000 - 28) * WATCH_DEFAULT_ROW_HEIGHT);
-    expect(plan.leasedSymbols).toHaveLength(28);
+    expect(plan.leasedSymbols).toHaveLength(20);
     expect(plan.leasedSymbols[0]).toBe("100000");
-    expect(plan.leasedSymbols[27]).toBe("100027");
+    expect(plan.leasedSymbols[19]).toBe("100019");
+
+    const withLeaseOverscan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 640 }, 8, 8);
+    expect(withLeaseOverscan.leasedSymbols).toHaveLength(28);
+    expect(plan.leasedSymbols.every((code) => withLeaseOverscan.leasedSymbols.includes(code))).toBe(true);
+  });
+
+  test("중간 스크롤 위치에서 lease 여유 0은 렌더 범위의 진부분집합이고 보이는 줄만 포함한다", () => {
+    const symbols = Array.from({ length: 200 }, (_, i) => String(100_000 + i));
+    const sections: WatchSection[] = [{ group: null, symbols }];
+    const viewport = { ...METRICS, top: 10 * WATCH_DEFAULT_ROW_HEIGHT, height: 10 * WATCH_DEFAULT_ROW_HEIGHT };
+    const plan = planWatchVirtual(sections, false, [], viewport, 8, 0);
+
+    expect(plan.slices[0]!.start).toBe(2);
+    expect(plan.slices[0]!.end).toBe(28);
+    expect(plan.leasedSymbols).toEqual(symbols.slice(10, 20));
+    const rendered = new Set(symbols.slice(plan.slices[0]!.start, plan.slices[0]!.end));
+    expect(plan.leasedSymbols.every((code) => rendered.has(code))).toBe(true);
+  });
+
+  test("가상화 문턱 이하 목록에서도 lease는 화면에 보이는 줄만 잡는다", () => {
+    const symbols = Array.from({ length: 40 }, (_, i) => String(100_000 + i));
+    const sections: WatchSection[] = [{ group: null, symbols }];
+    const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 10 * WATCH_DEFAULT_ROW_HEIGHT }, 8, 0);
+
+    expect(plan.slices[0]!.start).toBe(0);
+    expect(plan.slices[0]!.end).toBe(40);
+    expect(plan.leasedSymbols).toEqual(symbols.slice(0, 10));
   });
 
   test("그룹이 있는 목록에서 접힌 그룹은 건너뛰고 보이는 구간만 자르며 오프셋을 정확히 계산한다", () => {
@@ -39,7 +66,8 @@ describe("watchVirtual", () => {
     expect(plan.slices[1]!.end).toBe(0);
     expect(plan.slices[2]!.start).toBe(0);
     expect(plan.slices[2]!.end).toBe(14);
+    expect(plan.leasedSymbols).toEqual(g3.slice(0, 10));
+    expect(plan.leasedSymbols).not.toContain(g1[49]);
     expect(plan.leasedSymbols).not.toContain(g2[0]);
-    expect(plan.leasedSymbols).toContain(g3[0]);
   });
 });
