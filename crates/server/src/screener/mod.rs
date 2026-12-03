@@ -5,6 +5,7 @@ mod line;
 mod market_cap;
 pub mod memory;
 mod micro;
+mod period;
 mod rules;
 mod shared;
 pub mod store;
@@ -703,6 +704,9 @@ impl Screener {
     }
 
     async fn run_screen(self: &Arc<Self>, screen: RunnableScreen, screen_key: String, from_shared_data_only: bool) -> Result<ScreenerResult, ApiFailure> {
+        if screen.has_minute_lines() {
+            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 수집 공용 자료가 있는 서버에서만 됩니다"));
+        }
         let now = self.clock.now();
         let calendar = if from_shared_data_only {
             self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?

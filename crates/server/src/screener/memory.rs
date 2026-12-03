@@ -10,8 +10,9 @@ use duckdb::params;
 use pattern::PatternIndex;
 
 use super::engine::Cells;
+use super::period::CalendarPeriod;
 use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
-use crate::api::{BarField, Market, ScreenPeriod};
+use crate::api::{BarField, Market};
 use crate::compute_gate::DetachedOnce;
 
 const BAR_COLUMNS: usize = 6;
@@ -485,11 +486,11 @@ impl Edition {
         stocks + self.calendar_days.len() * size_of::<KstDate>() + [&self.day, &self.week, &self.month, &self.quarter, &self.year].iter().map(|b| b.bytes()).sum::<usize>()
     }
 
-    pub(super) fn bars(&self, period: ScreenPeriod) -> &PeriodBars {
+    pub(super) fn bars(&self, period: CalendarPeriod) -> &PeriodBars {
         match period {
-            ScreenPeriod::Day => &self.day,
-            ScreenPeriod::Week => &self.week,
-            ScreenPeriod::Month => &self.month,
+            CalendarPeriod::Day => &self.day,
+            CalendarPeriod::Week => &self.week,
+            CalendarPeriod::Month => &self.month,
         }
     }
 

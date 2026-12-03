@@ -5,6 +5,7 @@ use super::indicator::Indicator;
 use super::line::{Kind, Line};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
+use super::period::{is_minute, minute_retention, period_name};
 use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, RsiTest, Screen, StochasticTest, SurgeField};
 
 const MAX_MICRO_DAYS: u32 = 60;
@@ -20,6 +21,10 @@ pub(crate) struct RunnableScreen {
 impl RunnableScreen {
     pub(super) fn covers(&self, market: Market) -> bool {
         self.markets.is_empty() || self.markets.contains(&market)
+    }
+
+    pub(super) fn has_minute_lines(&self) -> bool {
+        self.lines.iter().any(|line| is_minute(line.period))
     }
 }
 
@@ -104,8 +109,24 @@ fn surged(field: SurgeField) -> BarField {
     }
 }
 
+fn validate_minute_lookback(line: &Line) -> Result<(), String> {
+    let Some(retention) = minute_retention(line.period) else {
+        return Ok(());
+    };
+    let required = u64::try_from(line.needed_bars().max(1)).unwrap_or(u64::MAX).saturating_add(u64::from(line.recent_bars).saturating_sub(1));
+    if required > u64::from(retention.bars) {
+        let name = period_name(line.period);
+        return Err(format!("{name} 조건은 필요 봉 수({required}봉)가 보관한 {name}(약 {}봉, {}거래일)보다 깁니다", retention.bars, retention.days));
+    }
+    Ok(())
+}
+
 fn rule_of(condition: &Condition) -> Result<Rule, String> {
-    let line = |period, recent_bars, kind| Ok(Rule::Bars(Line { period, recent_bars, kind }));
+    let line = |period, recent_bars, kind| {
+        let built = Line { period, recent_bars, kind };
+        validate_minute_lookback(&built)?;
+        Ok(Rule::Bars(built))
+    };
     let indicator = |period, recent_bars, built: Result<Indicator, &'static str>| line(period, recent_bars, Kind::Indicator(built?));
     match *condition {
         Condition::NewHigh { period, recent_bars, field, n } => {
@@ -430,7 +451,7 @@ mod tests {
     #[test]
     fn a_number_that_is_not_finite_is_refused_where_json_cannot_carry_it() {
         let recent_bars = RecentBars::try_from(1).unwrap();
-        let screen_with = |condition| Screen { id: "S1".to_owned(), name: "기본".to_owned(), markets: vec![], exclude: vec![], conditions: vec![condition] };
+        let screen_with = |condition| Screen { id: "S1".to_owned(), name: "기본".to_owned(), markets: vec![], exclude: vec![], conditions: vec![condition], minute_bars: crate::api::MinuteBarMode::Confirmed };
         let surge = |times| Condition::Surge { period: ScreenPeriod::Day, recent_bars, field: SurgeField::Volume, n: 20, times };
         let volume_percent = |min_pct| Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars, min_pct };
         let bollinger = |k| Condition::Bollinger { period: ScreenPeriod::Day, recent_bars, length: 20, k, test: crate::api::BollingerTest::Outside { side: Side::Above } };
@@ -484,5 +505,36 @@ mod tests {
         for (condition, expected) in cases {
             assert_eq!(judged(condition.clone()), expected, "{condition}");
         }
+    }
+
+    #[test]
+    fn minute_conditions_refuse_lookback_beyond_retained_bars() {
+        let ok_5m = json!({"kind": "ma_position", "period": "5m", "recentBars": 1, "field": "close", "method": "sma", "length": 200, "side": "above"});
+        assert_eq!(judged(ok_5m), Ok(()));
+
+        let exact_5m = json!({"kind": "new_high", "period": "5m", "recentBars": 1, "field": "high", "n": 770});
+        assert_eq!(judged(exact_5m), Ok(()));
+
+        let over_5m = json!({"kind": "new_high", "period": "5m", "recentBars": 2, "field": "high", "n": 770});
+        assert_eq!(judged(over_5m), refused("5분봉 조건은 필요 봉 수(771봉)가 보관한 5분봉(약 770봉, 10거래일)보다 깁니다"));
+
+        let over_1m = json!({"kind": "ma_position", "period": "1m", "recentBars": 1, "field": "close", "method": "sma", "length": 800, "side": "above"});
+        assert_eq!(judged(over_1m), refused("1분봉 조건은 필요 봉 수(800봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다"));
+
+        let ok_ichimoku_5m = json!({"kind": "ichimoku", "period": "5m", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 52, "displacement": 26, "test": {"kind": "cloud", "side": "above"}});
+        assert_eq!(judged(ok_ichimoku_5m), Ok(()));
+
+        let over_ichimoku_60m = json!({"kind": "ichimoku", "period": "60m", "recentBars": 1, "conversion": 9, "base": 26, "spanB": 760, "displacement": 26, "test": {"kind": "cloud", "side": "above"}});
+        assert!(judged(over_ichimoku_60m).unwrap_err().contains("60분봉 조건은 필요 봉 수"));
+
+        let runnable = parse_screen(&serde_json::from_value::<Screen>(json!({
+            "id": "S2",
+            "name": "분봉",
+            "markets": [],
+            "exclude": [],
+            "minuteBars": "current",
+            "conditions": [{"kind": "surge", "period": "5m", "recentBars": 3, "field": "volume", "n": 20, "times": 3.0}]
+        })).unwrap()).unwrap();
+        assert!(runnable.has_minute_lines());
     }
 }

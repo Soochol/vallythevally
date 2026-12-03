@@ -10,11 +10,10 @@ use super::Observation;
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::KrxSummaryValues;
 use super::line::{Cell, Line, Series};
+use super::period::CalendarPeriod;
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
-use crate::api::{self, BarField, ScreenPeriod, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
-
-const PERIODS: [ScreenPeriod; 3] = [ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month];
+use crate::api::{self, BarField, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
 
 pub(super) struct Cells {
     buckets: Vec<Bucket>,
@@ -81,11 +80,11 @@ impl Calendars {
         Calendars { day, week, month }
     }
 
-    fn of(&self, period: ScreenPeriod) -> &Cells {
+    fn of(&self, period: CalendarPeriod) -> &Cells {
         match period {
-            ScreenPeriod::Day => &self.day,
-            ScreenPeriod::Week => &self.week,
-            ScreenPeriod::Month => &self.month,
+            CalendarPeriod::Day => &self.day,
+            CalendarPeriod::Week => &self.week,
+            CalendarPeriod::Month => &self.month,
         }
     }
 }
@@ -178,7 +177,7 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
             }
         })
         .collect();
-    let mut excluded = ScreenerExcluded { listed_too_short: 0, history_short: 0, unconfirmed: 0 };
+    let mut excluded = ScreenerExcluded { listed_too_short: 0, history_short: 0, unconfirmed: 0, minute_uncovered: 0 };
     let mut missing_summary = 0;
     let mut judged = Vec::new();
     for stock in &universe {
@@ -258,6 +257,7 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
             close: daily.close.to_f64(),
             change_rate: daily.previous.map(|previous| change_rate(daily.close, previous)),
             matched_date: api::KstDate(matched_on),
+            matched_at: None,
             latest_bar_date: api::KstDate(daily.day),
             provisional: daily.provisional,
             traded_million_won: Some(daily.traded_million_won),
@@ -267,7 +267,7 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
         });
     }
     rows.sort_by(|a, b| b.matched_date.cmp(&a.matched_date).then_with(|| a.symbol.0.cmp(&b.symbol.0)));
-    Ok(ScreenerResult { as_of: api::KstDate(as_of), collection_started_at: api::UnixSeconds(batch.started_at.unix()), collection_completed_at: api::UnixSeconds(batch.completed_at.unix()), missing_summary, universe: universe.len() as u32, excluded, rows })
+    Ok(ScreenerResult { as_of: api::KstDate(as_of), collection_started_at: api::UnixSeconds(batch.started_at.unix()), collection_completed_at: api::UnixSeconds(batch.completed_at.unix()), missing_summary, universe: universe.len() as u32, excluded, minute_basis: None, rows })
 }
 
 pub(super) fn adjustments(edition: &Edition, batch: &SummaryBatch) -> Vec<RefetchRequest> {
@@ -325,13 +325,17 @@ struct Matches {
 
 fn matched(edition: &Edition, calendars: &Calendars, lines: &[Line], judged: &[&Stock], as_of: KstDate, with_today_bars: bool) -> Result<Matches, StoreError> {
     let mut standings: Vec<Vec<Standing>> = judged.iter().map(|stock| lines.iter().map(|line| {
-        let cells = calendars.of(line.period);
+        let Some(period) = CalendarPeriod::of(line.period) else {
+            return Standing::HistoryShort;
+        };
+        let cells = calendars.of(period);
         if stock.complete || cells.start_of(stock).is_some_and(|start| cells.as_of() - start + 1 < line.needed_bars()) { Standing::ListedTooShort } else { Standing::HistoryShort }
     }).collect()).collect();
     let mut last_candidates: Vec<Vec<Option<Cell>>> = vec![vec![None; lines.len()]; judged.len()];
     let mut series = Series::default();
-    for period in PERIODS {
-        let of_period: Vec<(usize, &Line)> = lines.iter().enumerate().filter(|(_, line)| line.period == period).collect();
+    for period in CalendarPeriod::ALL {
+        let screen_period = period.screen_period();
+        let of_period: Vec<(usize, &Line)> = lines.iter().enumerate().filter(|(_, line)| line.period == screen_period).collect();
         if of_period.is_empty() {
             continue;
         }
@@ -350,8 +354,8 @@ fn matched(edition: &Edition, calendars: &Calendars, lines: &[Line], judged: &[&
             }
         }
     }
-    let matched_on = |candidates: &[Option<Cell>]| match (lines.first(), candidates.first()) {
-        (Some(line), Some(Some(cell))) => calendars.of(line.period).start_day(*cell),
+    let matched_on = |candidates: &[Option<Cell>]| match (lines.first().and_then(|line| CalendarPeriod::of(line.period)), candidates.first()) {
+        (Some(period), Some(Some(cell))) => calendars.of(period).start_day(*cell),
         _ => as_of,
     };
     let standings: Vec<Standing> = standings.into_iter().enumerate().map(|(idx, lines)| {
@@ -369,7 +373,7 @@ fn matched(edition: &Edition, calendars: &Calendars, lines: &[Line], judged: &[&
     Ok(Matches { hits, standings })
 }
 
-fn fill_series(edition: &Edition, period: ScreenPeriod, stock: &Stock<'_>, columns: &[BarField], today_cell: Option<Cell>, series: &mut Series) -> bool {
+fn fill_series(edition: &Edition, period: CalendarPeriod, stock: &Stock<'_>, columns: &[BarField], today_cell: Option<Cell>, series: &mut Series) -> bool {
     series.clear();
     let bars = edition.bars(period);
     let range = bars.range(stock.stored);
@@ -400,7 +404,7 @@ fn fill_series(edition: &Edition, period: ScreenPeriod, stock: &Stock<'_>, colum
 }
 
 fn daily_close(edition: &Edition, stock: &Stock<'_>, as_of: KstDate) -> Result<Option<DailyClose>, StoreError> {
-    let bars = edition.bars(ScreenPeriod::Day);
+    let bars = edition.bars(CalendarPeriod::Day);
     let range = bars.range(stock.stored);
     let close = bars.column(BarField::Close);
     let traded = bars.column(BarField::TradedValue);

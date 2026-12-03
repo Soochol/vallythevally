@@ -24,10 +24,10 @@ import { formatKstClockSeconds } from "../chart/time";
 import { MINUS } from "./format";
 import { endsWithFinalConsonant } from "./josa";
 
-export const PERIOD_NAME: Record<ScreenPeriod, string> = { D: "일봉", W: "주봉", M: "월봉" };
-export const UNIT: Record<ScreenPeriod, string> = { D: "일", W: "주", M: "개월" };
-const CURRENT_BAR: Record<ScreenPeriod, string> = { D: "당일", W: "이번 주", M: "이번 달" };
-export const PREV_BAR_COMPARE: Record<ScreenPeriod, string> = { D: "전일대비", W: "전주대비", M: "전월대비" };
+export const PERIOD_NAME: Record<ScreenPeriod, string> = { "1m": "1분봉", "3m": "3분봉", "5m": "5분봉", "10m": "10분봉", "15m": "15분봉", "30m": "30분봉", "60m": "60분봉", D: "일봉", W: "주봉", M: "월봉" };
+export const UNIT: Record<ScreenPeriod, string> = { "1m": "1분봉", "3m": "3분봉", "5m": "5분봉", "10m": "10분봉", "15m": "15분봉", "30m": "30분봉", "60m": "60분봉", D: "일", W: "주", M: "개월" };
+const CURRENT_BAR: Record<ScreenPeriod, string> = { "1m": "현재 봉", "3m": "현재 봉", "5m": "현재 봉", "10m": "현재 봉", "15m": "현재 봉", "30m": "현재 봉", "60m": "현재 봉", D: "당일", W: "이번 주", M: "이번 달" };
+export const PREV_BAR_COMPARE: Record<ScreenPeriod, string> = { "1m": "직전 봉 대비", "3m": "직전 봉 대비", "5m": "직전 봉 대비", "10m": "직전 봉 대비", "15m": "직전 봉 대비", "30m": "직전 봉 대비", "60m": "직전 봉 대비", D: "전일대비", W: "전주대비", M: "전월대비" };
 export const FIELD_LABEL: Record<BarField, string> = { open: "시가", high: "고가", low: "저가", close: "종가", volume: "거래량", traded_value: "거래대금" };
 export const NEW_HIGH_NAME: Record<BarField, string> = { open: "신고가", high: "신고가", low: "신고가", close: "신고가", volume: "신고거래량", traded_value: "신고거래대금" };
 export const NEW_LOW_NAME: Record<BarField, string> = { open: "신저가", high: "신저가", low: "신저가", close: "신저가", volume: "신저거래량", traded_value: "신저거래대금" };
@@ -238,10 +238,12 @@ export function dayLabel(day: KstDate, reference: KstDate): string {
 }
 
 function bucketStart(period: ScreenPeriod, day: KstDate): KstDate {
-  if (period === "D") return day;
+  if (period === "W") {
+    const date = utcOf(day);
+    return isoOf(new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS));
+  }
   if (period === "M") return `${day.slice(0, 7)}-01`;
-  const date = utcOf(day);
-  return isoOf(new Date(date.getTime() - ((date.getUTCDay() + 6) % 7) * DAY_MS));
+  return day;
 }
 
 export interface MatchedDateText {
@@ -253,10 +255,12 @@ export function matchedDateText(screen: Screen, matchedDate: KstDate, asOf: KstD
   const period = screenPeriod(screen);
   if (bucketStart(period, matchedDate) === bucketStart(period, asOf)) return { text: CURRENT_BAR[period], current: true };
   const shown = sameYear(matchedDate, asOf) ? matchedDate.slice(5) : matchedDate;
-  if (period === "D") return { text: shown, current: false };
   if (period === "W") return { text: `${shown} 주`, current: false };
-  const month = `${Number(matchedDate.slice(5, 7))}월`;
-  return { text: sameYear(matchedDate, asOf) ? month : `${matchedDate.slice(0, 4)}년 ${month}`, current: false };
+  if (period === "M") {
+    const month = `${Number(matchedDate.slice(5, 7))}월`;
+    return { text: sameYear(matchedDate, asOf) ? month : `${matchedDate.slice(0, 4)}년 ${month}`, current: false };
+  }
+  return { text: shown, current: false };
 }
 
 export type ResultSortKey = "name" | "close" | "changeRate" | "tradedMillionWon" | "matchedDate" | "programNetMillionWon" | "whaleNetMillionWon" | "viCount";

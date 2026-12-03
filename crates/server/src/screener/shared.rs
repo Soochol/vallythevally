@@ -75,7 +75,7 @@ pub(super) fn screen_key(screen: &Screen) -> String {
         texts.dedup();
         texts.join(",")
     }
-    format!("{}|{}|{}", json(&screen.conditions), unordered(&screen.markets), unordered(&screen.exclude))
+    format!("{}|{}|{}|{}", json(&screen.conditions), unordered(&screen.markets), unordered(&screen.exclude), json(&screen.minute_bars))
 }
 
 impl SharedQuotes {
