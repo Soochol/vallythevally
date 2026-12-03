@@ -66,12 +66,30 @@ pub(super) enum ExternalBacktrace {
     Skipped,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HangTarget {
+    Runtime,
+    MarketHub,
+    MarketHubClosed,
+}
+
+impl HangTarget {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            HangTarget::Runtime => "runtime",
+            HangTarget::MarketHub => "market_hub",
+            HangTarget::MarketHubClosed => "market_hub_closed",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DiagnosticReport {
     pub(super) captured_at_unix_secs: u64,
     pub(super) pid: u32,
     pub(super) probe_seq: u64,
     pub(super) timeout: Duration,
+    pub(super) hang_target: HangTarget,
     pub(super) runtime: RuntimeSummary,
     pub(super) process_status: Vec<String>,
     pub(super) limits: Vec<String>,
@@ -84,6 +102,7 @@ pub(super) fn collect_report(
     handle: &tokio::runtime::Handle,
     probe_seq: u64,
     timeout: Duration,
+    hang_target: HangTarget,
     capture_external: bool,
 ) -> DiagnosticReport {
     let captured_at_unix_secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
@@ -108,6 +127,7 @@ pub(super) fn collect_report(
         pid,
         probe_seq,
         timeout,
+        hang_target,
         runtime,
         process_status,
         limits,
@@ -377,6 +397,7 @@ pub(super) fn render_report(report: &DiagnosticReport) -> String {
     let _ = writeln!(out, "pid: {}", report.pid);
     let _ = writeln!(out, "probe_seq: {}", report.probe_seq);
     let _ = writeln!(out, "timeout_ms: {}", report.timeout.as_millis());
+    let _ = writeln!(out, "hang_target: {}", report.hang_target.as_str());
     let _ = writeln!(out);
     let _ = writeln!(out, "[runtime]");
     let _ = writeln!(out, "workers: {}", report.runtime.workers);

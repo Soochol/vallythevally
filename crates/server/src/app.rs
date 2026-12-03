@@ -291,7 +291,7 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     let Ok(adapters) = Adapters::production(&config) else { return ExitCode::from(1) };
     let Ok(started) = start(&config, lock, adapters).await else { return ExitCode::from(1) };
     let watchdog = match config.watchdog {
-        Some(watchdog_config) => match crate::watchdog::spawn(tokio::runtime::Handle::current(), watchdog_config) {
+        Some(watchdog_config) => match crate::watchdog::spawn(tokio::runtime::Handle::current(), watchdog_config, started.state.hub.clone()) {
             Ok(guard) => Some(guard),
             Err(e) => {
                 tracing::error!(error = %e, "워치독 스레드를 시작할 수 없습니다");

@@ -115,6 +115,14 @@ impl HubHandle {
         rx.await.unwrap_or(false)
     }
 
+    pub async fn ping(&self) -> bool {
+        let (reply, rx) = oneshot::channel();
+        if self.tx.send(HubInput::Ping { reply }).is_err() {
+            return false;
+        }
+        rx.await.is_ok()
+    }
+
     /// 07:45 `BarService::clear_all` 바로 뒤에 부른다. 모든 키를 다시 시드하고 `reload { daily_reset }`을 보낸다.
     pub fn daily_reset(&self) {
         self.send(HubInput::DailyReset);
@@ -143,6 +151,7 @@ enum HubInput {
     UnsubscribeWhales(ConnId),
     Snapshot { key: SeriesKey, reply: oneshot::Sender<Option<HubSnapshot>> },
     KrxViActive { code: StockCode, reply: oneshot::Sender<bool> },
+    Ping { reply: oneshot::Sender<()> },
     DailyReset,
     SourceSwitched,
     Seeded { key: SeriesKey, generation: u64, result: Result<Seed, BarError> },
@@ -443,6 +452,9 @@ impl MarketHub {
             }
             HubInput::KrxViActive { code, reply } => {
                 let _ = reply.send(self.vi.is_active_at(code, ViMarket::Krx, now));
+            }
+            HubInput::Ping { reply } => {
+                let _ = reply.send(());
             }
             HubInput::DailyReset => {
                 self.broker_history.clear();
@@ -4740,5 +4752,11 @@ mod tests {
 
         vi_event(&h, vi_alert(SAMSUNG, TimeOfDay::hms(9, 32, 14))).await;
         until_desired(&h, "VI 해제 즉시 임시 홀더 반납", |desired| !desired.contains_key(&samsung_symbol())).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ping_responds_while_hub_loop_is_running() {
+        let h = std_harness();
+        assert!(h.hub.ping().await);
     }
 }
