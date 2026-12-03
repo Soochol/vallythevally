@@ -5,8 +5,10 @@ import { clearActiveWindow } from "../../stores/activeWindow";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { ClockIcon } from "../icons";
+import { hasBlockingLayer } from "../overlay/topLayer";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
-import { type ReplayBarState, ReplayDesktopBar } from "./TickReplayToolbar";
+import type { ReplayBarState } from "./replayControls";
+import { ReplayDesktopBar } from "./TickReplayToolbar";
 
 export type ReplayToolbarMode = "idle" | "explore" | "tick";
 
@@ -41,7 +43,12 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
     prevModeRef.current = mode;
     if (prevMode === null || mode === null || prevMode === mode) return;
     if (mode === "explore" || mode === "tick") {
-      if (toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
+      const activeEl = document.activeElement;
+      const insideOpenOverlay =
+        hasBlockingLayer()
+        || (activeEl instanceof Element
+          && activeEl.closest('[role="dialog"], [role="alertdialog"], [popover]') !== null);
+      if (!insideOpenOverlay && toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
         toolbarRef.current.focus({ preventScroll: true });
       }
     } else if (prevMode === "explore" || prevMode === "tick") {
@@ -96,6 +103,7 @@ export function ReplayMorph({ mode: modeProp }: ReplayMorphProps) {
         <div className="replay-layer">
           <ReplayDesktopBar
             state={barState}
+            open={expanded}
             onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
             onExit={exitActiveReplay}
           />
