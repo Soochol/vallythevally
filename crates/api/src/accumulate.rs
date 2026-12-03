@@ -56,23 +56,22 @@ async fn grant_lease(State(state): Shared, headers: HeaderMap, body: Bytes) -> R
         return Err(ApiError::invalid_request("임대 만료는 지금부터 90일 안이어야 합니다"));
     }
     let lease = StoredLease { device_key: device_key.fingerprint(), envelope: grant.envelope, expires_at_ms: grant.expires_at_ms, granted_at_ms: now_ms };
-    let replaced = state.store.lease(session.account).await?.is_some();
-    state.store.put_lease(session.account, lease.clone()).await?;
-    state.store.append_audit(session.account, now_ms, Some(lease.device_key), AuditEvent::AccumulateLease { expires_at_ms: Some(lease.expires_at_ms) }).await?;
-    if replaced {
+    if state.store.lease(session.account).await?.is_some() {
         revoke_actor(&state, session.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     }
+    state.store.put_lease(session.account, lease.clone()).await?;
+    state.store.append_audit(session.account, now_ms, Some(lease.device_key), AuditEvent::AccumulateLease { expires_at_ms: Some(lease.expires_at_ms) }).await?;
     Ok(Json(lease_view(&lease)))
 }
 
 async fn end_lease(State(state): Shared, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
+    revoke_actor(&state, session.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     if state.store.delete_lease(session.account).await? {
         let device_key = session.device_key.map(|key| key.fingerprint());
         state.store.append_audit(session.account, state.clock.now_ms(), device_key, AuditEvent::AccumulateLease { expires_at_ms: None }).await?;
     }
-    revoke_actor(&state, session.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -202,7 +201,7 @@ impl AccumulateScheduler {
         }
         let minute = now.kst_time_of_day().secs() / 60;
         let run_date = today.yyyymmdd();
-        let mut due = Vec::new();
+        let mut due: Vec<(AccountId, Vec<SignedAccumulateRule>)> = Vec::new();
         for (account, document) in self.store.documents_of_kind(DocumentKind::AccumulateRules).await? {
             let Some(signed) = document.body.and_then(|body| serde_json::from_value::<SignedAccumulateRule>(body).ok()) else { continue };
             let rule = &signed.rule;
@@ -213,12 +212,23 @@ impl AccumulateScheduler {
             if self.store.accumulate_run_recorded(account, rule.id.as_str(), &run_date).await? {
                 continue;
             }
-            due.push((account, signed));
+            match due.iter_mut().find(|(owner, _)| *owner == account) {
+                Some((_, rules)) => rules.push(signed),
+                None => due.push((account, vec![signed])),
+            }
         }
-        let outcomes: Vec<Result<Option<(AccountId, AccumulateRunRecord)>, sqlx::Error>> = futures_util::stream::iter(due).map(|(account, signed)| self.run_one(account, signed, now_ms, minute, &run_date)).buffer_unordered(RUN_CONCURRENCY).collect().await;
+        let outcomes: Vec<Result<Vec<(AccountId, AccumulateRunRecord)>, sqlx::Error>> = futures_util::stream::iter(due).map(|(account, rules)| self.run_account(account, rules, now_ms, minute, &run_date)).buffer_unordered(RUN_CONCURRENCY).collect().await;
         let mut recorded = Vec::new();
         for outcome in outcomes {
-            if let Some(record) = outcome? {
+            recorded.extend(outcome?);
+        }
+        Ok(recorded)
+    }
+
+    async fn run_account(&self, account: AccountId, rules: Vec<SignedAccumulateRule>, now_ms: i64, minute: u32, run_date: &str) -> Result<Vec<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
+        let mut recorded = Vec::new();
+        for signed in rules {
+            if let Some(record) = self.run_one(account, signed, now_ms, minute, run_date).await? {
                 recorded.push(record);
             }
         }
@@ -255,7 +265,8 @@ impl AccumulateScheduler {
         let now_ms = self.clock.now_ms();
         let Some(lease) = self.store.lease(account).await?.filter(|lease| lease.device_key == signed.device_key && lease.expires_at_ms > now_ms) else { return Ok(Due::Skip(AccumulateSkip::NoLease)) };
         let Some(device_key) = self.store.device_key(account, signed.device_key).await? else { return Ok(Due::Skip(AccumulateSkip::BadRule)) };
-        let plan = match claimed {
+        let stale = claimed.filter(|plan| signed.rule.order_for(plan).is_err());
+        let plan = match claimed.filter(|_| stale.is_none()) {
             Some(plan) => plan,
             None => {
                 let Some(price) = self.market.price(&signed.rule.symbol).await else { return Ok(Due::Skip(AccumulateSkip::NoQuote)) };
@@ -267,7 +278,7 @@ impl AccumulateScheduler {
             CellSlot::Assigned(cell) => cell,
             CellSlot::Full => return Ok(Due::Skip(AccumulateSkip::CellsFull)),
         };
-        let plan = self.store.claim_accumulate_run(account, signed.rule.id.as_str(), run_date, plan, now_ms).await?;
+        let plan = self.store.claim_accumulate_run(account, signed.rule.id.as_str(), run_date, plan, stale, now_ms).await?;
         Ok(Due::Run(Box::new(AccumulateRunRequest { account, cell, device_key, lease: lease.envelope, rule: signed.clone(), plan, run_date: run_date.to_owned() })))
     }
 }

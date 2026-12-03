@@ -226,3 +226,29 @@ async fn a_best_limit_rule_sends_the_brokers_best_limit_order_type() {
     let body: serde_json::Value = serde_json::from_str(&setup.kiwoom.sent("kt10000")[0].body).unwrap();
     assert_eq!((body["trde_tp"].as_str(), body["ord_uv"].as_str()), (Some("6"), Some("")));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_lease_run_never_turns_on_the_manual_order_switch_and_brings_the_actor_to_the_leases_keys() {
+    let setup = setup();
+    let device = Device::new();
+    setup.kiwoom.queue("kt10000", accepted("0000711"));
+    let first = request(&setup, &device, device.signed(rule_named("rule-0001")), plan(2, 71_000), true);
+    assert!(matches!(setup.gateway.run_accumulate(&first).await, Some(AccumulateRunReply::Accepted { .. })));
+    let ctx = tenant_with_device(7, device.public_key().fingerprint(), CELL);
+    {
+        let cell = setup.gateway.cell.lock().unwrap();
+        let actor = cell.actor(&ctx).unwrap();
+        assert!(!actor.order_switch(), "임대 주문 허용은 브라우저의 수동 주문 스위치를 켜지 않는다");
+        assert_eq!(actor.fingerprints(), vec![key(Broker::Kiwoom, "kw").fingerprint()]);
+    }
+
+    setup.kiwoom.queue("kt10000", accepted("0000712"));
+    let renewed_keys = lease(&setup.lease_key, &device, vec![key(Broker::Kiwoom, "kw-renewed")], true, NOW_SECS + 30 * 86_400);
+    let second = AccumulateRunRequest { lease: renewed_keys, ..request(&setup, &device, device.signed(rule_named("rule-0002")), plan(2, 71_000), true) };
+    assert!(matches!(setup.gateway.run_accumulate(&second).await, Some(AccumulateRunReply::Accepted { .. })));
+    let cell = setup.gateway.cell.lock().unwrap();
+    let actor = cell.actor(&ctx).unwrap();
+    assert_eq!(actor.fingerprints(), vec![key(Broker::Kiwoom, "kw-renewed").fingerprint()], "갱신된 임대 키로 Actor를 다시 묶는다");
+    assert_eq!(actor.lease(), contract::gateway::LeaseUntil::MarketClose);
+    assert!(!actor.order_switch());
+}

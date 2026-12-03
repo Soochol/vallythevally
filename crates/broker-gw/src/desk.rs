@@ -92,13 +92,45 @@ async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbo
     Ok(GatewayReply::Bars { bars, current, next: page.next, unknown_symbol })
 }
 
-async fn within_cash<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, command: &contract::gateway::OrderCommand) -> Result<(), GatewayError> {
-    let contract::gateway::OrderCommand::Place { target, symbol, side: contract::gateway::OrderSide::Buy, price, quantity, .. } = command else { return Ok(()) };
-    let contract::gateway::OrderPrice::Limit { price } = price else { return Err(error(GatewayErrorCode::OverCashLimit)) };
-    match account_query(call, port, target, Query::BuyingPower { symbol: symbol.clone(), price: *price }).await? {
-        GatewayReply::BuyingPower { power } if u64::from(*quantity) <= power.cash_quantity => Ok(()),
-        GatewayReply::BuyingPower { .. } => Err(error(GatewayErrorCode::OverCashLimit)),
+async fn buying_power<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, symbol: &contract::SymbolCode, price: u32) -> Result<contract::gateway::BuyingPower, GatewayError> {
+    match account_query(call, port, target, Query::BuyingPower { symbol: symbol.clone(), price }).await? {
+        GatewayReply::BuyingPower { power } => Ok(power),
         _ => Err(error(GatewayErrorCode::Unknown)),
+    }
+}
+
+fn amend_extra_won(original: &contract::gateway::OpenOrder, price: u32, quantity: u32) -> u64 {
+    let reserved = match original.price {
+        contract::gateway::OrderPrice::Limit { price } => u64::from(price) * u64::from(original.remaining_quantity),
+        _ => 0,
+    };
+    (u64::from(price) * u64::from(quantity)).saturating_sub(reserved)
+}
+
+pub(crate) async fn within_cash<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, command: &contract::gateway::OrderCommand) -> Result<(), GatewayError> {
+    use contract::gateway::{OrderCommand, OrderPrice, OrderSide};
+    let over = || error(GatewayErrorCode::OverCashLimit);
+    match command {
+        OrderCommand::Place { target, symbol, side: OrderSide::Buy, price, quantity, .. } => {
+            let OrderPrice::Limit { price } = price else { return Err(over()) };
+            let power = buying_power(call, port, target, symbol, *price).await?;
+            if u64::from(*quantity) <= power.cash_quantity { Ok(()) } else { Err(over()) }
+        }
+        OrderCommand::Amend { target, symbol, original_order_no, price, quantity } => {
+            let GatewayReply::OpenOrders { items } = account_query(call, port, target, Query::OpenOrders).await? else { return Err(error(GatewayErrorCode::Unknown)) };
+            let Some(original) = items.iter().find(|open| open.order_no == *original_order_no) else { return Err(error(GatewayErrorCode::BusinessRejected)) };
+            if original.side != OrderSide::Buy {
+                return Ok(());
+            }
+            let OrderPrice::Limit { price } = price else { return Err(over()) };
+            let extra = amend_extra_won(original, *price, *quantity);
+            if extra == 0 {
+                return Ok(());
+            }
+            let power = buying_power(call, port, target, symbol, *price).await?;
+            if extra <= power.cash_won { Ok(()) } else { Err(over()) }
+        }
+        _ => Ok(()),
     }
 }
 
@@ -495,12 +527,7 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Err(error) => GatewayOutcome::Err { error },
     };
     match &request.call {
-        GatewayCall::Order { order, cash_only } => {
-            if *cash_only && let Err(failure) = within_cash(&call, port, &order.command).await {
-                return GatewayResponse { id, outcome: outcome(Err(failure)) };
-            }
-            return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) };
-        }
+        GatewayCall::Order { order, cash_only } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order, *cash_only).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },
         GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },

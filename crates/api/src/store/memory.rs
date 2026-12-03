@@ -233,8 +233,13 @@ impl MemoryStore {
         self.tables().claims.get(&(account, rule_id.to_owned(), run_date.to_owned())).copied()
     }
 
-    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, _at_ms: i64) -> contract::accumulate::AccumulatePlan {
-        *self.tables().claims.entry((account, rule_id.to_owned(), run_date.to_owned())).or_insert(plan)
+    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, _at_ms: i64) -> contract::accumulate::AccumulatePlan {
+        let mut tables = self.tables();
+        let claim = tables.claims.entry((account, rule_id.to_owned(), run_date.to_owned())).or_insert(plan);
+        if stale.is_some_and(|stale| *claim == stale) {
+            *claim = plan;
+        }
+        *claim
     }
 
     pub fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {

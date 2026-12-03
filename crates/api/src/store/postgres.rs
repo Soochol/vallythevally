@@ -294,23 +294,22 @@ impl PgStore {
         let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         let body = serde_json::to_value(&blob).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         let id = account.as_bytes().as_slice();
-        let mut transaction = self.pool.begin().await?;
-        let current: Option<i64> = sqlx::query_scalar("SELECT version FROM vault_blobs WHERE account_id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *transaction).await?;
-        if current.unwrap_or(0) != read {
-            let latest = vault_blob_in(&mut transaction, id).await?;
-            transaction.commit().await?;
-            return Ok(VaultBlobWrite::Conflict(latest));
+        let written = if read == 0 {
+            sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO NOTHING")
+                .bind(id)
+                .bind(version)
+                .bind(body)
+                .bind(at_ms)
+                .execute(&self.pool)
+                .await?
+        } else {
+            sqlx::query("UPDATE vault_blobs SET version = $2, blob = $3, updated_at_ms = $4 WHERE account_id = $1 AND version = $5").bind(id).bind(version).bind(body).bind(at_ms).bind(read).execute(&self.pool).await?
+        };
+        if written.rows_affected() == 1 {
+            return Ok(VaultBlobWrite::Written);
         }
-        let written = sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO UPDATE SET version = EXCLUDED.version, blob = EXCLUDED.blob, updated_at_ms = EXCLUDED.updated_at_ms")
-            .bind(id)
-            .bind(version)
-            .bind(body)
-            .bind(at_ms)
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
-        transaction.commit().await?;
-        Ok(if written == 1 { VaultBlobWrite::Written } else { VaultBlobWrite::Conflict(None) })
+        let mut connection = self.pool.acquire().await?;
+        Ok(VaultBlobWrite::Conflict(vault_blob_in(&mut connection, id).await?))
     }
 
     pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
@@ -360,14 +359,16 @@ impl PgStore {
         plan.map(|plan| serde_json::from_value(plan).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
     }
 
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        let body = serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
-        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
+        let encode = |plan| serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)));
+        let (body, stale) = (encode(plan)?, stale.map(encode).transpose()?);
+        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms WHERE accumulate_claims.plan = $6")
             .bind(account.as_bytes().as_slice())
             .bind(rule_id)
             .bind(run_date)
             .bind(body)
             .bind(at_ms)
+            .bind(stale)
             .execute(&self.pool)
             .await?;
         self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)
@@ -612,7 +613,7 @@ fn vault_blob_view(row: &PgRow) -> Result<contract::vault_blob::VaultBlobView, s
     Ok(contract::vault_blob::VaultBlobView { blob, updated_at_ms: row.get("updated_at_ms") })
 }
 
-async fn vault_blob_in(transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>, account: &[u8]) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
-    let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account).fetch_optional(&mut **transaction).await?;
+async fn vault_blob_in(connection: &mut sqlx::PgConnection, account: &[u8]) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
+    let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account).fetch_optional(connection).await?;
     row.as_ref().map(vault_blob_view).transpose()
 }

@@ -170,16 +170,23 @@ async fn a_lease_needs_a_bound_device_key_and_an_envelope_that_matches_its_expir
     assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(expires_secs), expires_secs * 1000)).await.status(), 200);
     assert_eq!(gateway.revoked.lock().unwrap().len(), 1, "임대를 바꾸면 옛 임대 Actor를 회수한다");
 
+    let later_secs = expires_secs + 3600;
+    gateway.failing_revokes.store(1, Ordering::SeqCst);
+    assert_eq!(browser.send(Method::PUT, "/v1/accumulate/lease", &body(lease_envelope(later_secs), later_secs * 1000)).await.status(), 503, "옛 Actor를 회수하지 못하면 새 임대를 저장하지 않는다");
+    assert_eq!(lease_expiry(&mut browser).await, Some(expires_secs * 1000));
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 2);
+
     gateway.failing_revokes.store(1, Ordering::SeqCst);
     assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 503, "회수하지 못하면 끝났다고 답하지 않는다");
-    assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
+    assert_eq!(lease_expiry(&mut browser).await, Some(expires_secs * 1000), "회수하지 못하면 임대를 지우지 않아 다시 끌 수 있다");
     assert_eq!(browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204, "다시 끄면 회수를 다시 시도한다");
-    assert_eq!(gateway.revoked.lock().unwrap().len(), 3);
+    assert_eq!(lease_expiry(&mut browser).await, None);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 4);
 
     gateway.failing_revokes.store(1, Ordering::SeqCst);
     assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 503, "회수하지 못하면 계정을 지우지 않는다");
     assert_eq!(browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
-    assert_eq!(gateway.revoked.lock().unwrap().len(), 5);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 6);
 }
 
 #[tokio::test]
@@ -193,6 +200,11 @@ async fn an_expired_lease_reads_as_absent() {
     assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 200);
     harness.clock.advance_ms(86_400_000);
     assert_eq!(browser.get(&format!("{}/v1/accumulate/lease", browser.base)).await.status(), 404);
+}
+
+async fn lease_expiry(browser: &mut Browser) -> Option<i64> {
+    let url = format!("{}/v1/accumulate/lease", browser.base);
+    browser.get(&url).await.json::<AccumulateLeaseView>().await.map(|view| view.expires_at_ms).ok()
 }
 
 async fn sign_rule(browser: &mut Browser, device: &Device, rule: &AccumulateRule, signed_at_ms: i64, read_version: u64) {
@@ -253,4 +265,69 @@ async fn plans_respect_the_price_cap_and_send_best_limit_as_its_own_order_type()
     assert!(best.order_for(&plan).is_ok());
     let market = AccumulateRule { order_kind: AccumulateOrderKind::Market, price_cap_won: Some(70_000), ..base };
     assert_eq!(api::accumulate::plan_for(&market, 71_000), None);
+}
+
+#[derive(Default)]
+struct SlowGateway {
+    in_flight: Mutex<Vec<contract::ticket::AccountId>>,
+    overlapped: AtomicUsize,
+    runs: AtomicUsize,
+}
+
+impl AccumulateGateway for SlowGateway {
+    fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>> {
+        Box::pin(async move {
+            {
+                let mut in_flight = self.in_flight.lock().unwrap();
+                if in_flight.contains(&request.account) {
+                    self.overlapped.fetch_add(1, Ordering::SeqCst);
+                }
+                in_flight.push(request.account);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            self.in_flight.lock().unwrap().retain(|account| *account != request.account);
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            Ok(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000778").unwrap(), duplicate: false })
+        })
+    }
+
+    fn revoke(&self, _: contract::ticket::AccountId, _: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn one_accounts_rules_due_in_the_same_minute_run_one_after_another() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = leased(&harness, &device).await;
+    for id in ["rule-0002", "rule-0003"] {
+        let extra = AccumulateRule { id: AccumulateRuleId::parse(id).unwrap(), ..rule(harness.now_ms()) };
+        sign_rule(&mut browser, &device, &extra, harness.now_ms(), 0).await;
+    }
+    let gateway = Arc::new(SlowGateway::default());
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    let runner = AccumulateScheduler { store: harness.store.clone(), market: Arc::new(Market { price: Some(71_000) }), gateway: gateway.clone(), clock: harness.clock.clone(), cells: harness.config.cells };
+    assert_eq!(runner.run_due().await.unwrap().len(), 3);
+    assert_eq!(gateway.runs.load(Ordering::SeqCst), 3);
+    assert_eq!(gateway.overlapped.load(Ordering::SeqCst), 0, "같은 계정의 실행이 겹치면 게이트웨이 셀이 Busy로 거절한다");
+}
+
+#[tokio::test]
+async fn a_rule_edited_after_its_plan_was_claimed_gets_a_fresh_plan_instead_of_a_false_out_of_range() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = leased(&harness, &device).await;
+    let gateway = Arc::new(Gateway::default());
+    gateway.failing_runs.store(1, Ordering::SeqCst);
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    assert!(scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap().is_empty());
+    let smaller = AccumulateRule { basis: AccumulateBasis::Amount { won: 100_000 }, at_minute: 11 * 60, ..rule(harness.now_ms()) };
+    sign_rule(&mut browser, &device, &smaller, harness.now_ms(), 1).await;
+    harness.clock.advance_ms(3600 * 1000);
+    let recorded = scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap();
+    assert_eq!(recorded.iter().map(|(_, run)| run.reply.clone()).collect::<Vec<_>>(), vec![AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000777").unwrap(), duplicate: false }]);
+    let seen = gateway.seen.lock().unwrap().clone();
+    assert_eq!(seen.iter().map(|request| request.plan.quantity).collect::<Vec<_>>(), vec![2, 1]);
+    assert!(seen[1].rule.rule.order_for(&seen[1].plan).is_ok());
 }

@@ -363,3 +363,59 @@ async fn a_cash_only_buy_over_the_cash_orderable_quantity_never_reaches_the_brok
     assert!(matches!(desk.call(&ctx, GatewayCall::Order { order: within, cash_only: true }).await.unwrap(), GatewayReply::OrderAccepted { .. }));
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_cash_only_retry_of_an_accepted_buy_answers_from_the_book_without_rechecking_cash() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    let power = |quantity: &str| (200, Some("N".to_owned()), ok(serde_json::json!({ "aplc_rt": "100.00", "min_ord_alow_amt": "213000", "min_ord_alowq": quantity, "entr": "213000", "uncla": "0" })));
+    desk.kiwoom.queue("kt00011", power("3"));
+    desk.kiwoom.queue("kt10000", accepted("0000620"));
+    let order = device.order("order-key-000000062", buy(3), desk.now());
+    assert!(matches!(desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: true }).await.unwrap(), GatewayReply::OrderAccepted { duplicate: false, .. }));
+    desk.kiwoom.queue("kt00011", power("0"));
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order, cash_only: true }).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000620").unwrap(), duplicate: true });
+    assert_eq!(desk.kiwoom.sent("kt00011").len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cash_only_order_with_a_bad_signature_or_the_switch_off_never_reads_buying_power() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    let mut forged = device.order("order-key-000000063", buy(1), desk.now());
+    forged.signature = Device::new().sign(&forged.signing_input());
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: forged, cash_only: true }).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    assert_eq!(desk.call(&ctx, device.switch(false, desk.now() + 1)).await.unwrap(), GatewayReply::OrderSwitch { enabled: false });
+    let off = device.order("order-key-000000064", buy(1), desk.now());
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: off, cash_only: true }).await.unwrap_err().code, GatewayErrorCode::OrderSwitchOff);
+    assert!(desk.kiwoom.sent("kt00011").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cash_only_buy_amend_checks_the_raise_against_the_live_open_order() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    let open = || (200, None, ok(serde_json::json!({ "oso": [{ "acnt_no": ACCOUNT, "ord_no": "0000555", "stk_cd": "005930", "ord_qty": "10", "ord_pric": "60000", "oso_qty": "10", "io_tp_nm": "+매수", "trde_tp": "보통", "tm": "090000", "stex_tp": "1", "stex_tp_txt": "KRX", "sor_yn": "N" }] })));
+    let power = |won: &str| (200, Some("N".to_owned()), ok(serde_json::json!({ "aplc_rt": "100.00", "min_ord_alow_amt": won, "min_ord_alowq": "0", "entr": won, "uncla": "0" })));
+    let amend = |price: u32| OrderCommand::Amend { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000555").unwrap(), price: OrderPrice::Limit { price }, quantity: 10 };
+    desk.kiwoom.queue("ka10075", open());
+    desk.kiwoom.queue("kt00011", power("89999"));
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000065", amend(69_000), desk.now()), cash_only: true }).await.unwrap_err().code, GatewayErrorCode::OverCashLimit);
+    assert!(desk.kiwoom.sent("kt10002").is_empty());
+
+    desk.kiwoom.queue("ka10075", open());
+    desk.kiwoom.queue("kt00011", power("90000"));
+    desk.kiwoom.queue("ka10075", open());
+    desk.kiwoom.queue("kt10002", accepted("0000556"));
+    assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000066", amend(69_000), desk.now()), cash_only: true }).await.map(|_| ()), Ok(()));
+
+    desk.kiwoom.queue("ka10075", open());
+    desk.kiwoom.queue("ka10075", open());
+    desk.kiwoom.queue("kt10002", accepted("0000557"));
+    assert!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000067", amend(59_000), desk.now()), cash_only: true }).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("kt00011").len(), 2);
+    assert_eq!(desk.kiwoom.sent("kt10002").len(), 2);
+}

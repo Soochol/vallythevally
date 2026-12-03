@@ -139,6 +139,13 @@ struct Feed {
     receiver: broadcast::Receiver<ChangeSignal>,
     pending: VecDeque<DocumentChange>,
     last: i64,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+}
+
+async fn stopping(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    if shutdown.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 impl Feed {
@@ -161,6 +168,9 @@ impl Feed {
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Feed)> {
         loop {
+            if *self.shutdown.borrow() {
+                return None;
+            }
             if let Some(change) = self.pending.pop_front() {
                 if change.seq <= self.last {
                     continue;
@@ -173,6 +183,7 @@ impl Feed {
                 return Some((Ok(event), self));
             }
             let signal = tokio::select! {
+                () = stopping(&mut self.shutdown) => return None,
                 signal = self.receiver.recv() => signal,
                 () = tokio::time::sleep(SESSION_RECHECK) => {
                     if !self.session_alive().await {
@@ -201,7 +212,7 @@ async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers:
     let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let receiver = state.store.subscribe_changes();
-    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0) };
+    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
 }

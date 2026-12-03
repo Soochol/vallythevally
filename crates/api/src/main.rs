@@ -39,10 +39,14 @@ async fn run() -> Result<(), String> {
         api::accumulate::spawn(Arc::new(scheduler));
         tracing::info!("모으기 예약 실행을 켰다");
     }
-    let app = api::router_with_gateway(settings.config.clone(), store, signer, Arc::new(SystemClock), reads, gateway);
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let app = api::router_with_shutdown(settings.config.clone(), store, signer, Arc::new(SystemClock), reads, gateway, shutdown);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
-    axum::serve(listener, app).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| error.to_string())
+    axum::serve(listener, app).with_graceful_shutdown(async move {
+        service_env::shutdown_signal().await;
+        let _ = stop.send(true);
+    }).await.map_err(|error| error.to_string())
 }
 
 #[tokio::main]

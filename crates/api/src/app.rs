@@ -35,6 +35,7 @@ pub(crate) struct AppState {
     pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
+    pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
 impl AppState {
@@ -65,6 +66,10 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
 }
 
 pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Router {
+    router_with_shutdown(config, store, signer, clock, reads, gateway, tokio::sync::watch::channel(false).1)
+}
+
+pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
     let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -78,6 +83,7 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
         gateway,
         read_limits: crate::read_limit::ReadLimits::default(),
         vault_reads: crate::vault_blob::VaultReads::default(),
+        shutdown,
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()

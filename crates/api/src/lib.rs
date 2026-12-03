@@ -11,6 +11,6 @@ pub mod settings;
 pub mod store;
 mod vault_blob;
 
-pub use app::{router, router_with_gateway, router_with_reads};
+pub use app::{router, router_with_gateway, router_with_reads, router_with_shutdown};
 pub use error::ApiError;
 pub use secrets::Secret;

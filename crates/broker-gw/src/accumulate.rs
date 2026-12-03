@@ -59,18 +59,14 @@ pub(crate) async fn run<L: LeaseTable, B: BrokerPort + AccountPort>(cell: &Mutex
         return refused(GatewayErrorCode::NotConnected);
     }
     let ctx = TenantCtx::for_lease(request.account, fingerprint, cell_id, market_close_on(now_ms).div_euclid(1000));
-    let existing = cell.lock().expect("셀 잠금").actor(&ctx).is_some();
-    if !existing {
-        if let Err(failure) = connect_keys(cell, broker, &ctx, bundle.keys, Vec::new(), now_ms).await {
-            return refused(connect_code(failure));
-        }
-        if let Some(actor) = cell.lock().expect("셀 잠금").actor_mut(&ctx) {
-            actor.set_lease(LeaseUntil::MarketClose);
-            actor.set_order_switch(bundle.order_allowed);
-        }
+    if let Err(failure) = connect_keys(cell, broker, &ctx, bundle.keys, Vec::new(), now_ms).await {
+        return refused(connect_code(failure));
+    }
+    if let Some(actor) = cell.lock().expect("셀 잠금").actor_mut(&ctx) {
+        actor.set_lease(LeaseUntil::MarketClose);
     }
     let call = Call { cell, ctx: &ctx, now };
-    match crate::order::place_command(&call, broker, audit, key, &command, crate::order::OrderAuthority::Lease { order_allowed: bundle.order_allowed }).await {
+    match crate::order::place_command(&call, broker, audit, key, &command, crate::order::OrderAuthority::Lease { order_allowed: bundle.order_allowed }, false).await {
         Ok(GatewayReply::OrderAccepted { order_no, duplicate }) => AccumulateRunReply::Accepted { order_no, duplicate },
         Ok(_) => refused(GatewayErrorCode::Unknown),
         Err(failure) if failure.code == GatewayErrorCode::OrderSwitchOff => skipped(AccumulateSkip::OrderSwitchOff),

@@ -134,9 +134,9 @@ enum Start {
     Done(GatewayOutcome),
 }
 
-pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, order: &SignedOrder) -> Result<GatewayReply, GatewayError> {
+pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, order: &SignedOrder, cash_only: bool) -> Result<GatewayReply, GatewayError> {
     verify_device(call.ctx, &order.device_key, &order.signing_input(), &order.signature, order.signed_at_ms, (call.now)())?;
-    place_command(call, port, audit, order.idempotency_key.clone(), &order.command, OrderAuthority::Switch).await
+    place_command(call, port, audit, order.idempotency_key.clone(), &order.command, OrderAuthority::Switch, cash_only).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +145,7 @@ pub(crate) enum OrderAuthority {
     Lease { order_allowed: bool },
 }
 
-pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand, authority: OrderAuthority) -> Result<GatewayReply, GatewayError> {
+pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand, authority: OrderAuthority, cash_only: bool) -> Result<GatewayReply, GatewayError> {
     let start = {
         let now = (call.now)();
         let mut cell = call.cell.lock().expect("셀 잠금");
@@ -174,6 +174,9 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         Start::Fresh(done) => done,
     };
     let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false };
+    if cash_only {
+        crate::desk::within_cash(call, port, command).await?;
+    }
     if !audit_event(call, audit, AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command.clone() }).await {
         tracing::warn!("주문 의도 감사 기록을 남기지 못해 주문을 보내지 않았다");
         return Err(error(GatewayErrorCode::BrokerUnavailable));

@@ -325,3 +325,15 @@ async fn accumulate_rules_are_kept_only_when_signed_by_a_device_key_registered_t
     assert_eq!(error_code(put(&mut bob, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (400, "invalid_request".to_owned()));
     written(put(&mut bob, path, 0, signed(&stranger, rule("rule-0001", 100_000, expires), now)).await).await;
 }
+
+#[tokio::test]
+async fn a_shutdown_ends_open_event_streams_so_the_server_can_stop() {
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let harness = Harness::start_with(common::Options { shutdown: Some(shutdown), ..common::Options::default() }).await;
+    let mut watcher = harness.login("google", "stopping").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+    stop.send(true).unwrap();
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(5), stream.chunk()).await.expect("종료 신호 뒤 5초 안에 스트림이 끝나야 한다") {}
+    tokio::time::timeout(Duration::from_secs(5), harness.server).await.expect("열린 스트림이 있어도 서버가 멈춰야 한다").unwrap();
+}
