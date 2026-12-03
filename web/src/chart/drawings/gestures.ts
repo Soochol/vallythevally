@@ -7,7 +7,7 @@ export interface Mods {
   shift: boolean;
 }
 
-export const CLONE_MODIFIER: CloneModifier = "alt";
+export const CLONE_MODIFIER: CloneModifier = "ctrl";
 
 export type PressMode = "select" | "draw" | "erase" | "measure";
 export type PressTarget = "empty" | "body" | "handle";

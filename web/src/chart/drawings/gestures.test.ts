@@ -112,6 +112,8 @@ describe("끄는 동안 누르고 있는 키", () => {
 test("도움말은 표에서 만든다", () => {
   const help = gestureHelp(all);
   expect(help).toHaveLength(GESTURES.length);
+  expect(help).toContainEqual({ keys: "Ctrl+드로잉 끌기", label: "복제" });
+  expect(help).toContainEqual({ keys: "Alt+드로잉 끌기", label: "차트 옮기기" });
   expect(help).toContainEqual({ keys: "Ctrl+빈 곳 끌기", label: "상자로 고르기" });
   expect(help).toContainEqual({ keys: "Alt+빈 곳 끌기", label: "시연 커서" });
   expect(help).toContainEqual({ keys: "Ctrl+지우개로 끌기", label: "붓 획 일부 지우기" });

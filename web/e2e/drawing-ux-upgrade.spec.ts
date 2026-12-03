@@ -94,7 +94,7 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   await cell(page).focus();
 });
 
-test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 적용·Alt 드래그 복제가 동작한다", async ({ page, scenario }) => {
+test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 적용·Ctrl 드래그 복제가 동작한다", async ({ page, scenario }) => {
   await open(page);
   await cell(page).focus();
   await page.keyboard.press("G");
@@ -145,11 +145,11 @@ test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 �
   const trend = items.find((item) => item.tool === "trendline")!;
   const midX = r.x + (trend.points[0]!.x + trend.points[1]!.x) / 2;
   const midY = r.y + (trend.points[0]!.y + trend.points[1]!.y) / 2;
-  await page.keyboard.down("Alt");
+  await page.keyboard.down("Control");
   await page.mouse.move(midX, midY);
   await page.mouse.down();
   await page.mouse.move(midX + 20, midY + 25, { steps: 8 });
   await page.mouse.up();
-  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(4);
 });
