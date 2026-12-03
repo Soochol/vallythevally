@@ -3,6 +3,7 @@ import { fillNumber, expandEditor, savedEditor, addCondition, chooseKind } from 
 import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
+import { activateWindow } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
@@ -204,7 +205,7 @@ test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 
   const newestPrice = rowOf(page, "110010").getByRole("cell").nth(1);
   await expect(newestPrice).toHaveText("61,500*");
   const original = await meta(page).textContent();
-  await page.getByRole("tablist", { name: "창 묶음 2" }).getByRole("tab", { name: "관심종목", exact: true }).click();
+  await activateWindow(page, "관심종목");
   await openScreener(page);
   const delivered = page.waitForEvent("requestfinished", (r) => new URL(r.url()).pathname === "/api/screener/run");
   held.reply({ status: 503, body: runError() });

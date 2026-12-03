@@ -250,6 +250,15 @@ fn load_telegram(arguments: &Arguments, process: &Variables) -> Result<Option<Te
     Telegram::load(&path).map_err(|error| error.to_string())
 }
 
+pub const QUERY_SOCKET_FILE_NAME: &str = "query.sock";
+
+fn query_launcher(launcher: TokioLauncher, arguments: &Arguments, status_socket: &std::path::Path) -> TokioLauncher {
+    match arguments.flag("query-pool") {
+        true => launcher.with_query_socket(status_socket.with_file_name(QUERY_SOCKET_FILE_NAME)),
+        false => launcher,
+    }
+}
+
 fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
     let schedule = match parse_schedule(arguments) {
         Ok(schedule) => schedule,
@@ -324,7 +333,7 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
             Err(error) => return usage_error(format_args!("특일정보 HTTP 클라이언트를 만들지 못했습니다: {error}")),
         };
         let injected = DaemonInjected {
-            launcher: Arc::new(TokioLauncher::new(executable.clone(), data_dir.clone(), &process).with_shared_dir(shared_dir.clone())),
+            launcher: Arc::new(query_launcher(TokioLauncher::new(executable.clone(), data_dir.clone(), &process).with_shared_dir(shared_dir.clone()), arguments, &socket)),
             transport: Arc::new(transport),
             holidays: Arc::new(holidays),
             finalizer: Arc::new(ProcessFinalizeRunner::new(executable)),

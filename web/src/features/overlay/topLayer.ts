@@ -105,13 +105,21 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   observer.observe(panel);
   if (options.follow && options.trigger) {
     observer.observe(options.trigger);
-    if (options.trigger.parentElement) observer.observe(options.trigger.parentElement);
+    for (let around = options.trigger.parentElement; around && around !== document.body; around = around.parentElement) {
+      observer.observe(around);
+      if (around.parentElement && around.parentElement !== document.body) {
+        for (const sibling of around.parentElement.children) {
+          if (sibling !== around) observer.observe(sibling);
+        }
+      }
+    }
   }
   const restyled = new MutationObserver(place);
   if (options.follow && options.trigger) {
     restyled.observe(options.trigger, { attributes: true });
-    if (options.trigger.parentElement) restyled.observe(options.trigger.parentElement, { attributes: true, childList: true });
-    for (let around = options.trigger.parentElement?.parentElement; around; around = around.parentElement) restyled.observe(around, { attributes: true });
+    for (let around = options.trigger.parentElement; around && around !== document.body; around = around.parentElement) {
+      restyled.observe(around, { attributes: true, childList: true });
+    }
   }
   window.addEventListener("resize", schedulePlace);
   window.addEventListener("scroll", schedulePlace, true);

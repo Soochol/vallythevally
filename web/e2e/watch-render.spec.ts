@@ -130,22 +130,21 @@ test("줄을 눌러 차트 종목을 바꾸면 이전·새 보는 종목의 줄 
 
 const widthOf = async (target: Locator) => (await target.boundingBox())!.width;
 
-test("도킹 경계를 끌어 창 폭을 바꿔도 열 수가 같으면 줄 틀을 다시 그리지 않는다", async ({ page, scenario }) => {
+test("창 폭을 바꿔도 열 수가 같으면 줄 틀을 다시 그리지 않는다", async ({ page, scenario }) => {
   await openTwentyRows(page, scenario);
-  const divider = page.getByRole("separator", { name: "좌우 창 경계" });
+  const handle = page.locator('[data-canvas-window="watchlist"] [data-resize-handle="w"]');
   const before = await widthOf(panel(page));
-  const box = (await divider.boundingBox())!;
+  const box = (await handle.boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const columns = () => row(page, CODES[0]!).locator("[data-cell]").count();
   const columnsBefore = await columns();
   await settle(page);
   await resetProbe(page);
-  const widening = (await panel(page).boundingBox())!.x < x ? 100 : -100;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + widening / 2, y, { steps: 10 });
-  await page.mouse.move(x + widening, y, { steps: 10 });
+  await page.mouse.move(x - 40, y, { steps: 10 });
+  await page.mouse.move(x - 80, y, { steps: 10 });
   await page.mouse.up();
   await expect.poll(() => widthOf(panel(page))).not.toBe(before);
   await settle(page);

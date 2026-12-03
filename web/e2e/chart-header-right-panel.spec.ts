@@ -5,7 +5,8 @@ import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, 
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
-const groups = (page: Page) => page.locator("[data-dock-group]");
+const chartFrame = (page: Page, id = "cell-0") => page.locator(`[data-canvas-window="${id}"]`);
+const sideFrame = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const rightPanel = (page: Page) => page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
 const settings = (scenario: Scenario) => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings);
@@ -28,66 +29,34 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-test("모든 창 헤더의 '+' 버튼은 탭 목록 바로 우측에 있고, 차트창 우측 상단에만 차트 설정 톱니 버튼이 있다", async ({ page }) => {
+test("차트 창 머리는 통일된 이름과 우측 상단 차트 설정 톱니 버튼을 가지며 다른 창에는 톱니 버튼이 없다", async ({ page }) => {
   await open(page);
-  await expect(groups(page)).toHaveCount(2);
+  const chart = chartFrame(page);
+  const side = sideFrame(page);
+  await expect(chart.locator(".window-title")).toHaveText("차트");
+  await expect(side.locator(".window-title")).toHaveText("관심종목");
 
-  const chartGroup = groups(page).first();
-  const sideGroup = groups(page).last();
-
-  for (const group of [chartGroup, sideGroup]) {
-    const row = await boxOf(group.locator(".dock-tabs"));
-    const lastTab = await boxOf(group.locator(".dock-tab-group").last());
-    const add = await boxOf(group.locator(".dock-add"));
-    expect(add.x).toBeGreaterThanOrEqual(lastTab.x + lastTab.width - 1);
-    expect(add.x - (lastTab.x + lastTab.width)).toBeLessThanOrEqual(16);
-    expect(add.x + add.width).toBeLessThan(row.x + row.width - 24);
-  }
-
-  const gear = chartGroup.getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = chart.getByRole("button", { name: "차트 설정 패널", exact: true });
   await expect(gear).toBeVisible();
-  const chartRow = await boxOf(chartGroup.locator(".dock-tabs"));
+  const headerBox = await boxOf(chart.locator("[data-window-header]"));
   const gearBox = await boxOf(gear);
-  expect(chartRow.x + chartRow.width - (gearBox.x + gearBox.width)).toBeLessThanOrEqual(16);
+  expect(gearBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
 
-  await expect(sideGroup.getByRole("button", { name: "차트 설정 패널", exact: true })).toHaveCount(0);
+  await expect(side.getByRole("button", { name: "차트 설정 패널", exact: true })).toHaveCount(0);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
-});
 
-test("좁은 폭에서 탭이 넘쳐도 '+'는 탭 목록 우측에 고정되고 탭 목록과 톱니 버튼이 겹치지 않는다", async ({ page }) => {
-  await page.setViewportSize({ width: 960, height: 760 });
-  await page.goto("/?symbol=005930");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const chartGroup = groups(page).first();
-  const add = chartGroup.getByRole("button", { name: "이 묶음에 창 더하기", exact: true });
-  for (let i = 0; i < 5; i++) {
-    await add.click();
-    await page.getByRole("menu", { name: "창 더하기", exact: true }).getByRole("menuitem", { name: /^차트/ }).click();
-  }
-  await chartGroup.getByRole("tab", { name: /^삼성전자/ }).first().click();
-
-  const tabList = chartGroup.locator(".dock-tab-list");
-  await expect(tabList).toBeVisible();
-
-  const row = await boxOf(chartGroup.locator(".dock-tabs"));
-  const viewport = await boxOf(chartGroup.locator(".dock-tab-viewport"));
-  const addBox = await boxOf(add);
-  const listBox = await boxOf(tabList);
-  const gearBox = await boxOf(chartGroup.getByRole("button", { name: "차트 설정 패널", exact: true }));
-
-  expect(addBox.x).toBeGreaterThanOrEqual(viewport.x + viewport.width - 1);
-  expect(addBox.x + addBox.width).toBeLessThanOrEqual(listBox.x + 1);
-  expect(listBox.x + listBox.width).toBeLessThanOrEqual(gearBox.x + 1);
-  expect(gearBox.x + gearBox.width).toBeLessThanOrEqual(row.x + row.width + 1);
+  await toolbar(page).getByRole("button", { name: "창 더하기" }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(chartFrame(page).locator(".window-title")).toHaveText("차트 1");
+  await expect(page.locator('[data-canvas-window][data-kind="chart"] .window-title')).toHaveText(["차트 1", "차트 2"]);
 });
 
 test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으로 열고, 차트 캔버스를 옆으로 밀어 가격축을 가리지 않는다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
-  const chartGroup = groups(page).first();
-  const gear = chartGroup.getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
   const chartBefore = await boxOf(chartOf(cell(page)));
 
   await gear.click();
@@ -140,7 +109,7 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   seed(scenario, [{ id: "m20", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } }]);
   await open(page);
 
-  const gear = groups(page).first().getByRole("button", { name: "차트 설정 패널", exact: true });
+  const gear = chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true });
   await gear.click();
   await expect(rightPanel(page)).toBeVisible();
 
@@ -170,7 +139,7 @@ test("우측 패널이 열려 있으면 위 막대 지표·차트 단추가 패�
   await open(page);
 
   await expect(cell(page).locator("[data-indicator-add]")).toHaveCount(0);
-  await groups(page).first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await chartFrame(page).getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
 
   await toolbar(page).getByRole("button", { name: "차트 설정", exact: true }).click();

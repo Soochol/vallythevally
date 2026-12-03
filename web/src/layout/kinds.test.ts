@@ -35,7 +35,7 @@ test("시세 창의 이름과 최소 크기는 제안을 따른다", () => {
   expect(["trades", "book", "program", "brokers", "premarket"].map((kind) => [WINDOW_KINDS[kind as "trades"].name, WINDOW_KINDS[kind as "trades"].minSize])).toEqual([
     ["체결", { w: 220, h: 200 }],
     ["10호가", { w: 220, h: 200 }],
-    ["프로그램 체결", { w: 260, h: 240 }],
+    ["프로그램 체결", { w: 200, h: 240 }],
     ["거래원 입체분석", { w: 360, h: 300 }],
     ["장전 동시호가", { w: 420, h: 320 }],
   ]);

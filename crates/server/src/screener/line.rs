@@ -16,6 +16,7 @@ pub(super) enum Kind {
     Change { back: u32, min_pct: Option<Decimal>, max_pct: Option<Decimal> },
     NearExtreme { extreme: Extreme, n: u32, within_pct: Decimal },
     Surge { field: BarField, n: u32, times: Decimal },
+    VolumePercent { min_pct: Decimal },
     Indicator(Indicator),
 }
 
@@ -26,6 +27,7 @@ impl Kind {
             Kind::ValueRange { .. } => 1,
             Kind::Change { back, .. } => i64::from(back) + 1,
             Kind::Surge { n, .. } => i64::from(n) + 1,
+            Kind::VolumePercent { .. } => 2,
             Kind::Indicator(ref indicator) => indicator.needed_bars(),
         }
     }
@@ -35,6 +37,7 @@ impl Kind {
             Kind::NewExtreme { field, .. } | Kind::ValueRange { field, .. } | Kind::Surge { field, .. } => vec![field],
             Kind::Change { .. } => vec![BarField::Close],
             Kind::NearExtreme { extreme, .. } => vec![extreme_field(extreme), BarField::Close],
+            Kind::VolumePercent { .. } => vec![BarField::Volume],
             Kind::Indicator(ref indicator) => indicator.columns(),
         }
     }
@@ -81,6 +84,13 @@ impl Line {
                 (recent..cells.len()).zip(best).filter(|&(i, best)| near(extreme, close[i], best, within_pct) && full_window(i, n)).map(|(i, _)| i).next_back()
             }
             Kind::Surge { field, n, times } => last_surge(&series.column(field)[..end], n as usize, recent, times),
+            Kind::VolumePercent { min_pct } => {
+                let volume = &series.column(BarField::Volume)[..end];
+                (recent.max(1)..cells.len()).rev().find(|&i| {
+                    let prev = volume[i - 1];
+                    prev > 0 && Exact::new(false, volume[i], 2) >= min_pct.times(prev)
+                })
+            }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
         };
         last.map(|i| cells[i])
@@ -235,5 +245,46 @@ mod tests {
         assert_eq!(line.last_candidate(&series(&prices)), None);
         let moved = Line { recent_bars: RecentBars::try_from(3).unwrap(), ..line };
         assert_eq!(moved.last_candidate(&series(&prices)), Some(80));
+    }
+
+    fn volume_series(volumes: &[u128]) -> Series {
+        let mut series = Series::default();
+        series.extend_cells((0..volumes.len() as i64).map(|i| i * 10));
+        series.column_mut(BarField::Volume).extend(volumes);
+        series
+    }
+
+    fn volume_percent_line(recent_bars: u64, min_pct: f64) -> Line {
+        Line { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(recent_bars).unwrap(), kind: Kind::VolumePercent { min_pct: Decimal::of(min_pct).unwrap() } }
+    }
+
+    #[test]
+    fn volume_percent_checks_exact_ratio_and_fractional_boundaries() {
+        assert_eq!(volume_percent_line(1, 200.0).last_candidate(&volume_series(&[50, 100])), Some(10));
+        assert_eq!(volume_percent_line(1, 200.0).last_candidate(&volume_series(&[50, 99])), None);
+        assert_eq!(volume_percent_line(1, 110.0).last_candidate(&volume_series(&[50, 55])), Some(10));
+        assert_eq!(volume_percent_line(1, 110.0f64.next_up()).last_candidate(&volume_series(&[50, 55])), None);
+        assert_eq!(volume_percent_line(1, 110.0f64.next_down()).last_candidate(&volume_series(&[50, 55])), Some(10));
+    }
+
+    #[test]
+    fn volume_percent_rejects_zero_volumes_and_single_bar_series() {
+        assert_eq!(volume_percent_line(1, 1.0).last_candidate(&volume_series(&[0, 100])), None);
+        assert_eq!(volume_percent_line(1, 1.0).last_candidate(&volume_series(&[50, 0])), None);
+        assert_eq!(volume_percent_line(1, 1.0).last_candidate(&volume_series(&[0, 0])), None);
+        assert_eq!(volume_percent_line(1, 100.0).last_candidate(&volume_series(&[100])), None);
+        assert_eq!(volume_percent_line(5, 100.0).last_candidate(&volume_series(&[100])), None);
+    }
+
+    #[test]
+    fn volume_percent_finds_latest_match_within_recent_bars_only() {
+        let data = volume_series(&[100, 300, 100, 200, 100, 150]);
+        assert_eq!(volume_percent_line(1, 200.0).last_candidate(&data), None);
+        assert_eq!(volume_percent_line(2, 200.0).last_candidate(&data), None);
+        assert_eq!(volume_percent_line(3, 200.0).last_candidate(&data), Some(30));
+        assert_eq!(volume_percent_line(6, 200.0).last_candidate(&data), Some(30));
+        let earlier_only = volume_series(&[100, 300, 100, 100, 100]);
+        assert_eq!(volume_percent_line(3, 200.0).last_candidate(&earlier_only), None);
+        assert_eq!(volume_percent_line(4, 200.0).last_candidate(&earlier_only), Some(10));
     }
 }

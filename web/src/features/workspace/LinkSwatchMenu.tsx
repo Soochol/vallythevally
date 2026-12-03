@@ -7,6 +7,7 @@ import {
   groupSymbolForLink,
   isChartWindow,
   isFollowsWindow,
+  isPinnableWindow,
   isWindowLocked,
   linkedWindowCount,
   linkLabel,
@@ -44,7 +45,9 @@ export function describeLinkSwatch({
   if (link === null) {
     if (isChartWindow(window)) return "끔 · 이 창만 따로 봅니다";
     if (WINDOW_KINDS[window.kind].link === "sends") return "끔 · 다른 창으로 보내지 않습니다";
-    return locked ? "끔 · 고정된 종목을 유지합니다" : "끔 · 활성 차트 종목을 따릅니다";
+    if (locked) return "끔 · 고정된 종목을 유지합니다";
+    if (isPinnableWindow(window) && window.symbol !== undefined) return "끔 · 이 창만 따로 봅니다";
+    return "끔 · 활성 차트 종목을 따릅니다";
   }
   const label = linkLabel(link);
   if (groupSymbolName !== null) {
@@ -73,7 +76,7 @@ export function LinkSwatchMenu({ window, dot, onClose }: { window: WindowState; 
   const [focused, setFocused] = useState<LinkColor | null>(window.link);
   const countOf = (link: LinkColor | null) => (link === null ? 0 : linkedWindowCount(windows, link, window.id));
   const described = pointed === undefined ? focused : pointed;
-  const canLock = isFollowsWindow(window);
+  const canLock = isFollowsWindow(window) && window.link !== null;
   const locked = isWindowLocked(window, lockedWindows);
   const groupCode = described === null ? null : groupSymbolForLink(layout, described, groupSymbols);
   const seedCode = described !== null && described !== window.link && groupCode === null

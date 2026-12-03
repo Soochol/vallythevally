@@ -83,6 +83,10 @@ impl StatusSocket {
         fs::set_permissions(path, fs::Permissions::from_mode(SOCKET_MODE))?;
         Ok(StatusSocket { listener, path: path.to_owned(), _lock: lock })
     }
+
+    pub fn into_parts(self) -> (UnixListener, PathBuf, InstanceLock) {
+        (self.listener, self.path, self._lock)
+    }
 }
 
 enum Slot<T> {

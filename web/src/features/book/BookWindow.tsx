@@ -65,9 +65,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   return (
     <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {replay.kind === "live" ? (
-        <MarketHead code={code} venue={market.venue} lastPrice={feed.lastPrice} previousClose={feed.previousClose} nxtBadge trailing={settingsPopover} />
+        <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} previousClose={feed.previousClose} nxtBadge trailing={settingsPopover} />
       ) : (
-        <SymbolHead code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
+        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
       {view !== null && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} variant="book" />

@@ -491,13 +491,16 @@ const middle = async (locator: ReturnType<Page["locator"]>) => {
 
 async function expectLegendOff(page: Page) {
   const rows = legendRows(page);
-  for (const row of Object.values(rows)) await expect(row).toBeHidden();
+  await expect(rows.name).toBeVisible();
+  await expect(cell(page).locator("[data-legend-period]")).toBeVisible();
+  await expect(cell(page).locator("[data-legend-sub]")).toBeHidden();
+  for (const row of [rows.priceRow, rows.maRow, rows.compareRow]) await expect(row).toBeHidden();
   await expect(ohlc(page)).toBeVisible();
   await expect(cell(page).locator(`[data-indicator-row="${VOLUME_ID}"]`)).toBeVisible();
   const venue = await middle(fallbackBadge(page));
-  const values = await middle(ohlc(page));
-  expect(Math.abs(venue.y - values.y)).toBeLessThan(8);
-  expect(venue.right).toBeLessThanOrEqual(values.left);
+  const name = await middle(rows.name);
+  expect(Math.abs(venue.y - name.y)).toBeLessThan(8);
+  expect(name.right).toBeLessThanOrEqual(venue.left);
 }
 
 test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남기고, 다른 주기 프로필과 독립 보관하며 새로고침해도 꺼진 채다", async ({ page, scenario }) => {
@@ -578,7 +581,7 @@ test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보�
   expect(saved(scenario)).not.toHaveProperty("showOhlc");
 });
 
-test("범례를 끈 좁은 칸에서는 봉 값이 통합 표시 옆에서 줄을 바꾸고 오류 안내는 범례 안의 다음 줄에 한 줄로 둔다", async ({ page, scenario }) => {
+test("범례를 끈 좁은 칸에서는 종목명·통합 표시·오류 안내가 머리줄 안에 있고 봉 값은 다음 줄에서 줄을 바꾼다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
   await page.setViewportSize({ width: 993, height: 800 });
   openWith(scenario, { showLegend: false, showOhlcChange: true });
@@ -589,8 +592,8 @@ test("범례를 끈 좁은 칸에서는 봉 값이 통합 표시 옆에서 줄�
   const notice = cell(page).getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true });
   await expect(notice).toBeVisible();
   const venue = await middle(fallbackBadge(page));
-  const first = await middle(ohlc(page).locator(":scope > span").first());
-  expect(Math.abs(venue.y - first.y)).toBeLessThan(8);
+  const name = await middle(legendRows(page).name);
+  expect(Math.abs(venue.y - name.y)).toBeLessThan(8);
   const legend = (await cell(page).locator(".chart-legend").boundingBox())!;
   for (const part of [notice, ...await ohlc(page).locator(":scope > span").all()]) {
     const box = (await part.boundingBox())!;

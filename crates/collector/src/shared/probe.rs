@@ -2,10 +2,9 @@ use domain::{StockCode, TimeOfDay};
 use serde::Deserialize;
 use serde_json::Value;
 use server::kiwoom::api::{StockBasicInfo, StockForeignHoldings};
-use server::kiwoom::rest::{MergeScope, Priority};
 use server::shared_data::{Broker, DataKind, Header, ProbeBody, SourceKey, write_snapshot};
 
-use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 const DEFAULT_CALLS_PER_TR: u32 = 5;
 const MAX_CALLS_PER_TR: u32 = 200;
@@ -57,13 +56,13 @@ impl SharedJob for ProbeJob {
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else { return Err(JobError("probe는 키움 키만 받습니다".to_owned())) };
+            let Some(kiwoom) = call.market.kiwoom() else { return Err(JobError("probe는 키움 키만 받습니다".to_owned())) };
             let options = options_of(call.options).map_err(JobError)?;
             let mine: Vec<u32> = (0..options.calls_per_tr).filter(|unit| call.slice.owns(*unit)).collect();
             let both = mine.iter().map(|unit| async move {
                 let (basic_request, foreign_request) = (StockBasicInfo::new(stock_code(*unit)), StockForeignHoldings::new(stock_code(*unit)));
-                let basic = rest.call(&basic_request, None, Priority::Background, MergeScope::default());
-                let foreign = rest.call(&foreign_request, None, Priority::Background, MergeScope::default());
+                let basic = kiwoom.background(&basic_request);
+                let foreign = kiwoom.background(&foreign_request);
                 let (basic, foreign) = futures::join!(basic, foreign);
                 basic.map(|_| ()).and(foreign.map(|_| ()))
             });

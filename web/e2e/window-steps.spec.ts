@@ -30,7 +30,7 @@ const shot = async (page: Page, info: TestInfo, id: string, name: string) =>
 test("모든 창 본문은 win 크기 컨테이너이고 size 격리 뒤에도 창 높이를 그대로 채운다", async ({ page }, info) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const hosts = await page.locator(".dock-panel > .dock-window-host").evaluateAll((els) => els.map((el) => {
+  const hosts = await page.locator(".window-panel > .dock-window-host").evaluateAll((els) => els.map((el) => {
     const style = getComputedStyle(el);
     const box = el.getBoundingClientRect();
     const panel = el.parentElement!.getBoundingClientRect();

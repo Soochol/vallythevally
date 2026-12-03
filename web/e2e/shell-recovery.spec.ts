@@ -1,4 +1,4 @@
-import { cell, chartOf, expect, test, pickDesktopVenue, expectDesktopVenue } from "./harness";
+import { activateWindow, canvasWindow, cell, chartOf, expect, test, pickDesktopVenue, expectDesktopVenue } from "./harness";
 
 for (const initialFailure of [true, false]) {
   test(initialFailure ? "처음 연 거래소 조회가 실패해도 위 막대에서 다른 거래소로 복구한다" : "거래소를 바꾼 뒤 조회가 실패해도 위 막대에서 다른 거래소로 복구한다", async ({ page }, info) => {
@@ -31,11 +31,9 @@ test("긴 ETF 이름은 범례에서 잘리고 탭을 누를 수 있다", async 
   await page.goto("/?symbol=0000D0");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /TIGER 엔비디아미국채커버드콜밸런스\(합성\) 장기 보유/);
-  const tabs = page.getByRole("tablist", { name: "창 묶음 2" });
-  await tabs.getByRole("tab", { name: /^스크리너/ }).click({ timeout: 3000 });
-  const watch = tabs.getByRole("tab", { name: "관심종목", exact: true });
-  await watch.click();
-  await expect(watch).toHaveAttribute("aria-selected", "true");
+  await activateWindow(page, "스크리너");
+  await activateWindow(page, "관심종목");
+  await expect(canvasWindow(page, "watchlist")).toHaveAttribute("data-front", "");
   const chartBox = await cell(page).boundingBox();
   if (!chartBox) throw new Error("차트가 없습니다");
   const heading = cell(page).getByRole("heading", { name: LONG_NAME, exact: true });
@@ -43,7 +41,7 @@ test("긴 ETF 이름은 범례에서 잘리고 탭을 누를 수 있다", async 
   if (!headingBox) throw new Error("범례 이름이 없습니다");
   expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(chartBox.x + chartBox.width);
   const name = cell(page).getByText(LONG_NAME, { exact: true });
-  await expect(name).toHaveAttribute("aria-label", LONG_NAME);
+  await expect(heading).toHaveAccessibleName(LONG_NAME);
   expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("long-etf.png") });
 });

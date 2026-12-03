@@ -77,6 +77,12 @@ test("고점·저점 거리와 거래 급증 문장", () => {
   expect(conditionSentence({ kind: "surge", period: "W", recentBars: 2, field: "traded_value", n: 4, times: 1.5 })).toBe("주봉 최근 2주 이내 거래대금이 직전 4주 평균의 1.5배 이상인 봉이 있다");
 });
 
+test("거래량 % 문장은 봉 주기에 따라 전일·전주·전월대비로 적는다", () => {
+  expect(conditionSentence({ kind: "volume_percent", period: "D", recentBars: 1, minPct: 200 })).toBe("일봉 최근 1일 이내 전일대비 거래량 200% 이상인 봉이 있다");
+  expect(conditionSentence({ kind: "volume_percent", period: "W", recentBars: 3, minPct: 150.5 })).toBe("주봉 최근 3주 이내 전주대비 거래량 150.5% 이상인 봉이 있다");
+  expect(conditionSentence({ kind: "volume_percent", period: "M", recentBars: 2, minPct: 1000 })).toBe("월봉 최근 2개월 이내 전월대비 거래량 1,000% 이상인 봉이 있다");
+});
+
 test("이동평균 문장은 단순과 지수를 가르고, 종가와의 교차도 쓴다", () => {
   expect(conditionSentence({ kind: "ma_position", period: "W", recentBars: 1, field: "low", method: "ema", length: 60, side: "below" })).toBe("주봉 최근 1주 이내 저가가 60주 지수 이동평균 아래인 봉이 있다");
   expect(conditionSentence({ kind: "ma_alignment", period: "M", recentBars: 3, method: "ema", lengths: [20, 60], order: "bearish" })).toBe("월봉 최근 3개월 이내 20·60개월 지수 이동평균이 역배열인 봉이 있다");

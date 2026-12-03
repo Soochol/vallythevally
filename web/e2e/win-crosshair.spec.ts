@@ -5,6 +5,7 @@ import type { LayoutSync } from "../src/api/generated/LayoutSync";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { fromChartTime, toChartTime } from "../src/chart/time";
+import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
@@ -19,27 +20,24 @@ const LAST = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const TARGET = LAST - DAY;
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 50 };
 const marker = (page: Page, n = 2) => chartOf(cell(page, n)).locator("[data-synced-crosshair]");
-const tabs = (page: Page, n: number) => page.getByRole("tablist", { name: `창 묶음 ${n}` });
 const bar = (t: number, i: number): Bar => ({ t, o: 50000 + i * 20, h: 50100 + i * 20, l: 49900 + i * 20, c: 50050 + i * 20, v: 1000 + i });
 const daily = Array.from({ length: 80 }, (_, i) => bar(LAST - (79 - i) * DAY, i));
 const intraday = Array.from({ length: 3 }, (_, day) => Array.from({ length: 12 }, (_, i) => bar(LAST - (2 - day) * DAY + 9 * 3600 + i * 300, day * 12 + i))).flat();
 
-function seed(scenario: Scenario, source: Period, follower: Period, symbol = "005930", tabbed = false) {
+function seed(scenario: Scenario, source: Period, follower: Period, symbol = "005930") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: source, chartSettings: SETTINGS },
     { id: "cell-1", link: "b", kind: "chart", symbol, venue: "combined", period: follower, chartSettings: SETTINGS },
   ];
-  if (tabbed) windows.push(
-    { id: "cell-2", link: null, kind: "chart", symbol: "000810", venue: "combined", period: "D", chartSettings: SETTINGS },
-    { id: "watchlist", link: null, kind: "watchlist" },
-  );
-  const root = {
-    kind: "split", dir: "row", ratio: 0.5,
-    first: { kind: "group", id: "g1", tabs: tabbed ? ["cell-0", "cell-2"] : ["cell-0"], active: "cell-0" },
-    second: { kind: "group", id: "g2", tabs: tabbed ? ["cell-1", "watchlist"] : ["cell-1"], active: "cell-1" },
+  const canvas = {
+    rects: {
+      "cell-0": { x: 0, y: 0, w: 0.49, h: 1 },
+      "cell-1": { x: 0.51, y: 0, w: 0.49, h: 1 },
+    },
+    order: ["cell-0", "cell-1"],
   };
-  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: { root, floats: [] }, canvas: null }, revision: layout.revision + 1 });
+  scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
 }
 
 async function ready(page: Page) {
@@ -138,31 +136,45 @@ for (const [source, follower, symbol] of [
 }
 
 const layoutButton = (page: Page) => page.getByRole("button", { name: /^레이아웃:/ });
-const radio = (page: Page, name: string) => page.getByRole("menuitemradio", { name, exact: true });
+const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const crosshairSwitch = (page: Page) => settingsDialog(page).getByRole("switch", { name: /^십자선 연동/ });
+const scopeGroup = (page: Page) => settingsDialog(page).getByRole("group", { name: "십자선 연동 범위", exact: true });
 
-async function chooseCrosshair(page: Page, name: string) {
-  await layoutButton(page).click();
-  await radio(page, name).click();
+async function openTimeSettings(page: Page) {
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true }).click();
+  await expect(settingsDialog(page)).toBeVisible();
+  await settingsDialog(page).getByRole("tab", { name: "시간", exact: true }).click();
 }
 
-async function expectCrosshairChoice(page: Page, name: string) {
-  await layoutButton(page).click();
-  await expect(radio(page, name)).toHaveAttribute("aria-checked", "true");
-  const group = page.getByRole("group", { name: "십자선 연동", exact: true });
-  await expect(group.getByRole("menuitemradio")).toHaveText(["끔", "모든 차트", "같은 종목", "같은 연동 색"]);
-  await expect(group.locator('[aria-checked="true"]')).toHaveText([name]);
-  for (const other of ["끔", "모든 차트", "같은 종목", "같은 연동 색"].filter((n) => n !== name)) await expect(radio(page, other)).toHaveAttribute("aria-checked", "false");
+async function closeSettings(page: Page) {
   await page.keyboard.press("Escape");
+  await expect(settingsDialog(page)).toHaveCount(0);
 }
 
 type ScopeChart = { period: Period; symbol: string; link: LayoutWindow["link"] };
 
-function seedCharts(scenario: Scenario, charts: ScopeChart[], sync?: Partial<LayoutSync>) {
+function seedCharts(scenario: Scenario, charts: ScopeChart[], crosshairSync?: CrosshairSyncPref, sync?: Partial<LayoutSync>) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = charts.map(({ period, symbol, link }, i) => ({ id: `cell-${i}`, link, kind: "chart", symbol, venue: "combined", period, chartSettings: SETTINGS }));
-  const groups = charts.map((_, i) => ({ kind: "group", id: `g${i}`, tabs: [`cell-${i}`], active: `cell-${i}` }));
-  const root = groups.slice(0, -1).reduceRight<Record<string, unknown>>((second, first) => ({ kind: "split", dir: "row", ratio: 1 / 2, first, second }), groups[groups.length - 1]!);
-  scenario.documents.saveLayout({ ...layout, sync: { ...layout.sync, ...sync }, windows, placement: { v: 1, dock: { root, floats: [] }, canvas: null }, revision: layout.revision + 1 });
+  const count = charts.length;
+  const cols = count <= 2 ? count : 2;
+  const rows = Math.ceil(count / cols);
+  const rects = Object.fromEntries(windows.map((win, i) => [win.id, {
+    x: (i % cols) / cols,
+    y: Math.floor(i / cols) / rows,
+    w: 1 / cols - 0.01,
+    h: 1 / rows - 0.01,
+  }]));
+  scenario.documents.saveLayout({
+    ...layout,
+    sync: { ...layout.sync, ...sync },
+    windows,
+    placement: { v: 1, dock: null, canvas: { rects, order: windows.map((w) => w.id) } },
+    revision: layout.revision + 1,
+  });
+  if (crosshairSync) {
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), crosshairSync });
+  }
 }
 
 async function readyAll(page: Page, count: number) {
@@ -173,55 +185,65 @@ async function readyAll(page: Page, count: number) {
   await frames(page);
 }
 
-test("십자선 연동 끄기는 즉시 지우고 저장되며 범위를 남긴 채 다시 켜도 이전 위치를 재생하지 않는다", async ({ page, scenario }) => {
+test("레이아웃 메뉴에서 십자선 연동이 제거되고 차트 설정 시간 탭에서 전역으로 켜고 끄며 범위를 저장한다", async ({ page, scenario }) => {
   seed(scenario, "D", "D");
   await ready(page);
+
+  await layoutButton(page).click();
+  await expect(page.getByRole("group", { name: "십자선 연동", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
   await point(page, 1, TARGET);
   await expect(marker(page)).toBeVisible();
-  await expectCrosshairChoice(page, "모든 차트");
-  await chooseCrosshair(page, "끔");
+
+  await openTimeSettings(page);
+  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
+  await expect(scopeGroup(page).getByRole("button", { name: "모든 차트", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  await crosshairSwitch(page).click();
+  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "false");
+  await expect(scopeGroup(page).getByRole("button", { name: "모든 차트", exact: true })).toBeDisabled();
+  await closeSettings(page);
+
   await expect(marker(page)).toBeHidden();
-  await pollSaved(() => scenario.documents.layout().sync).toEqual({ crosshair: false, scroll: true, crosshairScope: "all" });
+  await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: false, scope: "all" });
   await point(page, 1, LAST);
   await expect(marker(page)).toBeHidden();
+
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expectCrosshairChoice(page, "끔");
-  await chooseCrosshair(page, "모든 차트");
+  await openTimeSettings(page);
+  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "false");
+  await crosshairSwitch(page).click();
+  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
+  await scopeGroup(page).getByRole("button", { name: "같은 연동 색", exact: true }).click();
+  await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "link" });
+  await scopeGroup(page).getByRole("button", { name: "같은 종목", exact: true }).click();
+  await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
+
+  await settingsDialog(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "120", exact: true }).click();
+  await settingsDialog(page).getByRole("button", { name: "기본값 복원", exact: true }).click();
+  await expect(crosshairSwitch(page)).toHaveAttribute("aria-checked", "true");
+  await expect(scopeGroup(page).getByRole("button", { name: "같은 종목", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await closeSettings(page);
+
+  await page.mouse.move(2, 2);
   await expect(marker(page)).toBeHidden();
   await point(page, 1, TARGET);
   await expect(marker(page)).toBeVisible();
 });
 
-test("메뉴에서 고른 범위는 저장되고 새로고침 뒤 같은 라디오에 체크가 있으며 끔을 골라도 범위는 남는다", async ({ page, scenario }) => {
-  seed(scenario, "D", "D");
-  await ready(page);
-  await chooseCrosshair(page, "같은 연동 색");
-  await pollSaved(() => scenario.documents.layout().sync).toEqual({ crosshair: true, scroll: true, crosshairScope: "link" });
-  await page.reload();
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expectCrosshairChoice(page, "같은 연동 색");
-  await chooseCrosshair(page, "같은 종목");
-  await pollSaved(() => scenario.documents.layout().sync.crosshairScope).toBe("symbol");
-  await chooseCrosshair(page, "끔");
-  await pollSaved(() => scenario.documents.layout().sync).toEqual({ crosshair: false, scroll: true, crosshairScope: "symbol" });
-  await page.reload();
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expectCrosshairChoice(page, "끔");
-  await layoutButton(page).click();
-  await expect(radio(page, "같은 종목")).toHaveAttribute("aria-checked", "false");
-  await radio(page, "같은 종목").click();
-  await pollSaved(() => scenario.documents.layout().sync).toEqual({ crosshair: true, scroll: true, crosshairScope: "symbol" });
-});
-
-test("범위가 없는 저장된 레이아웃은 모든 차트로 열리고 종목과 색에 상관없이 따른다", async ({ page, scenario }) => {
-  seed(scenario, "D", "D", "000660");
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.documents.saveLayout({ ...layout, sync: { crosshair: true, scroll: true } as unknown as LayoutSync, revision: layout.revision + 1 });
-  await ready(page);
-  await expectCrosshairChoice(page, "모든 차트");
+test("기존 레이아웃의 십자선 연동 설정은 UiState에 값이 없을 때 한 번 마이그레이션된다", async ({ page, scenario }) => {
+  seedCharts(scenario, [
+    { period: "D", symbol: "005930", link: null },
+    { period: "5m", symbol: "005930", link: null },
+    { period: "D", symbol: "000660", link: null },
+  ], undefined, { crosshair: true, crosshairScope: "symbol" });
+  await readyAll(page, 3);
+  await pollSaved(() => scenario.documents.uiPrefs().crosshairSync).toEqual({ enabled: true, scope: "symbol" });
   await point(page, 1, TARGET);
-  await markerAt(page, 2, TARGET);
+  await markerAt(page, 2, TARGET + 9 * 3600);
+  await expect(marker(page, 3)).toBeHidden();
 });
 
 test("같은 종목 범위는 같은 종목의 다른 주기 차트만 따르고 종목을 맞추면 그 뒤로 따른다", async ({ page, scenario }) => {
@@ -229,7 +251,7 @@ test("같은 종목 범위는 같은 종목의 다른 주기 차트만 따르고
     { period: "D", symbol: "005930", link: null },
     { period: "5m", symbol: "005930", link: null },
     { period: "D", symbol: "000660", link: null },
-  ], { crosshairScope: "symbol" });
+  ], { enabled: true, scope: "symbol" });
   await readyAll(page, 3);
   await point(page, 1, TARGET);
   await markerAt(page, 2, TARGET + 9 * 3600);
@@ -253,7 +275,7 @@ test("같은 연동 색 범위는 같은 색 차트만 따르고 연동 색이 �
     { period: "5m", symbol: "005930", link: "a" },
     { period: "D", symbol: "005930", link: "b" },
     { period: "D", symbol: "005930", link: null },
-  ], { crosshairScope: "link" });
+  ], { enabled: true, scope: "link" });
   await readyAll(page, 4);
   await point(page, 1, TARGET);
   await markerAt(page, 2, TARGET + 9 * 3600);
@@ -293,48 +315,6 @@ test("없는 시각과 화면 밖 봉은 표시하거나 과거 봉을 요청하
   expect(requests).toEqual(afterRange);
 });
 
-test("숨긴 탭은 참여하지 않고 다시 보일 때 이전 십자선을 재생하지 않는다", async ({ page, scenario }) => {
-  seed(scenario, "D", "D", "000660", true);
-  await ready(page);
-  const parked = page.locator('section[aria-label^="칸 3:"] [data-synced-crosshair]');
-  await point(page, 1, TARGET);
-  await expect(marker(page)).toBeVisible();
-  await expect(parked).toBeHidden();
-  await tabs(page, 1).getByRole("tab", { name: /^삼성화재/ }).evaluate((button) => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await expect(cell(page, 3)).toBeVisible();
-  await expect(marker(page)).toBeHidden();
-  await expect(parked).toBeHidden();
-  await page.evaluate(() => {
-    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 3: "));
-    probe?.chart.timeScale().setVisibleLogicalRange({ from: 30, to: 85 });
-  });
-  await frames(page);
-  await point(page, 3, TARGET);
-  await expect(marker(page)).toBeVisible();
-  await page.evaluate(() => {
-    window.nativeCrosshairEvents = [];
-    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 3: "));
-    probe?.chart.subscribeCrosshairMove(({ time }) => { window.nativeCrosshairEvents.push(typeof time === "number" ? time : null); });
-  });
-  await tabs(page, 2).getByRole("tab", { name: /^관심종목/ }).evaluate((button) => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await expect(cell(page, 2)).toHaveCount(0);
-  await frames(page);
-  await expect(page.locator('section[aria-label^="칸 2:"] [data-synced-crosshair]')).toHaveJSProperty("hidden", true);
-  const beforeReopen = await page.evaluate(() => window.nativeCrosshairEvents.length);
-  await tabs(page, 2).getByRole("tab", { name: /^SK하이닉스/ }).evaluate((button) => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-  await expect(cell(page, 2)).toBeVisible();
-  await frames(page);
-  const events = await page.evaluate(() => window.nativeCrosshairEvents);
-  if (events.length === beforeReopen) await expect(marker(page)).toBeHidden();
-  else {
-    const time = events.at(-1);
-    if (time == null) await expect(marker(page)).toBeHidden();
-    else await markerAt(page, 2, fromChartTime(time));
-  }
-  await point(page, 3, LAST);
-  await markerAt(page, 2, LAST);
-});
-
 test("연동이 켜진 따르는 차트에서 추세선을 그릴 수 있다", async ({ page, scenario }) => {
   seed(scenario, "D", "D", "000660");
   await ready(page);
@@ -351,7 +331,6 @@ test("연동이 켜진 따르는 차트에서 추세선을 그릴 수 있다", a
   await pollSaved(() => scenario.documents.drawings("000660").length).toBe(1);
   expect(scenario.documents.drawings("000660")[0]?.tool).toBe("trendline");
 });
-
 
 test("포인터를 멈춘 채 휠로 확대해도 보내는 차트의 새 시각을 따른다", async ({ page, scenario }) => {
   seed(scenario, "D", "D", "000660");

@@ -63,7 +63,11 @@ impl KiwoomPages for RestPool {
             }
         };
         let lane = pooled.lane;
-        Ok(Paged { body: pooled.value.body, next: pooled.value.next.map(|cont| cursor_of(lane, &cont)) })
+        Ok(Paged { body: pooled.value.body, next: pooled.value.next.map(|cont| cursor_of(lane, &cont)), continues_without_cursor: pooled.value.continues_without_key })
+    }
+
+    fn accepts_requests(&self) -> bool {
+        self.outage().is_none()
     }
 }
 
@@ -199,6 +203,10 @@ impl KiwoomPages for PooledSource {
         R::Response: Send,
     {
         self.pool.page(req, cursor, priority, scope).await
+    }
+
+    fn accepts_requests(&self) -> bool {
+        self.pool.accepts_requests()
     }
 }
 

@@ -1,5 +1,4 @@
 import { type RefObject, useId, useLayoutEffect, useRef } from "react";
-import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { DialogFrame, Errors } from "../dialog/DialogParts";
@@ -9,8 +8,6 @@ import { useLayoutsStore } from "./controller";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
 
 type Focusable = Extract<MenuItem, { kind: "radio" }>;
-
-const CROSSHAIR_SCOPES: readonly (readonly [CrosshairScope, string])[] = [["all", "모든 차트"], ["symbol", "같은 종목"], ["link", "같은 연동 색"]];
 
 export function LayoutMenu() {
   const root = useRef<HTMLDivElement>(null);
@@ -34,11 +31,6 @@ export function LayoutMenu() {
     { kind: "action", label: "새 이름으로 저장…", onSelect: () => layoutMenu.startNaming("saveAs") },
     { kind: "action", label: "이름 바꾸기…", onSelect: () => layoutMenu.startNaming("rename") },
     { kind: "action", label: "지우기", disabled: layouts.length <= 1, danger: true, onSelect: () => { void layoutMenu.confirmDelete(); } },
-    { kind: "separator" },
-    { kind: "group", label: "십자선 연동", labelShown: true, items: [
-      { kind: "radio", label: "끔", checked: !layout.sync.crosshair, onSelect: () => useLayoutStore.getState().setCrosshairSync(false) },
-      ...CROSSHAIR_SCOPES.map(([scope, label]): Focusable => ({ kind: "radio", label, checked: layout.sync.crosshair && layout.sync.crosshairScope === scope, onSelect: () => useLayoutStore.getState().setCrosshairScope(scope) })),
-    ] },
   ];
   return (
     <div ref={root} className="contents">

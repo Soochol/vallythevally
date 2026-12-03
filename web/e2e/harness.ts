@@ -228,9 +228,24 @@ export const SEARCH_BUTTON_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
 
 export const cell = (page: Page, n = 1): Locator => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
 
-export const windowTabs = (page: Page): Locator => page.getByRole("tablist", { name: /^창 묶음 / });
+export const canvasWindow = (page: Page, id: string): Locator => page.locator(`[data-canvas-window="${id}"]`);
 
-export const windowTab = (page: Page, name: string): Locator => windowTabs(page).getByRole("tab", { name: new RegExp(`^${name}`) });
+export const windowHeader = (page: Page, name: string | RegExp): Locator =>
+  page.getByRole("group", { name: typeof name === "string" ? new RegExp(`^${name}( \\d+)? 창 머리$`) : name });
+
+export const windowHeaderById = (page: Page, id: string): Locator => page.locator(`[data-window-header="${id}"]`);
+
+export async function activateWindow(page: Page, name: string | RegExp): Promise<void> {
+  const frame = page.locator("[data-canvas-window]").filter({ has: windowHeader(page, name) }).first();
+  await frame.locator(".window-panel").dispatchEvent("pointerdown");
+  await expect(frame).toHaveAttribute("data-front", "");
+}
+
+export async function activateWindowById(page: Page, id: string): Promise<void> {
+  const frame = canvasWindow(page, id);
+  await frame.locator(".window-panel").dispatchEvent("pointerdown");
+  await expect(frame).toHaveAttribute("data-front", "");
+}
 
 export function saveChartShare(scenario: Scenario, ratio: number): void {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);

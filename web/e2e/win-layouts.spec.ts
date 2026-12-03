@@ -1,13 +1,12 @@
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, SEARCH_BUTTON_TITLE, test, pollSaved, windowTab } from "./harness";
+import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const trigger = (page: Page) => topbar(page).getByRole("button", { name: /^레이아웃:/ });
 const menu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const listGroup = (page: Page) => menu(page).getByRole("group", { name: "레이아웃 목록", exact: true });
-const crosshairGroup = (page: Page) => menu(page).getByRole("group", { name: "십자선 연동", exact: true });
 const layoutRadios = (page: Page) => listGroup(page).getByRole("menuitemradio");
 const indicatorPanel = (page: Page) => page.getByRole("region", { name: "지표", exact: true });
 async function choose(page: Page, name: string) {
@@ -77,7 +76,7 @@ test("새 이름 저장 전 원본에도 편집을 저장하고 이후 따로 �
 
   await choose(page, "기본");
   await expect(cell(page, 2)).toBeVisible();
-  await page.getByRole("button", { name: "칸 2 삼성전자 닫기", exact: true }).click();
+  await page.getByRole("button", { name: "차트 2 닫기", exact: true }).click();
   await symbol(page, "000660");
   await topbar(page).getByRole("button", { name: "월", exact: true }).click();
   await choose(page, "복기");
@@ -193,23 +192,23 @@ for (const unavailable of [false, true]) {
   });
 }
 
-test("닫은 창과 기본 도킹 배치는 메뉴의 배치 되돌리기로 되살린다", async ({ page, scenario }) => {
+test("닫은 창과 가지런히 배치는 메뉴의 배치 되돌리기로 되살린다", async ({ page, scenario }) => {
   const base = scenario.documents.layout();
   const placement = { v: 1, dock: { root: { kind: "split", dir: "row", ratio: 0.3, first: { kind: "group", id: "side", tabs: ["watchlist", "screener"], active: "watchlist" }, second: { kind: "group", id: "chart", tabs: ["cell-0"], active: "cell-0" } }, floats: [] }, canvas: null };
   scenario.documents.saveLayout({ ...base, placement, revision: 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const before = await page.locator("[data-dock-group]").filter({ has: cell(page) }).boundingBox();
+  const before = await canvasWindow(page, "cell-0").boundingBox();
+  await activateWindow(page, "스크리너");
   await page.getByRole("button", { name: "스크리너 닫기", exact: true }).click();
   await arrangeAction(page, "배치 되돌리기");
-  await expect(page.getByRole("tab", { name: "스크리너", exact: true })).toBeVisible();
-  await arrangeAction(page, "기본 배치로");
-  const chart = await page.locator("[data-dock-group]").filter({ has: cell(page) }).boundingBox();
-  const side = await page.locator("[data-dock-group]").filter({ has: page.getByRole("tab", { name: "관심종목", exact: true }) }).boundingBox();
+  await expect(canvasWindow(page, "screener")).toBeVisible();
+  await arrangeAction(page, "가지런히");
+  const chart = await canvasWindow(page, "cell-0").boundingBox();
+  const side = await canvasWindow(page, "watchlist").boundingBox();
   expect(chart!.x).toBeLessThan(side!.x);
-  await expect(page.locator("[data-dock-group]").filter({ has: page.getByRole("tab", { name: "관심종목", exact: true }) }).getByRole("tab")).toHaveText([/^관심종목/, /^스크리너/]);
   await arrangeAction(page, "배치 되돌리기");
-  const restored = await page.locator("[data-dock-group]").filter({ has: cell(page) }).boundingBox();
+  const restored = await canvasWindow(page, "cell-0").boundingBox();
   expect(restored!.x).toBeCloseTo(before!.x, 0);
 });
 
@@ -223,7 +222,7 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(menu(page).getByRole("menuitemradio", { name: "같은 연동 색", exact: true })).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeFocused();
   await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -243,37 +242,29 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
 });
 
 const SECOND_LAYOUT = "01900000-0000-7000-8000-0000000000b1";
-const CROSSHAIR_CHOICES = ["끔", "모든 차트", "같은 종목", "같은 연동 색"];
 
-test("레이아웃 목록과 십자선 연동은 각자 라디오 묶음이고 체크는 묶음마다 하나다", async ({ page, scenario }) => {
+test("레이아웃 메뉴는 목록 라디오 묶음과 관리 동작만 보이고 십자선 연동 묶음은 없다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: SECOND_LAYOUT, name: "복기", revision: 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).click();
   await expect(layoutRadios(page)).toHaveText(["기본", "복기"]);
-  await expect(crosshairGroup(page).getByRole("menuitemradio")).toHaveText(CROSSHAIR_CHOICES);
-  await expect(menu(page).getByRole("menuitemradio")).toHaveCount(6);
+  await expect(menu(page).getByRole("menuitemradio")).toHaveCount(2);
+  await expect(menu(page).getByRole("group", { name: "십자선 연동" })).toHaveCount(0);
   await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveText(["기본"]);
-  await expect(crosshairGroup(page).locator('[aria-checked="true"]')).toHaveText(["모든 차트"]);
-  await crosshairGroup(page).getByRole("menuitemradio", { name: "같은 종목", exact: true }).click();
-  await trigger(page).click();
-  await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveText(["기본"]);
-  await expect(crosshairGroup(page).locator('[aria-checked="true"]')).toHaveText(["같은 종목"]);
   await listGroup(page).getByRole("menuitemradio", { name: "복기", exact: true }).click();
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await trigger(page).click();
   await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveText(["복기"]);
-  await expect(crosshairGroup(page).locator('[aria-checked="true"]')).toHaveCount(1);
 });
 
-test("↓↑는 레이아웃 목록 묶음을 넘어 십자선 연동 묶음의 라디오까지 가고 돌아온다", async ({ page, scenario }) => {
+test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다", async ({ page, scenario }) => {
   scenario.documents.saveLayout({ ...scenario.documents.layout(), id: SECOND_LAYOUT, name: "복기", revision: 1 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).focus();
   await page.keyboard.press("Enter");
   const list = (name: string) => listGroup(page).getByRole("menuitemradio", { name, exact: true });
-  const crosshair = (name: string) => crosshairGroup(page).getByRole("menuitemradio", { name, exact: true });
   const item = (name: string) => menu(page).getByRole("menuitem", { name, exact: true });
   await expect(list("기본")).toBeFocused();
   await page.keyboard.press("ArrowDown");
@@ -284,15 +275,7 @@ test("↓↑는 레이아웃 목록 묶음을 넘어 십자선 연동 묶음의 
     await page.keyboard.press("ArrowDown");
     await expect(item(name)).toBeFocused();
   }
-  for (const name of CROSSHAIR_CHOICES) {
-    await page.keyboard.press("ArrowDown");
-    await expect(crosshair(name)).toBeFocused();
-  }
-  for (const name of [...CROSSHAIR_CHOICES].reverse().slice(1)) {
-    await page.keyboard.press("ArrowUp");
-    await expect(crosshair(name)).toBeFocused();
-  }
-  for (const name of ["지우기", "이름 바꾸기…", "새 이름으로 저장…"]) {
+  for (const name of ["이름 바꾸기…", "새 이름으로 저장…"]) {
     await page.keyboard.press("ArrowUp");
     await expect(item(name)).toBeFocused();
   }
@@ -429,13 +412,13 @@ test("같은 창 id를 가진 레이아웃으로 바꾸면 지표 창의 검색�
   scenario.documents.saveLayout({ ...withPanel, id: "01900000-0000-7000-8000-0000000000b1", name: "복기" });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTab(page, "지표").click();
+  await activateWindow(page, "지표");
   const search = indicatorPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
   await search.fill("이평 9");
   await expect(indicatorPanel(page).getByRole("option", { name: "이동평균 단순 9 더하기", exact: true })).toBeVisible();
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await choose(page, "복기");
-  await windowTab(page, "지표").click();
+  await activateWindow(page, "지표");
   await expect(search).toHaveValue("");
   await expect(indicatorPanel(page).getByRole("option", { name: "이동평균 단순 9 더하기", exact: true })).toHaveCount(0);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);

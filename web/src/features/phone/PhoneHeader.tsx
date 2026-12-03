@@ -11,12 +11,9 @@ import { useSelectionStore } from "../../stores/selection";
 import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
-import {
-  PhoneReplayBar,
-  PhoneTickReplayScrubber,
-  type ReplayBarState,
-  useTickReplayScrubber,
-} from "../book-replay/TickReplayToolbar";
+import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
+import type { ReplayBarState } from "../book-replay/replayControls";
+import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
 import { BookIcon, ClockIcon } from "../icons";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";

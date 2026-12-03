@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tikk 구조·정책 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7f9;--surface:#ffffff;--surface-2:#eef1f5;--line:#d9dee6;--line-strong:#b9c1cd;
+  --text:#18202c;--muted:#5b6677;--faint:#8a94a4;
+  --accent:#2f6bff;--accent-soft:rgba(47,107,255,.12);
+  --rt:#0f9d8a;--rt-soft:rgba(15,157,138,.10);
+  --q:#c27c0e;--q-soft:rgba(194,124,14,.10);
+  --acct:#7a4fd6;--acct-soft:rgba(122,79,214,.09);
+  --gw:#d0446b;--gw-soft:rgba(208,68,107,.09);
+  --ext:#5b6677;--ext-soft:rgba(91,102,119,.08);
+  --user:#2f6bff;--user-soft:rgba(47,107,255,.08);
+  --vault:#b8590f;--vault-soft:rgba(184,89,15,.10);
+  --edge:#c3cad5;--edge-on:#2f6bff;
+  --ok:#11845b;--warn:#b36b00;--plan:#6b56c9;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);
+  --radius:14px;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"IBM Plex Sans KR","Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1017;--surface:#131923;--surface-2:#1a2230;--line:#263043;--line-strong:#36435b;
+    --text:#e6ebf3;--muted:#9aa6b8;--faint:#6d7a8f;
+    --accent:#6d9bff;--accent-soft:rgba(109,155,255,.16);
+    --rt:#3cc9b4;--rt-soft:rgba(60,201,180,.10);
+    --q:#e7a73c;--q-soft:rgba(231,167,60,.10);
+    --acct:#a786ff;--acct-soft:rgba(167,134,255,.10);
+    --gw:#ff6f95;--gw-soft:rgba(255,111,149,.10);
+    --ext:#9aa6b8;--ext-soft:rgba(154,166,184,.08);
+    --user:#6d9bff;--user-soft:rgba(109,155,255,.09);
+    --vault:#f08a3c;--vault-soft:rgba(240,138,60,.11);
+    --edge:#2c3749;--edge-on:#7fa8ff;
+    --ok:#39c98f;--warn:#f0a53a;--plan:#a48cff;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1017;--surface:#131923;--surface-2:#1a2230;--line:#263043;--line-strong:#36435b;
+  --text:#e6ebf3;--muted:#9aa6b8;--faint:#6d7a8f;
+  --accent:#6d9bff;--accent-soft:rgba(109,155,255,.16);
+  --rt:#3cc9b4;--rt-soft:rgba(60,201,180,.10);
+  --q:#e7a73c;--q-soft:rgba(231,167,60,.10);
+  --acct:#a786ff;--acct-soft:rgba(167,134,255,.10);
+  --gw:#ff6f95;--gw-soft:rgba(255,111,149,.10);
+  --ext:#9aa6b8;--ext-soft:rgba(154,166,184,.08);
+  --user:#6d9bff;--user-soft:rgba(109,155,255,.09);
+  --vault:#f08a3c;--vault-soft:rgba(240,138,60,.11);
+  --edge:#2c3749;--edge-on:#7fa8ff;
+  --ok:#39c98f;--warn:#f0a53a;--plan:#a48cff;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.35);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+code,.mono{font-family:var(--mono);font-size:.86em}
+code{background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:0 .3em;white-space:nowrap}
+a{color:var(--accent)}
+.wrap{max-width:1640px;margin:0 auto;padding:0 24px}
+header.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:16px;min-height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.01em}
+.brand .dot{width:22px;height:22px;border-radius:7px;background:conic-gradient(from 200deg,var(--rt),var(--q),var(--gw),var(--acct),var(--rt))}
+nav.toc{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+nav.toc a{color:var(--muted);text-decoration:none;font-size:13.5px;padding:6px 10px;border-radius:8px}
+nav.toc a:hover{background:var(--surface-2);color:var(--text)}
+.theme-btn{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;height:34px;padding:0 12px;font:inherit;font-size:13px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.theme-btn:hover{border-color:var(--line-strong)}
+.hero{padding:40px 0 18px}
+.hero h1{font-size:clamp(26px,3.4vw,38px);line-height:1.2;margin:0 0 10px;letter-spacing:-.02em}
+.hero p.lead{color:var(--muted);max-width:880px;margin:0 0 16px;font-size:16px}
+.meta-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;border-radius:6px;padding:1px 7px;white-space:nowrap;vertical-align:middle}
+.st::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.st.M{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent)}
+.st.B{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent)}
+.st.D{color:var(--plan);background:color-mix(in srgb,var(--plan) 13%,transparent)}
+section{padding:26px 0 8px}
+section>.wrap>h2{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
+.sec-sub{color:var(--muted);margin:0 0 18px;max-width:900px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab{border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:11px;padding:8px 13px;font:inherit;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:8px;text-align:left;min-height:44px}
+.tab .k{font-family:var(--mono);font-weight:600;font-size:12px;width:22px;height:22px;border-radius:7px;display:grid;place-items:center;background:var(--surface-2);color:var(--muted);flex:none}
+.tab:hover{border-color:var(--line-strong)}
+.tab[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.tab[aria-selected="true"] .k{background:var(--accent);color:#fff}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:16px;align-items:start}
+.diagram{padding:10px 10px 6px;overflow:hidden}
+.diagram-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+.diagram svg{display:block;width:100%;height:auto;min-width:860px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 16px;padding:8px 10px 6px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:4px;display:inline-block}
+.player{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.player .title{font-weight:700;font-size:15px;line-height:1.35}
+.player .route{font-family:var(--mono);font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:2px}
+.pbtn{flex:none;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:9px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;font-size:14px}
+.pbtn:hover{border-color:var(--line-strong)}
+.side{display:flex;flex-direction:column;gap:12px;position:sticky;top:72px;height:calc(100vh - 84px)}
+.side>.card:first-child{flex:none}
+.steps{list-style:none;margin:0;padding:8px;max-height:36vh;overflow:auto}
+.steps li{border-radius:10px;padding:9px 10px 9px 40px;position:relative;cursor:pointer;color:var(--muted);font-size:13.5px;line-height:1.5}
+.steps li b{color:var(--text);font-weight:600;display:block;font-size:14px}
+.steps li .n{position:absolute;left:10px;top:10px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line-strong);display:grid;place-items:center;font-size:11.5px;font-family:var(--mono);color:var(--muted)}
+.steps li:hover{background:var(--surface-2)}
+.steps li.on{background:var(--accent-soft);color:var(--text)}
+.steps li.on .n{background:var(--accent);border-color:var(--accent);color:#fff}
+.steps li .detail{display:none;margin-top:6px}
+.steps li.on .detail{display:block}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:6px 0 2px;font-size:12.5px}
+.kv dt{color:var(--muted);white-space:nowrap}
+.kv dd{margin:0;color:var(--text);font-weight:500}
+.inspector{display:flex;flex-direction:column;min-height:240px;flex:1 1 auto;overflow:hidden}
+.inspector .head{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.inspector .head .eyebrow{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inspector .head h3{margin:4px 0 0;font-size:19px;letter-spacing:-.01em}
+.inspector .body{padding:12px 16px 16px;overflow:auto;min-height:0;flex:1 1 auto}
+.inspector h4{margin:14px 0 6px;font-size:12px;letter-spacing:.05em;color:var(--muted);text-transform:uppercase}
+.inspector h4:first-child{margin-top:2px}
+.inspector p{margin:0 0 8px;font-size:14px}
+.analogy{border-left:3px solid var(--accent);background:var(--surface-2);padding:8px 12px;border-radius:0 10px 10px 0;font-size:13.5px;color:var(--text)}
+.pol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.pol li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px}
+.pol li .v{font-family:var(--mono);font-weight:600;font-size:12.5px;color:var(--accent);text-align:right;white-space:nowrap}
+.pol li .k small{display:block;color:var(--muted);font-size:11.5px}
+.paths{display:flex;flex-direction:column;gap:4px}
+.paths code{white-space:normal;display:block;padding:4px 8px;font-size:12px}
+.adrs{display:flex;flex-wrap:wrap;gap:6px}
+.adrs span{font-size:12px;border:1px solid var(--line);border-radius:7px;padding:2px 8px;color:var(--muted);background:var(--surface-2)}
+.hint{font-size:12.5px;color:var(--faint)}
+.swipe-hint{display:none;margin:2px 6px 8px}
+@media (max-width:900px){.swipe-hint{display:block}}
+svg .band rect{stroke-width:1}
+svg .band text{font-size:13.5px;font-weight:600;letter-spacing:.01em}
+svg .zone-label{font-size:12.5px;fill:var(--faint);font-weight:600;letter-spacing:.08em}
+svg .node{cursor:pointer;outline:none}
+svg .node rect.box{fill:var(--surface);stroke:var(--line-strong);stroke-width:1.2;transition:opacity .25s,stroke .25s,stroke-width .25s}
+svg .node .t{font-size:15px;font-weight:700;fill:var(--text)}
+svg .node .s{font-size:11.8px;fill:var(--muted)}
+svg .node .bar{transition:opacity .25s}
+svg .node:hover rect.box,svg .node:focus-visible rect.box{stroke:var(--accent);stroke-width:2}
+svg .node.sel rect.box{stroke:var(--accent);stroke-width:2.4}
+svg .node{transition:opacity .25s}
+svg.dimmed .node{opacity:.38}
+svg.dimmed .node.warm{opacity:.78}
+svg.dimmed .node.hot{opacity:1}
+svg .node.hot rect.box{stroke:var(--edge-on);stroke-width:2.2;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--edge-on) 45%,transparent))}
+svg .edge{fill:none;stroke:var(--edge);stroke-width:1.6;transition:stroke .25s,opacity .25s,stroke-width .25s}
+svg.dimmed .edge{opacity:.35}
+svg.dimmed .edge.warm{opacity:.85;stroke:color-mix(in srgb,var(--edge-on) 45%,var(--edge));stroke-dasharray:4 5}
+svg.dimmed .edge.hot{opacity:1;stroke:var(--edge-on);stroke-width:2.6;stroke-dasharray:7 7;animation:flow 0.9s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-14}}
+svg .packet{fill:var(--edge-on);filter:drop-shadow(0 0 4px var(--edge-on))}
+svg .elabel rect{fill:var(--surface);stroke:var(--edge-on);stroke-width:1}
+svg .elabel text{font-size:11.5px;fill:var(--text);font-weight:600}
+@media (prefers-reduced-motion: reduce){svg.dimmed .edge.hot{animation:none}svg .packet{display:none}}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cmp-card{padding:16px 18px}
+.cmp-card h3{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cmp-card .sub{color:var(--muted);font-size:13.5px;margin:0 0 12px}
+.mini{width:100%;height:auto;display:block}
+.mini text{font-size:12px;fill:var(--text)}
+.mini .m{font-size:10.5px;fill:var(--muted)}
+table.cmp{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
+table.cmp th,table.cmp td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+table.cmp thead th{font-size:12px;color:var(--muted);letter-spacing:.04em;font-weight:600;background:var(--surface-2);position:sticky;top:0}
+table.cmp tbody th{font-weight:600;white-space:nowrap;color:var(--text)}
+table.cmp tr:last-child td,table.cmp tr:last-child th{border-bottom:none}
+.tbl-wrap{overflow-x:auto}
+.repo{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.group{padding:14px 14px 10px}
+.group h3{margin:0 0 2px;font-size:15px;display:flex;align-items:center;gap:8px}
+.group h3 i{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
+.group .gsub{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+.crate{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;padding:8px 10px;margin:0 0 7px;cursor:pointer;font:inherit}
+.crate:hover{border-color:var(--accent)}
+.crate .cn{font-family:var(--mono);font-size:12.5px;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.crate .cd{font-size:12.5px;color:var(--muted);line-height:1.45;display:block;margin-top:2px}
+.numbers{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.num{padding:12px 14px;display:flex;flex-direction:column;gap:3px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.num:hover{border-color:var(--accent)}
+.num .big{font-family:var(--mono);font-size:22px;font-weight:600;letter-spacing:-.02em;color:var(--text)}
+.num .lbl{font-size:13px;font-weight:600}
+.num .src{font-size:11.5px;color:var(--muted);line-height:1.45}
+.gaps{padding:6px 4px}
+.gaps li{margin:0 0 10px;font-size:14px}
+.gaps li b{font-weight:600}
+footer{color:var(--faint);font-size:12.5px;padding:28px 0 40px}
+@media (max-width:1180px){
+  .stage{grid-template-columns:1fr}
+  .side{position:static;height:auto}
+  .inspector{overflow:visible}
+  .steps{max-height:none}
+}
+@media (max-width:760px){
+  .wrap{padding:0 16px}
+  nav.toc{display:none}
+  .grid2{grid-template-columns:1fr}
+  .tab{flex:1 1 calc(50% - 8px);font-size:13px}
+  .hero{padding-top:24px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="dot" aria-hidden="true"></span><span>tikk.trading 구조·정책 지도</span></div>
+    <nav class="toc" aria-label="목차">
+      <a href="#journey">데이터 여정</a>
+      <a href="#compare">현재 vs 목표</a>
+      <a href="#repo">레포 지도</a>
+      <a href="#numbers">핵심 수치</a>
+      <a href="#gaps">문서·코드 차이</a>
+    </nav>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="다크·라이트 전환"><span id="themeIcon">◐</span><span id="themeText">테마</span></button>
+  </div>
+</header>
+
+<main>
+<div class="wrap hero">
+  <h1>증권사에서 브라우저까지, 한 장으로 보는 tikk.trading</h1>
+  <p class="lead">키움·한투의 시세와 주문이 서버의 평면들을 지나 사용자 브라우저와 격리 금고까지 가는 길을 시나리오별로 따라가 봅니다. 박스를 누르면 오른쪽 인스펙터에 그 컴포넌트가 하는 일, 걸려 있는 정책 수치, 코드 경로와 ADR이 나옵니다.</p>
+  <div class="meta-row">
+    <span class="chip">기준 main <code>4182f9d9</code> · 2026-12-03</span>
+    <span class="st M">main 반영</span>
+    <span class="st B">미머지 브랜치</span>
+    <span class="st D">결정만 (배포 PR 15 등)</span>
+  </div>
+</div>
+
+<section id="journey">
+  <div class="wrap">
+    <h2>데이터 여정</h2>
+    <p class="sec-sub">ADR 0060의 평면은 <b>시세 · 계좌·주문 · 계정·문서</b> 셋입니다. 여기서는 요청대로 수집 데몬의 <b>공용 조회 평면</b>(ADR 0043 2026-12-02 개정)을 따로 꺼내 ①②③과 정문으로 나눠 그렸습니다. 시나리오를 고르면 경로가 흐르고, 단계를 누르면 그 구간만 강조됩니다.</p>
+
+    <div class="tabs" role="tablist" id="tabs"></div>
+
+    <div class="stage">
+      <div class="card diagram">
+        <p class="swipe-hint hint">다이어그램을 옆으로 밀어 전체를 볼 수 있습니다.</p>
+        <div class="diagram-scroll">
+          <svg id="dia" viewBox="0 0 1280 744" role="img" aria-labelledby="diaTitle">
+            <title id="diaTitle">키움·한투에서 서버 평면을 거쳐 사용자 브라우저와 금고까지 가는 전체 구조</title>
+            <g id="layerBands"></g>
+            <g id="layerEdges"></g>
+            <g id="layerPackets"></g>
+            <g id="layerNodes"></g>
+            <g id="layerLabels"></g>
+          </svg>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--rt)"></i>① 실시간 시세</span>
+          <span><i style="background:var(--q)"></i>② 공용 조회</span>
+          <span><i style="background:var(--acct)"></i>정문 · 계정·문서</span>
+          <span><i style="background:var(--gw)"></i>③ 계좌·주문</span>
+          <span><i style="background:var(--user)"></i>사용자 브라우저</span>
+          <span><i style="background:var(--vault)"></i>격리 금고</span>
+          <span><i style="background:var(--ext)"></i>증권사·외부</span>
+          <span class="hint">rt.·gw.·vault.는 Cloudflare를 지나지 않고 서울 원본이 TLS를 끝냅니다.</span>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="card">
+          <div class="player">
+            <div style="flex:1;min-width:0">
+              <div class="title" id="scTitle"></div>
+              <div class="route" id="scRoute"></div>
+            </div>
+            <button class="pbtn" id="prevBtn" type="button" aria-label="이전 단계">‹</button>
+            <button class="pbtn" id="playBtn" type="button" aria-label="자동 재생">❚❚</button>
+            <button class="pbtn" id="nextBtn" type="button" aria-label="다음 단계">›</button>
+          </div>
+          <ol class="steps" id="steps"></ol>
+        </div>
+        <div class="card inspector" id="inspector" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="wrap">
+    <h2>현재 단일 서버 vs 다중 사용자 평면</h2>
+    <p class="sec-sub">지금 운영 중인 것은 서버 PC의 1인용 <code>vally-server</code>와 수집 데몬입니다. <code>tikk.trading</code> 다중 사용자 구조는 설정으로 꺼진 채 들어가고, 개시(P5) 전까지 tailnet 운영 화면은 바뀌지 않습니다(ADR 0060 들이는 순서).</p>
+    <div class="grid2">
+      <div class="card cmp-card">
+        <h3>현재 · 단일 <code>vally-server</code> <span class="st M">운영 중</span></h3>
+        <p class="sub">한 프로세스가 화면·시세·조회·주문·사용자 자료를 다 쥡니다. 운영자 한 명의 키움 키로 돕니다.</p>
+        <svg class="mini" viewBox="0 0 520 250" aria-label="현재 구조 그림">
+          <rect x="8" y="96" width="98" height="56" rx="10" fill="var(--ext-soft)" stroke="var(--ext)"/>
+          <text x="57" y="121" text-anchor="middle">키움</text><text class="m" x="57" y="138" text-anchor="middle">운영자 키 1벌</text>
+          <rect x="160" y="40" width="200" height="170" rx="12" fill="var(--surface-2)" stroke="var(--line-strong)"/>
+          <text x="260" y="64" text-anchor="middle" font-weight="700">vally-server</text>
+          <text class="m" x="260" y="82" text-anchor="middle">127.0.0.1:8080 · 서버 PC</text>
+          <rect x="178" y="96" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="116" text-anchor="middle">시세 WS · REST · 주문 · 모으기</text>
+          <rect x="178" y="134" width="164" height="30" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="154" text-anchor="middle">SQLite vally.db · DuckDB 스크리너</text>
+          <rect x="178" y="172" width="164" height="28" rx="7" fill="var(--surface)" stroke="var(--line)"/><text class="m" x="260" y="191" text-anchor="middle">공개 리스너(공용 자료 읽기)</text>
+          <rect x="410" y="60" width="102" height="56" rx="10" fill="var(--user-soft)" stroke="var(--user)"/>
+          <text x="461" y="84" text-anchor="middle">운영자</text><text class="m" x="461" y="101" text-anchor="middle">tailscale serve</text>
+          <rect x="410" y="140" width="102" height="56" rx="10" fill="var(--acct-soft)" stroke="var(--acct)"/>
+          <text x="461" y="164" text-anchor="middle">공개 사용자</text><text class="m" x="461" y="181" text-anchor="middle">cloudflared</text>
+          <path d="M106,124 L160,124" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
+          <path d="M360,96 C385,96 385,88 410,88" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
+          <path d="M360,186 C385,186 385,168 410,168" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
+          <text class="m" x="10" y="232">collector 데몬은 별도 프로세스로 수집 파일·공용 자료를 씁니다.</text>
+        </svg>
+      </div>
+      <div class="card cmp-card">
+        <h3>전환 목표 · <code>tikk.trading</code> 평면 분리 <span class="st B">구현 중</span></h3>
+        <p class="sub">평면마다 프로세스·호스트·권한이 다릅니다. 사용자 수에 비례하는 것은 연결 하나와 Actor 상태뿐입니다.</p>
+        <svg class="mini" viewBox="0 0 520 250" aria-label="목표 구조 그림">
+          <rect x="8" y="30" width="92" height="190" rx="10" fill="var(--ext-soft)" stroke="var(--ext)"/>
+          <text x="54" y="122" text-anchor="middle">키움</text><text x="54" y="140" text-anchor="middle">한투</text>
+          <rect x="130" y="18" width="250" height="46" rx="9" fill="var(--rt-soft)" stroke="var(--rt)"/>
+          <text x="255" y="38" text-anchor="middle">① feed-ingest → feed-hub</text><text class="m" x="255" y="55" text-anchor="middle">rt.tikk.trading · 운영자 키 풀</text>
+          <rect x="130" y="72" width="250" height="46" rx="9" fill="var(--q-soft)" stroke="var(--q)"/>
+          <text x="255" y="92" text-anchor="middle">② collector · rest-pool</text><text class="m" x="255" y="109" text-anchor="middle">query.sock · 수집 키 10 차선</text>
+          <rect x="130" y="126" width="250" height="46" rx="9" fill="var(--acct-soft)" stroke="var(--acct)"/>
+          <text x="255" y="146" text-anchor="middle">정문 api + Postgres</text><text class="m" x="255" y="163" text-anchor="middle">tikk.trading · Cloudflare 경유</text>
+          <rect x="130" y="180" width="250" height="46" rx="9" fill="var(--gw-soft)" stroke="var(--gw)"/>
+          <text x="255" y="200" text-anchor="middle">③ broker-gw 셀 × N</text><text class="m" x="255" y="217" text-anchor="middle">gw.tikk.trading · 사용자 키 메모리</text>
+          <rect x="410" y="30" width="102" height="120" rx="10" fill="var(--user-soft)" stroke="var(--user)"/>
+          <text x="461" y="84" text-anchor="middle">앱 화면</text><text class="m" x="461" y="101" text-anchor="middle">다수 사용자</text>
+          <rect x="410" y="160" width="102" height="60" rx="10" fill="var(--vault-soft)" stroke="var(--vault)"/>
+          <text x="461" y="186" text-anchor="middle">금고</text><text class="m" x="461" y="203" text-anchor="middle">vault.별도 출처</text>
+          <path d="M100,41 L130,41 M100,95 L130,95 M100,203 L130,203 M380,41 L410,60 M380,149 L410,120 M380,203 L410,190" stroke="var(--line-strong)" stroke-width="1.6" fill="none"/>
+        </svg>
+      </div>
+    </div>
+    <div class="card tbl-wrap" style="margin-top:16px">
+      <table class="cmp">
+        <thead><tr><th>관점</th><th>현재 · <code>vally-server</code></th><th>목표 · <code>tikk.trading</code> 평면</th></tr></thead>
+        <tbody>
+          <tr><th>프로세스</th><td>서버 하나가 화면·시세·조회·주문·모으기를 모두 처리 (<code>crates/server</code>)</td><td><code>feed-ingest</code>·<code>feed-hub</code>·<code>api</code>·<code>broker-gw</code> 셀·수집 데몬 조회 풀로 분리, 서로 다른 OS 권한</td></tr>
+          <tr><th>입구</th><td>운영자: <code>tailscale serve</code> → <code>127.0.0.1:8080</code><br>공개 리스너: cloudflared → <code>VALLY_PUBLIC_BIND</code> (ADR 0059)</td><td><code>tikk.trading</code>만 Cloudflare. <code>rt.</code>·<code>gw.</code>·<code>vault.</code>는 서울 원본 직결 TLS (ADR 0060)</td></tr>
+          <tr><th>실시간 시세</th><td>운영자 키 WS를 서버가 받아 <code>/api/ws</code>로 전달</td><td>운영자 키 풀 → 한 번 정규화 → 100ms 묶음 한 번 인코딩해 모든 구독자에게 같은 바이트</td></tr>
+          <tr><th>조회(봉·호가·체결)</th><td>서버의 키움 REST 큐 하나 (TR별 1초 5회)</td><td>수집 키 10개 차선 × 8칸, 공용 몫 15% 보장, L0 수집 파일 → L1 메모리 3초 → 동시 합류</td></tr>
+          <tr><th>사용자 키</th><td>운영자 키 하나. 데스크톱 앱은 개인 엔진+키체인 (ADR 0045·0048)</td><td>브라우저 금고 출처에만 저장, HPKE 봉투로 셀에 직접 전달, 셀은 토큰만 메모리에 (키움 시크릿 즉시 폐기)</td></tr>
+          <tr><th>사용자 자료</th><td>SQLite <code>data/vally.db</code>, 공개 계정은 <code>public-accounts.db</code></td><td>Postgres (계정·세션·셀·문서·감사). 증권사 비밀값 열 없음</td></tr>
+          <tr><th>가입·한도</th><td>공개 리스너 가입 상한 100, 계정 20/s·버스트 100, 동시 64 / 계정 8 / 익명 16</td><td><code>api</code> 가입 상한 기본 10 (<code>TIKK_API_MAX_ACCOUNTS</code>), 조회 계정별 5/s·버스트 20, 개시 순서 초대 10 → 100 → 공개</td></tr>
+          <tr><th>확장 단위 · 침해 반경</th><td>프로세스 하나 = 모든 사용자</td><td>셀 하나 = 최대 250명. 셀 크기 1이면 계정당 프로세스. 새는 것은 그 셀의 메모리 토큰뿐</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="repo">
+  <div class="wrap">
+    <h2>레포 지도</h2>
+    <p class="sec-sub">어느 크레이트가 어느 평면에 속하는지 묶었습니다. 카드를 누르면 위 인스펙터에 자세한 내용이 열립니다.</p>
+    <div class="repo" id="repoGrid"></div>
+  </div>
+</section>
+
+<section id="numbers">
+  <div class="wrap">
+    <h2>핵심 정책 수치</h2>
+    <p class="sec-sub">모두 코드 상수나 기본 설정값에서 확인한 값입니다. 카드를 누르면 그 값이 걸린 컴포넌트로 이동합니다.</p>
+    <div class="numbers" id="numGrid"></div>
+  </div>
+</section>
+
+<section id="gaps">
+  <div class="wrap">
+    <h2>브랜치 반영 대기 항목 (main 대비)</h2>
+    <p class="sec-sub"><code>docs/POLICIES.md</code>(2026-12-03 동기화 완료) 및 <code>PR #1394</code>(<code>rest-pool</code> <code>main</code> 머지 완료) 반영 후 남은 미머지 항목입니다.</p>
+    <div class="card" style="padding:14px 18px">
+      <ul class="gaps">
+        <li><b>ADR 0065·0066 및 PR 15·16</b> — 두 ADR과 <code>device_keys</code>·<code>vault_blobs</code>·임대 봉투·<code>AccumulateScheduler</code>(20초)·<code>/internal/v1/audit</code>·<code>feed-hub</code>/<code>broker-gw</code> 바이너리는 PR #1399(<code>bolt/greenfield-v2-pr14g</code>) 리뷰 막바지 단계입니다.</li>
+        <li><b>금고 동기화 KDF (ADR 0066)</b> — 개시 단계는 WebCrypto 네이티브 <code>PBKDF2-SHA256 600,000회</code>를 사용합니다(CSP <code>wasm-unsafe-eval</code> 회피). <code>Argon2id(64MiB·3회)</code>는 계약·서버 하한으로 준비돼 있으며 추후 추가 예정입니다.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">근거: <code>docs/POLICIES.md</code>, <code>docs/adr/0059·0060</code>, <code>docs/feed-hub.md</code>, <code>docs/broker-gw.md</code>, <code>docs/shared-reads.md</code>, <code>docs/vault.md</code>, <code>GLOSSARY.md</code>, <code>PR #1394</code>(<code>rest-pool</code> main 반영), <code>PR #1399</code>(<code>bolt/greenfield-v2-pr14g</code> ADR 0065·0066), 각 크레이트의 상수.</div>
+</footer>
+
+<script>
+(function(){
+"use strict";
+
+const BANDS=[
+  {id:"rt",x:250,y:36,w:680,h:150,c:"--rt",label:"① 실시간 시세 평면 · rt.tikk.trading"},
+  {id:"q",x:250,y:204,w:680,h:192,c:"--q",label:"② 공용 조회 평면 · 내부 unix socket"},
+  {id:"acct",x:250,y:414,w:680,h:150,c:"--acct",label:"정문 · 계정·문서 평면 · tikk.trading"},
+  {id:"gw",x:250,y:582,w:680,h:150,c:"--gw",label:"③ 계좌·주문 평면 · gw.tikk.trading"}
+];
+
+const KIND_COLOR={ext:"--ext",rt:"--rt",q:"--q",acct:"--acct",gw:"--gw",user:"--user",vault:"--vault"};
+const KIND_NAME={ext:"증권사·외부",rt:"① 실시간 시세 평면",q:"② 공용 조회 평면",acct:"정문 · 계정·문서 평면",gw:"③ 계좌·주문 평면",user:"사용자 브라우저",vault:"격리 금고 출처"};
+
+const NODES={
+  kiwoomWs:{x:24,y:66,w:180,h:58,k:"ext",t:"키움 WebSocket",s:"실시간 체결·호가·VI"},
+  kisWs:{x:24,y:136,w:180,h:58,k:"ext",t:"한투 WebSocket",s:"실시간 체결·호가"},
+  kiwoomRest:{x:24,y:296,w:180,h:58,k:"ext",t:"키움 REST",s:"봉·호가·체결 TR"},
+  idp:{x:24,y:462,w:180,h:58,k:"ext",t:"Google · Naver",s:"OAuth PKCE IdP"},
+  brokerApi:{x:24,y:646,w:180,h:64,k:"ext",t:"키움 · 한투 주문",s:"토큰·계좌·주문 TR"},
+  feedIngest:{x:280,y:92,w:200,h:72,k:"rt",t:"feed-ingest",s:"운영자 키 풀 · 1회 정규화"},
+  feedHub:{x:700,y:92,w:200,h:72,k:"rt",t:"feed-hub",s:"직결 WSS · 100ms 묶음"},
+  restPool:{x:280,y:244,w:190,h:62,k:"q",t:"rest-pool 조회 풀",s:"10차선 × 8칸 · 15% 보장"},
+  sharedReads:{x:500,y:244,w:200,h:62,k:"q",t:"L0 → L1 → 합류",s:"shared-reads 읽기 계층"},
+  querySock:{x:730,y:244,w:170,h:62,k:"q",t:"query.sock",s:"unix socket · 권한 600"},
+  collector:{x:280,y:324,w:190,h:56,k:"q",t:"collector 데몬",s:"수집 키 10 · 토큰 발급"},
+  sharedFiles:{x:500,y:324,w:200,h:56,k:"q",t:"공용 자료 폴더",s:"1분봉·스냅샷·순위 파일"},
+  postgres:{x:280,y:456,w:170,h:62,k:"acct",t:"Postgres",s:"문서·세션·감사 체인"},
+  api:{x:500,y:446,w:210,h:82,k:"acct",t:"api",s:"OAuth·세션·입장권·문서·한도"},
+  cloudflare:{x:750,y:456,w:150,h:62,k:"acct",t:"Cloudflare",s:"Tunnel · 정적·로그인"},
+  leaseTable:{x:280,y:618,w:170,h:52,k:"gw",t:"키 임대 표",s:"키 지문 1 = Actor 1"},
+  brokerGw:{x:500,y:620,w:210,h:82,k:"gw",t:"broker-gw 셀",s:"테넌트 Actor ≤ 250 · 메모리"},
+  leaseKey:{x:750,y:628,w:150,h:62,k:"gw",t:"임대 개인키",s:"셀 읽기 전용 마운트"},
+  appScreen:{x:985,y:86,w:250,h:76,k:"user",t:"앱 화면",s:"tikk.trading · 차트·호가·주문 창"},
+  connWorker:{x:985,y:190,w:250,h:64,k:"user",t:"연결 워커",s:"SharedWorker · 시세·계좌 WSS 각 1"},
+  deviceKey:{x:985,y:436,w:250,h:60,k:"user",t:"기기 서명 키",s:"ECDSA P-256 · 꺼낼 수 없음"},
+  vault:{x:985,y:596,w:250,h:100,k:"vault",t:"금고 iframe",s:"vault.tikk.trading · 별도 출처"}
+};
+
+const EDGES={
+  kws_ingest:{d:"M204,95 C242,95 244,118 280,118",l:"실시간 등록"},
+  kis_ingest:{d:"M204,165 C242,165 244,140 280,140",l:"한투 실시간"},
+  ingest_hub:{d:"M480,118 L700,118",l:"정규화 틱"},
+  hub_demand:{d:"M700,142 L480,142",l:"HubDemand"},
+  hub_app:{d:"M900,128 C942,128 946,222 985,222",l:"wss://rt 직결"},
+  kws_collector:{d:"M204,108 C238,108 242,352 280,352",l:"수집 키 실시간"},
+  collector_pool:{d:"M375,324 L375,306",l:"토큰 파일·공용 일"},
+  collector_files:{d:"M470,352 L500,352",l:"파일 쓰기"},
+  pool_krest:{d:"M280,275 C242,275 240,325 204,325",l:"REST 차선"},
+  reads_pool:{d:"M500,275 L470,275",l:"miss만"},
+  reads_files:{d:"M600,306 L600,324",l:"L0 읽기"},
+  sock_reads:{d:"M730,275 L700,275",l:"HTTP over UDS"},
+  api_sock:{d:"M670,446 C670,408 815,412 815,306",l:"query.sock"},
+  files_api:{d:"M560,380 L560,446",l:"공용 자료 읽기"},
+  app_cf:{d:"M985,150 C950,150 950,487 900,487",l:"https://tikk.trading"},
+  cf_api:{d:"M750,487 L710,487",l:"루프백"},
+  api_pg:{d:"M500,487 L450,487",l:"SQL"},
+  api_idp:{d:"M204,500 C250,548 470,548 530,528",l:"토큰 교환"},
+  vault_api:{d:"M985,616 C940,616 930,546 890,546 L700,546 Q690,546 690,536 L690,528",l:"GET /v1/session"},
+  app_gw:{d:"M985,240 C930,240 940,604 890,604 L720,604 Q705,604 705,612 L705,620",l:"wss://gw 직결"},
+  vault_gw:{d:"M985,672 C945,672 935,718 895,718 L700,718 Q690,718 690,710 L690,702",l:"HPKE 봉투"},
+  api_gw_run:{d:"M585,528 L585,620",l:"accumulate/run"},
+  gw_api_audit:{d:"M625,620 L625,528",l:"감사 기록"},
+  gw_lease:{d:"M500,644 L450,644",l:"임대 잡기"},
+  gw_leasekey:{d:"M750,659 L710,659",l:"봉투 열기"},
+  gw_broker:{d:"M500,690 C470,690 470,712 440,712 L235,712 C215,712 214,696 204,696",l:"토큰·주문"},
+  app_vault:{d:"M1235,132 C1253,132 1253,646 1235,646",l:"postMessage"}
+};
+
+const SCENARIOS=[
+ {id:"A",tab:"키 없는 실시간 시청",title:"A · 키 없는 사용자의 실시간 차트·호가",route:"키움 WS → feed-ingest → feed-hub → 브라우저 WSS",
+  intro:"증권사 키가 없는 사용자도 공용 시세 평면으로 차트·호가·체결을 실시간으로 봅니다. 증권사 실시간 세션 수는 사용자 수가 아니라 보는 종목의 합집합을 따릅니다. 공개 모드에서 잠기는 창은 주문 창 하나뿐입니다.",
+  steps:[
+   {t:"운영자 키 풀이 실시간을 받는다",d:"<code>feed-ingest</code>는 허브가 알린 수요의 합집합과 상시 목록만 키움·한투에 등록합니다. 사용자 키는 시세에 쓰지 않습니다.",n:["kiwoomWs","kisWs","feedIngest"],e:["kws_ingest","kis_ingest"],p:[["마지막 수요 뒤 유지","30초"],["키 막힘(8050·OPSP8996)","예비 키로 이전"]],st:"M"},
+   {t:"틱을 한 번만 파싱해 정규화",d:"계약 크레이트 타입으로 한 번 바꿔 허브로 보냅니다. 예상 체결은 기존 서버와 같은 규칙으로 호가에 잇습니다.",n:["feedIngest","feedHub"],e:["ingest_hub"],p:[["채널","체결·호가·시세·분봉"],["거래소","통합·KRX·NXT"]],st:"M"},
+   {t:"앱이 60초 rt 입장권을 받는다",d:"보이는 탭이 기기 서명 키로 <code>POST /v1/tickets</code>에 서명합니다. <code>api</code>가 Ed25519로 서명한 입장권에는 대상·계정·기기 지문·셀이 실립니다.",n:["appScreen","deviceKey","cloudflare","api"],e:["app_cf","cf_api"],p:[["입장권 수명","60초"],["서명","Ed25519"]],st:"M"},
+   {t:"허브가 직결 WSS로 나눠 준다",d:"<code>wss://rt.tikk.trading/v1/feed?ticket=</code>. 처음엔 스냅샷, 그 뒤엔 100ms 묶음의 델타를 받습니다. 프레임은 한 번만 인코딩해 모든 구독자에게 같은 바이트를 보냅니다.",n:["feedHub","connWorker"],e:["hub_app"],p:[["묶음","100ms"],["연결당 구독 상한","200"],["체결 스냅샷","최근 500건"],["델타 고리","스트림당 600"]],st:"M"},
+   {t:"수요가 거꾸로 올라간다",d:"모든 연결의 구독 합집합이 바뀌면 묶음 끝에서 <code>HubDemand</code>로 알립니다. 구독자가 없는 스트림은 300번 묶음(30초) 뒤 지웁니다.",n:["feedHub","feedIngest"],e:["hub_demand"],p:[["밀림 기준","보낼 줄 1MB"],["끊김","51번째 묶음 · 4008"]],st:"M"},
+   {t:"탭이 몇 개여도 WSS 하나",d:"<code>SharedWorker</code>가 연결 하나를 쥐고, 가려진 탭의 구독은 내립니다. 끊기면 1·2·5·10초로 물러섰다 새 입장권으로 이어 받습니다(<code>resumeAfter</code>·<code>epoch</code>).",n:["connWorker","appScreen"],e:["hub_app"],p:[["탭 하트비트","10초 · 35초 정리"],["재접속","1·2·5·10초"]],st:"M"}
+  ]},
+ {id:"B",tab:"100명 동시 조회",title:"B · 100명이 동시에 차트·스크리너를 연다",route:"브라우저 → api(계정 한도) → query.sock → L0/L1/합류 → rest-pool → 키움",
+  intro:"같은 종목 차트를 100명이 동시에 열어도 키움 호출은 한 번으로 모입니다. 수집 파일(L0)과 메모리(L1)가 먼저 답하고, 놓친 것만 수집 키 10개의 REST 차선으로 갑니다. 스크리너는 api 안의 읽기 전용 DuckDB 사본으로 돌아 증권사를 부르지 않습니다.",
+  steps:[
+   {t:"상대 경로 그대로 정문으로",d:"웹 창은 <code>/api/bars</code> 같은 기존 상대 경로를 씁니다. Cloudflare를 지나 <code>api</code>가 세션 쿠키를 확인합니다. 세션이 없으면 401.",n:["appScreen","cloudflare","api"],e:["app_cf","cf_api"],p:[["응답 헤더","Cache-Control: no-store"]],st:"M"},
+   {t:"계정별 토큰 버킷",d:"조회 풀 경로에는 계정마다 토큰 버킷이 걸립니다. 넘치면 소켓에 묻지 않고 <code>429</code>와 <code>retryAt</code>으로 답합니다.",n:["api"],e:[],p:[["TIKK_API_QUERY_PER_SECOND","5 /초"],["TIKK_API_QUERY_BURST","20"]],st:"B"},
+   {t:"unix socket으로 조회 풀에 묻는다",d:"<code>TIKK_API_QUERY_SOCKET</code>을 주면 봉·현재가·호가·체결 등 <code>QUERY_PATHS</code>를 <code>query.sock</code>에 그대로 넘깁니다. 운영자 키와 함께 주면 설정 오류입니다.",n:["api","querySock"],e:["api_sock"],p:[["쉬는 연결","16개 재사용"],["무응답","30초 → 503, 3초 뒤 retryAt"]],st:"B"},
+   {t:"L0 · 수집 파일 먼저",d:"오늘 주식 분봉의 최신 쪽은 수집기 1분봉 파일로 만듭니다. 장 시작부터 빠짐없을 때만 쓰고, 봉 불변식을 어기면 그날 분봉 전체를 키움에서 받습니다.",n:["querySock","sharedReads","sharedFiles","collector"],e:["sock_reads","reads_files","collector_files"],p:[["증권사 호출","0회"],["일 요약","신선한 스냅샷이면 0회"]],st:"B"},
+   {t:"L1 · 메모리 3초 + 동시 합류",d:"<code>BarService</code>가 최신 쪽을 받은 뒤 3초 안의 같은 요청은 메모리로 답합니다. 같은 시리즈를 키움이 답하는 동안 들어온 요청은 그 조회 한 번을 같이 씁니다.",n:["sharedReads"],e:["sock_reads"],p:[["최신 재사용","3초"],["100명 동시","키움 1회"]],st:"B"},
+   {t:"rest-pool · 85% 사용자 / 15% 공용",d:"수집 키 10개가 차선 하나씩, 차선마다 8칸입니다. 80칸 중 15%(올림 12칸)는 30초 스냅샷·순위·시장 개요 같은 공용 일에 보장하고, 공용 일이 없으면 화면 요청이 100%를 씁니다.",n:["sharedReads","restPool","collector","kiwoomRest"],e:["reads_pool","pool_krest","collector_pool"],p:[["공용 보장","⌈80 × 15%⌉ = 12칸"],["차선 합계 창","초당 5건"],["화면 예약","차선당 2칸"]],st:"B"},
+   {t:"장애 격리와 오류 가리기",d:"일시 오류 3연속이나 분당 제한 응답 10회면 그 차선만 60초 냉각합니다. 사용자에게 가는 5xx는 <code>SharedFailure</code> 경계에서 <code>503 kiwoom_unavailable</code> 고정 문구로 바뀌고 <code>manualActionRequired</code>는 늘 false입니다.",n:["restPool","api"],e:["reads_pool","api_sock"],p:[["냉각","60초"],["retryAt","1~5초"]],st:"M"}
+  ]},
+ {id:"C",tab:"본인 키 주문·체결",title:"C · 사용자 본인 키로 주문하고 체결을 받는다",route:"금고 HPKE 봉인 → broker-gw 셀 메모리 Actor → 키움·한투 · 디스크 저장 0",
+  intro:"증권사 키는 별도 출처 금고에만 있고, 서버로 갈 때는 게이트웨이만 열 수 있는 봉투가 되어 Cloudflare와 api를 건너뜁니다. 셀은 키움 토큰을 받은 즉시 시크릿을 버리고 토큰만 메모리에 둡니다. 디스크·DB·로그에는 키와 토큰이 남지 않습니다.",
+  steps:[
+   {t:"금고 iframe에 키를 넣는다",d:"앱 화면 JS는 다른 출처라 입력 칸과 금고 저장소(<code>tikk-vault</code> IndexedDB)에 닿지 못합니다. 보관은 꺼낼 수 없는 AES-GCM-256 키로 감쌉니다.",n:["appScreen","vault"],e:["app_vault"],p:[["금고 명령","connect·disconnect·lock·status"],["키·토큰 반환 명령","없음"]],st:"M"},
+   {t:"앱이 gw 입장권을 받아 금고에 넘긴다",d:"기기 서명 키로 60초 <code>gw</code> 입장권을 받아 <code>connect</code> 명령으로 넘깁니다. 입장권은 비밀값이 아닙니다.",n:["deviceKey","appScreen","cloudflare","api","vault"],e:["app_cf","cf_api","app_vault"],p:[["입장권","60초 · 셀 배정 포함"]],st:"M"},
+   {t:"금고가 로그인 계정을 확인한다",d:"금고가 <code>GET /v1/session</code>으로 세션 계정을 묻고, 입장권 계정과 다르면 보내지 않습니다(<code>account_mismatch</code>). 공격자 입장권으로 키를 빼 가는 길을 막습니다.",n:["vault","api"],e:["vault_api"],p:[["CORS","TIKK_API_VAULT_ORIGIN만"]],st:"M"},
+   {t:"HPKE 봉투를 gw에 직접 보낸다",d:"오프라인 루트 키로 게이트웨이 인증서를 확인한 뒤 HPKE(P-256, HKDF-SHA256, AES-256-GCM)로 봉해 <code>POST /v1/keys</code>로 보냅니다. AAD에 계정·기기 지문·만료·일회용 값이 들어가 재전송과 다른 계정 봉투는 열리지 않습니다.",n:["vault","brokerGw"],e:["vault_gw"],p:[["봉투 만료","금고 60초 · 최대 120초"],["본문 상한","32KB"]],st:"M"},
+   {t:"셀이 테넌트 Actor를 세운다",d:"<code>TenantCtx</code>는 검증된 입장권에서만 나옵니다. 키 지문마다 임대를 잡고(둘째는 <code>409 key_in_use</code>), 토큰을 발급해 금고 공개키로 봉해 돌려줍니다. 키움은 발급 뒤 앱키·시크릿을 버립니다.",n:["brokerGw","leaseTable","brokerApi","vault"],e:["gw_lease","gw_broker","vault_gw"],p:[["셀 정원","250명 · 넘으면 cell_full"],["되받은 토큰 재사용","60초 넘게 남을 때"]],st:"M"},
+   {t:"계좌 WSS로 주문한다",d:"연결 워커가 계좌 WSS 하나를 엽니다. 주문은 30초 안의 기기 서명, 켜진 주문 스위치(기본 꺼짐), 멱등 키를 거친 뒤 <code>OrderIntent</code>를 감사에 먼저 남기고 나갑니다.",n:["connWorker","brokerGw","api","brokerApi"],e:["app_gw","gw_api_audit","gw_broker"],p:[["서명 유효","30초"],["멱등 장부","10,000건 · 24시간"],["TR 창","키움 1초 5회 · 한투 15회"],["창 대기 상한","3초 → rate_limited"]],st:"M"},
+   {t:"체결 알림과 수명",d:"키움 계좌 웹소켓(<code>00</code> 주문체결·<code>04</code> 잔고), 한투 <code>H0STCNI0</code>을 계정의 모든 계좌 WSS에 보냅니다. 연결이 모두 끊기면 2분 유예 뒤 비밀값을 0으로 덮고 사라집니다.",n:["brokerApi","brokerGw","connWorker"],e:["gw_broker","app_gw"],p:[["유예","2분"],["장 마감까지 유지(선택)","15:30 KST"],["디스크·DB 쓰기","0"]],st:"M"}
+  ]},
+ {id:"D",tab:"모으기 자동 매수 임대",title:"D · 앱을 닫아도 도는 모으기 임대",route:"서명된 규칙 + LeaseToGateway 봉투 → api 예약기 → 셀이 직접 검증해 주문",
+  intro:"ADR 0065는 ADR 0060의 '브라우저가 닫히면 키도 사라진다'를 좁게 개정합니다. 금고가 게이트웨이 임대 키로만 열리는 봉투를 만들어 api에 맡기고, 셀은 서명된 모으기 규칙 범위 안에서만 주문합니다. 이 시나리오는 미머지 브랜치 bolt/greenfield-v2-pr14g의 내용입니다.",
+  steps:[
+   {t:"기기 키로 규칙에 서명",d:"<code>SignedAccumulateRule</code> 서명 입력은 <code>tikk-accumulate-rule-v1</code>로 시작합니다. <code>api</code>는 계정의 <code>device_keys</code> 표로 검증하고, 맞지 않으면 <code>accumulate_rules</code> 문서를 저장하지 않습니다.",n:["deviceKey","appScreen","cloudflare","api","postgres"],e:["app_cf","cf_api","api_pg"],p:[["규칙 만료","서명 뒤 366일 안"],["주문 서명과 차이","범위 위임"]],st:"B"},
+   {t:"금고가 임대 봉투를 만든다",d:"금고가 오프라인 루트가 서명한 임대 수신 키(게이트웨이 공용 P-256)를 확인하고 <code>{keys, orderAllowed}</code>를 <code>LeaseToGateway</code>로 봉합니다. 기기 서명 <code>tikk-lease-v1</code>을 함께 보냅니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","vault_api","api_pg"],p:[["임대 만료","최대 90일"],["api가 봉투를","열 수 없음"]],st:"B"},
+   {t:"예약기가 셀을 깨운다",d:"<code>AccumulateScheduler</code>가 20초마다 거래일·주기·시각을 보고, 그날 실행할 계정마다 <code>POST /internal/v1/accumulate/run</code>(내부 토큰)으로 봉투와 규칙을 보냅니다.",n:["api","brokerGw"],e:["api_gw_run"],p:[["예약기 주기","20초"]],st:"B"},
+   {t:"셀만 봉투를 연다",d:"임대 개인키는 셀의 읽기 전용 비밀 마운트에만 있습니다. 셀이 임대 Actor를 만들고 토큰을 발급한 뒤 시크릿을 0으로 덮습니다. 토큰은 15:30 뒤 Actor와 함께 지우고 다음 날 다시 엽니다.",n:["brokerGw","leaseKey","brokerApi"],e:["gw_leasekey","gw_broker"],p:[["DB 자격증명","셀에 없음"],["개인키","api에 없음"]],st:"B"},
+   {t:"셀이 직접 검증하고 주문",d:"규칙 서명·만료·상한가·회당 금액·주문 스위치를 셀이 확인합니다. 범위를 벗어나면 주문하지 않고 거절을 감사에 남깁니다. 같은 키로 브라우저가 붙으면 임대 Actor에 연결합니다.",n:["brokerGw","brokerApi","api"],e:["gw_broker","gw_api_audit"],p:[["멱등 키","acc-&lt;id&gt;-&lt;날짜&gt;"],["결과 알림","감사 + 브라우저 알림"]],st:"B"},
+   {t:"끊기와 받아들인 위험",d:"임대 끄기·금고 키 삭제·계정 삭제면 봉투를 지우고 Actor를 끝냅니다. DB와 임대 개인키가 함께 새면 임대 계정의 키가 최대 90일 샙니다. 모으기에는 전용 앱키를 권합니다.",n:["api","postgres","brokerGw","leaseKey"],e:["api_pg","api_gw_run"],p:[["침해 반경","임대 계정 · 최대 90일"]],st:"B"}
+  ]},
+ {id:"E",tab:"로그인·세션·DB·동기화",title:"E · 로그인, 세션, 사용자 DB, 금고 동기화",route:"OAuth(PKCE) → __Host- 세션 → Postgres 문서·감사 체인 → 선택적 금고 동기화",
+  intro:"비밀번호 로그인은 없고 Google·Naver OAuth만 씁니다. 계정은 (provider, subject) 쌍이고 이메일로 병합하지 않습니다. 사용자 문서와 감사 로그는 Postgres에 있고, 증권사 비밀값 열은 없습니다.",
+  steps:[
+   {t:"OAuth 로그인",d:"<code>/v1/auth/{google|naver}/start</code>에서 PKCE·state·nonce로 IdP에 보내고 <code>/v1/auth/{provider}/callback</code>으로 돌아옵니다. Google은 <code>openid</code> 범위만, 네이버는 회원 고유 번호만 씁니다.",n:["appScreen","cloudflare","api","idp"],e:["app_cf","cf_api","api_idp"],p:[["로그인 대기","10분"],["대기 상한","10,000건"],["엣지 IP 제한","분당 10회 안팎"]],st:"M"},
+   {t:"가입 정원과 셀 배정",d:"정원을 넘으면 신규 가입만 거절하고 기존 계정은 들어옵니다. 새 계정은 가장 덜 찬 셀에 배정되고, 입장권에 셀 번호가 실립니다.",n:["api","postgres"],e:["api_pg"],p:[["TIKK_API_MAX_ACCOUNTS","기본 10"],["개시 순서","10 → 100 → 공개"],["셀 정원","250"]],st:"M"},
+   {t:"__Host- 세션 쿠키",d:"원문은 난수, DB에는 SHA-256 해시만 둡니다. <code>GET·HEAD·OPTIONS</code> 밖의 요청은 <code>Origin</code> 일치와 JSON 본문이 필요합니다.",n:["api","postgres"],e:["api_pg"],p:[["유휴 만료","30일"],["절대 수명","90일"],["last_used 갱신","1시간마다"]],st:"M"},
+   {t:"기기 키와 입장권",d:"<code>POST /v1/device-key</code>로 꺼낼 수 없는 기기 공개키를 세션에 묶고, <code>POST /v1/tickets</code>로 rt·gw 입장권을 받습니다.",n:["deviceKey","api"],e:["app_cf","cf_api"],p:[["입장권","Ed25519 · 60초"],["주문 서명","30초"]],st:"M"},
+   {t:"사용자 문서와 실시간 전파",d:"<code>/v1/documents/{kind}</code>는 revision 낙관적 동시성, 삭제 표시, 크기 상한을 따르고 <code>/v1/document-events</code>(SSE)로 다른 탭·기기에 퍼집니다. 시세 원문이나 파생값은 저장하지 않습니다.",n:["api","postgres","appScreen"],e:["api_pg","cf_api","app_cf"],p:[["종류","관심종목·조건식·레이아웃·드로잉·설정·히트맵 테마"]],st:"M"},
+   {t:"감사 해시 체인",d:"<code>audit_log</code>는 행마다 <code>prev_hash</code>·<code>hash</code>(32바이트)를 두는 덧붙이기 전용 체인입니다. 게이트웨이가 증권사 연결·주문 스위치·주문 의도와 결과를 남깁니다.",n:["api","postgres","brokerGw"],e:["gw_api_audit","api_pg"],p:[["해시","SHA-256 · 계정별 연결"]],st:"M"},
+   {t:"금고 동기화(선택, 기본 꺼짐)",d:"비밀번호는 금고 iframe 안에서만 받고, 키 목록을 AES-256-GCM으로 봉한 <code>VaultBlob</code>만 앱을 거쳐 <code>/v1/vault-blob</code>에 올립니다. 서버는 열 수 없고 복구 길도 없습니다.",n:["vault","appScreen","api","postgres"],e:["app_vault","app_cf","cf_api","api_pg"],p:[["지금 KDF","PBKDF2-SHA256 60만 회"],["하한","Argon2id 64MiB × 3"],["GET 한도","계정당 시간 20회"],["PUT","판 번호 +1, 어긋나면 409"]],st:"B"}
+  ]}
+];
+
+const INFO={
+ kiwoomWs:{name:"키움 WebSocket",an:"방송국의 생중계 신호. 운영자 키 몇 벌로만 받아 사내 방송망에 다시 틉니다.",does:"실시간 체결(0B)·호가(0D)·예상 체결(0H)·VI(1h)를 운영자 키 풀이 받습니다. 사용자 키는 시세에 쓰지 않습니다.",pol:[["세션 실시간 등록 상한","측정 예정","ADR 0060 받아들일 한계"],["키 막힘","예비 키로 이전","8050 · 끊김"]],code:["crates/feed-ingest/src/broker.rs","crates/server/src/kiwoom/wire.rs"],adr:["ADR 0060","ADR 0028"],st:"M"},
+ kisWs:{name:"한투 WebSocket",an:"두 번째 방송국. 같은 사내 방송망으로 합쳐집니다.",does:"한투 실시간도 같은 계약 타입으로 정규화됩니다. 한투로 수집하면 거래소별 체결이 없어 거래소별 차트는 기존 경로에 남습니다.",pol:[["인증 거절","OPSP8996 → 예비 키"]],code:["crates/feed-ingest/src/broker.rs","crates/server/src/kis"],adr:["ADR 0060"],st:"M"},
+ kiwoomRest:{name:"키움 REST",an:"창구 직원 10명. 한 명당 1초에 5건만 처리합니다.",does:"봉·현재가·호가·체결·프로그램매매·테마 조회 TR. 다중 사용자 구조에서는 수집 키 10개의 REST 차선이 모두 함께 씁니다.",pol:[["TR별 1초 창","5회","ADR 0035"],["차선 합계 창","초당 5"],["8050·429·5xx","차선 회로 차단"]],code:["crates/server/src/kiwoom/rest.rs","crates/rest-pool/src/lane.rs"],adr:["ADR 0035","ADR 0009","ADR 0004"],st:"M"},
+ idp:{name:"Google · Naver OAuth",an:"신분증 발급 기관. 우리는 '누구인지'만 묻고 이메일·프로필은 받지 않습니다.",does:"PKCE·state·nonce로 로그인합니다. Google은 openid 범위만, 네이버는 response.id만 씁니다. 운영 앱은 하나만 유지합니다.",pol:[["리디렉션","/v1/auth/{provider}/callback"],["계정 식별","(provider, subject)"],["이메일 병합","하지 않음"]],code:["crates/api/src/idp","crates/api/src/config.rs"],adr:["ADR 0059","ADR 0060"],st:"M"},
+ brokerApi:{name:"키움·한투 주문 API",an:"은행 금고 창구. 사용자 본인 키로만, 게이트웨이 셀을 통해서만 열립니다.",does:"토큰 발급(키움 au10001, 한투 /oauth2/tokenP), 잔고·보유·미체결, 주문 쓰기, 계좌 실시간. 증권사 호출은 고정 출구 IP 풀에서 키 지문 해시로 정한 주소 하나로 나갑니다.",pol:[["키움 주문 TR","kt10000~kt10003 한 창"],["한투 주문 TR","TTTC0012U·0011U·0013U"],["한도 재전송","최대 2번"],["결과 모름","다시 보내지 않음"]],code:["crates/broker-gw/src/order.rs","crates/broker-gw/src/live.rs"],adr:["ADR 0060","ADR 0029","ADR 0035"],st:"M"},
+ feedIngest:{name:"feed-ingest",an:"취재 기자단. 보는 사람이 있는 종목만 취재하고, 원고는 한 번만 표준 양식으로 씁니다.",does:"허브가 알린 수요의 합집합과 상시 목록을 운영자 키 풀로 구독하고, 틱을 한 번 파싱해 계약 크레이트 타입으로 정규화합니다. 분봉 수요가 있는 종목은 체결로 1분봉을 만들고, 예상 체결을 호가에 잇습니다. 사용자 요청은 받지 않고, 출구 IP도 사용자 키와 다릅니다.",pol:[["수요 유지","30초","DEMAND_LINGER"],["세션 사건 버퍼","4,096"],["분봉 경계","Period::M1.trade_bucket"]],code:["crates/feed-ingest/src/demand.rs","crates/feed-ingest/src/engine.rs","crates/feed-ingest/src/expected.rs","crates/contract/src/ingest.rs"],adr:["ADR 0060","ADR 0028","ADR 0043"],st:"M"},
+ feedHub:{name:"feed-hub",an:"사내 방송 송출실. 같은 영상을 한 번 인코딩해 모든 시청자에게 똑같이 보내고, 느린 시청자 하나 때문에 다른 사람이 기다리지 않습니다.",does:"종목·채널마다 최신 스냅샷과 순번 붙은 델타 고리를 메모리에 둡니다. 100ms마다 스트림별 프레임을 한 번 인코딩해 같은 바이트를 보냅니다. 밀리면 호가·시세는 최신만, 체결은 고리에서 빠짐없이. 비밀값이 없고 입장권은 api 공개키로만 검증합니다.",pol:[["묶음 주기","100ms","BATCH_INTERVAL"],["연결당 구독","200","max_subscriptions"],["델타 고리","600 프레임"],["체결 스냅샷","500건"],["밀림 기준","1MB"],["느린 연결 끊기","51번째 묶음 · 4008"],["유휴 스트림 정리","300묶음 = 30초"],["연결당 메모리(측정)","약 10.1KB"]],code:["crates/feed-hub/src/hub.rs","crates/feed-hub/src/server.rs","crates/contract/src/feed.rs","web/src/feed/"],adr:["ADR 0060"],st:"M"},
+ restPool:{name:"rest-pool 조회 풀",an:"창구 10개짜리 은행 지점. 15%는 공공 업무 전용 번호표로 늘 비워 두고, 나머지는 손님이 다 씁니다. 공공 업무가 없으면 손님이 100% 씁니다.",does:"collector의 수집 키 10개가 키마다 차선 하나를 만듭니다. 요청은 진행 중이 가장 적은 열린 차선으로 가고, 서버 오류·제한·토큰 무효면 다른 차선으로 한 번 더 보냅니다. 공용(Background) 요청은 몫 안에서 ScreenBulk로 올려 화면 요청 바로 뒤에 섭니다.",pol:[["차선당 동시 칸","8","max_in_flight_per_lane"],["공용 몫","15% 올림 = 12/80칸","shared_percent"],["차선 합계 창","초당 5","total_per_second"],["화면 예약","차선당 2칸"],["회로 차단","일시 3연속·제한 10/분 → 60초"],["현재가 묶음 창","10ms"]],code:["crates/rest-pool/src/pool.rs","crates/rest-pool/src/lane.rs","crates/rest-pool/src/breaker.rs","crates/rest-pool/src/flight.rs"],adr:["ADR 0043 (2026-12-02 개정)"],st:"M",note:"차선·회로 차단·SingleFlight·15% 공용 몫 보장·PoolSettings 기본값 모두 PR #1394로 main 반영 완료."},
+ sharedReads:{name:"shared-reads (L0 → L1 → 합류)",an:"도서관 3단 서가. 먼저 오늘 들어온 신문철(L0), 다음 대출 데스크의 3초 메모(L1), 그래도 없으면 한 명만 서고에 보내고 나머지는 그 사람을 기다립니다.",does:"api와 조회 풀 자식이 같이 쓰는 읽기 계층입니다. L0는 수집기 1분봉·스냅샷 파일, L1은 BarService 메모리 캐시(07:45 비움, 10분 안 쓴 시리즈 내림), 합류는 같은 시리즈의 동시 요청을 키움 조회 하나로 묶습니다.",pol:[["L1 최신 재사용","3초","LATEST_REUSE"],["체결 쪽 수","요청당 3쪽 · 5초 캐시"],["미시 지표 기간","10일"],["관심종목 미시","40종목"],["투자자별 하한","366일"],["오류 경계","SharedFailure → 503 고정 문구"]],code:["crates/shared-reads/src/lib.rs","crates/server/src/shared_reads","crates/collector/src/query.rs"],adr:["ADR 0043","ADR 0003","ADR 0040"],st:"M",note:"읽기 계층·3초 재사용·query.sock 조회 풀 연결 모두 PR #1394로 main 반영 완료."},
+ querySock:{name:"query.sock",an:"건물 안 전용 기송관. 정문(api)과 지하 창구(조회 풀) 사이를 네트워크 없이 잇습니다.",does:"데몬이 조회 풀 자식에 <상태 소켓 폴더>/query.sock을 주면, 자식이 공용 읽기와 같은 HTTP 경로를 이 소켓에서 답합니다. 차선이 바뀌어도 소켓은 그대로 두고 안쪽 라우터만 바꿉니다.",pol:[["권한","600 + 잠금 파일"],["api 쉬는 연결","16"],["무응답 한도","30초 → 503"],["retryAt","3초"]],code:["crates/collector/src/query.rs","crates/collector/src/supervise/mod.rs","crates/api/src/settings.rs"],adr:["ADR 0043 (2026-12-02 개정)"],st:"B"},
+ collector:{name:"collector 수집 데몬",an:"새벽부터 일하는 자료실. 장 전에 계획을 짜고, 하루 종일 기록하고, 장 뒤에 정리합니다.",does:"수집 키 10개로 실시간 호가·체결을 받아 파일로 쓰고, 07:35 계획·07:55 공용 일 배정을 합니다. 토큰을 발급해 파일로 남기면 조회 풀 자식은 그것을 1초마다 잠금 없이 따라갑니다(자식은 발급하지 않음). 공용 일(30초 스냅샷·순위·시장 개요·VI·장중 테마)을 keys: [\"pool\"]로 조회 풀에서 돌립니다.",pol:[["공용 일 배정","07:55 assign"],["조회 풀 하트비트","5초 lanes"],["재시작 간격","1·2·5·10·30초"],["종료 시각","20:05 KST"]],code:["crates/collector/src/supervise","crates/collector/src/shared","crates/collector/src/query.rs"],adr:["ADR 0043","ADR 0026","ADR 0004"],st:"M"},
+ sharedFiles:{name:"공용 자료 폴더",an:"자료실 게시판. 데몬만 쓰고 서버는 읽기만 합니다.",does:"순위, 장중 테마, VI, 시장 개요, 종목 사전, 시세 스냅샷, 키움 테마, 1분봉, 장중 표본, 분 호가 파일. api는 TIKK_API_SHARED_DIR로 읽기 전용 폴링합니다.",pol:[["폴링 간격","1,000ms","TIKK_API_SHARED_POLL_MILLIS"],["스냅샷 나이 한도","120초"],["스크리너 사본 확인","1분마다"]],code:["crates/server/src/shared_data","docs/collector-shared-data.md"],adr:["ADR 0043"],st:"M"},
+ postgres:{name:"Postgres",an:"계정 장부와 문서 보관함. 금고 열쇠(증권사 키)를 넣는 칸 자체가 없습니다.",does:"accounts·sessions·cells(0001), documents(0002), audit_log(0003), heatmap_themes(0004). 브랜치에는 device_keys·accumulate_rules(0005), vault_blobs(0007), lease_envelopes가 더해집니다.",pol:[["세션 저장","SHA-256 해시만"],["감사","prev_hash·hash 32바이트"],["vault_blobs","계정당 1행 · 이력 없음"],["증권사 비밀값 열","없음"]],code:["crates/api/migrations","crates/api/src/store/postgres.rs"],adr:["ADR 0060","ADR 0024","ADR 0066"],st:"M"},
+ api:{name:"api (정문)",an:"건물 안내 데스크. 신분 확인, 출입증(60초 입장권) 발급, 개인 사물함(문서) 관리를 하지만 금고 열쇠는 절대 받지 않습니다.",does:"OAuth(PKCE), 세션, 기기 서명 키, 입장권, 사용자 문서, 감사 로그, 공용 읽기를 맡습니다. 증권사 키·토큰을 받는 라우트가 없습니다. 브랜치에서는 계정별 조회 한도, 모으기 예약기, 금고 동기화가 붙습니다.",pol:[["가입 상한 기본","10","TIKK_API_MAX_ACCOUNTS"],["입장권","Ed25519 · 60초"],["세션","유휴 30일 · 절대 90일"],["본문 상한","4KB"],["조회 버킷","5/초 · 버스트 20 (B)"],["내부 토큰","32자 이상"]],code:["crates/api/src/app.rs","crates/api/src/config.rs","crates/api/src/store/mod.rs","crates/api/src/documents"],adr:["ADR 0060","ADR 0059","ADR 0024","ADR 0065","ADR 0066"],st:"M"},
+ cloudflare:{name:"Cloudflare Tunnel",an:"건물 정문 경비 회사. 손님 안내와 서류 접수만 맡기고, 금고·생방송 통로는 이 정문을 거치지 않습니다.",does:"cloudflared가 바깥으로 연결해 tikk.trading 요청을 루프백 포트로만 넘깁니다. 서버 PC에 인바운드 포트를 열지 않습니다. 정적 자산과 로그인·문서 API만 받습니다.",pol:[["TLS","1.2 이상 · HSTS 1년"],["캐시","/v1/*·/api/* 금지"],["로그인 시작","IP당 분당 10회 안팎"],["받아들인 한계","엣지 평문(이 길만)"]],code:["docs/public-operations.md","crates/server/src/public/gate.rs"],adr:["ADR 0059","ADR 0060"],st:"D"},
+ leaseTable:{name:"키 임대 표",an:"열쇠 대여 장부. 한 열쇠는 한 사람만 빌릴 수 있습니다.",does:"키 지문 하나에 Actor 하나만 둡니다. 임대 키는 SHA-256(\"tikk-key-lease-v1\\0\" ‖ 키 지문)이고 표에는 이 값과 셀 번호만 있습니다. 지금은 프로세스 안 MemoryLeases이며 셀 사이 공유 저장소는 따로 정합니다.",pol:[["둘째 연결","409 key_in_use"],["임대 소유","(계정, 번호)"]],code:["crates/broker-gw/src/lease.rs"],adr:["ADR 0060"],st:"M"},
+ brokerGw:{name:"broker-gw 셀",an:"방음 처리된 개인 상담실 250칸짜리 층. 손님 열쇠는 상담 중에만 책상 위에 있고, 나가면 파쇄합니다. 벽장(디스크)도 장부(DB)도 없습니다.",does:"사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문)을 여기서만 합니다. TenantCtx는 검증된 입장권에서만 만들고, Actor 조회는 TenantCtx만 받습니다. 요청 타입에는 계정 칸이 없습니다. 크레이트 소스에 파일·환경 변수·표준 출력 쓰기가 없고 시험이 이를 검사합니다.",pol:[["셀 정원","250","DEFAULT_CAPACITY"],["끊긴 뒤 유예","2분","DEFAULT_GRACE_MS"],["주문 서명 유효","30초"],["주문 스위치","기본 꺼짐"],["멱등 장부","10,000건 · 24시간"],["TR 창","1초+50ms · 실전 5"],["봉투 본문","32KB"],["프로세스 제약","읽기 전용 루트·seccomp (PR 15)"]],code:["crates/broker-gw/src/cell.rs","crates/broker-gw/src/order.rs","crates/broker-gw/src/limit.rs","crates/broker-gw/src/envelope.rs","crates/broker-gw/src/server.rs"],adr:["ADR 0060","ADR 0065","ADR 0035","ADR 0029"],st:"M"},
+ leaseKey:{name:"임대 개인키",an:"야간 금고의 두 번째 열쇠. 봉투는 api가, 열쇠는 셀이 들고 있어 한쪽만 털려서는 열리지 않습니다.",does:"게이트웨이 공용 P-256 임대 수신 키의 개인키입니다. 셀의 읽기 전용 비밀 마운트에만 있고, 오프라인 루트 키가 서명한 인증서로 공개키를 알립니다. 외부 KMS는 PR 15에서 다시 봅니다.",pol:[["임대 최대","90일","LEASE_MAX_LIFETIME_SECS"],["토큰 보관","당일 15:30까지 메모리"]],code:["crates/contract/src/envelope.rs","crates/broker-gw/src/accumulate.rs"],adr:["ADR 0065"],st:"B"},
+ appScreen:{name:"앱 화면 (tikk.trading)",an:"손님이 앉는 트레이딩 데스크. 화면만 있고 금고 열쇠에는 손이 닿지 않습니다.",does:"웹 창은 기존 상대 경로를 그대로 씁니다. <meta name=\"tikk-rt-feed\">·<meta name=\"tikk-gw\">·<meta name=\"tikk-vault\">가 있을 때만 새 경로를 켭니다. 공개 모드는 주문 창만 잠그고, 허브가 맡지 않는 구독은 REST 폴링으로 같은 실시간 메시지를 만듭니다.",pol:[["CSP script-src","'self' · trusted types"],["frame-src","vault.tikk.trading"],["봉 폴링(허브 없음)","분봉 5초 · 일봉 30초"],["관심종목 현재가","200종목씩 5초"]],code:["web/src/public-mode/","web/src/feed/","web/src/gateway/","web/src/vault-client/"],adr:["ADR 0060","ADR 0040"],st:"M"},
+ connWorker:{name:"연결 워커 (SharedWorker)",an:"한 집에 하나 있는 케이블 셋톱박스. TV가 몇 대여도 회선은 하나입니다.",does:"tikk-feed 워커 하나가 허브 연결 하나를, 게이트웨이 워커 하나가 계좌 WSS 하나를 쥡니다. 보이는 탭이 원하는 스트림의 합집합만 구독하고 가려지면 내립니다. 입장권은 보이는 탭에 부탁해 받습니다.",pol:[["탭 하트비트","10초 · 35초 정리"],["계좌 탭 정리","150초"],["보내지 못한 요청","15초 뒤 종료"],["not_connected 뒤 대기","30초"]],code:["web/src/feed/","web/src/gateway/hub.ts","web/src/gateway/worker.ts"],adr:["ADR 0060","ADR 0041"],st:"M"},
+ deviceKey:{name:"기기 서명 키",an:"이 기기에만 있는 도장. 복사할 수 없고, 출입증 신청과 주문서에 찍습니다.",does:"브라우저가 만든 extractable:false ECDSA P-256 키(IndexedDB). 공개키를 세션에 묶고 입장권 요청·주문·주문 스위치·모으기 규칙·임대에 서명합니다. 게이트웨이는 지문만 알고 공개키는 요청에 실려 옵니다.",pol:[["주문 서명","30초"],["스위치 서명","직전보다 늦어야"],["규칙 서명 접두","tikk-accumulate-rule-v1"],["임대 서명 접두","tikk-lease-v1"]],code:["web/src/gateway/signing.ts","crates/contract/src/device.rs"],adr:["ADR 0060","ADR 0065"],st:"M"},
+ vault:{name:"금고 iframe (vault.tikk.trading)",an:"은행 안 별도 출입구가 있는 대여 금고. 트레이딩 데스크와 같은 건물이지만 문이 다르고, 직원(앱 JS)도 안에 못 들어갑니다.",does:"키 입력·보관·봉투를 맡는 의존성 없는 정적 번들입니다. 서울 원본이 직접 주고 Cloudflare를 지나지 않습니다. 설정은 같은 출처의 vault-config.json에서만 읽어, 다른 사이트가 금고를 끼워 키를 빼 가지 못하게 합니다.",pol:[["보관","AES-GCM-256 · extractable false"],["봉투","HPKE P-256 · AES-256-GCM"],["봉함 만료","60초 (최대 120)"],["CSP","default-src 'none'"],["frame-ancestors","https://tikk.trading"],["동기화(B)","PBKDF2 60만 회 · GET 20/시간"]],code:["web/src/vault/","web/vault.html","crates/contract/src/envelope.rs","crates/contract/src/vault_blob.rs (B)"],adr:["ADR 0060","ADR 0041","ADR 0066"],st:"M"}
+};
+
+const CRATES=[
+ {g:"① 실시간 시세 평면",c:"--rt",sub:"운영자 키 풀 → 모든 사용자",items:[
+   ["feed-ingest","crates/feed-ingest","운영자 키로 실시간을 받아 한 번 정규화, 수요 합집합만 구독","feedIngest","M"],
+   ["feed-hub","crates/feed-hub","100ms 묶음·한 번 인코딩·구독 200, 사용자 WSS","feedHub","M"]]},
+ {g:"② 공용 조회 평면",c:"--q",sub:"수집 데몬이 만들고 서버는 읽는다",items:[
+   ["collector","crates/collector","수집 데몬·공용 자료 일·조회 풀 자식(query --child)","collector","M"],
+   ["rest-pool","crates/rest-pool","수집 키 차선 풀·회로 차단·SingleFlight·15% 공용 몫","restPool","B"],
+   ["shared-reads","crates/shared-reads","공용 읽기 핸들러, L0 수집 파일·L1 BarService","sharedReads","M"]]},
+ {g:"정문 · 계정·문서",c:"--acct",sub:"tikk.trading · Postgres",items:[
+   ["api","crates/api","OAuth·세션·입장권·문서·감사·공용 읽기 연결","api","M"],
+   ["contract","crates/contract","평면 사이 계약 타입: feed·gateway·envelope·ticket·audit","api","M"]]},
+ {g:"③ 계좌·주문 평면",c:"--gw",sub:"gw.tikk.trading · 메모리 토큰",items:[
+   ["broker-gw","crates/broker-gw","게이트웨이 셀·테넌트 Actor·키 임대·한도 창·주문","brokerGw","M"]]},
+ {g:"현재 단일 서버",c:"--ext",sub:"1인용 vally-server와 그 주변",items:[
+   ["server","crates/server","vally-server 본체: 키움·한투, 화면 API, 스크리너, 모으기, 공개 리스너","CR:server","M"],
+   ["account-server","crates/account-server","데스크톱 커넥터용 계정 서버(ADR 0045·0048)","CR:account","M"],
+   ["setup","crates/setup","셋업 문서(관심종목·레이아웃 등) 형식","CR:setup","M"]]},
+ {g:"분석·계산",c:"--plan",sub:"화면과 서버가 함께 쓰는 순수 계산",items:[
+   ["backtest","crates/backtest","스크리너 메모리 판을 읽는 백테스트(ADR 0061)","CR:backtest","M"],
+   ["pattern","crates/pattern","유사 패턴 검색·점수","CR:pattern","M"],
+   ["script · script-wasm","crates/script","파이썬 부분집합 전략 언어와 WASM 실행(ADR 0062·0063)","CR:script","M"],
+   ["indicators · indicators-wasm","crates/indicators","지표 엔진, 브라우저용 WASM","CR:indicators","M"],
+   ["domain · hoga-format","crates/domain","봉·체결·가격 도메인 타입, 호가 저장 형식","CR:domain","M"]]},
+ {g:"화면",c:"--user",sub:"웹과 데스크톱 껍데기",items:[
+   ["web/","web/src","React 화면, feed·gateway 연결 워커, public-mode, vault·vault-client","appScreen","M"],
+   ["desktop/","desktop/src-tauri","Tauri 2 껍데기. 목표는 rt.·gw.에 붙는 얇은 앱(D7)","CR:desktop","M"]]}
+];
+
+const CR_INFO={
+ server:{name:"crates/server (vally-server)",k:"ext",an:"지금 가게 전체를 혼자 보는 1인 점포.",does:"키움·한투 연결, 화면 API·/api/ws, 스크리너(DuckDB), 모으기 스케줄러, 운영자·공개 리스너를 한 프로세스에서 돌립니다. 다중 사용자 구조는 여기서 증권사 호출·한도 창·오류 분류·창 컴포넌트를 옮겨 갑니다.",pol:[["운영자 바인드","127.0.0.1:8080 (루프백만)"],["사용자 DB","data/vally.db (SQLite)"],["공개 가입 상한","100"],["공개 동시","64 / 계정 8 / 익명 16"]],code:["crates/server/src/app.rs","crates/server/src/config.rs","crates/server/src/public/settings.rs"],adr:["ADR 0036","ADR 0040","ADR 0059"],st:"M"},
+ account:{name:"crates/account-server",k:"ext",an:"데스크톱 앱 손님용 접수처.",does:"데스크톱 개인 엔진이 붙는 계정 서버(루프백 PKCE·Bearer 커넥터 토큰). 그 흐름과 callback 경로를 api가 옮겨 왔습니다.",pol:[["callback","/v1/auth/{provider}/callback"]],code:["crates/account-server/src"],adr:["ADR 0045","ADR 0048","ADR 0059"],st:"M"},
+ setup:{name:"crates/setup",k:"ext",an:"사용자 설정 양식 모음.",does:"관심종목·레이아웃·드로잉 같은 셋업 문서의 형식과 검사를 둡니다. api 문서 종류와 맞물립니다.",pol:[],code:["crates/setup/src/lib.rs"],adr:["ADR 0024"],st:"M"},
+ backtest:{name:"crates/backtest",k:"ext",an:"과거 장을 다시 돌려 보는 시뮬레이터.",does:"스크리너 메모리 판을 읽어 전략을 시뮬레이션하고 지표·세금을 계산합니다. 결과는 캐시입니다.",pol:[],code:["crates/backtest/src/sim.rs","crates/backtest/src/metrics.rs"],adr:["ADR 0061"],st:"M"},
+ pattern:{name:"crates/pattern",k:"ext",an:"닮은 차트 찾기.",does:"유사 패턴 색인·검색·점수 계산.",pol:[],code:["crates/pattern/src/search.rs"],adr:[],st:"M"},
+ script:{name:"crates/script · script-wasm",k:"ext",an:"전략을 적는 작은 파이썬.",does:"파이썬 부분집합 파서·검사·실행기. 전략은 셋업 문서로 저장되고, LLM 출력도 컴파일 검사를 통과해야 합니다.",pol:[],code:["crates/script/src","crates/script-wasm/src"],adr:["ADR 0062","ADR 0063"],st:"M"},
+ indicators:{name:"crates/indicators · indicators-wasm",k:"ext",an:"차트 위 계산기.",does:"지표 명세와 엔진. 브라우저에서는 WASM으로 같은 코드를 돌립니다.",pol:[],code:["crates/indicators/src/engine.rs"],adr:["ADR 0051"],st:"M"},
+ domain:{name:"crates/domain · hoga-format",k:"ext",an:"공용 단위와 저장 규격.",does:"봉·체결·가격·종목·시간 도메인 타입과 호가 저장 형식(인코드·디코드).",pol:[],code:["crates/domain/src","crates/hoga-format/src"],adr:["ADR 0003"],st:"M"},
+ desktop:{name:"desktop/ (Tauri 2)",k:"user",an:"웹 화면을 담는 액자.",does:"지금은 개인 엔진을 자식 프로세스로 띄우는 데스크톱 앱(ADR 0045·0048)입니다. 목표 구조에서는 같은 화면이 rt.·gw.에 붙는 얇은 껍데기이고 개인 엔진은 대상이 아닙니다(ADR 0060 D7).",pol:[],code:["desktop/src-tauri/src","docs/desktop-builds.md"],adr:["ADR 0045","ADR 0048","ADR 0060"],st:"M"}
+};
+
+const NUMBERS=[
+ ["10 → 100","가입 정원","api 기본 10, 개시 때 100 → 공개","api"],
+ ["250","셀당 테넌트","DEFAULT_CAPACITY · TIKK_API_GW_CELL_CAPACITY","brokerGw"],
+ ["200","연결당 구독","feed-hub max_subscriptions","feedHub"],
+ ["100ms","시세 묶음","BATCH_INTERVAL · 한 번 인코딩","feedHub"],
+ ["15%","공용 수집 보장","80칸 중 12칸 · 나머지 85%는 사용자 (B)","restPool"],
+ ["5 /초","차선·TR 1초 창","키움 실전 5 · 한투 15 · 계정 버킷 5/s·20 (B)","restPool"],
+ ["3초","L1 최신 재사용","BarService · 동시 요청은 합류 (B)","sharedReads"],
+ ["2분","끊긴 뒤 유예","DEFAULT_GRACE_MS · 선택 시 15:30","brokerGw"],
+ ["60초","입장권 수명","Ed25519 · rt / gw","api"],
+ ["30초","주문 서명 유효","SignedOrder · stale_signature","deviceKey"],
+ ["30초","실시간 수요 유지","DEMAND_LINGER","feedIngest"],
+ ["30·90일","세션 유휴·절대","__Host-vally_session · 해시 저장","api"],
+ ["90일","모으기 임대 최대","LEASE_MAX_LIFETIME_SECS (B)","leaseKey"],
+ ["60만 회","금고 PBKDF2","Argon2id 64MiB×3는 하한 (B)","vault"]
+];
+
+const SVGNS="http://www.w3.org/2000/svg";
+const svg=document.getElementById("dia");
+const $=id=>document.getElementById(id);
+const el=(tag,attrs,parent)=>{const n=document.createElementNS(SVGNS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(parent)parent.appendChild(n);return n};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const reduceMotion=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function drawStatic(){
+  const bands=$("layerBands");
+  el("text",{x:24,y:26,class:"zone-label"},bands).textContent="증권사 · 외부";
+  el("text",{x:250,y:26,class:"zone-label"},bands).textContent="우리 서버 · 서울 원본 / 서버 PC";
+  BANDS.forEach(b=>{
+    const g=el("g",{class:"band"},bands);
+    el("rect",{x:b.x,y:b.y,width:b.w,height:b.h,rx:16,fill:`var(${b.c}-soft)`,stroke:`color-mix(in srgb,var(${b.c}) 40%,transparent)`},g);
+    const t=el("text",{x:b.x+16,y:b.y+20,fill:`var(${b.c})`},g);t.textContent=b.label;
+  });
+  const frame=el("g",{class:"band"},bands);
+  el("rect",{x:965,y:36,width:291,height:696,rx:18,fill:"var(--user-soft)",stroke:"color-mix(in srgb,var(--user) 40%,transparent)"},frame);
+  el("text",{x:981,y:56,fill:"var(--user)"},frame).textContent="사용자 브라우저";
+  el("rect",{x:975,y:568,width:271,height:154,rx:14,fill:"none",stroke:"var(--vault)","stroke-dasharray":"5 5","stroke-width":1.2},frame);
+  el("text",{x:985,y:586,fill:"var(--vault)"},frame).textContent="별도 출처 · Cloudflare 미경유";
+  const edges=$("layerEdges");
+  for(const id in EDGES){el("path",{id:"e-"+id,d:EDGES[id].d,class:"edge"},edges)}
+  const nodes=$("layerNodes");
+  for(const id in NODES){
+    const n=NODES[id];const c=KIND_COLOR[n.k];
+    const g=el("g",{class:"node","data-id":id,tabindex:0,role:"button","aria-label":n.t+" 자세히"},nodes);
+    el("rect",{class:"box",x:n.x,y:n.y,width:n.w,height:n.h,rx:11},g);
+    el("rect",{class:"bar",x:n.x,y:n.y+10,width:4,height:n.h-20,rx:2,fill:`var(${c})`},g);
+    const cy=n.y+n.h/2;
+    el("text",{class:"t",x:n.x+16,y:cy-3},g).textContent=n.t;
+    el("text",{class:"s",x:n.x+16,y:cy+14},g).textContent=n.s;
+    g.addEventListener("click",()=>inspectNode(id,true));
+    g.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();inspectNode(id,true)}});
+  }
+}
+
+let scIdx=0,stepIdx=0,timer=null,playing=!reduceMotion,selected=null;
+
+function buildTabs(){
+  const tabs=$("tabs");
+  SCENARIOS.forEach((s,i)=>{
+    const b=document.createElement("button");
+    b.className="tab";b.type="button";b.setAttribute("role","tab");b.id="tab-"+s.id;
+    b.innerHTML=`<span class="k">${s.id}</span><span>${esc(s.tab)}</span>`;
+    b.addEventListener("click",()=>{selectScenario(i);});
+    tabs.appendChild(b);
+  });
+}
+
+function selectScenario(i){
+  scIdx=i;stepIdx=0;selected=null;
+  document.querySelectorAll(".tab").forEach((t,j)=>t.setAttribute("aria-selected",j===i?"true":"false"));
+  const s=SCENARIOS[i];
+  $("scTitle").textContent=s.title;
+  $("scRoute").textContent=s.route;
+  const ol=$("steps");ol.innerHTML="";
+  s.steps.forEach((st,j)=>{
+    const li=document.createElement("li");
+    const kv=st.p.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${v}</dd>`).join("");
+    li.innerHTML=`<span class="n">${j+1}</span><b>${esc(st.t)} <span class="st ${st.st}">${stLabel(st.st)}</span></b><div class="detail"><div>${st.d}</div><dl class="kv">${kv}</dl></div>`;
+    li.addEventListener("click",()=>{stepIdx=j;pause();render();});
+    ol.appendChild(li);
+  });
+  render();
+  restartTimer();
+}
+
+function stLabel(s){return s==="M"?"main":s==="B"?"브랜치":"결정"}
+
+function render(){
+  const s=SCENARIOS[scIdx];const st=s.steps[stepIdx];
+  const allN=new Set(),allE=new Set();
+  s.steps.forEach(x=>{x.n.forEach(n=>allN.add(n));x.e.forEach(e=>allE.add(e))});
+  svg.classList.add("dimmed");
+  document.querySelectorAll("#layerNodes .node").forEach(g=>{
+    const id=g.dataset.id;
+    g.classList.toggle("hot",st.n.includes(id));
+    g.classList.toggle("warm",allN.has(id)&&!st.n.includes(id));
+    g.classList.toggle("sel",id===selected);
+  });
+  document.querySelectorAll("#layerEdges .edge").forEach(p=>{
+    const id=p.id.slice(2);
+    p.classList.toggle("hot",st.e.includes(id));
+    p.classList.toggle("warm",allE.has(id)&&!st.e.includes(id));
+  });
+  drawPackets(st.e);
+  document.querySelectorAll("#steps li").forEach((li,j)=>li.classList.toggle("on",j===stepIdx));
+  const on=document.querySelector("#steps li.on");
+  if(on&&on.parentElement.scrollHeight>on.parentElement.clientHeight){
+    const ol=on.parentElement;ol.scrollTo({top:on.offsetTop-ol.offsetTop-8,behavior:reduceMotion?"auto":"smooth"});
+  }
+  if(!selected)inspectScenario();
+}
+
+function drawPackets(ids){
+  const pk=$("layerPackets"),lb=$("layerLabels");pk.innerHTML="";lb.innerHTML="";
+  ids.forEach((id,i)=>{
+    const path=$("e-"+id);if(!path)return;
+    if(!reduceMotion){
+      for(let k=0;k<2;k++){
+        const c=el("circle",{r:4.2,class:"packet"},pk);
+        const am=el("animateMotion",{dur:"1.8s",repeatCount:"indefinite",begin:(k*0.9+i*0.15)+"s",rotate:"auto"},c);
+        el("mpath",{href:"#e-"+id},am);
+      }
+    }
+    const len=path.getTotalLength();const pt=path.getPointAtLength(len*0.5);
+    const g=el("g",{class:"elabel"},lb);
+    const t=el("text",{x:pt.x,y:pt.y+3.5,"text-anchor":"middle"},g);t.textContent=EDGES[id].l;
+    const bb=t.getBBox();
+    const r=el("rect",{x:bb.x-6,y:bb.y-3,width:bb.width+12,height:bb.height+6,rx:6},g);
+    g.insertBefore(r,t);
+  });
+}
+
+function inspectScenario(){
+  const s=SCENARIOS[scIdx];const st=s.steps[stepIdx];
+  const ins=$("inspector");
+  const kv=st.p.map(([k,v])=>`<li><span class="k">${esc(k)}</span><span class="v">${v}</span></li>`).join("");
+  const nodes=st.n.map(n=>`<button class="crate" type="button" data-go="${n}"><span class="cn">${esc(NODES[n].t)}<span class="st ${INFO[n].st}">${stLabel(INFO[n].st)}</span></span></button>`).join("");
+  ins.innerHTML=`<div class="head"><div class="eyebrow">시나리오 ${s.id} · ${stepIdx+1}/${s.steps.length}단계</div><h3>${esc(st.t)}</h3></div>
+  <div class="body"><p class="analogy">${esc(s.intro)}</p><h4>이 단계의 정책·수치</h4><ul class="pol">${kv}</ul><h4>관련 컴포넌트</h4><div>${nodes}</div><p class="hint">다이어그램의 박스를 누르면 컴포넌트 설명이 열립니다.</p></div>`;
+  ins.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>inspectNode(b.dataset.go,true)));
+}
+
+function inspectNode(id,fromUser){
+  let info,kindKey,title;
+  if(id.startsWith("CR:")){const c=CR_INFO[id.slice(3)];info=c;kindKey=c.k;title=c.name}
+  else{info=INFO[id];kindKey=NODES[id].k;title=info.name}
+  selected=id.startsWith("CR:")?null:id;
+  if(fromUser)pause();
+  document.querySelectorAll("#layerNodes .node").forEach(g=>g.classList.toggle("sel",g.dataset.id===selected));
+  const pol=info.pol.length?`<ul class="pol">${info.pol.map(([k,v,src])=>`<li><span class="k">${esc(k)}${src?`<small>${esc(src)}</small>`:""}</span><span class="v">${esc(v)}</span></li>`).join("")}</ul>`:`<p class="hint">이 크레이트에 걸린 다중 사용자 정책 수치는 없습니다.</p>`;
+  const used=SCENARIOS.filter(s=>s.steps.some(x=>x.n.includes(id))).map(s=>`<button class="crate" type="button" data-sc="${SCENARIOS.indexOf(s)}"><span class="cn">시나리오 ${s.id}</span><span class="cd">${esc(s.tab)}</span></button>`).join("");
+  const ins=$("inspector");
+  ins.innerHTML=`<div class="head"><div class="eyebrow"><span style="color:var(${KIND_COLOR[kindKey]})">${esc(KIND_NAME[kindKey])}</span><span class="st ${info.st}">${stLabel(info.st)}</span></div><h3>${esc(title)}</h3></div>
+  <div class="body">
+   <h4>① 하는 일</h4><p class="analogy">${esc(info.an)}</p><p>${esc(info.does)}</p>
+   ${info.note?`<p class="hint">${esc(info.note)}</p>`:""}
+   <h4>② 걸린 정책 · 수치</h4>${pol}
+   <h4>③ 코드 경로</h4><div class="paths">${info.code.map(c=>`<code>${esc(c)}</code>`).join("")}</div>
+   ${info.adr.length?`<h4>관련 ADR</h4><div class="adrs">${info.adr.map(a=>`<span>${esc(a)}</span>`).join("")}</div>`:""}
+   ${used?`<h4>지나는 시나리오</h4><div>${used}</div>`:""}
+   <p class="hint" style="margin-top:12px"><button class="crate" type="button" id="backBtn"><span class="cn">← 현재 단계 설명으로</span></button></p>
+  </div>`;
+  ins.querySelectorAll("[data-sc]").forEach(b=>b.addEventListener("click",()=>selectScenario(+b.dataset.sc)));
+  $("backBtn").addEventListener("click",()=>{selected=null;render();});
+}
+
+function next(d){const n=SCENARIOS[scIdx].steps.length;stepIdx=(stepIdx+d+n)%n;selected=null;render();}
+function pause(){playing=false;updatePlay();clearInterval(timer);timer=null}
+function restartTimer(){clearInterval(timer);timer=null;if(playing)timer=setInterval(()=>{if(!selected)next(1)},4200);updatePlay()}
+function updatePlay(){const b=$("playBtn");b.textContent=playing?"❚❚":"▶";b.setAttribute("aria-label",playing?"자동 재생 멈춤":"자동 재생")}
+$("playBtn").addEventListener("click",()=>{playing=!playing;restartTimer();});
+$("prevBtn").addEventListener("click",()=>{pause();next(-1)});
+$("nextBtn").addEventListener("click",()=>{pause();next(1)});
+
+function buildRepo(){
+  const grid=$("repoGrid");
+  CRATES.forEach(g=>{
+    const d=document.createElement("div");d.className="card group";
+    d.innerHTML=`<h3><i style="background:var(${g.c})"></i>${esc(g.g)}</h3><p class="gsub">${esc(g.sub)}</p>`;
+    g.items.forEach(([name,path,desc,target,st])=>{
+      const b=document.createElement("button");b.type="button";b.className="crate";
+      b.innerHTML=`<span class="cn"><span>${esc(name)}</span><span class="st ${st}">${stLabel(st)}</span></span><span class="cd">${esc(desc)}</span><span class="cd mono" style="font-size:11.5px">${esc(path)}</span>`;
+      b.addEventListener("click",()=>{inspectNode(target,true);$("journey").scrollIntoView({behavior:reduceMotion?"auto":"smooth"})});
+      d.appendChild(b);
+    });
+    grid.appendChild(d);
+  });
+}
+
+function buildNumbers(){
+  const grid=$("numGrid");
+  NUMBERS.forEach(([big,lbl,src,target])=>{
+    const b=document.createElement("button");b.type="button";b.className="card num";
+    b.innerHTML=`<span class="big">${esc(big)}</span><span class="lbl">${esc(lbl)}</span><span class="src">${esc(src)}</span>`;
+    b.addEventListener("click",()=>{inspectNode(target,true);$("journey").scrollIntoView({behavior:reduceMotion?"auto":"smooth"})});
+    grid.appendChild(b);
+  });
+}
+
+function storeGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function storeSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function applyTheme(t){
+  if(t)document.documentElement.setAttribute("data-theme",t);else document.documentElement.removeAttribute("data-theme");
+  const dark=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;
+  $("themeIcon").textContent=dark?"☾":"☀";$("themeText").textContent=dark?"다크":"라이트";
+}
+$("themeBtn").addEventListener("click",()=>{
+  const cur=document.documentElement.getAttribute("data-theme")||(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+  const nxt=cur==="dark"?"light":"dark";applyTheme(nxt);storeSet("tikk-arch-theme",nxt);
+});
+applyTheme(storeGet("tikk-arch-theme"));
+
+drawStatic();buildTabs();buildRepo();buildNumbers();selectScenario(0);
+})();
+</script>
+</body>
+</html>

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
 import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, tradingApi } from "./order-window";
 
@@ -78,7 +78,7 @@ async function latestBookSub(scenario: Scenario, code: string, afterCount = 0): 
 }
 
 async function switchSymbol(page: Page, code: string) {
-  await windowTabs(page).getByRole("tab", { name: /^관심종목/ }).click();
+  await activateWindow(page, "관심종목");
   await page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"]`).click();
 }
 
@@ -97,7 +97,7 @@ test("호가주문창에서 종목을 전환했다 돌아와도 VI 예상체결 
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(page, "호가주문");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
 
   const sub1 = await latestBookSub(scenario, SAMSUNG);
@@ -114,13 +114,13 @@ test("호가주문창에서 종목을 전환했다 돌아와도 VI 예상체결 
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,500");
 
   await switchSymbol(page, HYNIX);
-  await windowTabs(page).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(page, "호가주문");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
   await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
 
   const beforeReturn = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book" && m.symbol === SAMSUNG).length;
   await switchSymbol(page, SAMSUNG);
-  await windowTabs(page).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(page, "호가주문");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
   await latestBookSub(scenario, SAMSUNG, beforeReturn);
 
@@ -155,7 +155,7 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);
 
   const sub1 = await latestBookSub(scenario, SAMSUNG);
@@ -172,12 +172,12 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,600");
 
   await switchSymbol(page, HYNIX);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", HYNIX);
   await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
 
   await switchSymbol(page, SAMSUNG);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
   await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);

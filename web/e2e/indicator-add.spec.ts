@@ -170,7 +170,7 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고, 열린 동안 위 
   seed(scenario, [MA20]);
   await open(page);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
-  const headerToggle = page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
+  const headerToggle = page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true });
   await headerToggle.click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(panel).toBeVisible();
@@ -286,7 +286,7 @@ test("도킹된 지표 창에는 Esc 닫기 안내가 없고 Esc로 검색 입�
 });
 
 const openRightPanel = async (page: Page) => {
-  await page.locator("[data-dock-group]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
+  await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
   await expect(rightPanel(page)).toBeVisible();
 };
 
@@ -663,10 +663,7 @@ test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 
     await assertNoOverflow();
   }
 
-  await toolbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
-  await expect(page.locator("[data-cell]")).toHaveCount(2);
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 900, height: 800 });
   await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
 
   for (const styleName of ["editorial", "bento"] as const) {

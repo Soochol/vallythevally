@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../src/layout/kinds";
 import { findSymbol } from "../dev/fakeMarket";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, fixedWait, test, pollSaved } from "./harness";
+import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, fixedWait, test, pollSaved, windowHeader } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -15,11 +15,7 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const addButton = (page: Page) => topbar(page).getByRole("button", { name: "창 더하기" });
 const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
-const groups = (page: Page) => page.locator("[data-dock-group]");
-const groupWith = (page: Page, tabName: string) => groups(page).filter({ has: page.getByRole("tab", { name: new RegExp(`^${tabName}`) }) });
-const tabsOf = (page: Page, tabName: string) => groupWith(page, tabName).getByRole("tablist");
-const windowTabs = (page: Page) => groups(page).locator(".dock-tabs").getByRole("tab");
-const tab = (page: Page, name: string) => windowTabs(page).filter({ hasText: new RegExp(`^${name}`) });
+const frames = (page: Page) => page.locator("[data-canvas-window]");
 const closeButton = (page: Page, name: string) => page.getByRole("button", { name: `${name} 닫기`, exact: true });
 const toast = (page: Page) => page.getByRole("status").filter({ hasText: "창을 닫았습니다" });
 const saved = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -61,18 +57,16 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("창 더하기에서 차트를 고르면 활성 칸을 복사한 둘째 차트가 겹치지 않게 생기고 활성 칸이 되며 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+test("창 더하기에서 차트를 고르면 활성 칸을 복사한 둘째 차트가 생기고 활성 칸이 되며 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "차트");
   await expect(cell(page, 2)).toBeVisible();
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: .* 일$/);
-  const first = groups(page).filter({ has: cell(page, 1) });
-  const second = groups(page).filter({ has: cell(page, 2) });
+  const first = frames(page).filter({ has: cell(page, 1) });
+  const second = frames(page).filter({ has: cell(page, 2) });
   await expect(second).toHaveAttribute("data-active-cell", "");
   await expect(first).not.toHaveAttribute("data-active-cell", "");
-  const [a, b] = [await boxOf(first), await boxOf(second)];
-  expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
 
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(2);
   const layout = saved(scenario);
@@ -83,55 +77,49 @@ test("창 더하기에서 차트를 고르면 활성 칸을 복사한 둘째 차
 
   await page.reload();
   await expect(cell(page, 2)).toBeVisible();
-  await expect(groups(page).filter({ has: page.getByRole("region", { name: /^칸 \d: / }) })).toHaveCount(2);
+  await expect(frames(page).filter({ has: page.getByRole("region", { name: /^칸 \d: / }) })).toHaveCount(2);
 });
 
-test("창 더하기에서 지표를 고르면 지표 창이 생기고, 다시 고르면 창 수는 그대로이고 그 탭을 고른다", async ({ page, scenario }) => {
+test("창 더하기에서 지표를 고르면 지표 창이 생기고, 다시 고르면 창 수는 그대로이고 그 창을 앞으로 올린다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addButton(page).click();
   await expect(kindItem(page, "지표")).not.toContainText("열려 있음");
   await expect(kindItem(page, "관심종목")).toContainText("1개 열림");
   await kindItem(page, "지표").click();
-  await expect(tab(page, "지표")).toHaveAttribute("aria-selected", "true");
-  await expect(windowTabs(page)).toHaveCount(4);
+  await expect(windowHeader(page, "지표")).toBeVisible();
+  await expect(frames(page)).toHaveCount(4);
 
-  await tab(page, "관심종목").click();
-  await expect(tab(page, "지표")).toHaveAttribute("aria-selected", "false");
+  await activateWindow(page, "관심종목");
   await addWindow(page, "지표");
-  await expect(tab(page, "지표")).toHaveAttribute("aria-selected", "true");
-  await expect(windowTabs(page)).toHaveCount(4);
+  await expect(windowHeader(page, "지표")).toBeVisible();
+  await expect(frames(page)).toHaveCount(4);
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "indicators").length).toBe(1);
   expectServerRules(saved(scenario));
 });
 
-test("스크리너 탭을 닫으면 탭이 사라지고 알림의 되돌리기를 누르면 같은 자리에 돌아온다", async ({ page, scenario }) => {
+test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누르면 돌아온다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const side = tabsOf(page, "관심종목");
-  await expect(side.getByRole("tab")).toHaveText([/^관심종목/, /^스크리너/]);
+  await activateWindow(page, "스크리너");
+  await expect(windowHeader(page, "스크리너")).toBeVisible();
   await closeButton(page, "스크리너").click();
-  await expect(tab(page, "스크리너")).toHaveCount(0);
-  await expect(side.getByRole("tab")).toHaveText([/^관심종목/]);
+  await expect(windowHeader(page, "스크리너")).toHaveCount(0);
   await pollSaved(() => saved(scenario).windows.some((w) => w.kind === "screener")).toBe(false);
   expectServerRules(saved(scenario));
 
   await toast(page).getByRole("button", { name: "되돌리기" }).click();
-  await expect(side.getByRole("tab")).toHaveText([/^관심종목/, /^스크리너/]);
+  await expect(windowHeader(page, "스크리너")).toBeVisible();
   await pollSaved(() => saved(scenario).windows.some((w) => w.kind === "screener")).toBe(true);
 });
 
-test("오른쪽 묶음의 탭을 모두 닫으면 묶음이 사라지고 차트가 작업 영역을 채우며, 하나뿐인 차트는 닫을 수 없다", async ({ page, scenario }) => {
+test("관심종목·스크리너 창을 닫으면 차트만 남고, 하나뿐인 차트는 닫을 수 없다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const name of ["관심종목", "스크리너"]) await closeButton(page, name).click();
-  await expect(groups(page)).toHaveCount(1);
-  const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
-  const only = await boxOf(groups(page).first());
-  expect(Math.abs(only.width - area.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(only.height - area.height)).toBeLessThanOrEqual(1);
+  await expect(frames(page)).toHaveCount(1);
 
-  const chartClose = groups(page).first().getByRole("button", { name: /^칸 1 .+ 닫기$/ });
+  const chartClose = frames(page).first().getByRole("button", { name: "차트 닫기", exact: true });
   await expect(chartClose).toBeDisabled();
   await expect(chartClose).toHaveAttribute("title", "차트 창은 하나 이상 있어야 합니다");
   await pollSaved(() => saved(scenario).windows.map((w) => w.kind)).toEqual(["chart"]);
@@ -146,7 +134,7 @@ test("이 칸 범위의 드로잉이 있는 차트 창을 닫으면 같은 종�
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await drawingsOf(page, 2)).length).toBe(1);
   await expect.poll(async () => (await drawingsOf(page, 1)).length).toBe(0);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await expect(cell(page, 2)).toHaveCount(0);
   await pollSaved(() => scenario.documents.drawings("005930")[0]?.scope).toEqual({ kind: "layout", layoutId: DEFAULT_LAYOUT_ID });
   await expect.poll(async () => (await drawingsOf(page, 1)).length).toBe(1);
@@ -167,7 +155,7 @@ test("재시도를 기다리는 드로잉 편집이 있는 차트 창을 닫아�
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await pollSaved(() => scenario.documents.drawings("005930")[0], { timeout: 15_000 }).toMatchObject({ locked: true, scope: layoutScope });
   await expect(page.getByRole("status").filter({ hasText: "드로잉을 저장하지 못했습니다" })).toHaveCount(0);
 });
@@ -178,7 +166,7 @@ test("저장 전에 차트 창을 닫고 새로고침해도 저장 뒤 그 드�
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", unavailable);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await expect(cell(page, 2)).toHaveCount(0);
   await page.reload();
   scenario.on((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
@@ -196,7 +184,7 @@ test("저장 전에 시작한 드로잉 읽기가 늦게 끝나도 저장 뒤 �
   const before = scenario.documents.drawings("005930");
   let reads = 0;
   const held = scenario.hold((url, request) => url.pathname === "/api/drawings" && request.method() === "GET" && reads++ === 0);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await held.received;
   await pollSaved(() => scenario.documents.drawings("005930")[0]?.scope).toEqual(layoutScope);
@@ -214,7 +202,7 @@ test("저장 전에 닫은 차트 창을 되돌리면 그 창의 드로잉 편�
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await toast(page).getByRole("button", { name: "되돌리기" }).click();
   await expect(cell(page, 2)).toBeVisible();
   await pollRetried(page, () => scenario.documents.drawings("005930")[0], { timeout: 15_000 }).toMatchObject({ locked: true, scope: { kind: "cell", windowId: "cell-1" } });
@@ -239,11 +227,13 @@ test("새 차트 창은 바로 저장해 그 창에 이 칸 범위로 바로 그
   await expect(page.getByRole("status").filter({ hasText: "드로잉을 저장하지 못했습니다" })).toHaveCount(0);
 });
 
-test("닫기 버튼은 탭이나 연동 색 점에 가리지 않고 버튼 전체가 눌린다", async ({ page, scenario }) => {
+test("닫기 버튼은 창 머리에서 연동 색 점에 가리지 않고 버튼 전체가 눌린다", async ({ page, scenario }) => {
   twoSamsungCharts(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  const buttons = groups(page).locator(".dock-tabs").getByRole("button", { name: /닫기$/ });
+  await topbar(page).getByRole("button", { name: "배치", exact: true }).click();
+  await page.getByRole("menu", { name: "배치", exact: true }).getByRole("menuitem", { name: /^가지런히/ }).click();
+  const buttons = page.locator("[data-window-header]").getByRole("button", { name: /닫기$/ });
   await expect(buttons).toHaveCount(4);
   for (const button of await buttons.all()) {
     const box = await boxOf(button);
@@ -281,7 +271,7 @@ async function lockDrawing(page: Page, n: number) {
   await page.mouse.click(chart.x + chart.width * 0.5, chart.y + (line.y < chart.height / 2 ? chart.height * 0.9 : chart.height * 0.1));
   await expect(page.locator("[data-active-cell]").filter({ has: cell(page, n) })).toHaveCount(1);
   await page.mouse.click(chart.x + chart.width * 0.5, chart.y + line.y);
-  await groups(page).filter({ has: cell(page, n) }).getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "잠금", exact: true }).click();
+  await frames(page).filter({ has: cell(page, n) }).getByRole("toolbar", { name: "드로잉 스타일" }).getByRole("button", { name: "잠금", exact: true }).click();
 }
 
 const isPut = (prefix: string) => (url: URL, request: { method(): string }) => url.pathname.startsWith(prefix) && request.method() === "PUT";
@@ -297,6 +287,7 @@ test("앞 레이아웃 저장이 끝나기 전에 차트 창을 더하고 그 �
   scenario.on((url, request) => isPut("/api/layouts/")(url, request) && layoutPuts++ === 0, async (request) => { await gate; return { body: scenario.documents.saveLayout(request.postDataJSON()) }; });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, "스크리너");
   await closeButton(page, "스크리너").click();
   await pollSaved(() => layoutPuts).toBe(1);
   await addWindow(page, "차트");
@@ -346,7 +337,7 @@ test("드로잉 저장이 오가는 중에 그 차트 창을 닫아도 실패 �
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
   release();
   await pollRetried(page, () => scenario.documents.drawings("005930")[0], { timeout: 15_000 }).toMatchObject({ locked: true, scope: layoutScope });
@@ -390,7 +381,7 @@ test("닫기 저장의 응답이 오기 전에 되돌리고 그 창에 그려도
   await page.clock.install({ time: scenario.now });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
   await toast(page).getByRole("button", { name: "되돌리기" }).click();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -409,6 +400,7 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
   scenario.on((url, request) => isPut("/api/layouts/")(url, request), () => unavailable);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, "스크리너");
   await closeButton(page, "스크리너").click();
   await pollSaved(() => scenario.requests.filter((r) => isPut("/api/layouts/")(new URL(r.url()), r)).length).toBeGreaterThan(0);
   let drawingPuts = 0;
@@ -418,7 +410,7 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
   });
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(tab(page, "스크리너")).toHaveCount(0);
+  await expect(windowHeader(page, "스크리너")).toHaveCount(0);
   await drawLine(page, 2);
   await expect(drawingFailed(page)).toHaveCount(1);
   await fixedWait(page, 6_000, "재시도 지연 5초보다 긴 실제 시간 동안 재시도 PUT이 가지 않아야 한다");
@@ -485,7 +477,7 @@ test("서버가 반영하고 연결이 끊긴 닫기 저장 뒤 되돌려 그린
   await page.clock.install({ time: scenario.now });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
   await toast(page).getByRole("button", { name: "되돌리기" }).click();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -534,7 +526,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await drawLine(page, 2);
   await pollSaved(() => drawingPuts).toBe(1);
-  await closeButton(page, "칸 2 삼성전자").click();
+  await closeButton(page, "차트 2").click();
   await pollSaved(() => drawingJudged).toBe(true);
   await toast(page).getByRole("button", { name: "되돌리기" }).click();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -545,7 +537,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await expect(drawingFailed(page)).toHaveCount(0);
 });
 
-test("창 더하기 메뉴와 탭의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
+test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addButton(page).focus();
@@ -558,12 +550,12 @@ test("창 더하기 메뉴와 탭의 닫기 버튼을 키보드만으로 쓴다"
   for (let up = 0; up < stepsToIndicators; up++) await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "지표")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(tab(page, "지표")).toHaveAttribute("aria-selected", "true");
+  await expect(windowHeader(page, "지표")).toBeVisible();
 
   await closeButton(page, "지표").focus();
   await expect(closeButton(page, "지표")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(tab(page, "지표")).toHaveCount(0);
-  await expect(tab(page, "스크리너")).toBeFocused();
+  await expect(windowHeader(page, "지표")).toHaveCount(0);
+  await expect(page.locator(":focus")).not.toHaveJSProperty("tagName", "BODY");
   await expect(toast(page)).toContainText("지표 창을 닫았습니다");
 });

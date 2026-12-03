@@ -1,12 +1,9 @@
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
-import { useSymbolInfo } from "../../api/queries";
 import type { GroupNode } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
-import { PERIOD_LABEL } from "../../lib/symbol";
-import { chartNumber, chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
+import { chartWindows, useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, hasDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { ChevronIcon, CloseIcon, CollapseIcon } from "../icons";
@@ -21,14 +18,14 @@ import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { focusWithoutActivation, revealTab } from "./focus";
-import { lookupCachedSymbolName, windowTabLabel } from "./tabLabel";
+import { windowTabLabel } from "./tabLabel";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 const panelId = (group: string) => `window-panel-${group}`;
 
-function ChartTabLabel({ id }: { id: WindowId }) {
-  const cell = useCell(id);
-  const name = useSymbolInfo(cell.symbol).data?.name ?? cell.symbol;
+function ChartTabLabel({ window }: { window: WindowState }) {
+  const cell = useCell(window.id);
+  const name = useWindowName(window);
   const [seen, setSeen] = useState(cell.symbol);
   const [flash, setFlash] = useState(0);
   if (seen !== cell.symbol) {
@@ -37,7 +34,7 @@ function ChartTabLabel({ id }: { id: WindowId }) {
   }
   return (
     <>
-      <span className="dock-tab-name">{name}</span><span className="dock-tab-sub">{PERIOD_LABEL[cell.period]}</span>
+      <span className="dock-tab-name">{name}</span>
       {flash > 0 && <span key={flash} className="dock-tab-flash" aria-hidden="true" onAnimationEnd={() => setFlash(0)} />}
     </>
   );
@@ -49,7 +46,7 @@ function OtherTabLabel({ window }: { window: WindowState }) {
 }
 
 function TabLabel({ window }: { window: WindowState }) {
-  return window.kind === "chart" ? <ChartTabLabel id={window.id} /> : <OtherTabLabel window={window} />;
+  return window.kind === "chart" ? <ChartTabLabel window={window} /> : <OtherTabLabel window={window} />;
 }
 
 function CloseTabButton({ id, name, reason, selected, onClosed }: { id: WindowId; name: string; reason: string | null; selected: boolean; onClosed(): void }) {
@@ -62,12 +59,9 @@ function CloseTabButton({ id, name, reason, selected, onClosed }: { id: WindowId
   );
 }
 
-function ChartCloseButton({ id, selected, onClosed }: { id: WindowId; selected: boolean; onClosed(): void }) {
-  const cell = useCell(id);
-  const number = useLayoutStore((s) => chartNumber(s.layout, id));
+function ChartCloseButton({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
   const alone = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
-  const name = useSymbolInfo(cell.symbol).data?.name ?? cell.symbol;
-  return <CloseTabButton id={id} name={`칸 ${number} ${name}`} reason={alone ? LAST_CHART_REASON : null} selected={selected} onClosed={onClosed} />;
+  return <CloseTabButton id={window.id} name={useWindowName(window)} reason={alone ? LAST_CHART_REASON : null} selected={selected} onClosed={onClosed} />;
 }
 
 function OtherCloseButton({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
@@ -75,7 +69,7 @@ function OtherCloseButton({ window, selected, onClosed }: { window: WindowState;
 }
 
 function CloseTab({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
-  return window.kind === "chart" ? <ChartCloseButton id={window.id} selected={selected} onClosed={onClosed} /> : <OtherCloseButton window={window} selected={selected} onClosed={onClosed} />;
+  return window.kind === "chart" ? <ChartCloseButton window={window} selected={selected} onClosed={onClosed} /> : <OtherCloseButton window={window} selected={selected} onClosed={onClosed} />;
 }
 
 function focusShownTab(group: string) {
@@ -119,13 +113,11 @@ function useStripOverflow(scroller: RefObject<HTMLDivElement | null>, tabs: stri
 
 function TabListMenu({ group, onSelect }: { group: GroupNode; onSelect(tab: WindowId): void }) {
   const root = useRef<HTMLDivElement>(null);
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const symbolName = lookupCachedSymbolName(queryClient);
   const items: MenuItem[] = open
     ? group.tabs.map((tab) => ({
         kind: "radio",
-        label: windowTabLabel(useLayoutStore.getState().layout.windows, tab, symbolName),
+        label: windowTabLabel(useLayoutStore.getState().layout.windows, tab),
         checked: tab === group.active,
         onSelect: () => onSelect(tab),
       }))

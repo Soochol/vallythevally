@@ -103,6 +103,11 @@
   background: var(--raised);
 }
 
+:is([data-style="bento"], [data-style="carbon"]) .topbar-popover .ui-seg {
+  border: var(--size-1) solid var(--line);
+  background: var(--bg);
+}
+
 :is([data-style="bento"], [data-style="carbon"]) .ui-seg-item {
   margin-bottom: 0;
   padding-inline: var(--size-10);
@@ -147,6 +152,7 @@
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .topbar-zone > .ui-seg {
+  --topbar-seg-px: var(--size-8);
   gap: var(--size-2);
   padding: var(--size-2);
   border-radius: var(--r-pill);
@@ -155,7 +161,6 @@
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item {
   height: calc(var(--ctl-m) - var(--size-4));
-  padding-inline: var(--size-8);
   border-radius: var(--r-pill);
 }
 
@@ -186,7 +191,13 @@
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-layer {
-  padding-left: var(--size-10);
+  --replay-pad-start: var(--size-6);
+  --replay-pad-end: var(--size-5);
+}
+
+:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-btn,
+:is([data-style="bento"], [data-style="carbon"]) .desktop-topbar .replay-speed-trigger {
+  border-radius: var(--r-pill);
 }
 
 :is([data-style="bento"], [data-style="carbon"]) .od-preset[data-picked] {
@@ -603,6 +614,7 @@
 }
 
 [data-style="glass"] .desktop-topbar .topbar-zone > .ui-seg {
+  --topbar-seg-px: var(--size-8);
   gap: var(--size-2);
   padding: var(--size-2);
   border: var(--size-1) solid var(--line);
@@ -612,7 +624,6 @@
 
 [data-style="glass"] .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item {
   height: calc(var(--ctl-m) - var(--size-6));
-  padding-inline: var(--size-8);
   border-radius: var(--r-pill);
 }
 
@@ -643,7 +654,13 @@
 }
 
 [data-style="glass"] .desktop-topbar .replay-layer {
-  padding-left: var(--size-10);
+  --replay-pad-start: var(--size-6);
+  --replay-pad-end: var(--size-5);
+}
+
+[data-style="glass"] .desktop-topbar .replay-btn,
+[data-style="glass"] .desktop-topbar .replay-speed-trigger {
+  border-radius: var(--r-pill);
 }
 
 [data-style="glass"] .od-preset[data-picked] {
@@ -1041,6 +1058,7 @@
 }
 
 [data-style="forest"] .desktop-topbar .topbar-zone > .ui-seg {
+  --topbar-seg-px: var(--size-8);
   gap: var(--size-2);
   padding: var(--size-2);
   border: var(--size-1) solid var(--line);
@@ -1050,7 +1068,6 @@
 
 [data-style="forest"] .desktop-topbar .topbar-zone > .ui-seg > .ui-seg-item {
   height: calc(var(--ctl-m) - var(--size-6));
-  padding-inline: var(--size-8);
   border-radius: var(--r-s);
 }
 
