@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ExternalLinkIcon } from "../icons";
-import { KIWOOM_PORTAL_URL } from "./IpRegisterCard";
+import { useClipboardCopy } from "../ui/IpCopyChip";
 import type { WizardMode, WizardRefusal } from "./flow";
 
 interface RecoveryCardProps {
@@ -10,6 +11,9 @@ interface RecoveryCardProps {
   detail?: string | null;
   remainingSeconds?: number;
   busy?: boolean;
+  checkingIp?: boolean;
+  ipError?: string | null;
+  onCheckLocalIp?(): void;
   onRetry?(acknowledged: boolean): void;
   onEditKeys?(): void;
   onRelogin?(): void;
@@ -29,26 +33,20 @@ export function RecoveryCard({
   detail = null,
   remainingSeconds = 0,
   busy = false,
+  checkingIp = false,
+  ipError = null,
+  onCheckLocalIp,
   onRetry,
   onEditKeys,
   onRelogin,
 }: RecoveryCardProps) {
   const [ipChecked, setIpChecked] = useState(false);
   const [lockChecked, setLockChecked] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copiedText, copy } = useClipboardCopy();
   const waiting = remainingSeconds > 0;
-  const primaryIp = ips[0] ?? null;
-
-  const copyAndOpen = async () => {
-    if (primaryIp) {
-      try {
-        await navigator.clipboard.writeText(ips.join("\n"));
-        setCopied(true);
-      } catch {
-        setCopied(false);
-      }
-    }
-  };
+  const hasIps = ips.length > 0;
+  const ipPayload = ips.join("\n");
+  const copied = hasIps && copiedText === ipPayload;
 
   if (refusal === "ip_not_registered") {
     const canRetry = ipChecked && lockChecked && !waiting && !busy;
@@ -67,16 +65,22 @@ export function RecoveryCard({
               {ip}
             </span>
           ))}
+          {mode === "local" && onCheckLocalIp && (
+            <button type="button" className="btn" disabled={checkingIp} onClick={onCheckLocalIp}>
+              내 공인 IP 확인
+            </button>
+          )}
           <a
             className="btn-primary"
             href={KIWOOM_PORTAL_URL}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => void copyAndOpen()}
+            onClick={() => { if (hasIps) void copy(ipPayload); }}
           >
-            {copied ? "IP 복사됨 · 포털 열기" : "IP 복사하고 포털 열기"} <ExternalLinkIcon size={14} />
+            {hasIps ? (copied ? "IP 복사됨 · 포털 열기" : "IP 복사하고 포털 열기") : "포털 열기"} <ExternalLinkIcon size={14} />
           </a>
         </div>
+        {ipError && <p role="alert" className="text-s text-danger">{ipError}</p>}
         <fieldset className="flex flex-col gap-1 border-0 p-0">
           <legend className="sr-only">다시 연결하기 전 확인</legend>
           <label className="flex min-h-8 cursor-pointer items-center gap-2 text-m text-text">
@@ -114,6 +118,22 @@ export function RecoveryCard({
         {onEditKeys && (
           <button type="button" className="btn-primary self-start" disabled={busy} onClick={onEditKeys}>
             키 다시 넣기
+          </button>
+        )}
+      </section>
+    );
+  }
+
+  if (refusal === "gateway_unavailable") {
+    return (
+      <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
+        <h3 className="text-m font-semibold text-text">tikk 게이트웨이에 연결하지 못했습니다</h3>
+        <p className="text-s text-text-2">
+          {detail ?? "게이트웨이에 닿지 못했습니다. 잠시 뒤 다시 시도하세요."}
+        </p>
+        {onRetry && (
+          <button type="button" className="btn-primary self-start" disabled={busy || waiting} onClick={() => onRetry(false)}>
+            {waiting ? `${formatWait(remainingSeconds)} 뒤 다시 시도` : "다시 시도"}
           </button>
         )}
       </section>

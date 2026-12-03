@@ -124,7 +124,12 @@ impl Transports {
         let request = KiwoomRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(body) };
         let response = self.kiwoom.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Err(failure) = judge(Endpoint::ISSUE, response.status, &response.body) {
-            return Err(BrokerFailure::Rejected { code: kiwoom_code(failure.category()), refusal: kiwoom_refusal(&failure) });
+            let code = if failure.category() == KiwoomCategory::Unknown && failure.http_status().is_some_and(|status| status >= 500) {
+                GatewayErrorCode::BrokerUnavailable
+            } else {
+                kiwoom_code(failure.category())
+            };
+            return Err(BrokerFailure::Rejected { code, refusal: kiwoom_refusal(&failure) });
         }
         let parsed: TokenResponse = serde_json::from_str(&response.body).map_err(|_| BrokerFailure::Unavailable)?;
         let expires_at = kst_unix(&parsed.expires_dt).ok_or(BrokerFailure::Unavailable)?;

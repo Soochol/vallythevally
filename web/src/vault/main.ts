@@ -1,6 +1,6 @@
 import "./vault.css";
 import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig } from "./connect";
-import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "./keyShape";
+import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
@@ -65,14 +65,19 @@ class Vault {
   }
 
   private setView(view: VaultViewMode): void {
+    this.cancelPrompt?.();
     this.viewMode = view;
     this.root.dataset.view = view;
     const isList = view === "list";
     const isSync = view === "sync";
     this.heading.hidden = !isList;
     this.lead.hidden = !isList;
-    this.list.hidden = !isList;
     this.formWrap.hidden = isSync;
+    this.updateListVisibility();
+  }
+
+  private updateListVisibility(): void {
+    this.list.hidden = this.viewMode === "sync" || this.keyCount === 0;
   }
 
   private status(): VaultStatus {
@@ -236,6 +241,7 @@ class Vault {
         ),
       ),
     );
+    this.updateListVisibility();
   }
 
   private async remove(index: number): Promise<void> {
@@ -402,7 +408,14 @@ class Vault {
       this.note.textContent = "키는 10개까지 저장합니다.";
       return;
     }
-    await this.store.saveKeys([...keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey)), normalized]);
+    const sameBrokerCount = keys.filter((stored) => stored.broker === normalized.broker).length;
+    const remaining =
+      this.viewMode === "keys" && sameBrokerCount === 1
+        ? keys.filter((stored) => stored.broker !== normalized.broker)
+        : keys.filter((stored) => !(stored.broker === normalized.broker && stored.appKey === normalized.appKey));
+    await this.store.saveKeys([...remaining, normalized]);
+    this.connected = false;
+    this.brokers = [];
     await this.refresh();
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });

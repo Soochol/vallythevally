@@ -3,16 +3,22 @@ import type { InitialSyncChoice } from "../../api/generated/InitialSyncChoice";
 import { checkPublicIp, loadKiwoomLink, useOrdersStatus } from "../../api/system";
 import { formatKstMinute } from "../../chart/time";
 import { useAccountStore } from "../../stores/account";
-import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import { useSetupChangeStore } from "../../stores/setupChange";
 import { PROVIDER_NAME } from "../account/provider";
 import { IpRegisterCard } from "../key-wizard/IpRegisterCard";
 import { RecoveryCard } from "../key-wizard/RecoveryCard";
 import { WizardShell } from "../key-wizard/WizardShell";
 import {
+  canAdvanceStep,
+  clearWizardProgress,
+  nextWizardStep,
+  prevWizardStep,
   readWizardProgress,
   refusalFromLocalProblem,
+  resumeStep,
   STEP_TITLE,
+  stepsFor,
   type WizardStepId,
   writeWizardProgress,
 } from "../key-wizard/flow";
@@ -23,7 +29,6 @@ import { Kbd } from "../ui/Kbd";
 import { SetupStepPanel, SyncNote } from "./SetupStepPanel";
 import { localConnectStageIndex, localIpToRegister, localWizardFacts } from "./localDriver";
 import { needsChoice, useWizardStore } from "./wizardOpen";
-import { canAdvance, firstStep, nextStep, previousStep, wizardSteps } from "./wizardSteps";
 
 const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
   { title: "종목 찾기", body: <><Kbd>/</Kbd> 키로 종목을 검색해 차트에 엽니다</> },
@@ -32,8 +37,9 @@ const NEXT_THINGS: readonly { title: string; body: ReactNode }[] = [
 ];
 
 export function SetupWizard() {
-  const link = useKiwoomLinkStore((s) => s.kiwoom ?? s.status);
-  const choosing = useAccountStore((s) => needsChoice(s.status));
+  const account = useAccountStore((s) => s.status);
+  const link = useKiwoomOnlyLink();
+  const choosing = needsChoice(account);
   const hide = useWizardStore((s) => s.hide);
   useEffect(() => {
     const load = new AbortController();
@@ -52,18 +58,21 @@ export function SetupWizard() {
     );
   }
 
-  const savedProgress = readWizardProgress();
-  return <WizardBody initial={firstStep(link, choosing, savedProgress.ipConfirmedAt !== null)} onClose={hide} />;
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const savedProgress = readWizardProgress(accountId);
+  const initial = resumeStep("local", localWizardFacts(link, savedProgress.ipConfirmedAt !== null, choosing));
+  return <WizardBody key={accountId ?? ""} initial={initial} initialIpConfirmed={savedProgress.ipConfirmedAt !== null || link.registeredIp !== null} onClose={hide} />;
 }
 
-function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): void }) {
+function WizardBody({ initial, initialIpConfirmed, onClose }: { initial: WizardStepId; initialIpConfirmed: boolean; onClose(): void }) {
   const account = useAccountStore((s) => s.status);
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
   const panel = useKiwoomPanel(true);
   const orders = useOrdersStatus();
   const [step, setStep] = useState<WizardStepId>(initial);
   const [chosen, setChosen] = useState<InitialSyncChoice | null>(null);
   const [editingKey, setEditingKey] = useState(false);
-  const [sessionIpConfirmed, setSessionIpConfirmed] = useState(() => readWizardProgress().ipConfirmedAt !== null);
+  const [ipConfirmed, setIpConfirmed] = useState(initialIpConfirmed);
   const choosing = needsChoice(account);
   const [withChoice, setWithChoice] = useState(choosing);
   if (choosing && !withChoice) setWithChoice(true);
@@ -80,18 +89,16 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
   if (account?.state !== "signed_in" || !panel.status) return null;
 
   const status = panel.status;
-  const steps = wizardSteps(withChoice);
-  const ipConfirmed = panel.confirmations.registeredIp || sessionIpConfirmed || status.registeredIp !== null;
-  const stepFacts = { link: status, portalIpConfirmed: ipConfirmed, needsSetupChoice: choosing };
-  const facts = localWizardFacts(status, ipConfirmed, choosing);
+  const steps = stepsFor("local", withChoice);
+  const facts = { ...localWizardFacts(status, ipConfirmed, choosing), ipConfirmed: ipConfirmed || connected };
   const ipInfo = localIpToRegister(panel.checkedIp, status);
   const localIps = [panel.checkedIp?.ip, status.registeredIp?.ip].filter((ip): ip is string => Boolean(ip));
   const uniqueLocalIps = [...new Set(localIps)];
 
   const handleIpConfirm = (checked: boolean) => {
-    setSessionIpConfirmed(checked);
-    const current = readWizardProgress();
-    writeWizardProgress({ ...current, ipConfirmedAt: checked ? Date.now() : null });
+    setIpConfirmed(checked);
+    const current = readWizardProgress(accountId);
+    writeWizardProgress(accountId, { ...current, ipConfirmedAt: checked ? Date.now() : null });
     panel.confirm({ ...panel.confirmations, registeredIp: checked }, checked);
   };
 
@@ -99,6 +106,11 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
     void panel.ipCommand.run(async () => {
       panel.setCheckedIp(await checkPublicIp());
     });
+  };
+
+  const handleFinish = () => {
+    clearWizardProgress(accountId);
+    onClose();
   };
 
   const handleLater = () => {
@@ -114,13 +126,13 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
   let footerActions: ReactNode = null;
   if (step === "prepare") {
     footerActions = (
-      <button type="button" className="btn-primary" disabled={!canAdvance("prepare", stepFacts)} onClick={() => setStep(nextStep("prepare", withChoice))}>
+      <button type="button" className="btn-primary" disabled={!canAdvanceStep("prepare", facts)} onClick={() => setStep(nextWizardStep(steps, "prepare"))}>
         다음
       </button>
     );
   } else if (step === "keys" && status.keySource !== "none" && !editingKey) {
     footerActions = (
-      <button type="button" className="btn-primary" onClick={() => setStep(nextStep("keys", withChoice))}>
+      <button type="button" className="btn-primary" onClick={() => setStep(nextWizardStep(steps, "keys"))}>
         다음
       </button>
     );
@@ -131,13 +143,13 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
           다음
         </button>
       ) : (
-        <button type="button" className="btn-primary" onClick={onClose}>
+        <button type="button" className="btn-primary" onClick={handleFinish}>
           차트 보기
         </button>
       );
   } else if (step === "setup" && !choosing) {
     footerActions = (
-      <button type="button" className="btn-primary" onClick={onClose}>
+      <button type="button" className="btn-primary" onClick={handleFinish}>
         차트 보기
       </button>
     );
@@ -154,7 +166,7 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
       allowClose={!choosing}
       onClose={onClose}
       onLater={showLater ? handleLater : undefined}
-      onPrev={canGoPrev ? () => setStep(previousStep(step, withChoice)) : undefined}
+      onPrev={canGoPrev ? () => setStep(prevWizardStep(steps, step)) : undefined}
       footerActions={footerActions}
     >
       {step === "prepare" && (
@@ -238,12 +250,15 @@ function WizardBody({ initial, onClose }: { initial: WizardStepId; onClose(): vo
             ) : (
               <RecoveryCard
                 mode="local"
-                refusal={refusalFromLocalProblem(status.problem, status.message)}
+                refusal={refusalFromLocalProblem(status.problem, status.message, "kiwoom", status.needsAcknowledgement)}
                 ips={uniqueLocalIps}
                 detail={status.message}
                 remainingSeconds={panel.view.countdown?.remainingSeconds ?? 0}
                 busy={panel.command.busy}
-                onRetry={(acknowledged) => panel.connect(acknowledged)}
+                checkingIp={panel.ipCommand.busy}
+                ipError={panel.ipCommand.error}
+                onCheckLocalIp={handleCheckLocalIp}
+                onRetry={panel.view.connect ? (acknowledged) => panel.connect(acknowledged) : undefined}
                 onEditKeys={() => setStep("keys")}
               />
             )

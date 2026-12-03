@@ -8,9 +8,11 @@ import { RecoveryCard } from "../features/key-wizard/RecoveryCard";
 import { WizardShell } from "../features/key-wizard/WizardShell";
 import {
   canAdvanceStep,
+  clearWizardProgress,
   type IpToRegister,
   nextWizardStep,
   prevWizardStep,
+  publicConnectFailureStage,
   readWizardProgress,
   refusalFromVaultFailure,
   resumeStep,
@@ -30,8 +32,17 @@ import { VaultClient } from "../vault-client/client";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egress";
 import { GatewayOrderSwitch } from "../vault-client/GatewayOrderSwitch";
-import { FAILURE_TEXT } from "../vault-client/KeyConnectPanel";
-import { fetchBlob, putBlob, rememberedVersion, rememberVersion, resetSyncBlob } from "../vault-client/sync";
+import { endActorAndLease, FAILURE_TEXT } from "../vault-client/KeyConnectPanel";
+import { LEASE_QUERY_KEY } from "../vault-client/LeaseControls";
+import {
+  fetchBlob,
+  putBlob,
+  rememberedVersion,
+  rememberVersion,
+  resetSyncBlob,
+  VAULT_SYNC_AUDIT_KEY,
+  vaultSyncProblemText,
+} from "../vault-client/sync";
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { PUBLIC_CONNECT_STAGES, publicWizardFacts } from "../vault-client/vaultDriver";
 
@@ -57,7 +68,7 @@ export function PublicSetupWizard() {
       </div>
     );
   }
-  return <PublicVaultWizard vault={vault} accountId={account.accountId} provider={account.provider} autoOpened={autoOpened} onClose={hide} />;
+  return <PublicVaultWizard key={account.accountId} vault={vault} accountId={account.accountId} provider={account.provider} autoOpened={autoOpened} onClose={hide} />;
 }
 
 function PublicVaultWizard({
@@ -78,19 +89,22 @@ function PublicVaultWizard({
   const signer = useMemo(() => browserDeviceSigner(), []);
   const queryClient = useQueryClient();
 
-  const initialProgress = useMemo(() => readWizardProgress(), []);
+  const initialProgress = useMemo(() => readWizardProgress(accountId), [accountId]);
   const [vaultStatus, setVaultStatus] = useState<VaultStatus | null>(null);
   const [ipInfo, setIpInfo] = useState<IpToRegister>({ kind: "gateway_unavailable" });
   const [loadingIp, setLoadingIp] = useState(true);
   const [ipConfirmed, setIpConfirmed] = useState(() => initialProgress.ipConfirmedAt !== null);
   const [storage, setStorage] = useState<StorageChoice>(() => initialProgress.storageChosen ?? "local");
   const [syncAck, setSyncAck] = useState(false);
-  const [syncedVersion, setSyncedVersion] = useState<number | null>(() => (accountId ? rememberedVersion(accountId) : null));
+  const [serverVersion, setServerVersion] = useState<number | null>(() => (accountId ? rememberedVersion(accountId) : null));
+  const [syncUploaded, setSyncUploaded] = useState(false);
   const [syncFrameActive, setSyncFrameActive] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [remoteBlob, setRemoteBlob] = useState<VaultBlobView | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetVersion, setResetVersion] = useState<number | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [resetDone, setResetDone] = useState(false);
 
   const [step, setStep] = useState<WizardStepId>(() => (initialProgress.ipConfirmedAt !== null ? "keys" : "prepare"));
@@ -100,6 +114,19 @@ function PublicVaultWizard({
   const [connectDetail, setConnectDetail] = useState<string | null>(null);
 
   const initialized = useRef(false);
+  const remoteBlobChecked = useRef(false);
+  const mounted = useRef(true);
+  const syncEpoch = useRef(0);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const vaultReady = vaultStatus !== null;
+  const hasKeys = (vaultStatus?.keys ?? 0) > 0;
 
   const loadEgress = async () => {
     setLoadingIp(true);
@@ -124,17 +151,27 @@ function PublicVaultWizard({
           onClose();
           return;
         }
-        const progress = readWizardProgress();
+        const progress = readWizardProgress(accountId);
         const facts = publicWizardFacts(status, progress, accountId ? rememberedVersion(accountId) : null, null);
         setStep(resumeStep("public", facts));
       }
     });
     const stopSaved = client.onKeySaved((status) => {
       setVaultStatus(status);
+      setConnectState("idle");
+      setConnectStage(0);
+      setRefusal(null);
+      setConnectDetail(null);
+      setSyncUploaded(false);
     });
     const stopRemoved = client.onKeyRemoved((status) => {
       setVaultStatus(status);
       setConnectState("idle");
+      setConnectStage(0);
+      setRefusal(null);
+      setConnectDetail(null);
+      setSyncUploaded(false);
+      void endActorAndLease().then(() => queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY }));
     });
     return () => {
       window.removeEventListener("message", onMessage);
@@ -142,53 +179,82 @@ function PublicVaultWizard({
       stopSaved();
       stopRemoved();
     };
-  }, [accountId, autoOpened, client, onClose]);
+  }, [accountId, autoOpened, client, onClose, queryClient]);
 
   useEffect(() => {
-    if (vaultStatus === null) return;
+    if (!vaultReady) return;
     if (step === "keys") {
       void client.request({ type: "view", view: "keys" }).catch(() => undefined);
     }
-  }, [client, step, vaultStatus !== null]);
+  }, [client, step, vaultReady]);
 
   useEffect(() => {
-    if (step !== "keys" || vaultStatus === null || vaultStatus.keys > 0 || resetDone) return;
-    let active = true;
+    if (step !== "keys" || !vaultReady || hasKeys || resetDone || remoteBlobChecked.current) return;
+    remoteBlobChecked.current = true;
     void fetchBlob(signer).then(
-      (view) => { if (active) setRemoteBlob(view); },
-      () => { if (active) setRemoteBlob(null); },
+      (view) => {
+        if (mounted.current) setRemoteBlob(view);
+      },
+      () => undefined,
     );
-    return () => { active = false; };
-  }, [resetDone, signer, step, vaultStatus]);
+  }, [hasKeys, resetDone, signer, step, vaultReady]);
 
   const progress = { ipConfirmedAt: ipConfirmed ? (initialProgress.ipConfirmedAt ?? Date.now()) : null, storageChosen: storage };
-  const facts = publicWizardFacts(vaultStatus, progress, syncedVersion, refusal);
+  const facts = publicWizardFacts(vaultStatus, progress, syncUploaded ? serverVersion : null, refusal);
   const egressIps = ipInfo.kind === "gateway" ? ipInfo.ips : [];
+
+  const cancelVaultPrompt = (targetView: "keys" | "list" = "keys") => {
+    if (!syncBusy && !syncFrameActive) return;
+    syncEpoch.current += 1;
+    setSyncFrameActive(false);
+    setSyncBusy(false);
+    if (vaultReady) {
+      void client.request({ type: "view", view: targetView }).catch(() => undefined);
+    }
+  };
+
+  const goToStep = (next: WizardStepId) => {
+    if (next !== step) cancelVaultPrompt(next === "keys" ? "keys" : "list");
+    setStep(next);
+  };
+
+  const handleClose = () => {
+    cancelVaultPrompt("list");
+    onClose();
+  };
+
+  const handleFinish = () => {
+    clearWizardProgress(accountId);
+    handleClose();
+  };
 
   const handleIpConfirmed = (checked: boolean) => {
     setIpConfirmed(checked);
-    const current = readWizardProgress();
-    writeWizardProgress({ ...current, ipConfirmedAt: checked ? Date.now() : null });
+    const current = readWizardProgress(accountId);
+    writeWizardProgress(accountId, { ...current, ipConfirmedAt: checked ? Date.now() : null });
   };
 
   const handleSelectStorage = (next: StorageChoice) => {
     setStorage(next);
     setSyncError(null);
     if (next === "local") {
-      setSyncFrameActive(false);
-      const current = readWizardProgress();
-      writeWizardProgress({ ...current, storageChosen: "local" });
+      cancelVaultPrompt("keys");
+      const current = readWizardProgress(accountId);
+      writeWizardProgress(accountId, { ...current, storageChosen: "local" });
     }
   };
 
   const handleSealSync = async () => {
+    const epoch = ++syncEpoch.current;
     setSyncBusy(true);
     setSyncError(null);
     setSyncFrameActive(true);
     try {
       await client.request({ type: "view", view: "sync" });
-      const readVersion = syncedVersion ?? 0;
+      if (syncEpoch.current !== epoch) return;
+      const readVersion = serverVersion ?? 0;
       const reply = await client.request({ type: "sync_seal", version: readVersion + 1 });
+      if (syncEpoch.current !== epoch) return;
       if (reply.type === "failed") {
         setSyncError(FAILURE_TEXT[reply.code]);
         return;
@@ -198,71 +264,87 @@ function PublicVaultWizard({
         return;
       }
       const written = await putBlob(signer, readVersion, reply.blob);
+      if (syncEpoch.current !== epoch) return;
       if (!written.ok) {
         const latest = written.latest?.blob.version ?? null;
         if (accountId) rememberVersion(accountId, latest);
-        setSyncedVersion(latest);
+        setServerVersion(latest);
+        setSyncUploaded(false);
         setSyncError("다른 기기가 먼저 올렸습니다. 다시 누르면 그 판 위에 올립니다.");
         return;
       }
       if (accountId) rememberVersion(accountId, reply.blob.version);
-      setSyncedVersion(reply.blob.version);
-      const current = readWizardProgress();
-      writeWizardProgress({ ...current, storageChosen: "sync" });
-      setSyncFrameActive(false);
-    } catch {
-      setSyncError("금고 동기화 요청이 실패했습니다.");
+      setServerVersion(reply.blob.version);
+      setSyncUploaded(true);
+      const current = readWizardProgress(accountId);
+      writeWizardProgress(accountId, { ...current, storageChosen: "sync" });
+    } catch (error) {
+      if (syncEpoch.current === epoch) setSyncError(vaultSyncProblemText(error));
     } finally {
-      setSyncBusy(false);
+      if (syncEpoch.current === epoch) {
+        setSyncFrameActive(false);
+        setSyncBusy(false);
+      }
     }
   };
 
   const handleRestoreFromBlob = async () => {
     if (!remoteBlob) return;
+    const epoch = ++syncEpoch.current;
     setSyncBusy(true);
     setSyncError(null);
     try {
       const reply = await client.request({ type: "sync_open", blob: remoteBlob.blob });
-      setVaultStatus(reply.status);
+      if (syncEpoch.current !== epoch) return;
       if (reply.type === "failed") {
         if (reply.code === "reset_requested") {
+          setResetVersion(remoteBlob.blob.version);
+          setResetError(null);
           setResetOpen(true);
           return;
         }
         setSyncError(FAILURE_TEXT[reply.code]);
         return;
       }
+      setVaultStatus(reply.status);
       if (accountId) rememberVersion(accountId, remoteBlob.blob.version);
-      setSyncedVersion(remoteBlob.blob.version);
-      const current = readWizardProgress();
-      writeWizardProgress({ ...current, storageChosen: "sync" });
+      setServerVersion(remoteBlob.blob.version);
+      setStorage("sync");
+      setSyncUploaded(true);
+      const current = readWizardProgress(accountId);
+      writeWizardProgress(accountId, { ...current, storageChosen: "sync" });
       setStep("connect");
-    } catch {
-      setSyncError("금고 되살리기 요청이 실패했습니다.");
+    } catch (error) {
+      if (syncEpoch.current === epoch) setSyncError(vaultSyncProblemText(error));
     } finally {
-      setSyncBusy(false);
+      if (syncEpoch.current === epoch) setSyncBusy(false);
     }
   };
 
   const handleConfirmReset = async () => {
     setSyncBusy(true);
-    setSyncError(null);
+    setResetError(null);
     try {
-      const written = await resetSyncBlob(signer, remoteBlob?.blob.version ?? syncedVersion);
+      const written = await resetSyncBlob(signer, resetVersion ?? serverVersion);
       if (!written.ok && written.latestVersion !== null) {
-        if (accountId) rememberVersion(accountId, written.latestVersion);
-        setSyncedVersion(written.latestVersion);
-        setSyncError("다른 기기가 막 올려서 지우지 못했습니다. 다시 눌러 주세요.");
+        setResetVersion(written.latestVersion);
+        setResetError("다른 기기가 막 올려서 지우지 못했습니다. 다시 눌러 주세요.");
         return;
       }
-      if (accountId) rememberVersion(accountId, null);
-      setSyncedVersion(null);
+      if (accountId) {
+        rememberVersion(accountId, null);
+        queryClient.removeQueries({ queryKey: [...VAULT_SYNC_AUDIT_KEY, accountId] });
+      }
+      setServerVersion(null);
+      setSyncUploaded(false);
       setRemoteBlob(null);
+      setResetVersion(null);
+      setResetError(null);
       setResetOpen(false);
       setResetDone(true);
       setStep("keys");
-    } catch {
-      setSyncError("동기화 금고를 초기화하지 못했습니다.");
+    } catch (error) {
+      setResetError(vaultSyncProblemText(error));
     } finally {
       setSyncBusy(false);
     }
@@ -279,10 +361,9 @@ function PublicVaultWizard({
       const reply = await client.request({ type: "connect", ticket: grant.ticket });
       setVaultStatus(reply.status);
       if (reply.type === "failed") {
-        const mapped = refusalFromVaultFailure(reply.code);
-        setRefusal(mapped);
+        setRefusal(refusalFromVaultFailure(reply.code));
         setConnectDetail(FAILURE_TEXT[reply.code]);
-        setConnectStage(mapped === "signed_out" ? 0 : mapped === "key_in_use" ? 2 : 3);
+        setConnectStage(publicConnectFailureStage(reply.code));
         setConnectState("failed");
         return;
       }
@@ -291,27 +372,27 @@ function PublicVaultWizard({
       gatewayRuntime()?.client.retry();
       void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
     } catch (error) {
-      const mapped: WizardRefusal = error instanceof TicketError ? "signed_out" : "broker_unavailable";
-      setRefusal(mapped);
-      setConnectDetail(error instanceof TicketError ? FAILURE_TEXT.ticket : FAILURE_TEXT.gateway_unreachable);
-      setConnectStage(0);
+      const code = error instanceof TicketError ? "ticket" : "gateway_unreachable";
+      setRefusal(refusalFromVaultFailure(code));
+      setConnectDetail(FAILURE_TEXT[code]);
+      setConnectStage(publicConnectFailureStage(code));
       setConnectState("failed");
     }
   };
 
   const showVaultFrame = step === "keys" || (step === "storage" && syncFrameActive);
-  const canProceedStorage = storage === "local" || syncedVersion !== null;
+  const canProceedStorage = storage === "local" || syncUploaded;
 
   let footerActions: ReactNode = null;
   if (step === "prepare") {
     footerActions = (
-      <button type="button" className="btn-primary" disabled={!canAdvanceStep("prepare", facts)} onClick={() => setStep(nextWizardStep(STEPS, "prepare"))}>
+      <button type="button" className="btn-primary" disabled={!canAdvanceStep("prepare", facts)} onClick={() => goToStep(nextWizardStep(STEPS, "prepare"))}>
         다음
       </button>
     );
   } else if (step === "keys") {
     footerActions = (
-      <button type="button" className="btn-primary" disabled={!canAdvanceStep("keys", facts)} onClick={() => setStep(nextWizardStep(STEPS, "keys"))}>
+      <button type="button" className="btn-primary" disabled={!canAdvanceStep("keys", facts)} onClick={() => goToStep(nextWizardStep(STEPS, "keys"))}>
         다음
       </button>
     );
@@ -322,9 +403,9 @@ function PublicVaultWizard({
         className="btn-primary"
         disabled={!canProceedStorage}
         onClick={() => {
-          const current = readWizardProgress();
-          writeWizardProgress({ ...current, storageChosen: storage });
-          setStep("connect");
+          const current = readWizardProgress(accountId);
+          writeWizardProgress(accountId, { ...current, storageChosen: storage });
+          goToStep("connect");
         }}
       >
         다음
@@ -332,7 +413,7 @@ function PublicVaultWizard({
     );
   } else if (step === "connect" && connectState === "connected") {
     footerActions = (
-      <button type="button" className="btn-primary" onClick={onClose}>
+      <button type="button" className="btn-primary" onClick={handleFinish}>
         완료
       </button>
     );
@@ -348,9 +429,9 @@ function PublicVaultWizard({
         current={step}
         facts={facts}
         allowClose
-        onClose={onClose}
-        onLater={onClose}
-        onPrev={step !== "prepare" ? () => setStep(prevWizardStep(STEPS, step)) : undefined}
+        onClose={handleClose}
+        onLater={handleClose}
+        onPrev={step !== "prepare" ? () => goToStep(prevWizardStep(STEPS, step)) : undefined}
         footerActions={footerActions}
       >
         {step === "prepare" && (
@@ -427,15 +508,15 @@ function PublicVaultWizard({
                     <span>이해했습니다</span>
                   </label>
                 </div>
-                {syncedVersion !== null ? (
+                {syncUploaded && serverVersion !== null ? (
                   <p role="status" className="text-s text-success">
-                    금고 창에서 비밀번호를 정하고 암호화 묶음 {syncedVersion}판을 올렸습니다.
+                    금고 창에서 비밀번호를 정하고 암호화 묶음 {serverVersion}판을 올렸습니다.
                   </p>
                 ) : (
                   <button
                     type="button"
                     className="btn self-start"
-                    disabled={!syncAck || syncBusy || vaultStatus === null}
+                    disabled={!syncAck || syncBusy || !vaultReady}
                     onClick={() => void handleSealSync()}
                   >
                     금고에서 비밀번호 정하고 올리기
@@ -488,7 +569,7 @@ function PublicVaultWizard({
             </ol>
 
             {connectState === "idle" && (
-              <button type="button" className="btn-primary self-start" disabled={vaultStatus === null} onClick={() => void handleConnect()}>
+              <button type="button" className="btn-primary self-start" disabled={!vaultReady} onClick={() => void handleConnect()}>
                 게이트웨이에 연결
               </button>
             )}
@@ -500,7 +581,7 @@ function PublicVaultWizard({
                 ips={egressIps}
                 detail={connectDetail}
                 onRetry={() => void handleConnect()}
-                onEditKeys={() => setStep("keys")}
+                onEditKeys={() => goToStep("keys")}
                 onRelogin={() => window.location.reload()}
               />
             )}
@@ -520,7 +601,11 @@ function PublicVaultWizard({
       <SyncResetDialog
         open={resetOpen}
         busy={syncBusy}
-        onCancel={() => setResetOpen(false)}
+        error={resetError}
+        onCancel={() => {
+          setResetError(null);
+          setResetOpen(false);
+        }}
         onConfirm={() => void handleConfirmReset()}
       />
     </>

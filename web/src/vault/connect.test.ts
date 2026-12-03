@@ -107,7 +107,9 @@ describe("금고 연결", () => {
     expect(mapGatewayRejection(502, { code: "auth_blocked", refusal: "key_rejected" })).toBe("key_rejected");
     expect(mapGatewayRejection(502, { code: "broker_unavailable", refusal: "broker_down" })).toBe("broker_unavailable");
     expect(mapGatewayRejection(502, { code: "broker_unavailable" })).toBe("broker_unavailable");
+    expect(mapGatewayRejection(502, { code: "rate_limited" })).toBe("broker_unavailable");
     expect(mapGatewayRejection(502, { code: "auth_blocked" })).toBe("rejected");
+    expect(mapGatewayRejection(401, { code: "bad_signature" })).toBe("bad_ticket");
     expect(mapGatewayRejection(429, { code: "rate_limited" })).toBe("busy");
     expect(mapGatewayRejection(503, { code: "cell_full" })).toBe("cell_full");
     expect(mapGatewayRejection(409, { code: "key_in_use" })).toBe("key_in_use");

@@ -1,7 +1,7 @@
 import { type Dispatch, type ReactNode, useState } from "react";
-import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue } from "../../vault/keyShape";
+import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue } from "../../lib/keyShape";
+import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ExternalLinkIcon } from "../icons";
-import { KIWOOM_PORTAL_URL } from "../key-wizard/IpRegisterCard";
 import { Field, type SecretEdit, SecretField } from "../ui/Field";
 import { ACCOUNT_NUMBER_HINT, ACCOUNT_SHAPE_HINT, HTS_ID_PLACEHOLDER } from "./kisAccount";
 import type { KeyEntry, KeyEntryEvent, KeyFieldErrors, KeyFieldName } from "./kiwoomKeys";
@@ -44,7 +44,7 @@ export function KeyPortalNote({ broker = "kiwoom" }: { broker?: "kiwoom" | "kis"
   );
 }
 
-function ShapeNotice({ issue, onApply }: { issue: KeyShapeIssue | null; onApply?(value: string): void }) {
+export function ShapeNotice({ issue, onApply }: { issue: KeyShapeIssue | null; onApply?(value: string): void }) {
   if (!issue) return null;
   const { suggestedValue } = issue;
   return (

@@ -1,10 +1,6 @@
+import type { GatewayEgress } from "../api/generated/contract/GatewayEgress";
 import { readGatewaySocketUrl } from "../gateway/config";
 import type { IpToRegister } from "../features/key-wizard/flow";
-
-export interface GatewayEgressInfo {
-  readonly ips: readonly string[];
-  readonly assignment: "register_all";
-}
 
 export function gatewayHttpOrigin(socketUrl: string | null): string | null {
   if (!socketUrl) return null;
@@ -18,7 +14,7 @@ export function gatewayHttpOrigin(socketUrl: string | null): string | null {
   }
 }
 
-export function parseGatewayEgress(value: unknown): GatewayEgressInfo | null {
+export function parseGatewayEgress(value: unknown): GatewayEgress | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
   if (record.assignment !== "register_all" || !Array.isArray(record.ips)) return null;

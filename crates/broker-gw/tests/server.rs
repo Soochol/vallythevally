@@ -369,6 +369,7 @@ async fn broker_token_refusals_map_to_categories_without_exposing_raw_codes() {
         (200, r#"{"return_code":3,"return_msg":"[8030:권한 없음]"}"#, GatewayErrorCode::AuthBlocked, Some(BrokerRefusal::KeyRejected), "8030"),
         (200, r#"{"return_code":3,"return_msg":"[1999:시스템 점검]"}"#, GatewayErrorCode::BrokerUnavailable, Some(BrokerRefusal::BrokerDown), "1999"),
         (503, "<html>503</html>", GatewayErrorCode::BrokerUnavailable, Some(BrokerRefusal::BrokerDown), "503"),
+        (502, r#"{"return_code":3,"return_msg":"[8100:알 수 없는 게이트웨이 오류]"}"#, GatewayErrorCode::BrokerUnavailable, Some(BrokerRefusal::BrokerDown), "8100"),
         (200, r#"{"return_code":3,"return_msg":"[8005:Token이 유효하지 않습니다]"}"#, GatewayErrorCode::AuthUncertain, None, "8005"),
     ];
     for (index, (status, body, expected_code, expected_refusal, raw)) in kiwoom_cases.into_iter().enumerate() {

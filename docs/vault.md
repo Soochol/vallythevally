@@ -29,7 +29,7 @@
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
 - 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 여덟이다. `view { view: "list" | "keys" | "sync" }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다), `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
 - 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다. 앱은 `key_removed`를 받으면 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
-- 키 입력 폼은 순수 함수 `web/src/vault/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1` 등)을 붙인다.
+- 키 입력 폼은 순수 함수 `web/src/lib/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1` 등)을 붙인다.
 - 게이트웨이 `POST {gw}/v1/keys` 거절 응답은 `refusal`(`ip_not_registered`·`key_rejected`·`broker_down`)과 상태 코드(`409 key_in_use`, `429 rate_limited`, `503 cell_full`)를 좁은 검증기(`mapGatewayRejection`)로 `VaultFailure`(`ip_not_registered`·`key_rejected`·`broker_unavailable`·`key_in_use`·`busy`·`cell_full`)에 옮긴다. 칸이 없으면 기존 `rejected`로 물러난다.
 
 ## 모으기 임대

@@ -1,4 +1,5 @@
 import type { KiwoomLinkProblem } from "../../api/generated/KiwoomLinkProblem";
+import type { VaultFailure } from "../../vault/protocol";
 
 export type WizardMode = "public" | "local";
 
@@ -15,13 +16,12 @@ export type WizardRefusal =
   | "ip_not_registered"
   | "key_rejected"
   | "broker_unavailable"
+  | "gateway_unavailable"
   | "key_in_use"
   | "busy"
   | "cell_full"
   | "signed_out"
   | "unknown";
-
-export type BrokerWireRefusal = "ip_not_registered" | "key_rejected" | "broker_down";
 
 export type StorageChoice = "local" | "sync";
 
@@ -38,31 +38,6 @@ export type IpToRegister =
   | { readonly kind: "gateway"; readonly ips: readonly string[]; readonly assignment: "register_all" }
   | { readonly kind: "gateway_unavailable" }
   | { readonly kind: "local"; readonly ip: string | null; readonly checkedAt: number | null; readonly registeredIp: string | null; readonly differs: boolean };
-
-export interface ConnectProgress {
-  readonly stageIndex: number;
-  readonly status: "idle" | "running" | "connected" | "failed";
-  readonly refusal?: WizardRefusal;
-  readonly detail?: string;
-  readonly retryAt?: number | null;
-}
-
-export interface MaskedAccount {
-  readonly keyId: string;
-  readonly alias: string;
-  readonly accountTail: string;
-  readonly broker?: "kiwoom" | "kis";
-}
-
-export interface KeyWizardDriver {
-  readonly mode: WizardMode;
-  facts(): Promise<WizardFacts>;
-  registerIp(): Promise<IpToRegister>;
-  readonly keyStep: { readonly kind: "vault-frame"; readonly view: "keys" } | { readonly kind: "local-form" };
-  readonly storageStep: "vault-sync" | null;
-  connect(): AsyncIterable<ConnectProgress>;
-  accounts(): Promise<readonly MaskedAccount[]>;
-}
 
 const STEP_PREPARE: WizardStep = { id: "prepare", label: "준비·IP 등록" };
 const STEP_KEYS: WizardStep = { id: "keys", label: "키 입력" };
@@ -92,10 +67,6 @@ export const STEP_TITLE: Record<WizardStepId, string> = {
 export function stepsFor(mode: WizardMode, withSetupChoice = false): readonly WizardStep[] {
   if (mode === "public") return PUBLIC_STEPS;
   return withSetupChoice ? LOCAL_CHOICE_STEPS : LOCAL_STEPS;
-}
-
-export function isSkippableStep(id: WizardStepId): boolean {
-  return id !== "setup";
 }
 
 export function isStepDone(id: WizardStepId, facts: WizardFacts): boolean {
@@ -167,13 +138,22 @@ export function resumeStepNumber(mode: WizardMode, facts: WizardFacts, withSetup
   return index >= 0 ? index + 1 : 1;
 }
 
-export function parseBrokerRefusal(value: unknown): BrokerWireRefusal | null {
-  if (value === "ip_not_registered" || value === "key_rejected" || value === "broker_down") return value;
-  return null;
-}
-
-export function refusalFromLocalProblem(problem: KiwoomLinkProblem | null, message = "", broker: "kiwoom" | "kis" = "kiwoom"): WizardRefusal {
+export function refusalFromLocalProblem(
+  problem: KiwoomLinkProblem | null,
+  message = "",
+  broker: "kiwoom" | "kis" = "kiwoom",
+  needsAcknowledgement = false,
+): WizardRefusal {
   if (broker === "kis" && problem === "network" && message.includes("OPSP8996")) return "key_in_use";
+  if (
+    needsAcknowledgement &&
+    problem !== "keyNeedsCheck" &&
+    problem !== "tokenFileUnusable" &&
+    problem !== "keyFileUnusable" &&
+    problem !== "pathStopped"
+  ) {
+    return "ip_not_registered";
+  }
   switch (problem) {
     case "authBlocked8050":
       return "ip_not_registered";
@@ -191,20 +171,20 @@ export function refusalFromLocalProblem(problem: KiwoomLinkProblem | null, messa
   }
 }
 
-export function refusalFromVaultFailure(code: string): WizardRefusal {
+export function refusalFromVaultFailure(code: VaultFailure | "ticket"): WizardRefusal {
   switch (code) {
     case "ip_not_registered":
       return "ip_not_registered";
     case "key_rejected":
       return "key_rejected";
     case "broker_unavailable":
-    case "broker_down":
-    case "gateway_unreachable":
       return "broker_unavailable";
+    case "gateway_unreachable":
+    case "gateway_key_untrusted":
+      return "gateway_unavailable";
     case "key_in_use":
       return "key_in_use";
     case "busy":
-    case "rate_limited":
       return "busy";
     case "cell_full":
       return "cell_full";
@@ -213,12 +193,62 @@ export function refusalFromVaultFailure(code: string): WizardRefusal {
     case "ticket":
     case "bad_ticket":
       return "signed_out";
-    default:
+    case "cancelled":
+    case "reset_requested":
+    case "wrong_password":
+    case "weak_kdf":
+    case "bad_blob":
+    case "bad_lease":
+    case "no_keys":
+    case "rejected":
+    case "unsupported":
+    case "unknown_command":
       return "unknown";
+    default: {
+      const _exhaustive: never = code;
+      return _exhaustive;
+    }
+  }
+}
+
+export function publicConnectFailureStage(code: VaultFailure | "ticket"): number {
+  switch (code) {
+    case "ticket":
+    case "bad_ticket":
+    case "not_signed_in":
+    case "account_mismatch":
+      return 0;
+    case "gateway_key_untrusted":
+      return 1;
+    case "gateway_unreachable":
+    case "key_in_use":
+    case "busy":
+    case "cell_full":
+    case "no_keys":
+    case "bad_lease":
+      return 2;
+    case "ip_not_registered":
+    case "key_rejected":
+    case "broker_unavailable":
+    case "rejected":
+    case "cancelled":
+    case "reset_requested":
+    case "wrong_password":
+    case "weak_kdf":
+    case "bad_blob":
+    case "unsupported":
+    case "unknown_command":
+      return 3;
+    default: {
+      const _exhaustive: never = code;
+      return _exhaustive;
+    }
   }
 }
 
 export const WIZARD_PROGRESS_STORAGE_KEY = "tikk.key-wizard.v1";
+
+export const wizardProgressKey = (accountId: string): string => `${WIZARD_PROGRESS_STORAGE_KEY}.${accountId}`;
 
 export interface WizardStoredProgress {
   readonly ipConfirmedAt: number | null;
@@ -240,25 +270,40 @@ export function parseWizardProgress(raw: string | null): WizardStoredProgress {
   }
 }
 
-export function readWizardProgress(storage: Pick<Storage, "getItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage): WizardStoredProgress {
+export function readWizardProgress(
+  accountId: string | null | undefined,
+  storage: Pick<Storage, "getItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage,
+): WizardStoredProgress {
+  if (!accountId) return EMPTY_PROGRESS;
   try {
-    return parseWizardProgress(storage?.getItem(WIZARD_PROGRESS_STORAGE_KEY) ?? null);
+    return parseWizardProgress(storage?.getItem(wizardProgressKey(accountId)) ?? null);
   } catch {
     return EMPTY_PROGRESS;
   }
 }
 
-export function writeWizardProgress(progress: WizardStoredProgress, storage: Pick<Storage, "setItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage): void {
+export function writeWizardProgress(
+  accountId: string | null | undefined,
+  progress: WizardStoredProgress,
+  storage: Pick<Storage, "setItem" | "removeItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage,
+): void {
+  if (!accountId) return;
   try {
-    storage?.setItem(WIZARD_PROGRESS_STORAGE_KEY, JSON.stringify({ ipConfirmedAt: progress.ipConfirmedAt, storageChosen: progress.storageChosen }));
+    storage?.removeItem(WIZARD_PROGRESS_STORAGE_KEY);
+    storage?.setItem(wizardProgressKey(accountId), JSON.stringify({ ipConfirmedAt: progress.ipConfirmedAt, storageChosen: progress.storageChosen }));
   } catch {
     return;
   }
 }
 
-export function clearWizardProgress(storage: Pick<Storage, "removeItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage): void {
+export function clearWizardProgress(
+  accountId: string | null | undefined,
+  storage: Pick<Storage, "removeItem"> | null = typeof sessionStorage === "undefined" ? null : sessionStorage,
+): void {
+  if (!accountId) return;
   try {
     storage?.removeItem(WIZARD_PROGRESS_STORAGE_KEY);
+    storage?.removeItem(wizardProgressKey(accountId));
   } catch {
     return;
   }

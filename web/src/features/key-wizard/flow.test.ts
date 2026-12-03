@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
   canAdvanceStep,
-  isSkippableStep,
+  clearWizardProgress,
   nextWizardStep,
-  parseBrokerRefusal,
   parseWizardProgress,
   prevWizardStep,
+  publicConnectFailureStage,
+  readWizardProgress,
   refusalFromLocalProblem,
   refusalFromVaultFailure,
   resumeStep,
@@ -13,6 +14,7 @@ import {
   stepMark,
   stepsFor,
   type WizardFacts,
+  writeWizardProgress,
 } from "./flow";
 
 const baseFacts = (patch: Partial<WizardFacts> = {}): WizardFacts => ({
@@ -24,22 +26,29 @@ const baseFacts = (patch: Partial<WizardFacts> = {}): WizardFacts => ({
   ...patch,
 });
 
+function memoryStorage() {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+}
+
 describe("마법사 단계 구성", () => {
   test("공개는 4단계, 로컬은 3단계이며 셋업 고르기가 필요할 때만 로컬 끝에 끼운다", () => {
     expect(stepsFor("public").map((s) => s.id)).toEqual(["prepare", "keys", "storage", "connect"]);
     expect(stepsFor("local").map((s) => s.id)).toEqual(["prepare", "keys", "connect"]);
+    expect(stepsFor("local").map((s) => s.label)).toEqual(["준비·IP 등록", "키 입력", "연결 테스트"]);
     expect(stepsFor("local", true).map((s) => s.id)).toEqual(["prepare", "keys", "connect", "setup"]);
   });
 
-  test("앞뒤 이동과 건너뛰기 가능 여부가 단계 경계를 지킨다", () => {
+  test("앞뒤 이동이 단계 경계를 지킨다", () => {
     const pub = stepsFor("public");
     expect(prevWizardStep(pub, "prepare")).toBe("prepare");
     expect(prevWizardStep(pub, "storage")).toBe("keys");
     expect(nextWizardStep(pub, "prepare")).toBe("keys");
     expect(nextWizardStep(pub, "connect")).toBe("connect");
-    expect(isSkippableStep("prepare")).toBe(true);
-    expect(isSkippableStep("storage")).toBe(true);
-    expect(isSkippableStep("setup")).toBe(false);
   });
 });
 
@@ -90,38 +99,50 @@ describe("이탈 복구와 단계 표시", () => {
 });
 
 describe("거절 사유와 진행 저장 검증", () => {
-  test("게이트웨이 와이어 거절 문자열은 정의된 셋만 통과한다", () => {
-    expect(parseBrokerRefusal("ip_not_registered")).toBe("ip_not_registered");
-    expect(parseBrokerRefusal("key_rejected")).toBe("key_rejected");
-    expect(parseBrokerRefusal("broker_down")).toBe("broker_down");
-    expect(parseBrokerRefusal("auth_blocked")).toBeNull();
-    expect(parseBrokerRefusal(null)).toBeNull();
-    expect(parseBrokerRefusal(8050)).toBeNull();
-  });
-
-  test("로컬 문제 코드를 원인별 복구 코드로 옮긴다", () => {
+  test("로컬 문제 코드를 원인별 복구 코드로 옮기고 needsAcknowledgement가 켜지면 8050 확인 흐름을 유지한다", () => {
     expect(refusalFromLocalProblem("authBlocked8050")).toBe("ip_not_registered");
-    expect(refusalFromLocalProblem("keyNeedsCheck")).toBe("key_rejected");
+    expect(refusalFromLocalProblem("issueIntervalWait", "발급 간격 대기", "kiwoom", true)).toBe("ip_not_registered");
+    expect(refusalFromLocalProblem("network", "일시 오류", "kiwoom", true)).toBe("ip_not_registered");
+    expect(refusalFromLocalProblem("issueIntervalWait", "발급 간격 대기", "kiwoom", false)).toBe("broker_unavailable");
+    expect(refusalFromLocalProblem("keyNeedsCheck", "앱키 오류", "kiwoom", true)).toBe("key_rejected");
     expect(refusalFromLocalProblem("network")).toBe("broker_unavailable");
-    expect(refusalFromLocalProblem("issueIntervalWait")).toBe("broker_unavailable");
     expect(refusalFromLocalProblem("authUncertain")).toBe("broker_unavailable");
     expect(refusalFromLocalProblem("network", "OPSP8996 오류", "kis")).toBe("key_in_use");
-    expect(refusalFromLocalProblem("pathStopped")).toBe("unknown");
+    expect(refusalFromLocalProblem("pathStopped", "중단됨", "kiwoom", true)).toBe("unknown");
     expect(refusalFromLocalProblem(null)).toBe("unknown");
   });
 
-  test("금고 실패 코드를 원인별 복구 코드로 옮긴다", () => {
+  test("금고 실패 코드를 원인별 복구 코드와 정확한 연결 단계 인덱스로 옮긴다", () => {
     expect(refusalFromVaultFailure("ip_not_registered")).toBe("ip_not_registered");
     expect(refusalFromVaultFailure("key_rejected")).toBe("key_rejected");
     expect(refusalFromVaultFailure("broker_unavailable")).toBe("broker_unavailable");
-    expect(refusalFromVaultFailure("gateway_unreachable")).toBe("broker_unavailable");
+    expect(refusalFromVaultFailure("gateway_unreachable")).toBe("gateway_unavailable");
+    expect(refusalFromVaultFailure("gateway_key_untrusted")).toBe("gateway_unavailable");
     expect(refusalFromVaultFailure("key_in_use")).toBe("key_in_use");
     expect(refusalFromVaultFailure("busy")).toBe("busy");
     expect(refusalFromVaultFailure("cell_full")).toBe("cell_full");
     expect(refusalFromVaultFailure("not_signed_in")).toBe("signed_out");
     expect(refusalFromVaultFailure("account_mismatch")).toBe("signed_out");
+    expect(refusalFromVaultFailure("bad_ticket")).toBe("signed_out");
     expect(refusalFromVaultFailure("ticket")).toBe("signed_out");
     expect(refusalFromVaultFailure("rejected")).toBe("unknown");
+
+    expect(publicConnectFailureStage("ticket")).toBe(0);
+    expect(publicConnectFailureStage("bad_ticket")).toBe(0);
+    expect(publicConnectFailureStage("gateway_key_untrusted")).toBe(1);
+    expect(publicConnectFailureStage("gateway_unreachable")).toBe(2);
+    expect(publicConnectFailureStage("key_in_use")).toBe(2);
+    expect(publicConnectFailureStage("ip_not_registered")).toBe(3);
+    expect(publicConnectFailureStage("key_rejected")).toBe(3);
+  });
+
+  test("진행 저장은 accountId별로 분리되고 clearWizardProgress로 지워진다", () => {
+    const storage = memoryStorage();
+    writeWizardProgress("acct-a", { ipConfirmedAt: 1700000000, storageChosen: "sync" }, storage);
+    expect(readWizardProgress("acct-a", storage)).toEqual({ ipConfirmedAt: 1700000000, storageChosen: "sync" });
+    expect(readWizardProgress("acct-b", storage)).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    clearWizardProgress("acct-a", storage);
+    expect(readWizardProgress("acct-a", storage)).toEqual({ ipConfirmedAt: null, storageChosen: null });
   });
 
   test("진행 저장 파서는 IP 확인 시각과 보관 선택만 읽고 깨진 값은 비운다", () => {

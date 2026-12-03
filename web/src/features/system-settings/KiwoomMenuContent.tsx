@@ -30,7 +30,8 @@ export function KiwoomMenuContent() {
   const ipHelpInline = panel.view.ipHelpOpensByItself;
   const noKeys = (keys !== undefined && keys.length === 0) || panel.status?.state === "noKey";
   const canLaunchWizard = account?.state === "signed_in" && noKeys;
-  const savedProgress = readWizardProgress();
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const savedProgress = readWizardProgress(accountId);
   const wizardFacts = localWizardFacts(kiwoom.status, kiwoom.confirmations.registeredIp || savedProgress.ipConfirmedAt !== null, false);
   const pausedStep = resumeStepNumber("local", wizardFacts);
 

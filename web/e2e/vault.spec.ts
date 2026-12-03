@@ -255,6 +255,15 @@ test("금고 view 명령과 형식 경고·이름표 떼기·기본 별칭 저�
   await frame.getByLabel("시크릿").fill(SECRET);
   await frame.getByRole("button", { name: "키 저장" }).click();
   await expect(connectStatus(page)).toHaveText("저장된 키 1개 · 연결 안 됨");
+  await expect(frame.getByRole("button", { name: "삭제" })).toBeVisible();
+
+  await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-KEY-REPLACED-2");
+  await frame.getByLabel("시크릿").fill("SYNTH-SECRET-REPLACED-2");
+  await frame.getByRole("button", { name: "키 저장" }).click();
+  await expect(connectStatus(page)).toHaveText("저장된 키 1개 · 연결 안 됨");
+  await expect(frame.getByText("SYNT••••")).toBeVisible();
+  await frame.getByRole("button", { name: "삭제" }).click();
+  await expect(connectStatus(page)).toHaveText("저장된 키 없음");
 });
 
 test("금고 되살리기 화면에서 비밀번호 분실 초기화를 누르면 reset_requested를 돌려주고, 게이트웨이 refusal 상세를 구분해 알린다", async ({ page, context, gateway }) => {

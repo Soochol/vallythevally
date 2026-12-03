@@ -9,6 +9,14 @@ const PATH = "/v1/vault-blob";
 const VERSION_KEY = "tikk.vault-sync.version";
 const versionKey = (account: string) => `${VERSION_KEY}.${account}`;
 
+export const VAULT_SYNC_AUDIT_KEY = ["vault-sync", "downloads"] as const;
+
+export function vaultSyncProblemText(error: unknown): string {
+  if (error instanceof VaultSyncError && error.status === 429) return "내려받기가 한 시간 한도를 넘었습니다. 잠시 뒤 다시 하세요.";
+  if (error instanceof VaultSyncError && error.status === 401) return "로그인 상태를 확인하지 못했습니다.";
+  return "금고 동기화 요청이 실패했습니다.";
+}
+
 export type BlobWrite = { readonly ok: true; readonly view: VaultBlobView | null } | { readonly ok: false; readonly latest: VaultBlobView | null };
 
 export class VaultSyncError extends Error {

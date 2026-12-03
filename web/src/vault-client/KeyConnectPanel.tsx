@@ -5,11 +5,13 @@ import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flo
 import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
+import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 import type { VaultLocation } from "./config";
@@ -111,9 +113,11 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     }
   };
 
+  const account = useAccountStore((s) => s.status);
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
   const closeDialog = useSelectionStore((s) => s.closeDialog);
-  const savedProgress = readWizardProgress();
-  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, null, null));
+  const savedProgress = readWizardProgress(accountId);
+  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, accountId ? rememberedVersion(accountId) : null, null));
 
   const launchWizard = () => {
     closeDialog();

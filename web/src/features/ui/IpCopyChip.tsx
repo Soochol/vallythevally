@@ -1,0 +1,41 @@
+import { useState } from "react";
+import { KIWOOM_PORTAL_STEPS } from "../../lib/kiwoomPortal";
+
+export function useClipboardCopy() {
+  const [copiedText, setCopiedText] = useState<string | null>(null);
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedText(text);
+    } catch {
+      setCopiedText(null);
+    }
+  };
+  return { copiedText, copy };
+}
+
+export function IpCopyChip({ ip, copied, onCopy }: { ip: string; copied: boolean; onCopy(ip: string): void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="flex h-9 min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-3 font-mono text-m text-text">
+        {ip}
+      </span>
+      <button type="button" className="btn" onClick={() => onCopy(ip)}>
+        {copied ? "복사됨" : "복사"}
+      </button>
+    </div>
+  );
+}
+
+export function KiwoomPortalSteps() {
+  return (
+    <>
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-m text-text-2">
+        {KIWOOM_PORTAL_STEPS.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <p className="text-s text-text-3">메뉴 이름은 실제 화면과 다를 수 있습니다.</p>
+    </>
+  );
+}

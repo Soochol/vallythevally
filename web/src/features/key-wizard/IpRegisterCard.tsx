@@ -1,15 +1,8 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
+import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ExternalLinkIcon } from "../icons";
+import { IpCopyChip, KiwoomPortalSteps, useClipboardCopy } from "../ui/IpCopyChip";
 import type { IpToRegister, WizardMode } from "./flow";
-
-export const KIWOOM_PORTAL_URL = "https://openapi.kiwoom.com";
-
-export const KIWOOM_PORTAL_STEPS: readonly string[] = [
-  "키움 Open API 포털에 로그인합니다.",
-  "앱 관리에서 지정단말기(허용 IP) 항목을 엽니다.",
-  "위에서 확인한 IP를 추가하고 저장합니다.",
-  "이 화면으로 돌아와 확인 칸을 체크합니다.",
-];
 
 interface IpRegisterCardProps {
   mode: WizardMode;
@@ -36,16 +29,7 @@ export function IpRegisterCard({
   ipError = null,
   lastCheckedText = null,
 }: IpRegisterCardProps) {
-  const [copiedIp, setCopiedIp] = useState<string | null>(null);
-  const copyIp = async (ip: string) => {
-    try {
-      await navigator.clipboard.writeText(ip);
-      setCopiedIp(ip);
-    } catch {
-      setCopiedIp(null);
-    }
-  };
-
+  const { copiedText, copy } = useClipboardCopy();
   const isPublic = mode === "public";
   const checkboxLabel = isPublic ? "포털에 이 IP를 등록했습니다" : "포털에 지금 공인 IP를 등록했습니다";
 
@@ -63,7 +47,7 @@ export function IpRegisterCard({
         </div>
       </CheckItem>
 
-      <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedIp !== null || ipConfirmed}>
+      <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedText !== null || ipConfirmed}>
         {isPublic ? (
           <>
             <PathLine nodes={["내 브라우저", "금고", "tikk 게이트웨이", "키움"]} highlightIndex={2} />
@@ -76,14 +60,7 @@ export function IpRegisterCard({
                   <p className="text-s text-text-2">출구 IP가 여러 개입니다. 아래 IP를 모두 등록하세요.</p>
                 )}
                 {ipInfo.ips.map((ip) => (
-                  <div key={ip} className="flex flex-wrap items-center gap-2">
-                    <span className="flex h-9 min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-3 font-mono text-m text-text">
-                      {ip}
-                    </span>
-                    <button type="button" className="btn" onClick={() => void copyIp(ip)}>
-                      {copiedIp === ip ? "복사됨" : "복사"}
-                    </button>
-                  </div>
+                  <IpCopyChip key={ip} ip={ip} copied={copiedText === ip} onCopy={(value) => void copy(value)} />
                 ))}
               </div>
             ) : (
@@ -116,14 +93,7 @@ export function IpRegisterCard({
               </p>
               {ipInfo.kind === "local" && ipInfo.ip && (
                 <div className="flex w-full flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="flex h-9 min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-3 font-mono text-m text-text">
-                      {ipInfo.ip}
-                    </span>
-                    <button type="button" className="btn" onClick={() => void copyIp(ipInfo.ip!)}>
-                      {copiedIp === ipInfo.ip ? "복사됨" : "복사"}
-                    </button>
-                  </div>
+                  <IpCopyChip ip={ipInfo.ip} copied={copiedText === ipInfo.ip} onCopy={(value) => void copy(value)} />
                   {lastCheckedText && <p className="text-s text-text-2">마지막 확인 <time>{lastCheckedText}</time></p>}
                 </div>
               )}
@@ -144,12 +114,7 @@ export function IpRegisterCard({
       </CheckItem>
 
       <CheckItem number={3} title="포털 지정단말기에 추가하기" done={ipConfirmed}>
-        <ol className="flex list-decimal flex-col gap-1 pl-5 text-m text-text-2">
-          {KIWOOM_PORTAL_STEPS.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-        <p className="text-s text-text-3">메뉴 이름은 실제 화면과 다를 수 있습니다.</p>
+        <KiwoomPortalSteps />
         <label className="flex min-h-8 cursor-pointer items-center gap-2 text-m">
           <input
             type="checkbox"

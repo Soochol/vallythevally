@@ -1,3 +1,4 @@
+import type { BrokerRefusal } from "../api/generated/contract/BrokerRefusal";
 import type { KeysAccepted } from "../api/generated/contract/KeysAccepted";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { type GatewayKeyCertificate, verifyGatewayKey } from "./certificate";
@@ -37,17 +38,23 @@ export function parseConfig(value: unknown): VaultConfig | null {
   return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey };
 }
 
+function parseBrokerRefusal(value: unknown): BrokerRefusal | null {
+  if (value === "ip_not_registered" || value === "key_rejected" || value === "broker_down") return value;
+  return null;
+}
+
 export function mapGatewayRejection(status: number, body: unknown): VaultFailure {
   const record = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
-  const refusal = typeof record?.refusal === "string" ? record.refusal : null;
+  const refusal = parseBrokerRefusal(record?.refusal);
   const code = typeof record?.code === "string" ? record.code : null;
+  if (status === 401 || code === "bad_signature") return "bad_ticket";
   if (refusal === "ip_not_registered") return "ip_not_registered";
   if (refusal === "key_rejected") return "key_rejected";
   if (refusal === "broker_down") return "broker_unavailable";
   if (code === "key_in_use") return "key_in_use";
-  if (status === 429 || code === "rate_limited") return "busy";
+  if (status === 429) return "busy";
   if (status === 503 || code === "cell_full") return "cell_full";
-  if (code === "broker_unavailable") return "broker_unavailable";
+  if (code === "rate_limited" || code === "broker_unavailable") return "broker_unavailable";
   return "rejected";
 }
 
