@@ -6,7 +6,7 @@ import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layou
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
 import { attachController } from "../grid/controllers";
-import { findTargetChartForSimilar } from "./linkedSimilar";
+import { findSimilarWindowForCell, findTargetChartForSimilar } from "./linkedSimilar";
 import {
   applyPendingFocus,
   installSimilarLayoutWatcher,
@@ -277,5 +277,65 @@ describe("similar navigate state machine", () => {
     expect(navigateToCase(sim1, "035420@2026-08-14", chart0.id)).toBe(true);
     expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === chart0.id)?.symbol).toBe(symbolBefore);
     expect(useSimilarStore.getState().windows[sim1]?.nav).toEqual({ kind: "ref" });
+  });
+
+  it("does not target or link any chart when similar window link is turned off (null)", async () => {
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const chartTemplate = base.windows.find((w) => w.kind === "chart")!;
+    const chartAId = chartTemplate.id;
+    const chartBId = `${chartAId}-b` as typeof chartAId;
+    const chartOffId = `${chartAId}-off` as typeof chartAId;
+    useLayoutStore.setState({
+      layout: {
+        ...base,
+        windows: [
+          { ...chartTemplate, id: chartAId, link: "a" as const, symbol: "005930" },
+          { ...chartTemplate, id: chartBId, link: "b" as const, symbol: "005930" },
+          { ...chartTemplate, id: chartOffId, link: null, symbol: "005930" },
+        ],
+      },
+      lockedWindows: [],
+      groupSymbols: {},
+    });
+    useSelectionStore.getState().setActiveCell(chartAId);
+    const simId = useLayoutStore.getState().openWindow("similar")!;
+    await useSimilarStore.getState().searchByBars(simId, {
+      code: "005930",
+      start: "2026-11-02",
+      end: "2026-11-06",
+    });
+    expect(navigateToCase(simId, "000660@2026-09-11", chartAId)).toBe(true);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({
+      kind: "case",
+      key: "000660@2026-09-11",
+      cellId: chartAId,
+    });
+
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: s.layout.windows.map((w) => (w.id === simId ? { ...w, link: null } : w)),
+      },
+    }));
+
+    const layoutAfterOff = useLayoutStore.getState().layout;
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+    expect(findSimilarWindowForCell(layoutAfterOff, chartAId)).toBeNull();
+    expect(findSimilarWindowForCell(layoutAfterOff, chartBId)).toBeNull();
+    expect(findSimilarWindowForCell(layoutAfterOff, chartOffId)).toBeNull();
+    expect(findTargetChartForSimilar(simId)).toBeNull();
+    expect(findTargetChartForSimilar(simId, chartAId)).toBeNull();
+    expect(findTargetChartForSimilar(simId, chartOffId)).toBeNull();
+
+    const symbolABefore = chartWindows(layoutAfterOff).find((c) => c.id === chartAId)?.symbol;
+    const symbolBBefore = chartWindows(layoutAfterOff).find((c) => c.id === chartBId)?.symbol;
+    const symbolOffBefore = chartWindows(layoutAfterOff).find((c) => c.id === chartOffId)?.symbol;
+    expect(navigateToCase(simId, "035420@2026-08-14")).toBe(true);
+    const layoutAfterClick = useLayoutStore.getState().layout;
+    expect(chartWindows(layoutAfterClick).find((c) => c.id === chartAId)?.symbol).toBe(symbolABefore);
+    expect(chartWindows(layoutAfterClick).find((c) => c.id === chartBId)?.symbol).toBe(symbolBBefore);
+    expect(chartWindows(layoutAfterClick).find((c) => c.id === chartOffId)?.symbol).toBe(symbolOffBefore);
+    expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+    expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("035420@2026-08-14");
   });
 });

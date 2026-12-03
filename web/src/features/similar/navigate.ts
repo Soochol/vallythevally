@@ -279,7 +279,7 @@ export function installSimilarLayoutWatcher(): () => void {
         const prev = prevCharts.get(cellId);
         if (prev && (prev.symbol !== next.symbol || prev.period !== next.period)) {
           pendingFocusByCell.delete(cellId);
-          useSimilarStore.getState().markCellFree(cellId, prev.symbol);
+          useSimilarStore.getState().markCellFree(cellId);
         }
       }
     }

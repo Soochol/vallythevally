@@ -86,7 +86,7 @@ export const EMPTY_SIMILAR_ENTRY: SimilarWindowEntry = Object.freeze({
 });
 
 export function isChartLinkedToSimilar(chart: ChartWindowState, sim: SimilarWindowState): boolean {
-  return (chart.link !== null && sim.link === chart.link) || sim.link === null;
+  return chart.link !== null && sim.link === chart.link;
 }
 
 export function snapshotItemToMatch(item: SavedPatternSnapshotItem): PatternMatchItem {

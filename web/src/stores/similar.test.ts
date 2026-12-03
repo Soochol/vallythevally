@@ -7,8 +7,14 @@ import * as api from "../api/similarPatterns";
 import { DEFAULT_SIMILAR_FILTERS } from "../features/similar/explain";
 import { buildSimilarPatternInput } from "../features/similar/libraryStore";
 import { windowId } from "../layout/kinds";
-import { DEFAULT_LAYOUT, useLayoutStore } from "./layout";
-import { clearSimilarMirror, parsePersistedMirror, useSimilarStore, visibleMatchesOf } from "./similar";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "./layout";
+import {
+  clearSimilarMirror,
+  isChartLinkedToSimilar,
+  parsePersistedMirror,
+  useSimilarStore,
+  visibleMatchesOf,
+} from "./similar";
 
 const bar: PatternBar = {
   date: "2026-10-05",
@@ -507,5 +513,218 @@ describe("similar store", () => {
     const afterRollback = useSimilarStore.getState().windows[win]!.session!;
     expect(afterRollback.filters.pos).toBe(false);
     expect(afterRollback.dirty).toBe(true);
+  });
+
+  it("treats link=null similar windows as unlinked and reconciles nav, selectMode, and markCellFree when unlinked", async () => {
+    const chartB = windowId("cell-b");
+    const chartOff = windowId("cell-off");
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const chartTemplate = base.windows.find((w) => w.kind === "chart")!;
+    useLayoutStore.setState({
+      layout: {
+        ...base,
+        windows: [
+          { ...chartTemplate, id: chart, link: "a" as const },
+          { ...chartTemplate, id: chartB, link: "b" as const },
+          { ...chartTemplate, id: chartOff, link: null },
+          { id: win, link: "a", kind: "similar" },
+        ],
+      },
+    });
+
+    const layoutNow = useLayoutStore.getState().layout;
+    const chartsNow = chartWindows(layoutNow);
+    const cA = chartsNow.find((w) => w.id === chart)!;
+    const cB = chartsNow.find((w) => w.id === chartB)!;
+    const cOff = chartsNow.find((w) => w.id === chartOff)!;
+    const simOff = { id: win, link: null, kind: "similar" as const };
+    const simA = { id: win, link: "a" as const, kind: "similar" as const };
+    expect(isChartLinkedToSimilar(cA, simA)).toBe(true);
+    expect(isChartLinkedToSimilar(cB, simA)).toBe(false);
+    expect(isChartLinkedToSimilar(cOff, simA)).toBe(false);
+    expect(isChartLinkedToSimilar(cA, simOff)).toBe(false);
+    expect(isChartLinkedToSimilar(cB, simOff)).toBe(false);
+    expect(isChartLinkedToSimilar(cOff, simOff)).toBe(false);
+
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce(
+      makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),
+    );
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    useSimilarStore.getState().selectCase(win, "000660@2024-07-31", chart);
+    useSimilarStore.getState().setSelectMode(chart, true);
+    expect(useSimilarStore.getState().windows[win]!.nav).toEqual({
+      kind: "case",
+      key: "000660@2024-07-31",
+      cellId: chart,
+    });
+    expect(useSimilarStore.getState().selectModeByCell[chart]).toBe(true);
+
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: s.layout.windows.map((w) => (w.id === win ? { ...w, link: null } : w)),
+      },
+    }));
+
+    expect(useSimilarStore.getState().windows[win]!.nav).toEqual({ kind: "ref" });
+    expect(useSimilarStore.getState().selectModeByCell[chart]).toBe(false);
+
+    useSimilarStore.getState().markCellFree(chart);
+    useSimilarStore.getState().markCellFree(chartOff);
+    useSimilarStore.getState().markCellFree(chartB);
+    expect(useSimilarStore.getState().windows[win]!.nav).toEqual({ kind: "ref" });
+  });
+
+  it("reconciles stale persisted nav on switchLayout and preserves valid linked nav across boot and layout load", async () => {
+    const sessionMap = new Map<string, string>();
+    const fakeSessionStorage: Storage = {
+      get length() { return sessionMap.size; },
+      clear: () => sessionMap.clear(),
+      getItem: (k) => sessionMap.get(k) ?? null,
+      key: (i) => [...sessionMap.keys()][i] ?? null,
+      removeItem: (k) => { sessionMap.delete(k); },
+      setItem: (k, v) => { sessionMap.set(k, v); },
+    };
+    const origWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      value: {
+        sessionStorage: fakeSessionStorage,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      configurable: true,
+    });
+
+    const persistedSession = {
+      id: "persisted-1",
+      reference: makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]).reference,
+      market: null,
+      filters: DEFAULT_SIMILAR_FILTERS,
+      matches: [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)],
+      scanned: { total: 100, passedFrame: 10, aboveMinScore: 1 },
+      generation: 1,
+      lastDay: "2026-10-05",
+      elapsedMs: 1,
+      cached: false,
+      cursorKey: "000660@2024-07-31",
+      scrollTop: 0,
+      bookmarks: [],
+      sort: "score" as const,
+      starredOnly: false,
+      libId: null,
+      libName: null,
+      dirty: false,
+      snapshotOf: null,
+      newAfterDay: null,
+      savedExtras: [],
+      extraMeta: {},
+    };
+
+    const seedMirror = (layoutId: string, nav: unknown) => {
+      sessionMap.set(
+        `vally:similar:v1:${layoutId}`,
+        JSON.stringify({
+          windows: {
+            [win]: {
+              session: persistedSession,
+              history: [],
+              nav,
+            },
+          },
+        }),
+      );
+    };
+
+    try {
+      const base = structuredClone(DEFAULT_LAYOUT);
+      const chartTemplate = base.windows.find((w) => w.kind === "chart")!;
+
+      seedMirror("lay-stale-color", { kind: "case", key: "000660@2024-07-31", cellId: chart });
+      useLayoutStore.getState().load({
+        ...base,
+        id: "lay-stale-color",
+        windows: [
+          { ...chartTemplate, id: chart, link: "b" as const },
+          { id: win, link: "a" as const, kind: "similar" as const },
+        ],
+      });
+      expect(useSimilarStore.getState().windows[win]?.nav).toEqual({ kind: "ref" });
+
+      seedMirror("lay-stale-unlinked-sim", {
+        kind: "free",
+        resume: { kind: "case", key: "000660@2024-07-31" },
+        cellId: chart,
+      });
+      useLayoutStore.getState().load({
+        ...base,
+        id: "lay-stale-unlinked-sim",
+        windows: [
+          { ...chartTemplate, id: chart, link: "a" as const },
+          { id: win, link: null, kind: "similar" as const },
+        ],
+      });
+      expect(useSimilarStore.getState().windows[win]?.nav).toEqual({ kind: "ref" });
+
+      seedMirror("lay-stale-missing-cell", { kind: "case", key: "000660@2024-07-31", cellId: windowId("gone-cell") });
+      useLayoutStore.getState().load({
+        ...base,
+        id: "lay-stale-missing-cell",
+        windows: [
+          { ...chartTemplate, id: chart, link: "a" as const },
+          { id: win, link: "a" as const, kind: "similar" as const },
+        ],
+      });
+      expect(useSimilarStore.getState().windows[win]?.nav).toEqual({ kind: "ref" });
+
+      seedMirror("lay-valid-linked", { kind: "case", key: "000660@2024-07-31", cellId: chart });
+      useLayoutStore.getState().load({
+        ...base,
+        id: "lay-valid-linked",
+        windows: [
+          { ...chartTemplate, id: chart, link: "a" as const },
+          { id: win, link: "a" as const, kind: "similar" as const },
+        ],
+      });
+      expect(useSimilarStore.getState().windows[win]?.nav).toEqual({
+        kind: "case",
+        key: "000660@2024-07-31",
+        cellId: chart,
+      });
+
+      vi.resetModules();
+      seedMirror(DEFAULT_LAYOUT.id, { kind: "case", key: "000660@2024-07-31", cellId: chart });
+      const freshLayoutMod = await import("./layout");
+      freshLayoutMod.useLayoutStore.setState({
+        layout: {
+          ...structuredClone(freshLayoutMod.DEFAULT_LAYOUT),
+          windows: [
+            { ...chartTemplate, id: chart, link: "b" as const },
+            { id: win, link: "a" as const, kind: "similar" as const },
+          ],
+        },
+      });
+      const freshSimilarMod = await import("./similar");
+      expect(freshSimilarMod.useSimilarStore.getState().windows[win]?.nav).toEqual({ kind: "ref" });
+
+      vi.resetModules();
+      seedMirror(DEFAULT_LAYOUT.id, { kind: "case", key: "000660@2024-07-31", cellId: chart });
+      const bootLayoutMod = await import("./layout");
+      const bootSimilarMod = await import("./similar");
+      expect(bootSimilarMod.useSimilarStore.getState().windows[win]).toBeUndefined();
+      bootLayoutMod.useLayoutStore.getState().load({
+        ...structuredClone(bootLayoutMod.DEFAULT_LAYOUT),
+        windows: [
+          { ...chartTemplate, id: chart, link: "a" as const },
+          { id: win, link: "a" as const, kind: "similar" as const },
+        ],
+      });
+      expect(bootSimilarMod.useSimilarStore.getState().windows[win]?.nav).toEqual({
+        kind: "case",
+        key: "000660@2024-07-31",
+        cellId: chart,
+      });
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
+    }
   });
 });

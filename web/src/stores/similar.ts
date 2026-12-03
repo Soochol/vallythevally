@@ -14,7 +14,7 @@ import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
 import type { WindowId } from "../layout/kinds";
-import { useLayoutStore, type SimilarWindowState } from "./layout";
+import { useLayoutStore, type ChartWindowState, type SimilarWindowState } from "./layout";
 import {
   clearSimilarMirror,
   flushPendingMirror,
@@ -155,7 +155,7 @@ interface SimilarStoreState {
   swapWithPreviousHistory(winId: WindowId): SearchSession | null;
   restoreHistoryAt(winId: WindowId, index: number): SearchSession | null;
   setNav(winId: WindowId, nav: SimilarNav): void;
-  markCellFree(cellId: WindowId, prevSymbol?: string, exceptWinId?: WindowId): void;
+  markCellFree(cellId: WindowId, exceptWinId?: WindowId): void;
   dismissOtherBarsOnCell(cellId: WindowId, exceptWinId: WindowId): void;
   dismissFreeBar(winId: WindowId): void;
   setSelectMode(cellId: WindowId, active: boolean): void;
@@ -220,6 +220,45 @@ function pruneSelectModeByCell(
     }
   }
   return { changed, next };
+}
+
+function reconcileWindowsNav(
+  windows: Record<WindowId, SimilarWindowEntry>,
+  layout: ReturnType<typeof useLayoutStore.getState>["layout"],
+): { readonly changed: boolean; readonly windows: Record<WindowId, SimilarWindowEntry> } {
+  const similarById = new Map(
+    layout.windows
+      .filter((w): w is SimilarWindowState => w.kind === "similar")
+      .map((w) => [w.id, w]),
+  );
+  let changed = false;
+  const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...windows };
+  for (const [id, entry] of Object.entries(windows) as [WindowId, SimilarWindowEntry][]) {
+    if (entry.nav.kind === "ref") continue;
+    const navCellId = entry.nav.cellId;
+    const simWin = similarById.get(id);
+    const chart = layout.windows.find((w) => w.id === navCellId && w.kind === "chart");
+    if (!simWin || !chart || chart.kind !== "chart" || !isChartLinkedToSimilar(chart, simWin)) {
+      nextWindows[id] = { ...entry, nav: { kind: "ref" } };
+      changed = true;
+    }
+  }
+  return { changed, windows: changed ? nextWindows : windows };
+}
+
+function hydrateWindowsForLayout(
+  layoutId: string,
+  layout: ReturnType<typeof useLayoutStore.getState>["layout"],
+): Record<WindowId, SimilarWindowEntry> {
+  const hydrated = hydrateFromSessionStorage(layoutId);
+  const validIds = new Set(layout.windows.filter((w) => w.kind === "similar").map((w) => w.id));
+  const filtered: Record<WindowId, SimilarWindowEntry> = {};
+  for (const [id, entry] of Object.entries(hydrated) as [WindowId, SimilarWindowEntry][]) {
+    if (validIds.has(id)) {
+      filtered[id] = entry;
+    }
+  }
+  return reconcileWindowsNav(filtered, layout).windows;
 }
 
 function applyBaselineRollback(winId: WindowId, prev: SimilarWindowEntry): SimilarWindowEntry {
@@ -322,7 +361,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
   };
 
   return {
-    windows: hydrateFromSessionStorage(activeMirrorLayoutId),
+    windows: hydrateWindowsForLayout(activeMirrorLayoutId, useLayoutStore.getState().layout),
     selectModeByCell: {},
 
     searchByBars: async (winId, ref, opts = {}) => {
@@ -761,12 +800,17 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       commit(winId, (prev) => ({ ...prev, nav }));
     },
 
-    markCellFree: (cellId, prevSymbol, exceptWinId) => {
+    markCellFree: (cellId, exceptWinId) => {
+      const layout = useLayoutStore.getState().layout;
+      const chartWin = layout.windows.find((w): w is ChartWindowState => w.id === cellId && w.kind === "chart");
+      if (!chartWin) return;
       set((s) => {
         let changed = false;
         const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
         for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
           if (id === exceptWinId || !entry.session) continue;
+          const simWin = layout.windows.find((w): w is SimilarWindowState => w.id === id && w.kind === "similar");
+          if (!simWin || !isChartLinkedToSimilar(chartWin, simWin)) continue;
           if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
             nextWindows[id] = {
               ...entry,
@@ -774,23 +818,11 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
             };
             changed = true;
           } else if (entry.nav.kind === "ref") {
-            const layout = useLayoutStore.getState().layout;
-            const simWin = layout.windows.find((w) => w.id === id);
-            const chartWin = layout.windows.find((w) => w.id === cellId);
-            if (!simWin || !chartWin) continue;
-            const sameLink = chartWin.link !== null && simWin.link === chartWin.link;
-            const unlinkedRefChart =
-              simWin.link === null &&
-              (prevSymbol === undefined
-                ? chartWin.link === null
-                : prevSymbol === entry.session.reference.code);
-            if (sameLink || unlinkedRefChart) {
-              nextWindows[id] = {
-                ...entry,
-                nav: { kind: "free", resume: { kind: "ref" }, cellId },
-              };
-              changed = true;
-            }
+            nextWindows[id] = {
+              ...entry,
+              nav: { kind: "free", resume: { kind: "ref" }, cellId },
+            };
+            changed = true;
           }
         }
         if (!changed) return s;
@@ -880,42 +912,21 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         listener();
       }
       activeMirrorLayoutId = layoutId;
-      const hydrated = hydrateFromSessionStorage(layoutId);
-      const validIds = new Set(
-        useLayoutStore.getState().layout.windows.filter((w) => w.kind === "similar").map((w) => w.id),
-      );
-      const filtered: Record<WindowId, SimilarWindowEntry> = {};
-      for (const [id, entry] of Object.entries(hydrated) as [WindowId, SimilarWindowEntry][]) {
-        if (validIds.has(id)) {
-          filtered[id] = entry;
-        }
-      }
-      set({ windows: filtered, selectModeByCell: {} });
+      const hydrated = hydrateWindowsForLayout(layoutId, useLayoutStore.getState().layout);
+      set({ windows: hydrated, selectModeByCell: {} });
     },
 
     reconcileWithLayout: () => {
       const layout = useLayoutStore.getState().layout;
       const liveSimilars = layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar");
-      const similarById = new Map(liveSimilars.map((w) => [w.id, w]));
       set((s) => {
         const pruned = pruneSelectModeByCell(s.selectModeByCell, liveSimilars);
-        let windowsChanged = false;
-        const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
-        for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
-          if (entry.nav.kind === "ref") continue;
-          const navCellId = entry.nav.cellId;
-          const simWin = similarById.get(id);
-          const chart = layout.windows.find((w) => w.id === navCellId && w.kind === "chart");
-          if (!simWin || !chart || chart.kind !== "chart" || !isChartLinkedToSimilar(chart, simWin)) {
-            nextWindows[id] = { ...entry, nav: { kind: "ref" } };
-            windowsChanged = true;
-          }
-        }
-        if (!pruned.changed && !windowsChanged) return s;
-        if (windowsChanged) scheduleActiveMirror(nextWindows);
+        const reconciled = reconcileWindowsNav(s.windows, layout);
+        if (!pruned.changed && !reconciled.changed) return s;
+        if (reconciled.changed) scheduleActiveMirror(reconciled.windows);
         return {
           ...(pruned.changed ? { selectModeByCell: pruned.next } : {}),
-          ...(windowsChanged ? { windows: nextWindows } : {}),
+          ...(reconciled.changed ? { windows: reconciled.windows } : {}),
         };
       });
     },
