@@ -6,6 +6,7 @@ import { useCell } from "../../stores/layout";
 import { type ChartRightPanelTab, useSelectionStore } from "../../stores/selection";
 import { ChartSettingsSections, isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { CloseIcon } from "../icons";
+import { hasBlockingLayer } from "../overlay/topLayer";
 import { IndicatorAddPanel } from "./IndicatorAddPanel";
 import { IndicatorDetailPanel } from "./IndicatorDetailPanel";
 import { isUndoKey, undoChartSettings } from "./settingsHistory";
@@ -20,6 +21,16 @@ const TABS: readonly { id: ChartRightPanelTab; label: string }[] = [
 const restoreFocus = (target: HTMLElement | null) => {
   if (target?.isConnected) target.focus({ preventScroll: true });
 };
+
+function shouldKeepChartRightPanelOpen(cellId: WindowId, target: Node): boolean {
+  const element = target instanceof Element ? target : target.parentElement;
+  if (element === null) return false;
+  if (element.closest(`[data-chart-panel-toggle="${CSS.escape(cellId)}"]`) !== null) return true;
+  if (element.closest(".desktop-topbar") !== null) return true;
+  if (element.closest("[data-layer-passthrough]") !== null) return true;
+  return element.closest(`[data-cell="${CSS.escape(cellId)}"]`) !== null
+    && element.closest("[data-indicator-edit], [data-indicator-token], [data-indicator-command]") !== null;
+}
 
 export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay: boolean }) {
   const panel = useSelectionStore((s) => s.chartRightPanels[cellId] ?? null);
@@ -54,8 +65,21 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
         document.querySelector<HTMLElement>(`[data-chart-panel-toggle="${CSS.escape(cellId)}"]`)?.focus();
       }
     };
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (rootRef.current?.contains(target)) return;
+      const sel = useSelectionStore.getState();
+      if (sel.dialog !== null || sel.chartPop !== null || hasBlockingLayer()) return;
+      if (shouldKeepChartRightPanelOpen(cellId, target)) return;
+      sel.closeChartRightPanel(cellId);
+    };
     document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [open, cellId]);
 
   if (!panel) return null;
