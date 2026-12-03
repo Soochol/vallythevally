@@ -17,7 +17,7 @@ impl NxtListing {
         *self.0.write().expect("NXT 목록 잠금") = listed.into_iter().collect();
     }
 
-    fn contains(&self, code: StockCode) -> bool {
+    pub fn contains(&self, code: StockCode) -> bool {
         self.0.read().expect("NXT 목록 잠금").contains(&code)
     }
 }
