@@ -106,9 +106,9 @@
 
 - `fills_range { target, from, to }`(YYYYMMDD)는 최대 31일, 오늘까지다. 웹은 더 긴 범위를 오늘까지로 자르고 31일씩 나눠 묻는다. 키움은 평일마다 `kt00007`을 하루씩 부르고(그날을 증권사가 업무 거절하면 휴장일 등으로 보고 그날만 건너뛴다), 한투는 `inquire-daily-ccld`를 기간으로 한 번 불러 `ord_dt`로 나눈다(체결 수량 0 행은 날짜를 읽기 전에 버리고, 하루 조회에서 `ord_dt`가 비면 그날로 본다). 답은 체결이 있는 날만 `FillDay`로 준다. 범위가 틀리면 `unsupported`다.
 
-- `bars { symbol, venue, period, cursor }`는 운영자 키 봉 조회가 막혔을 때만 웹이 부르는 폴백이다. 연결된 키움 키로 `ka10080`·`ka10081`·`ka10082`·`ka10083`·`ka10094`를 한 쪽만 `Background` 우선순위로 부르고(시세 `ApiId`로 보내 ADR 0029의 trading 허용 목록은 그대로 둔다), 서버와 같은 `parse_chart`로 읽어 확정 봉은 오름차순 `bars`로, 아직 확정되지 않은 진행 봉은 첫 쪽에서만 `current`로 준다. 연속조회 키는 `next`다. 웹은 운영자 키가 닿지 않을 때(503, `rate_limited` 제외)만 이 경로로 가고, 1쪽을 운영자 키로 받은 뒤의 과거 스크롤은 처음부터 연속조회를 따라가 `before`보다 이전 봉을 찾는다(최대 5쪽). 분기봉·한투 키만 있는 계좌는 `unsupported`다.
+- `bars { symbol, venue, period, cursor }`는 운영자 키 봉 조회가 막혔을 때만 웹이 부르는 폴백이다. 연결된 키움 키로 `ka10080`·`ka10081`·`ka10082`·`ka10083`·`ka10094`를 한 쪽만 `Background` 우선순위로 부르고(시세 `ApiId`로 보내 ADR 0029의 trading 허용 목록은 그대로 둔다), 서버와 같은 `parse_chart`로 읽어 확정 봉은 오름차순 `bars`로, 아직 확정되지 않은 진행 봉은 첫 쪽에서만 `current`로 준다. 연속조회 키는 `next`다. 웹은 운영자 키가 닿지 않을 때(503, `rate_limited` 제외)만 이 경로로 가고, 1쪽을 운영자 키로 받은 뒤의 과거 스크롤은 처음부터 연속조회를 따라가 `before`보다 이전 봉을 찾는다. 한 번에 5쪽까지 넘기고, 그래도 못 찾았는데 더 이전 쪽이 있으면 빈 쪽과 같은 `before`를 돌려줘 다음 스크롤이 그 연속 키부터 이어 찾는다. 게이트웨이 `rate_limited`는 재시도 시각을 실어 알린다. 분기봉·한투 키만 있는 계좌는 `unsupported`다.
 
-- 주문 `order { order, cashOnly }`: 미수를 막은 계좌(`cashOnly`)의 지정가 매수는 보내기 전에 주문 가능 금액을 묻고 현금 주문 가능 수량을 넘으면 `over_cash_limit`으로 거절한다. 시장가 매수는 확인할 가격이 없어 같은 코드로 거절한다. 매수 정정의 가격 인상은 원주문을 아는 웹이 보내기 전에 막는다.
+- 주문 `order { order, cashOnly }`: 미수를 막은 계좌(`cashOnly`)의 지정가 매수는 보내기 전에 주문 가능 금액을 묻고 현금 주문 가능 수량을 넘으면 `over_cash_limit`으로 거절한다. 시장가 매수는 확인할 가격이 없어 같은 코드로 거절한다. 매수 정정은 증권사 미체결에서 원주문을 다시 읽어, 새 가격×수량이 원주문이 묶어 둔 금액(가격×남은 수량)보다 커지는 만큼을 현금 주문 가능 금액과 비교한다. 이 확인은 서명·주문 스위치·멱등 장부를 지난 새 주문에만 하므로, 같은 멱등 키의 재시도는 확인 없이 앞 결과를 돌려준다.
 - 가격 `best_limit`(최유리 지정가)은 키움 `trde_tp 6`, 한투 `ORD_DVSN 03`으로 보낸다. 모으기 임대 실행의 주문 허용은 실행마다 임대 봉투의 `order_allowed`를 따르고, 남아 있는 Actor의 스위치와 상관없다.
 
 ## 계좌 실시간(`watch.rs`)
@@ -165,13 +165,14 @@
 [ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대를 받는 내부 경로다. 브라우저 없이 `api` 예약기가 부른다.
 
 - `POST /internal/v1/accumulate/run`은 `Authorization: Bearer <내부 토큰>`이 맞아야 한다. 임대 수신 키·그 인증서·내부 토큰을 `Gateway::with_lease_runner`로 줄 때만 열리고, 아니면 `404`다. 금고는 `GET /v1/gateway-lease-key`(금고 출처 CORS)로 임대 수신 키 인증서를 받는다. `api` 예약기는 `TIKK_API_GATEWAY_INTERNAL_URL`(셀 기준 주소, `{cell}` 자리)에 경로를 붙여 부른다.
-- `POST /internal/v1/revoke`(`{account}`, 같은 내부 토큰)는 그 계정의 Actor를 유예 없이 끝낸다(`Cell::revoke`). `api`는 모으기 임대를 끄거나 계정을 지울 때 부른다.
+- `POST /internal/v1/revoke`(`{account}`, 같은 내부 토큰)는 그 계정의 Actor를 유예 없이 끝낸다(`Cell::revoke`). `api`는 모으기 임대를 끄거나 바꾸거나 계정을 지울 때 저장소를 바꾸기 **전에** 부른다. 회수가 실패하면 `503 gateway_unavailable`로 답하고 임대·계정을 그대로 두어 다시 시도할 수 있다.
+- `api` 예약기는 한 계정의 같은 분 규칙을 차례로 보낸다. 셀은 한 계정의 연결을 동시에 하나만 받아(`Busy`) 겹쳐 보내면 뒤 규칙이 `rate_limited`로 거절되기 때문이다. 계정끼리는 최대 16개를 동시에 보낸다. 선점한 계획이 그 뒤 바뀐 규칙 범위를 벗어나면 새 계획으로 바꿔 보낸다.
 - 본문은 `AccumulateRunRequest`(계정, 셀, 기기 공개키, 임대 봉투, 서명된 규칙, 실행 계획, 실행일)다. 처리 순서:
   1. 규칙 서명을 기기 공개키로 검증하고 키 지문이 규칙의 것과 같은지 본다(`bad_rule`). 만료됐으면 `rule_expired`.
   2. 실행 계획이 규칙 범위 안인지 본다(`AccumulateRule::order_for`). 주문 방식이 맞고, 지정가와 기준가가 상한가 이하이고, 금액 기준이면 수량×단가가 회당 금액 이하, 수량 기준이면 회당 수량 이하다(`out_of_range`).
   3. 임대 봉투(`LeaseToGateway`, 최대 90일)를 임대 수신 키로 연다. AAD는 요청의 계정과 **규칙에 서명한 기기 키 지문**이다. 그래서 다른 기기나 다른 계정의 봉투로는 열리지 않는다(`no_lease`). 봉투는 날마다 다시 열므로 재전송 표를 쓰지 않는다.
-  4. 그 계정의 Actor가 없으면 봉투의 키로 만들고 임대를 `MarketClose`, 주문 스위치를 봉투의 `orderAllowed`로 둔다. 있으면(브라우저가 붙어 있음) 그대로 쓴다.
-  5. 멱등 키 `acc-<규칙 id>-<실행일>`로 기존 주문 경로(스위치, 멱등 장부, 감사 의도·결과, 한도 창)를 탄다. 스위치가 꺼져 있으면 `order_switch_off`로 건너뛴다.
+  4. 봉투의 키로 그 계정의 Actor를 묶는다(`connect_keys`). 키가 같으면 있던 Actor에 다시 붙고, 임대가 바뀌어 키가 다르면 Actor를 새 키로 바꾼다. 임대는 `MarketClose`로 둔다. 브라우저의 수동 주문 스위치는 건드리지 않는다.
+  5. 멱등 키 `acc-<규칙 id>-<실행일>`로 기존 주문 경로(멱등 장부, 감사 의도·결과, 한도 창)를 탄다. 주문 허용은 Actor의 스위치가 아니라 봉투의 `orderAllowed`로 정하고, 꺼져 있으면 `order_switch_off`로 건너뛴다.
 - 답은 `AccumulateRunReply`(`accepted`, `skipped`, `refused`)다. 건너뛰면 증권사로 아무것도 보내지 않고 주문 의도 감사도 남기지 않는다.
 
 ## 앱 화면 쪽 연결(`web/src/gateway/`)

@@ -277,7 +277,7 @@ export function parsePriceCap(text: string): { ok: true; value: number | null } 
   const trimmed = text.trim();
   if (trimmed === "") return { ok: true, value: null };
   const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed <= 0) return { ok: false };
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return { ok: false };
   return { ok: true, value: parsed };
 }
 

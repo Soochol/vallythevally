@@ -106,7 +106,7 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
     if signed.rule.id.as_str() != id {
         return Err(refuse(AccumulateRuleError::WrongId));
     }
-    let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(|| refuse(AccumulateRuleError::UnknownDeviceKey))?;
+    let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(ApiError::device_key_required)?;
     signed.verify(&key).map_err(refuse)
 }
 

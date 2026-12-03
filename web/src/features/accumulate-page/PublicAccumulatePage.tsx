@@ -4,6 +4,7 @@ import type { AccumulateCycle } from "../../api/generated/contract/AccumulateCyc
 import type { AccumulateOrderKind } from "../../api/generated/contract/AccumulateOrderKind";
 import type { AccumulateRule } from "../../api/generated/contract/AccumulateRule";
 import type { AccumulateRunRecord } from "../../api/generated/contract/AccumulateRunRecord";
+import { ApiRequestError } from "../../api/http";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { deleteRule, fetchLease, fetchRules, fetchRuns, newRuleId, newRuns, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../public-mode/accumulate";
 import { LEASE_QUERY_KEY } from "../../vault-client/LeaseControls";
@@ -56,7 +57,8 @@ interface Draft {
 const EMPTY_DRAFT: Draft = { symbol: "", broker: "kiwoom", account: "", basisKind: "amount", basisValue: "100000", cycleKind: "daily", weekdays: 1, monthDay: "1", time: "09:30", orderKind: "limit_current", cap: "", days: RULE_DAY_CHOICES[1] };
 
 export function ruleFromDraft(draft: Draft, id: string, nowMs: number): AccumulateRule | string {
-  if (!/^\d{6}$/.test(draft.symbol)) return "종목 코드는 숫자 6자리입니다";
+  const symbol = draft.symbol.trim().toUpperCase();
+  if (!/^[0-9A-Z]{6}$/.test(symbol)) return "종목 코드는 영문·숫자 6자리입니다";
   if (!(draft.broker === "kis" ? KIS_ACCOUNT : KIWOOM_ACCOUNT).test(draft.account)) return draft.broker === "kis" ? "한국투자 계좌는 8자리-2자리입니다" : "키움 계좌는 숫자 8~11자리입니다";
   const value = Number(draft.basisValue);
   if (draft.basisKind === "amount" && (!Number.isSafeInteger(value) || value < MIN_AMOUNT_WON || value > MAX_RULE_AMOUNT_WON)) return "회당 금액은 1,000원~1억 원입니다";
@@ -71,7 +73,7 @@ export function ruleFromDraft(draft: Draft, id: string, nowMs: number): Accumula
   return {
     id,
     target: { broker: draft.broker, brokerAccount: draft.account },
-    symbol: draft.symbol,
+    symbol,
     basis: draft.basisKind === "amount" ? { kind: "amount", won: value } : { kind: "quantity", shares: value },
     cycle,
     atMinute,
@@ -221,14 +223,18 @@ export function PublicAccumulatePage() {
   const runs = useQuery({ queryKey: RUNS_QUERY_KEY, queryFn: () => fetchRuns(), retry: false, refetchInterval: RUNS_POLL_MS });
   useRunToasts(runs.data);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [removeProblem, setRemoveProblem] = useState<string | null>(null);
 
   const remove = async (rule: StoredRule) => {
     setDeleting(rule.signed.rule.id);
+    setRemoveProblem(null);
     try {
       await deleteRule(rule);
-      await queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
+    } catch (error) {
+      setRemoveProblem(error instanceof ApiRequestError && error.code === "conflict" ? "다른 기기에서 규칙이 바뀌었습니다. 새로 읽은 규칙으로 다시 삭제하세요." : "규칙을 삭제하지 못했습니다.");
     } finally {
       setDeleting(null);
+      await queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
     }
   };
 
@@ -245,6 +251,11 @@ export function PublicAccumulatePage() {
       <RuleForm onSaved={() => void queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY })} />
       <section aria-label="모으기 규칙">
         <h3 className="text-m font-semibold">규칙</h3>
+        {removeProblem ? (
+          <p role="alert" className="text-s text-danger">
+            {removeProblem}
+          </p>
+        ) : null}
         {rules.isPending ? (
           <Skeleton label="모으기 규칙을 불러오는 중" rows={3} />
         ) : rules.isError ? (

@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import { ApiRequestError } from "../api/http";
-import { GatewayBars } from "./bars";
+import { GatewayBars, MAX_SEEK_PAGES } from "./bars";
+import { GatewayUnanswered } from "./client";
 
 function harness(replies: GatewayOutcome[]) {
   const calls: GatewayCall[] = [];
@@ -36,5 +37,22 @@ describe("내 키 봉 폴백", () => {
     await expect(bars.page({ symbol: "KOSPI", venue: null, period: "D" })).rejects.toBeInstanceOf(ApiRequestError);
     await expect(bars.page({ symbol: "005930", venue: "krx", period: "D" })).rejects.toMatchObject({ code: "kiwoom_unavailable" });
     expect(calls).toHaveLength(1);
+  });
+
+  test("찾기 쪽을 다 써도 더 이전 쪽이 있으면 같은 before로 이어 묻게 한다", async () => {
+    const replies = Array.from({ length: MAX_SEEK_PAGES }, (_, index) => page([bar(900 + index, 1)], `k${index + 1}`));
+    const { bars, calls } = harness([...replies, page([bar(100, 1)], null)]);
+    const empty = await bars.page({ symbol: "005930", venue: "combined", period: "1m", before: 500 });
+    expect(empty).toMatchObject({ bars: [], nextBefore: 500 });
+    const deeper = await bars.page({ symbol: "005930", venue: "combined", period: "1m", before: 500 });
+    expect(deeper.bars.map((item) => item.t)).toEqual([100]);
+    expect(calls.at(-1)).toMatchObject({ cursor: `k${MAX_SEEK_PAGES}` });
+  });
+
+  test("게이트웨이 한도와 무응답은 재시도 시각과 network로 알린다", async () => {
+    const { bars } = harness([{ status: "err", error: { code: "rate_limited", retryAtMs: 1_700_000_000_500, manualActionRequired: false } }]);
+    await expect(bars.page({ symbol: "005930", venue: "krx", period: "D" })).rejects.toMatchObject({ code: "kiwoom_unavailable", reason: "rate_limited", retryAt: 1_700_000_001 });
+    const silent = new GatewayBars({ call: async () => Promise.reject(new GatewayUnanswered(true)) });
+    await expect(silent.page({ symbol: "005930", venue: "krx", period: "D" })).rejects.toMatchObject({ code: "network" });
   });
 });

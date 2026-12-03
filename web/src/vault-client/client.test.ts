@@ -39,4 +39,13 @@ describe("키 삭제 뒤 임대 끝내기", () => {
     let second = 0;
     expect(await endActorAndLease(async () => { second++; if (second === 1) throw new Error("503"); }, async () => {})).toBe(true);
   });
+
+  test("게이트웨이 분리가 답하지 않아도 서버 임대는 바로 끝낸다", async () => {
+    const { endActorAndLease } = await import("./KeyConnectPanel");
+    let ended = false;
+    const hanging = () => new Promise<never>(() => {});
+    expect(await endActorAndLease(async () => void (ended = true), async () => {}, hanging)).toBe(true);
+    expect(ended).toBe(true);
+    expect(await endActorAndLease(async () => {}, async () => {}, () => Promise.reject(new Error("끊김")))).toBe(true);
+  });
 });

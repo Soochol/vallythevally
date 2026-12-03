@@ -4,7 +4,7 @@ import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRu
 import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
-import { ApiRequestError, getJson, putJson, sendNoContent } from "../api/http";
+import { ApiRequestError, getJson, putJson, responseError, sendNoContent } from "../api/http";
 import { bindDeviceKey, type DeviceSigner } from "../feed/ticket";
 import { signAccumulateRule } from "../gateway/signing";
 
@@ -16,7 +16,7 @@ const DAY_MS = 86_400_000;
 const json = { "Content-Type": "application/json" };
 
 async function readJson<T>(response: Response): Promise<T> {
-  if (!response.ok) throw new ApiRequestError("network", `요청이 ${response.status}로 끝났습니다`);
+  if (!response.ok) throw await responseError(response);
   return (await response.json()) as T;
 }
 
@@ -31,9 +31,15 @@ export async function fetchRules(): Promise<StoredRule[]> {
 }
 
 export async function saveRule(signer: DeviceSigner, rule: AccumulateRule, signedAtMs: number, readVersion = 0, bind: (signer: DeviceSigner) => Promise<void> = (device) => bindDeviceKey(device, fetch, Date.now)): Promise<void> {
-  await bind(signer);
   const signed = await signAccumulateRule(signer, rule, signedAtMs);
-  await putJson(`/v1/documents/accumulate_rules/${encodeURIComponent(rule.id)}`, { readVersion, body: signed });
+  const put = () => putJson(`/v1/documents/accumulate_rules/${encodeURIComponent(rule.id)}`, { readVersion, body: signed });
+  try {
+    await put();
+  } catch (error) {
+    if (!(error instanceof ApiRequestError && error.serverCode === "device_key_required")) throw error;
+    await bind(signer);
+    await put();
+  }
 }
 
 export async function deleteRule(rule: StoredRule): Promise<void> {
@@ -52,7 +58,7 @@ export async function grantLease(envelope: string, expiresAtMs: number, fetcher:
 
 export async function endLease(fetcher: typeof fetch = fetch): Promise<void> {
   const response = await fetcher("/v1/accumulate/lease", { method: "DELETE", credentials: "include", headers: json, body: "{}" });
-  if (!response.ok) throw new ApiRequestError("network", `요청이 ${response.status}로 끝났습니다`);
+  if (!response.ok) throw await responseError(response);
 }
 
 export async function fetchRuns(fetcher: typeof fetch = fetch): Promise<AccumulateRunRecord[]> {

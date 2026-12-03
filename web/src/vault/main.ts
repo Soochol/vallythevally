@@ -80,12 +80,13 @@ class Vault {
         return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
       }
       case "sync_seal": {
-        const keys = await this.store.keys();
-        if (keys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
+        if ((await this.store.keys()).length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         const account = await sessionAccount(this.config, fetch);
         if (account === null) return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
         const password = await this.askPassword("seal", account);
         if (password === null) return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
+        const keys = await this.store.keys();
+        if (keys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
         this.note.textContent = "키 목록을 암호화하는 중입니다.";
         const blob = await sealKeys(keys, password, account, command.version);
         this.note.textContent = "암호문을 만들었습니다. 앱이 서버에 올립니다.";

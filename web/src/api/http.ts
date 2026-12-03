@@ -71,6 +71,7 @@ export interface Resume {
   reason: ApiErrorReason | null;
   retryAt: UnixSeconds | null;
   manualActionRequired: boolean;
+  serverCode?: string | null;
 }
 
 /** 서버의 ApiError, 또는 서버에 닿지 못한 경우("network"). */
@@ -78,6 +79,7 @@ export class ApiRequestError extends Error implements Resume {
   readonly reason: ApiErrorReason | null;
   readonly retryAt: UnixSeconds | null;
   readonly manualActionRequired: boolean;
+  readonly serverCode: string | null;
 
   constructor(
     readonly code: ApiErrorCode | "network",
@@ -89,6 +91,7 @@ export class ApiRequestError extends Error implements Resume {
     this.reason = resume.reason ?? null;
     this.retryAt = resume.retryAt ?? null;
     this.manualActionRequired = resume.manualActionRequired ?? false;
+    this.serverCode = resume.serverCode ?? null;
   }
 }
 
@@ -122,10 +125,29 @@ async function parseError(res: Response): Promise<ApiRequestError> {
         }
       }
     }
+    if (isPublicMode() && typeof body === "object" && body !== null && "code" in body && typeof (body as { code: unknown }).code === "string") {
+      const { code, message } = body as { code: string; message?: unknown };
+      return flatError(res.status, code, typeof message === "string" ? message : `요청이 ${res.status}로 끝났습니다`);
+    }
   } catch {
     // 본문이 JSON이 아니다. 아래 문장으로 대신한다.
   }
+  if (res.status === 401 && isPublicMode()) return new ApiRequestError("signed_out", "로그인이 필요합니다");
   return new ApiRequestError("internal", `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`);
+}
+
+const FLAT_STATUS_CODES: Readonly<Record<number, ApiErrorCode>> = { 400: "bad_request", 401: "signed_out", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "bad_request" };
+
+function flatError(status: number, serverCode: string, message: string): ApiRequestError {
+  if (status === 429) return new ApiRequestError("internal", message, { reason: "rate_limited", serverCode });
+  if (status === 401 && serverCode !== "unauthorized") return new ApiRequestError("forbidden", message, { serverCode });
+  return new ApiRequestError(FLAT_STATUS_CODES[status] ?? "internal", message, { serverCode });
+}
+
+export async function responseError(res: Response): Promise<ApiRequestError> {
+  const error = await parseError(res);
+  if (error.code === "signed_out") reportSignedOut();
+  return error;
 }
 
 /** GET 하나. 실패하면 ApiRequestError를 던진다. 중단(AbortError)은 그대로 던진다. */

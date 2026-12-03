@@ -12,8 +12,8 @@ import { endLease } from "../public-mode/accumulate";
 
 export const END_LEASE_ATTEMPTS = 3;
 
-export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<boolean> {
-  await gatewayRuntime()?.client.call({ type: "detach" }).catch(() => undefined);
+export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), detach: () => Promise<unknown> | undefined = () => gatewayRuntime()?.client.call({ type: "detach" })): Promise<boolean> {
+  void detach()?.catch(() => undefined);
   for (let attempt = 1; attempt <= END_LEASE_ATTEMPTS; attempt++) {
     try {
       await end();

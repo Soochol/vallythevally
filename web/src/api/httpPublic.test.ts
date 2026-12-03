@@ -27,6 +27,17 @@ describe("공개 모드의 요청", () => {
     expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
   });
 
+  test("공개 api의 평탄한 오류 본문도 읽고, 401 unauthorized는 로그아웃으로 알린다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(409, { code: "device_key_required", message: "기기 키를 먼저 묶어야 합니다" })));
+    await expect(getJson("/v1/accumulate/runs")).rejects.toMatchObject({ code: "conflict", serverCode: "device_key_required", message: "기기 키를 먼저 묶어야 합니다" });
+    vi.stubGlobal("fetch", vi.fn(async () => json(401, { code: "bad_signature", message: "서명이 맞지 않습니다" })));
+    await expect(getJson("/v1/accumulate/runs")).rejects.toMatchObject({ code: "forbidden" });
+    expect(useAccountStore.getState().status?.state).toBe("signed_in");
+    vi.stubGlobal("fetch", vi.fn(async () => json(401, { code: "unauthorized", message: "로그인이 필요합니다" })));
+    await expect(getJson("/v1/accumulate/runs")).rejects.toMatchObject({ code: "signed_out" });
+    expect(useAccountStore.getState().status).toEqual({ state: "signed_out" });
+  });
+
   test("로컬 모드에서는 401이어도 계정 상태를 바꾸지 않는다", async () => {
     useServerModeStore.setState({ kind: "local" });
     vi.stubGlobal("fetch", vi.fn(async () => json(401, failure("signed_out"))));

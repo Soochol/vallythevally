@@ -206,3 +206,20 @@ test("금고 동기화는 금고 창에서 받은 비밀번호로 암호화한 �
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("꺼짐");
   expect(gateway.blob).toBeNull();
 });
+
+test("비밀번호 창이 열린 동안 지운 키는 암호화해 올리지 않는다", async ({ page, gateway }) => {
+  const password = "합성-동기화-비밀번호-바다";
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const sync = page.getByTestId("vault-sync");
+  await sync.getByRole("button", { name: "동기화 켜기" }).click();
+  const frame = vault(page);
+  await expect(frame.getByLabel("동기화 비밀번호", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "삭제" }).click();
+  await expect(connectStatus(page)).toHaveText("저장된 키 없음");
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
+  await frame.getByLabel("동기화 비밀번호 확인").fill(password);
+  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await expect(sync.getByRole("alert")).toContainText("금고에 저장된 키가 없습니다");
+  expect(gateway.blobRequests.filter((request) => request.method === "PUT")).toHaveLength(0);
+});

@@ -1,5 +1,4 @@
 import type { FillDay } from "../api/generated/contract/FillDay";
-import type { BuyingPower } from "../api/generated/contract/BuyingPower";
 import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
@@ -176,6 +175,7 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
 const venueOf = (venue: Venue | null): OrderVenue => (venue === "nxt" ? "nxt" : venue === "combined" ? "sor" : "krx");
 
 const limitPrice = (price: OrderPrice): number => (price.kind === "limit" ? price.price : 0);
+const validPrice = (price: number | undefined): price is number => price !== undefined && Number.isSafeInteger(price) && price > 0;
 
 function kstClock(atMs: number): string {
   const kst = new Date(atMs + KST_OFFSET_MS);
@@ -410,12 +410,6 @@ export class GatewayOrders {
     return { policy };
   }
 
-  private async overCash(target: BrokerAccountRef, symbol: string, price: number, over: (power: BuyingPower) => boolean): Promise<boolean> {
-    if (this.margins().load(accountRefOf(target)) !== "cash_only") return false;
-    const reply = await this.askOrNetwork({ type: "buying_power", target, symbol, price });
-    return reply.type !== "buying_power" || over(reply.power);
-  }
-
   private margins(): MarginStore {
     return this.deps.margins ?? this.fallbackMargins;
   }
@@ -469,7 +463,7 @@ export class GatewayOrders {
     const market = input.orderType === "market";
     const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: market ? null : input.price ?? null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
-    if (input.orderType === "best_limit" || (!market && (input.price === undefined || input.price <= 0))) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (input.orderType === "best_limit" || (!market && !validPrice(input.price))) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price: OrderPrice = market ? { kind: "market" } : { kind: "limit", price: input.price! };
     return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base);
   }
@@ -486,8 +480,7 @@ export class GatewayOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
-    const raised = order.side === "buy" ? (input.price - limitPrice(order.price)) * order.remainingQuantity : 0;
-    if (raised > 0 && (await this.overCash(target, order.symbol, input.price, (power) => raised > power.cashWon))) return this.rejectNow(input.commandId, target, base, "buy_over_buying_power");
+    if (!validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 

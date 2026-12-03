@@ -302,7 +302,7 @@ async fn accumulate_rules_are_kept_only_when_signed_by_a_device_key_registered_t
     let (device, stranger) = (Device::new(), Device::new());
     let mut alice = harness.login("google", "alice").await;
     let path = "/v1/documents/accumulate_rules/rule-0001";
-    assert_eq!(error_code(put(&mut alice, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(error_code(put(&mut alice, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()), "묶지 않은 기기 키는 묶고 다시 보내라고 알린다");
     assert_eq!(alice.post("/v1/device-key", &device.binding(now)).await.status(), 200);
     let stored = written(put(&mut alice, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await;
     assert_eq!(stored.version, 1);
@@ -312,17 +312,17 @@ async fn accumulate_rules_are_kept_only_when_signed_by_a_device_key_registered_t
     let refusals = [
         raised,
         signed(&device, rule("rule-0002", 100_000, expires), now),
-        signed(&stranger, rule("rule-0001", 100_000, expires), now),
         signed(&device, rule("rule-0001", 500, expires), now),
         json!({"rule": "nope"}),
     ];
     for body in refusals {
         assert_eq!(error_code(put(&mut alice, path, 1, body.clone()).await).await, (400, "invalid_request".to_owned()), "{body}");
     }
+    assert_eq!(error_code(put(&mut alice, path, 1, signed(&stranger, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()));
 
     let mut bob = harness.login("naver", "bob").await;
     assert_eq!(bob.post("/v1/device-key", &stranger.binding(now)).await.status(), 200);
-    assert_eq!(error_code(put(&mut bob, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(error_code(put(&mut bob, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()));
     written(put(&mut bob, path, 0, signed(&stranger, rule("rule-0001", 100_000, expires), now)).await).await;
 }
 
