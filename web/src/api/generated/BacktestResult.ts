@@ -5,5 +5,6 @@ import type { BacktestEquityPoint } from "./BacktestEquityPoint";
 import type { BacktestMetrics } from "./BacktestMetrics";
 import type { BacktestMonth } from "./BacktestMonth";
 import type { BacktestTrade } from "./BacktestTrade";
+import type { BacktestTradeColumns } from "./BacktestTradeColumns";
 
-export type BacktestResult = { generation: number, name: string, period: string, firstDay: string | null, lastDay: string | null, stocks: number, survivorsOnly: boolean, delisted: number, badges: Array<BacktestBadge>, params: Array<number>, metrics: BacktestMetrics, equity: Array<BacktestEquityPoint>, ghost: Array<BacktestEquityPoint>, monthly: Array<BacktestMonth>, trades: Array<BacktestTrade>, tradeCount: number, elapsedMs: number, benchmark: BacktestBenchmark | null, };
+export type BacktestResult = { generation: number, name: string, period: string, firstDay: string | null, lastDay: string | null, stocks: number, survivorsOnly: boolean, delisted: number, badges: Array<BacktestBadge>, params: Array<number>, metrics: BacktestMetrics, equity: Array<BacktestEquityPoint>, ghost: Array<BacktestEquityPoint>, monthly: Array<BacktestMonth>, trades: Array<BacktestTrade>, tradeCount: number, elapsedMs: number, benchmark: BacktestBenchmark | null, columns: BacktestTradeColumns, };
