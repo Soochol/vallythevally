@@ -1,5 +1,5 @@
 import { type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
-import { isIntraday } from "../../chart/time";
+import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
@@ -37,7 +37,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
   const narrow = useNarrowWindow(root);
   const [open, setOpen] = useState(false);
-  const folded = narrow && !pastView && isIntraday(cell.period);
+  const folded = narrow && !pastView && isPastViewPeriod(cell.period);
   if (!folded && open) setOpen(false);
   const tools = (
     <>
