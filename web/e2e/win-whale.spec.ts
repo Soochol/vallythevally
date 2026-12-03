@@ -48,10 +48,10 @@ test("고래 체결 창은 실시간 스트림·프리셋·커스텀 금액·종
   await win.getByRole("textbox", { name: "사용자 정의 최소 금액" }).fill("2억");
   await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await win.getByRole("radiogroup", { name: "뷰 모드" }).getByRole("radio", { name: "종목집계" }).click();
-  await expect(win.getByTestId("whale-rank-table").locator("tbody tr")).toHaveCount(1);
+  await win.getByRole("radiogroup", { name: "정렬" }).getByRole("radio", { name: "순매수" }).click();
+  await expect(win.getByTestId("whale-stream-table").locator("tbody tr")).toHaveCount(1);
 
-  await win.getByTestId("whale-rank-table").locator('tbody tr[data-symbol="000660"]').click();
+  await win.getByTestId("whale-stream-table").locator('tbody tr[data-symbol="000660"]').click();
   await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
 });
 
