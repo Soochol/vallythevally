@@ -7,7 +7,7 @@ import { isIndexCode } from "../../lib/symbol";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
+import { isChartLinkedToSimilar, useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { findDateIndices, isPointInsidePlot, logicalIndexAtX, xForLogicalIndex } from "./chartBridge";
 import { useSimilarWindowForCell } from "./linkedSimilar";
 import { AFTER_FLOW_BARS, applyPendingFocus, findMatchByKey } from "./navigate";
@@ -114,13 +114,19 @@ function computeAfterFlowBox(
   };
 }
 
+type LayoutWindows = ReturnType<typeof useLayoutStore.getState>["layout"]["windows"];
+
 function findActiveCaseEntry(
   windows: Record<WindowId, SimilarWindowEntry>,
-  layoutWindowIds: ReadonlySet<WindowId>,
+  layoutWindows: LayoutWindows,
   cellId: WindowId,
 ): SimilarWindowEntry | null {
+  const chart = layoutWindows.find((w) => w.id === cellId && w.kind === "chart");
+  if (!chart || chart.kind !== "chart") return null;
   for (const [id, entry] of Object.entries(windows) as [WindowId, SimilarWindowEntry][]) {
-    if (!layoutWindowIds.has(id) || !entry.session) continue;
+    if (!entry.session) continue;
+    const simWin = layoutWindows.find((w) => w.id === id && w.kind === "similar");
+    if (!simWin || simWin.kind !== "similar" || !isChartLinkedToSimilar(chart, simWin)) continue;
     if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
       return entry;
     }
@@ -141,10 +147,9 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
   const similarWindows = useSimilarStore((s) => s.windows);
   const selectMode = useSimilarStore((s) => s.selectModeByCell[cellId] ?? false);
   const simEntry = simWin ? similarWindows[simWin.id] : undefined;
-  const layoutIds = useMemo(() => new Set(layoutWindows.map((w) => w.id)), [layoutWindows]);
   const caseEntry = useMemo(
-    () => findActiveCaseEntry(similarWindows, layoutIds, cellId),
-    [similarWindows, layoutIds, cellId],
+    () => findActiveCaseEntry(similarWindows, layoutWindows, cellId),
+    [similarWindows, layoutWindows, cellId],
   );
   const drawingBusy = useDrawingSession((s) => {
     const drawing = cellDrawing(s, cellId);

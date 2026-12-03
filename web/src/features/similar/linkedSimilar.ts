@@ -26,12 +26,13 @@ export function findTargetChartForSimilar(
   const layout = useLayoutStore.getState().layout;
   const charts = chartWindows(layout);
   if (charts.length === 0) return null;
-  if (explicitCellId) {
-    const explicit = charts.find((c) => c.id === explicitCellId);
-    if (explicit) return explicit;
-  }
   const simWin = layout.windows.find((w): w is SimilarWindowState => w.id === winId && w.kind === "similar");
   const isEligible = (chart: ChartWindowState) => !simWin || isChartLinkedToSimilar(chart, simWin);
+
+  if (explicitCellId) {
+    const explicit = charts.find((c) => c.id === explicitCellId);
+    if (explicit && isEligible(explicit)) return explicit;
+  }
 
   const entry = useSimilarStore.getState().windows[winId];
   if (entry) {

@@ -390,32 +390,29 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           res.reference.bars.length === 0 && input.previewBars && input.previewBars.length > 0
             ? { ...res.reference, bars: input.previewBars, coreStartIndex: input.coreStartIndex ?? 0 }
             : res.reference;
-        const bookmarks = opts.savedBookmarks
-          ? [...opts.savedBookmarks]
-          : refine && prior
+        const bookmarks =
+          refine && prior
             ? [...prior.bookmarks]
-            : [];
+            : opts.savedBookmarks
+              ? [...opts.savedBookmarks]
+              : [];
         const newKeys = new Set<CaseKey>(res.matches.map((m) => caseKeyOf(m.code, m.end)));
         const bookmarkSet = new Set<CaseKey>(bookmarks);
         const extraMeta: Record<CaseKey, SavedExtraMeta> = {};
         const savedExtras: PatternMatchItem[] = [];
+        const addedExtra = new Set<CaseKey>();
+        const pushExtraSnapshot = (item: SavedPatternSnapshotItem) => {
+          const key = caseKeyOf(item.code, item.end);
+          if (!bookmarkSet.has(key) || newKeys.has(key) || addedExtra.has(key)) return;
+          addedExtra.add(key);
+          savedExtras.push(snapshotItemToMatch(item));
+          extraMeta[key] = { lastBarLabel: item.lastBarLabel, miniBars: item.miniBars };
+        };
         if (opts.savedSnapshot) {
-          for (const item of opts.savedSnapshot) {
-            const key = caseKeyOf(item.code, item.end);
-            if (bookmarkSet.has(key) && !newKeys.has(key)) {
-              savedExtras.push(snapshotItemToMatch(item));
-              extraMeta[key] = { lastBarLabel: item.lastBarLabel, miniBars: item.miniBars };
-            }
-          }
-        } else if (refine && prior) {
-          for (const item of prior.savedExtras) {
-            const key = caseKeyOf(item.code, item.end);
-            if (bookmarkSet.has(key) && !newKeys.has(key)) {
-              savedExtras.push(item);
-              const meta = prior.extraMeta[key];
-              if (meta) extraMeta[key] = meta;
-            }
-          }
+          for (const item of opts.savedSnapshot) pushExtraSnapshot(item);
+        }
+        if (refine && prior) {
+          for (const item of buildSavedSnapshotFromSession(prior)) pushExtraSnapshot(item);
         }
         const libId = opts.libId !== undefined ? opts.libId : refine && prior ? prior.libId : null;
         const libName = opts.libName !== undefined ? opts.libName : refine && prior ? prior.libName : null;
@@ -510,13 +507,14 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     markSaved: (winId, expectedSessionId, libId, libName, savedLastDay, savedAt) => {
-      const baseline = filterRollbackBaseline.get(winId);
-      if (baseline && baseline.sessionId === expectedSessionId) {
-        baseline.dirty = false;
-        baseline.dirtyFromOtherEdit = false;
-      }
       commit(winId, (prev) => {
         if (!prev.session || prev.session.id !== expectedSessionId) return prev;
+        const baseline = filterRollbackBaseline.get(winId);
+        if (baseline && baseline.sessionId === expectedSessionId) {
+          const filtersChanged = JSON.stringify(baseline.filters) !== JSON.stringify(prev.session.filters);
+          baseline.dirty = filtersChanged;
+          baseline.dirtyFromOtherEdit = filtersChanged;
+        }
         const nextSnapshotOf = prev.session.snapshotOf
           ? {
               id: libId,
@@ -616,7 +614,6 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
           {
             filters: nextFilters,
             refine: true,
-            savedBookmarks: session.bookmarks,
             savedSnapshot: preservedSnapshot,
           },
         );
@@ -628,7 +625,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
       set((s) => {
         const prev = entryOf(s.windows, winId);
         if (!prev.session) return s;
-        const nav: SimilarNav = key === null ? { kind: "ref" } : cellId ? { kind: "case", key, cellId } : prev.nav;
+        const nav: SimilarNav = key !== null && cellId ? { kind: "case", key, cellId } : { kind: "ref" };
         const nextWindows: Record<WindowId, SimilarWindowEntry> = {
           ...s.windows,
           [winId]: {
@@ -897,13 +894,29 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
     },
 
     reconcileWithLayout: () => {
-      const liveSimilars = useLayoutStore
-        .getState()
-        .layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar");
+      const layout = useLayoutStore.getState().layout;
+      const liveSimilars = layout.windows.filter((w): w is SimilarWindowState => w.kind === "similar");
+      const similarById = new Map(liveSimilars.map((w) => [w.id, w]));
       set((s) => {
         const pruned = pruneSelectModeByCell(s.selectModeByCell, liveSimilars);
-        if (!pruned.changed) return s;
-        return { selectModeByCell: pruned.next };
+        let windowsChanged = false;
+        const nextWindows: Record<WindowId, SimilarWindowEntry> = { ...s.windows };
+        for (const [id, entry] of Object.entries(s.windows) as [WindowId, SimilarWindowEntry][]) {
+          if (entry.nav.kind === "ref") continue;
+          const navCellId = entry.nav.cellId;
+          const simWin = similarById.get(id);
+          const chart = layout.windows.find((w) => w.id === navCellId && w.kind === "chart");
+          if (!simWin || !chart || chart.kind !== "chart" || !isChartLinkedToSimilar(chart, simWin)) {
+            nextWindows[id] = { ...entry, nav: { kind: "ref" } };
+            windowsChanged = true;
+          }
+        }
+        if (!pruned.changed && !windowsChanged) return s;
+        if (windowsChanged) scheduleActiveMirror(nextWindows);
+        return {
+          ...(pruned.changed ? { selectModeByCell: pruned.next } : {}),
+          ...(windowsChanged ? { windows: nextWindows } : {}),
+        };
       });
     },
   };

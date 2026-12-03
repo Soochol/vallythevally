@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { StrictMode } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PatternBar } from "../../api/generated/PatternBar";
@@ -93,6 +94,50 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
     await waitFor(
       () => {
         expect(searchSpy).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId("similar-ref-card")).toBeTruthy();
+      },
+      { timeout: 2000 },
+    );
+  });
+
+  it("does not cancel a manual search started during the 409 backoff window", async () => {
+    vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([]);
+    let resolveManual!: (v: PatternSimilarResponse) => void;
+    const searchSpy = vi
+      .spyOn(api, "searchSimilarPatterns")
+      .mockRejectedValueOnce(new ApiRequestError("conflict", "취소됨"))
+      .mockImplementationOnce(() => new Promise((r) => { resolveManual = r; }));
+
+    render(<SimilarWindow id={simId} />);
+    await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
+
+    const manual = useSimilarStore.getState().searchByBars(simId, {
+      code: "000660",
+      start: "2026-11-02",
+      end: "2026-11-06",
+    });
+    await new Promise((r) => setTimeout(r, 380));
+    expect(searchSpy).toHaveBeenCalledTimes(2);
+    resolveManual(sampleResponse());
+    await manual;
+    expect(useSimilarStore.getState().windows[simId]?.session).not.toBeNull();
+  });
+
+  it("recovers from an initial 409 conflict under StrictMode double-mount", async () => {
+    vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([]);
+    const strictSpy = vi
+      .spyOn(api, "searchSimilarPatterns")
+      .mockRejectedValueOnce(new ApiRequestError("conflict", "취소됨"))
+      .mockResolvedValueOnce(sampleResponse());
+
+    render(
+      <StrictMode>
+        <SimilarWindow id={simId} />
+      </StrictMode>,
+    );
+    await waitFor(
+      () => {
+        expect(strictSpy).toHaveBeenCalledTimes(2);
         expect(screen.getByTestId("similar-ref-card")).toBeTruthy();
       },
       { timeout: 2000 },

@@ -100,19 +100,19 @@ export function SimilarWindow({ id }: { id: WindowId }) {
 
   useEffect(() => {
     if (hasSession || !lastRefCode || !lastRefStart || !lastRefEnd) return;
-    const currentEntry = useSimilarStore.getState().windows[id];
-    if (currentEntry?.session || currentEntry?.status === "loading") return;
     const key = `${layoutId}:${lastRefCode}@${lastRefStart}:${lastRefEnd}`;
     if (restoredRefKey.current === key) return;
-    restoredRefKey.current = key;
-    restoreRetriesRef.current = 0;
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let unsubPending: (() => void) | null = null;
     const refToRestore = { code: lastRefCode, start: lastRefStart, end: lastRefEnd };
     const filters = lastRefFiltersRef.current ?? DEFAULT_SIMILAR_FILTERS;
 
     const attempt = async () => {
+      if (cancelled) return;
+      const before = useSimilarStore.getState().windows[id];
+      if (before?.session || before?.status === "loading" || before?.status === "error") return;
       const result = await searchByBars(id, refToRestore, { filters });
       if (cancelled || result !== null) return;
       const latest = useSimilarStore.getState().windows[id];
@@ -127,10 +127,39 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       }, 250 * restoreRetriesRef.current);
     };
 
-    void attempt();
+    const currentEntry = useSimilarStore.getState().windows[id];
+    if (currentEntry?.session || currentEntry?.status === "error") return;
+    if (currentEntry?.status === "loading") {
+      unsubPending = useSimilarStore.subscribe((s) => {
+        const next = s.windows[id];
+        if (!next || next.session || next.status === "error") {
+          unsubPending?.();
+          unsubPending = null;
+          return;
+        }
+        if (next.status === "idle") {
+          unsubPending?.();
+          unsubPending = null;
+          if (!cancelled && restoredRefKey.current !== key) {
+            restoredRefKey.current = key;
+            restoreRetriesRef.current = 0;
+            void attempt();
+          }
+        }
+      });
+    } else {
+      restoredRefKey.current = key;
+      restoreRetriesRef.current = 0;
+      void attempt();
+    }
+
     return () => {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
+      unsubPending?.();
+      if (!useSimilarStore.getState().windows[id]?.session && restoredRefKey.current === key) {
+        restoredRefKey.current = null;
+      }
     };
   }, [hasSession, id, layoutId, lastRefCode, lastRefEnd, lastRefStart, searchByBars]);
 

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
-import { DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -96,6 +96,7 @@ test("구간 선택 모드와 Shift+끌기로 검색하고 일반 끌기는 차�
 
   await page.goto("/");
   await openSimilarWindow(page);
+  await activateWindowById(page, "cell-0");
 
   const chart = page.locator('[data-cell="cell-0"]');
   await expect(page.getByTestId("chart-similar-select-toggle")).toBeVisible();
@@ -184,6 +185,7 @@ test("주봉에서 구간 선택을 시도하면 안내 토스트만 띄우고 �
 
   await page.goto("/");
   await openSimilarWindow(page);
+  await activateWindowById(page, "cell-0");
 
   await page.getByTestId("chart-similar-select-toggle").click();
   const chart = page.locator('[data-cell="cell-0"]');

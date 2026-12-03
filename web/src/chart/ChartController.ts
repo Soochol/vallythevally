@@ -273,6 +273,7 @@ export class ChartController {
   private disposed = false;
   private extensions = new Set<ChartExtension>();
   private readonly pendingDraw = new Map<UnixSeconds, Bar>();
+  private pendingViewportNotify = false;
   private frame: number | null = null;
   private legendFrame: number | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -784,6 +785,7 @@ export class ChartController {
       this.initialRange.release();
       this.ready = null;
       this.pendingDraw.clear();
+      this.pendingViewportNotify = false;
       this.onStatus({ kind: "loading" });
       this.feed.open({ symbol: view.symbol, venue: view.venue, period: view.period });
       this.fineBars.open({ symbol: view.symbol, venue: view.venue, period: view.period });
@@ -1285,6 +1287,7 @@ export class ChartController {
     this.bars = bars;
     this.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
+    this.pendingViewportNotify = false;
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
@@ -1367,8 +1370,10 @@ export class ChartController {
     if (this.realtimeLive) this.stalledAt = null;
     const tail = prev.length > 0 && isTailChange(prev, next, bar);
     if (tail) {
+      const appendedBar = next.length !== prev.length || prev[prev.length - 1]?.t !== next[next.length - 1]?.t;
       this.bars = next;
       this.pendingDraw.set(bar.t, bar);
+      if (appendedBar) this.pendingViewportNotify = true;
     } else {
       this.withDataGuard(() => {
         this.setBars(next);
@@ -1382,7 +1387,6 @@ export class ChartController {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
-    this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {
@@ -1623,11 +1627,14 @@ export class ChartController {
 
   private flushPendingDraw(): void {
     if (this.pendingDraw.size === 0) return;
+    const notifyViewport = this.pendingViewportNotify;
+    this.pendingViewportNotify = false;
     this.withDataGuard(() => {
       for (const b of this.pendingDraw.values()) updateMainBar(this.main, b);
     });
     this.pendingDraw.clear();
     this.exposeBarsToE2e();
+    if (notifyViewport) this.notifyViewport();
   }
 
   private refreshReady(): void {

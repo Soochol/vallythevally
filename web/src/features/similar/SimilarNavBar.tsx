@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
-import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
+import { isChartLinkedToSimilar, useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { useUiStore } from "../../stores/ui";
 import { formatCompactRange } from "./explain";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
@@ -14,14 +14,20 @@ interface ActiveBarTarget {
   readonly entry: SimilarWindowEntry;
 }
 
+type LayoutWindows = ReturnType<typeof useLayoutStore.getState>["layout"]["windows"];
+
 function findBarTargetForCell(
   windows: Record<WindowId, SimilarWindowEntry>,
-  layoutWindowIds: ReadonlySet<WindowId>,
+  layoutWindows: LayoutWindows,
   cellId: WindowId,
 ): ActiveBarTarget | null {
+  const chart = layoutWindows.find((w) => w.id === cellId && w.kind === "chart");
+  if (!chart || chart.kind !== "chart") return null;
   let freeFallback: ActiveBarTarget | null = null;
   for (const [id, entry] of Object.entries(windows) as [WindowId, SimilarWindowEntry][]) {
-    if (!layoutWindowIds.has(id) || !entry.session) continue;
+    if (!entry.session) continue;
+    const simWin = layoutWindows.find((w) => w.id === id && w.kind === "similar");
+    if (!simWin || simWin.kind !== "similar" || !isChartLinkedToSimilar(chart, simWin)) continue;
     if (entry.nav.kind === "case" && entry.nav.cellId === cellId) {
       return { winId: id, entry };
     }
@@ -48,10 +54,9 @@ export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
     (s) => s.pinnedTool !== null || (keepDrawing && (s.tool !== null || s.mode !== null)),
   );
 
-  const layoutIds = useMemo(() => new Set(layoutWindows.map((w) => w.id)), [layoutWindows]);
   const target = useMemo(
-    () => findBarTargetForCell(similarWindows, layoutIds, cellId),
-    [similarWindows, layoutIds, cellId],
+    () => findBarTargetForCell(similarWindows, layoutWindows, cellId),
+    [similarWindows, layoutWindows, cellId],
   );
 
   if (!target) return null;

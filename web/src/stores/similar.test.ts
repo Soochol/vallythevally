@@ -75,7 +75,13 @@ describe("similar store", () => {
     useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
     const base = structuredClone(DEFAULT_LAYOUT);
     useLayoutStore.setState({
-      layout: { ...base, windows: [...base.windows, { id: win, link: "a", kind: "similar" }] },
+      layout: {
+        ...base,
+        windows: [
+          ...base.windows.map((w) => (w.id === chart ? { ...w, link: "a" as const } : w)),
+          { id: win, link: "a", kind: "similar" },
+        ],
+      },
     });
   });
 
@@ -239,7 +245,7 @@ describe("similar store", () => {
       layout: {
         ...base,
         windows: [
-          ...base.windows,
+          ...base.windows.map((w) => (w.id === chart ? { ...w, link: "a" as const } : w)),
           { id: win, link: "a", kind: "similar" },
           { id: win2, link: "a", kind: "similar" },
         ],
@@ -466,5 +472,40 @@ describe("similar store", () => {
     } finally {
       Object.defineProperty(globalThis, "window", { value: origWindow, configurable: true });
     }
+  });
+
+  it("keeps in-flight bookmark toggles across updateFilters 200 and marks dirty when rolling back after mid-flight markSaved", async () => {
+    const spy = vi.spyOn(api, "searchSimilarPatterns");
+    spy.mockResolvedValueOnce(
+      makeResponse("005930", "2026-10-05", [
+        makeMatch("000660", "SK하이닉스", "2024-07-31", 86),
+        makeMatch("035420", "NAVER", "2026-08-27", 79),
+      ]),
+    );
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    const s0 = useSimilarStore.getState().windows[win]!.session!;
+    useSimilarStore.getState().toggleBookmark(win, "000660@2024-07-31");
+    useSimilarStore.getState().markSaved(win, s0.id, "pat-live", "라이브패턴", "2026-10-05");
+
+    let resolveFilter!: (v: PatternSimilarResponse) => void;
+    spy.mockImplementationOnce(() => new Promise((r) => { resolveFilter = r; }));
+    const p1 = useSimilarStore.getState().updateFilters(win, { dtw: true });
+    useSimilarStore.getState().toggleBookmark(win, "000660@2024-07-31");
+    useSimilarStore.getState().toggleBookmark(win, "035420@2026-08-27");
+    resolveFilter(makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]));
+    await p1;
+    const afterSuccess = useSimilarStore.getState().windows[win]!.session!;
+    expect(afterSuccess.bookmarks).toEqual(["035420@2026-08-27"]);
+    expect(afterSuccess.savedExtras.map((m) => m.code)).toContain("035420");
+
+    let rejectFilter!: (err: unknown) => void;
+    spy.mockImplementationOnce(() => new Promise((_res, rej) => { rejectFilter = rej; }));
+    const p2 = useSimilarStore.getState().updateFilters(win, { pos: true });
+    useSimilarStore.getState().markSaved(win, afterSuccess.id, "pat-live", "라이브패턴", "2026-10-05");
+    rejectFilter(new ApiRequestError("conflict", "취소됨"));
+    await p2;
+    const afterRollback = useSimilarStore.getState().windows[win]!.session!;
+    expect(afterRollback.filters.pos).toBe(false);
+    expect(afterRollback.dirty).toBe(true);
   });
 });

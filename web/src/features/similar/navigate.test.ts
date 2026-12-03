@@ -71,7 +71,12 @@ describe("similar navigate state machine", () => {
 
   beforeEach(() => {
     useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
-    useLayoutStore.setState({ layout: DEFAULT_LAYOUT, lockedWindows: [], groupSymbols: {} });
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const linkedLayout = {
+      ...base,
+      windows: base.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" as const } : w)),
+    };
+    useLayoutStore.setState({ layout: linkedLayout, lockedWindows: [], groupSymbols: {} });
     vi.restoreAllMocks();
     vi.spyOn(api, "searchSimilarPatterns").mockResolvedValue(sampleResponse());
   });
@@ -236,7 +241,15 @@ describe("similar navigate state machine", () => {
       unregister();
     }
 
-    useLayoutStore.setState({ layout: DEFAULT_LAYOUT, lockedWindows: [], groupSymbols: {} });
+    const resetBase = structuredClone(DEFAULT_LAYOUT);
+    useLayoutStore.setState({
+      layout: {
+        ...resetBase,
+        windows: resetBase.windows.map((w) => (w.kind === "chart" ? { ...w, link: "a" as const } : w)),
+      },
+      lockedWindows: [],
+      groupSymbols: {},
+    });
     const sim1 = useLayoutStore.getState().openWindow("similar")!;
     const sim2 = useLayoutStore.getState().openWindow("similar")!;
     const chart0 = chartWindows(useLayoutStore.getState().layout)[0]!;
@@ -257,5 +270,12 @@ describe("similar navigate state machine", () => {
       },
     });
     expect(findTargetChartForSimilar(sim1)).toBeNull();
+    expect(findTargetChartForSimilar(sim1, chart0.id)).toBeNull();
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toEqual({ kind: "ref" });
+
+    const symbolBefore = chartWindows(useLayoutStore.getState().layout).find((c) => c.id === chart0.id)?.symbol;
+    expect(navigateToCase(sim1, "035420@2026-08-14", chart0.id)).toBe(true);
+    expect(chartWindows(useLayoutStore.getState().layout).find((c) => c.id === chart0.id)?.symbol).toBe(symbolBefore);
+    expect(useSimilarStore.getState().windows[sim1]?.nav).toEqual({ kind: "ref" });
   });
 });
