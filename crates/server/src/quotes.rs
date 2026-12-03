@@ -9,6 +9,7 @@ use domain::{Feed, IndexCode, KstTime, Period, Price, SESSION_CLOSE, SESSION_OPE
 use crate::api;
 use crate::bars::{BarError, BarService};
 use crate::http::{ApiFailure, Lookup};
+use crate::market::expected_history::CallAuctionKind;
 use crate::market::venue_volume::DayVolumes;
 use crate::market_source::stream::Exchange;
 use crate::market_source::{MarketFeature, MarketSource, Priority, SourceError};
@@ -162,6 +163,7 @@ pub fn expected(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, vol
 }
 
 const NXT_PRE_OPEN: u32 = 8 * 3600;
+const KRX_OPEN_AUCTION_START: u32 = 8 * 3600 + 30 * 60;
 const KRX_OPEN: u32 = 8 * 3600 + 50 * 60;
 const KRX_OPEN_END: u32 = 9 * 3600;
 const BOTH_OPEN: u32 = 9 * 3600 + 30;
@@ -170,16 +172,19 @@ const NXT_AFTER_OPEN: u32 = 15 * 3600 + 30 * 60;
 const KRX_CLOSE_TAIL_END: u32 = 15 * 3600 + 31 * 60;
 const NXT_AFTER_BOTH_OPEN: u32 = 15 * 3600 + 40 * 60;
 
-pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool) -> Option<u8> {
+pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool) -> Option<CallAuctionKind> {
     let secs = at.secs();
-    if (KRX_OPEN..KRX_OPEN_END).contains(&secs) && matches!(venue, Venue::Krx | Venue::Combined) {
-        return Some(0);
+    if venue == Venue::Krx && (KRX_OPEN_AUCTION_START..KRX_OPEN_END).contains(&secs) {
+        return Some(CallAuctionKind::Opening);
+    }
+    if venue == Venue::Combined && (KRX_OPEN..KRX_OPEN_END).contains(&secs) {
+        return Some(CallAuctionKind::Opening);
     }
     if (KRX_CLOSING_AUCTION..NXT_AFTER_OPEN).contains(&secs) && matches!(venue, Venue::Krx | Venue::Combined) {
-        return Some(1);
+        return Some(CallAuctionKind::Closing);
     }
     if (NXT_AFTER_OPEN..NXT_AFTER_BOTH_OPEN).contains(&secs) && nxt_enabled && matches!(venue, Venue::Nxt | Venue::Combined) {
-        return Some(2);
+        return Some(CallAuctionKind::NxtAfter);
     }
     None
 }
@@ -336,16 +341,20 @@ mod tests {
     }
 
     #[test]
-    fn call_auction_window_includes_1530_to_1540_for_nxt_and_combined_only_when_nxt_enabled() {
+    fn call_auction_window_includes_0830_for_krx_and_1530_to_1540_for_nxt_and_combined_only_when_nxt_enabled() {
         let tod = |h, m, s| TimeOfDay::hms(h, m, s).unwrap();
-        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Krx, true), Some(0));
-        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Combined, true), Some(0));
+        assert_eq!(call_auction_window(tod(8, 29, 59), Venue::Krx, true), None);
+        assert_eq!(call_auction_window(tod(8, 30, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, true), None);
+        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
+        assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Combined, true), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Nxt, true), None);
-        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Krx, true), Some(1));
-        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Combined, true), Some(1));
+        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Krx, true), Some(CallAuctionKind::Closing));
+        assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Combined, true), Some(CallAuctionKind::Closing));
         assert_eq!(call_auction_window(tod(15, 25, 0), Venue::Nxt, true), None);
-        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Nxt, true), Some(2));
-        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, true), Some(2));
+        assert_eq!(call_auction_window(tod(15, 30, 0), Venue::Nxt, true), Some(CallAuctionKind::NxtAfter));
+        assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, true), Some(CallAuctionKind::NxtAfter));
         assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Krx, true), None);
         assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Combined, false), None);
         assert_eq!(call_auction_window(tod(15, 35, 0), Venue::Nxt, false), None);
