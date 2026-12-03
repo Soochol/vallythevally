@@ -316,6 +316,12 @@ export const WalletIcon = ({ size = 16 }: P) => (
 );
 export const ExternalLinkIcon = ({ size = 16 }: P) => <Icon size={size} path="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M13.5 4H20v6.5M20 4l-9 9" />;
 export const CollapseIcon = ({ size = 16 }: P) => <Icon size={size} path="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5" />;
+export const PinIcon = ({ size = 14, filled = false }: P & { filled?: boolean }) => (
+  <Icon size={size}>
+    <path d="M12 17v5" />
+    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" fill={filled ? "currentColor" : "none"} />
+  </Icon>
+);
 export const DockIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <rect x="3" y="4" width="18" height="16" rx="2" />

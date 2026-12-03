@@ -1,14 +1,17 @@
 import { chartWindows, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
-import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon } from "../icons";
+import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon, PinIcon } from "../icons";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
 
-type HeaderProps = { window: WindowState } & ({ action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never } | { action?: never; maximized: boolean; onMaximize(): void });
+type HeaderProps = { window: WindowState } & (
+  | { action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never; alwaysOnTop?: never; onToggleAlwaysOnTop?: never }
+  | { action?: never; maximized: boolean; onMaximize(): void; alwaysOnTop: boolean; onToggleAlwaysOnTop(): void }
+);
 
-export function WindowHeader({ window, maximized, onMaximize, action }: HeaderProps) {
+export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onToggleAlwaysOnTop, action }: HeaderProps) {
   const alone = useLayoutStore((s) => window.kind === "chart" && chartWindows(s.layout).length <= 1);
   const name = useWindowName(window);
   const showChartControls = window.kind === "chart";
@@ -19,7 +22,14 @@ export function WindowHeader({ window, maximized, onMaximize, action }: HeaderPr
       {window.kind === "screener" && <ScreenerBadge id={window.id} />}
       <IntegratedBadge id={window.id} kind={window.kind} />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}
-        {action ? <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button> : <button type="button" className="window-action" aria-label={`${name} ${maximized ? "원래 크기로" : "크게 보기"}`} title={maximized ? "원래 크기로" : "크게 보기"} aria-pressed={maximized} onClick={onMaximize}>{maximized ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}</button>}
+        {action ? (
+          <button type="button" className="window-action" aria-label={`${name} 붙이기`} title="붙이기" onClick={action.run}><DockIcon size={14} /></button>
+        ) : (
+          <>
+            <button type="button" className="window-action" aria-label={`${name} ${alwaysOnTop ? "항상 위 해제" : "항상 위"}`} title={alwaysOnTop ? "항상 위 해제" : "항상 위"} aria-pressed={alwaysOnTop} onClick={onToggleAlwaysOnTop}><PinIcon size={14} filled={alwaysOnTop} /></button>
+            <button type="button" className="window-action" aria-label={`${name} ${maximized ? "원래 크기로" : "크게 보기"}`} title={maximized ? "원래 크기로" : "크게 보기"} aria-pressed={maximized} onClick={onMaximize}>{maximized ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}</button>
+          </>
+        )}
         <button type="button" className="window-action" aria-label={`${name} 닫기`} title={alone ? LAST_CHART_REASON : `${name} 닫기`} disabled={alone} onClick={() => closeWindow(window.id, name)}><CloseIcon size={14} /></button>
       </span>
     </>
