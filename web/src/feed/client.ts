@@ -1,3 +1,5 @@
+import type { FeedFrame } from "../api/generated/contract/FeedFrame";
+import { nextFeedCache } from "./hub";
 import { type HubEvent, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface WorkerLink {
@@ -15,6 +17,10 @@ export interface PageLife {
 interface Want {
   readonly ref: StreamRef;
   readonly handlers: Set<(event: HubEvent) => void>;
+  subscribed: boolean;
+  rejected: Extract<HubEvent, { type: "rejected" }> | null;
+  link: Extract<HubEvent, { type: "link" }> | null;
+  snapshot: FeedFrame | null;
 }
 
 export class HubFeed {
@@ -36,6 +42,7 @@ export class HubFeed {
     });
     page.onLeave(() => {
       this.gone = true;
+      this.clearCache();
       worker.post({ type: "bye" });
     });
     page.every(() => {
@@ -46,11 +53,15 @@ export class HubFeed {
 
   subscribe(ref: StreamRef, handler: (event: HubEvent) => void): () => void {
     const id = streamId(ref);
-    const want = this.wants.get(id) ?? { ref, handlers: new Set() };
+    const want = this.wants.get(id) ?? { ref, handlers: new Set(), subscribed: false, rejected: null, link: null, snapshot: null };
     const fresh = want.handlers.size === 0;
     want.handlers.add(handler);
     this.wants.set(id, want);
-    if (fresh) this.postState();
+    if (fresh) {
+      this.postState();
+    } else {
+      this.replay(want, handler);
+    }
     return () => {
       if (!want.handlers.delete(handler) || want.handlers.size > 0) return;
       this.wants.delete(id);
@@ -64,16 +75,50 @@ export class HubFeed {
     return () => this.socketWatchers.delete(listener);
   }
 
+  private replay(want: Want, handler: (event: HubEvent) => void): void {
+    if (want.rejected !== null && want.handlers.has(handler)) handler(want.rejected);
+    if (want.subscribed && want.handlers.has(handler)) handler({ type: "subscribed", stream: want.ref });
+    if (want.snapshot !== null && want.handlers.has(handler)) handler({ type: "frame", stream: want.ref, frame: want.snapshot });
+    if (want.link !== null && !want.link.live && want.handlers.has(handler)) handler(want.link);
+  }
+
+  private clearCache(): void {
+    for (const want of this.wants.values()) {
+      want.subscribed = false;
+      want.rejected = null;
+      want.link = null;
+      want.snapshot = null;
+    }
+  }
+
   private postState(): void {
     if (this.gone) return;
-    this.worker.post({ type: "state", visible: this.page.visible(), wants: [...this.wants.values()].map((want) => want.ref) });
+    const visible = this.page.visible();
+    if (!visible) this.clearCache();
+    this.worker.post({ type: "state", visible, wants: [...this.wants.values()].map((want) => want.ref) });
   }
 
   private onWorker(message: WorkerMessage): void {
     switch (message.type) {
       case "event": {
         const want = this.wants.get(streamId(message.event.stream));
-        if (want) for (const handler of [...want.handlers]) handler(message.event);
+        if (!want) return;
+        const { event } = message;
+        if (event.type === "subscribed") {
+          want.subscribed = true;
+          want.rejected = null;
+          if (want.link && !want.link.live) want.link = null;
+        } else if (event.type === "rejected") {
+          want.subscribed = false;
+          want.rejected = event;
+          want.snapshot = null;
+        } else if (event.type === "link") {
+          want.link = event;
+        } else if (event.type === "frame") {
+          const body = nextFeedCache(want.snapshot?.body ?? null, event.frame);
+          want.snapshot = { ...event.frame, kind: "snapshot", body };
+        }
+        for (const handler of [...want.handlers]) handler(event);
         return;
       }
       case "need_ticket":
@@ -86,6 +131,12 @@ export class HubFeed {
         });
         return;
       case "socket":
+        if (!message.open) {
+          for (const want of this.wants.values()) {
+            want.subscribed = false;
+            want.snapshot = null;
+          }
+        }
         if (this.socketOpen === message.open) return;
         this.socketOpen = message.open;
         for (const listener of this.socketWatchers) listener(message.open);

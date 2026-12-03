@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { TradeTape } from "../../api/generated/TradeTape";
@@ -61,6 +62,7 @@ export function useTradeTape(
   const [historyDone, setHistoryDone] = useState(false);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
   const [linkLive, setLinkLive] = useState(true);
+  const [downReason, setDownReason] = useState<FeedCloseReason | null>(null);
   const [socketOpen, setSocketOpen] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const wasEnabled = useRef(enabled);
@@ -78,6 +80,7 @@ export function useTradeTape(
     setHistoryDone(false);
     setRejected(null);
     setLinkLive(true);
+    setDownReason(null);
   }
 
   useEffect(() => {
@@ -92,21 +95,26 @@ export function useTradeTape(
       setHistoryDone(false);
       setRejected(null);
       setLinkLive(true);
+      setDownReason(null);
     }
     const nowSeconds = () => Date.now() / 1000;
     const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
       if (event.type === "feed_trades") {
         setLinkLive(true);
+        setDownReason(null);
         dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
       } else if (event.type === "feed_link") {
         setLinkLive(event.live);
+        setDownReason(event.live ? null : (event.reason ?? null));
         dispatch({ type: "link", live: event.live, at: event.at });
       } else if (event.type === "resync") {
         setRejected(null);
+        setDownReason(null);
         dispatch({ type: "resync", at: nowSeconds() });
       } else if (event.type === "feed_subscribed") {
         setLinkLive(true);
+        setDownReason(null);
         setRejected(null);
       } else if (event.type === "sub_error") {
         setRejected(event.code);
@@ -170,5 +178,5 @@ export function useTradeTape(
 
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
-  return { state, dispatch, history, historyDone, rejected, connected, downSince, retry };
+  return { state, dispatch, history, historyDone, rejected, connected, downSince, downReason: linkLive ? null : downReason, retry };
 }

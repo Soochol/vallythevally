@@ -44,8 +44,8 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     [settings, setSettings],
   );
   const feedStatus = useMemo(
-    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince }),
-    [feed.connected, feed.rejected, market.downSince],
+    () => ({ connected: feed.connected, rejected: feed.rejected, downSince: market.downSince, downReason: feed.downReason }),
+    [feed.connected, feed.rejected, market.downSince, feed.downReason],
   );
 
   const ladder = (() => {

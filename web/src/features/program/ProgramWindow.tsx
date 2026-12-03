@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { ProgramTradeTimeline } from "../../api/generated/ProgramTradeTimeline";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -45,6 +46,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
   const showFreshLive = useCallback(() => foldHeld((state) => (state.shownUntilHistory === null ? state : { ...state, shownUntilHistory: null })), [foldHeld]);
   const [rejected, setRejected] = useState<SubErrorCode | null>(null);
   const [linkLive, setLinkLive] = useState(true);
+  const [downReason, setDownReason] = useState<FeedCloseReason | null>(null);
   const [socketOpen, setSocketOpen] = useState(true);
   const resetKey = useRef(`${code}:${today}:${sourceRevision}`);
   const wasActive = useRef(active);
@@ -55,6 +57,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       foldHeld(() => EMPTY_PROGRAM_HELD);
       setRejected(null);
       setLinkLive(true);
+      setDownReason(null);
     }
     if (!active) {
       wasActive.current = false;
@@ -65,25 +68,30 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       foldHeld((state) => ({ live: EMPTY_PROGRAM_LIVE, shownUntilHistory: state.shownUntilHistory ?? state.live }));
       setRejected(null);
       setLinkLive(true);
+      setDownReason(null);
     }
     let sawRow = false;
     const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
         setLinkLive(true);
+        setDownReason(null);
         if (kstDateOf(m.row.t * 1000) !== today) return;
         sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
       } else if (m.type === "feed_subscribed") {
         setLinkLive(true);
+        setDownReason(null);
         setRejected(null);
       } else if (m.type === "sub_error") {
         setRejected(m.code);
       } else if (m.type === "feed_link") {
         setLinkLive(m.live);
+        setDownReason(m.live ? null : (m.reason ?? null));
         if (!m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
       } else if (m.type === "resync") {
         setRejected(null);
+        setDownReason(null);
         if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
       }
     });
@@ -94,7 +102,7 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
   }, [code, today, sourceRevision, active, fold, foldHeld]);
   const connected = linkLive && socketOpen;
   const downSince = useFeedDownSince(connected);
-  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, showFreshLive };
+  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, downReason: linkLive ? null : downReason, showFreshLive };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
@@ -228,7 +236,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     refetchOnWindowFocus: false,
   });
 
-  const { live, connected, rejected, downSince, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
+  const { live, connected, rejected, downSince, downReason, showFreshLive } = useLiveProgram(code, today, sourceRevision, liveActive);
   const prevLiveActive = useRef(liveActive);
   const resumeRun = useRef(0);
   useEffect(() => {
@@ -241,7 +249,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (!liveActive) resumeRun.current += 1;
     prevLiveActive.current = liveActive;
   }, [liveActive, history.refetch, showFreshLive]);
-  const feedStatus = { connected, rejected, downSince };
+  const feedStatus = { connected, rejected, downSince, downReason };
   const hasLive = live.latest !== null;
   const historyDate = history.data?.date ?? null;
   const isFallbackHistory = historyDate !== null && historyDate !== today;

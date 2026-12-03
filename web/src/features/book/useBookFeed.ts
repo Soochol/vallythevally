@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getJson } from "../../api/http";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -19,6 +20,7 @@ export interface BookFeed {
   readonly previousClose: number | null;
   readonly dayPrices: DayPrices;
   readonly connected: boolean;
+  readonly downReason: FeedCloseReason | null;
   readonly rejected: SubErrorCode | null;
   readonly snapshotFailed: boolean;
   readonly retry: () => void;
@@ -31,11 +33,12 @@ interface Live {
   readonly book: BookState;
   readonly afterHours: AfterHoursState | null;
   readonly linkLive: boolean;
+  readonly downReason: FeedCloseReason | null;
   readonly socketOpen: boolean;
   readonly rejected: SubErrorCode | null;
 }
 
-const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, socketOpen, rejected: null });
+const fresh = (code: SymbolCode, venue: Venue, epoch: number, socketOpen: boolean): Live => ({ code, venue, epoch, book: EMPTY_BOOK, afterHours: null, linkLive: true, downReason: null, socketOpen, rejected: null });
 
 interface Shown {
   readonly code: SymbolCode;
@@ -64,10 +67,10 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     const stopBook = marketSocket.subscribeFeed({ symbol: code, kind: "book", venue }, (m) => {
       if (m.type === "feed_book") update((state) => ({ ...state, book: acceptLive(state.book, m.book) }));
       else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
-      else if (m.type === "feed_subscribed") update((state) => ({ ...state, linkLive: true, rejected: null }));
-      else if (m.type === "feed_link") update((state) => ({ ...state, linkLive: m.live }));
+      else if (m.type === "feed_subscribed") update((state) => ({ ...state, linkLive: true, downReason: null, rejected: null }));
+      else if (m.type === "feed_link") update((state) => ({ ...state, linkLive: m.live, downReason: m.live ? null : (m.reason ?? null) }));
       else if (m.type === "sub_error") update((state) => ({ ...state, rejected: m.code }));
-      else if (m.type === "resync") update((state) => ({ ...state, rejected: null }));
+      else if (m.type === "resync") update((state) => ({ ...state, downReason: null, rejected: null }));
     });
     return () => {
       stopWatch();
@@ -106,6 +109,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     previousClose: summary.data?.previousClose ?? null,
     dayPrices,
     connected: current.socketOpen && current.linkLive,
+    downReason: current.linkLive ? null : current.downReason,
     rejected: current.rejected,
     snapshotFailed: snapshot.isError && current.book.phase === "empty",
     retry: () => { void snapshot.refetch(); },

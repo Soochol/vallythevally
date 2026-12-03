@@ -61,7 +61,6 @@ interface RowProps {
   onClearMarks(): void;
   onSend(row: SnapshotRow): void;
   onMenu(code: SymbolCode, x: number, y: number): void;
-  onRemove(code: SymbolCode, name: string): void;
   onReorderSymbol(code: SymbolCode, targetCode: SymbolCode, after: boolean): void;
   onTransferStock(fromId: string, code: SymbolCode, copy: boolean, targetCode: SymbolCode, after: boolean): void;
   onStockDragChange?(dragging: boolean): void;
@@ -97,7 +96,6 @@ export const ListRow = memo(function ListRow({
   onClearMarks,
   onSend,
   onMenu,
-  onRemove,
   onReorderSymbol,
   onTransferStock,
   onStockDragChange,
@@ -136,7 +134,7 @@ export const ListRow = memo(function ListRow({
         aria-haspopup="menu"
         aria-keyshortcuts="Shift+F10"
         onClick={(event) => {
-          if ((event.target as Element).closest(".hm-list-rm, .hm-list-row-more")) return;
+          if ((event.target as Element).closest(".hm-list-row-more")) return;
           onSend(row);
         }}
         onContextMenu={(event) => {
@@ -156,7 +154,7 @@ export const ListRow = memo(function ListRow({
           onMenu(row.code, box.x, box.bottom);
         }}
         onDragStart={(event) => {
-          if ((event.target as Element).closest(".hm-list-rm, .hm-list-row-more")) {
+          if ((event.target as Element).closest(".hm-list-row-more")) {
             event.preventDefault();
             return;
           }
@@ -233,20 +231,7 @@ export const ListRow = memo(function ListRow({
             </span>
           </>
         )}
-        {desktop ? (
-          <button
-            type="button"
-            className="hm-list-rm"
-            aria-label={`${row.name} 빼기`}
-            title="이 테마에서 빼기"
-            onClick={(event) => {
-              event.stopPropagation();
-              onRemove(row.code, row.name);
-            }}
-          >
-            <CloseIcon size={11} />
-          </button>
-        ) : (
+        {!desktop && (
           <button
             type="button"
             className="hm-list-row-more"
@@ -485,7 +470,6 @@ const ListGroup = memo(function ListGroup({
   }, []);
 
   const sendRow = useCallback((row: SnapshotRow) => send({ code: row.code, name: row.name }), [send]);
-  const removeRow = useCallback((code: SymbolCode, name: string) => edit.removeSymbol(section.key, code, name), [edit, section.key]);
   const reorderRow = useCallback((code: SymbolCode, targetCode: SymbolCode, after: boolean) => edit.reorderSymbol(section.key, code, targetCode, after), [edit, section.key]);
   const transferRow = useCallback((fromId: string, code: SymbolCode, copy: boolean, targetCode: SymbolCode, after: boolean) => {
     edit.transferStock(fromId, section.key, code, { copy, targetCode, after });
@@ -768,7 +752,6 @@ const ListGroup = memo(function ListGroup({
                   onClearMarks={clearMarks}
                   onSend={sendRow}
                   onMenu={openMenu}
-                  onRemove={removeRow}
                   onReorderSymbol={reorderRow}
                   onTransferStock={transferRow}
                   onStockDragChange={onStockDragChange}

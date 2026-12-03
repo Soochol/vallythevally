@@ -78,6 +78,8 @@ const badCanvases: [string, unknown][] = [
   ["배열 rects", { ...canvas, rects: [] }],
   ["문자열이 아닌 order", { ...canvas, order: ["c1", 2] }],
   ["order 없음", { rects: canvas.rects }],
+  ["문자열이 아닌 alwaysOnTop", { ...canvas, alwaysOnTop: ["c1", 2] }],
+  ["배열이 아닌 alwaysOnTop", { ...canvas, alwaysOnTop: "c1" }],
 ];
 
 test.each(badCanvases)("canvas의 %s는 canvas만 버리고 dock은 남긴다", (_, bad) => {
@@ -99,6 +101,16 @@ test("둘 다 틀리면 둘 다 버리고 한 번에 남긴다", () => {
   expect(parsePlacement({ v: 1, dock: { root: group("a", []), floats: [] }, canvas: { rects: {}, order: null } })).toEqual({ v: 1, dock: null, canvas: null });
   expect(warn).toHaveBeenCalledOnce();
   expect(warn.mock.calls[0]?.[0]).toContain("dock, canvas");
+});
+
+test("canvas의 alwaysOnTop은 비어 있지 않으면 보존하고 비어 있으면 생략한다", () => {
+  const warn = silence();
+  const pinned = { v: 1, dock: null, canvas: { ...canvas, alwaysOnTop: ["c1"] } };
+  expect(JSON.parse(JSON.stringify(parsePlacement(pinned)))).toEqual(pinned);
+  const empty = parsePlacement({ v: 1, dock: null, canvas: { ...canvas, alwaysOnTop: [] } });
+  expect(empty.canvas).toEqual(canvas);
+  expect(Object.hasOwn(empty.canvas!, "alwaysOnTop")).toBe(false);
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test("JSON의 __proto__ 키도 창 자리 하나로 읽는다", () => {

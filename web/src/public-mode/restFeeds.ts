@@ -293,6 +293,11 @@ export function restWatchRoute(deps: PollDeps = browserPollDeps): WatchRoute {
       stops = [];
       for (let at = 0; at < symbols.length; at += QUOTES_MAX_SYMBOLS) stops.push(startRestPoll(deps, quotesSpec(symbols.slice(at, at + QUOTES_MAX_SYMBOLS), venue, emit)));
     },
+    stop: () => {
+      watched = "";
+      for (const stop of stops) stop();
+      stops = [];
+    },
   };
 }
 

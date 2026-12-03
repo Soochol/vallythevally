@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use feed_hub::DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT;
 use feed_hub::node::{NodeSettings, parse_env_file};
 use feed_ingest::KeyRole;
 
@@ -31,9 +32,22 @@ fn error(values: &HashMap<String, String>) -> String {
 #[test]
 fn a_node_reads_its_hub_ticket_key_and_kiwoom_key_pool() {
     let settings = NodeSettings::from_values(&values(serde_json::json!([key("live-1", "kiwoom", "live", 100), key("spare-1", "kiwoom", "spare", 100)]))).unwrap();
-    assert_eq!((settings.hub.0, settings.bind.to_string()), (2, "127.0.0.1:8792".to_owned()));
+    assert_eq!((settings.hub.0, settings.bind.to_string(), settings.max_connections_per_account), (2, "127.0.0.1:8792".to_owned(), DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT));
     assert_eq!(settings.keys.iter().map(|key| (key.spec.name.0.as_str(), key.spec.role)).collect::<Vec<_>>(), vec![("live-1", KeyRole::Live), ("spare-1", KeyRole::Spare)]);
     assert_eq!(settings.keys[0].app_secret.expose(), APP_SECRET);
+
+    let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+    custom.insert("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT".to_owned(), "12".to_owned());
+    assert_eq!(NodeSettings::from_values(&custom).unwrap().max_connections_per_account, 12);
+}
+
+#[test]
+fn invalid_account_connection_limits_are_refused() {
+    for bad in ["0", "-1", "abc"] {
+        let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+        custom.insert("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT".to_owned(), bad.to_owned());
+        assert!(error(&custom).contains("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT"), "{bad}");
+    }
 }
 
 #[test]

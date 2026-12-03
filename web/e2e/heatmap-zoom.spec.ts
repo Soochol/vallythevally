@@ -115,7 +115,9 @@ test("확대 화면 옆 목록에서 종목을 빼면 지도에서도 사라지�
   await expect(zoom.locator('.hm-tile[data-code="000660"]')).toBeVisible();
   const sideRow = zoom.locator('.hm-list-row[data-code="000660"]');
   await sideRow.hover();
-  await sideRow.getByRole("button", { name: "SK하이닉스 빼기" }).click();
+  await expect(sideRow.locator(".hm-list-rm")).toHaveCount(0);
+  await sideRow.click({ button: "right" });
+  await page.getByRole("menu", { name: "SK하이닉스 칸 동작" }).getByRole("menuitem", { name: "이 테마에서 빼기" }).click();
   await expect(zoom.locator('.hm-tile[data-code="000660"]')).toHaveCount(0);
   await expect(zoom.locator('.hm-list-row[data-code="000660"]')).toHaveCount(0);
 

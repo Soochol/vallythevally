@@ -1,10 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
+use contract::feed::{ViDirection as ContractViDirection, ViMarket as ContractViMarket, ViRow};
+use contract::ingest::MarketData;
 use domain::{KstDate, KstTime, StockCode, Symbol, TimeOfDay, Venue, resolve_trade_time};
+use server::api;
 use server::market::vi::{BaseAfterRelease, ViBoard};
 use server::market_source::stream::{BookSnapshot, Exchange, ExpectedQuote, ExpectedTrade};
-use server::market_source::vi::{ViMarket, ViSignal};
+use server::market_source::vi::{ViAlert, ViMarket, ViSignal};
 use server::quotes;
 
 const BOOK_VENUES: [Venue; 3] = [Venue::Combined, Venue::Krx, Venue::Nxt];
@@ -17,7 +20,7 @@ impl NxtListing {
         *self.0.write().expect("NXT 목록 잠금") = listed.into_iter().collect();
     }
 
-    fn contains(&self, code: StockCode) -> bool {
+    pub fn contains(&self, code: StockCode) -> bool {
         self.0.read().expect("NXT 목록 잠금").contains(&code)
     }
 }
@@ -41,21 +44,74 @@ fn vi_market_matches_venue(market: ViMarket, venue: Venue) -> bool {
     }
 }
 
+fn won_f64(price: f64) -> u32 {
+    if !price.is_finite() || price <= 0.0 {
+        0
+    } else if price >= f64::from(u32::MAX) {
+        u32::MAX
+    } else {
+        price.round() as u32
+    }
+}
+
+fn vi_row_from_state(state: api::ViState) -> ViRow {
+    ViRow {
+        code: state.symbol.0,
+        market: match state.market {
+            api::ViMarket::Krx => ContractViMarket::Krx,
+            api::ViMarket::Nxt => ContractViMarket::Nxt,
+        },
+        active: state.active,
+        direction: state.direction.map(|direction| match direction {
+            api::ViDirection::Up => ContractViDirection::Up,
+            api::ViDirection::Down => ContractViDirection::Down,
+        }),
+        trigger_price: state.trigger_price.map(won_f64),
+        base: state.base.map(won_f64),
+        triggered_at_ms: state.triggered_at.map(|at| at.0.saturating_mul(1000)),
+        released_at_ms: state.released_at.map(|at| at.0.saturating_mul(1000)),
+    }
+}
+
 impl ExpectedCarry {
     pub fn new(listing: NxtListing) -> ExpectedCarry {
         ExpectedCarry { listing, ..ExpectedCarry::default() }
     }
 
-    fn settle(&mut self, now: KstTime) {
+    fn vi_row(&self, code: StockCode, market: ViMarket) -> Option<ViRow> {
+        self.vi.state(code, market).map(vi_row_from_state)
+    }
+
+    fn vi_rows(&self) -> Vec<ViRow> {
+        self.vi.states().into_iter().map(vi_row_from_state).collect()
+    }
+
+    pub fn vi_snapshot(&mut self, now: KstTime) -> MarketData {
+        let _ = self.settle(now);
+        MarketData::Vi { reset: true, rows: self.vi_rows() }
+    }
+
+    pub fn settle(&mut self, now: KstTime) -> Option<MarketData> {
         let today = now.kst_date();
-        if self.day != Some(today) {
-            self.day = Some(today);
-            self.vi.clear();
-            self.last_expected.clear();
-            self.last_books.clear();
-            self.last_fill.clear();
+        match self.day {
+            Some(day) if day != today => {
+                self.day = Some(today);
+                self.vi.clear();
+                self.last_expected.clear();
+                self.last_books.clear();
+                self.last_fill.clear();
+                self.nxt_seen.clear();
+                return Some(MarketData::Vi { reset: true, rows: Vec::new() });
+            }
+            None => self.day = Some(today),
+            Some(_) => {}
         }
-        self.vi.expire(now);
+        let expired = self.vi.expire(now);
+        if expired.is_empty() {
+            return None;
+        }
+        let rows = expired.into_iter().filter_map(|(code, market)| self.vi_row(code, market)).collect();
+        Some(MarketData::Vi { reset: false, rows })
     }
 
     fn nxt_enabled(&self, code: StockCode) -> bool {
@@ -68,7 +124,6 @@ impl ExpectedCarry {
     }
 
     pub fn on_tick(&mut self, code: StockCode, exchange: Option<Exchange>, hhmmss: TimeOfDay, received_at: KstTime) {
-        self.settle(received_at);
         let Ok(at) = resolve_trade_time(received_at, hhmmss) else { return };
         if let Some(exchange) = exchange {
             if exchange == Exchange::Nxt {
@@ -78,20 +133,25 @@ impl ExpectedCarry {
         }
     }
 
-    pub fn on_vi(&mut self, signal: &ViSignal, received_at: KstTime) {
-        self.settle(received_at);
-        match signal {
-            ViSignal::Alert(alert) => {
-                self.vi.apply_alert(alert, received_at, BaseAfterRelease::Unknown);
-            }
-            ViSignal::Reading(reading) => {
-                self.vi.apply_reading(reading, received_at);
-            }
+    pub fn on_vi(&mut self, signal: &ViSignal, received_at: KstTime) -> Option<MarketData> {
+        let changed = match signal {
+            ViSignal::Alert(alert) => self.vi.apply_alert(alert, received_at, BaseAfterRelease::Unknown).then_some((alert.code, alert.market)),
+            ViSignal::Reading(reading) => self.vi.apply_reading(reading, received_at).then_some((reading.code, ViMarket::Krx)),
+        };
+        let (code, market) = changed?;
+        let row = self.vi_row(code, market)?;
+        Some(MarketData::Vi { reset: false, rows: vec![row] })
+    }
+
+    pub fn on_vi_history(&mut self, alerts: &[ViAlert], now: KstTime) -> MarketData {
+        let _ = self.settle(now);
+        for alert in alerts {
+            self.vi.apply_alert(alert, now, BaseAfterRelease::Unknown);
         }
+        self.vi_snapshot(now)
     }
 
     pub fn on_book(&mut self, book: &BookSnapshot, received_at: KstTime) -> BookSnapshot {
-        self.settle(received_at);
         let Symbol::Stock(code) = book.symbol else { return *book };
         if book.venue == Venue::Nxt && book.asks.iter().chain(&book.bids).any(Option::is_some) {
             self.nxt_seen.insert(code);
@@ -133,7 +193,6 @@ impl ExpectedCarry {
     }
 
     pub fn on_expected(&mut self, quote: &ExpectedQuote, received_at: KstTime) -> Vec<(BookSnapshot, KstTime)> {
-        self.settle(received_at);
         let Ok(at) = resolve_trade_time(received_at, quote.hhmmss) else { return Vec::new() };
         let Symbol::Stock(code) = quote.symbol else { return Vec::new() };
         let nxt_enabled = self.nxt_enabled(code);

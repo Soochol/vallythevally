@@ -12,6 +12,7 @@ import { useFeedLink } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
 import { useVenue } from "../../stores/ui";
 import { useBookFeed } from "../book/useBookFeed";
+import { feedDownText } from "../market-window/feedStatus";
 import { CloseIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
@@ -150,6 +151,7 @@ function TapeCard({
   const askTotal = view?.totalAsk ?? 0;
   const bidTotal = view?.totalBid ?? 0;
   const ratio = askTotal > 0 ? (bidTotal / askTotal) * 100 : null;
+  const disconnectedText = feed.downReason === "connection_limit" ? feedDownText(null, feed.downReason) : "실시간 끊김";
 
   return (
     <div ref={cardRef} className="tm-card" data-testid={`tape-card-${code}`}>
@@ -179,7 +181,7 @@ function TapeCard({
         </div>
       )}
       {!feed.connected && (asks.length > 0 || bids.length > 0) && (
-        <div className="tm-limit" data-testid={`tape-disconnected-${code}`}>실시간 끊김</div>
+        <div className="tm-limit" data-testid={`tape-disconnected-${code}`}>{disconnectedText}</div>
       )}
       <div className="tm-book">
         {asks.length === 0 && bids.length === 0 ? (
@@ -189,7 +191,7 @@ function TapeCard({
               <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
             </div>
           ) : !feed.connected ? (
-            <div className="tm-book-empty" data-testid={`tape-disconnected-${code}`}>실시간 끊김</div>
+            <div className="tm-book-empty" data-testid={`tape-disconnected-${code}`}>{disconnectedText}</div>
           ) : feed.rejected !== null && feed.rejected !== "realtime_limit" ? (
             <div className="tm-book-empty">{tapeRejectedMessage(feed.rejected)}</div>
           ) : (

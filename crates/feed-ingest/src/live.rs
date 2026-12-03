@@ -1,26 +1,42 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use contract::ingest::DemandKey;
 use server::clock::Clock;
 use server::kiwoom::rest::KiwoomRest;
 use server::kiwoom::stream::KiwoomStream;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinHandle;
 
-use crate::broker::{BarWants, StreamSession, forward, serves};
+use crate::broker::{BarWants, Normalizer, StreamSession, forward, serves};
 use crate::engine::{KeySession, SessionEvent, SessionFactory};
 use crate::expected::NxtListing;
+use crate::listing;
 use crate::pool::{KeyName, KeySpec};
+
+struct RefreshGuard(JoinHandle<()>);
+
+impl Drop for RefreshGuard {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 pub struct KiwoomFactory {
     url: String,
     clock: Clock,
     rests: HashMap<KeyName, KiwoomRest>,
     listing: NxtListing,
+    _refresh: Option<RefreshGuard>,
 }
 
 impl KiwoomFactory {
     pub fn new(url: String, clock: Clock, rests: HashMap<KeyName, KiwoomRest>, listing: NxtListing) -> KiwoomFactory {
-        KiwoomFactory { url, clock, rests, listing }
+        let refresh = rests
+            .iter()
+            .min_by_key(|(name, _)| *name)
+            .map(|(_, rest)| RefreshGuard(listing::spawn_refresh(rest.clone(), clock.clone(), listing.clone())));
+        KiwoomFactory { url, clock, rests, listing, _refresh: refresh }
     }
 }
 
@@ -37,9 +53,12 @@ impl SessionFactory for KiwoomFactory {
             return Box::new(Missing);
         };
         let (stream, stream_events) = KiwoomStream::spawn_market_lane(self.url.clone(), rest, self.clock.clone());
+        let stream = Arc::new(stream);
         let wants = BarWants::default();
-        forward(key.name.clone(), stream_events, events, wants.clone(), self.listing.clone());
-        Box::new(StreamSession::new(stream, wants))
+        let vi_snapshot = Arc::new(Notify::new());
+        let normalizer = Normalizer::new(wants.clone(), self.listing.clone());
+        forward(key.name.clone(), stream.clone(), stream_events, events, normalizer, vi_snapshot.clone(), self.clock.clone());
+        Box::new(StreamSession::new(stream, wants, vi_snapshot))
     }
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
