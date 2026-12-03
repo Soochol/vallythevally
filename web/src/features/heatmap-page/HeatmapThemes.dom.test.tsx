@@ -139,6 +139,34 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   client.clear();
 });
 
+test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 빼기와 상단 고정 헤더가 동작한다", async () => {
+  const env = setupHeatmap();
+  const { container, client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  const chipRegion = await screen.findByRole("region", { name: "반도체 목록" });
+  const row = chipRegion.querySelector('.hm-list-row[data-code="005930"]') as HTMLElement;
+  expect(row).toBeTruthy();
+  fireEvent.mouseEnter(row);
+  fireEvent.focus(row);
+  expect(row.querySelector(".hm-list-rm")).toBeNull();
+  expect(within(row).queryByRole("button", { name: /빼기/ })).toBeNull();
+
+  const stickyHead = container.querySelector(".hm-sticky-head");
+  expect(stickyHead).toBeTruthy();
+  expect(stickyHead!.querySelector(".hm-overview")).toBeTruthy();
+  expect(stickyHead!.querySelector(".hm-overview-chips")).toBeTruthy();
+  expect(stickyHead!.querySelector(".hm-toolbar")).toBeTruthy();
+
+  fireEvent.contextMenu(row, { clientX: 100, clientY: 100 });
+  const menu = await screen.findByRole("menu", { name: "삼성전자 칸 동작" });
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "이 테마에서 빼기" }));
+  await waitFor(() => expect(env.getDoc().themes[0]!.symbols).toEqual(["000660"]));
+
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+  await waitFor(() => expect(env.getDoc().themes[0]!.symbols).toEqual(["005930", "000660"]));
+  client.clear();
+});
+
 test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원본 불변)·서버 거부 롤백·충돌 리베이스", async () => {
   const fullTheme: HeatmapTheme = { id: "full", name: "가득", symbols: Array.from({ length: 60 }, (_, i) => String(100000 + i)) };
   const env = setupHeatmap({ revision: 100, themes: [fullTheme] });
