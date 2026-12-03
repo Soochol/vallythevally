@@ -24,11 +24,11 @@ test("문장형 숫자 팝오버를 적용한 미저장 조건식을 실행하�
   await second.dragTo(first);
   await expect(numberToken(editor, "조건 1 배수")).toHaveText("1");
   await expect(numberToken(editor, "조건 2 신고가 기간")).toHaveText("2");
-  const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/run");
+  const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/live");
   await runButton(page).click();
   const run = await response;
   expect(run.ok()).toBe(true);
-  expect(run.request().postDataJSON()).toMatchObject({ name: "저장 전 문장 실행", conditions: [
+  expect(run.request().postDataJSON().screen).toMatchObject({ name: "저장 전 문장 실행", conditions: [
     { kind: "surge", times: 1 }, { kind: "new_high", n: 2 },
   ] });
   expect(scenario.documents.screens().screens).toEqual([]);

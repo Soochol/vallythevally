@@ -744,6 +744,14 @@ _Avoid_: 장중 조건, 인트라데이 조건
 수집기가 마감한 관측일의 KRX 1분봉을 1·3·5·10·15·30·60분 주기별 이진 파일(`minute-closed/<YYYYMMDD>/<주기>.bin`)로 묶어 공용 자료 폴더에 게시한 자료. 주기마다 약 780봉을 보관하고 서버는 실행에 쓰는 주기만 지연 적재한다([ADR 0068](docs/adr/0068-screener-minute-bars-from-collector-closed-editions-and-live-book.md)).
 _Avoid_: 분봉 스냅샷, 분봉 아카이브, 분봉 캐시
 
+**자료 세대**:
+스크리너 조건식이 읽는 원천(메모리 판 세대, 공용 시세 스냅샷, 장중 미시, 분봉 기준, 로컬 요약 묶음)을 합쳐 O(1)로 계산하는 판 번호(`DataVersion`). 자료 세대가 같으면 다시 판정하지 않는다([ADR 0069](docs/adr/0069-screener-live-follows-data-generations-and-reuses-closed-bar-folds.md)).
+_Avoid_: 캐시 버전, 리비전, 스냅샷 타임스탬프
+
+**자동 갱신 토큰**:
+`POST /api/screener/live`가 돌려주는 `자료세대.결과행지문` 형식 문자열(`LiveToken`). 다음 요청의 `known`에 실어 보내면 자료 세대나 결과 행이 같을 때 결과 본문을 생략한다.
+_Avoid_: ETag, 커서, 폴링 ID
+
 ## 알림
 
 **알림**:

@@ -26,9 +26,10 @@ interface EditorProps {
   editing: boolean;
   onEditingChange(editing: boolean): void;
   onRun(): void;
+  runControl?: ReactNode;
 }
 
-export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, editing, onEditingChange, onRun }: EditorProps) {
+export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, editing, onEditingChange, onRun, runControl }: EditorProps) {
   const openInBacktest = useBacktestOpener();
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -64,7 +65,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
       <span className="min-w-1 flex-1" />
       {!editing && chosen.dirty && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
       <button ref={opener} type="button" aria-haspopup="dialog" aria-expanded={editing} className="btn btn-sm flex-none gap-1 aria-expanded:border-accent aria-expanded:text-accent phone:h-11 phone:min-w-11" onClick={() => onEditingChange(!editing)}><PenIcon size={14} />편집</button>
-      <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />
+      {runControl ?? <RunButton running={running} disabled={blocked || running || busy || invalid} title={blocked ? BLOCKED_HINT : undefined} onRun={onRun} />}
       {menu(screenItems)}
     </div>
     {rename !== null && <Popover anchor={head} focusTarget={renameOpener} role="dialog" aria-label="조건식 이름 바꾸기" onClose={() => setRename(null)} className="p-3">
@@ -77,7 +78,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, menu, 
     {!editing && nameError && <p role="alert" className="px-3 pb-2 text-xs text-danger">{nameError}</p>}
     {invalid && !alerts.includes(FIX_INVALID) && <p className="px-3 pb-2 text-xs text-warning">{FIX_INVALID}</p>}
     {!editing && alerts.map((message) => <p key={message} role="alert" className="px-3 pb-2 text-xs text-danger">{message}</p>)}
-    {editing && <EditorWindow draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} running={running} blocked={blocked} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} />}
+    {editing && <EditorWindow draft={draft} section={section} opener={opener} flagged={flagged} nameError={nameError} canSave={canSave} busy={busy} running={running} blocked={blocked} alerts={alerts} onChange={change} onClose={() => onEditingChange(false)} onSave={save} onRun={onRun} runControl={runControl} />}
   </section>;
 }
 
@@ -100,9 +101,10 @@ interface WindowProps {
   onClose(): void;
   onSave(): void;
   onRun(): void;
+  runControl?: ReactNode;
 }
 
-function EditorWindow({ draft, section, opener, flagged, nameError, canSave, busy, running, blocked, alerts, onChange, onClose, onSave, onRun }: WindowProps) {
+function EditorWindow({ draft, section, opener, flagged, nameError, canSave, busy, running, blocked, alerts, onChange, onClose, onSave, onRun, runControl }: WindowProps) {
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const invalid = flagged ? body.current?.parentElement?.querySelector<HTMLElement>('[aria-invalid="true"]') : null;
@@ -153,7 +155,7 @@ function EditorWindow({ draft, section, opener, flagged, nameError, canSave, bus
         {nameError === null && alerts.length === 0 && <p className="text-text-2">{KEEPS_DRAFT}</p>}
       </div>
       <button type="button" title="저장 (Ctrl+S)" aria-keyshortcuts="Control+S Meta+S" className="btn btn-sm flex-none" disabled={!canSave} onClick={onSave}>{busy ? "저장 중" : "저장"}</button>
-      <RunButton running={running} disabled={blocked || running || busy} onRun={onRun} />
+      {runControl ?? <RunButton running={running} disabled={blocked || running || busy} onRun={onRun} />}
     </footer>
   </Popover>;
 }

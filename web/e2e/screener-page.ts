@@ -6,7 +6,7 @@ export const panel = (page: Page) => page.getByRole("complementary", { name: "�
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
 export const systemSettingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 export const storageSection = (page: Page) => systemSettingsDialog(page).getByRole("region", { name: "KRX 일봉 저장소", exact: true });
-export const runButton = (page: Page) => panel(page).getByRole("button", { name: /^(실행|실행 중)$/ }).and(page.locator(":not([role=dialog] *)"));
+export const runButton = (page: Page) => panel(page).getByRole("button", { name: /^(실행|실행 중|중지)$/ }).and(page.locator(":not([role=dialog] *)"));
 export const results = (page: Page) => panel(page).getByRole("region", { name: "결과" });
 export const excludedLine = (page: Page) => results(page).getByText(/^대상 \d+종목 · 빠짐: /);
 export const rows = (page: Page) => results(page).locator("tr[data-code]");

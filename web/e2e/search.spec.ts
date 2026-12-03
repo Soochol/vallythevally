@@ -257,11 +257,11 @@ test.describe("검색에서 스크리너 실행", () => {
     expect(commandResult.rows.map((row) => row.symbol)).toEqual(expectedSymbols);
     await expect(rows(page)).toHaveCount(4);
     await expect.poll(() => rows(page).evaluateAll((elements) => elements.map((element) => element.getAttribute("data-code")))).toEqual(expectedSymbols);
-    const directRun = page.waitForResponse((response) => response.url().endsWith("/api/screener/run") && response.ok());
+    const directRun = page.waitForResponse((response) => response.url().endsWith("/api/screener/live") && response.ok());
     await runButton(page).click();
-    const directResult: ScreenerResult = await (await directRun).json();
-    expect(directResult).toMatchObject({ asOf: "2026-11-06", missingSummary: 0 });
-    expect(directResult.rows).toEqual(commandResult.rows);
+    const directPayload: { result: ScreenerResult | null } = await (await directRun).json();
+    expect(directPayload.result).toMatchObject({ asOf: "2026-11-06", missingSummary: 0 });
+    expect(directPayload.result?.rows).toEqual(commandResult.rows);
     await expect(rows(page)).toHaveCount(4);
     await expect(canvasWindow(page, "screener")).toHaveAttribute("data-front", "");
     await expect(cell(page)).toBeVisible();

@@ -12,7 +12,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use contract::ticket::AccountId;
-use server::api::{Broker, HeatmapThemes, RankingRequest, Revision, Screen};
+use server::api::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerLiveRequest};
 use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
@@ -326,6 +326,7 @@ impl Reads {
                 Router::new()
                     .route("/api/screener/status", get(|State(screener): State<Arc<Screener>>| async move { screener.shared_status().await.map(Json) }))
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
+                    .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(screener.clone()),
             );
         }
@@ -425,6 +426,21 @@ async fn run_screen(State(screener): State<Arc<Screener>>, body: Body) -> Respon
     };
     match screener.run_shared(&screen).await {
         Ok(result) => Json(result).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+async fn live_screen(State(screener): State<Arc<Screener>>, body: Body) -> Response {
+    let body = match to_bytes(body, SCREEN_BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(_) => return reads::too_large(SCREEN_BODY_LIMIT).into_response(),
+    };
+    let request: ScreenerLiveRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(error) => return reads::invalid(format!("자동 갱신 본문을 읽지 못했습니다: {error}")).into_response(),
+    };
+    match screener.live_shared(&request).await {
+        Ok(reply) => Json(reply).into_response(),
         Err(failure) => failure.into_response(),
     }
 }

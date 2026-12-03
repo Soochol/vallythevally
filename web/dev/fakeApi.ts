@@ -132,6 +132,11 @@ export function fakeApi(screenerScenario: string | undefined): Plugin {
           await sleep(SCREENER_RUN_DELAY_MS);
           return reply(res, screener.run(body));
         }
+        if (path === "/screener/live" && method === "POST") {
+          const body = await readJson(req);
+          await sleep(SCREENER_RUN_DELAY_MS);
+          return reply(res, screener.live(body));
+        }
         if (path === "/watch/micro" && method === "GET") {
           const codes = (url.searchParams.get("symbols") ?? "").split(",").filter(Boolean);
           if (codes.length > 200) return fail(res, 400, "bad_request", "종목은 한 번에 200개까지입니다");

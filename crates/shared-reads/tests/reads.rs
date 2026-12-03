@@ -295,6 +295,11 @@ async fn the_screener_runs_only_from_shared_data_and_never_reaches_a_broker() {
     assert_eq!((run.0, run.1["error"]["code"].as_str()), (404, Some("not_prepared")), "빈 저장소는 거래일 달력이 없어 준비 전이다: {:?}", run.1);
     let oversized = Request::post("/api/screener/run").body(Body::from(" ".repeat(shared_reads::SCREEN_BODY_LIMIT + 1))).unwrap();
     assert_eq!(h.send(oversized).await.1["error"]["code"], "payload_too_large");
+    let live_body = json!({"screen": screen, "known": null});
+    let live = h.send(Request::post("/api/screener/live").header("content-type", "application/json").body(Body::from(live_body.to_string())).unwrap()).await;
+    assert_eq!((live.0, live.1["error"]["code"].as_str()), (404, Some("not_prepared")), "빈 저장소는 live도 준비 전이다: {:?}", live.1);
+    let oversized_live = Request::post("/api/screener/live").body(Body::from(" ".repeat(shared_reads::SCREEN_BODY_LIMIT + 1))).unwrap();
+    assert_eq!(h.send(oversized_live).await.1["error"]["code"], "payload_too_large");
 }
 
 #[tokio::test]

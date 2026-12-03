@@ -38,7 +38,7 @@
 | 설정 | 기본값 | 뜻 |
 |---|---|---|
 | `VALLY_PUBLIC_ACCOUNT_RATE`, `_ACCOUNT_BURST` | 초당 20, 100 | 계정 버킷. 같은 계정의 세션 여럿이 한 버킷을 쓴다 |
-| `VALLY_PUBLIC_LIGHT_COST` | 0.1 | 메모리만 읽는 경로(종목 하나 조회, 종목 검색, 스크리너 상태, 서버 모드)가 한 번에 쓰는 양 |
+| `VALLY_PUBLIC_LIGHT_COST` | 0.1 | 메모리만 읽는 경로(종목 하나 조회, 종목 검색, 스크리너 상태, 스크리너 자동 갱신 `unchanged`, 서버 모드)가 한 번에 쓰는 양 |
 | `VALLY_PUBLIC_TOTAL_RATE`, `_TOTAL_BURST` | 초당 200, 400 | 로그인한 요청 전체 버킷 |
 | `VALLY_PUBLIC_ANON_RATE`, `_ANON_BURST` | 초당 5, 20 | 익명 요청 전체 버킷(로그인 시작, callback, 세션 조회, 401 응답) |
 | `VALLY_PUBLIC_LOGIN_PER_MINUTE` | 30 | 로그인 시작 전체 버킷 |
@@ -57,7 +57,9 @@
 
 | 설정 | 기본값 | 뜻 |
 |---|---|---|
-| `VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE` | 2 | 계정당 스크리너 실행. 넘으면 `429` |
+| `VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE` | 2 | 계정당 스크리너 1회 실행(`/api/screener/run`). 넘으면 `429` |
+| `VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE` | 12 | 계정당 판정을 일으킨 스크리너 자동 갱신(`/api/screener/live`). 자료 세대가 같아 `unchanged`이거나 다른 요청의 판정 결과를 공유하면 세지 않는다. 넘으면 `429` |
+| `VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT` | 4 | 계정당 최근 60초 안에 자동 갱신할 수 있는 서로 다른 조건식 수. 넘으면 `429` |
 | `VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS` | 2 | 스크리너 상태 공용 캐시 |
 
 - 걷은 한도의 설정 변수(`VALLY_PUBLIC_KIWOOM_ACCOUNT_IN_FLIGHT`, `_MARKET_CONCURRENCY`, `_RANKINGS_CONCURRENCY`, `_BOARD_CONCURRENCY`, `_FLOW_CONCURRENCY`, `_FLOW_TR_PER_MINUTE`, `_FLOW_ACCOUNT_TR_PER_MINUTE`, `_FLOW_FETCH_CONCURRENCY`, `_BOARD_TR_PER_WINDOW`, `_KIWOOM_SENDS_PER_WINDOW`, `_MARKET_CACHE_SECS`, `_RANKING_MAX_PAGES`, `_SCREENER_CONCURRENCY`, `_SCREENER_TOTAL_PER_MINUTE`)가 남아 있으면 시작할 때 경고 한 줄을 내고 무시한다. 설정에서 지운다.
@@ -155,8 +157,9 @@ P5 되돌리기: `cloudflared` 서비스를 멈추고, 공개 설정(`VALLY_PUBL
 한도를 바꿀 근거는 두 곳에 있다.
 
 - **운영자 리스너 전용 `GET /api/public-usage`.** 공개 리스너에서는 세션이 없으면 401, 세션이 있으면 404다. 시작 뒤 누적값을 낸다.
-  - `bundles`: 묶음별 계수. 묶음은 `rankings`, `market_overview`, `screener_run`, `board`, `flow`, `shared`(그 밖 공용 자료), `user_data`, `login`이다. 값은 `responses`(응답 수), `tooManyRequests`(429 횟수), `unavailable`(503 횟수), `rejectedSymbols`(테마에 없어 거절한 종목 수, 흐름만, 0이면 나오지 않는다).
+  - `bundles`: 묶음별 계수. 묶음은 `rankings`, `market_overview`, `screener_run`, `screener_live`, `board`, `flow`, `shared`(그 밖 공용 자료), `user_data`, `login`이다. 값은 `responses`(응답 수), `tooManyRequests`(429 횟수), `unavailable`(503 횟수), `rejectedSymbols`(테마에 없어 거절한 종목 수, 흐름만, 0이면 나오지 않는다).
   - `cacheHits`: 스크리너 상태 캐시의 적중 수(`screenerStatus`).
+  - `screenerLive`: 스크리너 자동 갱신 계수. `unchanged`(자료 세대가 같아 판정 없이 돌려준 수), `judged`(이 요청이 판정한 수), `shared`(같은 자료 세대의 다른 요청 판정을 공유한 수), `rejected`(조건식 수·분당 판정 한도로 `429` 거절한 수).
   - `sharedData`: 공용 자료 종류별(`probe`, `kiwoom-themes`, `market-overview`, `snapshot-krx`, `snapshot-combined`, `snapshot-nxt`, `minute`, `rankings`) `ageSecs`(지금 쓰는 판의 기준 시각부터 흐른 초. 아직 읽은 판이 없으면 `null`. `minute`은 늘 `null`)와 `readErrors`(읽지 못해 이전 판을 둔 횟수).
   - `screenerResults`: 스크리너 결과 재사용 `hits`(다른 요청이 판정한 결과를 다시 쓴 횟수)와 `misses`(이 요청이 판정한 횟수). 공용 자료를 읽을 때만 있다.
   - `topAccounts`: 요청 수 상위 계정 10개(`provider:subject`).

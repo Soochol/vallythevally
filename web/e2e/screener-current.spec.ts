@@ -22,9 +22,17 @@ async function prepare(scenario: Scenario, page: Page, open = openScreener) {
   await waitForUpdateToFinish(page);
 }
 
+async function startRun(page: Page): Promise<void> {
+  const btn = runButton(page);
+  if ((await btn.getAttribute("aria-pressed")) === "true") {
+    await btn.click();
+  }
+  await btn.click();
+}
+
 async function execute(page: Page): Promise<void> {
-  const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/run");
-  await runButton(page).click();
+  const response = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/live");
+  await startRun(page);
   const answer = await response;
   expect(answer.status()).toBe(200);
   await expect(results(page)).toHaveAttribute("aria-busy", "false");
@@ -109,8 +117,8 @@ test("처음 수집 실패는 빈 상태이며 실행 중과 실패 뒤에는 �
   await execute(page);
   const original = await meta(page).textContent();
   const originalRows = await rows(page).allTextContents();
-  const held = scenario.hold("/api/screener/run");
-  await runButton(page).click();
+  const held = scenario.hold("/api/screener/live");
+  await startRun(page);
   await held.received;
   await expect(results(page)).toHaveAttribute("aria-busy", "true");
   await expect(meta(page)).toHaveText(original!);
@@ -183,8 +191,8 @@ test("서버가 반환한 오래된 관측일과 확정 표시는 유지하고 �
   await expect(rows(page).getByLabel("잠정", { exact: true })).toHaveCount(0);
   const original = await meta(page).textContent();
   screener.failRun(runError("자료가 바뀌었습니다", "data_changed"), 409);
-  const rejected = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/run");
-  await runButton(page).click();
+  const rejected = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/screener/live");
+  await startRun(page);
   const response = await rejected;
   expect(response.status()).toBe(409);
   expect((await response.json()).error.reason).toBe("data_changed");
@@ -195,21 +203,21 @@ test("서버가 반환한 오래된 관측일과 확정 표시는 유지하고 �
 test("범위를 바꾸고 다른 화면을 다녀온 최신 결과는 뒤늦은 실패로 바뀌지 않는다", async ({ scenario, screener, page }) => {
   await prepare(scenario, page);
   let holding = true;
-  const held = scenario.hold((url) => url.pathname === "/api/screener/run" && holding);
+  const held = scenario.hold((url) => url.pathname === "/api/screener/live" && holding);
   await runButton(page).click();
   await held.received;
   holding = false;
   screener.showResult(intradayResult(currentResult(), 61_500, "2026-11-01"));
+  const aborted = page.waitForEvent("requestfailed", (r) => new URL(r.url()).pathname === "/api/screener/live");
   await editRecent(page, "M", 2);
+  await aborted;
   await execute(page);
   const newestPrice = rowOf(page, "110010").getByRole("cell").nth(1);
   await expect(newestPrice).toHaveText("61,500*");
   const original = await meta(page).textContent();
   await activateWindow(page, "관심종목");
   await openScreener(page);
-  const delivered = page.waitForEvent("requestfinished", (r) => new URL(r.url()).pathname === "/api/screener/run");
   held.reply({ status: 503, body: runError() });
-  await delivered;
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   await expect(meta(page)).toHaveText(original!);
   await expect(newestPrice).toHaveText("61,500*");

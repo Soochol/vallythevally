@@ -6,9 +6,10 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use super::limits::{MinuteWindow, PerAccount, locked};
+use super::limits::{ActiveScreens, MinuteWindow, PerAccount, locked};
 use super::settings::Limits;
 use super::{Runtime, errors};
+use crate::screener::{LiveAdmit, LiveGuard, LiveOutcomeKind};
 
 const CACHED_BODY_LIMIT: usize = 8 * 1024 * 1024;
 const FAILED_CARD_MARK: &[u8] = b"\"failed\"";
@@ -32,7 +33,11 @@ impl Cached {
 pub(crate) struct SharedGuard {
     status_cache_secs: i64,
     screener_account_per_minute: u32,
+    screener_live_judges_per_minute: u32,
+    screener_live_screens_per_account: usize,
     screener_account: PerAccount<MinuteWindow>,
+    screener_live_judges: PerAccount<MinuteWindow>,
+    screener_live_screens: PerAccount<ActiveScreens>,
     status_cache: Mutex<Option<Cached>>,
 }
 
@@ -41,7 +46,11 @@ impl SharedGuard {
         SharedGuard {
             status_cache_secs: limits.screener_status_cache.as_secs() as i64,
             screener_account_per_minute: limits.screener_account_per_minute,
+            screener_live_judges_per_minute: limits.screener_live_judges_per_minute,
+            screener_live_screens_per_account: limits.screener_live_screens_per_account,
             screener_account: PerAccount::default(),
+            screener_live_judges: PerAccount::default(),
+            screener_live_screens: PerAccount::default(),
             status_cache: Mutex::new(None),
         }
     }
@@ -50,8 +59,41 @@ impl SharedGuard {
         self.screener_account.with(account, MinuteWindow::default, |window| window.admit(self.screener_account_per_minute, now))
     }
 
+    fn screener_live_screen(&self, account: &str, screen_hash: u64, now: i64) -> Result<(), i64> {
+        self.screener_live_screens.with(account, ActiveScreens::default, |active| active.admit(screen_hash, self.screener_live_screens_per_account, now))
+    }
+
+    fn screener_live_judge(&self, account: &str, now: i64) -> Result<(), i64> {
+        self.screener_live_judges.with(account, MinuteWindow::default, |window| window.admit(self.screener_live_judges_per_minute, now))
+    }
+
     fn fresh_status(&self, now: i64) -> Option<Response> {
         locked(&self.status_cache).as_ref().filter(|c| now - c.at < self.status_cache_secs).map(Cached::response)
+    }
+}
+
+struct PublicLiveAdmit {
+    runtime: Arc<Runtime>,
+    account: String,
+}
+
+impl LiveAdmit for PublicLiveAdmit {
+    fn admit_screen(&self, screen_hash: u64, now: i64) -> Result<(), i64> {
+        self.runtime.guard.screener_live_screen(&self.account, screen_hash, now)
+    }
+
+    fn admit_judge(&self, now: i64) -> Result<(), i64> {
+        let extra = (1.0 - self.runtime.limits.light_cost).max(0.0);
+        self.runtime.meters.charge_extra(&self.account, extra, now)?;
+        if let Err(retry_at) = self.runtime.guard.screener_live_judge(&self.account, now) {
+            self.runtime.meters.refund_extra(&self.account, extra, now);
+            return Err(retry_at);
+        }
+        Ok(())
+    }
+
+    fn record(&self, outcome: LiveOutcomeKind) {
+        self.runtime.usage.screener_live(outcome);
     }
 }
 
@@ -133,9 +175,16 @@ async fn screener_status(runtime: Arc<Runtime>, request: Request, next: Next) ->
     Response::from_parts(parts, Body::from(bytes))
 }
 
+async fn screener_live(runtime: Arc<Runtime>, mut request: Request, next: Next) -> Response {
+    let Some(account) = request.extensions().get::<super::Principal>().map(|p| p.key.clone()) else { return errors::signed_out() };
+    request.extensions_mut().insert(LiveGuard(Arc::new(PublicLiveAdmit { runtime, account })));
+    next.run(request).await
+}
+
 pub(super) async fn screener(State(runtime): State<Arc<Runtime>>, request: Request, next: Next) -> Response {
     match (request.method().clone(), request.uri().path()) {
         (Method::POST, "/api/screener/run") => screener_run(runtime, request, next).await,
+        (Method::POST, "/api/screener/live") => screener_live(runtime, request, next).await,
         (Method::GET, "/api/screener/status") => screener_status(runtime, request, next).await,
         _ => errors::not_found(),
     }
