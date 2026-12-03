@@ -1,9 +1,14 @@
 // @vitest-environment happy-dom
+import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { activeCallAuction } from "../../stores/expectedHistory";
+import type { LadderRow } from "../market-window/ladder";
 import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
 import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
-import type { ActiveExpectedSession, ActiveViSession } from "./model";
+import { ExpectedMiniPanelAnchor } from "./ExpectedPanelView";
+import { type ActiveExpectedSession, type ActiveViSession, partialCoverageLabel, resolveActiveExpectedSession } from "./model";
+import { useEmptyRowDock } from "./useEmptyRowDock";
 import { ENDED_HOLD_SEC, useExpectedSessionLatch } from "./useExpectedSessionLatch";
 
 afterEach(() => {
@@ -217,6 +222,132 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     );
     expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
   });
+
+  it("축약 도킹(3-4행)과 미니 카드에서도 부분 이력 시작 시각을 표시하고 combined 08:50 정상 시작에는 거짓 경고를 띄우지 않는다", () => {
+    const base = sampleViSession();
+    const lateStart = (base.startedAt ?? 0) + 45;
+    const partialSession: ActiveViSession = {
+      ...base,
+      expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
+      coverageFrom: lateStart,
+    };
+    const { rerender } = render(
+      <ExpectedHistoryPanel
+        mode="docked"
+        session={partialSession}
+        previousClose={70_000}
+        dock={{
+          position: "top",
+          startRow: 0,
+          rowCount: 3,
+          topPx: 4,
+          heightPx: 72,
+          widthPx: 260,
+          showDetails: false,
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
+
+    rerender(
+      <ExpectedHistoryPanel
+        mode="mini"
+        session={partialSession}
+        previousClose={70_000}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("expected-coverage").textContent).toBe("◔ 10:00:45부터");
+
+    const t085002 = Math.floor(Date.parse("2026-11-18T08:50:02+09:00") / 1000);
+    const auction = activeCallAuction(t085002, "combined", true)!;
+    const resolved = resolveActiveExpectedSession(
+      { kind: "inactive", reason: "cleared" },
+      {
+        kind: "active",
+        sessionKey: "005930:1:opening",
+        auction,
+        remainingSec: 598,
+        expectedSeries: [{ t: t085002, price: 70_500, qty: 200 }],
+        coverageFrom: t085002,
+      },
+    )!;
+    expect(partialCoverageLabel(resolved)).toBeNull();
+  });
+
+  it("미니 카드는 스크롤 바깥 sticky 앵커(xh-mini-anchor) 안에 렌더링된다", () => {
+    const session = sampleViSession();
+    const { container } = render(
+      <ExpectedMiniPanelAnchor
+        view={{ kind: "mini", session }}
+        previousClose={70_000}
+        inset="order"
+        onClose={vi.fn()}
+      />,
+    );
+    const anchor = container.querySelector(".xh-mini-anchor");
+    expect(anchor?.getAttribute("data-inset")).toBe("order");
+    expect(screen.getByTestId("order-expected-popover").closest(".xh-mini-anchor")).toBe(anchor);
+  });
+});
+
+function DockHarness({ rows, scrollTop, viewportHeight }: {
+  readonly rows: readonly LadderRow[];
+  readonly scrollTop: number;
+  readonly viewportHeight: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dock = useEmptyRowDock({
+    containerRef: ref,
+    rows,
+    rowHeightPx: 24,
+    enabled: true,
+  });
+  return (
+    <div
+      ref={(node) => {
+        ref.current = node;
+        if (node) {
+          Object.defineProperty(node, "clientHeight", { configurable: true, value: viewportHeight });
+          Object.defineProperty(node, "clientWidth", { configurable: true, value: 360 });
+          Object.defineProperty(node, "scrollTop", { configurable: true, value: scrollTop });
+        }
+      }}
+    >
+      <div className="mw-ladder">
+        <div
+          className="mw-lr"
+          ref={(row) => {
+            if (row) {
+              row.getBoundingClientRect = () => ({
+                x: 0, y: 0, width: 360, height: 44, top: 0, right: 360, bottom: 44, left: 0, toJSON: () => ({}),
+              });
+            }
+          }}
+        />
+      </div>
+      <span data-testid="dock-out">{dock ? `${dock.position}:${dock.topPx}:${dock.heightPx}` : "none"}</span>
+    </div>
+  );
+}
+
+describe("useEmptyRowDock 모바일 행 높이 측정", () => {
+  it("렌더된 행 높이가 44px이면 데스크톱 24px 대신 44px로 계산해 가격 행을 덮지 않는다", () => {
+    const rows: LadderRow[] = Array.from({ length: 20 }, (_, i) => ({
+      key: `r${i}`,
+      price: i >= 7 && i <= 12 ? 70_000 - (i - 7) * 100 : null,
+      ask: null,
+      bid: null,
+      askRatio: 0,
+      bidRatio: 0,
+      current: i === 10,
+      repeat: false,
+      rate: null,
+    }));
+    render(<DockHarness rows={rows} scrollTop={280} viewportHeight={320} />);
+    expect(screen.getByTestId("dock-out").textContent).toBe("none");
+  });
 });
 
 function LatchHarness({
@@ -224,11 +355,13 @@ function LatchHarness({
   scopeKey,
   enabled,
   lastPrice,
+  suppressViEnd = false,
 }: {
   readonly session: ActiveExpectedSession | null;
   readonly scopeKey: string;
   readonly enabled: boolean;
   readonly lastPrice: number | null;
+  readonly suppressViEnd?: boolean;
 }) {
   const { state, foldToChip } = useExpectedSessionLatch({
     activeSession: session,
@@ -236,6 +369,7 @@ function LatchHarness({
     enabled,
     lastPrice,
     previousClose: 70_000,
+    suppressViEnd,
   });
   return (
     <div>
@@ -288,5 +422,34 @@ describe("useExpectedSessionLatch", () => {
 
     fireEvent.click(screen.getByTestId("fold"));
     expect(screen.getByTestId("phase").textContent).toBe("ended_chip");
+  });
+
+  it("vi_reset(suppressViEnd)에는 가짜 종료 배너를 띄우지 않고, 정상 종료 후 첫 체결가를 고정하며 타이머를 매초 재생성하지 않는다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(3_000_000);
+    const intervalSpy = vi.spyOn(globalThis, "setInterval");
+    const session = sampleViSession();
+
+    const view = render(<LatchHarness session={session} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={70_000} suppressViEnd />);
+    expect(screen.getByTestId("phase").textContent).toBe("idle");
+
+    view.rerender(<LatchHarness session={session} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    intervalSpy.mockClear();
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={70_000} />);
+    expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
+    expect(intervalSpy).toHaveBeenCalledTimes(1);
+
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={77_400} />);
+    expect(screen.getByTestId("outcome").textContent).toBe("77400");
+
+    view.rerender(<LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={79_900} />);
+    expect(screen.getByTestId("outcome").textContent).toBe("77400");
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(intervalSpy).toHaveBeenCalledTimes(1);
+    intervalSpy.mockRestore();
   });
 });

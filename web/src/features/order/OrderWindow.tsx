@@ -271,7 +271,7 @@ function OrderBody({
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
-  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
+  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", !explorerOn && shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && !explorerOn && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
 
   const resolvedLadderDensity = useLadderDensity();

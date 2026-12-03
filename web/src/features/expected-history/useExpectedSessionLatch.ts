@@ -20,6 +20,8 @@ export type ExpectedLatchState =
 interface LatchedEnded {
   readonly scopeKey: string;
   readonly snapshot: EndedSessionSnapshot;
+  readonly priceAtEnd: number | null;
+  readonly outcomeLocked: boolean;
   readonly folded: boolean;
 }
 
@@ -34,12 +36,14 @@ export function useExpectedSessionLatch({
   enabled,
   lastPrice,
   previousClose,
+  suppressViEnd = false,
 }: {
   readonly activeSession: ActiveExpectedSession | null;
   readonly scopeKey: string;
   readonly enabled: boolean;
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
+  readonly suppressViEnd?: boolean;
 }): {
   readonly state: ExpectedLatchState;
   readonly foldToChip: () => void;
@@ -49,11 +53,13 @@ export function useExpectedSessionLatch({
     readonly enabled: boolean;
     readonly session: ActiveExpectedSession | null;
     readonly previousClose: number | null;
+    readonly lastPrice: number | null;
   }>({
     scopeKey,
     enabled,
     session: activeSession,
     previousClose,
+    lastPrice,
   });
 
   const [latched, setLatched] = useState<LatchedEnded | null>(null);
@@ -61,7 +67,7 @@ export function useExpectedSessionLatch({
 
   useEffect(() => {
     const prev = prevRef.current;
-    prevRef.current = { scopeKey, enabled, session: activeSession, previousClose };
+    prevRef.current = { scopeKey, enabled, session: activeSession, previousClose, lastPrice };
 
     if (!enabled || prev.scopeKey !== scopeKey) {
       setLatched(null);
@@ -74,7 +80,12 @@ export function useExpectedSessionLatch({
     }
 
     if (prev.enabled && prev.session !== null) {
+      if (prev.session.kind === "vi" && suppressViEnd) {
+        setLatched(null);
+        return;
+      }
       const endedAtMs = Date.now();
+      const capturedNewPrice = lastPrice !== null && lastPrice !== prev.lastPrice;
       setNowMs(endedAtMs);
       setLatched({
         scopeKey,
@@ -84,10 +95,25 @@ export function useExpectedSessionLatch({
           endedAtMs,
           outcomePrice: lastPrice,
         },
+        priceAtEnd: lastPrice,
+        outcomeLocked: capturedNewPrice,
         folded: false,
       });
+      return;
     }
-  }, [activeSession, scopeKey, enabled, previousClose, lastPrice]);
+
+    if (lastPrice !== null) {
+      setLatched((current) => {
+        if (current === null || current.scopeKey !== scopeKey || current.outcomeLocked) return current;
+        if (lastPrice === current.priceAtEnd) return current;
+        return {
+          ...current,
+          snapshot: { ...current.snapshot, outcomePrice: lastPrice },
+          outcomeLocked: true,
+        };
+      });
+    }
+  }, [activeSession, scopeKey, enabled, previousClose, lastPrice, suppressViEnd]);
 
   const currentLatched =
     latched !== null && latched.scopeKey === scopeKey && enabled && activeSession === null
@@ -98,13 +124,15 @@ export function useExpectedSessionLatch({
     currentLatched !== null && !currentLatched.folded
       ? remainingHoldSeconds(currentLatched.snapshot.endedAtMs, nowMs)
       : 0;
+  const holdActive = currentLatched !== null && !currentLatched.folded && holdRemaining > 0;
+  const latchedEndedAt = currentLatched?.snapshot.endedAtMs ?? null;
 
   useEffect(() => {
-    if (currentLatched === null || currentLatched.folded || holdRemaining <= 0) return;
+    if (!holdActive) return;
     setNowMs(Date.now());
     const timer = setInterval(() => setNowMs(Date.now()), TICK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [currentLatched, holdRemaining]);
+  }, [holdActive, latchedEndedAt]);
 
   const foldToChip = useCallback(() => {
     setLatched((prev) => (prev === null ? null : { ...prev, folded: true }));
@@ -117,18 +145,14 @@ export function useExpectedSessionLatch({
     return { state: { phase: "active", session: activeSession }, foldToChip };
   }
   if (currentLatched !== null) {
-    const resolvedSnapshot: EndedSessionSnapshot =
-      lastPrice !== null && currentLatched.snapshot.outcomePrice !== lastPrice
-        ? { ...currentLatched.snapshot, outcomePrice: lastPrice }
-        : currentLatched.snapshot;
     if (!currentLatched.folded && holdRemaining > 0) {
       return {
-        state: { phase: "ended_hold", ended: resolvedSnapshot, remainingHoldSec: holdRemaining },
+        state: { phase: "ended_hold", ended: currentLatched.snapshot, remainingHoldSec: holdRemaining },
         foldToChip,
       };
     }
     return {
-      state: { phase: "ended_chip", ended: resolvedSnapshot },
+      state: { phase: "ended_chip", ended: currentLatched.snapshot },
       foldToChip,
     };
   }

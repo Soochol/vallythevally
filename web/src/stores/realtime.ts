@@ -71,7 +71,6 @@ export function startRealtime(mode: ServerModeKind): void {
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });
 export const viBook = new ViBook(marketSocket);
 export const expectedHistoryStore = new ExpectedHistoryStore(marketSocket, viBook);
-export const viExpectedStore = expectedHistoryStore;
 export const whaleBook = new WhaleBook(marketSocket);
 
 quoteBook.setVenue(useUiStore.getState().prefs.venue);

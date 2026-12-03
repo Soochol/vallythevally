@@ -14,10 +14,11 @@ use crate::api::{
 use crate::collected::kind::{CollectedExpectedTrade, CollectedTradeTick, CollectedViEvent, ViKind};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
-use crate::market::expected_history::{BoardSession, CallAuctionKind, ExpectedSessionKey, MAX_CALL_AUCTION_POINTS, MAX_VI_POINTS};
+use crate::market::expected_history::{
+    BoardSession, CallAuctionKind, ExpectedSessionKey, MAX_CALL_AUCTION_POINTS, MAX_VI_POINTS, exchange_matches_market, won,
+};
 use crate::market::hub::HubHandle;
 use crate::market::vi::{ACTIVE_LIMIT_SECS, markets_for_venue};
-use crate::market_source::stream::Exchange;
 use crate::market_source::vi::{ViMarket, vi_triggers_at};
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -41,30 +42,23 @@ async fn expected_history<H: CollectedHost>(
         let date_str = format_yyyymmdd(day);
         let nxt_enabled = st
             .listing()
-            .and_then(|dir| dir.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled))
-            .unwrap_or(false);
+            .and_then(|dir| dir.get(Symbol::Stock(stock)).map(|info| info.nxt_enabled));
 
         let paths = st.collector_paths();
         let collected = st.services().collected;
-        let expected_slice = collected
-            .expected_day(paths.clone(), stock, day, &date_str, None, now)
-            .await
-            .map_err(|e| internal_error("예상체결 수집 이력을 읽지 못했습니다", e))?;
-        let vi_slice = collected
-            .vi_day(paths.clone(), stock, day, &date_str, None, now)
-            .await
-            .map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
-        let ticks_slice = collected
-            .ticks_day(paths, stock, day, &date_str, None, now)
-            .await
-            .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?;
-
-        let live_sessions = match st.live_expected_history() {
-            Some(hub) if day == now.kst_date() => live_sessions_from(hub, stock, venue, day).await,
-            _ => Vec::new(),
+        let expected_fut = collected.expected_day(paths.clone(), stock, day, &date_str, None, now);
+        let vi_fut = collected.vi_day(paths.clone(), stock, day, &date_str, None, now);
+        let live_fut = async {
+            match st.live_expected_history() {
+                Some(hub) if day == now.kst_date() => live_sessions_from(hub, stock, venue, day).await,
+                _ => Vec::new(),
+            }
         };
+        let (expected_res, vi_res, live_sessions) = tokio::join!(expected_fut, vi_fut, live_fut);
+        let expected_slice = expected_res.map_err(|e| internal_error("예상체결 수집 이력을 읽지 못했습니다", e))?;
+        let vi_slice = vi_res.map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
 
-        let merged = merge_day(MergeDayInput {
+        let mut prepared = prepare_sessions(PrepareInput {
             code: stock,
             venue,
             day,
@@ -72,10 +66,16 @@ async fn expected_history<H: CollectedHost>(
             now,
             collected_expected: &expected_slice.snapshots,
             collected_vi: &vi_slice.snapshots,
-            collected_ticks: &ticks_slice.snapshots,
             live_sessions: &live_sessions,
         });
-        Ok(Json(merged))
+        if sessions_need_tick_outcomes(&prepared) {
+            let ticks_slice = collected
+                .ticks_day(paths, stock, day, &date_str, None, now)
+                .await
+                .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?;
+            apply_tick_outcomes(&mut prepared, &ticks_slice.snapshots, day);
+        }
+        Ok(Json(finalize_day(stock, day, now, prepared)))
     })
     .await
 }
@@ -117,6 +117,8 @@ struct MergedSession {
     vi: Option<ExpectedViMeta>,
     started_at: KstTime,
     ended_at: Option<KstTime>,
+    ended_confirmed: bool,
+    next_vi_start: Option<KstTime>,
     outcome: Option<ExpectedSessionOutcome>,
     collector_points: BTreeMap<i64, ExpectedPoint>,
     live_points: BTreeMap<i64, ExpectedPoint>,
@@ -133,6 +135,8 @@ impl MergedSession {
             vi: None,
             started_at,
             ended_at,
+            ended_confirmed: ended_at.is_some(),
+            next_vi_start: None,
             outcome: None,
             collector_points: BTreeMap::new(),
             live_points: BTreeMap::new(),
@@ -140,7 +144,11 @@ impl MergedSession {
     }
 
     fn effective_vi_end(&self) -> KstTime {
-        self.ended_at.unwrap_or_else(|| self.started_at.plus_secs(ACTIVE_LIMIT_SECS))
+        let raw = self.ended_at.unwrap_or_else(|| self.started_at.plus_secs(ACTIVE_LIMIT_SECS));
+        match self.next_vi_start {
+            Some(next) if !self.ended_confirmed || raw > next => raw.min(next),
+            _ => raw,
+        }
     }
 
     fn into_api(self) -> ExpectedSession {
@@ -190,12 +198,23 @@ pub struct MergeDayInput<'a> {
     pub code: StockCode,
     pub venue: Venue,
     pub day: KstDate,
-    pub nxt_enabled: bool,
+    pub nxt_enabled: Option<bool>,
     pub now: KstTime,
     pub collected_expected: &'a [CollectedExpectedTrade],
     pub collected_vi: &'a [CollectedViEvent],
     pub collected_ticks: &'a [CollectedTradeTick],
     pub live_sessions: &'a [BoardSession],
+}
+
+struct PrepareInput<'a> {
+    code: StockCode,
+    venue: Venue,
+    day: KstDate,
+    nxt_enabled: Option<bool>,
+    now: KstTime,
+    collected_expected: &'a [CollectedExpectedTrade],
+    collected_vi: &'a [CollectedViEvent],
+    live_sessions: &'a [BoardSession],
 }
 
 pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
@@ -210,7 +229,35 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         collected_ticks,
         live_sessions,
     } = input;
+    let mut prepared = prepare_sessions(PrepareInput {
+        code,
+        venue,
+        day,
+        nxt_enabled,
+        now,
+        collected_expected,
+        collected_vi,
+        live_sessions,
+    });
+    if sessions_need_tick_outcomes(&prepared) {
+        apply_tick_outcomes(&mut prepared, collected_ticks, day);
+    }
+    finalize_day(code, day, now, prepared)
+}
+
+fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, MergedSession> {
+    let PrepareInput {
+        code,
+        venue,
+        day,
+        nxt_enabled,
+        now,
+        collected_expected,
+        collected_vi,
+        live_sessions,
+    } = input;
     let markets = markets_for_venue(venue);
+    let allow_nxt_after = nxt_enabled.unwrap_or(true) && markets.contains(&ViMarket::Nxt);
     let mut sessions: BTreeMap<ExpectedSessionKey, MergedSession> = BTreeMap::new();
 
     for event in collected_vi {
@@ -218,7 +265,7 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
             continue;
         }
         let triggered_at = KstTime::from_kst_civil(day, event.triggered);
-        let released_at = event.released.map(|time| KstTime::from_kst_civil(day, time));
+        let released_at = event.released.filter(|&time| time >= event.triggered).map(|time| KstTime::from_kst_civil(day, time));
         let key = ExpectedSessionKey::Vi { code, market: event.market, triggered_at };
         let vi_kind = map_vi_kind(event.kind);
         let entry = sessions.entry(key).or_insert_with(|| MergedSession {
@@ -231,6 +278,8 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
             }),
             started_at: triggered_at,
             ended_at: released_at,
+            ended_confirmed: released_at.is_some(),
+            next_vi_start: None,
             outcome: None,
             collector_points: BTreeMap::new(),
             live_points: BTreeMap::new(),
@@ -243,20 +292,15 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         }
         if let Some(released) = released_at {
             entry.ended_at = Some(entry.ended_at.map_or(released, |prev| prev.max(released)));
-        }
-    }
-
-    for session in sessions.values_mut() {
-        if matches!(session.key, ExpectedSessionKey::Vi { .. }) && session.ended_at.is_none() {
-            let expired_end = session.started_at.plus_secs(ACTIVE_LIMIT_SECS);
-            if now >= expired_end {
-                session.ended_at = Some(expired_end);
-            }
+            entry.ended_confirmed = true;
         }
     }
 
     for live in live_sessions {
         if live.key.code() != code || live.key.day() != day || !markets.contains(&live.key.market()) {
+            continue;
+        }
+        if matches!(live.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::NxtAfter, .. }) && !allow_nxt_after {
             continue;
         }
         let live_meta = live.vi.map(|meta| ExpectedViMeta {
@@ -265,11 +309,14 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
             trigger_price: meta.trigger_price.map(won),
             base: meta.base.map(won),
         });
+        let live_confirmed = live.ended_at.is_some() && !live.ended_by_expiry;
         let entry = sessions.entry(live.key).or_insert_with(|| MergedSession {
             key: live.key,
             vi: live_meta,
             started_at: live.started_at,
             ended_at: live.ended_at,
+            ended_confirmed: live_confirmed,
+            next_vi_start: None,
             outcome: live.outcome.map(map_outcome),
             collector_points: BTreeMap::new(),
             live_points: BTreeMap::new(),
@@ -283,11 +330,20 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
                 base: meta.base.or_else(|| prev.and_then(|p| p.base)),
             });
         }
-        if live.ended_at.is_some() {
-            entry.ended_at = live.ended_at;
+        if let Some(live_end) = live.ended_at {
+            if !live.ended_by_expiry {
+                entry.ended_at = Some(live_end);
+                entry.ended_confirmed = true;
+            } else if !entry.ended_confirmed {
+                entry.ended_at = Some(live_end);
+            }
         }
         if let Some(outcome) = live.outcome {
-            entry.outcome = Some(map_outcome(outcome));
+            let candidate = map_outcome(outcome);
+            let keep = entry.outcome.is_none_or(|prev| candidate.t.0 < prev.t.0);
+            if keep {
+                entry.outcome = Some(candidate);
+            }
         }
         for point in &live.points {
             entry.live_points.insert(
@@ -297,10 +353,51 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         }
     }
 
-    let vi_intervals: Vec<(ExpectedSessionKey, KstTime, KstTime)> = sessions
+    for market in [ViMarket::Krx, ViMarket::Nxt] {
+        let mut vi_keys: Vec<(KstTime, ExpectedSessionKey)> = sessions
+            .keys()
+            .copied()
+            .filter_map(|key| match key {
+                ExpectedSessionKey::Vi { market: m, triggered_at, .. } if m == market => Some((triggered_at, key)),
+                _ => None,
+            })
+            .collect();
+        vi_keys.sort_by_key(|&(start, _)| start);
+        for pair in vi_keys.windows(2) {
+            let (_, cur_key) = pair[0];
+            let (next_start, _) = pair[1];
+            if let Some(session) = sessions.get_mut(&cur_key) {
+                session.next_vi_start = Some(next_start);
+                if !session.ended_confirmed || session.ended_at.is_some_and(|end| end > next_start) {
+                    let clamped = session.ended_at.unwrap_or_else(|| session.started_at.plus_secs(ACTIVE_LIMIT_SECS)).min(next_start);
+                    session.ended_at = Some(clamped);
+                }
+            }
+        }
+    }
+
+    for session in sessions.values_mut() {
+        if matches!(session.key, ExpectedSessionKey::Vi { .. }) && session.ended_at.is_none() {
+            let expired_end = session.started_at.plus_secs(ACTIVE_LIMIT_SECS);
+            if now >= expired_end {
+                session.ended_at = Some(expired_end);
+            }
+        }
+        if let Some(ended_at) = session.ended_at
+            && session.outcome.is_some_and(|outcome| outcome.t.0 < ended_at.unix() || session.next_vi_start.is_some_and(|next| outcome.t.0 >= next.unix()))
+        {
+            session.outcome = None;
+        }
+    }
+
+    let vi_intervals: Vec<(ExpectedSessionKey, KstTime, KstTime, bool)> = sessions
         .iter()
         .filter_map(|(&key, session)| match key {
-            ExpectedSessionKey::Vi { .. } => Some((key, session.started_at, session.effective_vi_end())),
+            ExpectedSessionKey::Vi { .. } => {
+                let end = session.effective_vi_end();
+                let exclusive_end = session.next_vi_start == Some(end);
+                Some((key, session.started_at, end, exclusive_end))
+            }
             ExpectedSessionKey::CallAuction { .. } => None,
         })
         .collect();
@@ -311,48 +408,76 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
         }
         let at = KstTime::from_kst_civil(day, row.hhmmss);
         let point = ExpectedPoint { t: UnixSeconds(at.unix()), price: row.price_won as f64, qty: row.expected_qty };
-        let mut matched_vi = false;
-        for &(key, start, end) in &vi_intervals {
-            if at >= start
-                && at <= end
-                && let Some(session) = sessions.get_mut(&key)
-            {
+        let mut matched_krx_vi = false;
+        let mut matched_nxt_vi = false;
+        for &(key, start, end, exclusive_end) in &vi_intervals {
+            let in_bounds = if exclusive_end { at >= start && at < end } else { at >= start && at <= end };
+            if in_bounds && let Some(session) = sessions.get_mut(&key) {
                 session.collector_points.insert(at.unix(), point);
-                matched_vi = true;
+                match key.market() {
+                    ViMarket::Krx => matched_krx_vi = true,
+                    ViMarket::Nxt => matched_nxt_vi = true,
+                }
             }
         }
-        if matched_vi {
-            continue;
+        if !matched_krx_vi && markets.contains(&ViMarket::Krx) {
+            let krx_auction = if CallAuctionKind::Opening.contains(row.hhmmss) {
+                Some(CallAuctionKind::Opening)
+            } else if CallAuctionKind::Closing.contains(row.hhmmss) {
+                Some(CallAuctionKind::Closing)
+            } else {
+                None
+            };
+            if let Some(kind) = krx_auction {
+                let key = ExpectedSessionKey::CallAuction { code, market: ViMarket::Krx, day, kind };
+                let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(code, day, kind, now));
+                entry.collector_points.insert(at.unix(), point);
+            }
         }
-        let auction = if CallAuctionKind::Opening.contains(row.hhmmss) && markets.contains(&ViMarket::Krx) {
-            Some(CallAuctionKind::Opening)
-        } else if CallAuctionKind::Closing.contains(row.hhmmss) && markets.contains(&ViMarket::Krx) {
-            Some(CallAuctionKind::Closing)
-        } else if CallAuctionKind::NxtAfter.contains(row.hhmmss) && markets.contains(&ViMarket::Nxt) && (nxt_enabled || venue == Venue::Nxt) {
-            Some(CallAuctionKind::NxtAfter)
-        } else {
-            None
-        };
-        if let Some(kind) = auction {
-            let key = ExpectedSessionKey::CallAuction { code, market: kind.market(), day, kind };
-            let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(code, day, kind, now));
+        if !matched_nxt_vi && allow_nxt_after && CallAuctionKind::NxtAfter.contains(row.hhmmss) {
+            let key = ExpectedSessionKey::CallAuction { code, market: ViMarket::Nxt, day, kind: CallAuctionKind::NxtAfter };
+            let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(code, day, CallAuctionKind::NxtAfter, now));
             entry.collector_points.insert(at.unix(), point);
         }
     }
 
-    for session in sessions.values_mut() {
-        if session.outcome.is_some() {
-            continue;
+    sessions
+}
+
+fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSession>) -> bool {
+    sessions.values().any(|session| {
+        let Some(ended_at) = session.ended_at else {
+            return false;
+        };
+        if session.next_vi_start.is_some_and(|next| ended_at >= next) {
+            return false;
         }
+        !session.outcome.is_some_and(|outcome| outcome.t.0 == ended_at.unix())
+    })
+}
+
+fn apply_tick_outcomes(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>, collected_ticks: &[CollectedTradeTick], day: KstDate) {
+    for session in sessions.values_mut() {
         let Some(ended_at) = session.ended_at else {
             continue;
         };
+        if session.next_vi_start.is_some_and(|next| ended_at >= next) {
+            continue;
+        }
         let market = session.key.market();
-        if let Some(outcome) = first_tick_outcome(collected_ticks, day, ended_at, market) {
-            session.outcome = Some(outcome);
+        if let Some(collected) = first_tick_outcome(collected_ticks, day, ended_at, session.next_vi_start, market) {
+            let take_collected = match session.outcome {
+                None => true,
+                Some(live) => collected.t.0 < live.t.0,
+            };
+            if take_collected {
+                session.outcome = Some(collected);
+            }
         }
     }
+}
 
+fn finalize_day(code: StockCode, day: KstDate, now: KstTime, sessions: BTreeMap<ExpectedSessionKey, MergedSession>) -> ExpectedHistoryDay {
     let mut out: Vec<ExpectedSession> = sessions
         .into_values()
         .filter(|session| matches!(session.key, ExpectedSessionKey::Vi { .. }) || !session.collector_points.is_empty() || !session.live_points.is_empty())
@@ -368,18 +493,20 @@ pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
     }
 }
 
-fn first_tick_outcome(ticks: &[CollectedTradeTick], day: KstDate, ended_at: KstTime, market: ViMarket) -> Option<ExpectedSessionOutcome> {
+fn first_tick_outcome(
+    ticks: &[CollectedTradeTick],
+    day: KstDate,
+    ended_at: KstTime,
+    before: Option<KstTime>,
+    market: ViMarket,
+) -> Option<ExpectedSessionOutcome> {
     ticks
         .iter()
-        .filter(|tick| tick.price_won > 0 && tick_matches_market(tick.exchange, market))
+        .filter(|tick| tick.price_won > 0 && exchange_matches_market(tick.exchange, market))
         .map(|tick| (KstTime::from_kst_civil(day, tick.hhmmss), tick))
-        .filter(|(at, _)| *at >= ended_at)
+        .filter(|(at, _)| *at >= ended_at && before.is_none_or(|limit| *at < limit))
         .min_by_key(|(at, _)| *at)
         .map(|(at, tick)| ExpectedSessionOutcome { price: tick.price_won as f64, qty: tick.qty(), t: UnixSeconds(at.unix()) })
-}
-
-fn tick_matches_market(exchange: Option<Exchange>, market: ViMarket) -> bool {
-    matches!((exchange, market), (None, _) | (Some(Exchange::Krx), ViMarket::Krx) | (Some(Exchange::Nxt), ViMarket::Nxt))
 }
 
 fn map_vi_kind(kind: ViKind) -> ExpectedViKind {
@@ -392,10 +519,6 @@ fn map_vi_kind(kind: ViKind) -> ExpectedViKind {
 
 fn map_outcome(outcome: crate::market::expected_history::BoardOutcome) -> ExpectedSessionOutcome {
     ExpectedSessionOutcome { price: won(outcome.price), qty: outcome.qty.0, t: UnixSeconds(outcome.t.unix()) }
-}
-
-fn won(price: domain::Price) -> f64 {
-    price.centi() as f64 / 100.0
 }
 
 fn kind_order(kind: ExpectedSessionKind) -> u8 {
@@ -414,6 +537,7 @@ mod tests {
     use super::*;
     use crate::clock::kst;
     use crate::market::expected_history::{BoardOutcome, BoardPoint, BoardViMeta};
+    use crate::market_source::stream::Exchange;
     use crate::market_source::vi::ViDirection;
 
     const SAMSUNG: &str = "005930";
@@ -434,8 +558,8 @@ mod tests {
         kst(day(), h, m, s)
     }
 
-    fn price(won: u64) -> Price {
-        Price::from_centi(won * 100).unwrap()
+    fn price(won_val: u64) -> Price {
+        Price::from_centi(won_val * 100).unwrap()
     }
 
     fn col_expected(h: u32, m: u32, s: u32, price_won: u64, expected_qty: u64) -> CollectedExpectedTrade {
@@ -499,6 +623,7 @@ mod tests {
             vi: None,
             started_at: at(8, 30, 0),
             ended_at: Some(at(9, 0, 0)),
+            ended_by_expiry: false,
             active: false,
             outcome: None,
             points: vec![
@@ -511,7 +636,7 @@ mod tests {
             code: code(SAMSUNG),
             venue: Venue::Krx,
             day: day(),
-            nxt_enabled: true,
+            nxt_enabled: Some(true),
             now: at(9, 5, 0),
             collected_expected: &collected_expected,
             collected_vi: &[],
@@ -558,6 +683,7 @@ mod tests {
             vi: Some(BoardViMeta { direction: Some(ViDirection::Up), trigger_price: Some(price(80_000)), base: Some(price(77_600)) }),
             started_at: at(10, 15, 0),
             ended_at: None,
+            ended_by_expiry: false,
             active: true,
             outcome: None,
             points: vec![BoardPoint { t: at(10, 15, 20), price: price(80_500), qty: Volume(650) }],
@@ -567,7 +693,7 @@ mod tests {
             code: code(SAMSUNG),
             venue: Venue::Combined,
             day: day(),
-            nxt_enabled: true,
+            nxt_enabled: Some(true),
             now: at(10, 16, 0),
             collected_expected: &collected_expected,
             collected_vi: &collected_vi,
@@ -596,7 +722,103 @@ mod tests {
     }
 
     #[test]
-    fn live_outcome_takes_precedence_and_nxt_after_respects_venue_and_nxt_enabled() {
+    fn earliest_valid_outcome_wins_and_confirmed_1h_release_beats_live_expiry() {
+        let collected_vi = vec![col_vi(ViMarket::Krx, ViKind::Static, tod(9, 30, 0), Some(tod(9, 32, 14)), 77_000)];
+        let collected_ticks = vec![col_tick(9, 32, 15, 77_400, 600, Exchange::Krx)];
+        let live_sessions = vec![BoardSession {
+            key: ExpectedSessionKey::Vi { code: code(SAMSUNG), market: ViMarket::Krx, triggered_at: at(9, 30, 0) },
+            vi: Some(BoardViMeta { direction: Some(ViDirection::Up), trigger_price: Some(price(77_000)), base: None }),
+            started_at: at(9, 30, 0),
+            ended_at: Some(at(9, 35, 0)),
+            ended_by_expiry: true,
+            active: false,
+            outcome: Some(BoardOutcome { t: at(9, 35, 2), price: price(78_200), qty: Volume(300) }),
+            points: vec![],
+        }];
+
+        let merged = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(9, 40, 0),
+            collected_expected: &[],
+            collected_vi: &collected_vi,
+            collected_ticks: &collected_ticks,
+            live_sessions: &live_sessions,
+        });
+        assert_eq!(merged.sessions.len(), 1);
+        assert_eq!(merged.sessions[0].ended_at, Some(UnixSeconds(at(9, 32, 14).unix())));
+        assert_eq!(
+            merged.sessions[0].outcome,
+            Some(ExpectedSessionOutcome { price: 77_400.0, qty: 600, t: UnixSeconds(at(9, 32, 15).unix()) })
+        );
+    }
+
+    #[test]
+    fn nxt_vi_during_krx_call_auction_does_not_steal_krx_call_auction_points() {
+        let collected_vi = vec![col_vi(ViMarket::Nxt, ViKind::Static, tod(15, 21, 0), Some(tod(15, 23, 30)), 71_500)];
+        let collected_expected = vec![
+            col_expected(15, 21, 30, 71_400, 500),
+            col_expected(15, 25, 0, 71_600, 900),
+        ];
+
+        let combined = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(15, 26, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &collected_vi,
+            collected_ticks: &[],
+            live_sessions: &[],
+        });
+        let closing = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("KRX 장후 동시호가 존재");
+        assert_eq!(closing.points.len(), 2);
+        let nxt_vi = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Vi).expect("NXT VI 존재");
+        assert_eq!(nxt_vi.points.len(), 1);
+    }
+
+    #[test]
+    fn unreleased_vi_is_clamped_before_next_same_market_vi_and_reversed_release_is_ignored() {
+        let collected_vi = vec![
+            col_vi(ViMarket::Krx, ViKind::Static, tod(9, 30, 0), None, 77_000),
+            col_vi(ViMarket::Krx, ViKind::Dynamic, tod(9, 33, 0), Some(tod(9, 35, 10)), 79_000),
+            col_vi(ViMarket::Krx, ViKind::Static, tod(10, 10, 0), Some(tod(10, 5, 0)), 81_000),
+        ];
+        let collected_expected = vec![
+            col_expected(9, 31, 0, 77_200, 200),
+            col_expected(9, 33, 10, 79_300, 400),
+        ];
+        let collected_ticks = vec![
+            col_tick(9, 35, 11, 79_500, 700, Exchange::Krx),
+            col_tick(10, 6, 0, 79_900, 100, Exchange::Krx),
+        ];
+
+        let merged = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Krx,
+            day: day(),
+            nxt_enabled: Some(true),
+            now: at(10, 20, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &collected_vi,
+            collected_ticks: &collected_ticks,
+            live_sessions: &[],
+        });
+        assert_eq!(merged.sessions.len(), 3);
+        assert_eq!(merged.sessions[0].ended_at, Some(UnixSeconds(at(9, 33, 0).unix())));
+        assert_eq!(merged.sessions[0].points.len(), 1);
+        assert_eq!(merged.sessions[0].outcome, None);
+        assert_eq!(merged.sessions[1].points.len(), 1);
+        assert_eq!(merged.sessions[1].outcome.map(|o| o.price), Some(79_500.0));
+        assert_eq!(merged.sessions[2].ended_at, Some(UnixSeconds(at(10, 15, 0).unix())));
+        assert_eq!(merged.sessions[2].outcome, None);
+    }
+
+    #[test]
+    fn nxt_after_blocks_non_nxt_even_on_nxt_venue_and_allows_when_directory_unloaded() {
         let collected_expected = vec![
             col_expected(15, 25, 0, 71_000, 1_000),
             col_expected(15, 35, 0, 71_300, 400),
@@ -606,53 +828,57 @@ mod tests {
             vi: None,
             started_at: at(15, 20, 0),
             ended_at: Some(at(15, 30, 0)),
+            ended_by_expiry: false,
             active: false,
             outcome: Some(BoardOutcome { t: at(15, 30, 1), price: price(71_100), qty: Volume(2_000) }),
             points: vec![],
         }];
         let collected_ticks = vec![col_tick(15, 30, 2, 71_050, 900, Exchange::Krx)];
 
-        let krx = merge_day(MergeDayInput {
+        let nxt_disabled = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Nxt,
+            day: day(),
+            nxt_enabled: Some(false),
+            now: at(15, 36, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &[],
+            collected_ticks: &collected_ticks,
+            live_sessions: &live_sessions,
+        });
+        assert!(nxt_disabled.sessions.is_empty());
+
+        let unknown_dir = merge_day(MergeDayInput {
+            code: code(SAMSUNG),
+            venue: Venue::Combined,
+            day: day(),
+            nxt_enabled: None,
+            now: at(15, 36, 0),
+            collected_expected: &collected_expected,
+            collected_vi: &[],
+            collected_ticks: &collected_ticks,
+            live_sessions: &live_sessions,
+        });
+        assert_eq!(unknown_dir.sessions.len(), 2);
+        assert_eq!(unknown_dir.sessions[0].outcome.map(|o| o.price), Some(71_100.0));
+        assert_eq!(unknown_dir.sessions[1].kind, ExpectedSessionKind::NxtAfter);
+        assert_eq!(unknown_dir.sessions[1].market, api::ViMarket::Nxt);
+    }
+
+    #[test]
+    fn active_sessions_skip_tick_outcome_lookup() {
+        let collected_expected = vec![col_expected(8, 35, 0, 70_400, 500)];
+        let prepared = prepare_sessions(PrepareInput {
             code: code(SAMSUNG),
             venue: Venue::Krx,
             day: day(),
-            nxt_enabled: true,
-            now: at(15, 36, 0),
+            nxt_enabled: Some(true),
+            now: at(8, 40, 0),
             collected_expected: &collected_expected,
             collected_vi: &[],
-            collected_ticks: &collected_ticks,
-            live_sessions: &live_sessions,
+            live_sessions: &[],
         });
-        assert_eq!(krx.sessions.len(), 1);
-        assert_eq!(krx.sessions[0].outcome.map(|o| o.price), Some(71_100.0));
-
-        let combined_off = merge_day(MergeDayInput {
-            code: code(SAMSUNG),
-            venue: Venue::Combined,
-            day: day(),
-            nxt_enabled: false,
-            now: at(15, 36, 0),
-            collected_expected: &collected_expected,
-            collected_vi: &[],
-            collected_ticks: &collected_ticks,
-            live_sessions: &live_sessions,
-        });
-        assert_eq!(combined_off.sessions.len(), 1);
-
-        let combined_on = merge_day(MergeDayInput {
-            code: code(SAMSUNG),
-            venue: Venue::Combined,
-            day: day(),
-            nxt_enabled: true,
-            now: at(15, 36, 0),
-            collected_expected: &collected_expected,
-            collected_vi: &[],
-            collected_ticks: &collected_ticks,
-            live_sessions: &live_sessions,
-        });
-        assert_eq!(combined_on.sessions.len(), 2);
-        assert_eq!(combined_on.sessions[1].kind, ExpectedSessionKind::NxtAfter);
-        assert_eq!(combined_on.sessions[1].market, api::ViMarket::Nxt);
+        assert!(!sessions_need_tick_outcomes(&prepared));
     }
 
     #[test]

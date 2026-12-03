@@ -22,8 +22,8 @@ export const MAX_EXPECTED_POINTS = MAX_VI_POINTS;
 export const MAX_EXPECTED_SESSIONS = 500;
 export const EMPTY_EXPECTED_POINTS: readonly ExpectedPoint[] = [];
 
-const KST_OFFSET_SECS = 9 * 3600;
-const DAY_SECS = 86_400;
+export const KST_OFFSET_SECS = 9 * 3600;
+export const DAY_SECS = 86_400;
 
 export const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
@@ -76,6 +76,10 @@ const AUCTION_WINDOWS: readonly CallAuctionWindowSpec[] = [
   },
 ];
 
+function auctionSpecFor(kind: CallAuctionKind): CallAuctionWindowSpec {
+  return AUCTION_WINDOWS.find((window) => window.kind === kind)!;
+}
+
 export function callAuctionMarket(kind: CallAuctionKind): ViMarket {
   return kind === "nxt_after" ? "nxt" : "krx";
 }
@@ -91,7 +95,9 @@ export function activeCallAuction(
     if (window.market === "krx") {
       if (venue === "nxt") continue;
       const start = venue === "combined" ? window.combinedStartSecond : window.startSecond;
-      if (second >= start && second < window.endSecond) return window;
+      if (second >= start && second < window.endSecond) {
+        return start === window.startSecond ? window : { ...window, startSecond: start };
+      }
     } else if (nxtEnabled && venue !== "krx") {
       if (second >= window.startSecond && second < window.endSecond) return window;
     }
@@ -158,6 +164,12 @@ export interface StoredExpectedSession {
   readonly points: readonly ExpectedPoint[];
   readonly kstDay: number;
   readonly active: boolean;
+}
+
+interface InFlightHydrate {
+  readonly promise: Promise<void>;
+  readonly abort: AbortController;
+  readonly generation: number;
 }
 
 function viSessionBucketKey(code: SymbolCode, market: ViMarket, triggeredAt: UnixSeconds | null): string {
@@ -232,20 +244,36 @@ export class ExpectedHistoryStore {
   private readonly sessions = new Map<string, StoredExpectedSession>();
   private readonly activeKeys = new Set<string>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
-  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly inFlight = new Map<string, InFlightHydrate>();
+  private readonly nxtEnabledByCode = new Map<SymbolCode, boolean>();
+  private resetGeneration = 0;
   private latestKstDay: number | null = null;
   private readonly viLookup: ViStateLookup | undefined;
   private readonly fetcher: ExpectedHistoryFetcher;
+  private readonly nxtEnabledLookup: ((code: SymbolCode) => boolean) | undefined;
 
   constructor(
     socket?: Pick<MarketSocket, "onVi"> & Partial<Pick<MarketSocket, "onFeedTap">>,
     viLookup?: ViStateLookup,
     fetcher: ExpectedHistoryFetcher = fetchExpectedHistory,
+    nxtEnabledLookup?: (code: SymbolCode) => boolean,
   ) {
     this.viLookup = viLookup;
     this.fetcher = fetcher;
+    this.nxtEnabledLookup = nxtEnabledLookup;
     socket?.onVi((event) => this.onEvent(event));
     socket?.onFeedTap?.((request, event) => this.onFeedTap(request, event));
+  }
+
+  setNxtEnabled(code: SymbolCode, nxtEnabled: boolean): void {
+    this.nxtEnabledByCode.set(code, nxtEnabled);
+  }
+
+  private isNxtEnabled(code: SymbolCode, venue: Venue): boolean {
+    if (venue === "nxt") return true;
+    const known = this.nxtEnabledByCode.get(code);
+    if (known !== undefined) return known;
+    return this.nxtEnabledLookup?.(code) ?? false;
   }
 
   private onFeedTap(request: FeedRequest, event: FeedEvent): void {
@@ -258,7 +286,7 @@ export class ExpectedHistoryStore {
         return;
       }
     }
-    const auction = activeCallAuction(event.book.t, venue, true);
+    const auction = activeCallAuction(event.book.t, venue, this.isNxtEnabled(request.symbol, venue));
     if (auction !== null) {
       this.recordCallAuction(request.symbol, auction.kind, event.book.expected, event.book.t);
     }
@@ -333,6 +361,10 @@ export class ExpectedHistoryStore {
     at: UnixSeconds,
   ): void {
     if (expected === null || !(expected.price > 0) || !Number.isFinite(expected.price)) return;
+    if (!isMarketOpen(at)) return;
+    const spec = auctionSpecFor(kind);
+    const sec = secondOfDay(at);
+    if (sec < spec.startSecond || sec >= spec.endSecond) return;
     const market = callAuctionMarket(kind);
     const day = kstDayOf(at);
     this.advanceDay(day);
@@ -372,20 +404,26 @@ export class ExpectedHistoryStore {
     if (isIndexCode(code)) return Promise.resolve();
     const cacheKey = `${code}:${venue}`;
     const pending = this.inFlight.get(cacheKey);
-    if (pending !== undefined) return pending;
-    const task = this.fetcher(code, venue)
+    if (pending !== undefined && pending.generation === this.resetGeneration) return pending.promise;
+    const generation = this.resetGeneration;
+    const abort = new AbortController();
+    const promise = this.fetcher(code, venue, abort.signal)
       .then((day) => {
+        if (this.resetGeneration !== generation || abort.signal.aborted) return;
         this.applyDay(day);
       })
       .catch(() => undefined)
       .finally(() => {
-        if (this.inFlight.get(cacheKey) === task) this.inFlight.delete(cacheKey);
+        if (this.inFlight.get(cacheKey)?.promise === promise) this.inFlight.delete(cacheKey);
       });
-    this.inFlight.set(cacheKey, task);
-    return task;
+    this.inFlight.set(cacheKey, { promise, abort, generation });
+    return promise;
   }
 
   clear(): void {
+    this.resetGeneration += 1;
+    for (const entry of this.inFlight.values()) entry.abort.abort();
+    this.inFlight.clear();
     const hadSessions = this.sessions.size > 0;
     const cleared = new Set<SymbolCode>();
     for (const entry of this.sessions.values()) cleared.add(entry.code);
@@ -449,37 +487,64 @@ export class ExpectedHistoryStore {
         this.clear();
         return;
       case "vi_snapshot": {
-        if (event.states.length === 0) {
-          this.clear();
-          return;
-        }
-        this.activeKeys.clear();
+        const incomingActive = new Set<string>();
+        const changedCodes = new Set<SymbolCode>();
         for (const state of event.states) {
           if (state.triggeredAt !== null) this.advanceDay(kstDayOf(state.triggeredAt));
           const key = viSessionBucketKey(state.symbol, state.market, state.triggeredAt);
-          if (state.active) {
-            this.activeKeys.add(key);
-          }
+          if (state.active) incomingActive.add(key);
           const existing = this.sessions.get(key);
           if (existing !== undefined) {
-            this.put(key, { ...existing, active: state.active, endedAt: state.releasedAt ?? existing.endedAt });
+            const nextEndedAt = state.releasedAt ?? existing.endedAt;
+            if (existing.active !== state.active || existing.endedAt !== nextEndedAt) {
+              this.put(key, { ...existing, active: state.active, endedAt: nextEndedAt });
+              changedCodes.add(state.symbol);
+            }
           }
         }
+        for (const [key, entry] of [...this.sessions]) {
+          if (entry.kind === "vi" && entry.active && !incomingActive.has(key)) {
+            this.put(key, { ...entry, active: false });
+            changedCodes.add(entry.code);
+          }
+        }
+        this.activeKeys.clear();
+        for (const key of incomingActive) this.activeKeys.add(key);
+        for (const code of changedCodes) this.notify(code);
         return;
       }
       case "vi_update": {
         const { state } = event;
         if (state.triggeredAt !== null) this.advanceDay(kstDayOf(state.triggeredAt));
         const key = viSessionBucketKey(state.symbol, state.market, state.triggeredAt);
+        const changedCodes = new Set<SymbolCode>();
         if (state.active) {
           this.activeKeys.add(key);
+          for (const [otherKey, entry] of [...this.sessions]) {
+            if (
+              otherKey !== key
+              && entry.kind === "vi"
+              && entry.code === state.symbol
+              && entry.market === state.market
+              && entry.active
+            ) {
+              this.activeKeys.delete(otherKey);
+              this.put(otherKey, { ...entry, active: false });
+              changedCodes.add(state.symbol);
+            }
+          }
         } else {
           this.activeKeys.delete(key);
         }
         const existing = this.sessions.get(key);
         if (existing !== undefined) {
-          this.put(key, { ...existing, active: state.active, endedAt: state.releasedAt ?? existing.endedAt });
+          const nextEndedAt = state.releasedAt ?? existing.endedAt;
+          if (existing.active !== state.active || existing.endedAt !== nextEndedAt) {
+            this.put(key, { ...existing, active: state.active, endedAt: nextEndedAt });
+            changedCodes.add(state.symbol);
+          }
         }
+        for (const code of changedCodes) this.notify(code);
         return;
       }
     }

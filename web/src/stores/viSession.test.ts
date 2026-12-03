@@ -111,8 +111,8 @@ describe("viSession", () => {
   });
 
   it("returns inactive when vi is null or inactive and active with trapAlert and sessionKey when live", () => {
-    expect(resolveViViewState({ vi: null, nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive" });
-    expect(resolveViViewState({ vi: activeVi({ active: false }), nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive" });
+    expect(resolveViViewState({ vi: null, nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive", reason: "cleared" });
+    expect(resolveViViewState({ vi: activeVi({ active: false }), nowSec: 1_100, expectedSeries: [] })).toEqual({ kind: "inactive", reason: "released" });
 
     const series: ViExpectedPoint[] = [
       { t: 1_020, price: 80_000, qty: 1_000 },

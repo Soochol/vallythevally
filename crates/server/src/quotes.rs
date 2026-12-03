@@ -9,7 +9,9 @@ use domain::{Feed, IndexCode, KstTime, Period, Price, SESSION_CLOSE, SESSION_OPE
 use crate::api;
 use crate::bars::{BarError, BarService};
 use crate::http::{ApiFailure, Lookup};
-use crate::market::expected_history::CallAuctionKind;
+use crate::market::expected_history::{
+    CallAuctionKind, KRX_CLOSING_END, KRX_CLOSING_START, KRX_OPENING_END, KRX_OPENING_START, NXT_AFTER_END, NXT_AFTER_START,
+};
 use crate::market::venue_volume::DayVolumes;
 use crate::market_source::stream::Exchange;
 use crate::market_source::{MarketFeature, MarketSource, Priority, SourceError};
@@ -163,27 +165,24 @@ pub fn expected(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, vol
 }
 
 const NXT_PRE_OPEN: u32 = 8 * 3600;
-const KRX_OPEN_AUCTION_START: u32 = 8 * 3600 + 30 * 60;
 const KRX_OPEN: u32 = 8 * 3600 + 50 * 60;
-const KRX_OPEN_END: u32 = 9 * 3600;
 const BOTH_OPEN: u32 = 9 * 3600 + 30;
-const KRX_CLOSING_AUCTION: u32 = 15 * 3600 + 20 * 60;
-const NXT_AFTER_OPEN: u32 = 15 * 3600 + 30 * 60;
 const KRX_CLOSE_TAIL_END: u32 = 15 * 3600 + 31 * 60;
-const NXT_AFTER_BOTH_OPEN: u32 = 15 * 3600 + 40 * 60;
 
 pub fn call_auction_window(at: TimeOfDay, venue: Venue, nxt_enabled: bool) -> Option<CallAuctionKind> {
     let secs = at.secs();
-    if venue == Venue::Krx && (KRX_OPEN_AUCTION_START..KRX_OPEN_END).contains(&secs) {
+    if (venue == Venue::Krx || (venue == Venue::Combined && !nxt_enabled))
+        && (KRX_OPENING_START.secs()..KRX_OPENING_END.secs()).contains(&secs)
+    {
         return Some(CallAuctionKind::Opening);
     }
-    if venue == Venue::Combined && (KRX_OPEN..KRX_OPEN_END).contains(&secs) {
+    if venue == Venue::Combined && (KRX_OPEN..KRX_OPENING_END.secs()).contains(&secs) {
         return Some(CallAuctionKind::Opening);
     }
-    if (KRX_CLOSING_AUCTION..NXT_AFTER_OPEN).contains(&secs) && matches!(venue, Venue::Krx | Venue::Combined) {
+    if (KRX_CLOSING_START.secs()..KRX_CLOSING_END.secs()).contains(&secs) && matches!(venue, Venue::Krx | Venue::Combined) {
         return Some(CallAuctionKind::Closing);
     }
-    if (NXT_AFTER_OPEN..NXT_AFTER_BOTH_OPEN).contains(&secs) && nxt_enabled && matches!(venue, Venue::Nxt | Venue::Combined) {
+    if (NXT_AFTER_START.secs()..NXT_AFTER_END.secs()).contains(&secs) && nxt_enabled && matches!(venue, Venue::Nxt | Venue::Combined) {
         return Some(CallAuctionKind::NxtAfter);
     }
     None
@@ -200,33 +199,32 @@ pub fn open_exchanges(at: TimeOfDay) -> OpenExchanges {
     match at.secs() {
         NXT_PRE_OPEN..KRX_OPEN => OpenExchanges::NxtOnly,
         KRX_OPEN..BOTH_OPEN => OpenExchanges::KrxOnly,
-        KRX_CLOSING_AUCTION..NXT_AFTER_OPEN => OpenExchanges::KrxOnly,
-        NXT_AFTER_OPEN..NXT_AFTER_BOTH_OPEN => OpenExchanges::NxtOnly,
+        s if (KRX_CLOSING_START.secs()..KRX_CLOSING_END.secs()).contains(&s) => OpenExchanges::KrxOnly,
+        s if (NXT_AFTER_START.secs()..NXT_AFTER_END.secs()).contains(&s) => OpenExchanges::NxtOnly,
         _ => OpenExchanges::Both,
     }
 }
 
-const KRX_TRADING_OPEN: u32 = 8 * 3600 + 30 * 60;
 const KRX_TRADING_CLOSE: u32 = 18 * 3600;
 
 pub fn exchange_trades_at(venue: Venue, at: TimeOfDay) -> bool {
     let secs = at.secs();
     match venue {
-        Venue::Krx => (KRX_TRADING_OPEN..KRX_TRADING_CLOSE).contains(&secs),
+        Venue::Krx => (KRX_OPENING_START.secs()..KRX_TRADING_CLOSE).contains(&secs),
         Venue::Nxt | Venue::Combined => (SESSION_OPEN.secs()..SESSION_CLOSE.secs()).contains(&secs),
     }
 }
 
 fn in_krx_close_tail(at: TimeOfDay) -> bool {
-    (NXT_AFTER_OPEN..KRX_CLOSE_TAIL_END).contains(&at.secs())
+    (NXT_AFTER_START.secs()..KRX_CLOSE_TAIL_END).contains(&at.secs())
 }
 
 fn in_nxt_after_auction(at: TimeOfDay) -> bool {
-    (NXT_AFTER_OPEN..NXT_AFTER_BOTH_OPEN).contains(&at.secs())
+    (NXT_AFTER_START.secs()..NXT_AFTER_END.secs()).contains(&at.secs())
 }
 
 fn filled_at_or_after_krx_close(last_krx_fill: Option<KstTime>) -> bool {
-    last_krx_fill.is_some_and(|krx| krx.kst_time_of_day().secs() >= NXT_AFTER_OPEN)
+    last_krx_fill.is_some_and(|krx| krx.kst_time_of_day().secs() >= NXT_AFTER_START.secs())
 }
 
 pub fn expected_exchange(nxt_enabled: bool, at: TimeOfDay, last_krx_fill: Option<KstTime>, last_nxt_fill: Option<KstTime>) -> Exchange {
@@ -347,6 +345,7 @@ mod tests {
         assert_eq!(call_auction_window(tod(8, 30, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, true), None);
+        assert_eq!(call_auction_window(tod(8, 45, 0), Venue::Combined, false), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Krx, true), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Combined, true), Some(CallAuctionKind::Opening));
         assert_eq!(call_auction_window(tod(8, 55, 0), Venue::Nxt, true), None);

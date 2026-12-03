@@ -4,7 +4,7 @@ import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
 import { type Connect, MarketSocket, type TransportEvents } from "../api/socket";
 import { ViBook } from "./viBook";
-import { MAX_EXPECTED_POINTS, MAX_EXPECTED_SESSIONS, ViExpectedStore } from "./viExpectedStore";
+import { ExpectedHistoryStore, MAX_EXPECTED_POINTS, MAX_EXPECTED_SESSIONS } from "./expectedHistory";
 
 const SAMSUNG = "005930";
 const HYNIX = "000660";
@@ -35,7 +35,7 @@ function setup(backfill?: ExpectedHistoryDay) {
   const fetcher = vi.fn(async (): Promise<ExpectedHistoryDay> => (
     backfill ?? { symbol: SAMSUNG, day: "2026-11-24", asOf: DAY1_1000, sessions: [] }
   ));
-  const store = new ViExpectedStore(socket, book, fetcher);
+  const store = new ExpectedHistoryStore(socket, book, fetcher);
   socket.start();
   const receive = (...messages: ServerMessage[]) => {
     for (const message of messages) links.at(-1)!.message(JSON.stringify(message));
@@ -120,7 +120,7 @@ test("merges HTTP expected-history backfill with local points and survives recon
   expect(listener).toHaveBeenCalledTimes(2);
 });
 
-test("keeps prior VI session on retrigger, clears on empty vi_snapshot and KST day rollover", () => {
+test("keeps prior VI session on retrigger, marks inactive on empty vi_snapshot, and clears on KST day rollover", () => {
   const { store, receive } = setup();
   receive(HELLO, { type: "vi_update", state: viState(SAMSUNG) });
   store.record(SAMSUNG, "krx", DAY1_1000, { price: 77_100, qty: 200 }, DAY1_1000 + 5);
@@ -137,8 +137,9 @@ test("keeps prior VI session on retrigger, clears on empty vi_snapshot and KST d
   store.record(HYNIX, "krx", secondTrigger, { price: 200_000, qty: 150 }, secondTrigger + 2);
 
   receive({ type: "vi_snapshot", states: [] });
-  expect(store.get(SAMSUNG, "krx", secondTrigger)).toEqual([]);
-  expect(store.get(HYNIX, "krx", secondTrigger)).toEqual([]);
+  expect(store.get(SAMSUNG, "krx", secondTrigger)).toEqual([{ t: secondTrigger + 2, price: 78_000, qty: 350 }]);
+  expect(store.sessionsFor(SAMSUNG).every((session) => !session.active)).toBe(true);
+  expect(store.sessionsFor(HYNIX).every((session) => !session.active)).toBe(true);
 
   store.record(SAMSUNG, "krx", DAY1_1000, { price: 77_100, qty: 200 }, DAY1_1000 + 5);
   store.record(HYNIX, "krx", DAY2_0905, { price: 201_000, qty: 100 }, DAY2_0905 + 5);

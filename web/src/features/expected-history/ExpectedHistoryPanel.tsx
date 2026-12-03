@@ -132,7 +132,9 @@ export function ExpectedHistoryPanel({
             )}
           </>
         )}
-        <span className="xh-count">{session.expectedSeries.length}점</span>
+        <span className="xh-count" data-testid={showDetails ? undefined : "expected-coverage"}>
+          {!showDetails && coverageLabel !== null ? coverageLabel : `${session.expectedSeries.length}점`}
+        </span>
         <button
           type="button"
           className="xh-icon-btn"

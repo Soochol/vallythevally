@@ -8,7 +8,7 @@ import { ClockIcon } from "../icons";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
 import { formatShares } from "../market-window/format";
-import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
+import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
@@ -498,40 +498,24 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
       }}
       onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group: null }); }}>
       <OrderLadderHead slot={headSlot} previousClose={previousClose} explorer={explorerControl} panelControl={expectedPanel.headerControl} endedControl={expectedPanel.endedControl} />
+      {!exploring && (
+        <ExpectedMiniPanelAnchor
+          view={expectedPanel.view}
+          previousClose={previousClose}
+          inset="order"
+          onClose={expectedPanel.onClosePanel}
+        />
+      )}
       {exploring
         ? <div className="od-explorer-rows" data-testid="order-explorer-rows" style={{ paddingTop: range.start * rowHeightPx, paddingBottom: (rowCount - range.end) * rowHeightPx }}>{ladderView}</div>
         : (
           <div className="xh-stage">
             {ladderView}
-            {expectedPanel.view.kind === "docked" && (
-              <ExpectedHistoryPanel
-                mode="docked"
-                session={expectedPanel.view.session}
-                previousClose={previousClose}
-                dock={expectedPanel.view.dock}
-                sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
-                showTrapInPanel
-                onClose={expectedPanel.onClosePanel}
-              />
-            )}
-            {expectedPanel.view.kind === "mini" && (
-              <ExpectedHistoryPanel
-                mode="mini"
-                session={expectedPanel.view.session}
-                previousClose={previousClose}
-                onClose={expectedPanel.onClosePanel}
-              />
-            )}
-            {expectedPanel.view.kind === "ended_mini" && (
-              <ExpectedHistoryPanel
-                mode="mini"
-                session={expectedPanel.view.ended.session}
-                previousClose={expectedPanel.view.ended.previousClose}
-                ended
-                outcomePrice={expectedPanel.view.ended.outcomePrice}
-                onClose={expectedPanel.onClosePanel}
-              />
-            )}
+            <ExpectedDockedPanel
+              view={expectedPanel.view}
+              previousClose={previousClose}
+              onClose={expectedPanel.onClosePanel}
+            />
           </div>
         )}
       {menu && <OrderList label={menu.group ? "주문 목록" : "주문 취소"} root={ladder} point={{ x: menu.x, y: menu.y }} drag={drag} items={items(menu)} onClose={() => setMenu(null)} />}

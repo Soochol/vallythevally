@@ -93,7 +93,6 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<AccumulateSkipReason>(),
         generated::<AccumulateWeekday>(),
         generated::<ViDirection>(),
-        generated::<ViExpectedPoint>(),
         generated::<ViMarket>(),
         generated::<ViState>(),
         generated::<ExpectedSessionKind>(),

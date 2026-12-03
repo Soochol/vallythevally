@@ -1,6 +1,7 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViDirection } from "../../api/generated/ViDirection";
 import type { CallAuctionKind, CallAuctionViewState } from "../../stores/callAuctionSession";
+import { DAY_SECS, KST_OFFSET_SECS, kstDayOf } from "../../stores/expectedHistory";
 import { formatCountdown, VI_DURATION_SEC, type ViExpectedPoint, type ViTrapAlert, type ViViewState } from "../../stores/viSession";
 
 export type ExpectedSessionTone = "up" | "down" | "warning";
@@ -54,9 +55,6 @@ export interface LatestExpectedSummary {
   readonly rate: number | null;
   readonly sparkDirection: ExpectedSparkDirection;
 }
-
-const KST_OFFSET_SECS = 9 * 3600;
-const DAY_SECS = 86_400;
 
 export function viDirectionBadgeLabel(direction: ViDirection | null): string {
   if (direction === "up") return "상승 VI";
@@ -243,7 +241,7 @@ export function sessionStartUnix(session: ActiveExpectedSession): UnixSeconds | 
   }
   const firstPoint = session.expectedSeries[0];
   if (firstPoint === undefined) return null;
-  const kstDay = Math.floor((firstPoint.t + KST_OFFSET_SECS) / DAY_SECS);
+  const kstDay = kstDayOf(firstPoint.t);
   return kstDay * DAY_SECS - KST_OFFSET_SECS + session.startSecond;
 }
 

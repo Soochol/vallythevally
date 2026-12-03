@@ -15,7 +15,7 @@ import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
 import { expectedItemsOnPage, placeInfoItems } from "../market-window/quoteInfo";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
-import { ExpectedHistoryPanel } from "../expected-history/ExpectedHistoryPanel";
+import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ladderRowHeightPx } from "../order/orderSettings";
@@ -42,7 +42,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null && market.liveQuotes !== null);
-  const viState = useViSession(code, market.activeVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
+  const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, market.symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
   const expectedBarActive = viState.kind === "active" || auctionState.kind === "active";
   const liveRows = useMemo<readonly LadderRow[]>(() => {
@@ -102,36 +102,18 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         />
       ))}
       <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-stale={replay.kind === "live" && !feed.connected ? "" : undefined} data-state={view === null ? "" : undefined}>
+        <ExpectedMiniPanelAnchor
+          view={expectedPanel.view}
+          previousClose={market.headPreviousClose}
+          inset="book"
+          onClose={expectedPanel.onClosePanel}
+        />
         {ladder}
-        {expectedPanel.view.kind === "docked" && (
-          <ExpectedHistoryPanel
-            mode="docked"
-            session={expectedPanel.view.session}
-            previousClose={market.headPreviousClose}
-            dock={expectedPanel.view.dock}
-            sparkTestId={expectedPanel.view.session.kind === "vi" ? "order-vi-sparkline" : "order-auction-sparkline"}
-            showTrapInPanel
-            onClose={expectedPanel.onClosePanel}
-          />
-        )}
-        {expectedPanel.view.kind === "mini" && (
-          <ExpectedHistoryPanel
-            mode="mini"
-            session={expectedPanel.view.session}
-            previousClose={market.headPreviousClose}
-            onClose={expectedPanel.onClosePanel}
-          />
-        )}
-        {expectedPanel.view.kind === "ended_mini" && (
-          <ExpectedHistoryPanel
-            mode="mini"
-            session={expectedPanel.view.ended.session}
-            previousClose={expectedPanel.view.ended.previousClose}
-            ended
-            outcomePrice={expectedPanel.view.ended.outcomePrice}
-            onClose={expectedPanel.onClosePanel}
-          />
-        )}
+        <ExpectedDockedPanel
+          view={expectedPanel.view}
+          previousClose={market.headPreviousClose}
+          onClose={expectedPanel.onClosePanel}
+        />
       </div>
       <LadderFooter
         className="mw-strip"

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
 import type { LadderRow } from "../market-window/ladder";
-import { computeEmptyRowDock, type DockPlacement, sameDockPlacement } from "./emptyRowDock";
+import { computeEmptyRowDock, type DockPlacement, LADDER_TOP_PAD_PX, sameDockPlacement } from "./emptyRowDock";
 
 interface UseEmptyRowDockInput {
   readonly containerRef: RefObject<HTMLElement | null>;
@@ -8,6 +8,26 @@ interface UseEmptyRowDockInput {
   readonly rowHeightPx: number;
   readonly headSelector?: string;
   readonly enabled: boolean;
+}
+
+function resolveRenderedRowHeightPx(element: HTMLElement, fallback: number): number {
+  const sampleRow = element.querySelector<HTMLElement>(".mw-lr");
+  if (sampleRow !== null) {
+    const rectH = sampleRow.getBoundingClientRect().height;
+    if (rectH > 0 && Number.isFinite(rectH)) return rectH;
+    if (sampleRow.offsetHeight > 0) return sampleRow.offsetHeight;
+    const computedH = Number.parseFloat(getComputedStyle(sampleRow).height);
+    if (computedH > 0 && Number.isFinite(computedH)) return computedH;
+  }
+  const cssVar = Number.parseFloat(getComputedStyle(element).getPropertyValue("--mw-row-h"));
+  if (cssVar > 0 && Number.isFinite(cssVar)) return cssVar;
+  return fallback;
+}
+
+function resolveLadderTopPadPx(ladderEl: HTMLElement | null): number {
+  if (ladderEl === null) return LADDER_TOP_PAD_PX;
+  const padTop = Number.parseFloat(getComputedStyle(ladderEl).paddingTop);
+  return Number.isFinite(padTop) && padTop >= 0 ? padTop : LADDER_TOP_PAD_PX;
 }
 
 export function useEmptyRowDock({
@@ -26,14 +46,18 @@ export function useEmptyRowDock({
       return;
     }
     const headHeightPx = headSelector ? (element.querySelector<HTMLElement>(headSelector)?.offsetHeight ?? 0) : 0;
-    const stageWidth = element.querySelector<HTMLElement>(".mw-ladder")?.clientWidth ?? element.clientWidth;
+    const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
+    const stageWidth = ladderEl?.clientWidth || element.clientWidth;
+    const effectiveRowHeightPx = resolveRenderedRowHeightPx(element, rowHeightPx);
+    const topPadPx = resolveLadderTopPadPx(ladderEl);
     const next = computeEmptyRowDock({
       rows,
-      rowHeightPx,
+      rowHeightPx: effectiveRowHeightPx,
       scrollTop: element.scrollTop,
       viewportHeight: element.clientHeight,
       headHeightPx,
       containerWidth: stageWidth,
+      topPadPx,
     });
     setDock((prev) => (sameDockPlacement(prev, next) ? prev : next));
   }, [containerRef, rows, rowHeightPx, headSelector, enabled]);
@@ -54,6 +78,8 @@ export function useEmptyRowDock({
     if (typeof ResizeObserver !== "undefined") {
       observer = new ResizeObserver(measure);
       observer.observe(element);
+      const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
+      if (ladderEl !== null) observer.observe(ladderEl);
     }
 
     return () => {

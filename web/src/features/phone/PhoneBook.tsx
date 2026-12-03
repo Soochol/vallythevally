@@ -38,7 +38,7 @@ function activeViFor(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null)
   if (venue === "krx") return krxVi;
   if (krxVi?.active) return krxVi;
   if (nxtVi?.active) return nxtVi;
-  return krxVi;
+  return krxVi ?? nxtVi;
 }
 
 export function PhoneBook({ cell, info }: { cell: ChartWindowState; info: SymbolInfo | undefined }) {

@@ -76,6 +76,7 @@ export function useExpectedPanel({
     enabled,
     lastPrice,
     previousClose,
+    suppressViEnd: viState.kind === "inactive" && viState.reason === "cleared",
   });
 
   const dock = useEmptyRowDock({

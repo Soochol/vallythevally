@@ -65,6 +65,10 @@ export function useCallAuctionSession(
   }, [enabled, serverTimeOrigin]);
 
   useEffect(() => {
+    expectedHistoryStore.setNxtEnabled(code, nxtEnabled);
+  }, [code, nxtEnabled]);
+
+  useEffect(() => {
     if (!enabled || auction === null) return;
     void expectedHistoryStore.hydrate(code, venue);
   }, [enabled, code, venue, sessionKey]);

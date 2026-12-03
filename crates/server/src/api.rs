@@ -665,16 +665,6 @@ pub struct AutoOrderMasterState {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-#[ts(export)]
-pub struct ViExpectedPoint {
-    pub t: UnixSeconds,
-    pub price: f64,
-    #[ts(type = "number")]
-    pub qty: u64,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
