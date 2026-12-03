@@ -1,16 +1,18 @@
 import { createElement } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { kstDateOf as barKstDate } from "../../chart/barJump";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
 import { toolOf } from "../../chart/drawings/tools";
 import type { ScreenPoint } from "../../chart/drawings/types";
-import { formatBarTime, formatKstClock } from "../../chart/time";
+import { formatBarTime, formatKstClock, isIntraday } from "../../chart/time";
 import type { WindowId } from "../../layout/kinds";
 import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotkeys";
 import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
+import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type TickReplayStart, useTickReplayStore } from "../../stores/tickReplay";
@@ -18,7 +20,8 @@ import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
-import { CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, ExpandIcon, Icon, PlusIcon } from "../icons";
+import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, ExpandIcon, Icon, PlusIcon } from "../icons";
+import { jumpCellToDate } from "../jump/jumpDateAction";
 import { jumpToBar } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../replay-core/replayModel";
@@ -32,6 +35,33 @@ export interface TickReplayMenuContext {
 
 const action = (label: string, onSelect: () => void): MenuItem => ({ kind: "action", label, onSelect });
 const glyph = (path: string) => createElement(Icon, { path, size: 14 });
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
+
+function pastViewItems(
+  surface: DrawingSurface,
+  period: Period,
+  barTime: number | null,
+): MenuItem[] {
+  if ((period !== "D" && !isIntraday(period)) || barTime === null) return [];
+  const date = barKstDate(barTime);
+  const today = barKstDate(nowSeconds());
+  const inPastView = useJumpBadgeStore.getState().byCell[surface.cellId] !== undefined;
+  const lastLiveBar = !inPastView ? surface.host.bars().at(-1) : undefined;
+  const lastLiveDate = lastLiveBar ? barKstDate(lastLiveBar.t) : null;
+  const isTodayDate = date >= today;
+  const isLatestLiveDay = lastLiveDate !== null && date >= lastLiveDate;
+  const disabled = isTodayDate || isLatestLiveDay;
+  return [
+    {
+      kind: "action",
+      label: `이 날로 과거 보기 · ${date}`,
+      icon: createElement(CalendarIcon, { size: 14 }),
+      disabled,
+      disabledReason: isTodayDate ? "오늘 봉" : isLatestLiveDay ? "마지막 실시간 봉" : undefined,
+      onSelect: () => void jumpCellToDate(surface.cellId, date),
+    },
+  ];
+}
 
 function startTickReplay(cellId: WindowId, symbol: SymbolCode, date: string, start: TickReplayStart): void {
   const link = useLayoutStore.getState().layout.windows.find((w) => w.id === cellId)?.link ?? null;
@@ -74,7 +104,6 @@ function tickReplayItems(
       disabledReason,
       onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "atSec", sec: secondOfDay(pointT) }),
     },
-    { kind: "separator" },
   ];
 }
 
@@ -90,9 +119,14 @@ function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickRe
   const keys = currentActionKeys();
   const toast = useSelectionStore.getState().showToast;
   const watchlist = activeWatchlist(useWatchlistStore.getState().lists, useUiStore.getState().prefs.activeWatchlistId);
+  const barTime = surface.barTimeAt(at);
+  const dateActions = [
+    ...pastViewItems(surface, view.period, barTime),
+    ...tickReplayItems(surface, view.symbol, barTime, tickReplay),
+  ];
   return [
     { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
-    ...tickReplayItems(surface, view.symbol, surface.barTimeAt(at), tickReplay),
+    ...(dateActions.length > 0 ? [...dateActions, { kind: "separator" as const }] : []),
     { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
     { kind: "action", label: "관심종목에 넣기", icon: createElement(PlusIcon), disabled: watchlist.symbols.includes(view.symbol), onSelect: () => { useWatchlistStore.getState().add(watchlist.id, view.symbol); toast(`${watchlist.name}에 넣었습니다`); } },
     { kind: "action", label: "축 자동 맞춤", icon: createElement(ExpandIcon, { size: 14 }), onSelect: () => surface.fitPriceScale(at) },

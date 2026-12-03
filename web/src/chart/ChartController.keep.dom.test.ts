@@ -723,7 +723,7 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     h.controller.dispose();
   });
 
-  test("일봉 차트에서 stepJumpDate는 오른쪽 끝 봉 기준으로 앞뒤 거래일을 이동하고 returnToLive로 최신 봉에 복귀한다", async () => {
+  test("일봉 차트에서 stepJumpDate는 시점 차단으로 앞뒤 거래일을 이동하고 returnToLive로 최신 봉에 복귀한다", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
     const h = createHarness();
     const daily = [
@@ -739,15 +739,20 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-09", outcome: "noop" });
 
     expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-11-06", outcome: "moved" });
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T00:00:00")));
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-06T00:00:00")));
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
 
     expect(await h.controller.stepJumpDate(-1)).toEqual({ date: "2026-11-05", outcome: "moved" });
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T00:00:00")));
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-05T00:00:00")));
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-05");
 
     expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-06", outcome: "moved" });
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-06T00:00:00")));
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-06T00:00:00")));
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-06");
 
     h.controller.returnToLive();
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-09T00:00:00")));
+    expect(h.controller.jumpBadgeState()).toBeNull();
     expect(fakeRange!.to).toBeGreaterThanOrEqual(daily.length - 1);
     expect(h.jumps).toHaveLength(0);
     h.controller.dispose();
@@ -805,8 +810,9 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     d.normal.shift()!.resolve(pageOf("D", dailyWithHoliday));
     await flush();
     expect(await d.controller.stepJumpDate(-1)).toEqual({ date: "2026-11-05", outcome: "moved" });
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T00:00:00")));
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-05T00:00:00")));
     expect(await d.controller.stepJumpDate(1)).toEqual({ date: "2026-11-09", outcome: "live" });
+    expect(fakeTimes.at(-1)).toBe(toChartTime(kst("2026-11-09T00:00:00")));
     expect(fakeRange!.to).toBeGreaterThanOrEqual(dailyWithHoliday.length - 1);
     d.controller.dispose();
   });

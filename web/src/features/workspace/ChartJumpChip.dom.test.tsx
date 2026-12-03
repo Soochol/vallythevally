@@ -72,12 +72,12 @@ afterEach(() => {
 resetDomAfterEach();
 
 describe("ChartJumpChip", () => {
-  test("과거 보기 필은 전·다음 거래일, 날짜·보이는 날짜, 부가 표식, 실시간 버튼과 툴팁을 렌더링한다", () => {
+  test("과거 보기 컨트롤은 전·다음 거래일, 연도·요일 포함 날짜, 수정주가 미반영 표식, 실시간 버튼과 툴팁을 렌더링한다", () => {
     const ctrl = registerController();
     useJumpBadgeStore.getState().setJumpBadge(CELL, {
       date: "2026-11-05",
       viewingDate: "2026-11-03",
-      receiving: false,
+      receiving: true,
       unadjustedDays: ["2026-11-03"],
       compareHidden: true,
     });
@@ -87,21 +87,34 @@ describe("ChartJumpChip", () => {
     expect(group).not.toBeNull();
     expect(group?.getAttribute("role")).toBe("group");
     expect(group?.getAttribute("aria-label")).toBe("과거 보기 2026-11-05");
+    expect(group?.hasAttribute("data-receiving")).toBe(true);
     expect(group?.hasAttribute("data-compare-hidden")).toBe(true);
     expect(group?.hasAttribute("data-unadjusted")).toBe(true);
+    expect(group?.querySelector(".chart-jump-chip-dot")).toBeNull();
+    expect(group?.querySelector(".chart-jump-live-dot")).toBeNull();
+    expect(group?.querySelector(".chart-jump-pill-sep")).toBeNull();
+    expect(group?.querySelector(".chart-jump-chip-extra")).toBeNull();
 
     expect(within(group!).getByRole("button", { name: "전 거래일" })).toBeTruthy();
     const dateBtn = within(group!).getByRole("button", { name: "과거 보기 2026-11-05 · 날짜 선택" });
-    expect(dateBtn.textContent).toContain("과거 11-05");
+    expect(dateBtn.querySelector("svg")).toBeNull();
+    expect(dateBtn.querySelector(".chart-jump-date-full")?.textContent).toBe("2026-11-05");
+    expect(dateBtn.querySelector(".chart-jump-date-short")?.textContent).toBe("26.11.05");
+    expect(dateBtn.querySelector(".chart-jump-date-dow")?.textContent).toBe("목");
+    expect(dateBtn.querySelector("[data-jump-unadjusted-mark]")?.textContent).toBe("*");
     expect(dateBtn.querySelector("[data-jump-viewing]")?.textContent).toBe("· 11-03");
-    expect(dateBtn.textContent).toContain("+2");
+    expect(dateBtn.textContent).not.toContain("+2");
     expect(within(group!).getByRole("button", { name: "다음 거래일" })).toBeTruthy();
-    expect(within(group!).getByRole("button", { name: "실시간으로 복귀" }).textContent).toContain("실시간");
+    const liveBtn = within(group!).getByRole("button", { name: "실시간으로 복귀" });
+    expect(liveBtn.textContent).toContain("실시간");
+    expect(liveBtn.querySelector("svg")).not.toBeNull();
 
     fireEvent.pointerEnter(group!);
     const tooltip = screen.getByRole("tooltip");
-    expect(tooltip.textContent).toContain("과거 보기 · 2026-11-05");
+    expect(tooltip.querySelector(".chart-jump-chip-dot")).toBeNull();
+    expect(tooltip.textContent).toContain("과거 보기 · 2026-11-05 (목)");
     expect(tooltip.textContent).toContain("화면 오른쪽 끝 · 2026-11-03");
+    expect(tooltip.textContent).toContain("과거 봉 받는 중");
     expect(tooltip.textContent).toContain("비교 종목 숨김");
     expect(tooltip.textContent).toContain("일부 날짜 수정주가 미반영 (2026-11-03)");
     expect(tooltip.textContent).toContain("날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀");
@@ -112,7 +125,7 @@ describe("ChartJumpChip", () => {
     fireEvent.click(within(group!).getByRole("button", { name: "다음 거래일" }));
     expect(ctrl.stepJumpDate).toHaveBeenCalledWith(1);
 
-    fireEvent.click(within(group!).getByRole("button", { name: "실시간으로 복귀" }));
+    fireEvent.click(liveBtn);
     expect(ctrl.returnToLive).toHaveBeenCalledTimes(1);
   });
 
@@ -129,6 +142,7 @@ describe("ChartJumpChip", () => {
     const { container } = render(<ChartJumpChip cellId={CELL} />);
     const dateBtn = container.querySelector<HTMLButtonElement>("[data-jump-date]")!;
     expect(dateBtn.querySelector("[data-jump-viewing]")).toBeNull();
+    expect(dateBtn.querySelector("[data-jump-unadjusted-mark]")).toBeNull();
 
     fireEvent.click(dateBtn);
     const dialog = screen.getByRole("dialog", { name: "과거 날짜 선택" });
@@ -167,9 +181,9 @@ describe("ChartJumpChip", () => {
     expect(screen.queryByRole("dialog", { name: "과거 날짜 선택" })).toBeNull();
   });
 
-  test("실시간 분봉에서는 과거 보기 칩 없이 달력 트리거 버튼만 렌더링하고 날짜 선택으로 바로 진입한다", () => {
+  test("실시간 분봉과 일봉에서는 과거 보기 칩 없이 달력 트리거 버튼을 렌더링하고 날짜 선택으로 바로 진입한다", () => {
     const ctrl = registerController();
-    const { container } = render(<ChartJumpChip cellId={CELL} />);
+    const { container, unmount } = render(<ChartJumpChip cellId={CELL} />);
 
     expect(container.querySelector("[data-jump-chip]")).toBeNull();
     const trigger = container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`);
@@ -180,14 +194,25 @@ describe("ChartJumpChip", () => {
     const dialog = screen.getByRole("dialog", { name: "과거 날짜 선택" });
     fireEvent.click(dialog.querySelector<HTMLButtonElement>('[data-date="2026-11-04"]')!);
     expect(ctrl.jumpToDate).toHaveBeenCalledWith("2026-11-04");
-  });
+    unmount();
 
-  test("실시간 일봉이나 폰 헤더에서는 달력 트리거 버튼을 렌더링하지 않는다", () => {
     seedLayoutPeriod("D");
     const daily = render(<ChartJumpChip cellId={CELL} />);
     expect(daily.container.querySelector("[data-jump-chip]")).toBeNull();
-    expect(daily.container.querySelector("[data-jump-cal-trigger]")).toBeNull();
-    daily.unmount();
+    const dailyTrigger = daily.container.querySelector<HTMLButtonElement>(`[data-jump-cal-trigger="${CELL}"]`);
+    expect(dailyTrigger).not.toBeNull();
+    fireEvent.click(dailyTrigger!);
+    const dailyDialog = screen.getByRole("dialog", { name: "과거 날짜 선택" });
+    fireEvent.click(dailyDialog.querySelector<HTMLButtonElement>('[data-date="2026-11-03"]')!);
+    expect(ctrl.jumpToDate).toHaveBeenCalledWith("2026-11-03");
+  });
+
+  test("실시간 주봉이나 폰 헤더에서는 ChartJumpChip 안에 달력 트리거 버튼을 렌더링하지 않는다", () => {
+    seedLayoutPeriod("W");
+    const weekly = render(<ChartJumpChip cellId={CELL} />);
+    expect(weekly.container.querySelector("[data-jump-chip]")).toBeNull();
+    expect(weekly.container.querySelector("[data-jump-cal-trigger]")).toBeNull();
+    weekly.unmount();
 
     seedLayoutPeriod("5m");
     const phone = render(<ChartJumpChip cellId={CELL} variant="phone" />);

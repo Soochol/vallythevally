@@ -195,7 +195,9 @@ describe("similar navigate state machine", () => {
     let currentBars: Bar[] = [makeBar("2026-09-09"), makeBar("2026-09-10"), makeBar("2026-09-11")];
     let hasOlder = true;
     const focusVisibleRange = vi.fn();
-    const jumpToDate = vi.fn(async (date: string) => {
+    const jumpToDate = vi.fn();
+    const endJumpMode = vi.fn();
+    const loadDailyDate = vi.fn(async (date: string) => {
       if (date <= "2026-09-07") {
         currentBars = [
           makeBar("2026-09-07"),
@@ -220,18 +222,22 @@ describe("similar navigate state machine", () => {
         logicalToX: (i: number) => i * 8,
       }),
       focusVisibleRange,
+      jumpBadgeState: () => null,
+      endJumpMode,
+      loadDailyDate,
       jumpToDate,
     } as never);
     try {
       expect(jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10)).toBe(true);
       await vi.waitFor(() => {
-        expect(jumpToDate).toHaveBeenCalledWith("2026-09-07");
+        expect(loadDailyDate).toHaveBeenCalledWith("2026-09-07");
+        expect(jumpToDate).not.toHaveBeenCalled();
         expect(focusVisibleRange).toHaveBeenCalledTimes(1);
       });
 
       hasOlder = true;
       currentBars = [makeBar("2026-09-09")];
-      jumpToDate.mockClear();
+      loadDailyDate.mockClear();
       focusVisibleRange.mockClear();
       useLayoutStore.getState().setSymbol(firstChart.id, { code: "005930" });
       jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10);
@@ -337,5 +343,87 @@ describe("similar navigate state machine", () => {
     expect(chartWindows(layoutAfterClick).find((c) => c.id === chartOffId)?.symbol).toBe(symbolOffBefore);
     expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
     expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("035420@2026-08-14");
+  });
+
+  it("exits active past-view cutoff before focusing similar range and loads older daily pages via loadDailyDate without jumpToDate", async () => {
+    const makeBar = (iso: string): Bar => ({
+      t: Math.floor(Date.parse(`${iso}T09:00:00+09:00`) / 1000),
+      o: 100,
+      h: 110,
+      l: 95,
+      c: 105,
+      v: 1000,
+    });
+    const layout = useLayoutStore.getState();
+    const firstChart = chartWindows(layout.layout)[0]!;
+    layout.setSymbol(firstChart.id, { code: "000660" });
+    layout.setPeriod(firstChart.id, "D");
+
+    let activeCutoff = true;
+    const cutBars = [makeBar("2026-09-07"), makeBar("2026-09-08"), makeBar("2026-09-11")];
+    const fullBars = [
+      ...cutBars,
+      makeBar("2026-09-14"),
+      makeBar("2026-09-15"),
+      makeBar("2026-09-16"),
+    ];
+    let barsAfterExit = fullBars;
+    let hasOlder = false;
+    const focusVisibleRange = vi.fn();
+    const jumpToDate = vi.fn();
+    const endJumpMode = vi.fn(() => {
+      activeCutoff = false;
+    });
+    const loadDailyDate = vi.fn(async (date: string) => {
+      if (date === "2026-09-20") {
+        barsAfterExit = [...barsAfterExit, makeBar("2026-09-18"), makeBar("2026-09-20")];
+      } else if (date === "2026-08-10") {
+        barsAfterExit = [makeBar("2026-08-10"), makeBar("2026-08-11"), ...barsAfterExit];
+        hasOlder = false;
+      }
+      return "moved" as const;
+    });
+
+    const unregister = attachController(firstChart.id, {
+      viewportSnapshot: () => ({
+        bars: activeCutoff ? cutBars : barsAfterExit,
+        hasOlderBars: hasOlder,
+        venue: null,
+        symbol: "000660",
+        period: "D",
+        ready: true,
+        plotRect: { left: 0, top: 0, width: 400, height: 300 },
+        barSpacing: 8,
+        xToLogical: (x: number) => x / 8,
+        logicalToX: (i: number) => i * 8,
+      }),
+      focusVisibleRange,
+      jumpBadgeState: () =>
+        activeCutoff
+          ? { date: "2026-09-11", viewingDate: "2026-09-11", receiving: false, unadjustedDays: [], compareHidden: false }
+          : null,
+      endJumpMode,
+      loadDailyDate,
+      jumpToDate,
+    } as never);
+
+    try {
+      expect(jumpChartToRange(firstChart.id, "000660", "2026-09-07", "2026-09-11", 10)).toBe(true);
+      expect(endJumpMode).toHaveBeenCalledTimes(1);
+      expect(activeCutoff).toBe(false);
+      expect(focusVisibleRange).toHaveBeenCalledTimes(1);
+      expect(jumpToDate).not.toHaveBeenCalled();
+
+      focusVisibleRange.mockClear();
+      hasOlder = true;
+      expect(jumpChartToRange(firstChart.id, "000660", "2026-08-10", "2026-09-20", 10)).toBe(true);
+      await vi.waitFor(() => {
+        expect(loadDailyDate.mock.calls).toEqual([["2026-09-20"], ["2026-08-10"]]);
+        expect(focusVisibleRange).toHaveBeenCalledTimes(1);
+      });
+      expect(jumpToDate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
   });
 });

@@ -300,7 +300,7 @@ test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스�
 
   const badge = page.locator("[data-canvas-window]").filter({ has: pane }).locator("[data-jump-chip]");
   await expect(badge).toBeVisible();
-  await expect(badge).toContainText(/과거 \d{2}-\d{2}/);
+  await expect(badge).toContainText(/\d{4}-\d{2}-\d{2}/);
   await expect(pane.locator("[data-jump-chip]")).toHaveCount(0);
   await frames(page, 8);
 
