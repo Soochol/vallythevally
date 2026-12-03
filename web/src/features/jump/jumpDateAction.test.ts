@@ -72,6 +72,23 @@ describe("jumpDateAction", () => {
     expect(toast).toHaveBeenLastCalledWith("분봉을 받지 못했습니다");
   });
 
+  test("일봉 차트에서 jumpCellToDate 폴백은 일봉 문구를 토스트로 알린다", async () => {
+    charts.list = [{ id: CELL, symbol: "005930", period: "D" }];
+    const ctrl = makeController({ jumpOutcome: "previous" });
+    controllers.set(CELL, ctrl);
+
+    await jumpCellToDate(CELL, "2026-11-05");
+    expect(toast).toHaveBeenLastCalledWith("일 차트는 그 날 일봉이 없어 직전 봉까지 보입니다");
+
+    ctrl.jumpToDate.mockResolvedValueOnce("empty");
+    await jumpCellToDate(CELL, "2010-01-04");
+    expect(toast).toHaveBeenLastCalledWith("2010-01-04 일봉을 받을 수 없습니다");
+
+    ctrl.jumpToDate.mockResolvedValueOnce("failed");
+    await jumpCellToDate(CELL, "2026-11-05");
+    expect(toast).toHaveBeenLastCalledWith("일봉을 받지 못했습니다");
+  });
+
   test("stepCellJumpDate는 live·noop·폴백 결과를 각각 알맞은 토스트로 알린다", async () => {
     const ctrl = makeController();
     controllers.set(CELL, ctrl);

@@ -35,6 +35,22 @@ function financialOverviewRows(page: FinancialsPage | null, notice: string | und
   ];
 }
 
+export function filterFinancialPoints(points: readonly FinancialPoint[], maxTime: UnixSeconds | null): FinancialPoint[] {
+  if (maxTime === null) return [...points];
+  return points.filter((p) => p.priceBucket !== null && p.priceBucket <= maxTime);
+}
+
+export function cutFinancialsPage(page: FinancialsPage | null, maxTime: UnixSeconds | null): FinancialsPage | null {
+  if (page === null || maxTime === null) return page;
+  return {
+    ...page,
+    series: page.series.map((series) => ({
+      ...series,
+      points: filterFinancialPoints(series.points, maxTime),
+    })),
+  };
+}
+
 export class FinancialIndicatorStore {
   private page: FinancialsPage | null = null;
   private reports = new Map<string, FinancialReport[]>();
@@ -59,8 +75,9 @@ export class FinancialIndicatorStore {
     this.overview = financialOverviewRows(page, message, this.message);
   }
 
-  availablePoints(metric: string): { t: UnixSeconds; v: number }[] {
-    const buckets = financialBuckets(this.page?.series.find((series) => series.metric === metric)?.points ?? []);
+  availablePoints(metric: string, maxTime: UnixSeconds | null = null): { t: UnixSeconds; v: number }[] {
+    const rawPoints = this.page?.series.find((series) => series.metric === metric)?.points ?? [];
+    const buckets = financialBuckets(filterFinancialPoints(rawPoints, maxTime));
     return [...buckets].sort(([a], [b]) => a - b).flatMap(([t, ps]) => {
       const p = ps[0];
       return ps.length === 1 && p?.status === "available" && p.value !== null ? [{ t, v: p.value }] : [];
@@ -86,16 +103,25 @@ export class FinancialIndicatorStore {
     tokens: ThemeTokens,
     panel: NonNullable<IndicatorRow["panel"]>,
     showFiscalMonth: boolean,
+    maxTime: UnixSeconds | null = null,
   ): IndicatorRow {
     if (!isFinancial(config.spec)) {
       return { id: config.id, name: specName(config.spec), color: tokens.text2, values: [], state: "hidden", panel };
     }
     const metric = config.spec.kind;
-    const points = this.page?.series.find((series) => series.metric === metric)?.points ?? [];
-    const at = points.filter((p) => p.priceBucket === (panel.collapsed ? points.at(-1)?.priceBucket : time));
+    const rawPoints = this.page?.series.find((series) => series.metric === metric)?.points ?? [];
+    const points = filterFinancialPoints(rawPoints, maxTime);
+    const collapsedPoints = panel.collapsed
+      ? (time !== null ? filterFinancialPoints(points, time) : points.filter((p) => p.priceBucket !== null))
+      : points;
+    const targetBucket = panel.collapsed ? (collapsedPoints.at(-1)?.priceBucket ?? null) : time;
+    const at = targetBucket === null ? [] : collapsedPoints.filter((p) => p.priceBucket === targetBucket);
     const fiscalMonth = showFiscalMonth && this.page?.fiscalMonth ? ` · ${this.page.fiscalMonth}월 결산` : "";
     const summary = this.page ? [this.summaryText, this.notice].filter(Boolean).join(" · ") : this.message;
     const unitNote = metric === "dps" && period === "Q" ? " · 연간 전용" : "";
+    const reports = maxTime === null
+      ? (this.reports.get(metric) ?? [])
+      : points.map((point) => ({ label: `${point.businessYear} / ${point.reportCode} · ${reportingPeriod(point.period)}`, rows: this.pointRows.get(point) ?? [] }));
     return {
       id: config.id,
       name: `${specName(config.spec)}${fiscalMonth}${unitNote}`,
@@ -107,7 +133,7 @@ export class FinancialIndicatorStore {
         status: this.notice ? "failed" : this.page?.status ?? "pending",
         summary,
         rows: [...this.overview, ...at.flatMap((p) => this.pointRows.get(p) ?? [])],
-        reports: this.reports.get(metric) ?? [],
+        reports,
       },
     };
   }
