@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  isPastViewPeriod,
+  jumpBadgeDateParts,
   jumpBadgeEqual,
-  jumpBadgeExtraCount,
   jumpBadgeLabel,
-  jumpBadgeNotes,
   jumpBadgeShortDate,
   jumpBadgeTooltipLines,
+  jumpBadgeWeekday,
   UNADJUSTED_NOTE,
   type JumpBadgeState,
 } from "./jumpBadge";
@@ -19,15 +20,34 @@ const baseState: JumpBadgeState = {
 };
 
 describe("jumpBadge", () => {
-  test("짧은 날짜와 칩 라벨을 만든다", () => {
-    expect(jumpBadgeShortDate("2026-10-28")).toBe("10-28");
-    expect(jumpBadgeShortDate("10-28")).toBe("10-28");
-    expect(jumpBadgeLabel(baseState)).toBe("과거 10-28");
+  test("과거 보기 지원 주기를 분봉과 일봉으로 판정한다", () => {
+    expect(isPastViewPeriod("1m")).toBe(true);
+    expect(isPastViewPeriod("5m")).toBe(true);
+    expect(isPastViewPeriod("60m")).toBe(true);
+    expect(isPastViewPeriod("D")).toBe(true);
+    expect(isPastViewPeriod("W")).toBe(false);
+    expect(isPastViewPeriod("M")).toBe(false);
+    expect(isPastViewPeriod("Q")).toBe(false);
+    expect(isPastViewPeriod("Y")).toBe(false);
   });
 
-  test("부가 상태 개수와 상세 툴팁 줄을 계산한다", () => {
-    expect(jumpBadgeExtraCount(baseState)).toBe(0);
-    expect(jumpBadgeNotes(baseState)).toEqual(["실시간 멈춤"]);
+  test("연도와 요일을 포함한 날짜 조각과 라벨을 만든다", () => {
+    expect(jumpBadgeShortDate("2026-10-28")).toBe("10-28");
+    expect(jumpBadgeShortDate("10-28")).toBe("10-28");
+    expect(jumpBadgeWeekday("2024-12-03")).toBe("화");
+    expect(jumpBadgeWeekday("2026-10-28")).toBe("수");
+    expect(jumpBadgeWeekday("invalid")).toBeNull();
+    expect(jumpBadgeDateParts("2024-12-03")).toEqual({
+      full: "2024-12-03",
+      compact: "24.12.03",
+      narrow: "12.03",
+      weekday: "화",
+    });
+    expect(jumpBadgeLabel(baseState)).toBe("2026-10-28 수");
+    expect(jumpBadgeLabel({ ...baseState, date: "2024-12-03" })).toBe("2024-12-03 화");
+  });
+
+  test("상세 툴팁 줄을 일반화된 문구로 계산한다", () => {
     expect(jumpBadgeTooltipLines(baseState)).toEqual([
       { text: "실시간 멈춤 · 오늘 기준 수정주가" },
     ]);
@@ -39,12 +59,10 @@ describe("jumpBadge", () => {
       unadjustedDays: ["2026-10-20", "2026-10-21"],
       compareHidden: true,
     };
-    expect(jumpBadgeExtraCount(full)).toBe(3);
-    expect(jumpBadgeNotes(full)).toEqual(["실시간 멈춤", "받는 중", "비교 숨김"]);
     expect(jumpBadgeTooltipLines(full)).toEqual([
       { text: "실시간 멈춤 · 오늘 기준 수정주가" },
       { text: "화면 오른쪽 끝 · 2026-10-22" },
-      { text: "과거 분봉 받는 중" },
+      { text: "과거 봉 받는 중" },
       { text: "비교 종목 숨김" },
       { text: `${UNADJUSTED_NOTE} (2026-10-20, 2026-10-21)`, tone: "warning" },
     ]);

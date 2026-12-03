@@ -1,17 +1,26 @@
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
-import { jumpBadgeExtraCount, jumpBadgeLabel, jumpBadgeShortDate, jumpBadgeTooltipLines } from "../../chart/jumpBadge";
-import { isIntraday } from "../../chart/time";
+import {
+  isPastViewPeriod,
+  jumpBadgeDateParts,
+  jumpBadgeShortDate,
+  jumpBadgeTooltipLines,
+  UNADJUSTED_NOTE,
+} from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
 import { keyTitle } from "../../lib/hotkeys";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
+import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, Icon } from "../icons";
 import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
 import { Popover } from "../overlay/Popover";
 import { JumpCalendar } from "./JumpCalendar";
+
+function JumpEndIcon({ size = 12 }: { size?: number }) {
+  return <Icon size={size} path="M4 12h12M11 7l5 5-5 5M20 5v14" />;
+}
 
 export function CellJumpCalendar({ cellId, anchor, selectedDate }: { cellId: WindowId; anchor: RefObject<HTMLElement | null>; selectedDate: KstDate | null }) {
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
@@ -45,7 +54,8 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     calOpen ? <CellJumpCalendar cellId={cellId} anchor={anchor} selectedDate={selectedDate} /> : null;
 
   if (state === null) {
-    if (variant !== "phone" && period !== null && isIntraday(period)) {
+    const supportsCalendar = period !== null && isPastViewPeriod(period);
+    if (variant !== "phone" && supportsCalendar) {
       const triggerClass = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
       return (
         <>
@@ -74,6 +84,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         </>
       );
     }
+    if (variant === "phone" && supportsCalendar) return null;
     if (!calOpen) return null;
     return (
       <>
@@ -83,12 +94,12 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
     );
   }
 
-  const extraCount = jumpBadgeExtraCount(state);
+  const dateParts = jumpBadgeDateParts(state.date);
   const lines = jumpBadgeTooltipLines(state);
-  const label = jumpBadgeLabel(state);
   const hasUnadjusted = state.unadjustedDays.length > 0;
   const viewingShort = state.viewingDate && state.viewingDate !== state.date ? jumpBadgeShortDate(state.viewingDate) : null;
   const pillClassName = variant === "phone" ? "chart-jump-chip chart-jump-chip-phone" : "chart-jump-chip phone:hidden";
+  const tooltipHead = dateParts.weekday ? `과거 보기 · ${state.date} (${dateParts.weekday})` : `과거 보기 · ${state.date}`;
 
   return (
     <>
@@ -97,7 +108,6 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         role="group"
         className={pillClassName}
         data-size="xs"
-        data-tone="warning"
         data-chart-control=""
         data-jump-chip={cellId}
         data-receiving={state.receiving ? "" : undefined}
@@ -121,7 +131,6 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         >
           <ChevronLeftIcon size={12} />
         </button>
-        <span aria-hidden="true" className="chart-jump-pill-sep" />
         <button
           ref={dateBtnRef}
           type="button"
@@ -136,13 +145,13 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           onBlur={() => setTooltipOpen(false)}
           onClick={() => { activateCell(); setTooltipOpen(false); toggleCalendar(cellId); }}
         >
-          <span aria-hidden="true" className="chart-jump-chip-dot" />
-          <CalendarIcon size={11} />
-          <span className="chart-jump-chip-label">{label}</span>
+          <span className="chart-jump-date-full">{dateParts.full}</span>
+          <span className="chart-jump-date-short" aria-hidden="true">{dateParts.compact}</span>
+          <span className="chart-jump-date-xs" aria-hidden="true">{dateParts.narrow}</span>
+          {dateParts.weekday && <span className="chart-jump-date-dow">{dateParts.weekday}</span>}
+          {hasUnadjusted && <span className="chart-jump-unadjusted" data-jump-unadjusted-mark="" title={UNADJUSTED_NOTE}>*</span>}
           {viewingShort && <span className="chart-jump-pill-viewing" data-jump-viewing="">· {viewingShort}</span>}
-          {extraCount > 0 && <span aria-hidden="true" className="chart-jump-chip-extra">+{extraCount}</span>}
         </button>
-        <span aria-hidden="true" className="chart-jump-pill-sep" />
         <button
           type="button"
           className="chart-jump-pill-btn chart-jump-pill-step"
@@ -153,7 +162,6 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         >
           <ChevronRightIcon size={12} />
         </button>
-        <span aria-hidden="true" className="chart-jump-pill-sep" />
         <button
           type="button"
           className="chart-jump-pill-btn chart-jump-pill-live"
@@ -162,8 +170,8 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           title={keyTitle("실시간으로 복귀", actionKeys, "jumpLive")}
           onClick={() => { activateCell(); setTooltipOpen(false); exitCellJumpMode(cellId); }}
         >
-          <span aria-hidden="true" className="chart-jump-live-dot" />
-          <span>실시간</span>
+          <JumpEndIcon size={12} />
+          <span className="chart-jump-live-label">실시간</span>
         </button>
       </div>
       {tooltipOpen && !calOpen && (
@@ -179,8 +187,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           className="ui-tooltip chart-jump-tooltip"
         >
           <div className="chart-jump-tooltip-head">
-            <span aria-hidden="true" className="chart-jump-chip-dot" />
-            <span>과거 보기 · {state.date}</span>
+            <span>{tooltipHead}</span>
           </div>
           <ul className="chart-jump-tooltip-list">
             {lines.map((line) => (
