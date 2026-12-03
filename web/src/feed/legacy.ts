@@ -1,13 +1,21 @@
 import type { Bar } from "../api/generated/Bar";
+import type { FeedAfterHoursTotals } from "../api/generated/FeedAfterHoursTotals";
 import type { FeedBook } from "../api/generated/FeedBook";
+import type { FeedBroker } from "../api/generated/FeedBroker";
+import type { FeedBrokers } from "../api/generated/FeedBrokers";
+import type { FeedProgramRow } from "../api/generated/FeedProgramRow";
+import type { FeedTrade } from "../api/generated/FeedTrade";
 import type { Period } from "../api/generated/Period";
+import type { SubErrorCode } from "../api/generated/SubErrorCode";
+import type { AfterHoursState } from "../api/generated/contract/AfterHoursState";
+import type { BookState } from "../api/generated/contract/BookState";
+import type { BrokerRow } from "../api/generated/contract/BrokerRow";
+import type { BrokersState } from "../api/generated/contract/BrokersState";
+import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
-import type { FeedTrade } from "../api/generated/FeedTrade";
-import type { BookState } from "../api/generated/contract/BookState";
-import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
+import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradePrint } from "../api/generated/contract/TradePrint";
-import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
@@ -31,7 +39,55 @@ export function legacyBook(book: BookState): FeedBook {
   return { t: seconds(book.atMs), asks: levels(book.asks), bids: levels(book.bids), totalAskQty: book.totalAskQuantity, totalBidQty: book.totalBidQuantity, expected: book.expected ? { price: book.expected.price, qty: book.expected.quantity } : null };
 }
 
-const rejectCode = (reason: FeedRejectReason): SubErrorCode => (reason === "unknown_symbol" ? "unknown_symbol" : "realtime_limit");
+export function legacyProgramRow(row: ProgramRow): FeedProgramRow {
+  return {
+    t: seconds(row.atMs),
+    price: row.price,
+    sellQty: row.sellQty,
+    sellAmount: row.sellAmountMw,
+    buyQty: row.buyQty,
+    buyAmount: row.buyAmountMw,
+    netQty: row.netQty,
+    netQtyChange: row.netQtyChange,
+    netAmount: row.netAmountMw,
+    netAmountChange: row.netAmountChangeMw,
+  };
+}
+
+const brokerRows = (rows: readonly BrokerRow[]): FeedBroker[] =>
+  rows.map((row) => ({ code: row.code, name: row.name, qty: row.cumulativeQty, qtyChange: row.changeQty }));
+
+export function legacyBrokers(brokers: BrokersState): FeedBrokers {
+  const result: FeedBrokers = {
+    t: seconds(brokers.atMs),
+    sells: brokerRows(brokers.sells),
+    buys: brokerRows(brokers.buys),
+  };
+  if (brokers.foreignNet !== null) result.foreignEstNetQty = brokers.foreignNet;
+  if (brokers.foreignChange !== null) result.foreignEstNetChange = brokers.foreignChange;
+  return result;
+}
+
+export function legacyAfterHours(afterHours: AfterHoursState): FeedAfterHoursTotals {
+  return { t: seconds(afterHours.atMs), askQty: afterHours.totalAsk, bidQty: afterHours.totalBid };
+}
+
+function rejectCode(reason: FeedRejectReason): SubErrorCode {
+  switch (reason) {
+    case "unknown_symbol":
+      return "unknown_symbol";
+    case "subscription_limit":
+      return "realtime_limit";
+    case "unsupported_stream":
+      return "bad_request";
+    default: {
+      const exhaustive: never = reason;
+      return exhaustive;
+    }
+  }
+}
+
+type HubFeedKind = "trades" | "book" | "program" | "brokers";
 
 export class LegacyFeedEvents {
   private seen = false;
@@ -40,7 +96,7 @@ export class LegacyFeedEvents {
 
   constructor(
     private readonly sub: string,
-    private readonly request: FeedRequest & { kind: "trades" | "book" },
+    private readonly request: FeedRequest & { kind: HubFeedKind },
     private readonly deliver: (event: FeedEvent) => void,
   ) {}
 
@@ -61,7 +117,9 @@ export class LegacyFeedEvents {
         const { frame } = event;
         const body = frame.body;
         if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
-        if (body.channel !== "trades") return;
+        if (body.channel === "brokers") return this.deliver({ type: "feed_brokers", sub: this.sub, brokers: legacyBrokers(body.data) });
+        if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
+        if (body.channel !== "trades" && body.channel !== "program") return;
         if (frame.kind === "snapshot") {
           if (this.seen && !this.resynced) this.deliver({ type: "resync" });
           this.resynced = false;
@@ -70,14 +128,24 @@ export class LegacyFeedEvents {
         }
         this.seen = true;
         this.resynced = false;
-        if (body.data.length > 0) this.deliver({ type: "feed_trades", sub: this.sub, seq: frame.sequence, trades: body.data.map((print) => legacyTrade(print, event.stream.venue)) });
+        if (body.channel === "trades") {
+          if (body.data.length > 0) this.deliver({ type: "feed_trades", sub: this.sub, seq: frame.sequence, trades: body.data.map((print) => legacyTrade(print, event.stream.venue)) });
+          return;
+        }
+        for (const row of body.data) this.deliver({ type: "feed_program", sub: this.sub, row: legacyProgramRow(row) });
         return;
       }
     }
   }
 }
 
-const isHubKind = (request: FeedRequest): request is FeedRequest & { kind: "trades" | "book" } => request.kind === "trades" || request.kind === "book";
+const isHubKind = (request: FeedRequest): request is FeedRequest & { kind: HubFeedKind } =>
+  request.kind === "trades" || request.kind === "book" || request.kind === "program" || request.kind === "brokers";
+
+function hubStreamVenue(request: FeedRequest & { kind: HubFeedKind }): StreamRef["venue"] {
+  if (request.kind === "program" || request.kind === "brokers") return "combined";
+  return request.venue ?? "combined";
+}
 
 export function hubFeedRoute(feed: HubFeed): FeedRoute {
   return {
@@ -85,7 +153,16 @@ export function hubFeedRoute(feed: HubFeed): FeedRoute {
     subscribe: (request, sub, handler) => {
       if (!isHubKind(request)) throw new Error(`시세 허브는 ${request.kind}을 싣지 않는다`);
       const events = new LegacyFeedEvents(sub, request, handler);
-      return feed.subscribe({ channel: request.kind, venue: request.venue ?? "combined", symbol: request.symbol }, (event) => events.receive(event));
+      const venue = hubStreamVenue(request);
+      const stopPrimary = feed.subscribe({ channel: request.kind, venue, symbol: request.symbol }, (event) => events.receive(event));
+      if (request.kind !== "book" || venue === "nxt") return stopPrimary;
+      const stopAfterHours = feed.subscribe({ channel: "after_hours", venue: "combined", symbol: request.symbol }, (event) => {
+        if (event.type === "frame" && event.frame.body.channel === "after_hours") events.receive(event);
+      });
+      return () => {
+        stopPrimary();
+        stopAfterHours();
+      };
     },
   };
 }

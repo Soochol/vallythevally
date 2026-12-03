@@ -3,7 +3,7 @@ import type { FeedEvent, SubEvent } from "../api/socket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { HubFeed } from "./client";
 import type { Bar } from "../api/generated/Bar";
-import { hubBarRoute, hubFeedRoute, legacyBook, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./legacy";
+import { hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, UNSEQUENCED_HUB_BAR } from "./legacy";
 import type { HubEvent, StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
@@ -43,14 +43,94 @@ describe("기존 창으로 넘기는 모양", () => {
       expected: null,
     });
   });
+
+  test("프로그램 한 줄은 초 단위 시각과 백만 원 금액으로 바꾼다", () => {
+    expect(
+      legacyProgramRow({
+        atMs: 1_795_000_003_900,
+        price: 71_500,
+        sellQty: 1_000,
+        sellAmountMw: 71,
+        buyQty: 2_500,
+        buyAmountMw: 178,
+        netQty: 1_500,
+        netQtyChange: 300,
+        netAmountMw: 107,
+        netAmountChangeMw: 21,
+      }),
+    ).toEqual({
+      t: 1_795_000_003,
+      price: 71_500,
+      sellQty: 1_000,
+      sellAmount: 71,
+      buyQty: 2_500,
+      buyAmount: 178,
+      netQty: 1_500,
+      netQtyChange: 300,
+      netAmount: 107,
+      netAmountChange: 21,
+    });
+    expect(
+      legacyProgramRow({
+        atMs: 1_795_000_004_000,
+        price: null,
+        sellQty: 0,
+        sellAmountMw: 0,
+        buyQty: 0,
+        buyAmountMw: 0,
+        netQty: -5,
+        netQtyChange: -5,
+        netAmountMw: -1,
+        netAmountChangeMw: -1,
+      }).price,
+    ).toBeNull();
+  });
+
+  test("거래원은 누적·변동 수량 이름을 바꾸고 null 외국인 추정치는 생략한다", () => {
+    expect(
+      legacyBrokers({
+        atMs: 1_795_000_005_800,
+        sells: [{ code: "001", name: "한국투자", cumulativeQty: 100, changeQty: -10 }],
+        buys: [{ code: "002", name: "키움증권", cumulativeQty: 250, changeQty: 40 }],
+        foreignNet: 500,
+        foreignChange: -20,
+      }),
+    ).toEqual({
+      t: 1_795_000_005,
+      sells: [{ code: "001", name: "한국투자", qty: 100, qtyChange: -10 }],
+      buys: [{ code: "002", name: "키움증권", qty: 250, qtyChange: 40 }],
+      foreignEstNetQty: 500,
+      foreignEstNetChange: -20,
+    });
+    const withoutForeign = legacyBrokers({
+      atMs: 1_795_000_005_000,
+      sells: [],
+      buys: [],
+      foreignNet: null,
+      foreignChange: null,
+    });
+    expect(withoutForeign).toEqual({ t: 1_795_000_005, sells: [], buys: [] });
+    expect("foreignEstNetQty" in withoutForeign).toBe(false);
+    expect("foreignEstNetChange" in withoutForeign).toBe(false);
+  });
+
+  test("시간외 잔량은 초 단위 시각과 매도·매수 잔량으로 바꾼다", () => {
+    expect(legacyAfterHours({ atMs: 1_795_000_006_700, totalAsk: 12_345, totalBid: 67_890 })).toEqual({
+      t: 1_795_000_006,
+      askQty: 12_345,
+      bidQty: 67_890,
+    });
+  });
 });
 
 describe("허브 경로", () => {
-  test("체결·호가만 맡고 나머지는 기존 소켓에 둔다", () => {
+  test("체결·호가·프로그램·거래원을 맡고 나머지는 기존 소켓에 둔다", () => {
     const route = hubFeedRoute(fakeFeed().feed);
     expect(route.handles({ symbol: "005930", kind: "trades" })).toBe(true);
     expect(route.handles({ symbol: "005930", kind: "book", venue: "nxt" })).toBe(true);
-    for (const kind of ["program", "brokers", "micro"] as const) expect(route.handles({ symbol: "005930", kind })).toBe(false);
+    expect(route.handles({ symbol: "005930", kind: "program" })).toBe(true);
+    expect(route.handles({ symbol: "005930", kind: "brokers" })).toBe(true);
+    expect(route.handles({ symbol: "005930", kind: "micro" })).toBe(false);
   });
 
   test("첫 체결 스냅샷은 넘기지 않고, 그 뒤의 스냅샷은 빈틈으로 알린다", () => {
@@ -91,6 +171,90 @@ describe("허브 경로", () => {
     frame("delta", 5);
     frame("snapshot", 9);
     expect(got.map((e) => e.type)).toEqual(["feed_link", "feed_subscribed", "resync", "feed_link", "feed_subscribed", "resync", "feed_trades", "resync"]);
+  });
+
+  test("프로그램은 통합 채널로 구독하고 첫 스냅샷을 건너뛴 뒤 델타 줄마다 feed_program을 낸다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: FeedEvent[] = [];
+    const stop = hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "program", venue: "krx" }, "p1", (event) => got.push(event));
+    const [sub] = subs;
+    expect(sub?.ref).toEqual({ channel: "program", venue: "combined", symbol: "005930" });
+    const row = (sec: number, netQty: number) => ({
+      atMs: sec * 1_000,
+      price: 70_000,
+      sellQty: 10,
+      sellAmountMw: 1,
+      buyQty: 10 + netQty,
+      buyAmountMw: 2,
+      netQty,
+      netQtyChange: netQty,
+      netAmountMw: 1,
+      netAmountChangeMw: 1,
+    });
+    const send = (kind: "snapshot" | "delta", sequence: number, rows: ReturnType<typeof row>[]) =>
+      sub!.handler({ type: "frame", stream: sub!.ref, frame: { kind, venue: "combined", symbol: 7, sequence, body: { channel: "program", data: rows } } });
+    sub!.handler({ type: "subscribed", stream: sub!.ref });
+    send("snapshot", 1, [row(10, 5)]);
+    send("delta", 2, [row(11, 7), row(12, 9)]);
+    send("snapshot", 5, [row(15, 20)]);
+    sub!.handler({ type: "rejected", stream: sub!.ref, reason: "unsupported_stream" });
+    expect(got).toEqual([
+      { type: "feed_subscribed", sub: "p1", kind: "program" },
+      { type: "feed_program", sub: "p1", row: legacyProgramRow(row(11, 7)) },
+      { type: "feed_program", sub: "p1", row: legacyProgramRow(row(12, 9)) },
+      { type: "resync" },
+      { type: "sub_error", sub: "p1", code: "bad_request" },
+    ]);
+    stop();
+    expect(sub?.live).toBe(false);
+  });
+
+  test("거래원은 통합 채널로 구독하고 스냅샷과 델타 모두 feed_brokers로 낸다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: FeedEvent[] = [];
+    const stop = hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "brokers" }, "b1", (event) => got.push(event));
+    const [sub] = subs;
+    expect(sub?.ref).toEqual({ channel: "brokers", venue: "combined", symbol: "005930" });
+    const state = { atMs: 1_795_000_010_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 10 }], foreignNet: 120, foreignChange: 20 };
+    sub!.handler({ type: "subscribed", stream: sub!.ref });
+    sub!.handler({ type: "frame", stream: sub!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 8, sequence: 1, body: { channel: "brokers", data: state } } });
+    sub!.handler({ type: "frame", stream: sub!.ref, frame: { kind: "delta", venue: "combined", symbol: 8, sequence: 2, body: { channel: "brokers", data: { ...state, atMs: 1_795_000_011_000 } } } });
+    expect(got).toEqual([
+      { type: "feed_subscribed", sub: "b1", kind: "brokers" },
+      { type: "feed_brokers", sub: "b1", brokers: legacyBrokers(state) },
+      { type: "feed_brokers", sub: "b1", brokers: legacyBrokers({ ...state, atMs: 1_795_000_011_000 }) },
+    ]);
+    stop();
+    expect(sub?.live).toBe(false);
+  });
+
+  test("NXT가 아닌 호가 구독은 시간외 잔량 스트림을 함께 구독하고 해지 시 함께 내린다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: FeedEvent[] = [];
+    const stop = hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "book", venue: "krx" }, "k1", (event) => got.push(event));
+    expect(subs.map((s) => s.ref)).toEqual([
+      { channel: "book", venue: "krx", symbol: "005930" },
+      { channel: "after_hours", venue: "combined", symbol: "005930" },
+    ]);
+    const [bookSub, afterSub] = subs;
+    bookSub!.handler({ type: "subscribed", stream: bookSub!.ref });
+    afterSub!.handler({ type: "subscribed", stream: afterSub!.ref });
+    afterSub!.handler({ type: "rejected", stream: afterSub!.ref, reason: "unsupported_stream" });
+    afterSub!.handler({ type: "link", stream: afterSub!.ref, live: false, atMs: 1_000 });
+    afterSub!.handler({ type: "frame", stream: afterSub!.ref, frame: { kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "after_hours", data: { atMs: 2_500, totalAsk: 300, totalBid: 700 } } } });
+    expect(got).toEqual([
+      { type: "feed_subscribed", sub: "k1", kind: "book" },
+      { type: "feed_after_hours", sub: "k1", totals: { t: 2, askQty: 300, bidQty: 700 } },
+    ]);
+    stop();
+    expect(subs.every((s) => !s.live)).toBe(true);
+  });
+
+  test("NXT 호가 구독은 시간외 잔량 스트림을 구독하지 않는다", () => {
+    const { feed, subs } = fakeFeed();
+    const stop = hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "book", venue: "nxt" }, "n1", () => {});
+    expect(subs.map((s) => s.ref)).toEqual([{ channel: "book", venue: "nxt", symbol: "005930" }]);
+    stop();
   });
 });
 

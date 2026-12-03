@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
-import { encodeFeedFrame } from "./frame";
+import type { ProgramRow } from "../api/generated/contract/ProgramRow";
+import type { ViRow } from "../api/generated/contract/ViRow";
+import { encodeFeedFrame, VI_STREAM_SYMBOL } from "./frame";
 import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
-import { type HubEvent, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
+import { type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
 const BOOK: StreamRef = { channel: "book", venue: "krx", symbol: "005930" };
@@ -153,6 +155,128 @@ describe("분봉 스트림", () => {
     const c = new Tab();
     state(c, true, [BARS]);
     expect(c.events()[1]).toMatchObject({ frame: { body: { data: { coveredFromMs: 240_000, bars: [bar(4, 70_400)] } } } });
+  });
+});
+
+describe("확장 채널 캐시", () => {
+  const programRow = (index: number): ProgramRow => ({
+    atMs: 1_795_000_000_000 + index * 1_000,
+    price: 70_000 + index,
+    sellQty: index,
+    sellAmountMw: index * 2,
+    buyQty: index * 3,
+    buyAmountMw: index * 4,
+    netQty: index * 2,
+    netQtyChange: 10,
+    netAmountMw: index * 2,
+    netAmountChangeMw: 1,
+  });
+
+  const viRow = (code: string, market: "krx" | "nxt", active: boolean): ViRow => ({
+    code,
+    market,
+    active,
+    direction: active ? "up" : null,
+    triggerPrice: 71_000,
+    base: 70_000,
+    triggeredAtMs: 1_795_000_000_000,
+    releasedAtMs: active ? null : 1_795_000_120_000,
+  });
+
+  test("프로그램 스트림은 최근 500줄을 이어 붙여 늦게 붙은 탭에 스냅샷으로 준다", () => {
+    const PROGRAM: StreamRef = { channel: "program", venue: "combined", symbol: "005930" };
+    const a = new Tab();
+    state(a, true, [PROGRAM]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...PROGRAM, symbolId: 7, epoch: 11 });
+    const initial = Array.from({ length: RECENT_PROGRAM_ROWS }, (_, i) => programRow(i + 1));
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 7, sequence: 1, body: { channel: "program", data: initial } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 7, sequence: 2, body: { channel: "program", data: [programRow(501), programRow(502)] } });
+    const b = new Tab();
+    state(b, true, [PROGRAM]);
+    const snapshot = b.events()[1];
+    expect(snapshot?.type).toBe("frame");
+    if (snapshot?.type === "frame" && snapshot.frame.body.channel === "program") {
+      expect(snapshot.frame.kind).toBe("snapshot");
+      expect(snapshot.frame.body.data).toHaveLength(RECENT_PROGRAM_ROWS);
+      expect(snapshot.frame.body.data[0]?.price).toBe(70_003);
+      expect(snapshot.frame.body.data.at(-1)?.price).toBe(70_502);
+    }
+  });
+
+  test("VI 스트림은 (종목, 시장) 단위로 행을 병합하고 reset 프레임이 오면 기존 행을 비운다", () => {
+    const VI: StreamRef = { channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL };
+    const a = new Tab();
+    state(a, true, [VI]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...VI, symbolId: 9, epoch: 11 });
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 9, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [viRow("005930", "krx", true), viRow("000660", "krx", true)] } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 9, sequence: 2, body: { channel: "vi", data: { reset: false, rows: [viRow("005930", "krx", false), viRow("005930", "nxt", true)] } } });
+    const b = new Tab();
+    state(b, true, [VI]);
+    expect(b.events()[1]).toEqual({
+      type: "frame",
+      stream: VI,
+      frame: {
+        kind: "snapshot",
+        venue: "combined",
+        symbol: 9,
+        sequence: 2,
+        body: {
+          channel: "vi",
+          data: {
+            reset: true,
+            rows: [viRow("005930", "krx", false), viRow("000660", "krx", true), viRow("005930", "nxt", true)],
+          },
+        },
+      },
+    });
+
+    socket().frame({ kind: "delta", venue: "combined", symbol: 9, sequence: 3, body: { channel: "vi", data: { reset: true, rows: [viRow("035420", "krx", true)] } } });
+    const c = new Tab();
+    state(c, true, [VI]);
+    expect(c.events()[1]).toEqual({
+      type: "frame",
+      stream: VI,
+      frame: {
+        kind: "snapshot",
+        venue: "combined",
+        symbol: 9,
+        sequence: 3,
+        body: {
+          channel: "vi",
+          data: {
+            reset: true,
+            rows: [viRow("035420", "krx", true)],
+          },
+        },
+      },
+    });
+  });
+
+  test("지수·거래원·시간외 스트림은 최신 값을 캐시해 늦게 붙은 탭에 준다", () => {
+    const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
+    const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: "005930" };
+    const AFTER: StreamRef = { channel: "after_hours", venue: "combined", symbol: "005930" };
+    const a = new Tab();
+    state(a, true, [INDEX, BROKERS, AFTER]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...INDEX, symbolId: 10, epoch: 11 });
+    socket().reply({ type: "subscribed", ...BROKERS, symbolId: 11, epoch: 11 });
+    socket().reply({ type: "subscribed", ...AFTER, symbolId: 12, epoch: 11 });
+    socket().frame({ kind: "snapshot", venue: "combined", symbol: 10, sequence: 1, body: { channel: "index", data: { atMs: 1_000, levelCenti: 250_000, changeCenti: 100, cumulativeVolume: 10 } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 10, sequence: 2, body: { channel: "index", data: { atMs: 2_000, levelCenti: 251_000, changeCenti: 200, cumulativeVolume: 20 } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 11, sequence: 1, body: { channel: "brokers", data: { atMs: 3_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 5 }], foreignNet: 10, foreignChange: null } } });
+    socket().frame({ kind: "delta", venue: "combined", symbol: 12, sequence: 1, body: { channel: "after_hours", data: { atMs: 4_000, totalAsk: 123, totalBid: 456 } } });
+
+    const b = new Tab();
+    state(b, true, [INDEX, BROKERS, AFTER]);
+    const frames = b.events().filter((e) => e.type === "frame").map((e) => e.frame.body);
+    expect(frames).toEqual([
+      { channel: "index", data: { atMs: 2_000, levelCenti: 251_000, changeCenti: 200, cumulativeVolume: 20 } },
+      { channel: "brokers", data: { atMs: 3_000, sells: [], buys: [{ code: "001", name: "키움", cumulativeQty: 50, changeQty: 5 }], foreignNet: 10, foreignChange: null } },
+      { channel: "after_hours", data: { atMs: 4_000, totalAsk: 123, totalBid: 456 } },
+    ]);
   });
 });
 

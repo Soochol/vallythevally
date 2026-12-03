@@ -1,9 +1,12 @@
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
+import type { FrameKind } from "../api/generated/contract/FrameKind";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
+import type { ViFrame } from "../api/generated/contract/ViFrame";
+import type { ViRow } from "../api/generated/contract/ViRow";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { type HubEvent, RECENT_PRINTS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { type HubEvent, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface TabPort {
   post(message: WorkerMessage): void;
@@ -64,11 +67,40 @@ function nextBars(cache: MinuteBars, delta: MinuteBars): MinuteBars {
   return { coveredFromMs: delta.coveredFromMs, bars };
 }
 
-function nextCache(cache: FeedBody | null, frame: { kind: string; body: FeedBody }): FeedBody {
-  if (frame.kind === "snapshot") return frame.body;
-  if (frame.body.channel === "trades" && cache?.channel === "trades") return { channel: "trades", data: [...cache.data, ...frame.body.data].slice(-RECENT_PRINTS) };
-  if (frame.body.channel === "bars" && cache?.channel === "bars") return { channel: "bars", data: nextBars(cache.data, frame.body.data) };
-  return frame.body;
+function nextVi(cache: ViFrame | null, incoming: ViFrame): ViFrame {
+  const byKey = new Map<string, ViRow>();
+  if (!incoming.reset && cache !== null) {
+    for (const row of cache.rows) byKey.set(`${row.code}|${row.market}`, row);
+  }
+  for (const row of incoming.rows) byKey.set(`${row.code}|${row.market}`, row);
+  return { reset: true, rows: [...byKey.values()] };
+}
+
+function nextCache(cache: FeedBody | null, frame: { kind: FrameKind; body: FeedBody }): FeedBody {
+  const { body } = frame;
+  switch (body.channel) {
+    case "vi":
+      return { channel: "vi", data: nextVi(cache?.channel === "vi" ? cache.data : null, body.data) };
+    case "trades":
+      if (frame.kind === "snapshot" || cache?.channel !== "trades") return { channel: "trades", data: body.data.slice(-RECENT_PRINTS) };
+      return { channel: "trades", data: [...cache.data, ...body.data].slice(-RECENT_PRINTS) };
+    case "program":
+      if (frame.kind === "snapshot" || cache?.channel !== "program") return { channel: "program", data: body.data.slice(-RECENT_PROGRAM_ROWS) };
+      return { channel: "program", data: [...cache.data, ...body.data].slice(-RECENT_PROGRAM_ROWS) };
+    case "bars":
+      if (frame.kind === "snapshot" || cache?.channel !== "bars") return body;
+      return { channel: "bars", data: nextBars(cache.data, body.data) };
+    case "book":
+    case "quote":
+    case "index":
+    case "brokers":
+    case "after_hours":
+      return body;
+    default: {
+      const exhaustive: never = body;
+      return exhaustive;
+    }
+  }
 }
 
 export class FeedHub {
