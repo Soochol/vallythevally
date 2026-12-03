@@ -50,7 +50,7 @@ pub struct IngestConfig {
 
 impl Default for IngestConfig {
     fn default() -> Self {
-        IngestConfig { always: BTreeSet::new(), linger: DEMAND_LINGER }
+        IngestConfig { always: BTreeSet::from([DemandKey::vi()]), linger: DEMAND_LINGER }
     }
 }
 

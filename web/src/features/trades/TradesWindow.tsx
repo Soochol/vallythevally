@@ -43,7 +43,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const minKey = useTradesMinAmount();
   const setMinKey = useUiStore((s) => s.setTradesMinAmount);
   const minWon = minAmountWon(minKey);
-  const { state, dispatch, history, historyDone, rejected, connected, downSince, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
+  const { state, dispatch, history, historyDone, rejected, connected, downSince, downReason, retry } = useTradeTape(marketSocket, code, venue, undefined, windowVisible && isLive, minWon);
   const effectiveVenue = state.historyVenue ?? venue;
   const quote = useDayQuote(code, effectiveVenue, windowVisible);
   const [dayVolumeAnchor, setDayVolumeAnchor] = useState<DayVolumeAnchor | null>(null);
@@ -264,7 +264,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       </div>
       <MarketFeedStatusBar
         testId="trades-status-slot"
-        feed={{ connected, rejected, downSince }}
+        feed={{ connected, rejected, downSince, downReason }}
         subject="체결"
         replay={replay}
         replayEnabled={replayEnabled}

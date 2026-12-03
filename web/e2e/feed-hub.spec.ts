@@ -2,14 +2,22 @@ import type { Page } from "@playwright/test";
 import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedClientMessage } from "../src/api/generated/contract/FeedClientMessage";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
-import { FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
+import { disableSharedWorker, FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
+import type { PublicSession } from "./fixtures/public-mode-data";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: CODE };
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: CODE };
+const PROGRAM: StreamRef = { channel: "program", venue: "combined", symbol: CODE };
+const BROKERS: StreamRef = { channel: "brokers", venue: "combined", symbol: CODE };
+const AFTER_HOURS: StreamRef = { channel: "after_hours", venue: "combined", symbol: CODE };
+const INDEX: StreamRef = { channel: "index", venue: "combined", symbol: "IDX:001" };
+const VI: StreamRef = { channel: "vi", venue: "combined", symbol: VI_STREAM_SYMBOL };
+const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const at = (clock: string): number => Date.parse(`2026-11-09T${clock}+09:00`);
 
 const test = base.extend<{ hub: FakeFeedHub }>({
@@ -167,5 +175,165 @@ test.describe("일봉 이상", () => {
     await expect(chart).toHaveAttribute("data-last-bar-t", String(current.t));
     await expect(chart).toHaveAttribute("data-bar-count", String(history.length + 1));
     expect(scenario.live.subscriptions().filter((s) => s.symbol === CODE && s.period === "D")).toEqual([]);
+  });
+});
+
+test.describe("확장 실시간 채널", () => {
+  test.use({ clockStart: "20261109100000" });
+
+  test("프로그램 창이 허브 프로그램 체결을 그리고 기존 소켓에는 구독을 보내지 않는다", async ({ page, scenario, hub }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+      ...layout.windows.filter((w) => w.kind !== "chart" && w.kind !== "program"),
+      { id: "program", link: null, kind: "program", symbol: CODE },
+    ];
+    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, { body: { symbol: CODE, date: "2026-11-09", points: [], truncated: false } });
+    await showTab(page, /^프로그램/, "program-window");
+    await expect.poll(() => subscribes(hub, PROGRAM).length).toBe(1);
+
+    hub.push(PROGRAM, {
+      channel: "program",
+      data: [
+        { atMs: at("10:00:05"), price: 71_500, sellQty: 100, sellAmountMw: 7, buyQty: 450, buyAmountMw: 32, netQty: 350, netQtyChange: 350, netAmountMw: 25, netAmountChangeMw: 25 },
+      ],
+    });
+    const program = page.getByTestId("program-window");
+    await expect(program.getByTestId("program-net-qty")).toHaveText("+350");
+    await expect(program.getByTestId("program-row").first()).toContainText("10:00:05");
+    expect(scenario.live.messages.filter((m: ClientMessage) => m.type === "subscribe_feed" && m.kind === "program")).toEqual([]);
+  });
+
+  test("거래원 창이 허브 거래원 스냅샷을 그리고 기존 소켓에는 구독을 보내지 않는다", async ({ page, scenario, hub }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+      ...layout.windows.filter((w) => w.kind !== "chart" && w.kind !== "brokers"),
+      { id: "brokers", link: null, kind: "brokers", symbol: CODE },
+    ];
+    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/brokers`, { body: { symbol: CODE, date: "2026-11-09", source: "none", cursor: "", reset: false, snapshots: [], gaps: [] } });
+    await showTab(page, /^거래원/, "brokers-window");
+    await expect.poll(() => subscribes(hub, BROKERS).length).toBe(1);
+
+    hub.push(BROKERS, {
+      channel: "brokers",
+      data: {
+        atMs: at("10:00:05"),
+        sells: [{ code: "001", name: "한국투자", cumulativeQty: 1_200, changeQty: 300 }],
+        buys: [{ code: "002", name: "키움증권", cumulativeQty: 2_500, changeQty: 500 }],
+        foreignNet: 400,
+        foreignChange: 100,
+      },
+    });
+    const brokers = page.getByTestId("brokers-window");
+    await expect(brokers.getByTestId("broker-card")).toHaveCount(2);
+    await expect(brokers).toContainText("키움증권");
+    await expect(brokers).toContainText("한국투자");
+    expect(scenario.live.messages.filter((m: ClientMessage) => m.type === "subscribe_feed" && m.kind === "brokers")).toEqual([]);
+  });
+
+  test.describe("장외 시간외 잔량", () => {
+    test.use({ clockStart: "20261109154500" });
+
+    test("호가 창이 허브 시간외 잔량 프레임을 반영한다", async ({ page, scenario, hub }) => {
+      const state = scenario.documents.uiState();
+      scenario.documents.saveUiState({ ...state, venue: "krx", revision: state.revision + 1 });
+      marketWindows(scenario);
+      await page.clock.setFixedTime(new Date(scenario.now));
+      await showTab(page, /^10호가/, "book-window");
+      await expect.poll(() => subscribes(hub, { channel: "book", venue: "krx", symbol: CODE }).length).toBe(1);
+      await expect.poll(() => subscribes(hub, AFTER_HOURS).length).toBe(1);
+
+      hub.push(AFTER_HOURS, { channel: "after_hours", data: { atMs: at("15:45:00"), totalAsk: 12_340, totalBid: 56_780 } });
+      await expect(page.getByTestId("book-total-ask")).toHaveAttribute("data-source", "after-hours");
+      await expect(page.getByTestId("book-total-ask")).toContainText("12,340");
+      await expect(page.getByTestId("book-total-bid")).toHaveAttribute("data-source", "after-hours");
+      await expect(page.getByTestId("book-total-bid")).toContainText("56,780");
+    });
+  });
+
+  test("공개 모드에서 허브 VI와 지수 시세가 관심종목에 실시간 반영된다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE, "IDX:001"] }] });
+    scenario.on((url) => url.pathname === "/api/quotes", (request) => {
+      const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
+      const quotes = requested.map((symbol) =>
+        symbol === "IDX:001"
+          ? { symbol, price: 2_500, change: 10, changeRate: 0.4, volume: 100_000, t: at("09:59:50") / 1000, source: "polled", venue: null }
+          : { symbol, price: 70_000, change: 500, changeRate: 0.72, volume: 1_000_000, t: at("09:59:50") / 1000, source: "polled", venue: "combined" },
+      );
+      return { body: quotes };
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const watch = page.getByRole("complementary", { name: "관심종목" });
+    const stockRow = watch.locator(`li[data-code="${CODE}"]`);
+    const indexRow = watch.locator('li[data-code="IDX:001"]');
+    await expect(stockRow).toBeVisible();
+    await expect(indexRow).toContainText("2,500.00");
+    await expect.poll(() => subscribes(hub, VI).length).toBe(1);
+    await expect.poll(() => subscribes(hub, INDEX).length).toBe(1);
+
+    hub.push(VI, {
+      channel: "vi",
+      data: {
+        reset: true,
+        rows: [{ code: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAtMs: at("10:00:01"), releasedAtMs: null }],
+      },
+    });
+    await expect(stockRow.getByTestId("watch-vi")).toBeVisible();
+
+    hub.push(VI, {
+      channel: "vi",
+      data: {
+        reset: false,
+        rows: [{ code: CODE, market: "krx", active: false, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAtMs: at("10:00:01"), releasedAtMs: at("10:02:01") }],
+      },
+    });
+    await expect(stockRow.getByTestId("watch-vi")).toHaveCount(0);
+
+    hub.push(INDEX, { channel: "index", data: { atMs: at("10:00:05"), levelCenti: 254_321, changeCenti: -1_234, cumulativeVolume: 456_789 } });
+    await expect(indexRow).toContainText("2,543.21");
+    expect(scenario.live.opened).toBe(0);
+  });
+
+  test("허브가 4029 connection_limit으로 닫으면 빠른 재접속을 멈추고 60초 뒤 재시도한다", async ({ page, context, scenario, hub }) => {
+    await disableSharedWorker(context);
+    hub.rejectConnectionLimit = true;
+    marketWindows(scenario);
+    await page.clock.install({ time: scenario.now });
+    await showTab(page, /^체결/, "trades-window");
+
+    await expect.poll(() => hub.connections.length).toBe(1);
+    const down = page.getByTestId("trades-status-slot").getByTestId("feed-down");
+    await expect(down).toBeVisible();
+    await expect(down).toContainText("동시 연결 상한 초과");
+    await expect(down).toContainText("60초마다 다시 시도");
+
+    await page.clock.runFor(59_000);
+    expect(hub.connections).toHaveLength(1);
+
+    hub.rejectConnectionLimit = false;
+    await page.clock.runFor(1_500);
+    await expect.poll(() => hub.connections.length).toBe(2);
+    await expect.poll(() => subscribes(hub, TRADES).length).toBe(1);
+    await expect(down).toHaveCount(0);
+
+    hub.push(TRADES, { channel: "trades", data: [{ atMs: at("10:01:05"), price: 72_300, quantity: 9, side: "buy", venue: "unknown" }] });
+    await expect(rows(page).first()).toContainText("72,300");
+  });
+
+  test("공개 모드 로그아웃 화면에서는 허브 연결과 입장권 발급을 시도하지 않는다", async ({ page, scenario, hub }) => {
+    scenario.publicMode.enable(null);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await expect(page.getByTestId("landing")).toBeVisible();
+    expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/tickets")).toHaveLength(0);
+    expect(hub.connections).toHaveLength(0);
+    expect(hub.bindings).toHaveLength(0);
+    expect(hub.issued).toHaveLength(0);
   });
 });

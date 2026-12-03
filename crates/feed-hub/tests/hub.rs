@@ -440,3 +440,365 @@ fn a_bars_stream_without_bars_sends_no_snapshot_of_another_channel() {
     hub.flush();
     assert!(frames(drain(&outbox)).iter().all(|frame| frame.body.channel() == FeedChannel::Bars));
 }
+
+fn subscribe_venue(channel: FeedChannel, venue: FeedVenue, symbol: &str) -> FeedClientMessage {
+    FeedClientMessage::Subscribe { channel, venue, symbol: code(symbol), resume_after: None, resume_epoch: None }
+}
+
+fn program_row(n: u64) -> ProgramRow {
+    ProgramRow {
+        at_ms: n as i64 * 1_000,
+        price: Some(70_000 + n as u32),
+        sell_qty: n,
+        sell_amount_mw: n * 10,
+        buy_qty: n * 2,
+        buy_amount_mw: n * 20,
+        net_qty: n as i64,
+        net_qty_change: 1,
+        net_amount_mw: n as i64 * 10,
+        net_amount_change_mw: 10,
+    }
+}
+
+fn program_rows_of(frames: &[FeedFrame]) -> Vec<ProgramRow> {
+    frames.iter().flat_map(|frame| if let FeedBody::Program(rows) = &frame.body { rows.clone() } else { vec![] }).collect()
+}
+
+fn vi_row(stock: &str, market: ViMarket, active: bool) -> ViRow {
+    ViRow {
+        code: stock.to_owned(),
+        market,
+        active,
+        direction: active.then_some(ViDirection::Up),
+        trigger_price: Some(71_000),
+        base: Some(70_000),
+        triggered_at_ms: Some(1_000),
+        released_at_ms: (!active).then_some(2_000),
+    }
+}
+
+fn vi_frames_of(frames: &[FeedFrame]) -> Vec<(FrameKind, Sequence, ViFrame)> {
+    frames
+        .iter()
+        .filter_map(|frame| if let FeedBody::Vi(vi) = &frame.body { Some((frame.kind, frame.sequence, vi.clone())) } else { None })
+        .collect()
+}
+
+#[test]
+fn program_appends_deltas_replays_from_ring_and_caps_snapshot_at_recent_limit() {
+    let mut hub = Hub::new(HubConfig { recent_prints: 5, ..config() });
+    let first = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Program, "005930", None));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch, .. }) = drain(&first).remove(0) else { panic!() };
+
+    let mut sent = Vec::new();
+    for flush in 1..=4u64 {
+        let batch = vec![program_row(flush * 2 - 1), program_row(flush * 2)];
+        sent.extend(batch.clone());
+        hub.ingest(IngestEvent::Data { data: MarketData::Program { symbol: code("005930"), rows: batch } });
+        hub.flush();
+    }
+    let initial = frames(drain(&first));
+    assert_eq!(initial.len(), 4);
+    assert_eq!(initial[0].kind, FrameKind::Snapshot);
+    assert!(initial[1..].iter().all(|frame| frame.kind == FrameKind::Delta));
+    assert_eq!(program_rows_of(&initial), sent);
+
+    let resumed = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), resume(FeedChannel::Program, "005930", Some(2), epoch));
+    drain(&resumed);
+    hub.flush();
+    let replayed = frames(drain(&resumed));
+    assert_eq!(replayed.iter().map(|frame| (frame.kind, frame.sequence.0)).collect::<Vec<_>>(), vec![(FrameKind::Delta, 3), (FrameKind::Delta, 4)]);
+    assert_eq!(program_rows_of(&replayed), sent[4..]);
+
+    let late = connected(&mut hub, 3);
+    hub.client_message(ConnId(3), subscribe(FeedChannel::Program, "005930", None));
+    drain(&late);
+    hub.flush();
+    let snapshot = frames(drain(&late));
+    assert_eq!(snapshot.len(), 1);
+    assert_eq!((snapshot[0].kind, snapshot[0].sequence), (FrameKind::Snapshot, Sequence(4)));
+    assert_eq!(program_rows_of(&snapshot), sent[3..]);
+}
+
+#[test]
+fn latest_channels_collapse_within_a_batch_and_skip_intermediate_frames_when_lagging() {
+    let mut hub = Hub::new(HubConfig { outbox_bytes: 120, slow_flushes: 100, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Index, "IDX:001", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Brokers, "005930", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::AfterHours, "005930", None));
+    drain(&outbox);
+
+    let mut received = Vec::new();
+    for step in 1..=20u32 {
+        for sub in 0..2u32 {
+            let value = step * 10 + sub;
+            hub.ingest(IngestEvent::Data {
+                data: MarketData::Index {
+                    symbol: code("IDX:001"),
+                    state: IndexState { at_ms: i64::from(value), level_centi: 250_000 + value, change_centi: Some(100), cumulative_volume: u64::from(value) },
+                },
+            });
+            hub.ingest(IngestEvent::Data {
+                data: MarketData::Brokers {
+                    symbol: code("005930"),
+                    state: BrokersState {
+                        at_ms: i64::from(value),
+                        sells: vec![BrokerRow { code: "001".into(), name: "키움".into(), cumulative_qty: u64::from(value), change_qty: 1 }],
+                        buys: vec![],
+                        foreign_net: Some(i64::from(value)),
+                        foreign_change: Some(1),
+                    },
+                },
+            });
+            hub.ingest(IngestEvent::Data {
+                data: MarketData::AfterHours {
+                    symbol: code("005930"),
+                    state: AfterHoursState { at_ms: i64::from(value), total_ask: u64::from(value), total_bid: u64::from(value) * 2 },
+                },
+            });
+        }
+        hub.flush();
+        if step % 10 == 0 {
+            received.extend(frames(drain(&outbox)));
+        }
+    }
+    hub.flush();
+    received.extend(frames(drain(&outbox)));
+
+    for channel in [FeedChannel::Index, FeedChannel::Brokers, FeedChannel::AfterHours] {
+        let per_channel: Vec<&FeedFrame> = received.iter().filter(|frame| frame.key().channel == channel).collect();
+        assert!(!per_channel.is_empty() && per_channel.len() < 20, "{channel:?}: {}", per_channel.len());
+        match &per_channel.last().unwrap().body {
+            FeedBody::Index(state) => assert_eq!(state.level_centi, 250_201),
+            FeedBody::Brokers(state) => assert_eq!(state.sells[0].cumulative_qty, 201),
+            FeedBody::AfterHours(state) => assert_eq!((state.total_ask, state.total_bid), (201, 402)),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Index, "IDX:001", None));
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Brokers, "005930", None));
+    hub.client_message(ConnId(2), subscribe(FeedChannel::AfterHours, "005930", None));
+    drain(&late);
+    hub.flush();
+    let snaps = frames(drain(&late));
+    assert_eq!(snaps.len(), 3);
+    assert!(snaps.iter().all(|frame| frame.kind == FrameKind::Snapshot));
+}
+
+#[test]
+fn vi_row_set_tracks_full_board_emits_deltas_and_handles_resets() {
+    let mut hub = Hub::new(HubConfig { ring_frames: 3, ..config() });
+    let live = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch, .. }) = drain(&live).remove(0) else { panic!() };
+
+    let a_krx = vi_row("005930", ViMarket::Krx, true);
+    let a_nxt = vi_row("005930", ViMarket::Nxt, true);
+    let b_krx = vi_row("000660", ViMarket::Krx, true);
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![a_krx.clone(), a_nxt.clone()] } });
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&live))), vec![(FrameKind::Snapshot, Sequence(1), ViFrame { reset: true, rows: vec![a_krx.clone(), a_nxt.clone()] })]);
+
+    let a_krx_released = vi_row("005930", ViMarket::Krx, false);
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![b_krx.clone(), a_krx_released.clone()] } });
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&live))), vec![(FrameKind::Delta, Sequence(2), ViFrame { reset: false, rows: vec![b_krx.clone(), a_krx_released.clone()] })]);
+
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&late);
+    hub.flush();
+    assert_eq!(
+        vi_frames_of(&frames(drain(&late))),
+        vec![(FrameKind::Snapshot, Sequence(2), ViFrame { reset: true, rows: vec![b_krx.clone(), a_krx_released.clone(), a_nxt.clone()] })]
+    );
+
+    let fresh = vi_row("035420", ViMarket::Krx, true);
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![fresh.clone()] } });
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&live))), vec![(FrameKind::Delta, Sequence(3), ViFrame { reset: true, rows: vec![fresh.clone()] })]);
+
+    let resumed = connected(&mut hub, 3);
+    hub.client_message(ConnId(3), resume(FeedChannel::Vi, VI_STREAM_SYMBOL, Some(1), epoch));
+    drain(&resumed);
+    hub.flush();
+    assert_eq!(
+        vi_frames_of(&frames(drain(&resumed))),
+        vec![
+            (FrameKind::Delta, Sequence(2), ViFrame { reset: false, rows: vec![b_krx, a_krx_released] }),
+            (FrameKind::Delta, Sequence(3), ViFrame { reset: true, rows: vec![fresh] }),
+        ]
+    );
+
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![] } });
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&live))), vec![(FrameKind::Delta, Sequence(4), ViFrame { reset: true, rows: vec![] })]);
+
+    let after_clear = connected(&mut hub, 4);
+    hub.client_message(ConnId(4), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&after_clear);
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&after_clear))), vec![(FrameKind::Snapshot, Sequence(4), ViFrame { reset: true, rows: vec![] })]);
+
+    let past_ring = connected(&mut hub, 5);
+    hub.client_message(ConnId(5), resume(FeedChannel::Vi, VI_STREAM_SYMBOL, Some(0), epoch));
+    drain(&past_ring);
+    hub.flush();
+    assert_eq!(vi_frames_of(&frames(drain(&past_ring))), vec![(FrameKind::Snapshot, Sequence(4), ViFrame { reset: true, rows: vec![] })]);
+}
+
+#[test]
+fn vi_row_set_splits_deltas_and_snapshots_over_max_rows_per_frame() {
+    let mut hub = Hub::new(config());
+    let live = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&live);
+
+    let total = MAX_VI_ROWS_PER_FRAME + 5;
+    let rows: Vec<ViRow> = (0..total).map(|n| vi_row(&format!("{n:06}"), ViMarket::Krx, true)).collect();
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: rows.clone() } });
+    hub.flush();
+
+    let snap = vi_frames_of(&frames(drain(&live)));
+    assert_eq!(snap.len(), 2);
+    assert_eq!((snap[0].0, snap[0].1, snap[0].2.reset, snap[0].2.rows.len()), (FrameKind::Snapshot, Sequence(2), true, MAX_VI_ROWS_PER_FRAME));
+    assert_eq!((snap[1].0, snap[1].1, snap[1].2.reset, snap[1].2.rows.len()), (FrameKind::Snapshot, Sequence(2), false, 5));
+    let combined_snap: Vec<ViRow> = snap.into_iter().flat_map(|(_, _, frame)| frame.rows).collect();
+    assert_eq!(combined_snap, rows);
+
+    let updated: Vec<ViRow> = (0..total).map(|n| vi_row(&format!("{n:06}"), ViMarket::Krx, false)).collect();
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: updated.clone() } });
+    hub.flush();
+
+    let deltas = vi_frames_of(&frames(drain(&live)));
+    assert_eq!(deltas.len(), 2);
+    assert_eq!((deltas[0].0, deltas[0].1, deltas[0].2.reset, deltas[0].2.rows.len()), (FrameKind::Delta, Sequence(3), true, MAX_VI_ROWS_PER_FRAME));
+    assert_eq!((deltas[1].0, deltas[1].1, deltas[1].2.reset, deltas[1].2.rows.len()), (FrameKind::Delta, Sequence(4), false, 5));
+    let combined_deltas: Vec<ViRow> = deltas.into_iter().flat_map(|(_, _, frame)| frame.rows).collect();
+    assert_eq!(combined_deltas, updated);
+}
+
+#[test]
+fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
+    let mut hub = Hub::new(HubConfig { max_subscriptions: 2, ..config() });
+    let outbox = connected(&mut hub, 1);
+
+    let rejected = [
+        (FeedChannel::Program, FeedVenue::Nxt, "005930"),
+        (FeedChannel::Program, FeedVenue::Krx, "005930"),
+        (FeedChannel::Program, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Brokers, FeedVenue::Krx, "005930"),
+        (FeedChannel::Brokers, FeedVenue::Combined, VI_STREAM_SYMBOL),
+        (FeedChannel::AfterHours, FeedVenue::Nxt, "005930"),
+        (FeedChannel::Index, FeedVenue::Krx, "IDX:001"),
+        (FeedChannel::Index, FeedVenue::Nxt, "IDX:101"),
+        (FeedChannel::Index, FeedVenue::Combined, "005930"),
+        (FeedChannel::Index, FeedVenue::Combined, "IDX:ABC"),
+        (FeedChannel::Index, FeedVenue::Combined, "IDX:01"),
+        (FeedChannel::Index, FeedVenue::Combined, VI_STREAM_SYMBOL),
+        (FeedChannel::Vi, FeedVenue::Krx, VI_STREAM_SYMBOL),
+        (FeedChannel::Vi, FeedVenue::Nxt, VI_STREAM_SYMBOL),
+        (FeedChannel::Vi, FeedVenue::Combined, "005930"),
+        (FeedChannel::Vi, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Vi, FeedVenue::Combined, "VI:001"),
+        (FeedChannel::Trades, FeedVenue::Combined, "IDX:001"),
+        (FeedChannel::Book, FeedVenue::Combined, VI_STREAM_SYMBOL),
+        (FeedChannel::Bars, FeedVenue::Combined, "12345"),
+        (FeedChannel::Quote, FeedVenue::Combined, "005930"),
+        (FeedChannel::Quote, FeedVenue::Krx, "IDX:001"),
+    ];
+    for (channel, venue, symbol) in rejected {
+        hub.client_message(ConnId(1), subscribe_venue(channel, venue, symbol));
+    }
+    let replies = drain(&outbox);
+    assert_eq!(replies.len(), rejected.len());
+    for (reply, (channel, venue, symbol)) in replies.into_iter().zip(rejected) {
+        assert_eq!(reply, Seen::Control(FeedServerMessage::Rejected { channel, venue, symbol: code(symbol), reason: FeedRejectReason::UnsupportedStream }));
+    }
+    assert_eq!(hub.streams(), 0);
+    assert_eq!(hub.pending_demand(), None);
+
+    let accepted = [
+        (FeedChannel::Vi, FeedVenue::Combined, VI_STREAM_SYMBOL),
+        (FeedChannel::Index, FeedVenue::Combined, "IDX:001"),
+    ];
+    for (channel, venue, symbol) in accepted {
+        hub.client_message(ConnId(1), subscribe_venue(channel, venue, symbol));
+    }
+    hub.client_message(ConnId(1), subscribe_venue(FeedChannel::Program, FeedVenue::Combined, "005930"));
+    let replies = drain(&outbox);
+    assert!(matches!(&replies[0], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Vi, .. })));
+    assert!(matches!(&replies[1], Seen::Control(FeedServerMessage::Subscribed { channel: FeedChannel::Index, .. })));
+    assert!(matches!(&replies[2], Seen::Control(FeedServerMessage::Rejected { channel: FeedChannel::Program, reason: FeedRejectReason::SubscriptionLimit, .. })));
+    assert_eq!(
+        hub.pending_demand(),
+        Some(BTreeSet::from([
+            DemandKey::vi(),
+            DemandKey { symbol: code("IDX:001"), channel: FeedChannel::Index, venue: FeedVenue::Combined },
+        ]))
+    );
+}
+
+#[test]
+fn supported_stream_allowlist_covers_all_channels_and_venues() {
+    for channel in [FeedChannel::Trades, FeedChannel::Book, FeedChannel::Bars] {
+        for venue in FeedVenue::ALL {
+            assert!(feed_hub::is_supported_stream(channel, venue, &code("005930")));
+            assert!(feed_hub::is_supported_stream(channel, venue, &code("03481K")));
+        }
+    }
+    for venue in FeedVenue::ALL {
+        assert!(!feed_hub::is_supported_stream(FeedChannel::Quote, venue, &code("005930")));
+    }
+    for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
+        assert!(feed_hub::is_supported_stream(channel, FeedVenue::Combined, &code("005930")));
+        assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Krx, &code("005930")));
+        assert!(!feed_hub::is_supported_stream(channel, FeedVenue::Nxt, &code("005930")));
+    }
+    assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:001")));
+    assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:101")));
+    assert!(feed_hub::is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)));
+}
+
+#[test]
+fn vi_stream_survives_idle_eviction_and_keeps_earlier_rows_in_snapshot() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 2, ..config() });
+    let first = vi_row("005930", ViMarket::Krx, true);
+    let second = vi_row("000660", ViMarket::Nxt, true);
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![first.clone()] } });
+    hub.flush();
+
+    for _ in 0..5 {
+        hub.flush();
+    }
+    assert_eq!(hub.streams(), 1);
+
+    let late = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&late);
+    hub.flush();
+    let initial = frames(drain(&late));
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].kind, FrameKind::Snapshot);
+    assert_eq!(initial[0].body, FeedBody::Vi(ViFrame { reset: true, rows: vec![first.clone()] }));
+
+    hub.disconnect(ConnId(1));
+    for _ in 0..5 {
+        hub.flush();
+    }
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![second.clone()] } });
+    hub.flush();
+
+    let after_delta = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+    drain(&after_delta);
+    hub.flush();
+    let combined = frames(drain(&after_delta));
+    assert_eq!(combined.len(), 1);
+    assert_eq!(combined[0].body, FeedBody::Vi(ViFrame { reset: true, rows: vec![second, first] }));
+}

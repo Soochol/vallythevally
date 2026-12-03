@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import { formatClock } from "./format";
 
@@ -24,7 +25,8 @@ export function feedRejectionText(code: SubErrorCode, subject: FeedSubject = "�
   }
 }
 
-export function feedDownText(since: number | null): string {
+export function feedDownText(since: number | null, reason?: FeedCloseReason | null): string {
+  if (reason === "connection_limit") return "동시 연결 상한 초과 · 60초마다 다시 시도";
   return `실시간 끊김${since !== null ? ` · ${formatClock(Math.floor(since / 1000))}부터` : ""} · 다시 잇는 중`;
 }
 

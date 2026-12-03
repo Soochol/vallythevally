@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { FeedCloseReason } from "../../api/generated/contract/FeedCloseReason";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useVenue } from "../../stores/ui";
@@ -49,6 +50,7 @@ export interface LadderFeedStatus {
   readonly connected: boolean;
   readonly rejected: SubErrorCode | null;
   readonly downSince: number | null;
+  readonly downReason?: FeedCloseReason | null;
 }
 
 export function hasFeedStatusAlert(feed: LadderFeedStatus | null | undefined, replayKind: ReplayStripView["kind"]): boolean {
@@ -60,7 +62,7 @@ export function FeedStatusLine({ feed, subject = "호가" }: { readonly feed: La
     return <MarketStatusLine testId="feed-rejected" tone="warn" text={feedRejectionText(feed.rejected, subject)} />;
   }
   if (!feed.connected) {
-    return <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(feed.downSince)} />;
+    return <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(feed.downSince, feed.downReason)} />;
   }
   return null;
 }
