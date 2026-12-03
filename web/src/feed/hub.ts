@@ -1,9 +1,13 @@
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedClientMessage } from "../api/generated/contract/FeedClientMessage";
+import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
+import type { FrameKind } from "../api/generated/contract/FrameKind";
 import type { MinuteBars } from "../api/generated/contract/MinuteBars";
+import type { ViFrame } from "../api/generated/contract/ViFrame";
+import type { ViRow } from "../api/generated/contract/ViRow";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { type HubEvent, RECENT_PRINTS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
 export interface TabPort {
   post(message: WorkerMessage): void;
@@ -18,7 +22,7 @@ export interface HubSocketEvents {
   open(): void;
   text(text: string): void;
   binary(data: ArrayBuffer): void;
-  close(): void;
+  close(code?: number, reason?: string): void;
 }
 
 export interface HubDeps {
@@ -51,7 +55,7 @@ interface Upstream {
 type Link =
   | { readonly kind: "idle" }
   | { readonly kind: "waiting_ticket"; readonly from: TabPort; readonly cancel: () => void }
-  | { readonly kind: "backoff"; readonly cancel: () => void }
+  | { readonly kind: "backoff"; readonly cancel: () => void; readonly reason?: FeedCloseReason }
   | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
@@ -64,11 +68,40 @@ function nextBars(cache: MinuteBars, delta: MinuteBars): MinuteBars {
   return { coveredFromMs: delta.coveredFromMs, bars };
 }
 
-function nextCache(cache: FeedBody | null, frame: { kind: string; body: FeedBody }): FeedBody {
-  if (frame.kind === "snapshot") return frame.body;
-  if (frame.body.channel === "trades" && cache?.channel === "trades") return { channel: "trades", data: [...cache.data, ...frame.body.data].slice(-RECENT_PRINTS) };
-  if (frame.body.channel === "bars" && cache?.channel === "bars") return { channel: "bars", data: nextBars(cache.data, frame.body.data) };
-  return frame.body;
+function nextVi(cache: ViFrame | null, incoming: ViFrame): ViFrame {
+  const byKey = new Map<string, ViRow>();
+  if (!incoming.reset && cache !== null) {
+    for (const row of cache.rows) byKey.set(`${row.code}|${row.market}`, row);
+  }
+  for (const row of incoming.rows) byKey.set(`${row.code}|${row.market}`, row);
+  return { reset: true, rows: [...byKey.values()] };
+}
+
+function nextCache(cache: FeedBody | null, frame: { kind: FrameKind; body: FeedBody }): FeedBody {
+  const { body } = frame;
+  switch (body.channel) {
+    case "vi":
+      return { channel: "vi", data: nextVi(cache?.channel === "vi" ? cache.data : null, body.data) };
+    case "trades":
+      if (frame.kind === "snapshot" || cache?.channel !== "trades") return { channel: "trades", data: body.data.slice(-RECENT_PRINTS) };
+      return { channel: "trades", data: [...cache.data, ...body.data].slice(-RECENT_PRINTS) };
+    case "program":
+      if (frame.kind === "snapshot" || cache?.channel !== "program") return { channel: "program", data: body.data.slice(-RECENT_PROGRAM_ROWS) };
+      return { channel: "program", data: [...cache.data, ...body.data].slice(-RECENT_PROGRAM_ROWS) };
+    case "bars":
+      if (frame.kind === "snapshot" || cache?.channel !== "bars") return body;
+      return { channel: "bars", data: nextBars(cache.data, body.data) };
+    case "book":
+    case "quote":
+    case "index":
+    case "brokers":
+    case "after_hours":
+      return body;
+    default: {
+      const exhaustive: never = body;
+      return exhaustive;
+    }
+  }
 }
 
 export class FeedHub {
@@ -77,6 +110,7 @@ export class FeedHub {
   private readonly bySymbolId = new Map<string, StreamId>();
   private link: Link = { kind: "idle" };
   private attempt = 0;
+  private closingReason: FeedCloseReason | null = null;
 
   constructor(private readonly deps: HubDeps) {}
 
@@ -136,6 +170,9 @@ export class FeedHub {
     const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, cursor: null, cache: null, symbolId: null };
     this.streams.set(id, stream);
     stream.watchers++;
+    if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
+      port.post({ type: "event", event: { type: "link", stream: ref, live: false, atMs: this.deps.now(), reason: "connection_limit" } });
+    }
     if (stream.watchers === 1) {
       if (this.link.kind === "socket" && this.link.open) this.subscribe(stream);
       else this.ensureLink();
@@ -202,6 +239,7 @@ export class FeedHub {
       else this.retry();
       return;
     }
+    this.closingReason = null;
     const url = `${grant.url}${grant.url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(grant.ticket)}`;
     const holder: { socket: HubSocket | null } = { socket: null };
     const mine = () => this.link.kind === "socket" && this.link.socket === holder.socket;
@@ -215,49 +253,71 @@ export class FeedHub {
       binary: (data) => {
         if (mine()) this.onBinary(data);
       },
-      close: () => {
-        if (mine()) this.onClose();
+      close: (code, reason) => {
+        if (mine()) this.onClose(code, reason);
       },
     });
     this.link = { kind: "socket", socket: holder.socket, open: false };
   }
 
   private retry(): void {
+    const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+    this.attempt++;
+    this.retryAfter(delay);
+  }
+
+  private retryAfter(delayMs: number, reason?: FeedCloseReason): void {
     if (this.link.kind === "socket") this.link.socket.close();
     if (this.link.kind === "waiting_ticket" || this.link.kind === "backoff") this.link.cancel();
     this.link = { kind: "idle" };
     if (!this.wanted()) return;
-    const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
-    this.attempt++;
     const cancel = this.deps.later(() => {
       if (this.link.kind !== "backoff") return;
       this.link = { kind: "idle" };
       this.ensureLink();
-    }, delay);
-    this.link = { kind: "backoff", cancel };
+    }, delayMs);
+    this.link = reason !== undefined ? { kind: "backoff", cancel, reason } : { kind: "backoff", cancel };
   }
 
   private onOpen(): void {
     if (this.link.kind !== "socket") return;
     this.link.open = true;
     this.attempt = 0;
+    this.closingReason = null;
     this.broadcast({ type: "socket", open: true });
     for (const stream of this.streams.values()) if (stream.watchers > 0) this.subscribe(stream);
   }
 
-  private onClose(): void {
+  private resolveCloseReason(code?: number, reason?: string): FeedCloseReason | null {
+    if (code === CONNECTION_LIMIT_CLOSE_CODE || reason === "connection_limit") return "connection_limit";
+    return this.closingReason;
+  }
+
+  private onClose(code?: number, reason?: string): void {
     const atMs = this.deps.now();
+    const closeReason = this.resolveCloseReason(code, reason);
+    this.closingReason = null;
     this.bySymbolId.clear();
     for (const [id, stream] of [...this.streams]) {
       const wasLive = stream.sent && stream.epoch !== null;
       stream.sent = false;
       stream.epoch = null;
       stream.symbolId = null;
-      if (wasLive && stream.watchers > 0) this.emit(stream.ref, { type: "link", stream: stream.ref, live: false, atMs });
+      if (stream.watchers > 0 && (wasLive || closeReason === "connection_limit")) {
+        const event: HubEvent = closeReason === "connection_limit"
+          ? { type: "link", stream: stream.ref, live: false, atMs, reason: "connection_limit" }
+          : { type: "link", stream: stream.ref, live: false, atMs };
+        this.emit(stream.ref, event);
+      }
       if (stream.watchers === 0) this.streams.delete(id);
     }
     this.link = { kind: "idle" };
     this.broadcast({ type: "socket", open: false });
+    if (closeReason === "connection_limit") {
+      this.attempt = 0;
+      this.retryAfter(CONNECTION_LIMIT_RETRY_MS, "connection_limit");
+      return;
+    }
     this.retry();
   }
 
@@ -293,6 +353,7 @@ export class FeedHub {
         return;
       }
       case "closing":
+        this.closingReason = message.reason;
         return;
     }
   }

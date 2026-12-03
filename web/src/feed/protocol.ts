@@ -1,4 +1,5 @@
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
+import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
 import type { FeedVenue } from "../api/generated/contract/FeedVenue";
@@ -18,7 +19,7 @@ export type HubEvent =
   | { readonly type: "subscribed"; readonly stream: StreamRef }
   | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: FeedFrame }
   | { readonly type: "rejected"; readonly stream: StreamRef; readonly reason: FeedRejectReason }
-  | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number };
+  | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason };
 
 export type TabMessage =
   | { readonly type: "state"; readonly visible: boolean; readonly wants: readonly StreamRef[] }
@@ -38,5 +39,8 @@ export type WorkerMessage =
 export const TAB_HEARTBEAT_MS = 10_000;
 export const TAB_SILENCE_MS = 35_000;
 export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000] as const;
+export const CONNECTION_LIMIT_CLOSE_CODE = 4029;
+export const CONNECTION_LIMIT_RETRY_MS = 60_000;
 export const TICKET_WAIT_MS = 10_000;
 export const RECENT_PRINTS = 500;
+export const RECENT_PROGRAM_ROWS = 500;
