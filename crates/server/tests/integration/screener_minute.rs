@@ -383,3 +383,105 @@ async fn calendar_short_circuit_closed_lookback_and_cache_reuse_work_together() 
     let reuse = screener.result_reuse().unwrap();
     assert_eq!((reuse.misses, reuse.hits), (1, 1));
 }
+
+#[tokio::test]
+async fn shared_screener_reads_closed_minute_editions_from_disk_and_stitches_with_live_book() {
+    let days = last_open_days(4, day(2026, 12, 3));
+    let d1 = days[days.len() - 3];
+    let d2 = days[days.len() - 2];
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let s_pass = StockCode::parse("410001").unwrap();
+    let s_fail = StockCode::parse("410002").unwrap();
+
+    store
+        .replace_listing(&[
+            ScreenerListing { code: s_pass, name: "통과종목".into(), listed_on: Some(days[0]), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1_000_000) },
+            ScreenerListing { code: s_fail, name: "미달종목".into(), listed_on: Some(days[0]), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1_000_000) },
+        ])
+        .unwrap();
+    let stored_days = &days[..days.len() - 1];
+    store.extend_calendar(stored_days).unwrap();
+    let mk_daily = |close: u64| stored_days.iter().map(|&d| {
+        let p = Price::from_centi(close * 100).unwrap();
+        DayBar { day: d, ohlcv: Ohlcv::try_new(p, p, p, p, Volume(1_000)).unwrap(), traded: MillionWon(10) }
+    }).collect::<Vec<_>>();
+    store.write(&[
+        Write::Replace { code: s_pass, bars: mk_daily(20_000) },
+        Write::Replace { code: s_fail, bars: mk_daily(20_000) },
+    ]).unwrap();
+    store.set_last_day(d2).unwrap();
+
+    let now = kst(today, 9, 5, 20);
+    let clock = Clock::frozen(now);
+    let shared_dir = dir.path().join("shared");
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody {
+            closing: false,
+            requested: 2,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![
+                snapshot_row("410001", today, 21_500, now.unix()),
+                snapshot_row("410002", today, 19_500, now.unix()),
+            ],
+        },
+    ).unwrap();
+
+    for (closed_day, base_vol) in [(d1, 100), (d2, 100)] {
+        let mut per_stock = BTreeMap::new();
+        for (sym, close, vol) in [("410001", 20_000.0, base_vol), ("410002", 20_000.0, base_vol)] {
+            let mut bars = BTreeMap::new();
+            for offset in 0..3_u16 {
+                let minute = 15 * 60 + offset * 5;
+                bars.insert(minute, minute_bar(sym, minute, close, vol, (close as i64) * vol, u32::from(minute) * 60 + 30));
+            }
+            per_stock.insert(sym.to_owned(), bars);
+        }
+        let encoded = server::shared_data::encode_day(&server::shared_data::aggregate_day(
+            closed_day,
+            server::shared_data::ClosedMinutePeriod::M5,
+            &per_stock,
+            now.unix(),
+        ));
+        let path = server::shared_data::closed_period_path(&shared_dir, &closed_day.yyyymmdd(), server::shared_data::ClosedMinutePeriod::M5);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, encoded).unwrap();
+    }
+
+    let live_pass = minute_bar("410001", 9 * 60, 21_500.0, 500, 10_750_000, 9 * 3600 + 290);
+    let live_fail = minute_bar("410002", 9 * 60, 19_500.0, 100, 1_950_000, 9 * 3600 + 290);
+    write_minute_feed(&shared_dir, today, &[live_pass, live_fail]);
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_reads(&shared_dir).await;
+
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock);
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+
+    let screen: Screen = serde_json::from_value(json!({
+        "id": "DISK-5M",
+        "name": "닫힌 판+오늘 5분봉 급증",
+        "markets": [],
+        "exclude": [],
+        "conditions": [
+            {"kind": "surge", "period": "5m", "recentBars": 1, "field": "volume", "n": 6, "times": 3.0}
+        ]
+    })).unwrap();
+
+    let first = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(first.rows.len(), 1);
+    assert_eq!(first.rows[0].symbol.0, "410001");
+    assert_eq!(first.rows[0].matched_at.map(|t| t.0), Some(kst(today, 9, 0, 0).unix()));
+    assert_eq!(first.excluded.history_short, 0);
+    assert_eq!(first.minute_basis.as_ref().map(|b| b.session), Some(MinuteSession::Open));
+    assert_eq!(first.minute_basis.as_ref().unwrap().periods[0].bar_start.0, kst(today, 9, 0, 0).unix());
+
+    let second = screener.run_shared(&screen).await.unwrap();
+    assert_eq!(second, first);
+    assert_eq!(screener.result_reuse().map(|r| (r.misses, r.hits)), Some((1, 1)));
+}

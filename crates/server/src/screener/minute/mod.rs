@@ -8,7 +8,8 @@ use super::Observation;
 use super::period::MinutePeriod;
 use crate::api::{ApiErrorReason, BarField, MinuteBarMode, MinutePeriodBasis, MinuteSession, ScreenPeriod, ScreenerMinuteBasis, UnixSeconds};
 use crate::http::ApiFailure;
-use crate::shared_data::MinuteBar;
+use crate::shared_data::minute_closed::{self, ClosedMinutePeriod, ClosedPeriodDays};
+use crate::shared_data::{MinuteBar, SharedData};
 
 pub(crate) const CONFIRM_MARGIN_SECS: i64 = 10;
 pub(crate) const MINUTE_STALE_LIMIT_SECS: i64 = 60;
@@ -223,6 +224,83 @@ pub trait ClosedMinuteProvider: Send + Sync {
     fn load_period(&self, period: MinutePeriod, before_day: KstDate) -> Result<ClosedPeriodEdition, String>;
 }
 
+fn to_closed_period(period: MinutePeriod) -> ClosedMinutePeriod {
+    match period {
+        MinutePeriod::M1 => ClosedMinutePeriod::M1,
+        MinutePeriod::M3 => ClosedMinutePeriod::M3,
+        MinutePeriod::M5 => ClosedMinutePeriod::M5,
+        MinutePeriod::M10 => ClosedMinutePeriod::M10,
+        MinutePeriod::M15 => ClosedMinutePeriod::M15,
+        MinutePeriod::M30 => ClosedMinutePeriod::M30,
+        MinutePeriod::M60 => ClosedMinutePeriod::M60,
+    }
+}
+
+pub struct DiskClosedMinuteProvider {
+    shared: Arc<SharedData>,
+}
+
+impl DiskClosedMinuteProvider {
+    pub fn new(shared: Arc<SharedData>) -> Self {
+        DiskClosedMinuteProvider { shared }
+    }
+}
+
+fn edition_from_closed_days(period: MinutePeriod, loaded: ClosedPeriodDays) -> ClosedPeriodEdition {
+    let last_day = loaded.days.last().map(|day| day.date);
+    let mut by_stock: HashMap<StockCode, ClosedStockBars> = HashMap::new();
+    for day in loaded.days {
+        let midnight_unix = KstTime::from_kst_civil(day.date, TimeOfDay::MIDNIGHT).unix();
+        for (stock_idx, symbol) in day.symbols.iter().enumerate() {
+            let Ok(code) = StockCode::parse(symbol) else {
+                continue;
+            };
+            let range = day.range(stock_idx);
+            let entry = by_stock.entry(code).or_insert_with(|| ClosedStockBars {
+                code,
+                bar_starts: Vec::with_capacity(range.len()),
+                open_won: Vec::with_capacity(range.len()),
+                high_won: Vec::with_capacity(range.len()),
+                low_won: Vec::with_capacity(range.len()),
+                close_won: Vec::with_capacity(range.len()),
+                volume: Vec::with_capacity(range.len()),
+                value_won: Vec::with_capacity(range.len()),
+            });
+            for idx in range {
+                let minute = day.minutes[idx];
+                if !is_krx_regular_minute(minute) {
+                    continue;
+                }
+                entry.bar_starts.push(midnight_unix + i64::from(minute) * 60);
+                entry.open_won.push(day.open[idx]);
+                entry.high_won.push(day.high[idx]);
+                entry.low_won.push(day.low[idx]);
+                entry.close_won.push(day.close[idx]);
+                entry.volume.push(day.volume.at(idx));
+                entry.value_won.push(day.value[idx]);
+            }
+        }
+    }
+    ClosedPeriodEdition::from_stocks(period, last_day, by_stock.into_values())
+}
+
+impl ClosedMinuteProvider for DiskClosedMinuteProvider {
+    fn latest_closed_day(&self, period: MinutePeriod, before_day: KstDate) -> Option<KstDate> {
+        let dir = self.shared.dir()?;
+        let days = minute_closed::available_days(dir, to_closed_period(period)).ok()?;
+        days.into_iter().filter(|&day| day < before_day).max()
+    }
+
+    fn load_period(&self, period: MinutePeriod, before_day: KstDate) -> Result<ClosedPeriodEdition, String> {
+        let Some(dir) = self.shared.dir() else {
+            return Ok(ClosedPeriodEdition::empty(period));
+        };
+        let loaded = minute_closed::read_period_before(dir, to_closed_period(period), before_day)
+            .map_err(|e| format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}"))?;
+        Ok(edition_from_closed_days(period, loaded))
+    }
+}
+
 pub struct EmptyClosedProvider;
 
 impl ClosedMinuteProvider for EmptyClosedProvider {
@@ -273,13 +351,14 @@ impl ClosedMinuteProvider for MemoryClosedProvider {
 
 struct CachedPeriod {
     before_day: KstDate,
-    closed_day: Option<KstDate>,
+    observed_latest: Option<KstDate>,
     last_used_unix: i64,
     edition: Arc<ClosedPeriodEdition>,
 }
 
 struct CacheInner {
     provider: Arc<dyn ClosedMinuteProvider>,
+    provider_generation: u64,
     slots: [Option<CachedPeriod>; 7],
 }
 
@@ -298,6 +377,7 @@ impl MinuteEditionCache {
         MinuteEditionCache {
             inner: Mutex::new(CacheInner {
                 provider,
+                provider_generation: 0,
                 slots: std::array::from_fn(|_| None),
             }),
         }
@@ -306,13 +386,14 @@ impl MinuteEditionCache {
     pub(crate) fn set_provider(&self, provider: Arc<dyn ClosedMinuteProvider>) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.provider = provider;
+        inner.provider_generation = inner.provider_generation.wrapping_add(1);
         inner.slots = std::array::from_fn(|_| None);
     }
 
     pub(crate) fn get_or_load(&self, period: MinutePeriod, before_day: KstDate, now: KstTime) -> Result<Arc<ClosedPeriodEdition>, String> {
         let now_unix = now.unix();
         let idx = period.index();
-        let provider = {
+        let (provider, generation) = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             for slot in &mut inner.slots {
                 if let Some(entry) = slot
@@ -321,25 +402,30 @@ impl MinuteEditionCache {
                     *slot = None;
                 }
             }
-            let latest = inner.provider.latest_closed_day(period, before_day);
-            if let Some(entry) = &mut inner.slots[idx]
+            (inner.provider.clone(), inner.provider_generation)
+        };
+        let observed_latest = provider.latest_closed_day(period, before_day);
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.provider_generation == generation
+                && let Some(entry) = &mut inner.slots[idx]
                 && entry.before_day == before_day
-                && entry.closed_day == latest
+                && entry.observed_latest == observed_latest
             {
                 entry.last_used_unix = now_unix;
                 return Ok(entry.edition.clone());
             }
-            inner.provider.clone()
-        };
+        }
         let loaded = Arc::new(provider.load_period(period, before_day)?);
-        let closed_day = loaded.last_day;
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.slots[idx] = Some(CachedPeriod {
-            before_day,
-            closed_day,
-            last_used_unix: now_unix,
-            edition: loaded.clone(),
-        });
+        if inner.provider_generation == generation {
+            inner.slots[idx] = Some(CachedPeriod {
+                before_day,
+                observed_latest,
+                last_used_unix: now_unix,
+                edition: loaded.clone(),
+            });
+        }
         Ok(loaded)
     }
 
@@ -653,5 +739,43 @@ mod tests {
         assert_eq!(cache.loaded_count(), 1);
         cache.get_or_load(MinutePeriod::M15, today, time(today, 10, 31, 0)).unwrap();
         assert_eq!(cache.loaded_count(), 1);
+    }
+
+    #[test]
+    fn disk_closed_provider_reads_and_stitches_closed_day_files_before_today() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d1 = day(2026, 12, 1);
+        let d2 = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        for (date, close) in [(d1, 60_000.0), (d2, 62_000.0), (today, 99_000.0)] {
+            let mut per_stock = BTreeMap::new();
+            let mut bars = BTreeMap::new();
+            bars.insert(9 * 60, sample_bar("005930", 9 * 60, close, 100, 9 * 3600 + 30));
+            bars.insert(9 * 60 + 4, sample_bar("005930", 9 * 60 + 4, close + 500.0, 200, 9 * 3600 + 270));
+            per_stock.insert("005930".to_owned(), bars);
+            let aggregated = minute_closed::aggregate_day(date, ClosedMinutePeriod::M5, &per_stock, 1_700_000_000);
+            let path = minute_closed::closed_period_path(tmp.path(), &date.yyyymmdd(), ClosedMinutePeriod::M5);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, minute_closed::encode_day(&aggregated)).unwrap();
+        }
+        let corrupt = minute_closed::closed_period_path(tmp.path(), "20261130", ClosedMinutePeriod::M5);
+        std::fs::create_dir_all(corrupt.parent().unwrap()).unwrap();
+        std::fs::write(corrupt, b"corrupt-bytes").unwrap();
+
+        let shared = SharedData::new();
+        shared.enable(tmp.path().to_path_buf());
+        let provider = DiskClosedMinuteProvider::new(shared);
+        assert_eq!(provider.latest_closed_day(MinutePeriod::M5, today), Some(d2));
+        let edition = provider.load_period(MinutePeriod::M5, today).unwrap();
+        assert_eq!(edition.last_day, Some(d2));
+        let range = edition.range(&code).unwrap();
+        assert_eq!(range.len(), 2);
+        let starts = edition.bar_starts(range.clone());
+        assert_eq!(starts[0], KstTime::from_kst_civil(d1, TimeOfDay::hms(9, 0, 0).unwrap()).unix());
+        assert_eq!(starts[1], KstTime::from_kst_civil(d2, TimeOfDay::hms(9, 0, 0).unwrap()).unix());
+        let mut closes = Vec::new();
+        edition.append_column(BarField::Close, range, &mut closes);
+        assert_eq!(closes, vec![60_500 * 100, 62_500 * 100]);
     }
 }

@@ -242,8 +242,10 @@ impl Screener {
     }
 
     pub fn read_shared_snapshots(&self, data: Arc<crate::shared_data::SharedData>, stale_limit: Duration) {
-        if self.shared.set(SharedQuotes::new(data, stale_limit)).is_err() {
+        if self.shared.set(SharedQuotes::new(data.clone(), stale_limit)).is_err() {
             tracing::warn!("스크리너가 이미 공용 스냅샷을 읽고 있어 다시 켜지 않습니다");
+        } else {
+            self.minute_cache.set_provider(Arc::new(minute::DiskClosedMinuteProvider::new(data)));
         }
     }
 
