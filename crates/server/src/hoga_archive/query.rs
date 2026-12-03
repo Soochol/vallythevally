@@ -9,7 +9,7 @@ use hoga_format::{Span, Stream, StreamKind};
 use crate::api;
 use crate::clock::kst;
 use crate::collected::kind::CollectedTradeTick;
-use crate::collected_store::{file_exists, open_connection, path_str};
+use crate::collected_store::{CollectedStore, file_exists, path_str};
 use crate::market_source::stream::{Exchange, TradeSide};
 use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
 
@@ -218,7 +218,7 @@ struct TradeMinuteMeta {
     sell_qty: u64,
 }
 
-pub fn read_day_data(hogaplay_dir: &Path) -> Result<ArchiveDayReplayData, String> {
+pub fn read_day_data(store: &CollectedStore, hogaplay_dir: &Path) -> Result<ArchiveDayReplayData, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
     let has_books = file_exists(&book_path)?;
@@ -232,14 +232,14 @@ pub fn read_day_data(hogaplay_dir: &Path) -> Result<ArchiveDayReplayData, String
             trades: Vec::new(),
         });
     }
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let books = if has_books { query_day_books(&conn, &book_path)? } else { Vec::new() };
     let trades = if has_trades { query_day_trades(&conn, &trade_path)? } else { Vec::new() };
     let covered = contiguous_covered(books.first().map(|b| b.minute), books.last().map(|b| b.minute));
     Ok(ArchiveDayReplayData { previous_close, covered, books, trades })
 }
 
-pub fn read_day_meta(hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> Result<api::BookReplayMeta, String> {
+pub fn read_day_meta(store: &CollectedStore, hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> Result<api::BookReplayMeta, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
     let has_books = file_exists(&book_path)?;
@@ -248,7 +248,7 @@ pub fn read_day_meta(hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> R
     let mut book_by_min = BTreeMap::new();
     let mut trade_by_min = BTreeMap::new();
     if has_books || has_trades {
-        let conn = open_connection()?;
+        let conn = store.connect()?;
         if has_books {
             book_by_min = query_book_meta(&conn, &book_path)?;
         }
@@ -344,7 +344,7 @@ pub fn read_day_meta(hogaplay_dir: &Path, date_str: &str, stock: StockCode) -> R
     })
 }
 
-pub fn read_span(hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_minute: u16) -> Result<Span, String> {
+pub fn read_span(store: &CollectedStore, hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_minute: u16) -> Result<Span, String> {
     let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     let trade_path = hogaplay_dir.join(TRADES_FILE);
     let has_books = file_exists(&book_path)?;
@@ -354,7 +354,7 @@ pub fn read_span(hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_min
 
     let mut streams = Vec::new();
     if has_books || has_trades {
-        let conn = open_connection()?;
+        let conn = store.connect()?;
         if has_books
             && let Some(stream) = query_book_span(&conn, &book_path, from_ts, to_ts)?
         {
@@ -376,14 +376,14 @@ pub fn read_span(hogaplay_dir: &Path, date_u32: u32, stock_code: &str, start_min
     })
 }
 
-pub fn read_trade_ticks(hogaplay_dir: &Path, date: KstDate) -> Result<Vec<CollectedTradeTick>, String> {
+pub fn read_trade_ticks(store: &CollectedStore, hogaplay_dir: &Path, date: KstDate) -> Result<Vec<CollectedTradeTick>, String> {
     let path = hogaplay_dir.join(TRADES_FILE);
     if !file_exists(&path)? {
         return Ok(Vec::new());
     }
     let path_text = path_str(&path)?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let mut stmt = conn.prepare(ALL_TRADE_TICKS_QUERY).map_err(|e| format!("아카이브 체결 조회 준비 실패({path_text}): {e}"))?;
     let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 체결 조회 실행 실패({path_text}): {e}"))?;
 
@@ -695,7 +695,7 @@ struct ArchiveMinuteAcc {
     peak: Ladder,
 }
 
-pub fn read_quote_day(hogaplay_dir: &Path) -> Result<Option<QuoteDay>, String> {
+pub fn read_quote_day(store: &CollectedStore, hogaplay_dir: &Path) -> Result<Option<QuoteDay>, String> {
     let snaps_path = hogaplay_dir.join(SNAPSHOTS_FILE);
     if !file_exists(&snaps_path)? {
         return Ok(None);
@@ -703,7 +703,7 @@ pub fn read_quote_day(hogaplay_dir: &Path) -> Result<Option<QuoteDay>, String> {
     let path_s = path_str(&snaps_path)?;
     let regular_close_ts_ms = read_meta_regular_session_close_ms(hogaplay_dir)
         .unwrap_or(DEFAULT_REGULAR_SESSION_CLOSE_TS_MS);
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let mut stmt = conn
         .prepare(QUOTE_MINUTES_QUERY)
         .map_err(|e| format!("아카이브 분 호가 조회 준비 실패({path_s}): {e}"))?;
@@ -826,7 +826,7 @@ mod tests {
     fn write_hogaplay_fixture(dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("meta.json"), r#"{"code":"005930","date":"20240827","prev_close":76000}"#).unwrap();
-        let conn = open_connection().unwrap();
+        let conn = crate::collected_store::open_connection().unwrap();
         let mut book_rows = Vec::new();
         for (ts_ms, seq, ask1, bid1, qty) in [
             (90050100i64, 1i32, 76100i32, 76000i32, 100i64),
@@ -884,7 +884,8 @@ mod tests {
         let stock = StockCode::parse("005930").unwrap();
         let date = KstDate::new(2024, 8, 27).unwrap();
 
-        let meta = read_day_meta(&hp, "20240827", stock).unwrap();
+        let store = CollectedStore::new();
+        let meta = read_day_meta(&store, &hp, "20240827", stock).unwrap();
         assert_eq!(meta.venue_scope, Some(api::ReplayVenueScope::KrxArchive));
         assert_eq!(meta.previous_close, Some(76_000));
         assert_eq!(meta.spans.len(), 2);
@@ -893,7 +894,7 @@ mod tests {
         assert_eq!(meta.spans[1].book_rows, 2);
         assert_eq!(meta.spans[1].trade_rows, 2);
 
-        let span = read_span(&hp, 20240827, "005930", 545).unwrap();
+        let span = read_span(&store, &hp, 20240827, "005930", 545).unwrap();
         let encoded = hoga_format::encode(&span).unwrap();
         let decoded = hoga_format::decode(&encoded).unwrap();
         let books = decoded.stream(StreamKind::Book).unwrap();
@@ -907,19 +908,19 @@ mod tests {
         assert_eq!(trades.column("qty").unwrap(), &[50, -30]);
         assert_eq!(trades.column("venue").unwrap(), &[1, 1]);
 
-        let day = read_day_data(&hp).unwrap();
+        let day = read_day_data(&store, &hp).unwrap();
         assert_eq!(day.previous_close, Some(76_000));
         assert_eq!(day.covered, vec![[540, 545]]);
         assert_eq!(day.books.len(), 2);
         assert_eq!(day.trades.len(), 3);
 
-        let ticks = read_trade_ticks(&hp, date).unwrap();
+        let ticks = read_trade_ticks(&store, &hp, date).unwrap();
         assert_eq!(ticks.len(), 3);
         assert_eq!(ticks[0].exchange, Some(Exchange::Krx));
         assert_eq!(ticks[0].side, Some(TradeSide::Buy));
         assert_eq!(ticks[2].side, Some(TradeSide::Sell));
 
-        let quote_day = read_quote_day(&hp).unwrap().unwrap();
+        let quote_day = read_quote_day(&store, &hp).unwrap().unwrap();
         assert!(quote_day.closed);
         assert_eq!(quote_day.minutes.len(), 2);
         assert_eq!(quote_day.minutes[0].minute, 540);
@@ -936,7 +937,7 @@ mod tests {
 
     fn write_snapshots_parquet(dir: &Path, rows: &[String]) {
         std::fs::create_dir_all(dir).unwrap();
-        let conn = open_connection().unwrap();
+        let conn = crate::collected_store::open_connection().unwrap();
         conn.execute_batch(&format!(
             "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
             rows.join(" UNION ALL "),
@@ -993,15 +994,16 @@ mod tests {
             ],
         );
 
-        let quote_day = read_quote_day(&hp).unwrap().unwrap();
+        let store = CollectedStore::new();
+        let quote_day = read_quote_day(&store, &hp).unwrap().unwrap();
         let minutes: Vec<(u16, bool)> = quote_day.minutes.iter().map(|m| (m.minute, m.single_price)).collect();
         assert_eq!(minutes, vec![(919, false), (920, true), (929, true)]);
         assert_eq!(quote_day.gaps, vec![(930 * 60, 20 * 3600)]);
 
-        let span = read_span(&hp, 20240827, "005930", 930).unwrap();
+        let span = read_span(&store, &hp, 20240827, "005930", 930).unwrap();
         let books = span.streams.iter().find(|s| s.kind == StreamKind::Book).unwrap();
         assert_eq!(books.columns[0].len(), 3);
-        let day = read_day_data(&hp).unwrap();
+        let day = read_day_data(&store, &hp).unwrap();
         assert_eq!(day.books.last().map(|b| b.minute), Some(930));
     }
 
@@ -1029,7 +1031,8 @@ mod tests {
             ],
         );
 
-        let quote_day = read_quote_day(&hp).unwrap().unwrap();
+        let store = CollectedStore::new();
+        let quote_day = read_quote_day(&store, &hp).unwrap().unwrap();
         let minutes: Vec<(u16, bool)> = quote_day.minutes.iter().map(|m| (m.minute, m.single_price)).collect();
         assert_eq!(minutes, vec![(930, false), (979, false), (985, true)]);
         assert_eq!(quote_day.gaps, vec![(986 * 60, 20 * 3600)]);

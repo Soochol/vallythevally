@@ -136,8 +136,8 @@ async fn same_command_id_does_not_create_a_second_order() {
 #[tokio::test]
 async fn sending_command_after_restart_stays_unknown() {
     let f = on().await;
-    let journal = f.state.accounts.market().journal.clone();
-    let account_ref = f.state.accounts.market().enabled_record().unwrap().account_ref.unwrap();
+    let journal = f.state.accounts.market().await.journal.clone();
+    let account_ref = f.state.accounts.market().await.enabled_record().await.unwrap().account_ref.unwrap();
     let prepared = Prepared { command_id: "cmd-restart-01".into(), account_ref, kind: OrderCommandKind::Buy, order_type: None, code: Some("005930".into()), venue: Some(domain::Venue::Krx), quantity: Some(1), price: Some(71_000), target_order_no: None };
     assert!(matches!(journal.begin(&prepared, 1).await.unwrap(), Begun::Created(_)));
     journal.mark_sending("cmd-restart-01", 2).await.unwrap();
@@ -387,7 +387,7 @@ async fn turning_orders_off_while_a_command_waits_rejects_it_without_sending() {
         async move { order(&app, PLACE, buy("cmd-late-0001", 1, 71_000)).await }
     });
     tokio::time::sleep(Duration::from_millis(60)).await;
-    f.state.accounts.market().set_enabled(crate::api::OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }).await.unwrap();
+    f.state.accounts.market().await.set_enabled(crate::api::OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }).await.unwrap();
     let (_, command) = placing.await.unwrap();
     assert_eq!((command["state"].clone(), command["reason"].clone()), (json!("rejected"), json!("orders_off")), "{command}");
     assert_eq!(writes(&f).len(), 0);
@@ -408,7 +408,7 @@ async fn turning_orders_off_while_waiting_to_resend_after_429_rejects_without_lo
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(writes(&f).len(), 1);
-    f.state.accounts.market().set_enabled(crate::api::OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }).await.unwrap();
+    f.state.accounts.market().await.set_enabled(crate::api::OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }).await.unwrap();
     let (_, command) = placing.await.unwrap();
     assert_eq!((command["state"].clone(), command["reason"].clone()), (json!("rejected"), json!("orders_off")), "{command}");
     assert_eq!(writes(&f).len(), 1);
@@ -507,7 +507,8 @@ async fn a_batch_adopts_a_cancel_already_journaled_under_its_command_id() {
 #[tokio::test]
 async fn a_repeated_batch_lists_adopted_and_new_commands_in_the_first_order() {
     let f = on().await;
-    let journal = &f.state.accounts.market().journal;
+    let market = f.state.accounts.market().await;
+    let journal = &market.journal;
     let cancel = |order_no: &str| Prepared { command_id: format!("batch-order-01_{order_no}"), account_ref: "x".into(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.into()) };
     let batch = PreparedBatch { batch_id: "batch-order-01".into(), account_ref: "x".into(), code: "005930".into(), side: crate::api::OrderSide::Buy, price: 71_000 };
     journal.begin(&cancel("0000002"), 1).await.unwrap();
@@ -528,7 +529,10 @@ async fn writes_for_one_account_run_one_at_a_time() {
     let (first, second) = (place("cmd-line-0001"), place("cmd-line-0002"));
     let mut seen_waiting = false;
     for _ in 0..40 {
-        let states: Vec<Value> = ["cmd-line-0001", "cmd-line-0002"].iter().map(|id| serde_json::to_value(futures::executor::block_on(f.state.accounts.market().command(id)).ok().map(|c| c.state)).unwrap()).collect();
+        let mut states = Vec::with_capacity(2);
+        for id in ["cmd-line-0001", "cmd-line-0002"] {
+            states.push(serde_json::to_value(f.state.accounts.market().await.command(id).await.ok().map(|c| c.state)).unwrap());
+        }
         seen_waiting |= states.contains(&json!("prepared")) && states.iter().any(|s| *s == json!("prepared") || *s == json!("sending"));
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -781,7 +785,7 @@ async fn an_open_orders_read_that_overlaps_a_write_is_not_remembered() {
     assert_eq!(enable(&f.app, "01").await.0, StatusCode::OK);
     remember_band(&f).await;
     let slow_read = {
-        let trading = f.state.accounts.market().clone();
+        let trading = f.state.accounts.market().await;
         tokio::spawn(async move { trading.open_orders().await.map(drop) })
     };
     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1009,7 +1013,7 @@ async fn mock_environment_allows_krx_market_and_best_limit_and_refuses_non_krx()
 #[tokio::test]
 async fn same_command_id_for_a_different_account_is_rejected_as_different_request() {
     let f = on().await;
-    let journal = f.state.accounts.market().journal.clone();
+    let journal = f.state.accounts.market().await.journal.clone();
     let first = Prepared {
         command_id: "cmd-acct-ref-01".into(),
         account_ref: "acct-a".into(),
@@ -1033,8 +1037,8 @@ async fn same_command_id_for_a_different_account_is_rejected_as_different_reques
 #[tokio::test]
 async fn run_one_skips_execution_when_journal_left_prepared_while_waiting_for_turn() {
     let f = on().await;
-    let trading = f.state.accounts.market().clone();
-    let account_ref = trading.enabled_record().unwrap().account_ref.unwrap();
+    let trading = f.state.accounts.market().await;
+    let account_ref = trading.enabled_record().await.unwrap().account_ref.unwrap();
     let turn = trading.turns.lock().unwrap().entry(account_ref).or_default().clone();
     let held = turn.lock().await;
     let pending = tokio::spawn({
@@ -1063,8 +1067,8 @@ async fn reconcile_and_cancel_batch_reject_when_account_changes_before_completin
     assert_eq!(unknown["state"], "unknown");
     *f.mode.lock().unwrap() = WriteMode::Accept;
 
-    let trading = f.state.accounts.market().clone();
-    let account_ref_a = trading.enabled_record().unwrap().account_ref.unwrap();
+    let trading = f.state.accounts.market().await;
+    let account_ref_a = trading.enabled_record().await.unwrap().account_ref.unwrap();
     let turn = trading.turns.lock().unwrap().entry(account_ref_a.clone()).or_default().clone();
     let held = turn.lock().await;
     let reconciling = tokio::spawn({
@@ -1112,8 +1116,8 @@ async fn reconcile_rejects_when_account_changes_mid_reconcile() {
     assert_eq!(unknown["state"], "unknown");
     *f.mode.lock().unwrap() = WriteMode::Accept;
 
-    let trading = f.state.accounts.market().clone();
-    let account_ref_a = trading.enabled_record().unwrap().account_ref.unwrap();
+    let trading = f.state.accounts.market().await;
+    let account_ref_a = trading.enabled_record().await.unwrap().account_ref.unwrap();
     let reconciling = tokio::spawn({
         let trading = trading.clone();
         async move { trading.reconcile().await }

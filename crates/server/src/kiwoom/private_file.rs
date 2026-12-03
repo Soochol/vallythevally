@@ -11,12 +11,19 @@ use crate::api::KiwoomEnvironment;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileError(String);
 
+impl FileError {
+    pub fn other(message: impl fmt::Display) -> Self {
+        FileError(message.to_string())
+    }
+}
+
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
+#[derive(Clone)]
 pub struct PrivateFile {
     path: PathBuf,
 }

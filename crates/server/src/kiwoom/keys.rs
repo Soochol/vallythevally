@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::auth::KiwoomAuth;
+use super::auth::{KiwoomAuth, PendingClearCredentials, PreparedRebind};
 use super::key_file::{FileBases, KEY_LIMIT, derived_paths, KeyFile, KeyId, KeyList, KeyOrigin, KeyPaths, StartupKey, StoredKey, checked_alias, kis_token_path, market_lane_key, paths_for_key, registered_ip_file};
 use crate::kis::auth::KisAuth;
 use crate::kis::link::{KisLane, KisLink};
@@ -238,15 +238,6 @@ impl Inner {
     fn source_is_kiwoom(&self) -> bool {
         self.market.as_ref().and_then(|market| self.entries.iter().find(|entry| entry.id == *market)).is_none_or(|entry| entry.broker == Broker::Kiwoom)
     }
-
-    fn desired_lane_holder(&self, removing: Option<&KeyId>) -> Option<usize> {
-        let source = self.market.as_ref().and_then(|market| self.entries.iter().position(|entry| entry.id == *market));
-        if let Some(at) = source.filter(|&at| self.entries[at].broker == Broker::Kiwoom && Some(&self.entries[at].id) != removing) {
-            return Some(at);
-        }
-        let current = self.market_lane_holder.as_ref().and_then(|holder| self.entries.iter().position(|entry| entry.id == *holder));
-        current.filter(|&at| Some(&self.entries[at].id) != removing).or_else(|| self.first_kiwoom(removing))
-    }
 }
 
 #[derive(Clone)]
@@ -298,6 +289,7 @@ pub struct ConnectedLanes {
 
 pub struct KeyRing {
     inner: Mutex<Inner>,
+    mutation_lock: Mutex<()>,
     changes: watch::Sender<u64>,
     store: Option<KeyFile>,
     factory: Option<LaneFactory>,
@@ -309,13 +301,20 @@ fn app_key_tail(app_key: &str) -> Option<String> {
     (app_key.chars().count() >= 8).then(|| app_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect())
 }
 
-fn identity(factory: &LaneFactory, entry: &Entry) -> Option<(Secret<String>, Secret<String>, Option<TokenFile>)> {
-    Some((entry.credentials.app_key.clone(), entry.credentials.app_secret.clone(), Some(factory.token_file(&entry.paths))))
+fn identity_parts(factory: &LaneFactory, credentials: &KiwoomCredentials, paths: &KeyPaths) -> Option<(Secret<String>, Secret<String>, Option<TokenFile>)> {
+    Some((credentials.app_key.clone(), credentials.app_secret.clone(), Some(factory.token_file(paths))))
+}
+
+enum PreparedHandover {
+    None,
+    Swap { from: usize, to: usize, for_from_lane: Box<PreparedRebind>, for_to_lane: Box<PreparedRebind> },
+    Take { to: usize, prepared: Box<PreparedRebind> },
+    Clear,
 }
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None }), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -352,7 +351,7 @@ impl KeyRing {
             .collect();
         let market = market.filter(|id| entries.iter().any(|entry| entry.id == *id));
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market, market_lane_holder: kiwoom_holder, idle_registered_ip }), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market, market_lane_holder: kiwoom_holder, idle_registered_ip }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
         ring.apply_market_duty(&ring.lock());
         ring
     }
@@ -367,6 +366,17 @@ impl KeyRing {
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().expect("키 목록 잠금")
+    }
+
+    fn lock_mutation(&self) -> MutexGuard<'_, ()> {
+        self.mutation_lock.lock().expect("키 변경 잠금")
+    }
+
+    async fn run_mutation<T: Send + 'static>(self: &Arc<Self>, work: impl FnOnce(&Self) -> Result<T, KeyError> + Send + 'static) -> Result<T, KeyError> {
+        let ring = Arc::clone(self);
+        tokio::task::spawn_blocking(move || work(&ring))
+            .await
+            .map_err(|e| KeyError::File(FileError::other(format_args!("키 변경 작업이 멈췄습니다: {e}"))))?
     }
 
     fn apply_market_duty(&self, inner: &Inner) {
@@ -476,10 +486,14 @@ impl KeyRing {
     }
 
     pub fn record_registered_ip(&self, registered: RegisteredIp) -> Result<(), KeyError> {
+        let _mutate = self.lock_mutation();
         let factory = self.factory.as_ref().ok_or(KeyError::NoStore)?;
-        let mut inner = self.lock();
-        let path = inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().find(|entry| entry.id == *holder)).map_or_else(|| factory.bases.registered_ip.clone(), |entry| entry.paths.registered_ip.clone());
+        let path = {
+            let inner = self.lock();
+            inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().find(|entry| entry.id == *holder)).map_or_else(|| factory.bases.registered_ip.clone(), |entry| entry.paths.registered_ip.clone())
+        };
         registered_ip_file(path).save(&registered).map_err(KeyError::File)?;
+        let mut inner = self.lock();
         match inner.market_lane_holder.clone() {
             Some(holder) => {
                 if let Some(entry) = inner.entries.iter_mut().find(|entry| entry.id == holder) {
@@ -489,6 +503,10 @@ impl KeyRing {
             None => inner.idle_registered_ip = Some(registered),
         }
         Ok(())
+    }
+
+    pub async fn record_registered_ip_async(self: &Arc<Self>, registered: RegisteredIp) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.record_registered_ip(registered)).await
     }
 
     pub fn connect_at_start(&self) {
@@ -504,9 +522,8 @@ impl KeyRing {
         }
     }
 
-    fn persist(&self, inner: &Inner, list: &KeyList) -> Result<(), KeyError> {
+    fn persist_list(&self, default_source: Option<&KeyId>, list: &KeyList) -> Result<(), KeyError> {
         let store = self.store.as_ref().ok_or(KeyError::NoStore)?;
-        let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| &entry.id);
         let chose_other_source = list.market.is_some() && list.market.as_ref() != default_source;
         let written = if list.keys.is_empty() && !chose_other_source { store.remove() } else { store.save(list) };
         written.map_err(KeyError::File)
@@ -514,6 +531,10 @@ impl KeyRing {
 
     pub fn add(&self, alias: &str, credentials: KiwoomCredentials) -> Result<KeyId, KeyError> {
         self.add_for(Broker::Kiwoom, alias, credentials, KisAccountSettings::default())
+    }
+
+    pub async fn add_async(self: &Arc<Self>, alias: String, credentials: KiwoomCredentials) -> Result<KeyId, KeyError> {
+        self.run_mutation(move |ring| ring.add(&alias, credentials)).await
     }
 
     pub fn add_for(&self, broker: Broker, alias: &str, credentials: KiwoomCredentials, account: KisAccountSettings) -> Result<KeyId, KeyError> {
@@ -524,74 +545,105 @@ impl KeyRing {
             Broker::Kis if account.number.is_none() => return Err(KeyError::AccountRequired),
             _ => {}
         }
-        let mut inner = self.lock();
-        if inner.has_app_key(broker, credentials.app_key.expose(), None) {
-            return Err(KeyError::DuplicateAppKey);
-        }
-        if inner.has_account(&account, None) {
-            return Err(KeyError::DuplicateAccount);
-        }
-        if inner.count(broker) >= KEY_LIMIT {
-            return Err(KeyError::Limit);
-        }
         let kis = match broker {
             Broker::Kiwoom => None,
             Broker::Kis => Some(self.kis.as_ref().ok_or(KeyError::NoStore)?),
         };
-        let mut proposed = inner.file_list();
-        let id = proposed.next_id();
-        let becomes_source = inner.market.is_none();
-        proposed.keys.push(StoredKey { id: id.clone(), alias: alias.clone(), broker, credentials: credentials.clone(), account: account.clone() });
-        if becomes_source {
-            proposed.market = Some(id.clone());
-        }
-        self.persist(&inner, &proposed)?;
-        let entry = match kis {
-            Some(kis) => {
-                let paths = KeyPaths { token: kis_token_path(&kis.token_base, &credentials), registered_ip: derived_paths(&factory.bases, &credentials).registered_ip };
-                let lane = kis.lane(paths.token.clone(), &credentials);
-                Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kis(lane), registered_ip: None, account }
+        let _mutate = self.lock_mutation();
+        let (id, becomes_source, proposed, default_source, kiwoom_plan) = {
+            let inner = self.lock();
+            if inner.has_app_key(broker, credentials.app_key.expose(), None) {
+                return Err(KeyError::DuplicateAppKey);
             }
-            None => {
+            if inner.has_account(&account, None) {
+                return Err(KeyError::DuplicateAccount);
+            }
+            if inner.count(broker) >= KEY_LIMIT {
+                return Err(KeyError::Limit);
+            }
+            let mut proposed = inner.file_list();
+            let id = proposed.next_id();
+            let becomes_source = inner.market.is_none();
+            proposed.keys.push(StoredKey { id: id.clone(), alias: alias.clone(), broker, credentials: credentials.clone(), account: account.clone() });
+            if becomes_source {
+                proposed.market = Some(id.clone());
+            }
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            let kiwoom_plan = if broker == Broker::Kiwoom {
                 let listed: Vec<KiwoomCredentials> = inner.entries.iter().filter(|entry| entry.broker == Broker::Kiwoom).map(|entry| entry.credentials.clone()).chain([credentials.clone()]).collect();
                 let base_taken = inner.entries.iter().any(|entry| entry.broker == Broker::Kiwoom && entry.paths.token == factory.bases.token);
                 let paths = factory.paths_for(&credentials, base_taken, &listed);
-                let takes_market_lane = inner.market_lane_holder.is_none();
-                let lane = if takes_market_lane { self.market_lane.clone() } else { factory.account_lane(&paths, &credentials) };
-                let registered_ip = registered_ip_file(paths.registered_ip.clone()).load().ok().flatten();
-                let entry = Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kiwoom(lane.clone()), registered_ip, account };
-                if takes_market_lane {
-                    inner.market_lane_holder = Some(id.clone());
-                    inner.idle_registered_ip = None;
-                    lane.link.rebind(identity(factory, &entry));
-                }
-                entry
-            }
+                Some((paths, inner.market_lane_holder.is_none()))
+            } else {
+                None
+            };
+            (id, becomes_source, proposed, default_source, kiwoom_plan)
         };
-        if becomes_source {
-            inner.market = Some(id.clone());
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        let (entry, prepared_rebind) = match (kis, kiwoom_plan) {
+            (Some(kis), _) => {
+                let paths = KeyPaths { token: kis_token_path(&kis.token_base, &credentials), registered_ip: derived_paths(&factory.bases, &credentials).registered_ip };
+                let lane = kis.lane(paths.token.clone(), &credentials);
+                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kis(lane), registered_ip: None, account }, None)
+            }
+            (None, Some((paths, takes_market_lane))) => {
+                let registered_ip = registered_ip_file(paths.registered_ip.clone()).load().ok().flatten();
+                let (lane, prepared_rebind) = if takes_market_lane {
+                    let prepared = KiwoomAuth::prepare_rebind(identity_parts(factory, &credentials, &paths));
+                    (self.market_lane.clone(), Some(prepared))
+                } else {
+                    (factory.account_lane(&paths, &credentials), None)
+                };
+                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kiwoom(lane), registered_ip, account }, prepared_rebind)
+            }
+            (None, None) => unreachable!("broker가 Kiwoom이면 kiwoom_plan이 항상 Some이다"),
+        };
+        let lane_to_connect = entry.lane.clone();
+        {
+            let mut inner = self.lock();
+            if let Some(prepared) = prepared_rebind {
+                inner.market_lane_holder = Some(id.clone());
+                inner.idle_registered_ip = None;
+                self.market_lane.link.apply_rebind(prepared, false);
+            }
+            if becomes_source {
+                inner.market = Some(id.clone());
+            }
+            self.apply_market_duty(&inner);
+            inner.entries.push(entry);
         }
-        self.apply_market_duty(&inner);
-        match &entry.lane {
+        match &lane_to_connect {
             EntryLane::Kiwoom(lane) => lane.link.connect_in_background(),
             EntryLane::Kis(lane) => lane.link.connect_in_background(),
         }
-        inner.entries.push(entry);
         self.announce_change();
         Ok(id)
     }
 
+    pub async fn add_for_async(self: &Arc<Self>, broker: Broker, alias: String, credentials: KiwoomCredentials, account: KisAccountSettings) -> Result<KeyId, KeyError> {
+        self.run_mutation(move |ring| ring.add_for(broker, &alias, credentials, account)).await
+    }
+
     pub fn rename(&self, id: &KeyId, alias: &str) -> Result<(), KeyError> {
         let alias = checked_alias(alias).map_err(KeyError::Alias)?;
-        let mut inner = self.lock();
-        let at = inner.file_position(id)?;
-        let mut proposed = inner.file_list();
-        if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
-            key.alias.clone_from(&alias);
-        }
-        self.persist(&inner, &proposed)?;
-        inner.entries[at].alias = alias;
+        let _mutate = self.lock_mutation();
+        let (at, proposed, default_source) = {
+            let inner = self.lock();
+            let at = inner.file_position(id)?;
+            let mut proposed = inner.file_list();
+            if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
+                key.alias.clone_from(&alias);
+            }
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            (at, proposed, default_source)
+        };
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.lock().entries[at].alias = alias;
         Ok(())
+    }
+
+    pub async fn rename_async(self: &Arc<Self>, id: KeyId, alias: String) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.rename(&id, &alias)).await
     }
 
     fn kis_account_problem(inner: &Inner, id: &KeyId, account: &KisAccountSettings) -> Result<usize, KeyError> {
@@ -613,65 +665,97 @@ impl KeyRing {
     }
 
     pub fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings) -> Result<(), KeyError> {
-        let mut inner = self.lock();
-        let at = Self::kis_account_problem(&inner, id, &account)?;
-        let mut proposed = inner.file_list();
-        if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
-            key.account = account.clone();
-        }
-        self.persist(&inner, &proposed)?;
-        inner.entries[at].account = account;
+        let _mutate = self.lock_mutation();
+        let (at, proposed, default_source) = {
+            let inner = self.lock();
+            let at = Self::kis_account_problem(&inner, id, &account)?;
+            let mut proposed = inner.file_list();
+            if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
+                key.account = account.clone();
+            }
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            (at, proposed, default_source)
+        };
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.lock().entries[at].account = account;
         self.announce_change();
         Ok(())
     }
 
+    pub async fn set_kis_account_async(self: &Arc<Self>, id: KeyId, account: KisAccountSettings) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.set_kis_account(&id, account)).await
+    }
+
     pub fn replace_credentials(&self, id: &KeyId, credentials: KiwoomCredentials) -> Result<(), KeyError> {
-        let mut inner = self.lock();
-        let at = inner.file_position(id)?;
-        let broker = inner.entries[at].broker;
-        if inner.has_app_key(broker, credentials.app_key.expose(), Some(id)) {
-            return Err(KeyError::DuplicateAppKey);
-        }
-        let mut proposed = inner.file_list();
-        if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
-            key.credentials = credentials.clone();
-        }
-        self.persist(&inner, &proposed)?;
         let factory = self.factory.as_ref().ok_or(KeyError::NoStore)?;
-        if broker == Broker::Kis {
-            let kis = self.kis.as_ref().ok_or(KeyError::NoStore)?;
-            let entry = &mut inner.entries[at];
-            let old_token = entry.paths.token.clone();
-            entry.lane.disconnect();
-            entry.paths.token = kis_token_path(&kis.token_base, &credentials);
-            entry.credentials = credentials;
-            let lane = kis.lane(entry.paths.token.clone(), &entry.credentials);
+        let _mutate = self.lock_mutation();
+        let (at, kis, old_paths, proposed, default_source) = {
+            let inner = self.lock();
+            let at = inner.file_position(id)?;
+            let broker = inner.entries[at].broker;
+            if inner.has_app_key(broker, credentials.app_key.expose(), Some(id)) {
+                return Err(KeyError::DuplicateAppKey);
+            }
+            let kis = match broker {
+                Broker::Kiwoom => None,
+                Broker::Kis => Some(self.kis.as_ref().ok_or(KeyError::NoStore)?),
+            };
+            let mut proposed = inner.file_list();
+            if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
+                key.credentials = credentials.clone();
+            }
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            (at, kis, inner.entries[at].paths.clone(), proposed, default_source)
+        };
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        if let Some(kis) = kis {
+            let new_token = kis_token_path(&kis.token_base, &credentials);
+            let lane = kis.lane(new_token.clone(), &credentials);
+            let old_lane = {
+                let mut inner = self.lock();
+                let entry = &mut inner.entries[at];
+                entry.paths.token = new_token.clone();
+                entry.credentials = credentials;
+                std::mem::replace(&mut entry.lane, EntryLane::Kis(lane.clone()))
+            };
+            old_lane.disconnect();
             lane.link.connect_in_background();
-            entry.lane = EntryLane::Kis(lane);
-            if old_token != entry.paths.token {
-                drop(std::fs::remove_file(old_token));
+            if old_paths.token != new_token {
+                drop(std::fs::remove_file(old_paths.token));
             }
             self.announce_change();
             return Ok(());
         }
-        let entry = &mut inner.entries[at];
-        entry.credentials = credentials;
-        let owns_base = entry.paths.token == factory.bases.token;
-        let new_paths = if owns_base { entry.paths.clone() } else { derived_paths(&factory.bases, &entry.credentials) };
-        if entry.paths.token != new_paths.token && entry.paths.token.exists() {
-            Self::move_token_file(factory, &entry.paths, &new_paths);
+        let owns_base = old_paths.token == factory.bases.token;
+        let new_paths = if owns_base { old_paths.clone() } else { derived_paths(&factory.bases, &credentials) };
+        if old_paths.token != new_paths.token && old_paths.token.exists() {
+            Self::move_token_file(factory, &old_paths, &new_paths);
         }
-        if entry.paths.registered_ip != new_paths.registered_ip && entry.paths.registered_ip.exists() && !new_paths.registered_ip.exists() && let Err(e) = std::fs::rename(&entry.paths.registered_ip, &new_paths.registered_ip) {
+        if old_paths.registered_ip != new_paths.registered_ip && old_paths.registered_ip.exists() && !new_paths.registered_ip.exists() && let Err(e) = std::fs::rename(&old_paths.registered_ip, &new_paths.registered_ip) {
             tracing::warn!(error = %e, "키를 바꾸면서 등록 IP 기록을 새 이름으로 옮기지 못했습니다");
         }
-        entry.paths = new_paths;
-        if let EntryLane::Kiwoom(lane) = &entry.lane {
-            lane.link.rebind_replacing(identity(factory, entry));
+        let prepared = KiwoomAuth::prepare_rebind(identity_parts(factory, &credentials, &new_paths));
+        let kiwoom_lane = {
+            let mut inner = self.lock();
+            let entry = &mut inner.entries[at];
+            entry.credentials = credentials;
+            entry.paths = new_paths;
+            let lane = entry.kiwoom_lane().cloned();
+            if let Some(lane) = &lane {
+                lane.link.apply_rebind(prepared, true);
+            }
+            lane
+        };
+        if let Some(lane) = kiwoom_lane {
             lane.link.record_key_in_token_file();
             lane.link.connect_in_background();
         }
         self.announce_change();
         Ok(())
+    }
+
+    pub async fn replace_credentials_async(self: &Arc<Self>, id: KeyId, credentials: KiwoomCredentials) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.replace_credentials(&id, credentials)).await
     }
 
     fn move_token_file(factory: &LaneFactory, from: &KeyPaths, to: &KeyPaths) {
@@ -698,23 +782,37 @@ impl KeyRing {
     }
 
     pub fn remove(&self, id: &KeyId) -> Result<(), KeyError> {
-        let mut inner = self.lock();
-        let at = inner.file_position(id)?;
-        let was_market = inner.market.as_ref() == Some(id);
-        let was_lane_holder = inner.market_lane_holder.as_ref() == Some(id);
-        let next_market = if was_market { inner.entries.iter().find(|entry| entry.id != *id).map(|entry| entry.id.clone()) } else { inner.market.clone() };
-        let mut proposed = inner.file_list();
-        proposed.keys.retain(|key| key.id != *id);
-        proposed.market.clone_from(&next_market);
-        self.persist(&inner, &proposed)?;
-        inner.market = next_market;
-        let next_holder = inner.desired_lane_holder(Some(id));
-        let moved = self.hand_over_market_lane(&mut inner, next_holder);
-        let removed = inner.entries.remove(at);
+        let _mutate = self.lock_mutation();
+        let (at, was_lane_holder, next_market, next_holder, handover_plan, proposed, default_source) = {
+            let inner = self.lock();
+            let at = inner.file_position(id)?;
+            let was_market = inner.market.as_ref() == Some(id);
+            let was_lane_holder = inner.market_lane_holder.as_ref() == Some(id);
+            let next_market = if was_market { inner.entries.iter().find(|entry| entry.id != *id).map(|entry| entry.id.clone()) } else { inner.market.clone() };
+            let mut proposed = inner.file_list();
+            proposed.keys.retain(|key| key.id != *id);
+            proposed.market.clone_from(&next_market);
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            let next_holder = Self::desired_lane_holder_for(&inner, next_market.as_ref(), Some(id));
+            let handover_plan = self.plan_handover(&inner, next_holder);
+            (at, was_lane_holder, next_market, next_holder, handover_plan, proposed, default_source)
+        };
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        let prepared = self.prepare_handover(handover_plan);
+        let (moved, removed, pending_clear) = {
+            let mut inner = self.lock();
+            inner.market = next_market;
+            let (moved, pending_clear) = self.apply_handover(&mut inner, prepared);
+            let removed = inner.entries.remove(at);
+            self.apply_market_duty(&inner);
+            (moved, removed, pending_clear)
+        };
+        if let Some(pending) = pending_clear {
+            self.market_lane.link.finish_clear_key(pending);
+        }
         if !(was_lane_holder && next_holder.is_none()) {
             removed.lane.disconnect();
         }
-        self.apply_market_duty(&inner);
         if moved {
             self.market_lane.link.connect_at_start();
         }
@@ -722,25 +820,48 @@ impl KeyRing {
         Ok(())
     }
 
+    pub async fn remove_async(self: &Arc<Self>, id: KeyId) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.remove(&id)).await
+    }
+
     pub fn reset_file(&self) -> Result<(), KeyError> {
+        let _mutate = self.lock_mutation();
         self.store.as_ref().ok_or(KeyError::NoStore)?.remove().map_err(KeyError::File)
     }
 
+    pub async fn reset_file_async(self: &Arc<Self>) -> Result<(), KeyError> {
+        self.run_mutation(Self::reset_file).await
+    }
+
     pub fn designate_market(&self, id: &KeyId) -> Result<(), KeyError> {
-        let mut inner = self.lock();
-        let to = inner.position(id)?;
-        if inner.market.as_ref() == Some(id) {
-            return Ok(());
+        let _mutate = self.lock_mutation();
+        let (to, handover_plan, proposed, default_source) = {
+            let inner = self.lock();
+            let to = inner.position(id)?;
+            if inner.market.as_ref() == Some(id) {
+                return Ok(());
+            }
+            let mut proposed = inner.file_list();
+            proposed.market = Some(id.clone());
+            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            let next_holder = Self::desired_lane_holder_for(&inner, Some(id), None);
+            let handover_plan = self.plan_handover(&inner, next_holder);
+            (to, handover_plan, proposed, default_source)
+        };
+        self.persist_list(default_source.as_ref(), &proposed)?;
+        let prepared = self.prepare_handover(handover_plan);
+        let (lanes, pending_clear) = {
+            let mut inner = self.lock();
+            inner.market = Some(id.clone());
+            let previous_holder = inner.market_lane_holder.clone();
+            let (moved, pending_clear) = self.apply_handover(&mut inner, prepared);
+            self.apply_market_duty(&inner);
+            let lanes: Vec<EntryLane> = inner.entries.iter().enumerate().filter(|(at, entry)| *at == to || (moved && (Some(&entry.id) == previous_holder.as_ref() || Some(&entry.id) == inner.market_lane_holder.as_ref()))).map(|(_, entry)| entry.lane.clone()).collect();
+            (lanes, pending_clear)
+        };
+        if let Some(pending) = pending_clear {
+            self.market_lane.link.finish_clear_key(pending);
         }
-        let mut proposed = inner.file_list();
-        proposed.market = Some(id.clone());
-        self.persist(&inner, &proposed)?;
-        inner.market = Some(id.clone());
-        let next_holder = inner.desired_lane_holder(None);
-        let previous_holder = inner.market_lane_holder.clone();
-        let moved = self.hand_over_market_lane(&mut inner, next_holder);
-        self.apply_market_duty(&inner);
-        let lanes: Vec<EntryLane> = inner.entries.iter().enumerate().filter(|(at, entry)| *at == to || (moved && (Some(&entry.id) == previous_holder.as_ref() || Some(&entry.id) == inner.market_lane_holder.as_ref()))).map(|(_, entry)| entry.lane.clone()).collect();
         for lane in lanes {
             lane.connect_at_start();
         }
@@ -748,34 +869,99 @@ impl KeyRing {
         Ok(())
     }
 
-    fn hand_over_market_lane(&self, inner: &mut Inner, to: Option<usize>) -> bool {
-        let Some(factory) = self.factory.as_ref() else { return false };
+    pub async fn designate_market_async(self: &Arc<Self>, id: KeyId) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.designate_market(&id)).await
+    }
+
+    fn desired_lane_holder_for(inner: &Inner, market: Option<&KeyId>, removing: Option<&KeyId>) -> Option<usize> {
+        let source = market.and_then(|market| inner.entries.iter().position(|entry| entry.id == *market));
+        if let Some(at) = source.filter(|&at| inner.entries[at].broker == Broker::Kiwoom && Some(&inner.entries[at].id) != removing) {
+            return Some(at);
+        }
+        let current = inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().position(|entry| entry.id == *holder));
+        current.filter(|&at| Some(&inner.entries[at].id) != removing).or_else(|| inner.first_kiwoom(removing))
+    }
+
+    fn plan_handover(&self, inner: &Inner, to: Option<usize>) -> HandoverPlan {
+        if self.factory.is_none() {
+            return HandoverPlan::None;
+        }
         let from = inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().position(|entry| entry.id == *holder));
         match (from, to) {
             (Some(from), Some(to)) if from != to => {
-                let (EntryLane::Kiwoom(from_lane), EntryLane::Kiwoom(to_lane)) = (inner.entries[from].lane.clone(), inner.entries[to].lane.clone()) else { return false };
+                if inner.entries[from].kiwoom_lane().is_none() || inner.entries[to].kiwoom_lane().is_none() {
+                    return HandoverPlan::None;
+                }
+                HandoverPlan::Swap {
+                    from,
+                    to,
+                    from_credentials: inner.entries[from].credentials.clone(),
+                    from_paths: inner.entries[from].paths.clone(),
+                    to_credentials: inner.entries[to].credentials.clone(),
+                    to_paths: inner.entries[to].paths.clone(),
+                }
+            }
+            (None, Some(to)) => HandoverPlan::Take {
+                to,
+                to_credentials: inner.entries[to].credentials.clone(),
+                to_paths: inner.entries[to].paths.clone(),
+            },
+            (Some(_), None) => HandoverPlan::Clear,
+            _ => HandoverPlan::None,
+        }
+    }
+
+    fn prepare_handover(&self, plan: HandoverPlan) -> PreparedHandover {
+        let Some(factory) = self.factory.as_ref() else { return PreparedHandover::None };
+        match plan {
+            HandoverPlan::None => PreparedHandover::None,
+            HandoverPlan::Swap { from, to, from_credentials, from_paths, to_credentials, to_paths } => PreparedHandover::Swap {
+                from,
+                to,
+                for_from_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
+                for_to_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &from_credentials, &from_paths))),
+            },
+            HandoverPlan::Take { to, to_credentials, to_paths } => PreparedHandover::Take {
+                to,
+                prepared: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
+            },
+            HandoverPlan::Clear => PreparedHandover::Clear,
+        }
+    }
+
+    fn apply_handover(&self, inner: &mut Inner, prepared: PreparedHandover) -> (bool, Option<PendingClearCredentials>) {
+        match prepared {
+            PreparedHandover::None => (false, None),
+            PreparedHandover::Swap { from, to, for_from_lane, for_to_lane } => {
+                let (EntryLane::Kiwoom(from_lane), EntryLane::Kiwoom(to_lane)) = (inner.entries[from].lane.clone(), inner.entries[to].lane.clone()) else { return (false, None) };
                 from_lane.link.disconnect();
                 to_lane.link.disconnect();
-                from_lane.link.rebind(identity(factory, &inner.entries[to]));
-                to_lane.link.rebind(identity(factory, &inner.entries[from]));
+                from_lane.link.apply_rebind(*for_from_lane, false);
+                to_lane.link.apply_rebind(*for_to_lane, false);
                 inner.entries[from].lane = EntryLane::Kiwoom(to_lane);
                 inner.entries[to].lane = EntryLane::Kiwoom(from_lane);
                 inner.market_lane_holder = Some(inner.entries[to].id.clone());
-                true
+                (true, None)
             }
-            (None, Some(to)) => {
-                self.market_lane.link.rebind(identity(factory, &inner.entries[to]));
+            PreparedHandover::Take { to, prepared } => {
+                self.market_lane.link.apply_rebind(*prepared, false);
                 inner.entries[to].lane = EntryLane::Kiwoom(self.market_lane.clone());
                 inner.market_lane_holder = Some(inner.entries[to].id.clone());
                 inner.idle_registered_ip = None;
-                true
+                (true, None)
             }
-            (Some(_), None) => {
-                self.market_lane.link.clear_key();
+            PreparedHandover::Clear => {
+                let pending = self.market_lane.link.take_clear_key();
                 inner.market_lane_holder = None;
-                false
+                (false, Some(pending))
             }
-            _ => false,
         }
     }
+}
+
+enum HandoverPlan {
+    None,
+    Swap { from: usize, to: usize, from_credentials: KiwoomCredentials, from_paths: KeyPaths, to_credentials: KiwoomCredentials, to_paths: KeyPaths },
+    Take { to: usize, to_credentials: KiwoomCredentials, to_paths: KeyPaths },
+    Clear,
 }

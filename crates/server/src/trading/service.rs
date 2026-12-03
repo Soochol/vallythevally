@@ -205,7 +205,7 @@ pub struct Trading {
     store: Arc<SwitchStore>,
     pub(super) key: KeyId,
     state: Mutex<State>,
-    switch_lock: Mutex<()>,
+    switch_lock: tokio::sync::Mutex<()>,
     pub(super) open: Arc<AtomicBool>,
     write: tokio::sync::Mutex<()>,
     changes: broadcast::Sender<AccountChanged>,
@@ -268,6 +268,17 @@ impl Trading {
     }
 
     pub(super) fn assemble(lanes: Lanes, key: KeyId, store: Arc<SwitchStore>, shared: Shared) -> Arc<Trading> {
+        let initial = store.load(&key);
+        Trading::assemble_with_initial(lanes, key, store, shared, initial)
+    }
+
+    pub(super) fn assemble_with_initial(
+        lanes: Lanes,
+        key: KeyId,
+        store: Arc<SwitchStore>,
+        shared: Shared,
+        initial: Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError>,
+    ) -> Arc<Trading> {
         let Shared { clock, journal, history, symbols, bands, recovered, changes, quote_rest } = shared;
         let trading = Arc::new(Trading {
             lanes,
@@ -276,7 +287,7 @@ impl Trading {
             store,
             key,
             state: Mutex::new(State::default()),
-            switch_lock: Mutex::new(()),
+            switch_lock: tokio::sync::Mutex::new(()),
             open: Arc::new(AtomicBool::new(false)),
             write: tokio::sync::Mutex::new(()),
             changes,
@@ -290,10 +301,15 @@ impl Trading {
             fill_venues: FillVenues::default(),
             feed_task: Mutex::new(None),
         });
-        if let Err(e) = trading.store.load(&trading.key) {
-            tracing::error!(error = %e, "주문 사용 스위치 파일을 읽지 못했습니다. 꺼진 것으로 봅니다");
-        }
-        drop(trading.enabled_record());
+        let enabled = match initial {
+            Ok(Some(record)) => record.enabled,
+            Ok(None) => false,
+            Err(e) => {
+                tracing::error!(error = %e, "주문 사용 스위치 파일을 읽지 못했습니다. 꺼진 것으로 봅니다");
+                false
+            }
+        };
+        trading.publish(enabled);
         trading.follow_feed();
         trading.start_recovery();
         trading
@@ -314,8 +330,8 @@ impl Trading {
         self.lock().verified = None;
     }
 
-    pub(super) fn republish(&self) {
-        drop(self.enabled_record());
+    pub(super) async fn republish(&self) {
+        drop(self.enabled_record().await);
     }
 
     pub(super) fn rest(&self) -> Result<KiwoomRest, TradingError> {
@@ -343,9 +359,9 @@ impl Trading {
         Ok(desk)
     }
 
-    pub(super) fn kis_desk_for_ref(&self, account_ref: &str) -> Result<KisDesk, TradingError> {
+    pub(super) async fn kis_desk_for_ref(&self, account_ref: &str) -> Result<KisDesk, TradingError> {
         let desk = self.lanes.kis_desk()?;
-        let salt = self.enabled_record()?.salt;
+        let salt = self.enabled_record().await?.salt;
         if !desk_has_ref(&desk.account, &salt, account_ref) {
             self.forget_verified();
             return Err(TradingError::AccountChanged);
@@ -357,12 +373,12 @@ impl Trading {
         self.changes.subscribe()
     }
 
-    pub(super) fn record(&self) -> Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError> {
-        self.store.load(&self.key)
+    pub(super) async fn record(&self) -> Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError> {
+        self.store.load_async(&self.key).await
     }
 
-    fn save_record(&self, record: &SwitchRecord) -> Result<(), TradingError> {
-        self.store.save(&self.key, record).map_err(|e| TradingError::FileUnusable(e.to_string()))
+    async fn save_record(&self, record: &SwitchRecord) -> Result<(), TradingError> {
+        self.store.save_async(&self.key, record).await.map_err(|e| TradingError::FileUnusable(e.to_string()))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -373,9 +389,9 @@ impl Trading {
         self.lock().mismatch
     }
 
-    pub(super) fn enabled_record(&self) -> Result<SwitchRecord, TradingError> {
-        let _switch = self.switch_lock.lock().expect("스위치 잠금");
-        let record = match self.record() {
+    pub(super) async fn enabled_record(&self) -> Result<SwitchRecord, TradingError> {
+        let _switch = self.switch_lock.lock().await;
+        let record = match self.record().await {
             Err(e) => Err(TradingError::FileUnusable(e.to_string())),
             Ok(Some(record)) if record.enabled => Ok(record),
             Ok(_) => Err(TradingError::Off),
@@ -395,13 +411,20 @@ impl Trading {
     }
 
     async fn read<R: TradingRequest>(&self, req: &R, cont: Option<&ContKey>, priority: Priority) -> Result<Page<R::Response>, TradingError> {
-        self.enabled_record()?;
+        self.enabled_record().await?;
         self.send(req, cont, true, priority).await
     }
 
-    pub fn status(&self) -> api::OrdersStatus {
-        drop(self.enabled_record());
-        let record = match self.record() {
+    async fn load_and_publish(&self) -> Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError> {
+        let _switch = self.switch_lock.lock().await;
+        let loaded = self.record().await;
+        let enabled = matches!(&loaded, Ok(Some(record)) if record.enabled);
+        self.publish(enabled);
+        loaded
+    }
+
+    fn status_of(&self, loaded: Result<Option<SwitchRecord>, crate::kiwoom::private_file::FileError>) -> api::OrdersStatus {
+        let record = match loaded {
             Err(e) => {
                 return api::OrdersStatus { state: api::OrdersState::FileUnusable, account_ref: None, account_tail: None, message: TradingError::FileUnusable(e.to_string()).to_string(), accounts: Vec::new() };
             }
@@ -422,9 +445,18 @@ impl Trading {
         api::OrdersStatus { state, account_ref: record.account_ref, account_tail: record.account_tail, message, accounts: Vec::new() }
     }
 
-    pub(super) fn listing(&self, alias: &str, market: bool) -> api::OrdersAccount {
-        let state = self.status().state;
-        let (account_ref, account_tail) = self.record().ok().flatten().map_or((None, None), |record| (record.account_ref, record.account_tail));
+    pub async fn status(&self) -> api::OrdersStatus {
+        let loaded = self.load_and_publish().await;
+        self.status_of(loaded)
+    }
+
+    pub(super) async fn listing(&self, alias: &str, market: bool) -> api::OrdersAccount {
+        let loaded = self.load_and_publish().await;
+        let (account_ref, account_tail) = match &loaded {
+            Ok(Some(record)) => (record.account_ref.clone(), record.account_tail.clone()),
+            _ => (None, None),
+        };
+        let state = self.status_of(loaded).state;
         api::OrdersAccount { key_id: self.key.as_str().to_owned(), broker: self.broker(), alias: alias.to_owned(), market, state, account_ref, account_tail }
     }
 
@@ -435,7 +467,7 @@ impl Trading {
         let rest = self.rest()?;
         match rest.call_endpoint(Dispatch { endpoint: R::API_ID.into(), body, cont, priority, scope: MergeScope::default(), admit, once: None }, |_| true).await {
             Ok(page) => Ok(page),
-            Err(e) if guarded => Err(self.enabled_record().err().unwrap_or(TradingError::Kiwoom(e))),
+            Err(e) if guarded => Err(self.enabled_record().await.err().unwrap_or(TradingError::Kiwoom(e))),
             Err(e) => Err(TradingError::Kiwoom(e)),
         }
     }
@@ -493,25 +525,29 @@ impl Trading {
     }
 
     pub async fn set_enabled(&self, input: api::OrdersSwitchInput) -> Result<api::OrdersStatus, TradingError> {
-        self.set_enabled_unless_taken(input, &|_| None).await
+        self.set_enabled_unless_taken(input, |_| std::future::ready(None)).await
     }
 
-    pub(super) async fn set_enabled_unless_taken(&self, input: api::OrdersSwitchInput, taken_by: &(dyn Fn(&str) -> Option<String> + Sync)) -> Result<api::OrdersStatus, TradingError> {
+    pub(super) async fn set_enabled_unless_taken<F, Fut>(&self, input: api::OrdersSwitchInput, taken_by: F) -> Result<api::OrdersStatus, TradingError>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = Option<String>>,
+    {
         let _write = self.write.lock().await;
         self.recent_open.forget();
         if !input.enabled {
             *self.lock() = State::default();
-            let switch = self.switch_lock.lock().expect("스위치 잠금");
+            let switch = self.switch_lock.lock().await;
             self.publish(false);
-            let saved = self.record().map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+            let saved = self.record().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
             if let Some(record) = saved.filter(|r| r.enabled) {
-                self.save_record(&SwitchRecord { enabled: false, ..record })?;
+                self.save_record(&SwitchRecord { enabled: false, ..record }).await?;
             }
             drop(switch);
             tracing::info!("주문 사용을 껐습니다");
-            return Ok(self.status());
+            return Ok(self.status().await);
         }
-        let saved = self.record().map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+        let saved = self.record().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
         if self.broker() == Broker::Kis {
             self.lanes.kis_account()?;
         }
@@ -521,25 +557,25 @@ impl Trading {
             return Err(TradingError::TailMismatch);
         }
         let (confirm_won, cap_won, margin_policy) = saved.as_ref().map_or((None, None, api::MarginPolicy::default()), |r| (r.confirm_won, r.cap_won, r.margin_policy));
-        let shared_salt = self.store.shared_salt().map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+        let shared_salt = self.store.shared_salt_async().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
         let salt = saved.map(|r| r.salt).or(shared_salt).unwrap_or_else(new_salt);
         let account_ref = account_ref_for(self.broker(), &salt, number.expose());
-        if let Some(alias) = taken_by(&account_ref) {
+        if let Some(alias) = taken_by(account_ref.clone()).await {
             tracing::info!("같은 계좌가 다른 줄에서 주문 사용 중이라 켜지 않았습니다");
             return Err(TradingError::SameAccount(alias));
         }
         let record = SwitchRecord { enabled: true, salt, account_ref: Some(account_ref.clone()), account_tail: Some(tail_of(number.expose())), legacy_product_tail: None, confirm_won, cap_won, margin_policy };
-        let switch = self.switch_lock.lock().expect("스위치 잠금");
-        self.save_record(&record)?;
+        let switch = self.switch_lock.lock().await;
+        self.save_record(&record).await?;
         *self.lock() = State { mismatch: false, verified: Some(Verified { number, account_ref, at: self.clock.now().unix() }) };
         self.publish(true);
         drop(switch);
         tracing::info!("주문 사용을 켰습니다");
-        Ok(self.status())
+        Ok(self.status().await)
     }
 
     pub(super) async fn verified(&self, priority: Priority) -> Result<Verified, TradingError> {
-        self.enabled_record()?;
+        self.enabled_record().await?;
         let now = self.clock.now().unix();
         {
             let state = self.lock();
@@ -551,11 +587,11 @@ impl Trading {
             }
         }
         let number = self.current_account(true, priority).await?;
-        let record = self.enabled_record()?;
+        let record = self.enabled_record().await?;
         let account_ref = account_ref_for(self.broker(), &record.salt, number.expose());
         let same_account = record.account_ref.as_deref() == Some(account_ref.as_str());
         if same_account && record.account_tail.is_none() {
-            self.fill_account_tail(&account_ref, tail_of(number.expose()))?;
+            self.fill_account_tail(&account_ref, tail_of(number.expose())).await?;
         }
         let mut state = self.lock();
         if !same_account {
@@ -568,12 +604,12 @@ impl Trading {
         Ok(verified)
     }
 
-    fn fill_account_tail(&self, account_ref: &str, tail: String) -> Result<(), TradingError> {
-        let _switch = self.switch_lock.lock().expect("스위치 잠금");
+    async fn fill_account_tail(&self, account_ref: &str, tail: String) -> Result<(), TradingError> {
+        let _switch = self.switch_lock.lock().await;
         let file_unusable = |e: crate::kiwoom::private_file::FileError| TradingError::FileUnusable(e.to_string());
-        match self.record().map_err(file_unusable)? {
+        match self.record().await.map_err(file_unusable)? {
             Some(record) if record.enabled && record.account_tail.is_none() && record.account_ref.as_deref() == Some(account_ref) => {
-                self.store.save(&self.key, &SwitchRecord { account_tail: Some(tail), legacy_product_tail: None, ..record }).map_err(file_unusable)
+                self.store.save_async(&self.key, &SwitchRecord { account_tail: Some(tail), legacy_product_tail: None, ..record }).await.map_err(file_unusable)
             }
             _ => Ok(()),
         }
@@ -668,19 +704,19 @@ impl Trading {
             return self.kis_orderable(&self.kis_desk_of(&account)?, &account, code, order_side, order_price, priority).await;
         }
         let reply = self.read(&Orderable::new(code, order_price), None, priority).await?.body;
-        let policy = self.enabled_record()?.margin_policy;
+        let policy = self.enabled_record().await?.margin_policy;
         orderable_of(account.account_ref, code, order_side, order_price, policy, &reply)
     }
 
-    pub fn margin_policy(&self) -> api::OrdersMargin {
-        api::OrdersMargin { policy: self.enabled_record().map_or_else(|_| api::MarginPolicy::default(), |record| record.margin_policy) }
+    pub async fn margin_policy(&self) -> api::OrdersMargin {
+        api::OrdersMargin { policy: self.enabled_record().await.map_or_else(|_| api::MarginPolicy::default(), |record| record.margin_policy) }
     }
 
     pub async fn set_margin_policy(&self, input: api::OrdersMargin) -> Result<api::OrdersMargin, TradingError> {
         let _write = self.write.lock().await;
-        let record = self.enabled_record()?;
-        let switch = self.switch_lock.lock().expect("스위치 잠금");
-        self.save_record(&SwitchRecord { margin_policy: input.policy, ..record })?;
+        let record = self.enabled_record().await?;
+        let switch = self.switch_lock.lock().await;
+        self.save_record(&SwitchRecord { margin_policy: input.policy, ..record }).await?;
         drop(switch);
         Ok(input)
     }
@@ -870,8 +906,8 @@ impl Trading {
         Ok(pending_days)
     }
 
-    fn on_account_event(&self, event: &AccountEvent) {
-        let Ok(record) = self.enabled_record() else { return };
+    async fn on_account_event(&self, event: &AccountEvent) {
+        let Ok(record) = self.enabled_record().await else { return };
         let Some(account_ref) = record.account_ref else { return };
         if account_ref_of(&record.salt, event.account.expose()) != account_ref {
             return;
@@ -881,8 +917,8 @@ impl Trading {
         self.notify_change(account_ref, fill);
     }
 
-    fn on_fill_notice(&self, notice: &FillNotice) {
-        let Ok(record) = self.enabled_record() else { return };
+    async fn on_fill_notice(&self, notice: &FillNotice) {
+        let Ok(record) = self.enabled_record().await else { return };
         let (Some(account_ref), Ok(number)) = (record.account_ref, self.lanes.kis_account()) else { return };
         let account = notice.account.expose();
         if account != number.digits().expose() && account != number.cano() {
@@ -904,9 +940,9 @@ impl Trading {
         let _ = self.changes.send(AccountChanged { account_ref, fill });
     }
 
-    fn on_events_missed(&self) {
+    async fn on_events_missed(&self) {
         self.recent_open.forget();
-        if let Ok(Some(account_ref)) = self.enabled_record().map(|r| r.account_ref) {
+        if let Ok(Some(account_ref)) = self.enabled_record().await.map(|r| r.account_ref) {
             self.notify(account_ref);
         }
     }
@@ -917,8 +953,8 @@ async fn forward_events(trading: std::sync::Weak<Trading>, mut events: broadcast
         let received = events.recv().await;
         let Some(trading) = trading.upgrade() else { return };
         match received {
-            Ok(event) => trading.on_account_event(&event),
-            Err(broadcast::error::RecvError::Lagged(_)) => trading.on_events_missed(),
+            Ok(event) => trading.on_account_event(&event).await,
+            Err(broadcast::error::RecvError::Lagged(_)) => trading.on_events_missed().await,
             Err(broadcast::error::RecvError::Closed) => return,
         }
     }
@@ -929,8 +965,8 @@ async fn forward_notices(trading: std::sync::Weak<Trading>, mut notices: broadca
         let received = notices.recv().await;
         let Some(trading) = trading.upgrade() else { return };
         match received {
-            Ok(notice) => trading.on_fill_notice(&notice),
-            Err(broadcast::error::RecvError::Lagged(_)) => trading.on_events_missed(),
+            Ok(notice) => trading.on_fill_notice(&notice).await,
+            Err(broadcast::error::RecvError::Lagged(_)) => trading.on_events_missed().await,
             Err(broadcast::error::RecvError::Closed) => return,
         }
     }

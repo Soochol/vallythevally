@@ -82,8 +82,8 @@ impl MarketControl {
 
     pub async fn save_market_credentials(&self, credentials: KiwoomCredentials) -> Result<(), KeyError> {
         match self.keys.market() {
-            None => self.keys.add(MIGRATED_KEY_ALIAS, credentials).map(drop),
-            Some(market) => self.keys.replace_credentials(&market.id, credentials),
+            None => self.keys.add_async(MIGRATED_KEY_ALIAS.to_owned(), credentials).await.map(drop),
+            Some(market) => self.keys.replace_credentials_async(market.id, credentials).await,
         }?;
         self.sync().await;
         Ok(())
@@ -91,21 +91,21 @@ impl MarketControl {
 
     pub async fn remove_market_key(&self) -> Result<(), KeyError> {
         match self.keys.market() {
-            None => self.keys.reset_file()?,
-            Some(market) => self.keys.remove(&market.id)?,
+            None => self.keys.reset_file_async().await?,
+            Some(market) => self.keys.remove_async(market.id).await?,
         }
         self.sync().await;
         Ok(())
     }
 
     pub async fn add_key(&self, broker: Broker, alias: &str, credentials: KiwoomCredentials, account: KisAccountSettings) -> Result<KeyId, KeyError> {
-        let id = self.keys.add_for(broker, alias, credentials, account)?;
+        let id = self.keys.add_for_async(broker, alias.to_owned(), credentials, account).await?;
         self.sync().await;
         Ok(id)
     }
 
-    pub fn rename_key(&self, id: &KeyId, alias: &str) -> Result<(), KeyError> {
-        self.keys.rename(id, alias)?;
+    pub async fn rename_key(&self, id: &KeyId, alias: &str) -> Result<(), KeyError> {
+        self.keys.rename_async(id.clone(), alias.to_owned()).await?;
         self.publish();
         Ok(())
     }
@@ -114,29 +114,29 @@ impl MarketControl {
         if let Some(account) = &account {
             self.keys.check_kis_account(id, account)?;
         }
-        self.keys.replace_credentials(id, credentials)?;
+        self.keys.replace_credentials_async(id.clone(), credentials).await?;
         if let Some(account) = account {
-            self.keys.set_kis_account(id, account)?;
+            self.keys.set_kis_account_async(id.clone(), account).await?;
         }
         self.sync().await;
         Ok(())
     }
 
-    pub fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings, accounts: &Accounts) -> Result<(), KeyError> {
-        self.keys.set_kis_account(id, account)?;
+    pub async fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings, accounts: &Accounts) -> Result<(), KeyError> {
+        self.keys.set_kis_account_async(id.clone(), account).await?;
         accounts.forget_verified_of(id);
         self.publish();
         Ok(())
     }
 
     pub async fn remove_key(&self, id: &KeyId) -> Result<(), KeyError> {
-        self.keys.remove(id)?;
+        self.keys.remove_async(id.clone()).await?;
         self.sync().await;
         Ok(())
     }
 
     pub async fn designate_market(&self, id: &KeyId) -> Result<(), KeyError> {
-        self.keys.designate_market(id)?;
+        self.keys.designate_market_async(id.clone()).await?;
         self.sync().await;
         Ok(())
     }

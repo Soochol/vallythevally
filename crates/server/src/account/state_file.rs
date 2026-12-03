@@ -28,6 +28,7 @@ struct Saved {
     signed_in_at: i64,
 }
 
+#[derive(Clone)]
 pub struct AccountStateFile {
     file: PrivateFile,
 }
@@ -54,5 +55,19 @@ impl AccountStateFile {
 
     pub fn remove(&self) -> Result<(), FileError> {
         self.file.remove()
+    }
+
+    pub async fn save_async(&self, login: Login) -> Result<(), FileError> {
+        let file = self.clone();
+        tokio::task::spawn_blocking(move || file.save(&login))
+            .await
+            .map_err(|e| self.file.error(format_args!("계정 상태 저장 작업이 멈췄습니다: {e}")))?
+    }
+
+    pub async fn remove_async(&self) -> Result<(), FileError> {
+        let file = self.clone();
+        tokio::task::spawn_blocking(move || file.remove())
+            .await
+            .map_err(|e| self.file.error(format_args!("계정 상태 삭제 작업이 멈췄습니다: {e}")))?
     }
 }

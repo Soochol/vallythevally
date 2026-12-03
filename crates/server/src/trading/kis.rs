@@ -410,7 +410,7 @@ impl Trading {
         let (mut pages, mut seen, mut cont) = (Vec::new(), HashSet::new(), None::<(String, String)>);
         for _ in 0..MAX_PAGES {
             if guarded {
-                self.enabled_record()?;
+                self.enabled_record().await?;
             }
             let (fk, nk) = cont.clone().unwrap_or_default();
             let mut paged = desk.account_query();
@@ -420,7 +420,7 @@ impl Trading {
             let request = if cont.is_some() { request.next_page() } else { request };
             let page = match desk.rest.call(request).await {
                 Ok(page) => page,
-                Err(e) if guarded => return Err(self.enabled_record().err().unwrap_or(TradingError::Kis(e))),
+                Err(e) if guarded => return Err(self.enabled_record().await.err().unwrap_or(TradingError::Kis(e))),
                 Err(e) => return Err(TradingError::Kis(e)),
             };
             let body: T = serde_json::from_str(&page.body).map_err(|_| TradingError::Unreadable("한투 응답 형식"))?;
@@ -495,15 +495,15 @@ impl Trading {
     }
 
     pub(super) async fn kis_orderable(&self, desk: &KisDesk, account: &Verified, code: StockCode, side: OrderSide, order_price: u64, priority: Priority) -> Result<api::TradingOrderable, TradingError> {
-        self.enabled_record()?;
+        self.enabled_record().await?;
         let mut query = desk.account_query();
         query.extend([("PDNO", code.as_str().to_owned()), ("ORD_UNPR", order_price.to_string()), ("ORD_DVSN", BUYABLE_ORDER_KIND.to_owned()), ("CMA_EVLU_AMT_ICLD_YN", "N".to_owned()), ("OVRS_ICLD_YN", "N".to_owned())]);
         let page = match desk.rest.call(KisRequest::new(KisTradingApiId::Buyable, query, kis_priority(priority))).await {
             Ok(page) => page,
-            Err(e) => return Err(self.enabled_record().err().unwrap_or(TradingError::Kis(e))),
+            Err(e) => return Err(self.enabled_record().await.err().unwrap_or(TradingError::Kis(e))),
         };
         let reply: BuyableReply = serde_json::from_str(&page.body).map_err(|_| TradingError::Unreadable("한투 응답 형식"))?;
-        let policy = self.enabled_record()?.margin_policy;
+        let policy = self.enabled_record().await?.margin_policy;
         let output = reply.output;
         let (cash_amount, cash_quantity) = (non_negative(&output.nrcvb_buy_amt)?, non_negative(&output.nrcvb_buy_qty)?);
         let margin = non_negative(&output.max_buy_amt).ok().zip(non_negative(&output.max_buy_qty).ok());

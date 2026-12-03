@@ -234,7 +234,6 @@ impl Link {
             if same_epoch {
                 if matches!(outcome, Ok(LinkState::Connected)) {
                     self.0.released_8050.lock().expect("8050 잠금").take();
-                    self.0.rest.auth().clear_connect_records();
                 } else if self.restore_unsent_8050() {
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
@@ -255,6 +254,7 @@ impl Link {
                 Decision::Proceed { has_token } => break has_token,
             }
         };
+        let disconnect_seq = auth.disconnect_seq();
         self.open_access(epoch, Access::Connecting)?;
         if has_token {
             tracing::info!("파일의 토큰을 다시 씁니다. 발급하지 않습니다");
@@ -271,6 +271,9 @@ impl Link {
             }
         }
         self.0.engine.step(epoch, LinkState::Connecting(ConnectStep::Realtime))?;
+        if auth.halted().is_none() && !self.0.engine.aborted(epoch) {
+            auth.clear_connect_records_if_seq_async(disconnect_seq).await;
+        }
         let mut outcome = LinkState::Connected;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
@@ -397,11 +400,27 @@ impl Link {
     }
 
     pub fn disconnect_by_user(&self) {
+        let mut marked = None;
         self.abandon_connect(|| {
             self.0.rest.set_access(Access::Closed);
-            self.0.rest.auth().keep_disconnected();
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
             self.set(self.resting_state());
         });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected(seq, previous);
+        }
+    }
+
+    pub async fn disconnect_by_user_async(&self) {
+        let mut marked = None;
+        self.abandon_connect(|| {
+            self.0.rest.set_access(Access::Closed);
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
+            self.set(self.resting_state());
+        });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected_async(seq, previous).await;
+        }
     }
 
     pub fn disconnect(&self) {
@@ -423,6 +442,13 @@ impl Link {
         }
     }
 
+    pub async fn recheck_token_file_async(&self) -> LinkState {
+        match self.0.rest.auth().recheck_token_file_async().await {
+            Ok(()) if !self.is_connected() && !matches!(self.state(), LinkState::Connecting(_)) => self.rest_as(self.resting_state()),
+            Ok(()) | Err(_) => self.state(),
+        }
+    }
+
     pub fn replace_key(&self, app_key: Secret<String>, app_secret: Secret<String>) -> LinkState {
         let auth = self.0.rest.auth();
         self.abandon_connect(|| {
@@ -436,20 +462,20 @@ impl Link {
     }
 
     pub fn rebind(&self, identity: Option<(Secret<String>, Secret<String>, Option<super::token_file::TokenFile>)>) -> LinkState {
-        self.abandon_connect(|| {
-            self.0.rest.set_access(Access::Closed);
-            self.0.rest.reset_stopped_paths_for_new_key();
-            self.0.rest.auth().rebind(identity);
-            self.set(self.resting_state());
-        });
-        self.state()
+        let prepared = super::auth::KiwoomAuth::prepare_rebind(identity);
+        self.apply_rebind(prepared, false)
     }
 
     pub fn rebind_replacing(&self, identity: Option<(Secret<String>, Secret<String>, Option<super::token_file::TokenFile>)>) -> LinkState {
+        let prepared = super::auth::KiwoomAuth::prepare_rebind(identity);
+        self.apply_rebind(prepared, true)
+    }
+
+    pub(crate) fn apply_rebind(&self, prepared: super::auth::PreparedRebind, carry_records: bool) -> LinkState {
         self.abandon_connect(|| {
             self.0.rest.set_access(Access::Closed);
             self.0.rest.reset_stopped_paths_for_new_key();
-            self.0.rest.auth().rebind_replacing(identity);
+            self.0.rest.auth().apply_rebind(prepared, carry_records);
             self.set(self.resting_state());
         });
         self.state()
@@ -459,13 +485,24 @@ impl Link {
         self.0.rest.auth().persist();
     }
 
-    pub fn clear_key(&self) -> LinkState {
+    pub(crate) fn take_clear_key(&self) -> super::auth::PendingClearCredentials {
+        let mut pending = None;
         self.abandon_connect(|| {
             self.0.rest.set_access(Access::Closed);
             self.0.rest.reset_stopped_paths_for_new_key();
-            self.0.rest.auth().clear_credentials();
+            pending = Some(self.0.rest.auth().take_clear_credentials());
             self.set(self.resting_state());
         });
+        pending.expect("abandon_connect이 한 번 실행한다")
+    }
+
+    pub(crate) fn finish_clear_key(&self, pending: super::auth::PendingClearCredentials) {
+        self.0.rest.auth().finish_clear_credentials(pending);
+    }
+
+    pub fn clear_key(&self) -> LinkState {
+        let pending = self.take_clear_key();
+        self.finish_clear_key(pending);
         self.state()
     }
 }

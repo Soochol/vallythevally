@@ -267,7 +267,7 @@ impl AccountState {
         let login = Login { server_url: linked.url.as_str().to_owned(), token: exchanged.token, account_id: me.id, provider, subject: me.subject, signed_in_at: now };
         let _write = self.write.lock().await;
         let previous = lock(&linked.login).clone();
-        if let Err(e) = linked.file.save(&login) {
+        if let Err(e) = linked.file.save_async(login.clone()).await {
             tracing::error!(error = %e, "계정 상태 파일을 쓰지 못했습니다");
             let _ = linked.client.revoke(&login.token).await;
             return Err(FailedLogin::Storage);
@@ -277,10 +277,10 @@ impl AccountState {
             let _ = linked.client.revoke(&login.token).await;
             match previous.as_ref() {
                 Some(previous) => {
-                    let _ = linked.file.save(previous);
+                    let _ = linked.file.save_async(previous.clone()).await;
                 }
                 None => {
-                    let _ = linked.file.remove();
+                    let _ = linked.file.remove_async().await;
                 }
             }
             return Err(FailedLogin::Storage);
@@ -299,10 +299,10 @@ impl AccountState {
         let _write = self.write.lock().await;
         let login = lock(&linked.login).clone().ok_or(Refusal::NotSignedIn)?;
         match linked.client.me(&login.token).await {
-            Ok(me) if me.id == login.account_id => self.remember_subject(linked, &login, me),
+            Ok(me) if me.id == login.account_id => self.remember_subject(linked, &login, me).await,
             Ok(_) | Err(ClientError::Rejected(401)) => {
                 tracing::warn!("계정 서버가 저장된 토큰을 받지 않아 로그아웃 상태로 돌립니다");
-                linked.file.remove().map_err(|e| {
+                linked.file.remove_async().await.map_err(|e| {
                     tracing::error!(error = %e, "계정 상태 파일을 지우지 못했습니다");
                     Refusal::Storage
                 })?;
@@ -314,17 +314,20 @@ impl AccountState {
         }
     }
 
-    fn remember_subject(&self, linked: &Linked, login: &Login, me: Me) -> Result<(), Refusal> {
+    async fn remember_subject(&self, linked: &Linked, login: &Login, me: Me) -> Result<(), Refusal> {
         let Some(subject) = me.subject.filter(|_| login.subject.is_none()) else { return Ok(()) };
         let filled = Login { subject: Some(subject), ..login.clone() };
+        if lock(&linked.login).as_ref().is_none_or(|current| current.token.expose() != login.token.expose()) {
+            return Ok(());
+        }
+        linked.file.save_async(filled.clone()).await.map_err(|e| {
+            tracing::error!(error = %e, "계정 상태 파일에 subject를 쓰지 못했습니다");
+            Refusal::Storage
+        })?;
         let mut current = lock(&linked.login);
         if current.as_ref().is_none_or(|current| current.token.expose() != login.token.expose()) {
             return Ok(());
         }
-        linked.file.save(&filled).map_err(|e| {
-            tracing::error!(error = %e, "계정 상태 파일에 subject를 쓰지 못했습니다");
-            Refusal::Storage
-        })?;
         *current = Some(filled);
         drop(current);
         self.session_changed();
@@ -347,7 +350,7 @@ impl AccountState {
         if let Err(e) = linked.client.revoke(&login.token).await {
             tracing::warn!(error = %e, "계정 서버에 토큰 폐기를 보내지 못했습니다. 로컬 로그아웃만 합니다");
         }
-        linked.file.remove().map_err(|e| {
+        linked.file.remove_async().await.map_err(|e| {
             tracing::error!(error = %e, "계정 상태 파일을 지우지 못했습니다");
             Refusal::Storage
         })?;
@@ -365,7 +368,7 @@ impl AccountState {
             tracing::warn!(error = %e, "계정 삭제를 계정 서버가 끝내지 못했습니다. 로컬 상태는 그대로 둡니다");
             Refusal::ServerUnavailable(e)
         })?;
-        let removed = linked.file.remove();
+        let removed = linked.file.remove_async().await;
         let cleared = owner::clear_if_owned_by(db, &login.account_id).await;
         if let Err(e) = &removed {
             tracing::error!(error = %e, "계정 삭제 뒤 계정 상태 파일을 지우지 못했습니다. 파일과 같게 로그인 상태로 둡니다");

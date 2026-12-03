@@ -443,9 +443,10 @@ impl Collected {
             return Ok(slice_archive_brokers(&stamp, &cached, after));
         }
         let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 거래원 조회 허가를 얻지 못했습니다: {e}"))?;
+        let store = Arc::clone(&self.store);
         let loaded = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            read_brokers_day(&hogaplay_dir, date)
+            read_brokers_day(&store, &hogaplay_dir, date)
         })
         .await
         .map_err(|e| format!("아카이브 거래원 조회 작업이 멈췄습니다: {e}"))??;
@@ -487,9 +488,10 @@ impl Collected {
             cached
         } else {
             let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 체결 조회 허가를 얻지 못했습니다: {e}"))?;
+            let store = Arc::clone(&self.store);
             let loaded = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                read_trade_ticks(&hogaplay_dir, date)
+                read_trade_ticks(&store, &hogaplay_dir, date)
             })
             .await
             .map_err(|e| format!("아카이브 체결 조회 작업이 멈췄습니다: {e}"))??;
@@ -995,7 +997,7 @@ fn load_store_day<K: CollectedKind>(
         return Ok(StoreLoad::SymbolNotCollected);
     };
     let day_dir = dir.join("store").join(date_str);
-    let day = Arc::new(read_day::<K>(&day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
+    let day = Arc::new(read_day::<K>(&collected.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
     kind.store_cache.lock().expect("collected store cache").insert(cache_key.clone(), stamp.clone(), Arc::clone(&day));
     Ok(StoreLoad::Loaded(LoadedStoreDay { stamp, day }))
 }

@@ -137,16 +137,34 @@ impl CatalogStore {
         self.inner.lock().expect("키움 테마 구성종목 잠금").collecting = on;
     }
 
+    fn write_catalog_file(dir: &Path, catalog: &StoredCatalog) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{}{FILE_SUFFIX}", catalog.date));
+        let partial = dir.join(format!(".{}{FILE_SUFFIX}.partial", catalog.date));
+        std::fs::write(&partial, serde_json::to_vec(catalog).expect("구성종목은 언제나 직렬화된다"))?;
+        std::fs::rename(&partial, &path)
+    }
+
+    #[cfg(test)]
     fn keep(&self, catalog: StoredCatalog) -> std::io::Result<()> {
         let dir = self.inner.lock().expect("키움 테마 구성종목 잠금").dir.clone();
         if let Some(dir) = dir {
-            std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{}{FILE_SUFFIX}", catalog.date));
-            let partial = dir.join(format!(".{}{FILE_SUFFIX}.partial", catalog.date));
-            std::fs::write(&partial, serde_json::to_vec(&catalog).expect("구성종목은 언제나 직렬화된다"))?;
-            std::fs::rename(&partial, &path)?;
+            Self::write_catalog_file(&dir, &catalog)?;
         }
         self.inner.lock().expect("키움 테마 구성종목 잠금").latest = Some(Arc::new(catalog));
+        Ok(())
+    }
+
+    async fn keep_async(&self, catalog: StoredCatalog) -> std::io::Result<()> {
+        let dir = self.inner.lock().expect("키움 테마 구성종목 잠금").dir.clone();
+        let catalog = Arc::new(catalog);
+        if let Some(dir) = dir {
+            let catalog_for_write = Arc::clone(&catalog);
+            tokio::task::spawn_blocking(move || Self::write_catalog_file(&dir, &catalog_for_write))
+                .await
+                .map_err(std::io::Error::other)??;
+        }
+        self.inner.lock().expect("키움 테마 구성종목 잠금").latest = Some(catalog);
         Ok(())
     }
 
@@ -218,7 +236,7 @@ pub fn start_collection(st: Arc<AppState>, dir: PathBuf) -> tokio::task::JoinHan
                 st.kiwoom_catalog.collecting(false);
                 match outcome {
                     Ok(catalog) => {
-                        if let Err(e) = st.kiwoom_catalog.keep(catalog) {
+                        if let Err(e) = st.kiwoom_catalog.keep_async(catalog).await {
                             tracing::warn!(error = %e, "키움 테마 구성종목을 파일에 쓰지 못했습니다. 메모리의 것만 씁니다");
                         }
                     }
@@ -288,5 +306,17 @@ mod tests {
     fn member_codes_that_are_not_stock_codes_are_dropped() {
         let theme = StoredTheme { code: "1".into(), name: "가".into(), members: vec!["005930".into(), "IDX:001".into(), "bad".into(), "0158S0".into()] };
         assert_eq!(members_of(&theme).iter().map(|c| c.as_str().to_owned()).collect::<Vec<_>>(), ["005930", "0158S0"]);
+    }
+
+    #[tokio::test]
+    async fn keep_async_writes_catalog_and_updates_latest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CatalogStore::default();
+        store.open(tmp.path().join("kiwoom-themes"));
+        store.keep_async(catalog("20261124", &["701"])).await.unwrap();
+        assert_eq!(store.latest().unwrap().themes[0].code, "701");
+        let reopened = CatalogStore::default();
+        reopened.open(tmp.path().join("kiwoom-themes"));
+        assert_eq!(reopened.latest().unwrap().date, "20261124");
     }
 }

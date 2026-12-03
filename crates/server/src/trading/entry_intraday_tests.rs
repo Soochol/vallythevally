@@ -320,7 +320,7 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
 
     let samsung = StockCode::parse("005930").unwrap();
     let wanted = [(samsung, at(9, 0, 50)), (samsung, at(9, 3, 0)), (samsung, at(8, 59, 0)), (StockCode::parse("000660").unwrap(), at(9, 3, 0)), (samsung, at(9, 2, 10)), (samsung, at(9, 20, 0))];
-    let reads = plan_books(&store, dir.path(), day, &wanted).read();
+    let reads = plan_books(&store, dir.path(), day, &wanted).read(&store);
     let BookRead::Found(BookLine { recv_ms, asks, bids, ask_total, bid_total }) = &reads[0] else { panic!("{:?}", reads[0]) };
     assert_eq!(*recv_ms, at(9, 0, 10), "체결 초에 받은 호가는 체결 직전이 아니다");
     assert_eq!(asks[0][0], 71_000, "같은 시각에 받은 줄이 여럿이면 파일에 나중에 쓰인 줄이다");
@@ -331,11 +331,11 @@ fn the_book_is_the_last_collected_line_received_before_the_fill_second() {
     assert_eq!(reads[3], BookRead::SymbolNotCollected);
     assert_eq!(reads[4], BookRead::CollectionGap, "직전 호가와 체결 사이에 수집이 끊겼으면 그 호가를 쓰지 않는다");
     assert_eq!(reads[5], BookRead::CollectionGap, "수집이 끝난 뒤의 체결도 쓰지 않는다");
-    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(), vec![BookRead::DayNotCollected]);
+    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(&store), vec![BookRead::DayNotCollected]);
     let broken = dir.path().join("store").join("20261124");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("complete.json"), "{not json").unwrap();
-    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(), vec![BookRead::Unreadable], "날짜 하나가 깨져도 오류로 전체를 멈추지 않는다");
+    assert_eq!(plan_books(&store, dir.path(), day.add_days(1), &wanted[..1]).read(&store), vec![BookRead::Unreadable], "날짜 하나가 깨져도 오류로 전체를 멈추지 않는다");
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn a_collected_stock_without_a_book_line_is_a_gap_only_when_collection_broke_bef
     let wanted = [(code("005930"), at(9, 5)), (code("000660"), at(9, 5)), (code("035720"), at(9, 5)), (code("068270"), at(9, 5))];
     let plan = plan_books(&store, dir.path(), day, &wanted);
     assert!(!plan.needs_query(), "호가 파일이 하나도 없으면 조회 허가도 연결도 쓰지 않는다");
-    assert_eq!(plan.read(), vec![BookRead::CollectionGap, BookRead::NoLineBefore, BookRead::CollectionGap, BookRead::SymbolNotCollected]);
+    assert_eq!(plan.read(&store), vec![BookRead::CollectionGap, BookRead::NoLineBefore, BookRead::CollectionGap, BookRead::SymbolNotCollected]);
     assert!(!plan_books(&store, dir.path(), day, &[]).needs_query());
 }
 

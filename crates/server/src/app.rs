@@ -133,6 +133,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     let active_source = Arc::new(ActiveSource::new(source.clone()));
     let shared_source: Arc<dyn MarketSource> = active_source.clone();
     let bars = Arc::new(BarService::new(shared_source.clone(), symbols.clone(), clock.clone()));
+    let duckdb_threads = screener_store.duckdb_threads();
     let screener = Arc::new(Screener::new(screener_store, KiwoomHandle::routed(route.clone()), bars.clone(), symbols.clone(), clock.clone()));
     let account_feed = stream.account_feed();
     let (active_stream, merged_events, kiwoom_stream) = ActiveStream::new(Arc::new(stream), events, clock.clone());
@@ -182,7 +183,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
             tracing::warn!(error, "자동감시 규칙 초기 로드 실패");
         }
     });
-    let collected_store = crate::collected_store::CollectedStore::new();
+    let collected_store = crate::collected_store::CollectedStore::with_threads(duckdb_threads);
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
     let shutdown = Shutdown::new();
@@ -359,8 +360,9 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     };
     tracing::info!(path = %config.db_path.display(), "사용자 자료 DB를 열었습니다");
     let screener_path = config.screener_db_path.clone();
+    let duckdb_threads = config.duckdb_threads;
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
-    let screener_store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open(&screener_path))).await {
+    let screener_store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_with_threads(&screener_path, duckdb_threads))).await {
         Ok(Ok(store)) => store,
         Ok(Err(e)) => {
             tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 열 수 없습니다");

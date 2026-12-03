@@ -8,7 +8,7 @@ use domain::{KstDate, KstTime};
 use super::QuoteDayState;
 use crate::clock::Clock;
 use crate::collected_store::CollectedStore;
-use crate::hoga_archive::{ArchiveDayLookup, HogaArchive};
+use crate::hoga_archive::ArchiveDayLookup;
 use crate::shared_data::{QuoteDay, quote_days, read_quote_day};
 
 pub const CLOSED_CAPACITY: usize = 64;
@@ -173,7 +173,7 @@ impl QuoteCache {
                     let permit = store.acquire_permit().await.map_err(io::Error::other)?;
                     tokio::task::spawn_blocking(move || {
                         let _permit = permit;
-                        load_archive_quote_day(store.archive(), &root, &date_str, &code)
+                        load_archive_quote_day(&store, &root, &date_str, &code)
                     })
                     .await
                     .map_err(|e| io::Error::other(e.to_string()))?
@@ -288,11 +288,11 @@ enum ArchiveQuoteOutcome {
     Found(QuoteDay),
 }
 
-fn load_archive_quote_day(archive: &HogaArchive, root: &Path, date_str: &str, code: &str) -> Result<ArchiveQuoteOutcome, String> {
-    match archive.lookup_day(root, date_str, code)? {
+fn load_archive_quote_day(store: &CollectedStore, root: &Path, date_str: &str, code: &str) -> Result<ArchiveQuoteOutcome, String> {
+    match store.archive().lookup_day(root, date_str, code)? {
         ArchiveDayLookup::MissingDay => Ok(ArchiveQuoteOutcome::MissingDay),
         ArchiveDayLookup::MissingStock => Ok(ArchiveQuoteOutcome::MissingStock),
-        ArchiveDayLookup::Found { hogaplay_dir, .. } => match crate::hoga_archive::query::read_quote_day(&hogaplay_dir)? {
+        ArchiveDayLookup::Found { hogaplay_dir, .. } => match crate::hoga_archive::query::read_quote_day(store, &hogaplay_dir)? {
             Some(day) => Ok(ArchiveQuoteOutcome::Found(day)),
             None => Ok(ArchiveQuoteOutcome::MissingStock),
         },

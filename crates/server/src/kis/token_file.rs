@@ -24,6 +24,7 @@ pub struct SavedToken {
     pub issued_at: i64,
 }
 
+#[derive(Clone)]
 pub struct TokenFile {
     file: PrivateFile,
 }

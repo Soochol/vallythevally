@@ -218,6 +218,7 @@ impl KisLink {
 
     async fn connect_steps(&self, epoch: u64) -> Result<LinkState, Stale> {
         let auth = self.0.rest.auth();
+        let disconnect_seq = auth.disconnect_seq();
         loop {
             match self.decide(epoch)? {
                 Decision::Done(state) => return Ok(state),
@@ -251,6 +252,9 @@ impl KisLink {
                 return self.fail_with(failure, epoch);
             }
         }
+        if auth.halted().is_none() && !self.0.engine.aborted(epoch) {
+            auth.clear_disconnected_if_seq_async(disconnect_seq).await;
+        }
         let mut outcome = LinkState::Connected;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
@@ -258,9 +262,6 @@ impl KisLink {
             }
             self.0.engine.set(outcome.clone());
         })?;
-        if outcome == LinkState::Connected {
-            auth.clear_disconnected();
-        }
         Ok(outcome)
     }
 
@@ -314,10 +315,25 @@ impl KisLink {
     }
 
     pub fn disconnect_by_user(&self) {
+        let mut marked = None;
         self.0.engine.abandon(|| {
-            self.0.rest.auth().keep_disconnected();
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
             self.0.engine.set(self.resting_state());
         });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected(seq, previous);
+        }
+    }
+
+    pub async fn disconnect_by_user_async(&self) {
+        let mut marked = None;
+        self.0.engine.abandon(|| {
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
+            self.0.engine.set(self.resting_state());
+        });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected_async(seq, previous).await;
+        }
     }
 
     pub fn disconnect(&self) {
@@ -372,9 +388,18 @@ mod tests {
             }
             settle().await;
             clock.jump(66 * 60);
-            settle().await;
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            settle().await;
+            if connected {
+                for _ in 0..200 {
+                    if transport.0.load(Ordering::SeqCst) >= 2 {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            } else {
+                settle().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                settle().await;
+            }
             assert_eq!(transport.0.load(Ordering::SeqCst), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
         }
     }

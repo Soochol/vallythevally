@@ -10,7 +10,7 @@ use super::private_file::{parse_stamped, render_stamped};
 use crate::api::KiwoomEnvironment;
 use crate::instance::InstanceLock;
 
-#[derive(Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
 pub struct Saved {
     #[serde(default)]
     pub credential: Option<String>,
@@ -30,7 +30,7 @@ pub struct SavedAuthBlock {
     pub at: i64,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct SavedToken {
     pub value: String,
     /// au10001 응답의 `expires_dt` 그대로(KST `YYYYMMDDhhmmss`).
@@ -57,6 +57,7 @@ pub struct KeyRecords {
     pub auth_block: Option<SavedAuthBlock>,
 }
 
+#[derive(Clone)]
 pub struct RecordFile {
     file: PrivateFile,
     environment: KiwoomEnvironment,
@@ -97,6 +98,7 @@ fn records_path(token_path: &Path, credential: &str) -> PathBuf {
     token_path.with_file_name(format!("{prefix}-records.{tag}.json"))
 }
 
+#[derive(Clone)]
 pub struct TokenFile {
     file: PrivateFile,
     environment: KiwoomEnvironment,

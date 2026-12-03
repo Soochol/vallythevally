@@ -121,6 +121,18 @@ pub fn store_day_spans(
     gaps_ms: &[(i64, i64)],
     config: FreshWallConfig,
 ) -> Result<Vec<FreshWallSpan>, String> {
+    store_day_spans_with(open_connection, day_dir, date, stock_code, buckets, gaps_ms, config)
+}
+
+fn store_day_spans_with(
+    connect: impl FnOnce() -> Result<duckdb::Connection, String>,
+    day_dir: &Path,
+    date: KstDate,
+    stock_code: &str,
+    buckets: u64,
+    gaps_ms: &[(i64, i64)],
+    config: FreshWallConfig,
+) -> Result<Vec<FreshWallSpan>, String> {
     let symbol = format!("{stock_code}_AL");
     let bucket_file = bucket_file_name(&symbol, buckets);
     let book_path = day_dir.join("0D").join(&bucket_file);
@@ -128,7 +140,7 @@ pub fn store_day_spans(
     if !file_exists(&book_path)? {
         return Ok(Vec::new());
     }
-    let conn = open_connection()?;
+    let conn = connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let books = query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
@@ -322,7 +334,7 @@ impl FreshWallService {
         };
         let day_dir = dir.join("store").join(date_str);
         let config = FreshWallConfig::default().with_window_ms(window_ms);
-        let spans = Arc::new(store_day_spans(&day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
+        let spans = Arc::new(store_day_spans_with(|| self.store.connect(), &day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
         self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));
         Ok(Some(spans))
     }

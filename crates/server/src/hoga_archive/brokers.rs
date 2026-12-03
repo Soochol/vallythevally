@@ -5,7 +5,7 @@ use duckdb::params;
 
 use crate::api;
 use crate::clock::kst;
-use crate::collected_store::{file_exists, open_connection, path_str};
+use crate::collected_store::{CollectedStore, file_exists, path_str};
 
 use super::{BROKERS_FILE, hhmmss_mmm_to_sec};
 
@@ -92,14 +92,14 @@ fn known_member_code(compact: &str) -> Option<&'static str> {
     }
 }
 
-pub fn read_brokers_day(hogaplay_dir: &Path, date: KstDate) -> Result<Vec<api::FeedBrokers>, String> {
+pub fn read_brokers_day(store: &CollectedStore, hogaplay_dir: &Path, date: KstDate) -> Result<Vec<api::FeedBrokers>, String> {
     let path = hogaplay_dir.join(BROKERS_FILE);
     if !file_exists(&path)? {
         return Ok(Vec::new());
     }
     let path_text = path_str(&path)?;
     let day_start_sec = kst(date, 0, 0, 0).unix();
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let mut stmt = conn.prepare(BROKERS_QUERY).map_err(|e| format!("아카이브 거래원 조회 준비 실패({path_text}): {e}"))?;
     let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 거래원 조회 실행 실패({path_text}): {e}"))?;
 
@@ -183,7 +183,8 @@ mod tests {
     #[test]
     fn reads_long_format_brokers_parquet_into_snapshots() {
         let tmp = tempfile::tempdir().unwrap();
-        let conn = open_connection().unwrap();
+        let store = CollectedStore::new();
+        let conn = crate::collected_store::open_connection().unwrap();
         let path = tmp.path().join("brokers.parquet");
         conn.execute_batch(&format!(
             "SET threads = 1; COPY (
@@ -198,7 +199,7 @@ mod tests {
         .unwrap();
 
         let date = KstDate::new(2024, 8, 27).unwrap();
-        let snapshots = read_brokers_day(tmp.path(), date).unwrap();
+        let snapshots = read_brokers_day(&store, tmp.path(), date).unwrap();
         assert_eq!(snapshots.len(), 2);
         assert_eq!(snapshots[0].t.0, kst(date, 9, 1, 44).unix());
         assert_eq!(snapshots[0].buys[0].code, "043");

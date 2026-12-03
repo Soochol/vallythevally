@@ -1,7 +1,7 @@
 //! 토큰의 단일 소유자(backend.md §4.1, ADR 0004). 발급 요청은 대기열이 보내고, 이 모듈은 상태와 규칙만 가진다.
 
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::{KstTime, TimeOfDay};
 use serde::Serialize;
@@ -86,6 +86,7 @@ struct State {
     stale: bool,
     issued_count: u64,
     disconnected: bool,
+    disconnect_seq: u64,
     auth_block: Option<SavedAuthBlock>,
     file: Option<TokenFile>,
 }
@@ -102,6 +103,22 @@ impl State {
         Some((file.records_for(&credentials.id), records))
     }
 
+    fn token_snapshot(&self) -> Option<(TokenFile, Saved)> {
+        let file = self.file.as_ref()?.clone();
+        let saved = Saved {
+            credential: self.credentials.as_ref().map(|c| c.id.clone()),
+            token: self.issued.as_ref().map(|i| SavedToken {
+                value: i.token.expose().clone(),
+                expires_dt: format_kst_datetime(i.expires_at),
+                issued_at: i.issued_at.unix(),
+            }),
+            last_request_at: self.credentials.as_ref().and(self.last_request_at).map_or(0, KstTime::unix),
+            disconnected: None,
+            auth_block: None,
+        };
+        Some((file, saved))
+    }
+
     fn adopt_legacy_records(&self) {
         let Some((file, records)) = self.records() else { return };
         let nothing_to_keep = records.last_request_at == 0 && !records.disconnected && records.auth_block.is_none();
@@ -114,14 +131,329 @@ impl State {
     }
 }
 
-pub struct KiwoomAuth {
+pub struct PreparedRebind {
+    state: State,
+    halt: Option<Halt>,
+}
+
+pub struct PendingClearCredentials {
+    records: Option<(RecordFile, KeyRecords)>,
+    token: Option<(TokenFile, Saved)>,
+}
+
+struct AuthInner {
     state: Mutex<State>,
+    file_lock: Mutex<()>,
     halted: watch::Sender<Option<Halt>>,
+}
+
+impl AuthInner {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("auth 잠금")
+    }
+
+    fn lock_file(&self) -> MutexGuard<'_, ()> {
+        self.file_lock.lock().expect("auth 파일 잠금")
+    }
+
+    fn halted(&self) -> Option<Halt> {
+        self.halted.borrow().clone()
+    }
+
+    fn save_records_payload(payload: Option<(RecordFile, KeyRecords)>) -> Result<(), FileError> {
+        match payload {
+            Some((file, records)) => file.save(&records),
+            None => Ok(()),
+        }
+    }
+
+    fn save_token_payload(payload: Option<(TokenFile, Saved)>) -> Result<(), FileError> {
+        match payload {
+            Some((file, saved)) => file.save(&saved),
+            None => Ok(()),
+        }
+    }
+
+    fn persist_blocking(&self) {
+        let _io = self.lock_file();
+        let (records, token) = {
+            let st = self.lock();
+            (st.records(), st.token_snapshot())
+        };
+        if let Err(e) = Self::save_records_payload(records).and_then(|()| Self::save_token_payload(token)) {
+            tracing::warn!(error = %e, "토큰 파일에 현재 앱키를 적지 못했습니다");
+        }
+    }
+
+    fn mark_disconnected_in_memory(&self) -> Option<(u64, bool)> {
+        let mut st = self.lock();
+        st.credentials.as_ref()?;
+        let previous = std::mem::replace(&mut st.disconnected, true);
+        st.disconnect_seq = st.disconnect_seq.wrapping_add(1);
+        Some((st.disconnect_seq, previous))
+    }
+
+    fn persist_disconnected_blocking(&self, expected_seq: u64, previous: bool) {
+        let _io = self.lock_file();
+        let records = {
+            let st = self.lock();
+            if st.disconnect_seq != expected_seq || st.credentials.is_none() {
+                return;
+            }
+            st.records()
+        };
+        if let Err(e) = Self::save_records_payload(records) {
+            tracing::warn!(error = %e, "끊어 둔 기록을 파일에 쓰지 못했습니다. 다시 켜면 자동으로 연결합니다");
+            let mut st = self.lock();
+            if st.disconnect_seq == expected_seq {
+                st.disconnected = previous;
+            }
+        }
+    }
+
+    fn clear_connect_records_if_seq_blocking(&self, expected_seq: u64) {
+        let _io = self.lock_file();
+        let (previous, records) = {
+            let mut st = self.lock();
+            if st.disconnect_seq != expected_seq || (!st.disconnected && st.auth_block.is_none()) {
+                return;
+            }
+            let previous = (std::mem::take(&mut st.disconnected), st.auth_block.take());
+            (previous, st.records())
+        };
+        if let Err(e) = Self::save_records_payload(records) {
+            tracing::warn!(error = %e, "연결했으니 끊어 둔 기록과 인증 차단 기록을 지워야 하는데 파일에 쓰지 못했습니다");
+            let mut st = self.lock();
+            if st.disconnect_seq == expected_seq {
+                (st.disconnected, st.auth_block) = previous;
+            }
+        }
+    }
+
+    fn try_clear_connect_records_in_memory(&self, expected_seq: u64) -> bool {
+        let mut st = self.lock();
+        if st.file.is_some() {
+            return false;
+        }
+        if st.disconnect_seq == expected_seq {
+            st.disconnected = false;
+            st.auth_block = None;
+        }
+        true
+    }
+
+    fn replace_credentials_blocking(&self, app_key: Secret<String>, app_secret: Secret<String>) {
+        let next = Credentials::new(app_key, app_secret);
+        let _io = self.lock_file();
+        let (same_key, file) = {
+            let st = self.lock();
+            let same = st.credentials.as_ref().is_some_and(|c| c.id == next.id);
+            (same, (!same).then(|| st.file.clone()).flatten())
+        };
+        let loaded = file.and_then(|f| read_state(&f, Some(&next.id)).ok());
+        let records = {
+            let mut st = self.lock();
+            let same_key = same_key && st.credentials.as_ref().is_some_and(|c| c.id == next.id);
+            if !same_key {
+                st.issued = None;
+                st.stale = false;
+                if let Some(mut loaded) = loaded {
+                    carry_replaced_records(&loaded, &mut st);
+                    if let Some(mut issued) = loaded.issued.take() {
+                        st.issued_count += 1;
+                        issued.generation = TokenGen(st.issued_count);
+                        st.issued = Some(issued);
+                    }
+                }
+            }
+            st.credentials = Some(next);
+            let released_block = st.auth_block.as_ref().is_some_and(|block| block.detail != CodeKey::Rest(8050));
+            if released_block {
+                st.auth_block = None;
+            }
+            if !same_key || released_block || st.disconnected {
+                st.disconnected = false;
+                st.records()
+            } else {
+                None
+            }
+        };
+        if let Err(e) = Self::save_records_payload(records) {
+            tracing::warn!(error = %e, "키를 저장하면서 새 앱키의 기록을 파일에 쓰지 못했습니다");
+        }
+    }
+
+    fn clear_credentials_in_memory(&self) -> PendingClearCredentials {
+        let mut st = self.lock();
+        let records = if st.disconnected {
+            st.disconnected = false;
+            st.records()
+        } else {
+            None
+        };
+        st.credentials = None;
+        st.issued = None;
+        st.stale = false;
+        let token = if matches!(self.halted(), Some(Halt::TokenFileUnreadable(_))) {
+            None
+        } else {
+            st.token_snapshot()
+        };
+        PendingClearCredentials { records, token }
+    }
+
+    fn clear_credentials_blocking(&self) {
+        let _io = self.lock_file();
+        let pending = self.clear_credentials_in_memory();
+        self.write_cleared_credentials(pending.records, pending.token);
+    }
+
+    fn write_cleared_credentials(&self, clear_records: Option<(RecordFile, KeyRecords)>, token: Option<(TokenFile, Saved)>) {
+        if let Err(e) = Self::save_records_payload(clear_records) {
+            tracing::warn!(error = %e, "키를 지우면서 끊어 둔 기록을 파일에서 지우지 못했습니다");
+        }
+        if let Err(e) = Self::save_token_payload(token) {
+            tracing::error!(error = %e, "토큰 파일에서 토큰을 비우지 못했습니다");
+        }
+    }
+
+    fn recheck_token_file_blocking(&self) -> Result<(), FileError> {
+        if !matches!(self.halted(), Some(Halt::TokenFileUnreadable(_))) {
+            return Ok(());
+        }
+        let _io = self.lock_file();
+        if !matches!(self.halted(), Some(Halt::TokenFileUnreadable(_))) {
+            return Ok(());
+        }
+        let (file, credential) = {
+            let st = self.lock();
+            match &st.file {
+                Some(file) => (file.clone(), st.credentials.as_ref().map(|c| c.id.clone())),
+                None => return Ok(()),
+            }
+        };
+        match read_state(&file, credential.as_deref()) {
+            Ok(restored) => {
+                let halt = {
+                    let mut st = self.lock();
+                    st.issued = restored.issued;
+                    st.issued_count = restored.issued_count;
+                    st.last_request_at = restored.last_request_at;
+                    st.stale = false;
+                    st.disconnected = restored.disconnected;
+                    st.auth_block = restored.auth_block;
+                    restored_halt(&st)
+                };
+                self.halted.send_replace(halt);
+                Ok(())
+            }
+            Err(e) => {
+                self.halted.send_replace(Some(Halt::TokenFileUnreadable(e.clone())));
+                Err(e)
+            }
+        }
+    }
+
+    fn prepare_issue(st: &mut State, now: KstTime) -> Result<(Secret<String>, Option<KstTime>), BeginIssueError> {
+        let Some(credentials) = &st.credentials else { return Err(BeginIssueError::NoKey) };
+        let req = TokenRequest {
+            grant_type: "client_credentials",
+            appkey: credentials.app_key.expose(),
+            secretkey: credentials.app_secret.expose(),
+        };
+        let body = Secret::new(serde_json::to_string(&req).expect("문자열만 담은 구조체"));
+        st.issuing_for = Some(credentials.id.clone());
+        let previous = st.last_request_at.replace(now);
+        Ok((body, previous))
+    }
+
+    fn try_begin_issue_in_memory(&self, now: KstTime) -> Option<Result<Secret<String>, BeginIssueError>> {
+        let mut st = self.lock();
+        if st.file.is_some() {
+            return None;
+        }
+        Some(Self::prepare_issue(&mut st, now).map(|(body, _)| body))
+    }
+
+    fn begin_issue_blocking(&self, now: KstTime) -> Result<Secret<String>, BeginIssueError> {
+        let _io = self.lock_file();
+        let (body, previous, records, token) = {
+            let mut st = self.lock();
+            let (body, previous) = Self::prepare_issue(&mut st, now)?;
+            (body, previous, st.records(), st.token_snapshot())
+        };
+        if let Err(e) = Self::save_records_payload(records).and_then(|()| Self::save_token_payload(token)) {
+            let mut st = self.lock();
+            if st.last_request_at == Some(now) {
+                st.last_request_at = previous;
+            }
+            return Err(BeginIssueError::File(e));
+        }
+        Ok(body)
+    }
+
+    fn persist_auth_block_blocking(&self) {
+        let _io = self.lock_file();
+        let records = self.lock().records();
+        if let Err(e) = Self::save_records_payload(records) {
+            tracing::error!(error = %e, "인증 차단을 파일에 쓰지 못했습니다. 이 프로세스에서는 멈춘 채 두지만 다시 켜면 차단이 풀립니다");
+        }
+    }
+
+    fn apply_issued(st: &mut State, token: String, expires_at: KstTime, now: KstTime) -> (TokenGen, bool) {
+        let still_ours = st.issuing_for.is_none() || st.credentials.as_ref().map(|c| &c.id) == st.issuing_for.as_ref();
+        if !still_ours {
+            tracing::warn!("토큰을 받는 동안 앱키가 바뀌어 그 토큰은 쓰지 않습니다");
+            return (TokenGen(st.issued_count), false);
+        }
+        st.issued_count += 1;
+        let generation = TokenGen(st.issued_count);
+        st.issued = Some(Issued { token: Secret::new(token), issued_at: now, expires_at, generation });
+        st.stale = false;
+        (generation, true)
+    }
+
+    fn try_record_issued_in_memory(&self, resp: &TokenResponse, now: KstTime) -> Option<Result<TokenGen, AuthError>> {
+        let expires_at = match parse_kst_datetime(&resp.expires_dt) {
+            Some(expires_at) if !resp.token.is_empty() => expires_at,
+            _ => return Some(Err(AuthError::BadTokenResponse)),
+        };
+        let mut st = self.lock();
+        if st.file.is_some() {
+            return None;
+        }
+        let (generation, _) = Self::apply_issued(&mut st, resp.token.clone(), expires_at, now);
+        Some(Ok(generation))
+    }
+
+    fn record_issued_blocking(&self, resp: TokenResponse, now: KstTime) -> Result<TokenGen, AuthError> {
+        let expires_at = parse_kst_datetime(&resp.expires_dt).ok_or(AuthError::BadTokenResponse)?;
+        if resp.token.is_empty() {
+            return Err(AuthError::BadTokenResponse);
+        }
+        let _io = self.lock_file();
+        let (generation, token) = {
+            let mut st = self.lock();
+            let (generation, recorded) = Self::apply_issued(&mut st, resp.token, expires_at, now);
+            if !recorded {
+                return Ok(generation);
+            }
+            (generation, st.token_snapshot())
+        };
+        if let Err(e) = Self::save_token_payload(token) {
+            tracing::error!(error = %e, "받은 토큰을 파일에 쓰지 못했습니다. 다시 켜면 발급 간격이 지난 뒤 새로 받습니다");
+        }
+        Ok(generation)
+    }
+}
+
+pub struct KiwoomAuth {
+    inner: Arc<AuthInner>,
 }
 
 impl fmt::Debug for KiwoomAuth {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let st = self.state.lock().expect("auth 잠금");
+        let st = self.inner.lock();
         f.debug_struct("KiwoomAuth")
             .field("app_key", &st.credentials.as_ref().map(|c| &c.app_key))
             .field("app_secret", &st.credentials.as_ref().map(|c| &c.app_secret))
@@ -131,7 +463,7 @@ impl fmt::Debug for KiwoomAuth {
             .field("expires_at", &st.issued.as_ref().map(|i| i.expires_at))
             .field("last_request_at", &st.last_request_at)
             .field("stale", &st.stale)
-            .field("halted", &*self.halted.borrow())
+            .field("halted", &*self.inner.halted.borrow())
             .finish()
     }
 }
@@ -154,22 +486,25 @@ impl KiwoomAuth {
 
     fn with_credentials(credentials: Option<Credentials>, file: Option<TokenFile>) -> Self {
         let (state, halt) = loaded_state(credentials, file);
-        KiwoomAuth { state: Mutex::new(state), halted: watch::channel(halt).0 }
+        KiwoomAuth {
+            inner: Arc::new(AuthInner {
+                state: Mutex::new(state),
+                file_lock: Mutex::new(()),
+                halted: watch::channel(halt).0,
+            }),
+        }
     }
 
-    pub fn rebind(&self, identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>) {
-        self.rebind_with(identity, false);
-    }
-
-    pub fn rebind_replacing(&self, identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>) {
-        self.rebind_with(identity, true);
-    }
-
-    fn rebind_with(&self, identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>, carry_records: bool) {
-        let (mut state, mut halt) = match identity {
+    pub fn prepare_rebind(identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>) -> PreparedRebind {
+        let (state, halt) = match identity {
             Some((app_key, app_secret, file)) => loaded_state(Some(Credentials::new(app_key, app_secret)), file),
             None => loaded_state(None, None),
         };
+        PreparedRebind { state, halt }
+    }
+
+    pub fn apply_rebind(&self, prepared: PreparedRebind, carry_records: bool) {
+        let PreparedRebind { mut state, mut halt } = prepared;
         let mut current = self.lock();
         if carry_records && state.credentials.is_some() {
             carry_replaced_records(&current, &mut state);
@@ -178,13 +513,24 @@ impl KiwoomAuth {
             }
         }
         state.issuing_for = current.issuing_for.take();
+        state.disconnect_seq = current.disconnect_seq.wrapping_add(1);
         *current = state;
         drop(current);
-        self.halted.send_replace(halt);
+        self.inner.halted.send_replace(halt);
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().expect("auth 잠금")
+    pub fn rebind(&self, identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>) {
+        let prepared = Self::prepare_rebind(identity);
+        self.apply_rebind(prepared, false);
+    }
+
+    pub fn rebind_replacing(&self, identity: Option<(Secret<String>, Secret<String>, Option<TokenFile>)>) {
+        let prepared = Self::prepare_rebind(identity);
+        self.apply_rebind(prepared, true);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.inner.lock()
     }
 
     pub fn issue_is_for_current_key(&self) -> bool {
@@ -193,7 +539,7 @@ impl KiwoomAuth {
     }
 
     pub fn watch_halted(&self) -> watch::Receiver<Option<Halt>> {
-        self.halted.subscribe()
+        self.inner.halted.subscribe()
     }
 
     pub fn credential_summary(&self) -> Option<CredentialSummary> {
@@ -217,39 +563,8 @@ impl KiwoomAuth {
         self.lock().credentials.is_some()
     }
 
-    fn save(&self, st: &State) -> Result<(), FileError> {
-        self.save_records(st)?;
-        self.save_token(st)
-    }
-
-    fn save_token(&self, st: &State) -> Result<(), FileError> {
-        let Some(file) = &st.file else { return Ok(()) };
-        let saved = Saved {
-            credential: st.credentials.as_ref().map(|c| c.id.clone()),
-            token: st.issued.as_ref().map(|i| SavedToken {
-                value: i.token.expose().clone(),
-                expires_dt: format_kst_datetime(i.expires_at),
-                issued_at: i.issued_at.unix(),
-            }),
-            last_request_at: st.credentials.as_ref().and(st.last_request_at).map_or(0, KstTime::unix),
-            disconnected: None,
-            auth_block: None,
-        };
-        file.save(&saved)
-    }
-
-    fn save_records(&self, st: &State) -> Result<(), FileError> {
-        match st.records() {
-            Some((file, records)) => file.save(&records),
-            None => Ok(()),
-        }
-    }
-
     pub fn persist(&self) {
-        let st = self.lock();
-        if let Err(e) = self.save(&st) {
-            tracing::warn!(error = %e, "토큰 파일에 현재 앱키를 적지 못했습니다");
-        }
+        self.inner.persist_blocking();
     }
 
     pub fn kept_disconnected(&self) -> bool {
@@ -257,81 +572,75 @@ impl KiwoomAuth {
         st.disconnected && st.credentials.is_some()
     }
 
-    pub fn keep_disconnected(&self) {
-        let mut st = self.lock();
-        if st.credentials.is_none() {
+    pub fn disconnect_seq(&self) -> u64 {
+        self.lock().disconnect_seq
+    }
+
+    pub fn mark_disconnected_in_memory(&self) -> Option<(u64, bool)> {
+        self.inner.mark_disconnected_in_memory()
+    }
+
+    pub fn persist_disconnected(&self, expected_seq: u64, previous: bool) {
+        self.inner.persist_disconnected_blocking(expected_seq, previous);
+    }
+
+    pub async fn persist_disconnected_async(&self, expected_seq: u64, previous: bool) {
+        if self.lock().file.is_none() {
             return;
         }
-        let previous = std::mem::replace(&mut st.disconnected, true);
-        if let Err(e) = self.save_records(&st) {
-            tracing::warn!(error = %e, "끊어 둔 기록을 파일에 쓰지 못했습니다. 다시 켜면 자동으로 연결합니다");
-            st.disconnected = previous;
+        let inner = Arc::clone(&self.inner);
+        let _ = tokio::task::spawn_blocking(move || inner.persist_disconnected_blocking(expected_seq, previous)).await;
+    }
+
+    pub fn keep_disconnected(&self) {
+        if let Some((seq, previous)) = self.mark_disconnected_in_memory() {
+            self.persist_disconnected(seq, previous);
+        }
+    }
+
+    pub async fn keep_disconnected_async(&self) {
+        if let Some((seq, previous)) = self.mark_disconnected_in_memory() {
+            self.persist_disconnected_async(seq, previous).await;
         }
     }
 
     pub fn clear_connect_records(&self) {
-        let mut st = self.lock();
-        if !st.disconnected && st.auth_block.is_none() {
+        let seq = self.disconnect_seq();
+        self.inner.clear_connect_records_if_seq_blocking(seq);
+    }
+
+    pub async fn clear_connect_records_async(&self) {
+        let seq = self.disconnect_seq();
+        self.clear_connect_records_if_seq_async(seq).await;
+    }
+
+    pub async fn clear_connect_records_if_seq_async(&self, expected_seq: u64) {
+        if self.inner.try_clear_connect_records_in_memory(expected_seq) {
             return;
         }
-        let previous = (std::mem::take(&mut st.disconnected), st.auth_block.take());
-        if let Err(e) = self.save_records(&st) {
-            tracing::warn!(error = %e, "연결했으니 끊어 둔 기록과 인증 차단 기록을 지워야 하는데 파일에 쓰지 못했습니다");
-            (st.disconnected, st.auth_block) = previous;
-        }
+        let inner = Arc::clone(&self.inner);
+        let _ = tokio::task::spawn_blocking(move || inner.clear_connect_records_if_seq_blocking(expected_seq)).await;
     }
 
     pub fn replace_credentials(&self, app_key: Secret<String>, app_secret: Secret<String>) {
-        let next = Credentials::new(app_key, app_secret);
-        let mut st = self.lock();
-        let same_key = st.credentials.as_ref().is_some_and(|c| c.id == next.id);
-        if !same_key {
-            st.issued = None;
-            st.stale = false;
-            let loaded = st.file.as_ref().and_then(|f| read_state(f, Some(&next.id)).ok());
-            if let Some(mut loaded) = loaded {
-                carry_replaced_records(&loaded, &mut st);
-                if let Some(mut issued) = loaded.issued.take() {
-                    st.issued_count += 1;
-                    issued.generation = TokenGen(st.issued_count);
-                    st.issued = Some(issued);
-                }
-            }
-        }
-        st.credentials = Some(next);
-        let released_block = st.auth_block.as_ref().is_some_and(|block| block.detail != CodeKey::Rest(8050));
-        if released_block {
-            st.auth_block = None;
-        }
-        if !same_key || released_block || st.disconnected {
-            st.disconnected = false;
-            if let Err(e) = self.save_records(&st) {
-                tracing::warn!(error = %e, "키를 저장하면서 새 앱키의 기록을 파일에 쓰지 못했습니다");
-            }
-        }
+        self.inner.replace_credentials_blocking(app_key, app_secret);
     }
 
     pub fn clear_credentials(&self) {
-        let mut st = self.lock();
-        if st.disconnected {
-            st.disconnected = false;
-            if let Err(e) = self.save_records(&st) {
-                tracing::warn!(error = %e, "키를 지우면서 끊어 둔 기록을 파일에서 지우지 못했습니다");
-            }
-        }
-        st.credentials = None;
-        st.issued = None;
-        st.stale = false;
-        if matches!(self.halted(), Some(Halt::TokenFileUnreadable(_))) {
-            return;
-        }
-        if let Err(e) = self.save(&st) {
-            tracing::error!(error = %e, "토큰 파일에서 토큰을 비우지 못했습니다");
-        }
+        self.inner.clear_credentials_blocking();
+    }
+
+    pub fn take_clear_credentials(&self) -> PendingClearCredentials {
+        self.inner.clear_credentials_in_memory()
+    }
+
+    pub fn finish_clear_credentials(&self, pending: PendingClearCredentials) {
+        let _io = self.inner.lock_file();
+        self.inner.write_cleared_credentials(pending.records, pending.token);
     }
 
     pub fn release_key_rejection(&self) {
-        self.halted.send_if_modified(|halt| {
+        self.inner.halted.send_if_modified(|halt| {
             let release = matches!(halt, Some(h @ Halt::Rejected(_)) if !h.is_8050());
             if release {
                 *halt = None;
@@ -341,7 +650,7 @@ impl KiwoomAuth {
     }
 
     pub fn restore_halt(&self, halt: Halt) {
-        self.halted.send_if_modified(|current| {
+        self.inner.halted.send_if_modified(|current| {
             let restore = current.is_none();
             if restore {
                 *current = Some(halt);
@@ -351,7 +660,7 @@ impl KiwoomAuth {
     }
 
     pub fn release_8050(&self) {
-        self.halted.send_if_modified(|halt| {
+        self.inner.halted.send_if_modified(|halt| {
             let release = halt.as_ref().is_some_and(Halt::is_8050);
             if release {
                 *halt = None;
@@ -361,53 +670,33 @@ impl KiwoomAuth {
     }
 
     pub fn recheck_token_file(&self) -> Result<(), FileError> {
+        self.inner.recheck_token_file_blocking()
+    }
+
+    pub async fn recheck_token_file_async(&self) -> Result<(), FileError> {
         if !matches!(self.halted(), Some(Halt::TokenFileUnreadable(_))) {
             return Ok(());
         }
-        let loaded = {
-            let st = self.lock();
-            match &st.file {
-                Some(file) => read_state(file, st.credentials.as_ref().map(|c| c.id.as_str())),
-                None => return Ok(()),
-            }
-        };
-        match loaded {
-            Ok(restored) => {
-                let mut st = self.lock();
-                st.issued = restored.issued;
-                st.issued_count = restored.issued_count;
-                st.last_request_at = restored.last_request_at;
-                st.stale = false;
-                st.disconnected = restored.disconnected;
-                st.auth_block = restored.auth_block;
-                let halt = restored_halt(&st);
-                drop(st);
-                self.halted.send_replace(halt);
-                Ok(())
-            }
-            Err(e) => {
-                self.halted.send_replace(Some(Halt::TokenFileUnreadable(e.clone())));
-                Err(e)
-            }
+        let inner = Arc::clone(&self.inner);
+        match tokio::task::spawn_blocking(move || inner.recheck_token_file_blocking()).await {
+            Ok(result) => result,
+            Err(e) => Err(FileError::other(format_args!("토큰 파일 재확인 작업이 멈췄습니다: {e}"))),
         }
     }
 
     pub fn begin_issue(&self, now: KstTime) -> Result<Secret<String>, BeginIssueError> {
-        let mut st = self.lock();
-        let Some(credentials) = &st.credentials else { return Err(BeginIssueError::NoKey) };
-        let req = TokenRequest {
-            grant_type: "client_credentials",
-            appkey: credentials.app_key.expose(),
-            secretkey: credentials.app_secret.expose(),
-        };
-        let body = Secret::new(serde_json::to_string(&req).expect("문자열만 담은 구조체"));
-        st.issuing_for = Some(credentials.id.clone());
-        let previous = st.last_request_at.replace(now);
-        if let Err(e) = self.save(&st) {
-            st.last_request_at = previous;
-            return Err(BeginIssueError::File(e));
+        self.inner.begin_issue_blocking(now)
+    }
+
+    pub async fn begin_issue_async(&self, now: KstTime) -> Result<Secret<String>, BeginIssueError> {
+        if let Some(result) = self.inner.try_begin_issue_in_memory(now) {
+            return result;
         }
-        Ok(body)
+        let inner = Arc::clone(&self.inner);
+        match tokio::task::spawn_blocking(move || inner.begin_issue_blocking(now)).await {
+            Ok(result) => result,
+            Err(e) => Err(BeginIssueError::File(FileError::other(format_args!("토큰 발급 기록 작업이 멈췄습니다: {e}")))),
+        }
     }
 
     pub fn issue_blocked_until(&self, now: KstTime) -> Option<KstTime> {
@@ -418,7 +707,7 @@ impl KiwoomAuth {
     /// 지금 보낼 때 쓸 토큰. 무효로 표시됐거나 만료가 가까우면 없다.
     pub fn current(&self, now: KstTime) -> Option<(Secret<String>, TokenGen)> {
         let st = self.lock();
-        if st.stale || self.halted.borrow().is_some() {
+        if st.stale || self.inner.halted.borrow().is_some() {
             return None;
         }
         let i = st.issued.as_ref()?;
@@ -434,53 +723,62 @@ impl KiwoomAuth {
     }
 
     pub fn halted(&self) -> Option<Halt> {
-        self.halted.borrow().clone()
+        self.inner.halted()
     }
 
     pub fn halt(&self, failure: Failure, now: KstTime) {
-        if failure.category() == Category::AuthBlocked {
-            self.record_auth_block(&failure, now);
+        if self.halt_in_memory(failure, now) {
+            self.inner.persist_auth_block_blocking();
         }
-        self.halted.send_replace(Some(Halt::Rejected(failure)));
     }
 
-    fn record_auth_block(&self, failure: &Failure, now: KstTime) {
-        let Some(detail) = failure.detail() else {
-            tracing::error!("인증 차단에 상세 코드가 없어 파일에 남기지 못했습니다");
-            return;
+    pub fn halt_in_memory(&self, failure: Failure, now: KstTime) -> bool {
+        let needs_persist = if failure.category() == Category::AuthBlocked {
+            match failure.detail() {
+                Some(detail) => {
+                    let mut st = self.lock();
+                    st.auth_block = Some(SavedAuthBlock { detail, credential: st.credentials.as_ref().map(|c| c.id.clone()), at: now.unix() });
+                    true
+                }
+                None => {
+                    tracing::error!("인증 차단에 상세 코드가 없어 파일에 남기지 못했습니다");
+                    false
+                }
+            }
+        } else {
+            false
         };
-        let mut st = self.lock();
-        st.auth_block = Some(SavedAuthBlock { detail, credential: st.credentials.as_ref().map(|c| c.id.clone()), at: now.unix() });
-        if let Err(e) = self.save_records(&st) {
-            tracing::error!(error = %e, "인증 차단을 파일에 쓰지 못했습니다. 이 프로세스에서는 멈춘 채 두지만 다시 켜면 차단이 풀립니다");
+        self.inner.halted.send_replace(Some(Halt::Rejected(failure)));
+        needs_persist
+    }
+
+    pub async fn persist_auth_block_async(&self) {
+        if self.lock().file.is_none() {
+            return;
         }
+        let inner = Arc::clone(&self.inner);
+        let _ = tokio::task::spawn_blocking(move || inner.persist_auth_block_blocking()).await;
     }
 
     pub async fn until_halted(&self) -> Halt {
-        let mut rx = self.halted.subscribe();
+        let mut rx = self.inner.halted.subscribe();
         let halt = rx.wait_for(Option::is_some).await.expect("보내는 쪽은 self가 쥐고 있다");
         halt.clone().expect("Some을 기다렸다")
     }
 
     pub fn record_issued(&self, resp: TokenResponse, now: KstTime) -> Result<TokenGen, AuthError> {
-        let expires_at = parse_kst_datetime(&resp.expires_dt).ok_or(AuthError::BadTokenResponse)?;
-        if resp.token.is_empty() {
-            return Err(AuthError::BadTokenResponse);
+        self.inner.record_issued_blocking(resp, now)
+    }
+
+    pub async fn record_issued_async(&self, resp: TokenResponse, now: KstTime) -> Result<TokenGen, AuthError> {
+        if let Some(result) = self.inner.try_record_issued_in_memory(&resp, now) {
+            return result;
         }
-        let mut st = self.lock();
-        let still_ours = st.issuing_for.is_none() || st.credentials.as_ref().map(|c| &c.id) == st.issuing_for.as_ref();
-        if !still_ours {
-            tracing::warn!("토큰을 받는 동안 앱키가 바뀌어 그 토큰은 쓰지 않습니다");
-            return Ok(TokenGen(st.issued_count));
+        let inner = Arc::clone(&self.inner);
+        match tokio::task::spawn_blocking(move || inner.record_issued_blocking(resp, now)).await {
+            Ok(result) => result,
+            Err(_) => Err(AuthError::BadTokenResponse),
         }
-        st.issued_count += 1;
-        let generation = TokenGen(st.issued_count);
-        st.issued = Some(Issued { token: Secret::new(resp.token), issued_at: now, expires_at, generation });
-        st.stale = false;
-        if let Err(e) = self.save_token(&st) {
-            tracing::error!(error = %e, "받은 토큰을 파일에 쓰지 못했습니다. 다시 켜면 발급 간격이 지난 뒤 새로 받습니다");
-        }
-        Ok(generation)
     }
 
     pub fn invalidate(&self, seen: TokenGen) -> Result<(), AuthError> {
@@ -785,5 +1083,34 @@ mod tests {
         let again = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path, &lock)));
         assert!(again.halted().is_some_and(|halt| halt.is_8050()), "옛 파일을 비워도 앱키의 8050 차단은 남는다");
         assert_eq!(again.issue_blocked_until(t0.plus_secs(60)), Some(t0.plus_secs(600)));
+    }
+
+    #[tokio::test]
+    async fn async_auth_file_operations_persist_token_disconnect_and_halt() {
+        let (_dir, lock, file) = crate::kiwoom::token_file::testing::temp_token_file();
+        let path = file.path().to_owned();
+        let t0 = kst(d(9), 9, 0, 0);
+        let auth = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(file));
+        let _body = auth.begin_issue_async(t0).await.unwrap();
+        let generation = auth.record_issued_async(resp("FAKE-ASYNC-TOKEN", "20261110090000"), t0).await.unwrap();
+        assert_eq!(generation, TokenGen(1));
+        auth.keep_disconnected_async().await;
+        assert!(auth.kept_disconnected());
+        let failure = crate::kiwoom::error::judge(crate::kiwoom::api::ApiId::Au10001, 200, r#"{"return_code": 3, "return_msg": "[8050:지정단말기]"}"#).unwrap_err();
+        assert!(auth.halt_in_memory(failure, t0));
+        auth.persist_auth_block_async().await;
+        drop(auth);
+
+        let reopened = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path.clone(), &lock)));
+        assert!(reopened.kept_disconnected());
+        assert!(reopened.halted().is_some_and(|halt| halt.is_8050()));
+        reopened.release_8050();
+        reopened.clear_connect_records_async().await;
+        drop(reopened);
+
+        let after_clear = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path, &lock)));
+        assert!(!after_clear.kept_disconnected());
+        assert!(after_clear.halted().is_none());
+        assert_eq!(after_clear.current(t0).map(|(token, _)| token.expose().clone()), Some("FAKE-ASYNC-TOKEN".to_owned()));
     }
 }

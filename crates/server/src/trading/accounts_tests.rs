@@ -272,7 +272,7 @@ async fn trading_legacy_switch_and_journal_rows_read_as_the_market_keys_account(
     assert_eq!(f.line(1).await["state"], json!("off"), "옛 기록은 시세 키 줄에만 붙는다");
 
     let prepared = Prepared { command_id: "cmd-legacy-0001".into(), account_ref: reference.clone(), kind: OrderCommandKind::Buy, order_type: None, code: Some("005930".into()), venue: Some(domain::Venue::Krx), quantity: Some(1), price: Some(71_000), target_order_no: None };
-    f.state.accounts.market().journal.begin(&prepared, 1).await.unwrap();
+    f.state.accounts.market().await.journal.begin(&prepared, 1).await.unwrap();
     let (code, commands) = get(&f.app, "/api/trading/commands").await;
     assert_eq!((code, commands["commands"][0]["commandId"].clone()), (StatusCode::OK, json!("cmd-legacy-0001")), "{commands}");
     let (code, listed) = get(&f.app, &format!("/api/trading/commands?account={reference}")).await;

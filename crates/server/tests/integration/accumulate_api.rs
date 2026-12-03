@@ -393,7 +393,7 @@ async fn websocket_forwards_accumulate_changed_and_run_recorded() {
 async fn key_id_account_ref_is_canonicalized_on_mode_switch_and_rule_update() {
     let h = Harness::start_with_orders(false).await;
 
-    let accounts = h.state.accounts.listing();
+    let accounts = h.state.accounts.listing().await;
     assert_eq!(accounts.len(), 1);
     let key_id = accounts[0].key_id.clone();
     assert!(accounts[0].account_ref.is_none());

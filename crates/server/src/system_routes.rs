@@ -352,7 +352,7 @@ async fn rename_key(State(st): State<Arc<AppState>>, Path(id): Path<String>, bod
     let id = key_id(&id)?;
     let _write = st.system.write.lock().await;
     refuse_mock(&st)?;
-    st.market_control.rename_key(&id, &input.alias).map_err(key_failure)?;
+    st.market_control.rename_key(&id, &input.alias).await.map_err(key_failure)?;
     Ok(Json(key_list(&st)))
 }
 
@@ -378,7 +378,7 @@ async fn put_kis_account(State(st): State<Arc<AppState>>, Path(id): Path<String>
     let _write = st.system.write.lock().await;
     refuse_mock(&st)?;
     let account = checked_kis_account(Some(&input.account_no), input.hts_id.as_deref())?;
-    st.market_control.set_kis_account(&id, account, &st.accounts).map_err(key_failure)?;
+    st.market_control.set_kis_account(&id, account, &st.accounts).await.map_err(key_failure)?;
     tracing::info!("한투 키의 계좌번호·HTS ID를 바꿨습니다");
     Ok(Json(key_list(&st)))
 }
@@ -415,8 +415,8 @@ async fn connect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>, bo
 async fn disconnect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> Result<Json<api::KiwoomKeyList>, ApiFailure> {
     let key = st.keys.listed_key(&key_id(&id)?).ok_or_else(|| key_failure(KeyError::Unknown))?;
     match key.connection {
-        Connection::Kiwoom { lane, .. } => lane.link.disconnect_by_user(),
-        Connection::Kis(lane) => lane.link.disconnect_by_user(),
+        Connection::Kiwoom { lane, .. } => lane.link.disconnect_by_user_async().await,
+        Connection::Kis(lane) => lane.link.disconnect_by_user_async().await,
     }
     Ok(Json(key_list(&st)))
 }
@@ -429,7 +429,7 @@ async fn connect(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Kiw
 }
 
 async fn disconnect(State(st): State<Arc<AppState>>) -> Json<KiwoomLinkStatus> {
-    st.link.disconnect_by_user();
+    st.link.disconnect_by_user_async().await;
     Json(kiwoom_status(&st))
 }
 
@@ -439,7 +439,7 @@ async fn restart_realtime(State(st): State<Arc<AppState>>) -> axum::http::Status
 }
 
 async fn recheck_token_file(State(st): State<Arc<AppState>>) -> Json<KiwoomLinkStatus> {
-    st.link.recheck_token_file();
+    st.link.recheck_token_file_async().await;
     Json(kiwoom_status(&st))
 }
 
@@ -460,7 +460,7 @@ async fn put_registered_ip(State(st): State<Arc<AppState>>, body: Body) -> Resul
     let ip: std::net::IpAddr = input.ip.trim().parse().map_err(|_| ApiFailure::bad_request("IP 주소 형식이 올바르지 않습니다"))?;
     let _write = st.system.write.lock().await;
     let registered = api::RegisteredIp { ip: ip.to_string(), at: UnixSeconds(st.clock.now().unix()) };
-    st.keys.record_registered_ip(registered).map_err(|e| match e {
+    st.keys.record_registered_ip_async(registered).await.map_err(|e| match e {
         KeyError::NoStore => ApiFailure::new(ApiErrorCode::Internal, "등록 IP 파일 위치가 정해지지 않았습니다"),
         other => ApiFailure::new(ApiErrorCode::Internal, format!("등록한 IP를 파일에 쓰지 못했습니다: {other}")),
     })?;

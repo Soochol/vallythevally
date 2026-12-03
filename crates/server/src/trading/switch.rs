@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -154,6 +154,41 @@ impl SwitchStore {
                 *record = SwitchRecord { enabled: false, salt: record.salt.clone(), account_ref: None, account_tail: None, legacy_product_tail: None, confirm_won: None, cap_won: None, margin_policy: MarginPolicy::default() };
             }
         })
+    }
+
+    async fn run_io<T: Send + 'static>(self: &Arc<Self>, op: impl FnOnce(&Self) -> Result<T, FileError> + Send + 'static) -> Result<T, FileError> {
+        if matches!(self.backing, Backing::Memory(_)) {
+            return op(self);
+        }
+        let store = Arc::clone(self);
+        tokio::task::spawn_blocking(move || op(&store))
+            .await
+            .map_err(|e| self.problem(&format!("주문 스위치 파일 작업이 멈췄습니다: {e}")))?
+    }
+
+    pub async fn load_async(self: &Arc<Self>, key: &KeyId) -> Result<Option<SwitchRecord>, FileError> {
+        let key = key.clone();
+        self.run_io(move |store| store.load(&key)).await
+    }
+
+    pub async fn shared_salt_async(self: &Arc<Self>) -> Result<Option<String>, FileError> {
+        self.run_io(SwitchStore::shared_salt).await
+    }
+
+    pub async fn save_async(self: &Arc<Self>, key: &KeyId, record: &SwitchRecord) -> Result<(), FileError> {
+        let key = key.clone();
+        let record = record.clone();
+        self.run_io(move |store| store.save(&key, &record)).await
+    }
+
+    pub async fn clear_key_async(self: &Arc<Self>, key: &KeyId) -> Result<(), FileError> {
+        let key = key.clone();
+        self.run_io(move |store| store.clear_key(&key)).await
+    }
+
+    pub async fn clear_except_async(self: &Arc<Self>, present: &[KeyId]) -> Result<(), FileError> {
+        let present = present.to_vec();
+        self.run_io(move |store| store.clear_except(&present)).await
     }
 
     fn update(&self, change: impl FnOnce(&mut BTreeMap<String, SwitchRecord>)) -> Result<(), FileError> {

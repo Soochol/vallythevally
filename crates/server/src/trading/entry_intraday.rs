@@ -381,11 +381,11 @@ impl BookPlan {
         if interrupted(&ask.coverage, self.day_start_ms, self.day_start_ms, ask.before_ms) { BookRead::CollectionGap } else { BookRead::NoLineBefore }
     }
 
-    pub fn read(mut self) -> Vec<BookRead> {
+    pub fn read(mut self, store: &CollectedStore) -> Vec<BookRead> {
         if !self.needs_query() {
             return self.reads;
         }
-        let conn = match crate::collected_store::open_connection() {
+        let conn = match store.connect() {
             Ok(conn) => conn,
             Err(reason) => {
                 tracing::warn!(%reason, day = %self.day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
@@ -487,11 +487,11 @@ impl IntradayFeed for LiveIntradayFeed {
             let planner = store.clone();
             let plan = tokio::task::spawn_blocking(move || plan_books(&planner, &hoga, day, &wanted)).await.map_err(|e| format!("호가 읽기 준비가 멈췄습니다: {e}"))?;
             if !plan.needs_query() {
-                return Ok(plan.read());
+                return Ok(plan.read(&store));
             }
             let permit = store.acquire_permit().await.map_err(|e| format!("호가 조회 허가를 얻지 못했습니다: {e}"))?;
             tokio::task::spawn_blocking(move || {
-                let reads = plan.read();
+                let reads = plan.read(&store);
                 drop(permit);
                 reads
             })

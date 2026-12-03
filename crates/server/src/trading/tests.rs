@@ -336,7 +336,7 @@ async fn account_number_never_leaves_in_responses_or_logs() {
         assert_eq!(code, StatusCode::OK, "{uri}: {body}");
         bodies.push(body);
     }
-    f.state.accounts.market().set_enabled(OrdersSwitchInput { enabled: true, confirm_account_tail: Some("99".into()), key_id: None }).await.unwrap_err();
+    f.state.accounts.market().await.set_enabled(OrdersSwitchInput { enabled: true, confirm_account_tail: Some("99".into()), key_id: None }).await.unwrap_err();
     *f.account.lock().unwrap() = OTHER_ACCOUNT.to_owned();
     f.feed.emit(AccountEvent { kind: AccountKind::OrderFill, account: Secret::new(ACCOUNT.into()), fill: None });
     tokio::task::yield_now().await;
@@ -482,7 +482,7 @@ async fn a_business_rejection_fails_only_that_request_and_stops_no_path() {
     f.orderable_replies.lock().unwrap().insert("70000".into(), json!({"return_code": 20, "return_msg": "[2000](571455:합성 매도 사유 FAKE-SECRET-sell)"}));
     let code = domain::StockCode::parse("005930").unwrap();
     let (sell, buy) = {
-        let market = f.state.accounts.market();
+        let market = f.state.accounts.market().await;
         tokio::join!(market.orderable(code, OrderSide::Sell, 70_000), market.orderable(code, OrderSide::Buy, 71_000))
     };
     assert_eq!(buy.unwrap().quantity, 14, "같은 경로의 매수 조회는 성공한다");
@@ -494,7 +494,7 @@ async fn a_business_rejection_fails_only_that_request_and_stops_no_path() {
     assert!(f.state.rest.stopped(Endpoint::Trading(TradingApiId::Kt00011)).is_none() && f.state.rest.halted().is_none());
     let sent = orderable_sends(&f);
     assert_eq!(sent, 2, "매도·매수가 각각 한 번 나갔다");
-    assert!(matches!(f.state.accounts.market().orderable(code, OrderSide::Sell, 70_000).await, Err(TradingError::Kiwoom(KiwoomError::Failed(_)))));
+    assert!(matches!(f.state.accounts.market().await.orderable(code, OrderSide::Sell, 70_000).await, Err(TradingError::Kiwoom(KiwoomError::Failed(_)))));
     assert_eq!(orderable_sends(&f), sent + 1, "거절된 뒤에도 다시 키움으로 나간다");
 }
 
@@ -621,7 +621,7 @@ async fn orderable_validates_its_query_before_asking_kiwoom() {
 #[tokio::test]
 async fn account_events_for_the_confirmed_account_tell_the_browser_the_account_changed() {
     let f = fixture().await;
-    let mut changes = f.state.accounts.market().subscribe_changes();
+    let mut changes = f.state.accounts.market().await.subscribe_changes();
     f.feed.emit(AccountEvent { kind: AccountKind::OrderFill, account: Secret::new(ACCOUNT.into()), fill: None });
     tokio::task::yield_now().await;
     assert!(changes.try_recv().is_err(), "꺼져 있으면 알리지 않는다");
@@ -690,17 +690,17 @@ async fn realtime_registration_follows_the_switch_file_even_when_it_changes_behi
     assert!(feed.wanted());
 
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert_eq!(trading.status().state, crate::api::OrdersState::FileUnusable);
+    assert_eq!(trading.status().await.state, crate::api::OrdersState::FileUnusable);
     assert!(!feed.wanted(), "파일이 열려 있으면 00·04를 해지한다");
 
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    assert_eq!(trading.status().state, crate::api::OrdersState::On);
+    assert_eq!(trading.status().await.state, crate::api::OrdersState::On);
     assert!(feed.wanted());
     let fixed = crate::kiwoom::key_file::KeyId::parse(super::service::FIXED_KEY_ID).unwrap();
     let mut record = store().load(&fixed).unwrap().unwrap();
     record.enabled = false;
     store().save(&fixed, &record).unwrap();
-    assert_eq!(trading.status().state, crate::api::OrdersState::Off);
+    assert_eq!(trading.status().await.state, crate::api::OrdersState::Off);
     assert!(!feed.wanted(), "파일이 꺼짐으로 바뀌면 00·04를 해지한다");
 }
 
@@ -716,7 +716,7 @@ async fn enabling_while_a_stale_verification_is_in_flight_does_not_lock_the_new_
     tokio::time::sleep(Duration::from_millis(30)).await;
     trading.set_enabled(confirm("01")).await.unwrap();
     reading.await.unwrap().unwrap();
-    assert_eq!(trading.status().state, crate::api::OrdersState::On);
+    assert_eq!(trading.status().await.state, crate::api::OrdersState::On);
 }
 
 #[tokio::test]
@@ -746,9 +746,9 @@ async fn the_realtime_registration_matches_the_switch_right_after_every_change_e
     let readers: Vec<_> = (0..3)
         .map(|_| {
             let (trading, running) = (trading.clone(), running.clone());
-            std::thread::spawn(move || {
+            tokio::spawn(async move {
                 while running.load(std::sync::atomic::Ordering::SeqCst) {
-                    trading.status();
+                    trading.status().await;
                 }
             })
         })
@@ -761,7 +761,7 @@ async fn the_realtime_registration_matches_the_switch_right_after_every_change_e
     }
     running.store(false, std::sync::atomic::Ordering::SeqCst);
     for reader in readers {
-        reader.join().unwrap();
+        reader.await.unwrap();
     }
 }
 
@@ -892,11 +892,11 @@ async fn a_switch_record_from_before_the_eight_digit_tail_shows_no_tail_until_th
     enable_then_rewrite_as_legacy(&path).await;
 
     let (trading, fake, _feed, clock, _dir) = direct_trading_with_example(store).await;
-    let status = trading.status();
+    let status = trading.status().await;
     assert_eq!((status.state, status.account_tail), (crate::api::OrdersState::On, None), "옛 기록의 끝 2자리는 새 뜻이 아니라 보이지 않는다");
 
     trading.balance().await.unwrap();
-    assert_eq!(trading.status().account_tail.as_deref(), Some("78"), "계좌 확인이 맞으면 새 끝 2자리로 채운다");
+    assert_eq!(trading.status().await.account_tail.as_deref(), Some("78"), "계좌 확인이 맞으면 새 끝 2자리로 채운다");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("\"accountNumberTail\":\"78\"") && !text.contains("\"accountTail\""), "{text}");
     assert!(!text.contains(EIGHT_DIGIT_EXAMPLE), "{text}");
@@ -916,7 +916,7 @@ async fn a_legacy_switch_record_is_not_filled_for_a_different_account() {
     let (trading, ..) = trading_of_account(OTHER_ACCOUNT, Duration::ZERO, Duration::ZERO, store).await;
     let error = trading.balance().await.unwrap_err();
     assert!(matches!(error, TradingError::AccountChanged), "{error:?}");
-    let status = trading.status();
+    let status = trading.status().await;
     assert_eq!((status.state, status.account_tail), (crate::api::OrdersState::AccountChanged, None));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before, "다른 계좌면 기록을 채우지 않는다");
 }
@@ -944,10 +944,10 @@ async fn changing_the_margin_policy_keeps_a_legacy_switch_record_usable() {
 
     let (trading, ..) = direct_trading_with_example(store).await;
     trading.set_margin_policy(crate::api::OrdersMargin { policy: crate::api::MarginPolicy::AllowMargin }).await.unwrap();
-    let status = trading.status();
+    let status = trading.status().await;
     assert_eq!((status.state, status.account_tail), (crate::api::OrdersState::On, None));
     trading.balance().await.unwrap();
-    assert_eq!(trading.status().account_tail.as_deref(), Some("78"));
+    assert_eq!(trading.status().await.account_tail.as_deref(), Some("78"));
 }
 
 #[tokio::test]
@@ -1182,7 +1182,7 @@ async fn executions_cutoff_persists_finalized_preserves_sqlite_rows_and_guards_s
     })
     .await;
 
-    let account_ref = state.accounts.status(None).unwrap().account_ref.unwrap();
+    let account_ref = state.accounts.status(None).await.unwrap().account_ref.unwrap();
     let store = super::history::ExecutionHistoryStore::new(state.db.clone());
     let preserved_day = KstDate::new(2026, 11, 3).unwrap();
     let preserved_fill = crate::api::TradingExecution {
@@ -1263,7 +1263,7 @@ async fn general_business_rejected_does_not_finalize_past_days_and_recovers_on_r
     })
     .await;
 
-    let account_ref = state.accounts.status(None).unwrap().account_ref.unwrap();
+    let account_ref = state.accounts.status(None).await.unwrap().account_ref.unwrap();
     let store = super::history::ExecutionHistoryStore::new(state.db.clone());
 
     let (status, single_err) = get(&app, "/api/trading/executions?date=2026-11-05").await;
