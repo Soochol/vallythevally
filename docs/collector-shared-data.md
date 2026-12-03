@@ -114,8 +114,9 @@ TR 줄:
 | `snapshotCombined` | `snapshot-combined/` | `snapshot-combined/<YYYYMMDD>.json` | | `SnapshotBody` |
 | `snapshotNxt` | `snapshot-nxt/` | `snapshot-nxt/<YYYYMMDD>.json` | | `SnapshotBody` |
 | `minute` (1분봉) | `minute/<YYYYMMDD>/` | | `minute/<YYYYMMDD>/<키 이름>.jsonl` | `MinuteBar` |
-| `minuteClosed` (닫힌 분봉) | `minute-closed/<YYYYMMDD>/` | `minute-closed/<YYYYMMDD>/<주기>.bin` | | `ClosedDayBars` |
+| `minuteClosed` (닫힌 분봉) | `minute-closed/<YYYYMMDD>/` | `minute-closed/<YYYYMMDD>/<주기>.bin`, `<주기>.quote.bin` | | `ClosedDayBars`, `ClosedDayQuotes` |
 | `quoteMinutes` (분 호가) | `quote-minutes/<YYYYMMDD>/`, `quote-minutes-live/<YYYYMMDD>/` | `quote-minutes/<YYYYMMDD>/<종목>.json.gz`, `quote-minutes-live/<YYYYMMDD>/<키 이름>/_current.json` | `quote-minutes-live/<YYYYMMDD>/<키 이름>/<종목>.jsonl`, `_gaps.jsonl` | `ClosedQuotes`, `CurrentQuotes`, `QuoteMinute` |
+| `quoteCellLive` (장중 호가 요약) | `quote-cell-live/<YYYYMMDD>/` | `quote-cell-live/<YYYYMMDD>/<키 이름>/_current.json` | `quote-cell-live/<YYYYMMDD>/<키 이름>.jsonl` | `CurrentQuoteCells`, `QuoteCellFeedLine` |
 | `tradeMinute` (1분 체결) | `trade-minute/<YYYYMMDD>/` | | `trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl` | `TradeMinuteLine` |
 | 고래 체결 (`whales`) | `whales/<YYYYMMDD>/` | | `whales/<YYYYMMDD>/<키 이름>.jsonl` | `WhaleLogRecord` |
 | 종목 흐름 (`symbol-flow`) | `symbol-flow/<YYYYMMDD>/` | | `symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`, `links/<키 이름>.jsonl` | `FlowDescription`, `FlowRow` |
@@ -160,13 +161,13 @@ TR 줄:
   - 열 데이터(각 `bar_count`개): `minutes: [u16]`, `open: [u32]`, `high: [u32]`, `low: [u32]`, `close: [u32]`, `volume: [u32 | u64]`, `value: [u64]`.
   - 읽는 쪽(`decode_day`)은 할당 전에 길이를 먼저 검사해 잘림·꼬리 바이트·범위 넘침·시각 정렬/주기 어긋남·잘못된 OHLC를 거절한다.
 - **마감·원자적 게시·잠금**:
-  - 모든 마감·보충·정리는 `minute-closed/.lock`에 배타 `flock`을 잡아 여러 `collect` 자식이 경합하지 않게 한다.
+  - 모든 마감·보충·정리는 `minute-closed/.lock`에 배타 `flock`(`ArchiveLock`)을 잡아 여러 `collect` 자식과 호가 요약 sidecar(`<주기>.quote.bin`, `ClosedDayQuotes`) 게시가 경합하지 않게 한다.
   - 유효한 KRX 종목 1분봉이 하나도 없는 날은 빈 `minute-closed/<YYYYMMDD>` 폴더를 만들지 않는다(휴장일이나 지수 전용 자료가 1분봉 2일 보관 창을 차지하지 않게 한다).
-  - 7개 주기 파일을 `minute-closed/.<YYYYMMDD>.tmp-<pid>`에 모두 쓰고 `fsync`한 뒤 `swap_directory`(교체 접미사 `.old-`)로 `minute-closed/<YYYYMMDD>`에 원자적으로 게시한다.
+  - 7개 주기 파일을 `minute-closed/.<YYYYMMDD>.tmp-<pid>`에 모두 쓰고 `fsync`한 뒤 `swap_directory`(교체 접미사 `.old-`)로 `minute-closed/<YYYYMMDD>`에 원자적으로 게시한다. 같은 날의 `<주기>.quote.bin` 형식과 규칙은 아래 `호가 요약` 절을 따른다.
   - `Aggregator`는 KST 20:00 이후(`CLOSE_AFTER_MS_OF_DAY`) 첫 flush 또는 종료 때 그날을 닫고, 20:00 뒤에 늦은 체결이 오면 다시 닫아 덮어쓴다. 날짜가 넘어갈 때도 이전 날을 먼저 닫은 뒤 새 날을 연다.
   - 새 날을 열 때(`open_day`) 중단된 교체 폴더와 낡은 `.tmp-*`를 정리하고, `minute/`와 `minute-closed/` 합집합의 최근 111일 창 안에서 아직 닫히지 않은 지난 날(`day < today`)을 오름차순으로 보충 마감한다.
 - **보관과 정리**:
-  - 주기별 보관 일수(각 주기에서 최근 N거래일만 유지하고 오래된 `<주기>.bin` 삭제, `.bin`이 하나도 남지 않은 날짜 폴더 삭제):
+  - 주기별 보관 일수(각 주기에서 최근 N거래일만 유지하고 오래된 `<주기>.bin`과 `<주기>.quote.bin`을 함께 삭제한다. `.bin`과 `.quote.bin`이 하나도 남지 않은 날짜 폴더를 삭제한다):
 
 | 주기 | 파일 | 보관 일수 | 대략 봉 수 |
 |---|---|---|---|
@@ -209,6 +210,26 @@ TR 줄:
   - 5초마다와 종료 때 끝난 분을 `<종목>.jsonl`에 먼저 덧붙이고 끊긴 구간을 `_gaps.jsonl`에 덧붙인 뒤, 바뀐 것이 있으면 `_current.json`을 덮어쓴다. 쓰기에 실패하면 `store_errors`를 세고 작성기를 다시 열며, 남은 분과 진행 상태는 다음 5초에 다시 쓴다. 종료 때는 저장 뒤 `sync`하며 끝나지 않은 분은 `_current.json`에 남긴다.
   - 끊긴 구간은 첫 `Down`부터 다음 `Live`까지를 KST 자정부터의 초로 적는다. 다시 시작했을 때 `_current.json`에 진행 분이 있으면 그 가운데 가장 늦은 `closeSec`부터 첫 `Live`까지를 끊긴 구간으로 적고 진행 분을 이어 센다. 종료 때 열려 있는 끊김은 적지 않는다.
   - 누계(`books`, `minutes`, `gaps`, `dropped`, `skipped`, `unreadable`, `too_late`, `store_errors`)는 1분마다 로그 `분 호가 집계 누계`로 남는다.
+
+## 호가 요약 (`quoteCellLive`, `*.quote.bin`)
+
+스크리너 호가벽(`Condition::QuoteWall`)과 호가 총잔량(`Condition::QuoteTotals`) 조건이 쓰는 KRX 1분 호가 요약(24바이트 `QuoteCell`)의 장중 피드와 닫힌 날 sidecar다([ADR 0072](adr/0072-screener-quote-wall-peaks.md)). `SharedData::poll_once`에는 넣지 않고, 서버 `QuoteCellBook`이 당일 피드를 1초 주기로 꼬리 읽기하며 닫힌 날 파일은 조건식이 쓰는 열 묶음만 지연 적재한다.
+
+- **24바이트 레코드(`QuoteCell`)**: `ask_price_won`, `ask_qty`, `bid_price_won`, `bid_qty`, `tot_ask`, `tot_bid` 여섯 개의 리틀엔디언 `u32`다. 유효한 분(`!single_price && !krx.close.is_empty()`)에서 피크 4필드는 `krx.price_max`의 매도 최대 잔량(동률 시 최저가)과 매수 최대 잔량(동률 시 최고가)을 뽑고, 총잔량 2필드는 `krx.close`의 매도·매수 10단 잔량 합(주식 수 기준, 포화 `u32`)을 뽑는다. `ask_price_won == 0 && bid_price_won == 0`이면 호가 요약이 없다.
+- **장중 피드(`quote-cell-live/<YYYYMMDD>/`)**:
+  - `<키 이름>.jsonl`: 끝난 분(`minute < 960`)을 `FeedWriter`로 한 줄씩 덧붙인다(`QuoteCellFeedLine`, 머리 `kind: "quoteCellLive"`). 줄 형식은 `{"s":"005930","m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}`이며 `c`는 `close_sec`다. 유효하지 않은 분도 `k`를 전부 0으로 둔 레코드로 쓴다.
+  - 인계 합치기 규칙(`merge_minute_quote_cell`): 같은 `(종목, 분)`이 두 키 파일에 나뉘면 `QuoteMinute::merged_with`와 같은 규칙으로 합친다. `close_sec`가 늦은 쪽이 유효성과 총잔량을 정하고, 둘 다 유효하면 피크는 최댓값과 동률 규칙으로 합친다.
+  - `<키 이름>/_current.json`: 진행 중인 분 묶음(`CurrentQuoteCells`: `{"cells":{"<종목>":{"m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}}}`)을 `write_snapshot_at`으로 덮어쓴다.
+  - 보관: 새 날짜를 열 때 `quote-cell-live/` 아래 8자리 날짜 폴더 가운데 최근 7일 밖을 지운다.
+- **닫힌 날 sidecar(`minute-closed/<YYYYMMDD>/<주기>.quote.bin`, `ClosedDayQuotes`)**:
+  - 곱 모노이드 접기(`fold_quote_cell`): 1분 `QuoteCell`을 7개 주기(`1m`·`3m`·`5m`·`10m`·`15m`·`30m`·`60m`)로 한 번에 접는다. 피크는 최댓값과 동률 규칙(매도 최저가, 매수 최고가), 총잔량은 봉 안 마지막 유효 분의 값이다.
+  - 이진 형식(`VQP1`, 리틀엔디언):
+    - 32바이트 고정 머리: 매직 `VQP1`(4B), `format_version`(u32, 지금 1), `date`(u32 `YYYYMMDD`), `period_minutes`(u16), `column_mask`(u16, 비트 0~5는 차례로 `ask_price_won`, `ask_qty`, `bid_price_won`, `bid_qty`, `tot_ask`, `tot_bid`), `stock_count`(u32), `bar_count`(u32), `written_at`(i64 Unix 초).
+    - 종목 표: `stock_count`개의 `(code_len: u8, UTF-8 코드)`(오름차순·중복 없음·비지 않음).
+    - 오프셋: `[u32; stock_count + 1]`(`offsets[0] == 0`, 단조 증가, 끝값 `bar_count`).
+    - 열 데이터(각 `bar_count`개): `minutes: [u16]` 뒤에 `column_mask`에서 켜진 비트 오름차순으로 각 열 `[u32; bar_count]`를 연속 배열로 둔다.
+  - 열 묶음 지연 적재: 서버는 `QuoteColumnGroup`(피크 열 묶음 4열, 총잔량 열 묶음 2열) 단위로 필요한 열의 파일 오프셋만 계산해 `seek`과 `read_exact`로 읽는다. `column_mask`에 없는 열은 없음으로 읽고, 새 열을 추가할 때는 형식 버전을 올리지 않고 마스크 비트를 늘린다.
+  - 게시·잠금·보관·보충: 마감 정리(`crates/collector/src/finalize/quotes.rs`)가 메모리에 만든 `ClosedQuotes`에서 7개 주기 파일을 직접 게시한다. 모든 게시·보충·정리는 `crates/collector/src/shared/minute/archive.rs`의 `ArchiveLock`(`minute-closed/.lock` 배타 `flock`) 아래에서 수행해 `minuteClosed`와 경합하지 않는다. 주기별 보관 일수는 `minuteClosed`(1분 2일~60분 111일)와 같고, 과거분은 `collector quotes backfill-cells`로 `quote-minutes/<YYYYMMDD>/*.json.gz`에서 멱등하게 보충한다.
 
 ## 1분 체결 (`tradeMinute`)
 
