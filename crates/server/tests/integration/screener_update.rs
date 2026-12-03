@@ -400,7 +400,7 @@ async fn a_store_left_by_a_schema_version_with_no_upgrade_path_starts_empty() {
     let fake = ScriptedTransport::new();
     let today = day(2026, 11, 6);
     let market = KrxMarket::sample(today);
-    for version in [3, 11] {
+    for version in [3, 12] {
         let tmp = tempfile::tempdir().unwrap();
         update_once(&fake, tmp.path(), &market, &at(today, "2030"), false).await;
 
@@ -523,7 +523,7 @@ async fn a_schema_4_store_keeps_its_daily_bars_and_history_and_is_listed_with_sh
 
     let kept: Vec<(String, String, Option<u64>)> =
         market.stocks.iter().map(|s| (s.code.clone(), if s.market_code == "10" { "kosdaq" } else { "kospi" }.to_owned(), s.listed_shares)).collect();
-    assert_eq!(stored_listing(upgraded.path()), (10, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
+    assert_eq!(stored_listing(upgraded.path()), (11, kept), "listed에 상장주식수와 시장이 찬다. 상장주식수가 없는 종목은 비워 둔다");
 }
 
 #[tokio::test]

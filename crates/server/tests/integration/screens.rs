@@ -211,7 +211,7 @@ async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
         ("종류 없는 조건", line(json!({"period": "D", "field": "high", "n": 200, "recentBars": 1})), 400, "bad_request"),
         ("모르는 종류", changed("new_high", "kind", json!("new_peak")), 400, "bad_request"),
         ("줄의 봉 주기가 null", changed("new_high", "period", Value::Null), 400, "bad_request"),
-        ("모르는 봉 주기", changed("new_high", "period", json!("5m")), 400, "bad_request"),
+        ("모르는 봉 주기", changed("new_high", "period", json!("2m")), 400, "bad_request"),
         ("모르는 값", changed("new_high", "field", json!("amount")), 400, "bad_request"),
         ("신저가 역순 범위", changed("new_low", "barRange", json!({"start": 53, "end": 52})), 400, "bad_request"),
         ("값 범위의 min > max", changed("value_range", "max", json!(9_999_999_999.0)), 400, "bad_request"),
