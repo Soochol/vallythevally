@@ -8,6 +8,7 @@ import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOut
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
 import type { BuyingPower } from "../../src/api/generated/contract/BuyingPower";
 import type { Fill } from "../../src/api/generated/contract/Fill";
+import type { GatewayBar } from "../../src/api/generated/contract/GatewayBar";
 import type { OpenOrder } from "../../src/api/generated/contract/OpenOrder";
 import type { SignedOrder } from "../../src/api/generated/contract/SignedOrder";
 import { orderSigningInput, switchSigningInput } from "../../src/gateway/signing";
@@ -92,6 +93,7 @@ export class FakeGateway {
   readonly forged: SignedOrder[] = [];
   open: OpenOrder[] = [];
   fills: Fill[] = [];
+  bars: GatewayBar[] = [];
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
   private boundKey: string | null = null;
@@ -147,6 +149,7 @@ export class FakeGateway {
 
   async routeApi(context: BrowserContext): Promise<void> {
     const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    await context.route(/\/v1\/session$/, (route) => json(route, 200, { account: "AAAAAAAAAAAAAAAAAAAAAA", provider: "google", createdAt: 1, deviceKeyBound: this.boundKey !== null }));
     await context.route(/\/v1\/(device-key|tickets)$/, async (route) => {
       const request = route.request();
       const body = request.postDataJSON() as { publicKey?: string; audience?: string; signedAtMs: number; signature: string };
@@ -176,6 +179,10 @@ export class FakeGateway {
         return { status: "ok", reply: { type: "open_orders", items: this.open } };
       case "fills":
         return { status: "ok", reply: { type: "fills", items: this.fills } };
+      case "bars": {
+        const bars = this.bars.filter((bar) => call.cursor === null || bar.t < Number(call.cursor));
+        return { status: "ok", reply: { type: "bars", bars, current: null, next: null, unknownSymbol: false } };
+      }
       case "buying_power":
         return { status: "ok", reply: { type: "buying_power", power: this.buyingPower } };
       case "order": {

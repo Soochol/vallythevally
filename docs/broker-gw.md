@@ -55,7 +55,7 @@
 - 키움은 토큰 발급 뒤 앱키와 시크릿을 버리고 접근토큰과 만료 시각만 둔다.
 - 한투는 REST가 호출마다 `appkey`·`appsecret` 헤더를 요구하므로(`crates/server/src/kis/auth.rs`) 앱키·시크릿·토큰·접속키를 메모리에 둔다.
 - 새로 발급한 토큰은 `Connected::token_return`으로 돌려준다. PR 10이 금고 공개키로 봉해 브라우저에 되돌린다.
-- 돌려주는 토큰에는 게이트웨이 증명(`BrokerToken.proof`)이 붙는다. `HMAC-SHA256(게이트웨이 비밀값, 계정 ‖ 증권사 ‖ 키 지문 ‖ 만료 ‖ 토큰 ‖ 접속키)`이다. 다시 붙을 때 증명이 틀리거나 다른 계정의 토큰이면 믿지 않고 발급받는다. 앱키만 아는 사람이 지어낸 토큰으로 남의 키 임대를 오래 잡지 못하게 하려는 것이다. 게이트웨이 비밀값은 모든 셀이 같은 값을 메모리에 둔다(배포는 PR 15).
+- 돌려주는 토큰에는 게이트웨이 증명(`BrokerToken.proof`)이 붙는다. `HMAC-SHA256(게이트웨이 비밀값, 계정 ‖ 증권사 ‖ 키 지문 ‖ 만료 ‖ 토큰 ‖ 접속키)`이다. 다시 붙을 때 증명이 틀리거나 다른 계정의 토큰이면 믿지 않고 발급받는다. 앱키만 아는 사람이 지어낸 토큰으로 남의 키 임대를 오래 잡지 못하게 하려는 것이다. 게이트웨이 비밀값은 모든 셀이 같은 값(`TIKK_GW_PROOF_SEED`)을 메모리에 둔다. 배포는 [`multiuser-deploy.md`](multiuser-deploy.md)를 따른다.
 
 ## 키 임대
 
@@ -104,6 +104,13 @@
   - 한투 키는 확인됐거나 금고에서 넣은 계좌번호만 내놓는다. 한투는 토큰으로 계좌번호를 알려 주는 TR이 없어서, 계좌번호를 넣지 않은 한투 키는 목록에 나오지 않는다.
   - 키 이름(`label`)은 금고에서 넣은 이름이다. 이름도 키 요약값에 들어가서, 이름만 바꿔 다시 연결해도 새 Actor가 서고 목록에 새 이름이 나온다.
 
+- `fills_range { target, from, to }`(YYYYMMDD)는 최대 31일, 오늘까지다. 웹은 더 긴 범위를 오늘까지로 자르고 31일씩 나눠 묻는다. 키움은 평일마다 `kt00007`을 하루씩 부르고(그날을 증권사가 업무 거절하면 휴장일 등으로 보고 그날만 건너뛴다), 한투는 `inquire-daily-ccld`를 기간으로 한 번 불러 `ord_dt`로 나눈다(체결 수량 0 행은 날짜를 읽기 전에 버리고, 하루 조회에서 `ord_dt`가 비면 그날로 본다). 답은 체결이 있는 날만 `FillDay`로 준다. 범위가 틀리면 `unsupported`다.
+
+- `bars { symbol, venue, period, cursor }`는 운영자 키 봉 조회가 막혔을 때만 웹이 부르는 폴백이다. 연결된 키움 키로 `ka10080`·`ka10081`·`ka10082`·`ka10083`·`ka10094`를 한 쪽만 `Background` 우선순위로 부르고(시세 `ApiId`로 보내 ADR 0029의 trading 허용 목록은 그대로 둔다), 서버와 같은 `parse_chart`로 읽어 확정 봉은 오름차순 `bars`로, 아직 확정되지 않은 진행 봉은 첫 쪽에서만 `current`로 준다. 연속조회 키는 `next`다. 웹은 운영자 키가 닿지 않을 때(503, `rate_limited` 제외)만 이 경로로 가고, 1쪽을 운영자 키로 받은 뒤의 과거 스크롤은 처음부터 연속조회를 따라가 `before`보다 이전 봉을 찾는다. 한 번에 5쪽까지 넘기고, 그래도 못 찾았는데 더 이전 쪽이 있으면 빈 쪽과 같은 `before`를 돌려줘 다음 스크롤이 그 연속 키부터 이어 찾는다. 게이트웨이 `rate_limited`는 재시도 시각을 실어 알린다. 분기봉·한투 키만 있는 계좌는 `unsupported`다.
+
+- 주문 `order { order, cashOnly }`: 미수를 막은 계좌(`cashOnly`)의 지정가 매수는 보내기 전에 주문 가능 금액을 묻고 현금 주문 가능 수량을 넘으면 `over_cash_limit`으로 거절한다. 시장가 매수는 확인할 가격이 없어 같은 코드로 거절한다. 매수 정정은 증권사 미체결에서 원주문을 다시 읽어, 새 가격×수량이 원주문이 묶어 둔 금액(가격×남은 수량)보다 커지는 만큼을 현금 주문 가능 금액과 비교한다. 이 확인은 서명·주문 스위치·멱등 장부를 지난 새 주문에만 하므로, 같은 멱등 키의 재시도는 확인 없이 앞 결과를 돌려준다.
+- 가격 `best_limit`(최유리 지정가)은 키움 `trde_tp 6`, 한투 `ORD_DVSN 03`으로 보낸다. 모으기 임대 실행의 주문 허용은 실행마다 임대 봉투의 `order_allowed`를 따르고, 남아 있는 Actor의 스위치와 상관없다.
+
 ## 계좌 실시간(`watch.rs`)
 
 - `watch_account`는 키움 계좌 웹소켓에 붙는다. 순서는 `LOGIN`(토큰), `REG`(`00` 주문체결, `04` 잔고), `REAL`이다. 그 계좌(`9201`)의 이벤트만 `GatewayEvent::Account`로 그 계정의 모든 계좌 WSS 연결에 보낸다.
@@ -151,7 +158,22 @@
   - 전송 실패나 시간 초과처럼 결과를 모르면 다시 보내지 않고 `unknown`과 `manualActionRequired: true`로 답한다. 증권사 응답이 5xx이거나 읽을 수 없는 것(키움 `Transient`·`Protocol`·`Unknown`, 한투 `Unknown`)도 같다. 같은 키로 다시 와도 다시 보내지 않는다.
   - 계좌 WSS가 끊겨 요청 작업이 중간에 멈추면 결과를 가린다. 보내기 전이면 장부에서 지워 그 키를 다시 쓸 수 있게 하고, 보내기 시작한 뒤면 `unknown`으로 닫는다.
 - **한투 키 고르기**: 키가 여럿이면 그 계좌로 조회에 성공해 확인된 키에만 주문과 체결통보 구독을 보낸다. 한투 키가 하나면 그 키로 보낸다.
-- **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 그래서 바이너리가 `with_audit(HttpAudit)`를 연결하기 전에는 스위치를 켤 수 없다(PR 15).
+- **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 실행 파일(`src/main.rs`)은 늘 `with_audit(HttpAudit)`를 연결하고, `TIKK_GW_API_URL`·`TIKK_GW_INTERNAL_TOKEN`이 없으면 뜨지 않는다.
+
+## 모으기 임대 실행(`accumulate.rs`)
+
+[ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대를 받는 내부 경로다. 브라우저 없이 `api` 예약기가 부른다.
+
+- `POST /internal/v1/accumulate/run`은 `Authorization: Bearer <내부 토큰>`이 맞아야 한다. 임대 수신 키·그 인증서·내부 토큰을 `Gateway::with_lease_runner`로 줄 때만 열리고, 아니면 `404`다. 금고는 `GET /v1/gateway-lease-key`(금고 출처 CORS)로 임대 수신 키 인증서를 받는다. `api` 예약기는 `TIKK_API_GATEWAY_INTERNAL_URL`(셀 기준 주소, `{cell}` 자리)에 경로를 붙여 부른다.
+- `POST /internal/v1/revoke`(`{account}`, 같은 내부 토큰)는 그 계정의 Actor를 유예 없이 끝낸다(`Cell::revoke`). `api`는 모으기 임대를 끄거나 바꾸거나 계정을 지울 때 저장소를 바꾸기 **전에** 부른다. 회수가 실패하면 `503 gateway_unavailable`로 답하고 임대·계정을 그대로 두어 다시 시도할 수 있다.
+- `api` 예약기는 한 계정의 같은 분 규칙을 차례로 보낸다. 셀은 한 계정의 연결을 동시에 하나만 받아(`Busy`) 겹쳐 보내면 뒤 규칙이 `rate_limited`로 거절되기 때문이다. 계정끼리는 최대 16개를 동시에 보낸다. 선점한 계획이 그 뒤 바뀐 규칙 범위를 벗어나면 새 계획으로 바꿔 보낸다.
+- 본문은 `AccumulateRunRequest`(계정, 셀, 기기 공개키, 임대 봉투, 서명된 규칙, 실행 계획, 실행일)다. 처리 순서:
+  1. 규칙 서명을 기기 공개키로 검증하고 키 지문이 규칙의 것과 같은지 본다(`bad_rule`). 만료됐으면 `rule_expired`.
+  2. 실행 계획이 규칙 범위 안인지 본다(`AccumulateRule::order_for`). 주문 방식이 맞고, 지정가와 기준가가 상한가 이하이고, 금액 기준이면 수량×단가가 회당 금액 이하, 수량 기준이면 회당 수량 이하다(`out_of_range`).
+  3. 임대 봉투(`LeaseToGateway`, 최대 90일)를 임대 수신 키로 연다. AAD는 요청의 계정과 **규칙에 서명한 기기 키 지문**이다. 그래서 다른 기기나 다른 계정의 봉투로는 열리지 않는다(`no_lease`). 봉투는 날마다 다시 열므로 재전송 표를 쓰지 않는다.
+  4. 봉투의 키로 그 계정의 Actor를 묶는다(`connect_keys`). 키가 같으면 있던 Actor에 다시 붙고, 임대가 바뀌어 키가 다르면 Actor를 새 키로 바꾼다. 임대는 `MarketClose`로 둔다. 브라우저의 수동 주문 스위치는 건드리지 않는다.
+  5. 멱등 키 `acc-<규칙 id>-<실행일>`로 기존 주문 경로(멱등 장부, 감사 의도·결과, 한도 창)를 탄다. 주문 허용은 Actor의 스위치가 아니라 봉투의 `orderAllowed`로 정하고, 꺼져 있으면 `order_switch_off`로 건너뛴다.
+- 답은 `AccumulateRunReply`(`accepted`, `skipped`, `refused`)다. 건너뛰면 증권사로 아무것도 보내지 않고 주문 의도 감사도 남기지 않는다.
 
 ## 앱 화면 쪽 연결(`web/src/gateway/`)
 
@@ -181,6 +203,6 @@
 
 ## 디스크와 로그
 
-- 크레이트 소스에 파일·환경 변수·표준 출력 쓰기가 없다(시험이 소스를 검사한다).
+- 라이브러리 소스에 파일·환경 변수·표준 출력 쓰기가 없다(시험이 소스를 검사한다). 예외는 실행 파일 `src/main.rs`뿐이다. 600 권한 env 파일 하나를 읽고, 키 도구(`new-seed`·`new-root`·`root-public`·`certify`)의 결과를 표준 출력에 쓴다. 셀을 띄운 뒤에는 쓰지 않는다.
 - 로그에는 셀 번호, Actor 수, 증권사, 오류 범주만 남긴다. 시험이 합성 앱키·시크릿·토큰 문자열이 로그와 `Debug` 출력에 0회 나오는지 본다.
-- 프로세스 제약(읽기 전용 루트, `PR_SET_DUMPABLE 0`, `RLIMIT_CORE 0`, seccomp, 셀마다 다른 OS 사용자)은 실행 파일을 만드는 PR 15에서 건다. 작업 공간이 `unsafe_code = "forbid"`라 `prctl`을 부르는 의존성을 그때 정한다.
+- 프로세스 제약은 systemd 유닛(`deploy/multiuser/tikk-gw@.service`)이 건다. 셀마다 `DynamicUser`로 OS 사용자가 다르고, `ProtectSystem=strict`(읽기 전용 루트), `LimitCORE=0`, `SystemCallFilter=@system-service`에서 `@debug`·`@privileged` 등을 뺀 seccomp, `ProtectProc=invisible`, `NoNewPrivileges`, `MemoryDenyWriteExecute`다. `PR_SET_DUMPABLE 0`은 따로 부르지 않는다. 셀 사용자의 다른 프로세스가 없어 같은 uid의 ptrace·`/proc/<pid>/mem` 접근이 생기지 않고 코어도 0이라서다(root는 어느 쪽이든 막지 못한다). 그래서 작업 공간의 `unsafe_code = "forbid"`를 그대로 둔다.

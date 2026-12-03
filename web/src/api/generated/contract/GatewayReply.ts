@@ -2,10 +2,12 @@
 import type { AccountBalance } from "./AccountBalance";
 import type { BuyingPower } from "./BuyingPower";
 import type { Fill } from "./Fill";
+import type { FillDay } from "./FillDay";
 import type { GatewayAccount } from "./GatewayAccount";
+import type { GatewayBar } from "./GatewayBar";
 import type { Holding } from "./Holding";
 import type { LeaseUntil } from "./LeaseUntil";
 import type { OpenOrder } from "./OpenOrder";
 import type { OrderNo } from "./OrderNo";
 
-export type GatewayReply = { "type": "balance", balance: AccountBalance, } | { "type": "holdings", items: Array<Holding>, } | { "type": "open_orders", items: Array<OpenOrder>, } | { "type": "order_accepted", orderNo: OrderNo, duplicate: boolean, } | { "type": "order_switch", enabled: boolean, } | { "type": "lease", until: LeaseUntil, } | { "type": "accounts", items: Array<GatewayAccount>, orderSwitch: boolean, } | { "type": "buying_power", power: BuyingPower, } | { "type": "fills", items: Array<Fill>, } | { "type": "done" };
+export type GatewayReply = { "type": "balance", balance: AccountBalance, } | { "type": "holdings", items: Array<Holding>, } | { "type": "open_orders", items: Array<OpenOrder>, } | { "type": "order_accepted", orderNo: OrderNo, duplicate: boolean, } | { "type": "order_switch", enabled: boolean, } | { "type": "lease", until: LeaseUntil, } | { "type": "accounts", items: Array<GatewayAccount>, orderSwitch: boolean, } | { "type": "buying_power", power: BuyingPower, } | { "type": "fills", items: Array<Fill>, } | { "type": "fills_range", days: Array<FillDay>, } | { "type": "bars", bars: Array<GatewayBar>, current: GatewayBar | null, next: string | null, unknownSymbol: boolean, } | { "type": "done" };

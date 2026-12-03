@@ -46,6 +46,27 @@ fn the_hoga_folders_are_absolute_and_come_with_the_shared_folder() {
 }
 
 #[test]
+fn the_gateway_internal_url_needs_the_internal_token_and_the_shared_folder() {
+    assert!(Settings::from_values(&values(&[])).unwrap().gateway_internal_url.is_none());
+    assert!(refusal(&[("TIKK_API_GATEWAY_INTERNAL_URL", "http://gw-{cell}:8443")]).contains("TIKK_API_GATEWAY_INTERNAL_URL"));
+}
+
+#[test]
+fn the_internal_token_and_vault_origin_come_from_the_env_file_values() {
+    const TOKEN: &str = "internal-token-internal-token-0123456789";
+    let settings = Settings::from_values(&values(&[
+        ("TIKK_API_SHARED_DIR", "/srv/shared"),
+        ("TIKK_API_INTERNAL_TOKEN", TOKEN),
+        ("TIKK_API_VAULT_ORIGIN", "https://vault.tikk.example"),
+        ("TIKK_API_GATEWAY_INTERNAL_URL", "http://127.0.0.1:8791"),
+    ]))
+    .unwrap();
+    assert_eq!(settings.config.internal_token.as_ref().map(|token| token.expose()), Some(TOKEN));
+    assert_eq!(settings.config.vault_origin.as_deref(), Some("https://vault.tikk.example"));
+    assert_eq!(settings.gateway_internal_url.as_deref(), Some("http://127.0.0.1:8791"));
+}
+
+#[test]
 fn the_query_pool_socket_comes_with_the_shared_folder_and_replaces_the_operator_key() {
     let shared = ("TIKK_API_SHARED_DIR", "/srv/shared");
     let socket = ("TIKK_API_QUERY_SOCKET", "/run/vally/query.sock");

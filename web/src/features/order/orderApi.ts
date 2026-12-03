@@ -13,7 +13,7 @@ import type { TradingOpenOrders } from "../../api/generated/TradingOpenOrders";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../../api/generated/OrdersMargin";
-import { ApiRequestError, getJson, putJson, sendJson } from "../../api/http";
+import { getJson, putJson, sendJson } from "../../api/http";
 import { gatewayRuntime } from "../../gateway/start";
 
 const ORDER_HEADERS = { "X-Vally-Order": "1" };
@@ -24,8 +24,6 @@ const accountQuery = (account: string | null, lead = "?"): string => (account ==
 const write = <T>(path: string, body: unknown): Promise<T> => sendJson<T>("POST", path, JSON.stringify(body), { headers: ORDER_HEADERS });
 
 const gateway = () => gatewayRuntime()?.orders ?? null;
-
-export const GATEWAY_NO_MARGIN_TEXT = "게이트웨이 연결에서는 미수 정책을 바꾸지 않습니다";
 
 export const placeOrder = (input: OrderPlaceInput) => gateway()?.place(input) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
 export const modifyOrder = (input: OrderModifyInput) => gateway()?.modify(input) ?? write<OrderCommand>(`${COMMANDS}/modify`, input);
@@ -42,4 +40,4 @@ export const fetchExecutions = (account: string | null, signal?: AbortSignal) =>
 export const fetchAccountNumber = (account: string | null, signal?: AbortSignal) => gateway()?.accountNumber(account) ?? getJson<TradingAccountNumber>(`/api/trading/account-number${accountQuery(account)}`, signal);
 
 export const putMarginPolicy = (policy: MarginPolicy, account: string | null) =>
-  gateway() ? Promise.reject(new ApiRequestError("not_prepared", GATEWAY_NO_MARGIN_TEXT, { reason: "unsupported" })) : putJson<OrdersMargin>("/api/system/orders/margin", account === null ? { policy } : { policy, account });
+  gateway()?.setMarginPolicy(policy, account) ?? putJson<OrdersMargin>("/api/system/orders/margin", account === null ? { policy } : { policy, account });

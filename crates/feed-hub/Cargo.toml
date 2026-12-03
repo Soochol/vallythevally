@@ -5,13 +5,17 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+service-env = { path = "../service-env" }
 axum = { version = "0.8", features = ["ws"] }
 contract = { path = "../contract" }
+feed-ingest = { path = "../feed-ingest" }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+server = { path = "../server", default-features = false }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net"] }
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "net", "test-util"] }

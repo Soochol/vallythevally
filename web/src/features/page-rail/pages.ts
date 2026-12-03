@@ -22,12 +22,6 @@ export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
 export const SHORTCUT_PAGES = RAIL_PAGES.filter((page) => page.id !== "workspace");
 
-export const visibleRailPages = (publicMode: boolean) =>
-  publicMode ? RAIL_PAGES.filter((page) => page.id !== "accumulate") : RAIL_PAGES;
-
-export const visibleShortcutPages = (publicMode: boolean) =>
-  publicMode ? SHORTCUT_PAGES.filter((page) => page.id !== "accumulate") : SHORTCUT_PAGES;
-
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 
 export function pageOfPath(pathname: string): PageId | null {

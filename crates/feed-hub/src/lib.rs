@@ -2,6 +2,7 @@ mod hub;
 mod outbox;
 mod server;
 mod stream;
+pub mod node;
 
 pub use hub::{ConnId, Hub, HubConfig, MAX_EPOCH};
 pub use outbox::{Outbound, Outbox};

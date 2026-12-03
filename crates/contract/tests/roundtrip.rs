@@ -320,7 +320,7 @@ fn ticket_requests_and_switches_have_fixed_signing_text() {
 
 #[test]
 fn gateway_messages_round_trip_as_json() {
-    let request = GatewayRequest { id: RequestId(4), call: GatewayCall::Order { order: place_order() } };
+    let request = GatewayRequest { id: RequestId(4), call: GatewayCall::Order { order: place_order(), cash_only: false } };
     let text = serde_json::to_string(&request).unwrap();
     assert_eq!(serde_json::from_str::<GatewayRequest>(&text).unwrap(), request);
     let calls = [
@@ -612,4 +612,103 @@ fn heatmap_themes_is_a_singleton_document_that_holds_the_largest_theme_set() {
     assert!(kind.accepts_id(SINGLETON_DOCUMENT_ID));
     assert!(!kind.accepts_id("other"));
     assert!(kind.body_limit() >= setup::HEATMAP_THEMES_LIMIT, "{} < {}", kind.body_limit(), setup::HEATMAP_THEMES_LIMIT);
+}
+
+fn accumulate_rule(id: &str) -> contract::accumulate::AccumulateRule {
+    use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId};
+    AccumulateRule {
+        id: AccumulateRuleId::parse(id).unwrap(),
+        target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() },
+        symbol: SymbolCode::parse("005930").unwrap(),
+        basis: AccumulateBasis::Amount { won: 100_000 },
+        cycle: AccumulateCycle::Weekly { weekdays: 0b10101 },
+        at_minute: 9 * 60 + 30,
+        order_kind: AccumulateOrderKind::LimitCurrent,
+        price_cap_won: Some(80_000),
+        expires_at_ms: 2_000,
+    }
+}
+
+#[test]
+fn an_accumulate_rule_signs_every_field_that_bounds_its_orders_and_checks_its_limits() {
+    use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateRuleError, MAX_ACCUMULATE_RULE_LIFETIME_MS, SignedAccumulateRule};
+    let rule = accumulate_rule("rule-0001");
+    assert_eq!(rule.signing_input(1_000), "tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\namount\n100000\nweekly\n21\n570\nlimit_current\n80000\n2000\n1000");
+    let monthly = contract::accumulate::AccumulateRule { basis: AccumulateBasis::Quantity { shares: 3 }, cycle: AccumulateCycle::Monthly { day: None }, price_cap_won: None, ..rule.clone() };
+    assert_eq!(monthly.signing_input(1_000), "tikk-accumulate-rule-v1\nrule-0001\nkiwoom\n1234567890\n005930\nquantity\n3\nmonthly\nlast\n570\nlimit_current\nnone\n2000\n1000");
+    assert_eq!(rule.check(1_000), Ok(()));
+    let broken = [
+        (contract::accumulate::AccumulateRule { basis: AccumulateBasis::Amount { won: 999 }, ..rule.clone() }, AccumulateRuleError::AmountOutOfRange),
+        (contract::accumulate::AccumulateRule { basis: AccumulateBasis::Quantity { shares: 0 }, ..rule.clone() }, AccumulateRuleError::QuantityOutOfRange),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Weekly { weekdays: 0 }, ..rule.clone() }, AccumulateRuleError::NoWeekday),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Weekly { weekdays: 0b10_0000 }, ..rule.clone() }, AccumulateRuleError::NoWeekday),
+        (contract::accumulate::AccumulateRule { cycle: AccumulateCycle::Monthly { day: Some(29) }, ..rule.clone() }, AccumulateRuleError::BadMonthDay),
+        (contract::accumulate::AccumulateRule { at_minute: 9 * 60, ..rule.clone() }, AccumulateRuleError::MinuteOutOfRange),
+        (contract::accumulate::AccumulateRule { price_cap_won: Some(0), ..rule.clone() }, AccumulateRuleError::ZeroPriceCap),
+        (contract::accumulate::AccumulateRule { expires_at_ms: 1_000, ..rule.clone() }, AccumulateRuleError::BadExpiry),
+        (contract::accumulate::AccumulateRule { expires_at_ms: 1_001 + MAX_ACCUMULATE_RULE_LIFETIME_MS, ..rule.clone() }, AccumulateRuleError::BadExpiry),
+    ];
+    for (rule, error) in broken {
+        assert_eq!(rule.check(1_000), Err(error), "{rule:?}");
+    }
+
+    let device = TestDevice::new();
+    let signed = SignedAccumulateRule { device_key: device.public_key().fingerprint(), signed_at_ms: 1_000, signature: device.sign(&rule.signing_input(1_000)), rule: rule.clone() };
+    assert_eq!(signed.verify(&device.public_key()), Ok(()));
+    assert_eq!(serde_json::from_value::<SignedAccumulateRule>(serde_json::to_value(&signed).unwrap()).unwrap(), signed);
+    let raised = SignedAccumulateRule { rule: contract::accumulate::AccumulateRule { basis: AccumulateBasis::Amount { won: 1_000_000 }, ..rule.clone() }, ..signed.clone() };
+    assert_eq!(raised.verify(&device.public_key()), Err(AccumulateRuleError::BadSignature));
+    assert_eq!(signed.verify(&TestDevice::new().public_key()), Err(AccumulateRuleError::UnknownDeviceKey));
+    assert!(rule.active_at(1_999) && !rule.active_at(2_000));
+}
+
+#[test]
+fn accumulate_rules_are_documents_keyed_by_rule_id() {
+    use contract::documents::DocumentKind;
+    let kind = DocumentKind::AccumulateRules;
+    assert_eq!(DocumentKind::parse("accumulate_rules"), Some(kind));
+    assert!(kind.accepts_id("rule-0001") && !kind.accepts_id("main") && !kind.accepts_id("bad id!"));
+    assert!(kind.body_limit() >= 2 * 1024);
+}
+
+#[test]
+fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allows() {
+    use contract::accumulate::{AccumulateBasis, AccumulateOrderKind, AccumulatePlan, AccumulateSkip};
+    use contract::envelope::LEASE_MAX_LIFETIME_SECS;
+    let lease = SealedEnvelope { purpose: SealPurpose::LeaseToGateway, recipient: RecipientKeyId(1), expires_at: 1_000 + LEASE_MAX_LIFETIME_SECS, nonce: EnvelopeNonce::from_bytes([1; 16]), enc: [0; contract::envelope::HPKE_ENC_BYTES], ciphertext: vec![1] };
+    assert_eq!(lease.check(SealPurpose::LeaseToGateway, 1_000), Ok(()));
+    assert_eq!(SealedEnvelope { expires_at: 1_001 + LEASE_MAX_LIFETIME_SECS, ..lease.clone() }.check(SealPurpose::LeaseToGateway, 1_000), Err(EnvelopeError::LifetimeTooLong));
+    assert_eq!(SealedEnvelope { purpose: SealPurpose::KeysToGateway, expires_at: 1_000 + ENVELOPE_MAX_LIFETIME_SECS + 1, ..lease.clone() }.check(SealPurpose::KeysToGateway, 1_000), Err(EnvelopeError::LifetimeTooLong));
+    assert_eq!(SealedEnvelope::from_bytes(&lease.to_bytes().unwrap()).unwrap().purpose, SealPurpose::LeaseToGateway);
+
+    let rule = accumulate_rule("rule-0001");
+    let plan = |quantity: u32, price: u32| AccumulatePlan { quantity, price: OrderPrice::Limit { price }, reference_price_won: u64::from(price), venue: OrderVenue::Krx };
+    assert!(matches!(rule.order_for(&plan(1, 80_000)), Ok(OrderCommand::Place { quantity: 1, side: OrderSide::Buy, .. })));
+    for bad in [plan(2, 60_000), plan(1, 80_001), plan(0, 70_000), AccumulatePlan { price: OrderPrice::Market, ..plan(1, 70_000) }, AccumulatePlan { reference_price_won: 90_000, ..plan(1, 70_000) }] {
+        assert_eq!(rule.order_for(&bad), Err(AccumulateSkip::OutOfRange), "{bad:?}");
+    }
+    let market = contract::accumulate::AccumulateRule { order_kind: AccumulateOrderKind::Market, basis: AccumulateBasis::Quantity { shares: 3 }, price_cap_won: None, ..rule.clone() };
+    assert!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(3, 70_000) }).is_ok());
+    assert_eq!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(4, 70_000) }), Err(AccumulateSkip::OutOfRange));
+    assert_eq!(rule.run_key("20261118").unwrap().as_str(), "acc-rule-0001-20261118");
+}
+
+#[test]
+fn extreme_rule_times_are_refused_without_overflow() {
+    use contract::accumulate::{AccumulateRule, AccumulateRuleError};
+    let rule = accumulate_rule("rule-0002");
+    for (expires_at_ms, signed_at_ms) in [(i64::MAX, i64::MIN), (i64::MAX, 0), (i64::MAX, -1), (2_000, i64::MIN), (i64::MIN, i64::MAX)] {
+        assert_eq!(AccumulateRule { expires_at_ms, ..rule.clone() }.check(signed_at_ms), Err(AccumulateRuleError::BadExpiry), "{expires_at_ms} {signed_at_ms}");
+    }
+}
+
+#[test]
+fn a_lease_bundle_holds_the_same_keys_a_vault_bundle_would() {
+    use contract::accumulate::LeaseBundle;
+    assert!(LeaseBundle { keys: vec![key("synthetic-a")], order_allowed: true }.valid());
+    assert!(!LeaseBundle { keys: vec![key("synthetic-a"), key("synthetic-a")], order_allowed: true }.valid(), "같은 키 두 번");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { label: String::new(), ..key("synthetic-b") }], order_allowed: true }.valid(), "빈 이름");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { app_secret: SecretText::new(String::new()), ..key("synthetic-c") }], order_allowed: true }.valid(), "빈 시크릿");
+    assert!(!LeaseBundle { keys: vec![BrokerKey { hts_id: Some("ID".into()), ..key("synthetic-d") }], order_allowed: true }.valid(), "키움 키에 HTS ID");
+    assert!(!LeaseBundle { keys: Vec::new(), order_allowed: true }.valid());
 }

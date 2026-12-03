@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, pageOfPath, pathOfPage, visibleRailPages, visibleShortcutPages } from "./pages";
+import { ALL_PAGES, pageOfPath, pathOfPage, RAIL_PAGES, SHORTCUT_PAGES } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/")).toBe("workspace");
@@ -24,9 +24,7 @@ test("모든 페이지는 자기 주소로 돌아온다", () => {
   for (const page of ALL_PAGES) expect(pageOfPath(pathOfPage(page.id))).toBe(page.id);
 });
 
-test("공개 모드에서는 모으기 페이지가 레일과 바로가기에서 빠진다", () => {
-  expect(visibleRailPages(false).some((page) => page.id === "accumulate")).toBe(true);
-  expect(visibleRailPages(true).some((page) => page.id === "accumulate")).toBe(false);
-  expect(visibleShortcutPages(false).some((page) => page.id === "accumulate")).toBe(true);
-  expect(visibleShortcutPages(true).some((page) => page.id === "accumulate")).toBe(false);
+test("모으기 페이지는 공개 모드에서도 레일과 바로가기에 있다", () => {
+  expect(RAIL_PAGES.some((page) => page.id === "accumulate")).toBe(true);
+  expect(SHORTCUT_PAGES.some((page) => page.id === "accumulate")).toBe(true);
 });

@@ -6,11 +6,34 @@ import { gatewayRuntime } from "../gateway/start";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
+import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { VaultSyncControls } from "./VaultSyncControls";
+import { endLease } from "../public-mode/accumulate";
+
+export const END_LEASE_ATTEMPTS = 3;
+
+export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), detach: () => Promise<unknown> | undefined = () => gatewayRuntime()?.client.call({ type: "detach" })): Promise<boolean> {
+  void detach()?.catch(() => undefined);
+  for (let attempt = 1; attempt <= END_LEASE_ATTEMPTS; attempt++) {
+    try {
+      await end();
+      return true;
+    } catch {
+      if (attempt < END_LEASE_ATTEMPTS) await pause(attempt * 1000);
+    }
+  }
+  return false;
+}
 import type { VaultLocation } from "./config";
 
 const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
-const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
+  cancelled: "금고에서 취소했습니다.",
+  wrong_password: "동기화 비밀번호가 맞지 않습니다. 서버에는 아무것도 보내지 않았습니다.",
+  weak_kdf: "보안 하한보다 약하게 암호화된 묶음이라 풀지 않았습니다.",
+  bad_blob: "서버의 금고 묶음을 읽지 못했습니다.",
+  bad_lease: "임대 기간이 맞지 않습니다.",
   no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
   not_signed_in: "금고가 로그인 상태를 확인하지 못해 키를 보내지 않았습니다.",
@@ -43,11 +66,19 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const onMessage = (event: MessageEvent) => client.receive(event);
     window.addEventListener("message", onMessage);
     const stop = client.onReady(setStatus);
+    const stopRemoved = client.onKeyRemoved((next) => {
+      setStatus(next);
+      void endActorAndLease().then((ended) => {
+        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 모으기 임대의 '임대 끄기'를 다시 눌러 주세요.");
+        return queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY });
+      });
+    });
     return () => {
       window.removeEventListener("message", onMessage);
       stop();
+      stopRemoved();
     };
-  }, [client]);
+  }, [client, queryClient]);
 
   const connect = async () => {
     setBusy(true);
@@ -85,6 +116,8 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
         </p>
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
+      <LeaseControls client={client} signer={signer} ready={status !== null} />
+      <VaultSyncControls client={client} signer={signer} ready={status !== null} onStatus={setStatus} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateLeaseGrant, AccumulateLeaseView, AccumulateOrderKind, AccumulatePlan, AccumulateRunRecord, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
 use contract::audit::*;
 use contract::documents::*;
 use contract::envelope::*;
@@ -10,6 +11,7 @@ use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
 use contract::ticket::*;
+use contract::vault_blob::{VaultBlob, VaultBlobConflict, VaultBlobDelete, VaultBlobPut, VaultBlobView, VaultKdf};
 use contract::{Broker, SymbolCode};
 use ts_rs::TS;
 
@@ -118,6 +120,28 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<AuditEntry>(),
         generated::<AuditRecord>(),
         generated::<AuditPage>(),
+        generated::<AccumulateRuleId>(),
+        generated::<AccumulateBasis>(),
+        generated::<AccumulateCycle>(),
+        generated::<AccumulateOrderKind>(),
+        generated::<AccumulateRule>(),
+        generated::<SignedAccumulateRule>(),
+        generated::<AccumulatePlan>(),
+        generated::<AccumulateSkip>(),
+        generated::<AccumulateRunRequest>(),
+        generated::<AccumulateRunReply>(),
+        generated::<AccumulateLeaseGrant>(),
+        generated::<AccumulateLeaseView>(),
+        generated::<AccumulateRunRecord>(),
+        generated::<FillDay>(),
+        generated::<VaultKdf>(),
+        generated::<VaultBlob>(),
+        generated::<VaultBlobView>(),
+        generated::<VaultBlobConflict>(),
+        generated::<VaultBlobPut>(),
+        generated::<VaultBlobDelete>(),
+        generated::<BarVenue>(),
+        generated::<GatewayBar>(),
     ]
 }
 

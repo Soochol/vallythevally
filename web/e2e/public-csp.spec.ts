@@ -5,6 +5,7 @@ import { seedHeatmapThemes, HEATMAP_TABLE } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./screener-harness";
 import { openScreener, panel } from "./screener-page";
+import { appContentSecurityPolicy } from "../src/vault/headers";
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const POLICY_FILE = path.resolve("../crates/server/src/public/csp.txt");
@@ -15,8 +16,8 @@ declare global {
   }
 }
 
-async function enforcePolicy(page: Page) {
-  const policy = (await readFile(POLICY_FILE, "utf8")).trim();
+async function enforcePolicy(page: Page, shape: (policy: string) => string = (policy) => policy) {
+  const policy = shape((await readFile(POLICY_FILE, "utf8")).trim());
   await page.route("**/*", async (route) => {
     if (route.request().resourceType() !== "document") return route.fallback();
     const response = await route.fetch();
@@ -94,5 +95,15 @@ test("히트맵 페이지는 정책 위반 없이 돈다", async ({ page, scenar
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toBeVisible();
+  await csp.expectNoViolations();
+});
+
+test("여러 사용자 운영 앱 정책(금고·게이트웨이 출처 추가)으로도 로그인 뒤 작업 공간이 위반 없이 돈다", async ({ page, scenario }) => {
+  const csp = await enforcePolicy(page, (policy) => appContentSecurityPolicy(policy, "wss://rt.tikk.test", "https://gw.tikk.test", "https://vault.tikk.test"));
+  scenario.publicMode.enable(SESSION);
+  await page.goto("/");
+  await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: "단축키" })).toBeVisible();
   await csp.expectNoViolations();
 });

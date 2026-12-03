@@ -22,10 +22,11 @@ pub enum DocumentKind {
     Drawings,
     Settings,
     HeatmapThemes,
+    AccumulateRules,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 6] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes];
+    pub const ALL: [DocumentKind; 7] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::AccumulateRules];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -35,6 +36,7 @@ impl DocumentKind {
             DocumentKind::Drawings => "drawings",
             DocumentKind::Settings => "settings",
             DocumentKind::HeatmapThemes => "heatmap_themes",
+            DocumentKind::AccumulateRules => "accumulate_rules",
         }
     }
 
@@ -50,6 +52,7 @@ impl DocumentKind {
             DocumentKind::Drawings => 1024 * 1024,
             DocumentKind::Settings => 64 * 1024,
             DocumentKind::HeatmapThemes => 160 * 1024,
+            DocumentKind::AccumulateRules => 4 * 1024,
         }
     }
 
@@ -58,6 +61,7 @@ impl DocumentKind {
             DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings | DocumentKind::HeatmapThemes => id == SINGLETON_DOCUMENT_ID,
             DocumentKind::Layouts => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
             DocumentKind::Drawings => SymbolCode::parse(id).is_ok(),
+            DocumentKind::AccumulateRules => crate::accumulate::AccumulateRuleId::parse(id).is_ok(),
         }
     }
 }

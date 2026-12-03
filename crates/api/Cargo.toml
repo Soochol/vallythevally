@@ -12,9 +12,11 @@ name = "tikk-api"
 path = "src/main.rs"
 
 [dependencies]
+service-env = { path = "../service-env" }
 axum = "0.8"
 base64 = "0.22"
 contract = { path = "../contract" }
+domain = { path = "../domain" }
 futures-util = "0.3"
 getrandom = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "query", "form", "json"] }
@@ -30,7 +32,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
 
 [dev-dependencies]
-domain = { path = "../domain" }
 tempfile = "3"
 account-server = { path = "../account-server", features = ["fake-idp"] }
 ring = "0.17"

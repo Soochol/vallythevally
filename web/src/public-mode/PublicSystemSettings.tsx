@@ -8,15 +8,20 @@ import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuConte
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
 import type { SystemMenuId } from "../features/system-settings/menus";
 import { useSelectionStore } from "../stores/selection";
+import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
+import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 import "../features/system-settings/system-settings.css";
 
-type PublicMenuId = Extract<SystemMenuId, "hotkeys" | "collector" | "account">;
+type PublicMenuId = Extract<SystemMenuId, "hotkeys" | "collector" | "account" | "kiwoom">;
+
+const vault = readVaultLocation();
 
 const MENUS: readonly { id: PublicMenuId; label: string; icon: ReactNode }[] = [
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon /> },
   { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} /> },
   { id: "account", label: "계정", icon: <UserIcon /> },
+  { id: "kiwoom", label: "증권사 · 계좌", icon: <UserIcon /> },
 ];
 
 export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
@@ -24,7 +29,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const ids = useId();
   const collector = collectorAllowed(useCollectorAccess());
-  const menus = MENUS.filter((m) => m.id !== "collector" || collector);
+  const menus = MENUS.filter((m) => (m.id !== "collector" || collector) && (m.id !== "kiwoom" || vault !== null));
   const [selected, setSelected] = useState<PublicMenuId>(() => MENUS.find((m) => m.id === menu)?.id ?? "hotkeys");
   const [view, setView] = useState<"list" | "content">(() => (menu !== null ? "content" : "list"));
   const title = useRef<HTMLHeadingElement>(null);
@@ -88,7 +93,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
-              {current.id === "collector" ? <CollectorBoard /> : current.id === "account" ? <PublicAccountMenu /> : <HotkeysMenuContent />}
+              {current.id === "collector" ? <CollectorBoard /> : current.id === "account" ? <PublicAccountMenu /> : current.id === "kiwoom" && vault ? <KeyConnectPanel vault={vault} /> : <HotkeysMenuContent />}
             </div>
           </section>
         )}

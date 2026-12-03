@@ -141,13 +141,7 @@ pub fn parse_internal_token(value: &str) -> Result<Secret, ConfigError> {
 }
 
 pub fn parse_vault_origin(value: &str) -> Result<String, ConfigError> {
-    let url = Url::parse(value).map_err(|_| ConfigError("금고 출처를 읽을 수 없습니다".into()))?;
-    let allowed = url.scheme() == "https" || (url.scheme() == "http" && is_loopback_ip(&url));
-    let origin = url.origin().ascii_serialization();
-    if !allowed || origin != value {
-        return Err(ConfigError("금고 출처는 경로 없는 https 출처여야 합니다(예: https://vault.tikk.trading)".into()));
-    }
-    Ok(origin)
+    service_env::parse_origin(value).ok_or_else(|| ConfigError("금고 출처는 경로 없는 https 출처여야 합니다(예: https://vault.tikk.trading)".into()))
 }
 
 pub const GOOGLE_AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";

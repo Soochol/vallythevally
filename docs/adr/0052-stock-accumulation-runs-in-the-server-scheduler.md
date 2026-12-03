@@ -94,3 +94,4 @@
 - **거래정지 사전 판독 범위.** 키움이 시세 공급원일 때 종목 목록(`ka10099`)의 `auditInfo`에서 파싱한 `ExcludeKind::TradingHalted`가 `SymbolDirectory::screener_listing()`에 남는다. 실행기는 이 목록으로 장 시작 전부터 걸린 거래정지 종목을 사전 스킵(`halted`, 텔레그램 알림)한다.
 - **사전 판독 한계.** `ka10099` 목록은 서버 기동과 매일 07:45에 갱신되며, 키움 단건 시세(`ka10001`)·실시간 체결이나 한투 종목 마스터·현재가 조회(`FHKST01010100`)에는 장중 거래정지 플래그가 없다(한투는 `screener_listing`도 채우지 않는다). 따라서 장중에 새로 걸린 거래정지나 한투 시세 공급원 환경의 거래정지는 사전 판독할 수 없고, 실주문 발주 단계(PR 4)의 증권사 거절 응답으로 가린다.
 
+여러 사용자 서비스에서는 공개 모드에도 모으기를 연다. 규칙은 서명된 `accumulate_rules` 문서이고 실행은 여러 날 임대로 한다([ADR 0065](0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)).

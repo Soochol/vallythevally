@@ -148,6 +148,21 @@ describe("게이트웨이 연결 워커", () => {
     expect(a.ticketAsks()).toBe(3);
   });
 
+  test("Actor가 없다는 답 뒤에도 키 삭제의 detach는 다시 붙어 게이트웨이에 보낸다", () => {
+    const { hub, sockets, ticket } = harness();
+    const a = new Tab();
+    hub.receive(a, { type: "state", visible: true, watches: [] });
+    hub.receive(a, { type: "call", callId: 1, call: { type: "accounts" } });
+    ticket(a);
+    sockets[0]!.on.close(NOT_CONNECTED_CLOSE);
+    expect(hub.linkState()).toBe("no_keys");
+    hub.receive(a, { type: "call", callId: 2, call: { type: "detach" } });
+    expect(a.ticketAsks()).toBe(2);
+    ticket(a);
+    sockets[1]!.greet();
+    expect(sockets[1]!.sent.map((r) => r.call.type)).toEqual(["detach"]);
+  });
+
   test("보낸 뒤 끊긴 요청은 답 없음으로 돌려주고, 다시 붙으면 구독을 다시 보낸다", () => {
     const { hub, advance, open } = harness();
     const a = new Tab();

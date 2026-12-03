@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
+use crate::accumulate::{AccumulateRuleId, AccumulateRunReply};
 use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
@@ -89,6 +90,11 @@ pub enum AuditEvent {
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
     VaultSync { action: VaultSyncAction },
     TicketRefused { audience: Audience },
+    AccumulateLease {
+        #[ts(type = "number | null")]
+        expires_at_ms: Option<i64>,
+    },
+    AccumulateRun { rule_id: AccumulateRuleId, run_date: String, reply: AccumulateRunReply },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

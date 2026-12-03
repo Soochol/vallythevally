@@ -1,6 +1,8 @@
 import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
 
-type Pending = (reply: Extract<VaultReply, { type: "result" | "failed" }>) => void;
+type Answer = Extract<VaultReply, { type: "result" | "failed" | "leased" | "sync_sealed" }>;
+
+type Pending = (reply: Answer) => void;
 
 export interface VaultWindow {
   postMessage(message: unknown, targetOrigin: string): void;
@@ -10,6 +12,7 @@ export class VaultClient {
   private next = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly changeWatchers = new Set<(status: VaultStatus) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -25,11 +28,20 @@ export class VaultClient {
       for (const watcher of this.readyWatchers) watcher(reply.status);
       return;
     }
-    if (reply.type !== "result" && reply.type !== "failed") return;
+    if (reply.type === "changed") {
+      for (const watcher of this.changeWatchers) watcher(reply.status);
+      return;
+    }
+    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed") return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     this.pending.delete(reply.id);
     pending(reply);
+  }
+
+  onKeyRemoved(watcher: (status: VaultStatus) => void): () => void {
+    this.changeWatchers.add(watcher);
+    return () => this.changeWatchers.delete(watcher);
   }
 
   onReady(watcher: (status: VaultStatus) => void): () => void {
@@ -37,7 +49,7 @@ export class VaultClient {
     return () => this.readyWatchers.delete(watcher);
   }
 
-  request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Extract<VaultReply, { type: "result" | "failed" }>> {
+  request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
     const target = this.target();
     if (!target) return Promise.reject(new Error("금고 창이 없다"));
     const id = this.next++;

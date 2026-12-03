@@ -1,7 +1,8 @@
-use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -251,8 +252,176 @@ impl PgStore {
         })
     }
 
-    pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
-        let advanced = sqlx::query("UPDATE sessions SET last_ticket_signed_at_ms = $1 WHERE token_hash = $2 AND last_ticket_signed_at_ms < $1")
+    pub async fn register_device_key(&self, account: AccountId, key: DevicePublicKey, at_ms: i64) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, fingerprint) DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(key.fingerprint().as_bytes().as_slice())
+            .bind(key.as_bytes().as_slice())
+            .bind(at_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
+        let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT public_key FROM device_keys WHERE account_id = $1 AND fingerprint = $2")
+            .bind(account.as_bytes().as_slice())
+            .bind(fingerprint.as_bytes().as_slice())
+            .fetch_optional(&self.pool)
+            .await?;
+        stored.map(|bytes| DevicePublicKey::parse(&bytes).ok_or_else(|| corrupt("device_keys.public_key"))).transpose()
+    }
+
+    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id) DO UPDATE SET device_key = EXCLUDED.device_key, envelope = EXCLUDED.envelope, expires_at_ms = EXCLUDED.expires_at_ms, granted_at_ms = EXCLUDED.granted_at_ms")
+            .bind(account.as_bytes().as_slice())
+            .bind(lease.device_key.as_bytes().as_slice())
+            .bind(&lease.envelope)
+            .bind(lease.expires_at_ms)
+            .bind(lease.granted_at_ms)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn vault_blob(&self, account: AccountId) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
+        let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        row.as_ref().map(vault_blob_view).transpose()
+    }
+
+    pub async fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: contract::vault_blob::VaultBlob, at_ms: i64) -> Result<VaultBlobWrite, sqlx::Error> {
+        let version = i64::try_from(blob.version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let body = serde_json::to_value(&blob).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let id = account.as_bytes().as_slice();
+        let written = if read == 0 {
+            sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO NOTHING")
+                .bind(id)
+                .bind(version)
+                .bind(body)
+                .bind(at_ms)
+                .execute(&self.pool)
+                .await?
+        } else {
+            sqlx::query("UPDATE vault_blobs SET version = $2, blob = $3, updated_at_ms = $4 WHERE account_id = $1 AND version = $5").bind(id).bind(version).bind(body).bind(at_ms).bind(read).execute(&self.pool).await?
+        };
+        if written.rows_affected() == 1 {
+            return Ok(VaultBlobWrite::Written);
+        }
+        let mut connection = self.pool.acquire().await?;
+        Ok(VaultBlobWrite::Conflict(vault_blob_in(&mut connection, id).await?))
+    }
+
+    pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
+        let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let id = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
+        let deleted = sqlx::query("DELETE FROM vault_blobs WHERE account_id = $1 AND version = $2").bind(id).bind(read).execute(&mut *transaction).await?.rows_affected();
+        let outcome = if deleted == 1 { VaultBlobWrite::Written } else { VaultBlobWrite::Conflict(vault_blob_in(&mut transaction, id).await?) };
+        transaction.commit().await?;
+        Ok(outcome)
+    }
+
+    pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
+        Ok(sqlx::query("SELECT count(*) AS rows FROM vault_blobs").fetch_one(&self.pool).await?.get("rows"))
+    }
+
+    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
+        let row = sqlx::query("SELECT device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        row.map(|row| {
+            let device_key: Vec<u8> = row.get("device_key");
+            let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
+            Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
+        })
+        .transpose()
+    }
+
+    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
+        Ok(sqlx::query("DELETE FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&self.pool).await?.rows_affected() == 1)
+    }
+
+    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
+        let reply = serde_json::to_value(&record.reply).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let inserted = sqlx::query("INSERT INTO accumulate_runs (account_id, rule_id, run_date, at_ms, reply) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(record.rule_id.as_str())
+            .bind(&record.run_date)
+            .bind(record.at_ms)
+            .bind(reply)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(inserted == 1)
+    }
+
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+        let plan: Option<serde_json::Value> = sqlx::query_scalar("SELECT plan FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
+        plan.map(|plan| serde_json::from_value(plan).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
+        let encode = |plan| serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)));
+        let (body, stale) = (encode(plan)?, stale.map(encode).transpose()?);
+        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms WHERE accumulate_claims.plan = $6")
+            .bind(account.as_bytes().as_slice())
+            .bind(rule_id)
+            .bind(run_date)
+            .bind(body)
+            .bind(at_ms)
+            .bind(stale)
+            .execute(&self.pool)
+            .await?;
+        self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)
+    }
+
+    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
+        Ok(found.is_some())
+    }
+
+    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
+        let rows = sqlx::query("SELECT rule_id, run_date, at_ms, reply FROM accumulate_runs WHERE account_id = $1 ORDER BY at_ms DESC, rule_id DESC LIMIT $2")
+            .bind(account.as_bytes().as_slice())
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let rule_id: String = row.get("rule_id");
+                let reply: serde_json::Value = row.get("reply");
+                Ok(AccumulateRunRecord {
+                    rule_id: contract::accumulate::AccumulateRuleId::parse(&rule_id).map_err(|_| corrupt("accumulate_runs.rule_id"))?,
+                    run_date: row.get("run_date"),
+                    at_ms: row.get("at_ms"),
+                    reply: serde_json::from_value(reply).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
+        let query = format!("SELECT account_id, {DOCUMENT_COLUMNS} FROM documents WHERE kind = $1 AND NOT deleted ORDER BY account_id, id");
+        let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(kind.wire_name()).fetch_all(&self.pool).await?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let owner: Vec<u8> = row.get("account_id");
+                let id: String = row.get("id");
+                let document = owner.try_into().ok().map(AccountId::from_bytes).zip(loaded(row));
+                if document.is_none() {
+                    tracing::error!(kind = kind.wire_name(), id, "읽지 못하는 문서 행이라 예약 실행에서 뺐다");
+                }
+                document.map(|(owner, row)| (owner, row.stored()))
+            })
+            .collect())
+    }
+
+    pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
+        let statement = match mark {
+            SignatureMark::Ticket => "UPDATE sessions SET last_ticket_signed_at_ms = $1 WHERE token_hash = $2 AND last_ticket_signed_at_ms < $1",
+            SignatureMark::Vault => "UPDATE sessions SET last_vault_signed_at_ms = $1 WHERE token_hash = $2 AND last_vault_signed_at_ms < $1",
+        };
+        let advanced = sqlx::query(statement)
             .bind(signed_at_ms)
             .bind(sha256(session))
             .execute(&self.pool)
@@ -269,6 +438,11 @@ impl PgStore {
     pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
         sqlx::query("DELETE FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).execute(&self.pool).await?;
         Ok(())
+    }
+
+    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
+        let cell: Option<i32> = sqlx::query_scalar("SELECT cell FROM account_cells WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        cell.map(|cell| u16::try_from(cell).map(CellId).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
     }
 
     pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {
@@ -427,4 +601,19 @@ impl PgStore {
             .rows_affected();
         Ok(claimed == 1)
     }
+}
+
+fn corrupt(column: &'static str) -> sqlx::Error {
+    sqlx::Error::Decode(format!("{column} 값을 읽지 못했다").into())
+}
+
+fn vault_blob_view(row: &PgRow) -> Result<contract::vault_blob::VaultBlobView, sqlx::Error> {
+    let blob: serde_json::Value = row.get("blob");
+    let blob = serde_json::from_value(blob).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    Ok(contract::vault_blob::VaultBlobView { blob, updated_at_ms: row.get("updated_at_ms") })
+}
+
+async fn vault_blob_in(connection: &mut sqlx::PgConnection, account: &[u8]) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
+    let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account).fetch_optional(connection).await?;
+    row.as_ref().map(vault_blob_view).transpose()
 }

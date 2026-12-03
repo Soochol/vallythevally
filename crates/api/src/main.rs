@@ -1,32 +1,12 @@
 use api::clock::SystemClock;
-use api::settings::{Settings, StoreSetting, parse_env_file};
+use api::settings::{Settings, StoreSetting};
 use api::store::Store;
 use contract::ticket::TicketSigner;
-use std::collections::HashMap;
-use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-fn read_values() -> Result<HashMap<String, String>, String> {
-    let mut values = HashMap::new();
-    if let Some(path) = std::env::var_os("TIKK_API_ENV_FILE") {
-        values.extend(parse_env_file(&read_private_file(Path::new(&path))?));
-    }
-    values.extend(std::env::vars().filter(|(key, _)| key.starts_with("TIKK_API_")));
-    Ok(values)
-}
-
-fn read_private_file(path: &Path) -> Result<String, String> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path).map_err(|error| format!("env 파일을 읽지 못했다: {error}"))?.permissions().mode();
-    if mode & 0o077 != 0 {
-        return Err("env 파일 권한이 다른 사용자에게 열려 있다(600으로 줄여야 한다)".into());
-    }
-    std::fs::read_to_string(path).map_err(|error| format!("env 파일을 읽지 못했다: {error}"))
-}
-
 async fn run() -> Result<(), String> {
-    let settings = Settings::from_values(&read_values()?).map_err(|error| error.to_string())?;
+    let settings = Settings::from_values(&service_env::load_values("TIKK_API_ENV_FILE", "TIKK_API_")?).map_err(|error| error.to_string())?;
     let store = match &settings.store {
         StoreSetting::Postgres(url) => Store::postgres(url.expose()).await.map_err(|error| format!("Postgres에 붙지 못했다: {error}"))?,
         StoreSetting::Memory => Store::memory(),
@@ -44,14 +24,29 @@ async fn run() -> Result<(), String> {
             Some(reads)
         }
     };
-    let app = api::router_with_reads(settings.config.clone(), store, signer, Arc::new(SystemClock), reads);
+    let gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>> = match (settings.gateway_internal_url.clone(), settings.config.internal_token.as_ref()) {
+        (Some(url), Some(token)) => Some(Arc::new(api::accumulate::HttpGateway::new(url, token.expose().to_owned()).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?)),
+        _ => None,
+    };
+    if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {
+        let scheduler = api::accumulate::AccumulateScheduler {
+            store: store.clone(),
+            market: Arc::new(api::accumulate::ReadsMarket(reads)),
+            gateway,
+            clock: Arc::new(SystemClock),
+            cells: settings.config.cells,
+        };
+        api::accumulate::spawn(Arc::new(scheduler));
+        tracing::info!("모으기 예약 실행을 켰다");
+    }
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let app = api::router_with_shutdown(settings.config.clone(), store, signer, Arc::new(SystemClock), reads, gateway, shutdown);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
-    axum::serve(listener, app).with_graceful_shutdown(shutdown()).await.map_err(|error| error.to_string())
-}
-
-async fn shutdown() {
-    let _ = tokio::signal::ctrl_c().await;
+    axum::serve(listener, app).with_graceful_shutdown(async move {
+        service_env::shutdown_signal().await;
+        let _ = stop.send(true);
+    }).await.map_err(|error| error.to_string())
 }
 
 #[tokio::main]

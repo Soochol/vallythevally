@@ -3,7 +3,7 @@ import type { AccumulateOutcome } from "../../api/generated/AccumulateOutcome";
 import type { AccumulateRule } from "../../api/generated/AccumulateRule";
 import type { AccumulateRun } from "../../api/generated/AccumulateRun";
 import { ApiRequestError } from "../../api/http";
-import { PublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { PublicAccumulatePage } from "./PublicAccumulatePage";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -338,7 +338,7 @@ export function AccumulatePage() {
     <PageFrame title="주식 모으기" hideLinkColorPicker>
       <div className="acc-page" data-testid="accumulate-page">
         {publicMode ? (
-          <PublicUnavailable />
+          <PublicAccumulatePage />
         ) : overviewQuery.isPending ? (
           <Skeleton label="주식 모으기 데이터를 불러오는 중" rows={6} />
         ) : overviewQuery.isError || overview === undefined ? (
