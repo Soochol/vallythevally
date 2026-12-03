@@ -11,7 +11,7 @@ import { parsePlacement } from "../layout/placement";
 import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
 import { isRanking } from "../features/ranking/rankingShape";
 import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
-import { alignLinks, DEFAULT_LAYOUT, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isWatchView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { parseWatchlists } from "../lib/watchlist";
@@ -66,7 +66,7 @@ const PINNABLE_KINDS: readonly WindowKind[] = ["trades", "book", "program", "bro
 
 function isDraftWindow(w: unknown): w is LayoutWindow {
   if (!isFields(w) || typeof w.id !== "string" || !WINDOW_ID.test(w.id) || !DRAFT_LINKS.includes(w.link) || !isWindowKind(w.kind)) return false;
-  if (w.kind === "watchlist") return absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES);
+  if (w.kind === "watchlist") return (absent(w.list) || isId(w.list, MAX_WATCHLIST_ID_BYTES)) && (absent(w.view) || isWatchView(w.view));
   if (w.kind === "screener") return absent(w.screen) || isId(w.screen, MAX_SCREEN_ID_BYTES);
   if (PINNABLE_KINDS.includes(w.kind) && !isPin(w.symbol)) return false;
   if (w.kind === "brokers") {
@@ -193,8 +193,10 @@ function restoreWindow(raw: LayoutWindow): WindowState {
   switch (raw.kind) {
     case "order":
       return { ...base, kind: raw.kind, venue: raw.venue, ...optional("symbol", raw.symbol) };
-    case "watchlist":
-      return { ...base, kind: raw.kind, ...optional("list", raw.list) };
+    case "watchlist": {
+      const view = normalizeWatchView(raw.view);
+      return { ...base, kind: raw.kind, ...optional("list", raw.list), ...(view ? { view } : {}) };
+    }
     case "screener":
       return { ...base, kind: raw.kind, ...optional("screen", raw.screen) };
     case "trades":

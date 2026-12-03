@@ -2466,6 +2466,109 @@ pub enum BrokerCards {
     Numbers,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum WatchArrange {
+    #[default]
+    Flow,
+    Board,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, TS)]
+#[ts(export, type = r#"1 | 2 | 3 | 4 | "auto""#)]
+pub enum WatchColumnCount {
+    #[default]
+    One,
+    Two,
+    Three,
+    Four,
+    Auto,
+}
+
+impl Serialize for WatchColumnCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::One => serializer.serialize_u8(1),
+            Self::Two => serializer.serialize_u8(2),
+            Self::Three => serializer.serialize_u8(3),
+            Self::Four => serializer.serialize_u8(4),
+            Self::Auto => serializer.serialize_str("auto"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for WatchColumnCount {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct WatchColumnCountVisitor;
+
+        impl serde::de::Visitor<'_> for WatchColumnCountVisitor {
+            type Value = WatchColumnCount;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("1, 2, 3, 4, or \"auto\"")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                match v {
+                    1 => Ok(WatchColumnCount::One),
+                    2 => Ok(WatchColumnCount::Two),
+                    3 => Ok(WatchColumnCount::Three),
+                    4 => Ok(WatchColumnCount::Four),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Unsigned(v), &self)),
+                }
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                match v {
+                    1 => Ok(WatchColumnCount::One),
+                    2 => Ok(WatchColumnCount::Two),
+                    3 => Ok(WatchColumnCount::Three),
+                    4 => Ok(WatchColumnCount::Four),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Signed(v), &self)),
+                }
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                match v {
+                    "auto" => Ok(WatchColumnCount::Auto),
+                    _ => Err(E::invalid_value(serde::de::Unexpected::Str(v), &self)),
+                }
+            }
+        }
+
+        deserializer.deserialize_any(WatchColumnCountVisitor)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct WatchView {
+    pub arrange: WatchArrange,
+    pub columns: WatchColumnCount,
+}
+
+impl WatchView {
+    pub const DEFAULT: Self = Self { arrange: WatchArrange::Flow, columns: WatchColumnCount::One };
+
+    pub const fn is_default(self) -> bool {
+        matches!(self, Self { arrange: WatchArrange::Flow, columns: WatchColumnCount::One })
+    }
+
+    pub const fn normalized(self) -> Option<Self> {
+        if self.is_default() { None } else { Some(self) }
+    }
+}
+
+fn is_default_watch_view(view: &Option<WatchView>) -> bool {
+    view.is_none_or(WatchView::is_default)
+}
+
+fn deserialize_watch_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<WatchView>, D::Error> {
+    Ok(Option::<WatchView>::deserialize(deserializer)?.and_then(WatchView::normalized))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -2579,6 +2682,9 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         list: Option<String>,
+        #[serde(default, deserialize_with = "deserialize_watch_view", skip_serializing_if = "is_default_watch_view")]
+        #[ts(optional)]
+        view: Option<WatchView>,
     },
     Screener {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4321,7 +4427,7 @@ mod tests {
         let WindowContent::Chart { feed, chart_settings, .. } = &layout.windows[0].content else { panic!("{:?}", layout.windows[0]) };
         assert_eq!(feed.0, domain::Feed::Stock(domain::StockCode::parse("005930").unwrap(), domain::Venue::Nxt));
         assert_eq!(*chart_settings, json!({"v": 1, "future": [1, 2]}));
-        assert_eq!(layout.windows[1].content, WindowContent::Watchlist { list: None });
+        assert_eq!(layout.windows[1].content, WindowContent::Watchlist { list: None, view: None });
         assert_eq!(layout.revision, Revision(1_794_152_040_123), "Date.now() 크기의 ms도 정확히 받는다");
         let mut expected = body.clone();
         expected["sync"] = json!({"crosshair": true, "scroll": false, "crosshairScope": "all"});
