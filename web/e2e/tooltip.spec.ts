@@ -27,17 +27,17 @@ test("마우스를 올린 단추는 툴팁이 뜨기 전 지연 동안에도 접
   const description = descriptionReader(await page.context().newCDPSession(page));
   const search = searchButton(page);
   const tip = page.getByRole("tooltip");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await search.hover();
   await expect(search).not.toHaveAttribute("title");
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.clock.runFor(400);
-  await expect(tip).toHaveText("종목 검색/ 또는 Ctrl+K");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 / 또는 Ctrl+K");
+  await expect(tip).toHaveText("종목 검색/");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 /");
 });
 
 test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근 가능한 설명은 포인터가 떠날 때까지 남는다", async ({ page }) => {
@@ -47,15 +47,15 @@ test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근
   const tip = page.getByRole("tooltip");
 
   await search.hover();
-  await expect(tip).toHaveText("종목 검색/ 또는 Ctrl+K");
+  await expect(tip).toHaveText("종목 검색/");
   await page.keyboard.press("Shift");
   await expect(tip).toHaveCount(0);
   await expect(search).not.toHaveAttribute("title");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.mouse.move(AWAY.x, AWAY.y);
-  await expect(search).toHaveAttribute("title", "종목 검색 (/ 또는 Ctrl+K)");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
+  await expect(search).toHaveAttribute("title", "종목 검색 (/)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 });
 
 test("글자와 같은 title은 마우스를 올린 동안에도 접근 가능한 설명으로 덧붙지 않는다", async ({ page }) => {

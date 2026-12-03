@@ -1,0 +1,176 @@
+// @vitest-environment happy-dom
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { windowId } from "../../layout/kinds";
+import { resetActiveWindow, touchWindow } from "../../stores/activeWindow";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import { SearchDialog } from "./SearchDialog";
+
+const SAMSUNG: SymbolInfo = { code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true };
+const HYNIX: SymbolInfo = { code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true };
+const NAVER: SymbolInfo = { code: "035420", name: "NAVER", market: "kospi", kind: "common", nxtEnabled: false };
+const CATALOG: readonly SymbolInfo[] = [SAMSUNG, HYNIX, NAVER];
+
+function stubSearchFetch() {
+  stubFetch(({ pathname, url }) => {
+    if (pathname === "/api/symbols") {
+      const q = (url.searchParams.get("q") ?? "").toUpperCase();
+      return {
+        body: CATALOG.filter(
+          (info) => info.code.toUpperCase().includes(q) || info.name.toUpperCase().includes(q),
+        ),
+      };
+    }
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: [] };
+  });
+}
+
+const CONNECTED_LINK: KiwoomLinkStatus = {
+  environment: "mock",
+  keySource: "file",
+  appKeyTail: null,
+  credentialId: null,
+  state: "connected",
+  problem: null,
+  message: "",
+  retryAt: null,
+  needsAcknowledgement: false,
+  step: null,
+  tokenExpiresAt: null,
+  realtimeRegistered: null,
+  symbolCount: null,
+  registeredIp: null,
+  atStart: null,
+};
+
+function resetStores() {
+  useLayoutStore.setState({
+    layout: structuredClone(DEFAULT_LAYOUT),
+    lockedWindows: [],
+    lastUsedLink: "a",
+    groupSymbols: { a: "005930" },
+  });
+  useSelectionStore.setState({ activeCell: windowId("cell-0"), dialog: null, toast: null });
+  useUiStore.getState().setHotkeys({});
+  useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
+  resetActiveWindow();
+  touchWindow(windowId("cell-0"));
+}
+
+describe("SearchDialog", () => {
+  beforeEach(() => {
+    resetStores();
+    stubSearchFetch();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  resetDomAfterEach();
+
+  it("변경 대상 바 없이 현재 활성 창의 기본 대상(연동 그룹)에 종목을 연다", async () => {
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: s.layout.windows.map((w) => (w.id === "cell-0" && w.kind === "chart" ? { ...w, link: "b" } : w)),
+      },
+      groupSymbols: { ...s.groupSymbols, b: "005930" },
+    }));
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    expect(screen.queryByTestId("search-target-bar")).toBeNull();
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    expect(fireEvent.keyDown(input, { key: "Tab" })).toBe(true);
+    fireEvent.change(input, { target: { value: "000660" } });
+
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /000660/ }));
+    const state = useLayoutStore.getState();
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("000660");
+    expect(state.groupSymbols.b).toBe("000660");
+    client.clear();
+  });
+
+  it("미연동 활성 창이면 해당 창만 변경한다", async () => {
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: [
+          ...s.layout.windows,
+          { id: windowId("cell-1"), link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: chartWindow(s.layout, windowId("cell-0")).chartSettings },
+        ],
+      },
+    }));
+    touchWindow(windowId("cell-1"));
+    useSelectionStore.setState({ activeCell: windowId("cell-1") });
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.change(input, { target: { value: "035420" } });
+
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /035420/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /035420/ }));
+    const state = useLayoutStore.getState();
+    expect(chartWindow(state.layout, windowId("cell-1")).symbol).toBe("035420");
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("IDX:001");
+    client.clear();
+  });
+
+  it("종목 고정 상태인 활성 창에서는 잠금 경고 배너를 보이고 고정 해제 후 변경하면 잠금을 풀고 종목을 연다", async () => {
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: [
+          ...s.layout.windows.map((w) => (w.id === "cell-0" && w.kind === "chart" ? { ...w, link: "a" as const, symbol: "005930" } : w)),
+          { id: windowId("cell-1"), link: "a", kind: "chart", symbol: "035420", venue: "combined", period: "D", chartSettings: chartWindow(s.layout, windowId("cell-0")).chartSettings },
+        ],
+      },
+      lockedWindows: [windowId("cell-1")],
+    }));
+    touchWindow(windowId("cell-1"));
+    useSelectionStore.setState({ activeCell: windowId("cell-1") });
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    const warning = screen.getByTestId("search-lock-warning");
+    expect(warning.textContent).toContain("종목 고정 상태입니다");
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.click(screen.getByRole("button", { name: "고정 해제 후 변경" }));
+    expect(screen.queryByTestId("search-lock-warning")).toBeNull();
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: "000660" } });
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /000660/ }));
+    const state = useLayoutStore.getState();
+    expect(isWindowLocked(chartWindow(state.layout, windowId("cell-1")), state.lockedWindows)).toBe(false);
+    expect(chartWindow(state.layout, windowId("cell-1")).symbol).toBe("000660");
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("000660");
+    client.clear();
+  });
+});
