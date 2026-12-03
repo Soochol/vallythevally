@@ -1532,3 +1532,62 @@ test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을
   expect(chartWindow(state().layout, windowId("a1")).symbol).toBe("IDX:001");
   expect(chartWindow(state().layout, windowId("a2")).symbol).toBe("035420");
 });
+
+test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 view 필드를 생략한다", () => {
+  state().openWindow("watchlist");
+  state().setWindowList(windowId("watchlist"), "L-반도체");
+  const find = (id: string) => state().layout.windows.find((w) => w.id === id)!;
+
+  const initialRevision = state().revision;
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
+  state().setWindowWatchView(windowId("watchlist"), null);
+  expect(state().revision).toBe(initialRevision);
+  expect(find("watchlist")).toEqual({ id: "watchlist", link: null, kind: "watchlist", list: "L-반도체" });
+  expect("view" in find("watchlist")).toBe(false);
+
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 4 });
+  expect(state().revision).toBe(initialRevision + 1);
+  expect(find("watchlist")).toEqual({
+    id: "watchlist",
+    link: null,
+    kind: "watchlist",
+    list: "L-반도체",
+    view: { arrange: "flow", columns: 4 },
+  });
+  expect(find("watchlist-2")).toEqual({ id: "watchlist-2", link: "a", kind: "watchlist" });
+
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 4 });
+  expect(state().revision).toBe(initialRevision + 1);
+
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: "auto" });
+  expect(find("watchlist")).toEqual({
+    id: "watchlist",
+    link: null,
+    kind: "watchlist",
+    list: "L-반도체",
+    view: { arrange: "board", columns: "auto" },
+  });
+
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: 1 });
+  expect(find("watchlist")).toEqual({
+    id: "watchlist",
+    link: null,
+    kind: "watchlist",
+    list: "L-반도체",
+    view: { arrange: "board", columns: 1 },
+  });
+
+  const copiedId = state().duplicateWindow(windowId("watchlist"))!;
+  expect(find(copiedId)).toMatchObject({ kind: "watchlist", list: "L-반도체", view: { arrange: "board", columns: 1 } });
+  state().setWindowWatchView(copiedId, { arrange: "flow", columns: 2 });
+  expect(find("watchlist")).toMatchObject({ view: { arrange: "board", columns: 1 } });
+
+  state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
+  expect(find("watchlist")).toEqual({ id: "watchlist", link: null, kind: "watchlist", list: "L-반도체" });
+  expect("view" in find("watchlist")).toBe(false);
+
+  const beforeNoop = state().revision;
+  state().setWindowWatchView(windowId("screener"), { arrange: "flow", columns: 3 });
+  state().setWindowWatchView(windowId("missing"), { arrange: "flow", columns: 3 });
+  expect(state().revision).toBe(beforeNoop);
+});
