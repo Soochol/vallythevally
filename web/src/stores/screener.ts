@@ -44,6 +44,10 @@ interface ScreenerState {
   resetColumns(): void;
   setShowBars(show: boolean): void;
   run(screen: Screen): Promise<void>;
+  beginLivePoll(screen: Screen): void;
+  recordLiveResult(screen: Screen, result: ScreenerResult): void;
+  recordLiveError(screen: Screen, error: ApiRequestError): void;
+  clearLiveFailure(screen: Screen): void;
   cancelAutoRerun(): void;
   seeStatus(status: ScreenerStatus): void;
 }
@@ -115,6 +119,51 @@ export const useScreenerStore = create<ScreenerState>()((set, get) => {
     resetColumns: () => set({ extraColumns: [], hiddenAutoColumns: [], showBars: true }),
     setShowBars: (showBars) => set({ showBars }),
     cancelAutoRerun: () => set((s) => (s.autoRerunScreenId === null && s.autoRerunTarget === null ? s : { autoRerunScreenId: null, autoRerunTarget: null })),
+    beginLivePoll: (screen) => {
+      const snapshot = structuredClone(screen);
+      const key = screenKey(snapshot);
+      set((s) => {
+        const existing = matching(s.runs[snapshot.id], key);
+        if (existing?.kind === "done") return s;
+        return {
+          runs: { ...s.runs, [snapshot.id]: { kind: "running", screen: snapshot, key, shown: completedRun(existing) } },
+          autoRerunScreenId: null,
+          autoRerunTarget: null,
+        };
+      });
+    },
+    recordLiveResult: (screen, result) => {
+      const snapshot = structuredClone(screen);
+      const key = screenKey(snapshot);
+      set((s) => ({
+        runs: { ...s.runs, [snapshot.id]: { kind: "done", screen: snapshot, key, result, storeVersion: s.storeVersion } },
+        autoRerunScreenId: s.autoRerunScreenId === snapshot.id ? null : s.autoRerunScreenId,
+        autoRerunTarget: s.autoRerunScreenId === snapshot.id ? null : s.autoRerunTarget,
+      }));
+    },
+    recordLiveError: (screen, error) => {
+      const snapshot = structuredClone(screen);
+      const key = screenKey(snapshot);
+      set((s) => {
+        const shown = completedRun(matching(s.runs[snapshot.id], key));
+        const armed = error.reason === "refetch_started";
+        return {
+          runs: { ...s.runs, [snapshot.id]: { kind: "failed", screen: snapshot, key, shown, error } },
+          autoRerunScreenId: armed ? snapshot.id : s.autoRerunScreenId === snapshot.id ? null : s.autoRerunScreenId,
+          autoRerunTarget: s.autoRerunScreenId === snapshot.id ? null : s.autoRerunTarget,
+        };
+      });
+    },
+    clearLiveFailure: (screen) => {
+      const key = screenKey(screen);
+      set((s) => {
+        const current = matching(s.runs[screen.id], key);
+        if (current?.kind !== "failed" || current.shown === null) return s;
+        return {
+          runs: { ...s.runs, [screen.id]: { kind: "done", screen: current.screen, key, ...current.shown } },
+        };
+      });
+    },
     run: async (screen) => {
       const snapshot = structuredClone(screen);
       const key = screenKey(snapshot);

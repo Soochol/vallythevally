@@ -4,7 +4,9 @@ import type { ApiErrorReason } from "../src/api/generated/ApiErrorReason.ts";
 import type { Condition } from "../src/api/generated/Condition.ts";
 import type { ExcludeKind } from "../src/api/generated/ExcludeKind.ts";
 import type { KstDate } from "../src/api/generated/KstDate.ts";
+import type { LiveCadence } from "../src/api/generated/LiveCadence.ts";
 import type { Screen } from "../src/api/generated/Screen.ts";
+import type { ScreenerLive } from "../src/api/generated/ScreenerLive.ts";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult.ts";
 import type { ScreenerRow } from "../src/api/generated/ScreenerRow.ts";
 import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus.ts";
@@ -32,7 +34,9 @@ const BACKFILL_MS_PER_STOCK = 400;
 const FAILING_SHARE = 0.4;
 const BEHIND_DAYS = 2;
 const ONE_PAGE_DAYS = 600;
+const OPEN_HOUR_KST = 8;
 const CLOSE_HOUR_KST = 20;
+const LIVE_BUCKET_MS = 30_000;
 const BARS_PER_YEAR: Record<ScreenPeriod, number> = { D: 250, W: 52, M: 12 };
 const DAYS_PER_BAR: Record<ScreenPeriod, number> = { D: 1, W: 5, M: 21 };
 const EXCLUDED_KIND: Partial<Record<ExcludeKind, SymbolKind>> = { etf: "etf", preferred: "preferred", reit: "reit", etn: "etn", infrastructure: "infrastructure", mutual_fund: "mutualFund" };
@@ -200,6 +204,31 @@ export function createScreener(scenario: FakeScreenerScenario, clock: () => numb
       const needDay = needDayAt(now);
       if (lastDay === null || lastDay < needDay) return fail(409, "screener_not_ready", `저장소에 ${needDay} 자료가 없습니다. 업데이트하세요`, "missing_day");
       return ok(resultOf(body, lastDay, historyDone));
+    },
+    live(body: unknown): Reply {
+      if (!isObject(body) || !isScreen(body.screen) || (body.known !== undefined && body.known !== null && typeof body.known !== "string")) {
+        return fail(400, "bad_request", "자동 갱신 본문이 아닙니다");
+      }
+      const now = clock();
+      const update = advance(now);
+      if (update?.error === null && update.phase === "recent") return fail(409, "screener_not_ready", "최근 관측일을 채우는 중이라 실행할 수 없습니다", "updating");
+      const needDay = needDayAt(now);
+      if (lastDay === null || lastDay < needDay) return fail(409, "screener_not_ready", `저장소에 ${needDay} 자료가 없습니다. 업데이트하세요`, "missing_day");
+      const kstHour = new Date(now + KST_MS).getUTCHours();
+      const marketOpen = isObservationDay(kstToday(now)) && kstHour >= OPEN_HOUR_KST && kstHour < CLOSE_HOUR_KST;
+      const cadence: LiveCadence = marketOpen ? "snapshot" : "closed";
+      const bucket = marketOpen ? Math.floor(now / LIVE_BUCKET_MS) : 0;
+      const nextCheckAt = marketOpen ? Math.floor(((bucket + 1) * LIVE_BUCKET_MS) / 1000) + 1 : null;
+      const dataPart = seedOf(`${lastDay}:${historyDone}:${bucket}`).toString(16).padStart(16, "0");
+      const known = typeof body.known === "string" ? body.known : null;
+      if (known !== null && known.startsWith(`${dataPart}.`)) {
+        return ok({ token: known, cadence, nextCheckAt, result: null } satisfies ScreenerLive);
+      }
+      const result = resultOf(body.screen, lastDay, historyDone);
+      const rowsPart = seedOf(JSON.stringify(result.rows)).toString(16).padStart(16, "0");
+      const token = `${dataPart}.${rowsPart}`;
+      const unchangedRows = known !== null && known.endsWith(`.${rowsPart}`);
+      return ok({ token, cadence, nextCheckAt, result: unchangedRows ? null : result } satisfies ScreenerLive);
     },
   };
 }

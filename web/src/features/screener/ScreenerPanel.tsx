@@ -48,13 +48,15 @@ import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore 
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "./useScreenerStatusHooks";
-import { ChevronIcon, CloseIcon, EmptyBoxIcon, InfoIcon, MoreIcon, PenIcon, PlayIcon, PlusIcon, SearchIcon, SpinnerIcon, WarningIcon } from "../icons";
+import { ChevronIcon, CloseIcon, EmptyBoxIcon, InfoIcon, MoreIcon, PenIcon, PlusIcon, SearchIcon, SpinnerIcon, WarningIcon } from "../icons";
 import { OVERLAY_GAP, placeOverlay } from "../overlay/position";
 import { Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { DataAgeNote } from "../data-age/DataAgeNote";
+import { LiveControl, LiveStatusLine } from "./LiveControl";
+import { type LivePhase, useScreenerLive } from "./useScreenerLive";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useFitted } from "../list/useFitted";
@@ -199,13 +201,41 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     if (unlinked) setLocalSelected(code);
     void openResultInCell(queryClient, code, id);
   }, [queryClient, id, unlinked]);
-  const execute = () => {
-    void screenEditing.run().then((outcome) => {
-      if (outcome.kind === "invalid" && desktop) setEditing(true);
-      else if (outcome.kind === "invalid") toast(FIX_INVALID);
-      else if (outcome.kind === "failed") toast(outcome.message);
-    });
-  };
+  const { refresh: refreshStatus } = useUpdateCommands();
+  const live = useScreenerLive({
+    screen,
+    dirty: isDirty,
+    status,
+    onStatusRefresh: () => refreshStatus(),
+  });
+  const startLive = useCallback(() => {
+    if (!chosen || chosen.saving) return;
+    if (!chosen.runnable.ok) {
+      void screenEditing.run();
+      if (desktop) setEditing(true);
+      else toast(FIX_INVALID);
+      return;
+    }
+    if (!status || block !== null) return;
+    live.start(chosen.screen);
+  }, [live, chosen, screenEditing, status, block, desktop]);
+  const toggleLive = useCallback(() => {
+    if (live.active) {
+      live.stop();
+      return;
+    }
+    startLive();
+  }, [live, startLive]);
+  const runBlocked = !status || block !== null;
+  const runDisabled = chosen ? runBlocked || chosen.saving || !chosen.runnable.ok : true;
+  const desktopRunControl = chosen ? (
+    <LiveControl
+      phase={live.phase}
+      disabled={runDisabled}
+      title={runBlocked ? "자료 상태를 확인한 뒤 실행하세요" : undefined}
+      onToggle={toggleLive}
+    />
+  ) : null;
   const createInPanel = () => {
     screenEditing.create();
     setEditing(true);
@@ -218,7 +248,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   };
   const createScreen = desktop ? createInPanel : () => createInDialog(screenEditing, id);
   useMountedWindow(id);
-  useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: execute }, () => ownsKeys(id));
+  useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: toggleLive }, () => ownsKeys(id));
   useEffect(() => dropPendingOpen, []);
   const band = status !== undefined && showsUpdateBand(status);
   const offline = useFeedBeforeConnect() !== null;
@@ -238,9 +268,9 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={!status || block !== null} menu={(screenItems) => <PanelMenu screen={screen} rows={filteredRows} status={status} lead={screenItems} />} editing={editing} onEditingChange={setEditing} onRun={execute} />
+            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} menu={(screenItems) => <PanelMenu screen={screen} rows={filteredRows} status={status} lead={screenItems} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
           ) : chosen ? (
-            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={filteredRows} onRun={execute} />
+            <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={block} status={status} rows={filteredRows} livePhase={live.phase} onRun={toggleLive} />
           ) : (
             <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line bg-[var(--strip-bg,var(--surface))] pl-3 pr-1.5 phone:h-[52px]">
               <h2 className="text-b font-[700]">스크리너</h2>
@@ -251,7 +281,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
-            <Results windowId={id} screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
+            <Results windowId={id} screen={screen} run={run} livePhase={live.phase} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={startLive} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
@@ -305,6 +335,7 @@ interface HeaderProps {
   block: RunBlock | null;
   status: ScreenerStatus | undefined;
   rows: readonly ScreenerRow[];
+  livePhase: LivePhase;
   onRun(): void;
 }
 
@@ -322,9 +353,8 @@ function runHint(block: RunBlock | null, status: ScreenerStatus | undefined): Re
   return "실행할 때 KRX 최신 자료를 수집합니다";
 }
 
-function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, onRun }: HeaderProps) {
+function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status, rows, livePhase, onRun }: HeaderProps) {
   const { screen } = chosen;
-  const running = chosen.run?.kind === "running";
   return (
     <header className="flex-none border-b border-line px-3 pb-3 pt-2">
       <div className="flex items-center gap-1">
@@ -338,18 +368,13 @@ function ScreenHeader({ windowId, screenEditing, chosen, entries, block, status,
         <PanelMenu screen={screen} rows={rows} status={status} />
       </div>
       <div className="mt-2.5 flex items-center gap-2.5">
-        <button
-          type="button"
-          className="btn-primary flex h-8 flex-none items-center gap-1.5 px-4 text-s disabled:cursor-not-allowed disabled:opacity-40 phone:h-11 phone:min-w-11"
-          disabled={!status || block !== null || running}
-          aria-label={running ? "실행 중" : "실행"}
-          title="실행 (Ctrl+↵)"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-          onClick={onRun}
-        >
-          {running ? <SpinnerIcon /> : <PlayIcon />}
-          {running ? "실행 중" : "실행"}<kbd className="ml-1 text-xs phone:hidden">Ctrl+↵</kbd>
-        </button>
+        <LiveControl
+          phase={livePhase}
+          disabled={!status || block !== null || chosen.saving || !chosen.runnable.ok}
+          showShortcut
+          compact={false}
+          onToggle={onRun}
+        />
         <span className="min-w-0 text-xs leading-[1.4] text-text-2">{runHint(block, status)}</span>
       </div>
     </header>
@@ -534,6 +559,7 @@ interface ResultsProps {
   windowId: WindowId | null;
   screen: Screen;
   run: ScreenRun | null;
+  livePhase: LivePhase;
   rows: readonly ScreenerRow[];
   filteredRows: readonly ScreenerRow[];
   filter: ResultFilterState;
@@ -547,7 +573,7 @@ interface ResultsProps {
   onOpenInCell(code: SymbolCode): void;
 }
 
-function Results({ windowId, screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+function Results({ windowId, screen, run, livePhase, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -621,13 +647,19 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
   if (result) return (
     <>
       {renderFailureBanner()}
-      <ResultList windowId={windowId} screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList windowId={windowId} screen={screen} result={result} livePhase={livePhase} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
+  const topLiveStatus = livePhase.kind !== "idle" && livePhase.kind !== "polling" ? (
+    <div className="flex flex-none items-center border-b border-line px-3 py-1">
+      <LiveStatusLine phase={livePhase} />
+    </div>
+  ) : null;
   if (failure) {
     if (reason === "refetch_started") {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {topLiveStatus}
           <StatePanel title="수정 이력 업데이트를 자동으로 시작했습니다" tone="info">
             {message}
           </StatePanel>
@@ -637,6 +669,7 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
     if (reason === "refetch_in_progress") {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {topLiveStatus}
           <StatePanel title="수정 이력 업데이트가 진행 중입니다" tone="info" action={<RetryButton disabled onClick={onRun} />}>
             {message}
           </StatePanel>
@@ -646,6 +679,7 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
     if (reason === "refetch_required") {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {topLiveStatus}
           <StatePanel
             title="확정 이력 확인이 필요합니다"
             tone="warning"
@@ -668,6 +702,7 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
     }
     return (
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {topLiveStatus}
         <StatePanel title="실행하지 못했습니다" tone="danger" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
           결과 없음. {message}
         </StatePanel>
@@ -676,7 +711,7 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
   }
   if (run?.kind === "running") return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
-  return <div className="min-h-0 flex-1 overflow-y-auto"><StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel></div>;
+  return <div className="min-h-0 flex-1 overflow-y-auto">{topLiveStatus}<StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel></div>;
 }
 
 function FirstRun({ universe }: { universe: number | null }) {
@@ -748,7 +783,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
   );
 }
 
-function ResultList({ windowId, screen, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ windowId, screen, result, livePhase, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
@@ -771,14 +806,15 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
   const hasPersistentMismatch = refetch !== undefined && refetch.persistentMismatchCount > 0;
   const cannotRecheck = offline || needsKiwoom || publicMode || isUpdating(status);
   const recheckTitle = publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined;
+  const dimOnManualRun = running && livePhase.kind === "idle";
   return (
-    <section ref={sectionRef} aria-label="결과" aria-busy={running} className={`flex min-h-0 flex-1 flex-col ${running ? "opacity-50" : ""}`}>
+    <section ref={sectionRef} aria-label="결과" aria-busy={running || livePhase.kind === "polling"} className={`flex min-h-0 flex-1 flex-col ${dimOnManualRun ? "opacity-50" : ""}`}>
       <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s phone:h-auto phone:min-h-11">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(rows.length)}종목</span> · {dayLabel(result.asOf, result.asOf)} 기준
         </span>
         <span className="min-w-0 flex-1 truncate text-right">
-          <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
+          {livePhase.kind === "idle" ? <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" /> : <LiveStatusLine phase={livePhase} />}
         </span>
         {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={hiddenExtra} />}
         <ResultInfo result={result} refetch={refetch} />
