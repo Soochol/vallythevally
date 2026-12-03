@@ -261,7 +261,7 @@ impl Link {
         let has_token = loop {
             match self.decide(acknowledged, epoch)? {
                 Decision::Done(state) => return Ok(state),
-                Decision::WaitUntil(until) => self.0.engine.sleep_until_or_aborted(&self.0.clock, until, epoch).await?,
+                Decision::WaitUntil(until) => self.wait_for_issue_interval(until, epoch).await?,
                 Decision::Proceed { has_token } => break has_token,
             }
         };
@@ -295,6 +295,14 @@ impl Link {
             self.start_screener_update();
         }
         Ok(outcome)
+    }
+
+    async fn wait_for_issue_interval(&self, until: KstTime, epoch: u64) -> Result<(), Stale> {
+        tokio::select! {
+            res = self.0.engine.sleep_until_or_aborted(&self.0.clock, until, epoch) => return res,
+            () = self.0.rest.auth().wait_until_usable(&self.0.clock) => {}
+        }
+        if self.0.engine.aborted(epoch) { Err(Stale) } else { Ok(()) }
     }
 
     fn decide(&self, acknowledged: bool, epoch: u64) -> Result<Decision, Stale> {
