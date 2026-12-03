@@ -172,7 +172,7 @@ pub(crate) struct ProgramSplit {
 impl ProgramSplit {
     pub(crate) async fn answer(&self, account: Option<AccountId>, q: &HashMap<String, String>, mut request: Request<Body>) -> Response {
         if server::micro_series::asks_for_daily_program(q)
-            && let Some(answered) = answered_by_kiwoom(self.query.answer(account, request.uri()).await).await
+            && let Some(answered) = answered_by_kiwoom(self.query.answer(account, request.uri()).await)
         {
             return answered;
         }
@@ -181,15 +181,7 @@ impl ProgramSplit {
     }
 }
 
-async fn answered_by_kiwoom(response: Response) -> Option<Response> {
-    if response.status().is_server_error() {
-        return None;
-    }
-    if !response.status().is_success() {
-        return Some(response);
-    }
-    let (parts, body) = response.into_parts();
-    let bytes = axum::body::to_bytes(body, usize::MAX).await.ok()?;
-    let ready = serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|page| page["state"] == "ready");
-    ready.then(|| Response::from_parts(parts, Body::from(bytes)))
+fn answered_by_kiwoom(mut response: Response) -> Option<Response> {
+    let from_kiwoom = response.status().is_success() && response.headers_mut().remove(server::micro_series::ANSWERED_BY_KIWOOM).is_some();
+    from_kiwoom.then_some(response)
 }

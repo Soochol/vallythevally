@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, Query, State};
-use axum::response::Json;
+use axum::http::HeaderName;
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
 use domain::{KstDate, KstTime, Period, StockCode, Symbol, TimeOfDay};
@@ -992,6 +993,22 @@ pub fn routes_split_for<H: CollectedHost>() -> SplitRoutes<H> {
     }
 }
 
+pub const ANSWERED_BY_KIWOOM: HeaderName = HeaderName::from_static("x-tikk-answered-by-kiwoom");
+
+enum ProgramAnswer {
+    FromKiwoom(ProgramSeriesPage),
+    Local(ProgramSeriesPage),
+}
+
+impl IntoResponse for ProgramAnswer {
+    fn into_response(self) -> Response {
+        match self {
+            ProgramAnswer::FromKiwoom(page) => ([(ANSWERED_BY_KIWOOM, "1")], Json(page)).into_response(),
+            ProgramAnswer::Local(page) => Json(page).into_response(),
+        }
+    }
+}
+
 pub fn asks_for_daily_program(q: &HashMap<String, String>) -> bool {
     q.get("period").and_then(|raw| Period::parse(raw).ok()).is_some_and(|period| period_seconds(period).is_none())
 }
@@ -1594,13 +1611,13 @@ async fn volume_profile<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): 
     .await
 }
 
-async fn program_series<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<ProgramSeriesPage>, H::Failure> {
+async fn program_series<H: CollectedHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<MicroSeriesCache>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<ProgramAnswer, H::Failure> {
     st.answer(async {
         let st = st.as_ref();
         let query = parse_program_query(&code, &q, st.source_budget().collected_days(MAX_RANGE_DAYS))?;
         match query.period {
             ProgramPeriod::Intraday { period, period_secs } => {
-                program_series_intraday(st, &cache, MicroQuery { stock: query.stock, period, period_secs, from: query.from, to: query.to }).await
+                program_series_intraday(st, &cache, MicroQuery { stock: query.stock, period, period_secs, from: query.from, to: query.to }).await.map(|Json(page)| ProgramAnswer::Local(page))
             }
             ProgramPeriod::DailyOrHigher(period) => {
                 program_series_daily(st, &cache, query.stock, period, query.from, query.to).await
@@ -1714,7 +1731,7 @@ async fn program_series_daily<H: CollectedHost>(
     period: Period,
     from: Option<i64>,
     to: Option<i64>,
-) -> Result<Json<ProgramSeriesPage>, ApiFailure> {
+) -> Result<ProgramAnswer, ApiFailure> {
     let paths = st.collector_paths();
     let paths_active = paths_enabled(&paths);
     let (from_date, to_date) = daily_date_bounds(period, from, to);
@@ -1752,7 +1769,7 @@ async fn program_series_daily<H: CollectedHost>(
                         st.services().daily_program.mark_exhausted(snapshot.ticket, stock, fetch_range, today, now);
                     }
                     Err(err) if is_fallback_source_error(&err) => {
-                        return program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await;
+                        return program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await.map(|Json(page)| ProgramAnswer::Local(page));
                     }
                     Err(err) => {
                         return Err(Lookup::ProgramDaily.failure(BarError::from(err), now));
@@ -1779,14 +1796,14 @@ async fn program_series_daily<H: CollectedHost>(
         }
         let inputs: Vec<DailyProgramInput> = by_day.into_values().collect();
         let points = rollup_program_daily_bars(&inputs, period);
-        return Ok(Json(ProgramSeriesPage {
+        return Ok(ProgramAnswer::FromKiwoom(ProgramSeriesPage {
             symbol: symbol_code(stock),
             period: period.into(),
             state: MicroSeriesState::Ready,
             points,
         }));
     }
-    program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await
+    program_series_daily_fallback(st, cache, DailyFallbackQuery { paths, stock, period, from_date, to_date, now }).await.map(|Json(page)| ProgramAnswer::Local(page))
 }
 
 async fn program_series_daily_fallback<H: CollectedHost>(

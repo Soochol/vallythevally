@@ -398,7 +398,7 @@ impl BarService {
             s.current = None;
         }
         if s.unconfirmed_from.is_some_and(|bucket| bucket.start() <= bar.bucket.start()) {
-            s.unconfirmed_from = None;
+            s.unconfirmed_from = s.current.map(|c| c.bucket);
         }
         s.bars.push(bar);
         Appended::Appended
@@ -1018,6 +1018,20 @@ mod tests {
         let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 19, 59, 0)), 10).await.unwrap();
         assert_eq!(h.chart_calls().len(), 2, "유예 중이던 봉이 확정되면 그 앞 쪽을 묻는 요청도 최신 쪽을 다시 받는다");
         assert_eq!(older.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_realtime_bar_for_the_grace_bar_keeps_the_unconfirmed_current_bar_pending() {
+        let h = harness(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default());
+        let k = key(SAMSUNG, Period::M1);
+        let first = h.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
+        let grace = Period::M1.bucket(kst(date(2026, 11, 6), 19, 58, 0));
+        assert_eq!(h.bars.append_realtime(k, realtime(grace, 77_700)).await, Appended::Appended);
+        h.clock.jump(69);
+        let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 20, 0, 0)), 10).await.unwrap();
+        assert_eq!(h.chart_calls().len(), 2, "실시간 봉이 유예 봉을 채워도 진행 중이던 봉이 확정되면 최신 쪽을 다시 받는다");
+        assert_eq!(older.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
     }
 
     #[tokio::test(start_paused = true)]

@@ -194,10 +194,15 @@ impl RestPool {
 
     fn update_breaker(&self, index: usize, now: KstTime, change: impl FnOnce(&mut Breaker)) -> Admission {
         let mut lanes = self.lock();
+        let before = lanes.states[index].breaker.admission(now, 0, usize::MAX);
         change(&mut lanes.states[index].breaker);
         let all_halted = !lanes.states.is_empty() && lanes.states.iter().all(|state| state.breaker.health_at(now) == Health::Halted);
         self.halted.send_if_modified(|halted| std::mem::replace(halted, all_halted) != all_halted);
-        lanes.states[index].breaker.admission(now, 0, usize::MAX)
+        let after = lanes.states[index].breaker.admission(now, 0, usize::MAX);
+        if after != before {
+            self.freed.notify_waiters();
+        }
+        after
     }
 
     pub fn refresh_tokens(&self) {

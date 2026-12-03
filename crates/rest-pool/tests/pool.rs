@@ -593,6 +593,22 @@ async fn shared_work_on_a_pool_without_tokens_fails_at_once_even_when_the_shared
 }
 
 #[tokio::test(start_paused = true)]
+async fn shared_work_already_waiting_for_the_shared_share_fails_at_once_when_the_last_token_goes() {
+    let harness = Harness::opened(1, Duration::from_secs(5), PoolSettings { max_in_flight_per_lane: 1, ..PoolSettings::default() });
+    let in_flight = spawn_shared(&harness.pool, 900);
+    sleep(Duration::from_millis(10)).await;
+    let waiting = spawn_shared(&harness.pool, 901);
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(harness.kiwoom.sent().len(), 1, "공용 몫이 차서 둘째 요청은 기다린다");
+    assert!(!waiting.is_finished());
+    remove_token(harness.root.path(), 0);
+    harness.pool.refresh_tokens();
+    let refused = tokio::time::timeout(Duration::from_secs(1), waiting).await.expect("진행 중 요청이 끝나기를 기다리지 않는다").unwrap();
+    assert_eq!(refused, Err(PoolError::NoToken));
+    let _ = in_flight.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn two_rejected_tokens_in_a_row_close_the_lane_until_a_good_token_and_do_not_halt_it() {
     let harness = Harness::opened(2, Duration::from_secs(2), PoolSettings::default());
     harness.kiwoom.reply(&token_of(0), Reply::TokenInvalid);

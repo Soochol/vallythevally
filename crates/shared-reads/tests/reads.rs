@@ -5,6 +5,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::Request;
+use axum::response::IntoResponse;
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::{Value, json};
 use server::api::{Excludes, Ranking, RankingMarket, Venue};
@@ -966,6 +967,7 @@ async fn an_empty_program_day_is_cached() {
 
 struct FakeOverview {
     calls: std::sync::Mutex<Vec<(String, KstDate, KstDate)>>,
+    program_unreachable: bool,
 }
 
 impl FakeOverview {
@@ -1037,6 +1039,11 @@ impl server::market_source::OverviewSource for FakeOverview {
     }
 
     fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
+        if self.program_unreachable {
+            self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
+            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
         self.record("program-daily", range)
     }
 }
@@ -1051,7 +1058,7 @@ fn with_overview(overview: Arc<FakeOverview>) -> Harness {
 
 #[tokio::test]
 async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_366_days_of_listed_stocks() {
-    let overview = Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()) });
+    let overview = Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: false });
     let h = with_overview(overview.clone());
     h.refresh().await;
     assert!(not_prepared(&h.get("/api/symbols/005930/program-series?period=D").await));
@@ -1071,6 +1078,28 @@ async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_36
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={old}")).await.0, 200);
     assert_eq!(overview.calls(), vec![("investors".to_owned(), earliest, today), ("foreign".to_owned(), earliest, today), ("program-daily".to_owned(), earliest, today)]);
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={}", i64::MAX)).await.1["error"]["code"], "bad_request");
+}
+
+async fn kiwoom_mark(h: &Harness, path: &str) -> (u16, bool) {
+    let response = h.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+    (response.status().as_u16(), response.headers().contains_key(server::micro_series::ANSWERED_BY_KIWOOM))
+}
+
+#[tokio::test]
+async fn only_daily_program_rows_read_from_kiwoom_carry_the_kiwoom_mark() {
+    let h = with_overview(Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: false }));
+    h.refresh().await;
+    assert_eq!(kiwoom_mark(&h, "/api/symbols/005930/program-series?period=D").await, (404, false), "종목 사전이 없으면 키움 답이 아니다");
+    write_symbols(h.shared());
+    h.refresh().await;
+    assert_eq!(kiwoom_mark(&h, "/api/symbols/005930/program-series?period=D").await, (200, true));
+    assert_eq!(kiwoom_mark(&h, "/api/symbols/999999/program-series?period=D").await, (200, false), "상장되지 않은 종목은 폴백으로 답한다");
+    assert_eq!(kiwoom_mark(&h, "/api/symbols/005930/program-series?period=1m").await, (200, false));
+
+    let unreachable = with_overview(Arc::new(FakeOverview { calls: std::sync::Mutex::new(Vec::new()), program_unreachable: true }));
+    write_symbols(unreachable.shared());
+    unreachable.refresh().await;
+    assert_eq!(kiwoom_mark(&unreachable, "/api/symbols/005930/program-series?period=D").await, (200, false), "키움이 닿지 않아 폴백으로 답하면 표시가 없다");
 }
 
 #[tokio::test]
@@ -1188,9 +1217,11 @@ fn fake_query() -> FakeQuery {
             seen.lock().unwrap().push(target.clone());
             let cached = [(axum::http::header::CACHE_CONTROL, "max-age=3")];
             match uri.path() {
-                "/api/symbols/999999/trades" => (axum::http::StatusCode::NOT_FOUND, cached, axum::Json(json!({"error": {"code": "unknown_symbol"}}))),
-                "/api/symbols/005930/program-series" if target.ends_with("period=W") => (axum::http::StatusCode::OK, cached, axum::Json(json!({"state": "ready", "echo": target}))),
-                _ => (axum::http::StatusCode::OK, cached, axum::Json(json!({"echo": target}))),
+                "/api/symbols/999999/trades" => (axum::http::StatusCode::NOT_FOUND, cached, axum::Json(json!({"error": {"code": "unknown_symbol"}}))).into_response(),
+                "/api/symbols/005930/program-series" if target.ends_with("period=W") => (axum::http::StatusCode::OK, [(server::micro_series::ANSWERED_BY_KIWOOM, "1")], cached, axum::Json(json!({"state": "ready", "echo": target}))).into_response(),
+                "/api/symbols/005930/program-series" if target.ends_with("period=M") => (axum::http::StatusCode::OK, cached, axum::Json(json!({"state": "ready", "points": [], "echo": target}))).into_response(),
+                "/api/symbols/000660/program-series" => (axum::http::StatusCode::NOT_FOUND, cached, axum::Json(json!({"error": {"code": "not_prepared"}}))).into_response(),
+                _ => (axum::http::StatusCode::OK, cached, axum::Json(json!({"echo": target}))).into_response(),
             }
         }
     });
@@ -1307,6 +1338,12 @@ async fn program_series_asks_the_query_pool_only_for_daily_rows_and_otherwise_an
     assert_eq!((status, daily["state"].as_str(), daily.get("echo")), (200, Some("not_collected"), None), "조회 풀이 키움 일별 자료를 주지 못하면 이 서버의 일별 폴백으로 답한다");
     let (status, weekly) = h.get("/api/symbols/005930/program-series?period=W").await;
     assert_eq!((status, weekly["echo"].as_str()), (200, Some("/api/symbols/005930/program-series?period=W")), "조회 풀이 키움 자료로 답하면 그대로 전한다");
+    let weekly = h.app.clone().oneshot(Request::get("/api/symbols/005930/program-series?period=W").body(Body::empty()).unwrap()).await.unwrap();
+    assert!(!weekly.headers().contains_key(server::micro_series::ANSWERED_BY_KIWOOM), "키움 표시는 api 밖으로 내보내지 않는다");
+    let (status, monthly) = h.get("/api/symbols/005930/program-series?period=M").await;
+    assert_eq!((status, monthly["state"].as_str(), monthly.get("echo")), (200, Some("not_collected"), None), "키움 표시 없이 ready로 답한 폴백은 이 서버의 일별 폴백으로 바꾼다");
+    let (status, unprepared) = h.get("/api/symbols/000660/program-series?period=D").await;
+    assert_eq!((status, unprepared.get("error")), (200, None), "조회 풀이 종목 사전이 없다고 답해도 이 서버의 일별 폴백으로 답한다");
 
     let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
     let away = with_query(&dir.path().join("missing.sock"), 100, 100);
