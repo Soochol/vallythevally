@@ -5,7 +5,7 @@ import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { DEFAULT_SORT, nextSort, sortRows } from "../../lib/screener";
 import { ResultTable } from "./ResultTable";
-import { nextResult, resultKeyAction } from "./results";
+import { computeAnchoredScrollTop, nextResult, resultKeyAction } from "./results";
 
 const screen: Screen = { id: "s", name: "신고가", markets: [], exclude: [], conditions: [] };
 const rows: ScreenerRow[] = [
@@ -90,4 +90,29 @@ test("미시 수급 값이 있으면 프로그램·고래·VI 열을 함께 표�
   expect(html).toContain('title="+1,300백만"');
   expect(html).toContain('title="−250백만"');
   expect(html).toContain("2회");
+});
+
+test("스크롤 앵커링은 맨 위에서는 점프하지 않고 내려간 상태에서는 보이는 기준 행 오프셋을 유지한다", () => {
+  const mk = (codes: readonly string[]): ScreenerRow[] =>
+    codes.map((symbol) => ({
+      symbol,
+      name: `종목${symbol}`,
+      close: 10_000,
+      changeRate: 0,
+      matchedDate: "2026-11-12",
+      latestBarDate: "2026-11-12",
+      provisional: false,
+    }));
+  const prev = mk(["A", "B", "C", "D", "E", "F"]);
+  const prepended = mk(["X", "Y", "Z", "A", "B", "C", "D", "E", "F"]);
+
+  expect(computeAnchoredScrollTop({ prevScrollTop: 0, rowHeight: 32, prevRows: prev, nextRows: prepended })).toBeNull();
+  expect(computeAnchoredScrollTop({ prevScrollTop: 69, rowHeight: 32, prevRows: prev, nextRows: prepended })).toBe(165);
+
+  const purgedAnchor = mk(["A", "B", "D", "E", "F"]);
+  expect(computeAnchoredScrollTop({ prevScrollTop: 69, rowHeight: 32, prevRows: prev, nextRows: purgedAnchor })).toBe(37);
+  expect(computeAnchoredScrollTop({ prevScrollTop: 69, rowHeight: 32, prevRows: prev, nextRows: prev })).toBeNull();
+  expect(
+    computeAnchoredScrollTop({ prevScrollTop: 69, rowHeight: 32, prevRows: prev, nextRows: prepended, maxScrollTop: 120 }),
+  ).toBe(120);
 });

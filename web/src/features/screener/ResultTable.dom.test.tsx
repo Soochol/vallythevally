@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import * as format from "../../lib/format";
-import { DEFAULT_SORT } from "../../lib/screener";
+import { DEFAULT_SORT, type ResultSort } from "../../lib/screener";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -14,6 +14,7 @@ import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import componentsCss from "../../styles/components.css?raw";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
+import { useResultDiff } from "./resultDiff";
 
 const SCREEN: Screen = { id: "s", name: "신고가", markets: [], exclude: [], conditions: [] };
 const ROWS: ScreenerRow[] = [
@@ -297,4 +298,195 @@ test("결과 500줄을 가상화하고 부모 상태 폴링·차트 셀 변경 �
   } finally {
     priceSpy.mockRestore();
   }
+});
+
+test("신규 진입 종목은 기본 정렬에서 최신 진입순으로 맨 위에 배지·강조와 함께 뜨고 열 헤더 정렬을 고르면 그 순서를 따르며 배지를 유지한다", () => {
+  const batch0: ScreenerRow[] = [
+    { symbol: "005930", name: "삼성전자", close: 70_000, changeRate: 5.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+    { symbol: "000660", name: "SK하이닉스", close: 180_000, changeRate: 3.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+  ];
+  const batch1: ScreenerRow[] = [
+    ...batch0,
+    { symbol: "035720", name: "카카오", close: 45_000, changeRate: 1.0, matchedDate: "2026-11-10", latestBarDate: "2026-11-12", provisional: false },
+  ];
+  const batch2: ScreenerRow[] = [
+    ...batch1,
+    { symbol: "005380", name: "현대차", close: 240_000, changeRate: -0.5, matchedDate: "2026-11-09", latestBarDate: "2026-11-12", provisional: false },
+  ];
+  const batches = [batch0, batch1, batch2];
+
+  function LiveHarness() {
+    const [step, setStep] = useState(0);
+    const [sort, setSort] = useState<ResultSort>(DEFAULT_SORT);
+    const diff = useResultDiff({
+      scopeKey: SCREEN.id,
+      rows: batches[step]!,
+      sort,
+      screenId: SCREEN.id,
+      screenName: SCREEN.name,
+    });
+    return (
+      <div>
+        <button type="button" onClick={() => setStep((n) => n + 1)}>다음 갱신</button>
+        <ResultTable
+          screen={SCREEN}
+          asOf="2026-11-12"
+          rows={diff.rows}
+          selected={null}
+          sort={sort}
+          diff={diff}
+          onPurgeExited={diff.purgeExited}
+          onSort={setSort}
+          onSelect={vi.fn()}
+          onOpenInCell={vi.fn()}
+        />
+      </div>
+    );
+  }
+
+  renderWithProviders(<LiveHarness />);
+  const codes = () => [...document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-code]")].map((tr) => tr.dataset.code);
+
+  expect(document.querySelectorAll("[data-new-badge]")).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  expect(codes()).toEqual(["035720", "000660", "005930"]);
+  const kakaoRow = document.querySelector<HTMLTableRowElement>('tr[data-code="035720"]')!;
+  expect(kakaoRow.dataset.diff).toBe("entered");
+  expect(kakaoRow.querySelector("[data-new-badge]")?.textContent).toBe("신규");
+  expect(screen.getByRole("status").textContent).toBe("신규 진입 1종목 · 카카오");
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  expect(codes()).toEqual(["005380", "035720", "000660", "005930"]);
+  expect(document.querySelectorAll('tr[data-diff="entered"]')).toHaveLength(2);
+
+  fireEvent.click(screen.getByRole("button", { name: "등락률 순으로 정렬" }));
+  expect(codes()).toEqual(["005930", "000660", "035720", "005380"]);
+  expect(document.querySelector('tr[data-code="005380"]')?.getAttribute("data-diff")).toBe("entered");
+  expect(document.querySelector('tr[data-code="035720"]')?.getAttribute("data-diff")).toBe("entered");
+  expect(document.querySelectorAll("[data-new-badge]")).toHaveLength(2);
+});
+
+test("이탈 종목은 표 안에 어둡게 남고 재부합 시 복귀하며 이탈 제외 뒤 재부합하면 신규 진입으로 맨 위에 올라온다", () => {
+  const a: ScreenerRow = { symbol: "005930", name: "삼성전자", close: 70_000, changeRate: 2.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false };
+  const b: ScreenerRow = { symbol: "000660", name: "SK하이닉스", close: 180_000, changeRate: 1.0, matchedDate: "2026-11-11", latestBarDate: "2026-11-12", provisional: false };
+  const batches: ScreenerRow[][] = [
+    [a, b],
+    [a],
+    [a, { ...b, close: 184_000, changeRate: 3.0 }],
+    [a],
+    [a, { ...b, close: 185_000, changeRate: 3.5 }],
+  ];
+
+  function ExitedHarness() {
+    const [step, setStep] = useState(0);
+    const diff = useResultDiff({ scopeKey: SCREEN.id, rows: batches[step]!, sort: DEFAULT_SORT });
+    return (
+      <div>
+        <button type="button" onClick={() => setStep((n) => n + 1)}>다음 갱신</button>
+        <ResultTable
+          screen={SCREEN}
+          asOf="2026-11-12"
+          rows={diff.rows}
+          selected="000660"
+          sort={DEFAULT_SORT}
+          diff={diff}
+          onPurgeExited={diff.purgeExited}
+          onSort={vi.fn()}
+          onSelect={vi.fn()}
+          onOpenInCell={vi.fn()}
+        />
+      </div>
+    );
+  }
+
+  renderWithProviders(<ExitedHarness />);
+  const codes = () => [...document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-code]")].map((tr) => tr.dataset.code);
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  expect(codes()).toEqual(["005930", "000660"]);
+  const exitedRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
+  expect(exitedRow.dataset.diff).toBe("exited");
+  expect(exitedRow.className).toContain("scr-row-exited");
+  expect(exitedRow.hasAttribute("data-active")).toBe(true);
+  expect(screen.getByText("이탈 1종목")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  const returnedRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
+  expect(returnedRow.dataset.diff).toBeUndefined();
+  expect(returnedRow.querySelector("[data-new-badge]")).toBeNull();
+  expect(document.querySelector("[data-exited-bar]")).toBeNull();
+  const flashCells = returnedRow.querySelectorAll<HTMLTableCellElement>("td[data-flash]");
+  expect([...flashCells].map((cell) => cell.dataset.flash)).toEqual(["up", "up"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  expect(document.querySelector('tr[data-code="000660"]')?.getAttribute("data-diff")).toBe("exited");
+  fireEvent.click(screen.getByRole("button", { name: "이탈 제외" }));
+  expect(codes()).toEqual(["005930"]);
+  expect(document.querySelector("[data-exited-bar]")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "다음 갱신" }));
+  expect(codes()).toEqual(["000660", "005930"]);
+  const reEnteredRow = document.querySelector<HTMLTableRowElement>('tr[data-code="000660"]')!;
+  expect(reEnteredRow.dataset.diff).toBe("entered");
+  expect(reEnteredRow.querySelector("[data-new-badge]")?.textContent).toBe("신규");
+});
+
+test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스를 종목 코드 기준으로 유지하고 스크롤 위치를 고정한다", () => {
+  const baseRows: ScreenerRow[] = Array.from({ length: 40 }, (_, i) => ({
+    symbol: String(100_000 + i),
+    name: `종목${i}`,
+    close: 10_000 + i * 100,
+    changeRate: 1.0,
+    matchedDate: "2026-11-12",
+    latestBarDate: "2026-11-12",
+    provisional: false,
+  }));
+  const prependedRows: ScreenerRow[] = [
+    { symbol: "999001", name: "신규1", close: 20_000, changeRate: 5.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+    { symbol: "999002", name: "신규2", close: 21_000, changeRate: 4.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+    { symbol: "999003", name: "신규3", close: 22_000, changeRate: 3.0, matchedDate: "2026-11-12", latestBarDate: "2026-11-12", provisional: false },
+    ...baseRows,
+  ];
+
+  function AnchorHarness() {
+    const scrollerRef = useRef<HTMLDivElement>(null);
+    const [rows, setRows] = useState<readonly ScreenerRow[]>(baseRows);
+    return (
+      <div>
+        <button type="button" onClick={() => setRows(prependedRows)}>신규 3건 삽입</button>
+        <div ref={scrollerRef} data-screener-scroll style={{ height: 320, overflowY: "auto" }}>
+          <ResultTable
+            screen={SCREEN}
+            asOf="2026-11-12"
+            rows={rows}
+            selected="100010"
+            scrollerRef={scrollerRef}
+            sort={DEFAULT_SORT}
+            onSort={vi.fn()}
+            onSelect={vi.fn()}
+            onOpenInCell={vi.fn()}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  renderWithProviders(<AnchorHarness />);
+  const scroller = document.querySelector<HTMLDivElement>("[data-screener-scroll]")!;
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 320 });
+  scroller.scrollTop = 325;
+  fireEvent.scroll(scroller);
+
+  const focusedButton = document.querySelector<HTMLButtonElement>('tr[data-code="100010"] button[data-result-row]')!;
+  focusedButton.focus();
+  expect(document.activeElement).toBe(focusedButton);
+
+  fireEvent.click(screen.getByRole("button", { name: "신규 3건 삽입" }));
+
+  const rowHeight = 28;
+  expect(scroller.scrollTop).toBe(325 + 3 * rowHeight);
+  const keptRow = document.querySelector<HTMLTableRowElement>('tr[data-code="100010"]')!;
+  expect(keptRow.hasAttribute("data-active")).toBe(true);
+  expect(document.activeElement).toBe(keptRow.querySelector("button[data-result-row]"));
 });
