@@ -230,22 +230,43 @@ impl MarketStream for BackfillStream {
     }
 }
 
+type LaneSetup = (mpsc::Receiver<StreamEvent>, Vec<Vec<ViAlert>>);
+
 struct FailoverFactory {
     clock: Clock,
-    histories: Mutex<HashMap<String, Vec<Vec<ViAlert>>>>,
-    senders: Arc<Mutex<HashMap<String, mpsc::Sender<StreamEvent>>>>,
+    lanes: Mutex<HashMap<String, LaneSetup>>,
+    spare_backfilled: Arc<Notify>,
 }
 
 impl SessionFactory for FailoverFactory {
     fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession> {
-        let (tx, rx) = mpsc::channel(64);
-        self.senders.lock().unwrap().insert(key.name.0.clone(), tx);
-        let histories = self.histories.lock().unwrap().remove(&key.name.0).unwrap_or_default();
+        let (rx, histories) = self.lanes.lock().unwrap().remove(&key.name.0).unwrap();
         let stream = Arc::new(BackfillStream::new(histories));
         let wants = BarWants::default();
         let vi_snapshot = Arc::new(Notify::new());
         let normalizer = Normalizer::new(wants.clone(), NxtListing::default());
-        forward(key.name.clone(), stream.clone(), rx, events, normalizer, vi_snapshot.clone(), self.clock.clone());
+        let outlet = if key.name.0 == "spare" {
+            let (spy_tx, mut spy_rx) = mpsc::channel::<(KeyName, SessionEvent)>(64);
+            let notified = self.spare_backfilled.clone();
+            tokio::spawn(async move {
+                while let Some(item) = spy_rx.recv().await {
+                    let has_samsung = matches!(
+                        &item.1,
+                        SessionEvent::Data(MarketData::Vi { reset: true, rows }) if rows.iter().any(|row| row.code == "005930")
+                    );
+                    if events.send(item).await.is_err() {
+                        return;
+                    }
+                    if has_samsung {
+                        notified.notify_one();
+                    }
+                }
+            });
+            spy_tx
+        } else {
+            events
+        };
+        forward(key.name.clone(), stream.clone(), rx, outlet, normalizer, vi_snapshot.clone(), self.clock.clone());
         Box::new(StreamSession::new(stream, wants, vi_snapshot))
     }
 
@@ -285,11 +306,13 @@ async fn spare_key_reconnect_after_down_backfills_missed_vi_and_delivers_it_thro
     };
 
     let clock = Clock::frozen(kst(9, 30, 0));
-    let senders = Arc::new(Mutex::new(HashMap::new()));
-    let mut histories = HashMap::new();
-    histories.insert("live".to_owned(), vec![Vec::new()]);
-    histories.insert("spare".to_owned(), vec![Vec::new(), vec![alert]]);
-    let factory = FailoverFactory { clock: clock.clone(), histories: Mutex::new(histories), senders: senders.clone() };
+    let (live_tx, live_rx) = mpsc::channel(64);
+    let (spare_tx, spare_rx) = mpsc::channel(64);
+    let spare_backfilled = Arc::new(Notify::new());
+    let mut lanes = HashMap::new();
+    lanes.insert("live".to_owned(), (live_rx, vec![Vec::new()]));
+    lanes.insert("spare".to_owned(), (spare_rx, vec![Vec::new(), vec![alert]]));
+    let factory = FailoverFactory { clock: clock.clone(), lanes: Mutex::new(lanes), spare_backfilled: spare_backfilled.clone() };
 
     let (ingest_tx, ingest_rx) = mpsc::channel(64);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
@@ -311,18 +334,6 @@ async fn spare_key_reconnect_after_down_backfills_missed_vi_and_delivers_it_thro
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-    let live_tx = timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(tx) = senders.lock().unwrap().get("live").cloned() {
-                return tx;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let spare_tx = senders.lock().unwrap().get("spare").cloned().unwrap();
 
     live_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
     spare_tx.send(StreamEvent::Live { since: kst(9, 30, 0) }).await.unwrap();
@@ -351,7 +362,7 @@ async fn spare_key_reconnect_after_down_backfills_missed_vi_and_delivers_it_thro
 
     clock.jump(60);
     spare_tx.send(StreamEvent::Live { since: kst(10, 6, 0) }).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    timeout(Duration::from_secs(5), spare_backfilled.notified()).await.unwrap();
 
     live_tx.send(StreamEvent::Halted).await.unwrap();
     let takeover = timeout(Duration::from_secs(5), async {

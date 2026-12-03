@@ -722,4 +722,57 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(brokerState.grid.times).toEqual([1_000, 1_060]);
     expect(brokerState.grid.gapBefore).toEqual([false, true]);
   });
+
+  test("멀티탭에서 Tab A가 숨겨진 동안 Tab B가 델타를 받으면 복귀 시 trades·program·bars 모두 resync를 낸다", async () => {
+    const TRADE_REF: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
+    const PROGRAM_REF: StreamRef = { channel: "program", venue: "combined", symbol: "005930" };
+    const BARS_REF: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
+    const h = createConnectedFeedHarness();
+    const tabB = h.addTab();
+
+    const tradeEventsA: FeedEvent[] = [];
+    const programEventsA: FeedEvent[] = [];
+    const barEventsA: SubEvent[] = [];
+    hubFeedRoute(h.feed).subscribe({ symbol: "005930", kind: "trades", venue: "combined" }, "tA", (event) => tradeEventsA.push(event));
+    hubFeedRoute(h.feed).subscribe({ symbol: "005930", kind: "program" }, "pA", (event) => programEventsA.push(event));
+    hubBarRoute(h.feed).subscribe({ symbol: "005930", venue: "combined", period: "60m" }, "bA", (event) => barEventsA.push(event));
+
+    hubFeedRoute(tabB.feed).subscribe({ symbol: "005930", kind: "trades", venue: "combined" }, "tB", () => {});
+    hubFeedRoute(tabB.feed).subscribe({ symbol: "005930", kind: "program" }, "pB", () => {});
+    hubBarRoute(tabB.feed).subscribe({ symbol: "005930", venue: "combined", period: "60m" }, "bB", () => {});
+
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADE_REF, symbolId: 1, epoch: 11 });
+    h.reply({ type: "subscribed", ...PROGRAM_REF, symbolId: 2, epoch: 11 });
+    h.reply({ type: "subscribed", ...BARS_REF, symbolId: 3, epoch: 11 });
+
+    const programRow = (sec: number) => ({
+      atMs: sec * 1_000,
+      price: 70_000,
+      sellQty: 1,
+      sellAmountMw: 1,
+      buyQty: 2,
+      buyAmountMw: 2,
+      netQty: 1,
+      netQtyChange: 1,
+      netAmountMw: 1,
+      netAmountChangeMw: 1,
+    });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [print(70_000, "buy")] } });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 2, sequence: 1, body: { channel: "program", data: [programRow(10)] } });
+    h.push({ kind: "snapshot", venue: "combined", symbol: 3, sequence: 1, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(0, 70_000, 1)] } } });
+
+    h.hide();
+    h.push({ kind: "delta", venue: "combined", symbol: 1, sequence: 2, body: { channel: "trades", data: [print(70_100, "buy")] } });
+    h.push({ kind: "delta", venue: "combined", symbol: 2, sequence: 2, body: { channel: "program", data: [programRow(11)] } });
+    for (let i = 1; i <= 70; i++) {
+      h.push({ kind: "delta", venue: "combined", symbol: 3, sequence: 1 + i, body: { channel: "bars", data: { coveredFromMs: BASE, bars: [minute(i, 70_000 + i, 1)] } } });
+    }
+
+    h.show();
+    expect(tradeEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(programEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+    expect(barEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
+  });
 });

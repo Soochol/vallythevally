@@ -229,6 +229,9 @@ impl Normalizer {
     }
 
     pub fn push(&mut self, event: StreamEvent) -> Vec<SessionEvent> {
+        if data_time(&event).is_some_and(|at| self.carry.is_stale_day(at)) {
+            return Vec::new();
+        }
         let settled = settle_time(&event).and_then(|at| self.carry.settle(at));
         let mut out = Vec::new();
         if !matches!(event, StreamEvent::Live { .. })
@@ -388,7 +391,7 @@ impl<S: MarketStream> KeySession for StreamSession<S> {
     }
 }
 
-fn settle_time(event: &StreamEvent) -> Option<KstTime> {
+fn data_time(event: &StreamEvent) -> Option<KstTime> {
     match event {
         StreamEvent::Tick { received_at, .. }
         | StreamEvent::Expected { received_at, .. }
@@ -397,8 +400,25 @@ fn settle_time(event: &StreamEvent) -> Option<KstTime> {
         | StreamEvent::Broker { received_at, .. }
         | StreamEvent::AfterHours { received_at, .. }
         | StreamEvent::Vi { received_at, .. } => Some(*received_at),
+        StreamEvent::Live { .. } | StreamEvent::Down { .. } | StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle | StreamEvent::Halted => None,
+    }
+}
+
+fn settle_time(event: &StreamEvent) -> Option<KstTime> {
+    data_time(event).or(match event {
         StreamEvent::Live { since } => Some(*since),
-        StreamEvent::Down { .. } | StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle | StreamEvent::Halted => None,
+        _ => None,
+    })
+}
+
+#[derive(Default)]
+struct MonotonicTime(Option<KstTime>);
+
+impl MonotonicTime {
+    fn advance(&mut self, candidate: KstTime) -> KstTime {
+        let next = self.0.map_or(candidate, |seen| seen.max(candidate));
+        self.0 = Some(next);
+        next
     }
 }
 
@@ -413,14 +433,13 @@ pub fn forward<S: MarketStream>(
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let (vi_tx, mut vi_rx) = mpsc::channel::<(Vec<ViAlert>, KstTime)>(4);
-        let mut last_at: Option<KstTime> = None;
+        let mut last_at = MonotonicTime::default();
         let mut next_tick = clock.now().plus_secs(VI_SETTLE_TICK_SECS);
         loop {
             tokio::select! {
                 biased;
                 () = vi_snapshot.notified() => {
-                    let now = last_at.map_or_else(|| clock.now(), |seen| seen.max(clock.now()));
-                    last_at = Some(now);
+                    let now = last_at.advance(clock.now());
                     if events.send((name.clone(), SessionEvent::Data(normalizer.vi_snapshot(now)))).await.is_err() {
                         return;
                     }
@@ -428,7 +447,7 @@ pub fn forward<S: MarketStream>(
                 event = stream_events.recv() => {
                     let Some(event) = event else { break };
                     if let Some(at) = settle_time(&event) {
-                        last_at = Some(last_at.map_or(at, |seen| seen.max(at)));
+                        last_at.advance(at);
                     }
                     let live_since = match &event {
                         StreamEvent::Live { since } => Some(*since),
@@ -454,8 +473,7 @@ pub fn forward<S: MarketStream>(
                     }
                 }
                 Some((alerts, since)) = vi_rx.recv() => {
-                    let now = last_at.map_or_else(|| clock.now().max(since), |seen| seen.max(clock.now()).max(since));
-                    last_at = Some(now);
+                    let now = last_at.advance(clock.now().max(since));
                     if now.kst_date() != since.kst_date() {
                         continue;
                     }
@@ -467,8 +485,7 @@ pub fn forward<S: MarketStream>(
                 () = clock.sleep_until(next_tick) => {
                     let clock_now = clock.now();
                     next_tick = clock_now.plus_secs(VI_SETTLE_TICK_SECS);
-                    let now = last_at.map_or(clock_now, |seen| seen.max(clock_now));
-                    last_at = Some(now);
+                    let now = last_at.advance(clock_now);
                     if let Some(vi) = normalizer.settle(now)
                         && events.send((name.clone(), SessionEvent::Data(vi))).await.is_err()
                     {

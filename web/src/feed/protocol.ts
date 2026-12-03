@@ -3,6 +3,7 @@ import type { FeedCloseReason } from "../api/generated/contract/FeedCloseReason"
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedRejectReason } from "../api/generated/contract/FeedRejectReason";
 import type { FeedVenue } from "../api/generated/contract/FeedVenue";
+import type { FrameKind } from "../api/generated/contract/FrameKind";
 import type { SymbolCode } from "../api/generated/contract/SymbolCode";
 
 export interface StreamRef {
@@ -15,10 +16,13 @@ export type StreamId = string;
 
 export const streamId = (stream: StreamRef): StreamId => `${stream.channel}|${stream.venue}|${stream.symbol}`;
 
+export type HubFrameKind = FrameKind | "cache";
+
+export type HubFrame = Omit<FeedFrame, "kind"> & { readonly kind: HubFrameKind };
+
 export type HubEvent =
   | { readonly type: "subscribed"; readonly stream: StreamRef }
-  | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: FeedFrame }
-  | { readonly type: "cache"; readonly stream: StreamRef; readonly frame: FeedFrame }
+  | { readonly type: "frame"; readonly stream: StreamRef; readonly frame: HubFrame }
   | { readonly type: "rejected"; readonly stream: StreamRef; readonly reason: FeedRejectReason }
   | { readonly type: "link"; readonly stream: StreamRef; readonly live: boolean; readonly atMs: number; readonly reason?: FeedCloseReason };
 

@@ -91,7 +91,7 @@ impl ExpectedCarry {
         MarketData::Vi { reset: true, rows: self.vi_rows() }
     }
 
-    fn is_stale_day(&self, at: KstTime) -> bool {
+    pub fn is_stale_day(&self, at: KstTime) -> bool {
         self.day.is_some_and(|day| at.kst_date() < day)
     }
 
@@ -161,7 +161,7 @@ impl ExpectedCarry {
                 self.vi.apply_alert(alert, now, BaseAfterRelease::Unknown);
             }
         }
-        self.vi_snapshot(now)
+        MarketData::Vi { reset: true, rows: self.vi_rows() }
     }
 
     pub fn on_book(&mut self, book: &BookSnapshot, received_at: KstTime) -> BookSnapshot {

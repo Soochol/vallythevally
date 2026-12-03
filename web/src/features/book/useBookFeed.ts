@@ -85,7 +85,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
         const downReason = m.live ? null : (m.reason ?? null);
         return state.linkLive === m.live && state.downReason === downReason ? state : { ...state, linkLive: m.live, downReason };
       });
-      else if (m.type === "sub_error") update((state) => (state.rejected === m.code ? state : { ...state, rejected: m.code }));
+      else if (m.type === "sub_error") update((state) => (state.rejected === m.code && state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null, rejected: m.code }));
       else if (m.type === "resync") update((state) => (state.downReason === null && state.rejected === null ? state : { ...state, downReason: null, rejected: null }));
     });
     return () => {

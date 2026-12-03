@@ -328,7 +328,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {showContent && view === "transfer" && (
         <TransferView key={displayDate} snapshots={transferData.snapshots} gapBefore={transferData.gapBefore} gaps={gaps} bars={bars} axis={axis} />
       )}
-      {!replayPointed && !replayInProgress && day.mode === "live" && day.downReason === "connection_limit" && (
+      {!replayPointed && !replayInProgress && !failed && day.mode === "live" && day.downReason === "connection_limit" && (
         <MarketStatusSlot testId="brokers-status-slot">
           <MarketStatusLine testId="feed-down" tone="warn" text={feedDownText(null, day.downReason)} />
         </MarketStatusSlot>

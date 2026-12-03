@@ -204,6 +204,14 @@ test("10호가창·호가주문창·체결창·거래원창은 connection_limit 
 
   await act(async () => {
     for (const [sub, entry] of subscribers) {
+      if (entry.kind === "brokers") entry.deliver({ type: "feed_link", sub, live: false, at: 4, reason: "connection_limit" });
+    }
+  });
+  await waitFor(() => expect(within(brokers).getByText("거래원을 받지 못했습니다")).toBeTruthy());
+  expect(within(brokers).queryByTestId("feed-down")).toBeNull();
+
+  await act(async () => {
+    for (const [sub, entry] of subscribers) {
       entry.deliver({ type: "feed_subscribed", sub, kind: entry.kind });
     }
   });

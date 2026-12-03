@@ -6,14 +6,10 @@ import type { QuoteEvent, WatchRoute } from "../api/socket";
 import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 import type { HubFeed } from "./client";
-
-function baseCentiOf(state: IndexState, fallbackBaseCenti?: number): number | null {
-  const base = state.changeCenti !== null ? state.levelCenti - state.changeCenti : fallbackBaseCenti;
-  return base !== undefined && base > 0 ? base : null;
-}
+import { indexBaseCenti } from "./hub";
 
 export function indexQuote(symbol: SymbolCode, state: IndexState, fallbackBaseCenti?: number): Quote | null {
-  const baseCenti = baseCentiOf(state, fallbackBaseCenti);
+  const baseCenti = indexBaseCenti(state, fallbackBaseCenti);
   if (baseCenti === null) return null;
   const changeCenti = state.levelCenti - baseCenti;
   return {
@@ -52,14 +48,14 @@ export function hubWatchRoute(feed: Pick<HubFeed, "subscribe">, rest: WatchRoute
         let baseCenti: number | undefined;
         let baseDay: number | null = null;
         const stop = feed.subscribe({ channel: "index", venue: "combined", symbol: code }, (event) => {
-          if ((event.type !== "frame" && event.type !== "cache") || event.frame.body.channel !== "index") return;
+          if (event.type !== "frame" || event.frame.body.channel !== "index") return;
           const data = event.frame.body.data;
           const day = kstDay(Math.floor(data.atMs / 1000));
-          if ((event.type === "frame" && event.frame.kind === "snapshot") || (baseDay !== null && baseDay !== day)) {
+          if (event.frame.kind === "snapshot" || (baseDay !== null && baseDay !== day)) {
             baseCenti = undefined;
           }
           baseDay = day;
-          const resolvedBase = baseCentiOf(data, baseCenti);
+          const resolvedBase = indexBaseCenti(data, baseCenti);
           if (resolvedBase === null) return;
           baseCenti = resolvedBase;
           const quote = indexQuote(code, data, baseCenti);

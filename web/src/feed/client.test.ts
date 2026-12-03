@@ -108,9 +108,9 @@ describe("탭 쪽 시세 허브", () => {
     expect(second).toEqual([
       { type: "subscribed", stream: AFTER },
       {
-        type: "cache",
+        type: "frame",
         stream: AFTER,
-        frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
+        frame: { kind: "cache", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
       },
     ]);
 
@@ -146,7 +146,7 @@ describe("탭 쪽 시세 허브", () => {
     h.feed.subscribe(AFTER, (event) => second.push(event));
     expect(second).toEqual([
       { type: "subscribed", stream: AFTER },
-      { type: "cache", stream: AFTER, frame: { kind: "snapshot", venue: "combined", symbol: 15, sequence: 3, body } },
+      { type: "frame", stream: AFTER, frame: { kind: "cache", venue: "combined", symbol: 15, sequence: 3, body } },
     ]);
   });
 });

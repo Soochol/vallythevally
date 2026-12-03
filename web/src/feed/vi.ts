@@ -27,7 +27,7 @@ export function hubViRoute(feed: Pick<HubFeed, "subscribe">): ViRoute {
           emit({ type: "vi_reset" });
           return;
         }
-        if ((event.type !== "frame" && event.type !== "cache") || event.frame.body.channel !== "vi") return;
+        if (event.type !== "frame" || event.frame.body.channel !== "vi") return;
         const { reset, rows } = event.frame.body.data;
         if (reset) {
           emit({ type: "vi_snapshot", states: rows.map(legacyViState) });
