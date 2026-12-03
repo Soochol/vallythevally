@@ -14,7 +14,7 @@ use domain::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::expected_history::{BoardSession, CallAuctionKind, ExpectedHistoryBoard, ExpectedSessionKey, call_auction_for_expected};
+use super::expected_history::{BoardSession, CallAuctionKind, ExpectedHistoryBoard, call_auction_for_expected};
 use super::outbox::Outbox;
 use super::subscriptions::{Holder, SubscriptionManager};
 use super::venue_volume::{DayTallies, DayVolumes, Fill};
@@ -890,8 +890,8 @@ impl MarketHub {
         let nxt_enabled = self.nxt_enabled(symbol);
         let today_fill = |exchange| self.last_fill.get(&(code, exchange)).copied().filter(|filled| filled.kst_date() == at.kst_date());
         let from = quotes::expected_exchange(nxt_enabled, expected.hhmmss, today_fill(Exchange::Krx), today_fill(Exchange::Nxt));
-        let krx_vi = self.vi.is_active(code, ViMarket::Krx);
-        let nxt_vi = self.vi.is_active(code, ViMarket::Nxt);
+        let krx_vi = self.vi.is_active_at(code, ViMarket::Krx, at);
+        let nxt_vi = self.vi.is_active_at(code, ViMarket::Nxt, at);
         let auction = call_auction_for_expected(expected.hhmmss, nxt_enabled);
         let krx_auction = matches!(auction, Some(CallAuctionKind::Opening | CallAuctionKind::Closing));
         if krx_vi && (from == Exchange::Krx || !nxt_vi) {
@@ -1457,8 +1457,8 @@ impl MarketHub {
 
     fn record_book_expected(&mut self, code: StockCode, venue: Venue, nxt_enabled: bool, expected: ExpectedTrade, book_at: KstTime) {
         let tod = book_at.kst_time_of_day();
-        let krx_vi = self.vi.is_active(code, ViMarket::Krx);
-        let nxt_vi = self.vi.is_active(code, ViMarket::Nxt);
+        let krx_vi = self.vi.is_active_at(code, ViMarket::Krx, book_at);
+        let nxt_vi = self.vi.is_active_at(code, ViMarket::Nxt, book_at);
         let auction = quotes::call_auction_window(tod, venue, nxt_enabled);
         match venue {
             Venue::Krx => {
@@ -4887,6 +4887,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn hub_source_switch_vi_history_combined_trade_nxt_vi_and_nxt_after_regressions() {
+        use crate::market::expected_history::ExpectedSessionKey;
         let h = harness(at(8, 40, 0), morning_chart(), Duration::ZERO);
         live(&h).await;
         let samsung_code = StockCode::parse(SAMSUNG).unwrap();

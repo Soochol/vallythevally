@@ -452,7 +452,7 @@ fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSes
         if session.next_vi_start.is_some_and(|next| ended_at >= next) {
             return false;
         }
-        !session.outcome.is_some_and(|outcome| outcome.t.0 == ended_at.unix())
+        session.outcome.is_none_or(|outcome| outcome.t.0 != ended_at.unix())
     })
 }
 
