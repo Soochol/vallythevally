@@ -5,8 +5,8 @@ use super::indicator::Indicator;
 use super::line::{Kind, Line};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
-use super::period::{is_minute, minute_retention, period_name};
-use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, RsiTest, Screen, StochasticTest, SurgeField};
+use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
+use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, RsiTest, Screen, StochasticTest, SurgeField};
 
 const MAX_MICRO_DAYS: u32 = 60;
 
@@ -16,6 +16,7 @@ pub(crate) struct RunnableScreen {
     pub(super) micros: Vec<MicroRule>,
     pub(super) markets: Vec<Market>,
     pub(super) exclude: Vec<ExcludeKind>,
+    pub(super) minute_bars: MinuteBarMode,
 }
 
 impl RunnableScreen {
@@ -25,6 +26,18 @@ impl RunnableScreen {
 
     pub(super) fn has_minute_lines(&self) -> bool {
         self.lines.iter().any(|line| is_minute(line.period))
+    }
+
+    pub(super) fn minute_periods(&self) -> Vec<MinutePeriod> {
+        let mut out = Vec::new();
+        for line in &self.lines {
+            if let Some(period) = MinutePeriod::of(line.period)
+                && !out.contains(&period)
+            {
+                out.push(period);
+            }
+        }
+        out
     }
 }
 
@@ -46,7 +59,7 @@ pub(crate) fn parse_screen(screen: &Screen) -> Result<RunnableScreen, Invalid> {
             Rule::Micro(rule) => micros.push(rule),
         }
     }
-    Ok(RunnableScreen { lines, market_caps, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone() })
+    Ok(RunnableScreen { lines, market_caps, micros, markets: screen.markets.clone(), exclude: screen.exclude.clone(), minute_bars: screen.minute_bars })
 }
 
 enum Rule {

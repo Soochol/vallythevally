@@ -11,7 +11,7 @@ use pattern::PatternIndex;
 
 use super::engine::Cells;
 use super::period::CalendarPeriod;
-use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_mismatches, market_of, stock_code};
+use super::store::{BOARD, LISTING_LOST, RefetchMismatchRecord, Store, StoreError, date_of, date_value, load_minute_cutoffs, load_mismatches, market_of, stock_code};
 use crate::api::{BarField, Market};
 use crate::compute_gate::DetachedOnce;
 
@@ -268,6 +268,7 @@ pub struct Edition {
     index_closes: HashMap<(String, KstDate), f64>,
     micro: Vec<MicroDays>,
     micro_since: Option<KstDate>,
+    minute_cutoffs: HashMap<StockCode, KstDate>,
     pattern_index: DetachedOnce<PatternIndex>,
 }
 
@@ -331,7 +332,8 @@ impl Edition {
         let [day, week, month, quarter, year] = bars;
         let index_closes = Self::load_index_closes(&tx)?;
         let (micro, micro_since) = Self::load_micro(&tx, &index, stocks.len(), last_day)?;
-        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, pattern_index: DetachedOnce::default() })
+        let minute_cutoffs = load_minute_cutoffs(&tx)?;
+        Ok(Edition { generation, last_day, listing_lost, full_refetch, pending_refetch, persistent_mismatches, mismatch_index, calendar_days, stocks, index, day, week, month, quarter, year, index_closes, micro, micro_since, minute_cutoffs, pattern_index: DetachedOnce::default() })
     }
 
     fn load_index_closes(tx: &duckdb::Transaction) -> Result<HashMap<(String, KstDate), f64>, StoreError> {
@@ -484,6 +486,10 @@ impl Edition {
     pub fn bytes(&self) -> usize {
         let stocks = self.stocks.len() * size_of::<StoredStock>() + self.stocks.iter().map(|s| s.name.len()).sum::<usize>();
         stocks + self.calendar_days.len() * size_of::<KstDate>() + [&self.day, &self.week, &self.month, &self.quarter, &self.year].iter().map(|b| b.bytes()).sum::<usize>()
+    }
+
+    pub(super) fn minute_cutoff(&self, code: &StockCode) -> Option<KstDate> {
+        self.minute_cutoffs.get(code).copied()
     }
 
     pub(super) fn bars(&self, period: CalendarPeriod) -> &PeriodBars {

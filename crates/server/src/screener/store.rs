@@ -14,7 +14,9 @@ use crate::api::{ExcludeKind, Market};
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
 use crate::shared_data::daily_micro_dir;
 
-const SCHEMA_VERSION: i32 = 10;
+const SCHEMA_VERSION: i32 = 11;
+const BEFORE_MINUTE_ADJUSTMENTS: i32 = 10;
+const MINUTE_ADJUSTMENTS: &str = "CREATE TABLE IF NOT EXISTS minute_adjustments (code VARCHAR PRIMARY KEY, cutoff_day DATE NOT NULL);";
 const BEFORE_INDEX_DAILY: i32 = 9;
 const INDEX_DAILY: &str = "CREATE TABLE index_daily (index_code VARCHAR NOT NULL, day DATE NOT NULL, close_centi UBIGINT NOT NULL, PRIMARY KEY (index_code, day));";
 const BEFORE_LISTING_HISTORY: i32 = 8;
@@ -228,6 +230,7 @@ impl Store {
         let conn = connect(path, duckdb_threads)?;
         let conn = match stored_version(&conn)? {
             Some(SCHEMA_VERSION) => conn,
+            Some(BEFORE_MINUTE_ADJUSTMENTS) => add_minute_adjustments(conn)?,
             Some(BEFORE_INDEX_DAILY) => {
                 tracing::info!(path = %path.display(), from = BEFORE_INDEX_DAILY, to = SCHEMA_VERSION, "스크리너 저장소를 올립니다. 지수 일봉 표를 더하고 다음 업데이트에서 채웁니다");
                 add_index_daily(conn)?
@@ -648,6 +651,12 @@ impl Store {
                 "INSERT INTO refetch_checks VALUES (?, ?, ?) ON CONFLICT (code) DO UPDATE SET observed_day = COALESCE(excluded.observed_day, refetch_checks.observed_day), base_centi = COALESCE(excluded.base_centi, refetch_checks.base_centi)",
                 params![req.code.as_str(), observed_day, base_centi],
             )?;
+            if let Some(day) = req.observed_day {
+                tx.execute(
+                    "INSERT INTO minute_adjustments VALUES (?, ?) ON CONFLICT (code) DO UPDATE SET cutoff_day = greatest(minute_adjustments.cutoff_day, excluded.cutoff_day)",
+                    params![req.code.as_str(), date_value(day)],
+                )?;
+            }
         }
         tx.commit()?;
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -1029,6 +1038,7 @@ fn create(mut conn: Connection) -> Result<Connection, StoreError> {
     tx.execute_batch(LISTED)?;
     tx.execute_batch(LISTING_HISTORY)?;
     tx.execute_batch(INDEX_DAILY)?;
+    tx.execute_batch(MINUTE_ADJUSTMENTS)?;
     tx.execute("INSERT INTO store_meta VALUES (?, NULL, false)", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -1059,12 +1069,22 @@ fn start_listing_history(tx: &Transaction) -> Result<(), StoreError> {
     tx.execute_batch(LISTING_HISTORY)?;
     tx.execute_batch("INSERT INTO listing_history SELECT DISTINCT ON (code) code, name, listed_on, excludable_as, market, NULL FROM listed")?;
     tx.execute_batch(INDEX_DAILY)?;
+    tx.execute_batch(MINUTE_ADJUSTMENTS)?;
     Ok(())
 }
 
 fn add_index_daily(mut conn: Connection) -> Result<Connection, StoreError> {
     let tx = conn.transaction()?;
     tx.execute_batch(INDEX_DAILY)?;
+    tx.execute_batch(MINUTE_ADJUSTMENTS)?;
+    tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
+    tx.commit()?;
+    Ok(conn)
+}
+
+fn add_minute_adjustments(mut conn: Connection) -> Result<Connection, StoreError> {
+    let tx = conn.transaction()?;
+    tx.execute_batch(MINUTE_ADJUSTMENTS)?;
     tx.execute("UPDATE store_meta SET schema_version = ?", params![SCHEMA_VERSION])?;
     tx.commit()?;
     Ok(conn)
@@ -1104,6 +1124,17 @@ fn upgrade_refetch_metadata_in_tx(tx: &Transaction) -> Result<(), StoreError> {
     tx.execute_batch("ALTER TABLE refetch_checks ADD COLUMN observed_day DATE; ALTER TABLE refetch_checks ADD COLUMN base_centi UBIGINT;")?;
     tx.execute_batch(REFETCH_MISMATCHES)?;
     Ok(())
+}
+
+pub(super) fn load_minute_cutoffs(conn: &Connection) -> Result<HashMap<StockCode, KstDate>, StoreError> {
+    let mut stmt = conn.prepare("SELECT code, cutoff_day FROM minute_adjustments")?;
+    let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)))?;
+    let mut map = HashMap::new();
+    for row in rows {
+        let (code, day) = row?;
+        map.insert(stock_code(&code)?, date_of(day));
+    }
+    Ok(map)
 }
 
 pub(super) fn load_mismatches(conn: &Connection) -> Result<Vec<RefetchMismatchRecord>, StoreError> {
@@ -1300,7 +1331,7 @@ mod refetch_migration_tests {
         store.set_last_day(day).unwrap();
         store.mark_refetch().unwrap();
         store.end_full_refetch().unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; DROP TABLE listing_history; DROP TABLE index_daily; UPDATE store_meta SET schema_version = 5").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; DROP TABLE listing_history; DROP TABLE index_daily; DROP TABLE minute_adjustments; UPDATE store_meta SET schema_version = 5").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
@@ -1308,7 +1339,7 @@ mod refetch_migration_tests {
         assert_eq!(upgraded.summary().unwrap().unconfirmed, 1);
         assert_eq!(upgraded.backfill_queue(day).unwrap(), [code]);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]
@@ -1324,13 +1355,13 @@ mod refetch_migration_tests {
         store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
         store.extend_calendar(&[day]).unwrap();
         store.set_last_day(day).unwrap();
-        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY); DROP TABLE listing_history; DROP TABLE index_daily; UPDATE store_meta SET schema_version = 6").unwrap();
+        store.conn().execute_batch("DROP TABLE daily_micro; DROP TABLE daily_micro_files; DROP TABLE refetch_mismatches; DROP TABLE refetch_checks; CREATE TABLE refetch_checks (code VARCHAR PRIMARY KEY); DROP TABLE listing_history; DROP TABLE index_daily; DROP TABLE minute_adjustments; UPDATE store_meta SET schema_version = 6").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(upgraded.bars_from(code, day).unwrap(), [bar]);
         assert_eq!(upgraded.ingest_daily_micro(dir.path()).unwrap(), 0);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]
@@ -1355,6 +1386,7 @@ mod refetch_migration_tests {
              UPDATE history SET refetch = true WHERE code = '300000';
              DROP TABLE listing_history;
              DROP TABLE index_daily;
+             DROP TABLE minute_adjustments;
              UPDATE store_meta SET schema_version = 7",
         ).unwrap();
         drop(store);
@@ -1369,7 +1401,7 @@ mod refetch_migration_tests {
         assert_eq!(summary.pending_codes, [code]);
         assert!(summary.persistent_mismatches.is_empty());
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     fn listing_of(code: StockCode, name: &str, day: KstDate) -> ScreenerListing {
@@ -1390,12 +1422,12 @@ mod refetch_migration_tests {
         let day = KstDate::new(2026, 11, 6).unwrap();
         let (a, b) = (StockCode::parse("300000").unwrap(), StockCode::parse("300010").unwrap());
         store.replace_listing(&[listing_of(a, "가", day), listing_of(b, "나", day)]).unwrap();
-        store.conn().execute_batch("DROP TABLE listing_history; DROP TABLE index_daily; UPDATE store_meta SET schema_version = 8").unwrap();
+        store.conn().execute_batch("DROP TABLE listing_history; DROP TABLE index_daily; DROP TABLE minute_adjustments; UPDATE store_meta SET schema_version = 8").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         assert_eq!(history(&upgraded), [("300000".into(), "가".into(), None), ("300010".into(), "나".into(), None)]);
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]
@@ -1429,11 +1461,11 @@ mod index_daily_tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("screener.duckdb");
         let store = Store::open(&path).unwrap();
-        store.conn().execute_batch("DROP TABLE index_daily; UPDATE store_meta SET schema_version = 9").unwrap();
+        store.conn().execute_batch("DROP TABLE index_daily; DROP TABLE minute_adjustments; UPDATE store_meta SET schema_version = 9").unwrap();
         drop(store);
         let upgraded = Store::open(&path).unwrap();
         let version: i32 = upgraded.conn().query_row("SELECT schema_version FROM store_meta", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, SCHEMA_VERSION);
         assert_eq!(upgraded.index_last_day("001").unwrap(), None);
         let (d1, d2) = (KstDate::new(2026, 11, 5).unwrap(), KstDate::new(2026, 11, 6).unwrap());
         let generation = upgraded.generation();

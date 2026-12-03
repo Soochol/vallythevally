@@ -102,12 +102,18 @@ impl Line {
 pub(super) struct Series {
     cells: Vec<Cell>,
     columns: [Vec<u128>; 6],
+    traded_in_won: bool,
 }
 
 impl Series {
     pub(super) fn clear(&mut self) {
         self.cells.clear();
         self.columns.iter_mut().for_each(Vec::clear);
+        self.traded_in_won = false;
+    }
+
+    pub(super) fn set_traded_in_won(&mut self, in_won: bool) {
+        self.traded_in_won = in_won;
     }
 
     pub(super) fn len(&self) -> usize {
@@ -119,11 +125,11 @@ impl Series {
     }
 
     pub(super) fn natural_at(&self, field: BarField, bar: usize) -> f64 {
-        natural_value(field, self.column(field)[bar])
+        natural_value(field, self.column(field)[bar], self.traded_in_won)
     }
 
     pub(super) fn natural_range(&self, field: BarField, from: usize, end: usize) -> Vec<f64> {
-        self.column(field)[from..end].iter().map(|&stored| natural_value(field, stored)).collect()
+        self.column(field)[from..end].iter().map(|&stored| natural_value(field, stored, self.traded_in_won)).collect()
     }
 
     pub(super) fn extend_cells(&mut self, cells: impl Iterator<Item = Cell>) {
@@ -193,11 +199,11 @@ fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Optio
     last
 }
 
-fn natural_value(field: BarField, stored: u128) -> f64 {
+fn natural_value(field: BarField, stored: u128, traded_in_won: bool) -> f64 {
     match field {
         BarField::Open | BarField::High | BarField::Low | BarField::Close => stored as f64 / 100.0,
         BarField::Volume => stored as f64,
-        BarField::TradedValue => stored as f64 * 1e6,
+        BarField::TradedValue => if traded_in_won { stored as f64 } else { stored as f64 * 1e6 },
     }
 }
 

@@ -7,11 +7,12 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
+use super::minute::MinuteCacheKey;
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
 use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
 
 const KEPT_RESULTS: usize = 64;
 
@@ -40,11 +41,19 @@ pub(super) struct ResultKey {
     basis: CollectionBasis,
     today: KstDate,
     observation: Observation,
+    minute_basis: Option<MinuteCacheKey>,
 }
 
 impl ResultKey {
-    pub(super) fn new(screen: String, snapshot: &Snapshot, basis: CollectionBasis, today: KstDate, observation: Observation) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation }
+    pub(super) fn new(
+        screen: String,
+        snapshot: &Snapshot,
+        basis: CollectionBasis,
+        today: KstDate,
+        observation: Observation,
+        minute_basis: Option<MinuteCacheKey>,
+    ) -> Self {
+        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, minute_basis }
     }
 }
 
@@ -81,6 +90,10 @@ pub(super) fn screen_key(screen: &Screen) -> String {
 impl SharedQuotes {
     pub(super) fn new(data: Arc<SharedData>, stale_limit: Duration) -> Self {
         SharedQuotes { data, stale_limit, state: Mutex::new(State::default()), hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
+    }
+
+    pub(super) fn minutes(&self) -> &MinuteBook {
+        &self.data.minutes
     }
 
     pub(super) fn counts(&self) -> ReuseCounts {
