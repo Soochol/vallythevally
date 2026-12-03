@@ -1,4 +1,4 @@
-use indicators::{BarInput, Columns, Engine, Folded, Input, LineId, MaMethod, Memory, Output, Spec, StepValues, Tail, ValidSpec, compute};
+use indicators::{BarInput, Columns, Engine, Folded, Input, LineId, MaMethod, Memory, Output, PreviewScratch, Spec, StepValues, Tail, ValidSpec, compute};
 use proptest::prelude::*;
 
 struct Bars {
@@ -237,13 +237,18 @@ proptest! {
         alt_bars.push(alt_current);
         let expected_alt = last_of(&compute_bars(&spec, &alt_bars));
 
+        let mut scratch = PreviewScratch::default();
         let first = folded.preview(current).unwrap();
         let first_values = folded.preview_values(current).unwrap();
+        let first_scratch = folded.preview_values_with(current, &mut scratch).unwrap();
         prop_assert_eq!(tail_bits(&first), expected_current.clone());
         prop_assert_eq!(step_bits(&first_values), expected_current.clone());
+        prop_assert_eq!(step_bits(&first_scratch), expected_current.clone());
 
         let second = folded.preview(&alt_current).unwrap();
-        prop_assert_eq!(tail_bits(&second), expected_alt);
+        let second_scratch = folded.preview_values_with(&alt_current, &mut scratch).unwrap();
+        prop_assert_eq!(tail_bits(&second), expected_alt.clone());
+        prop_assert_eq!(step_bits(&second_scratch), expected_alt);
 
         let repeated = folded.preview(current).unwrap();
         prop_assert_eq!(tail_bits(&repeated), expected_current);

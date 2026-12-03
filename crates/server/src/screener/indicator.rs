@@ -1,7 +1,118 @@
-use indicators::{Columns, Input, LineId, MaMethod, Memory, Output, Spec, ValidSpec};
+use indicators::{Folded, Input, LineId, MaMethod, Memory, Spec, StepValues, ValidSpec};
+#[cfg(test)]
+use indicators::{Columns, Output};
 
+#[cfg(test)]
 use super::line::Series;
+use super::line::natural_value;
+use super::memory::PeriodBars;
+use super::memory::fold::ActiveBar;
 use crate::api::{BarField, BollingerBand, BollingerTest, Direction, IchimokuTest, MacdTest, MaOrder, PriceField, RsiTest, Side, StochasticTest};
+
+pub(super) const INPUT_OPEN: u8 = 1 << 0;
+pub(super) const INPUT_HIGH: u8 = 1 << 1;
+pub(super) const INPUT_LOW: u8 = 1 << 2;
+pub(super) const INPUT_CLOSE: u8 = 1 << 3;
+pub(super) const INPUT_VOLUME: u8 = 1 << 4;
+
+fn canonical_bits(v: f64) -> u64 {
+    if v == 0.0 { 0.0f64.to_bits() } else { v.to_bits() }
+}
+
+fn price_key(field: PriceField) -> u8 {
+    match field {
+        PriceField::Open => 0,
+        PriceField::High => 1,
+        PriceField::Low => 2,
+        PriceField::Close => 3,
+    }
+}
+
+fn side_key(side: Side) -> u8 {
+    match side {
+        Side::Above => 0,
+        Side::Below => 1,
+    }
+}
+
+fn direction_key(direction: Direction) -> u8 {
+    match direction {
+        Direction::Up => 0,
+        Direction::Down => 1,
+    }
+}
+
+fn ma_method_key(method: MaMethod) -> u8 {
+    match method {
+        MaMethod::Sma => 0,
+        MaMethod::Ema => 1,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum SpecKey {
+    Ma(u8, u16),
+    Bollinger(u16, u64),
+    Ichimoku(u16, u16, u16, u16),
+    Volume(Option<u16>),
+    Rsi(u16, Option<u16>),
+    Macd(u16, u16, u16),
+    StochSlow(u16, u16, u16),
+}
+
+impl SpecKey {
+    fn of(spec: &Spec) -> SpecKey {
+        match *spec {
+            Spec::Ma { method, period } => SpecKey::Ma(ma_method_key(method), period),
+            Spec::Bollinger { period, k } => SpecKey::Bollinger(period, canonical_bits(k)),
+            Spec::Ichimoku { conversion, base, span_b, displacement } => SpecKey::Ichimoku(conversion, base, span_b, displacement),
+            Spec::Volume { ma_period } => SpecKey::Volume(ma_period),
+            Spec::Rsi { period, signal } => SpecKey::Rsi(period, signal),
+            Spec::Macd { fast, slow, signal } => SpecKey::Macd(fast, slow, signal),
+            Spec::StochSlow { k, d, smooth } => SpecKey::StochSlow(k, d, smooth),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum OperandKey {
+    Price(u8),
+    Line(usize, LineId),
+    Level(u64),
+}
+
+impl OperandKey {
+    fn of(operand: Operand) -> OperandKey {
+        match operand {
+            Operand::Price(field) => OperandKey::Price(price_key(field)),
+            Operand::Line(k, id) => OperandKey::Line(k, id),
+            Operand::Level(level) => OperandKey::Level(canonical_bits(level)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum TestKey {
+    Placed(Vec<(OperandKey, u8, OperandKey)>),
+    Cross(OperandKey, OperandKey, u8),
+    Within(OperandKey, Option<u64>, Option<u64>),
+}
+
+impl TestKey {
+    fn of(test: &Test) -> TestKey {
+        match test {
+            Test::Placed(placed) => TestKey::Placed(placed.iter().map(|p| (OperandKey::of(p.value), side_key(p.side), OperandKey::of(p.of))).collect()),
+            Test::Cross { line, of, direction } => TestKey::Cross(OperandKey::of(*line), OperandKey::of(*of), direction_key(*direction)),
+            Test::Within { value, min, max } => TestKey::Within(OperandKey::of(*value), min.map(canonical_bits), max.map(canonical_bits)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct IndicatorKey {
+    specs: Vec<SpecKey>,
+    test: TestKey,
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Operand {
@@ -37,12 +148,24 @@ impl Test {
         matches!(self, Test::Cross { .. })
     }
 
+    #[cfg(test)]
     fn holds(&self, i: usize, at: impl Fn(Operand, usize) -> f64) -> bool {
         match *self {
             Test::Placed(ref placed) => placed.iter().all(|p| beyond(p.side, at(p.value, i), at(p.of, i))),
             Test::Cross { line, of, direction } => i > 0 && crossed(direction, (at(line, i - 1), at(of, i - 1)), (at(line, i), at(of, i))),
             Test::Within { value, min, max } => {
                 let v = at(value, i);
+                !v.is_nan() && min.is_none_or(|lo| v >= lo) && max.is_none_or(|hi| v <= hi)
+            }
+        }
+    }
+
+    fn holds_offset(&self, has_prev: bool, at: impl Fn(Operand, usize) -> f64) -> bool {
+        match *self {
+            Test::Placed(ref placed) => placed.iter().all(|p| beyond(p.side, at(p.value, 0), at(p.of, 0))),
+            Test::Cross { line, of, direction } => has_prev && crossed(direction, (at(line, 1), at(of, 1)), (at(line, 0), at(of, 0))),
+            Test::Within { value, min, max } => {
+                let v = at(value, 0);
                 !v.is_nan() && min.is_none_or(|lo| v >= lo) && max.is_none_or(|hi| v <= hi)
             }
         }
@@ -164,11 +287,114 @@ impl Indicator {
         ahead + usize::from(self.test.reads_the_bar_before())
     }
 
-    fn bars_checked_before(&self) -> usize {
+    pub(super) fn bars_checked_before(&self) -> usize {
         let ahead = self.specs.iter().flat_map(|spec| spec.lines().into_iter().filter_map(|id| spec.shift_of(id))).filter_map(|shift| usize::try_from(shift).ok()).max().unwrap_or(0);
         ahead + usize::from(self.test.reads_the_bar_before())
     }
 
+    pub(super) fn specs(&self) -> &[ValidSpec] {
+        &self.specs
+    }
+
+    pub(super) fn reads_the_bar_before(&self) -> bool {
+        self.test.reads_the_bar_before()
+    }
+
+    pub(super) fn all_bounded_memory(&self) -> bool {
+        self.specs.iter().all(|spec| matches!(spec.memory(), Memory::LastBars(_)))
+    }
+
+    pub(super) fn key(&self) -> IndicatorKey {
+        IndicatorKey {
+            specs: self.specs.iter().map(|spec| SpecKey::of(spec)).collect(),
+            test: TestKey::of(&self.test),
+        }
+    }
+
+    pub(super) fn input_mask(&self) -> u8 {
+        self.specs.iter().flat_map(|spec| spec.inputs().iter()).fold(0u8, |mask, input| {
+            mask | match input {
+                Input::Open => INPUT_OPEN,
+                Input::High => INPUT_HIGH,
+                Input::Low => INPUT_LOW,
+                Input::Close => INPUT_CLOSE,
+                Input::Volume => INPUT_VOLUME,
+            }
+        })
+    }
+
+    pub(super) fn eval_confirmed(&self, folded: &[Folded], bars: &PeriodBars, abs: usize, has_prev: bool) -> bool {
+        let every_line = |offset: usize| {
+            folded.iter().all(|f| {
+                f.lines().all(|(id, shift)| {
+                    let back = offset + usize::try_from(shift).unwrap_or(0);
+                    f.last_value(id, back).is_some_and(|v| !v.is_nan())
+                })
+            })
+        };
+        if !every_line(0) {
+            return false;
+        }
+        if self.test.reads_the_bar_before() && !(has_prev && every_line(1)) {
+            return false;
+        }
+        let at = |operand: Operand, offset: usize| match operand {
+            Operand::Price(field) => natural_value(price_field(field), bars.column(price_field(field)).at(abs - offset)),
+            Operand::Line(k, id) => {
+                let Some(shift) = folded[k].line_shift(id) else { return f64::NAN };
+                let Ok(back) = usize::try_from(offset as i64 + i64::from(shift)) else { return f64::NAN };
+                folded[k].last_value(id, back).unwrap_or(f64::NAN)
+            }
+            Operand::Level(level) => level,
+        };
+        self.test.holds_offset(has_prev, at)
+    }
+
+    pub(super) fn eval_preview(
+        &self,
+        folded: &[Folded],
+        previews: &[StepValues],
+        bars: &PeriodBars,
+        closed_end: usize,
+        active: &ActiveBar,
+        has_prev: bool,
+    ) -> bool {
+        let every_line = |offset: usize| {
+            folded.iter().zip(previews).all(|(f, preview)| {
+                f.lines().all(|(id, shift)| {
+                    let back = offset + usize::try_from(shift).unwrap_or(0);
+                    let value = if back == 0 { preview.get(id) } else { f.last_value(id, back - 1) };
+                    value.is_some_and(|v| !v.is_nan())
+                })
+            })
+        };
+        if !every_line(0) {
+            return false;
+        }
+        if self.test.reads_the_bar_before() && !(has_prev && every_line(1)) {
+            return false;
+        }
+        let at = |operand: Operand, offset: usize| match operand {
+            Operand::Price(field) => {
+                let bf = price_field(field);
+                let stored = if offset == 0 { active.field(bf) } else { bars.column(bf).at(closed_end - offset) };
+                natural_value(bf, stored)
+            }
+            Operand::Line(k, id) => {
+                let Some(shift) = folded[k].line_shift(id) else { return f64::NAN };
+                let Ok(back) = usize::try_from(offset as i64 + i64::from(shift)) else { return f64::NAN };
+                if back == 0 {
+                    previews[k].get(id).unwrap_or(f64::NAN)
+                } else {
+                    folded[k].last_value(id, back - 1).unwrap_or(f64::NAN)
+                }
+            }
+            Operand::Level(level) => level,
+        };
+        self.test.holds_offset(has_prev, at)
+    }
+
+    #[cfg(test)]
     pub(super) fn columns(&self) -> Vec<BarField> {
         let read_by_specs = self.specs.iter().flat_map(|spec| spec.inputs().iter().map(|&input| input_field(input)));
         let compared_prices = self.test.operands().into_iter().filter_map(|operand| match operand {
@@ -186,6 +412,7 @@ impl Indicator {
         i64::try_from(warmup + self.bars_read_before()).unwrap_or(i64::MAX)
     }
 
+    #[cfg(test)]
     pub(super) fn last_candidate(&self, series: &Series, recent: usize, end: usize) -> Option<usize> {
         if recent >= series.len() {
             return None;
@@ -203,11 +430,13 @@ impl Indicator {
     }
 }
 
+#[cfg(test)]
 struct Computed {
     from: usize,
     output: Output,
 }
 
+#[cfg(test)]
 impl Computed {
     fn of(spec: &ValidSpec, series: &Series, first_read: usize, end: usize) -> Option<Computed> {
         let from = match spec.memory() {
@@ -242,6 +471,7 @@ impl Computed {
     }
 }
 
+#[cfg(test)]
 fn input_field(input: Input) -> BarField {
     match input {
         Input::Open => BarField::Open,

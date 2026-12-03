@@ -27,11 +27,22 @@ fn check_bar(index: usize, prev_t: Option<i64>, bar: &BarInput) -> Result<(), Ba
     if prev_t.is_some_and(|prev| bar.t <= prev) {
         return Err(BarError::NotAscending { index });
     }
-    let fields = [("open", bar.open), ("high", bar.high), ("low", bar.low), ("close", bar.close), ("volume", bar.volume)];
-    match fields.into_iter().find(|(_, v)| !v.is_finite()) {
-        Some((field, _)) => Err(BarError::NotFinite { index, field }),
-        None => Ok(()),
+    if !bar.open.is_finite() {
+        return Err(BarError::NotFinite { index, field: "open" });
     }
+    if !bar.high.is_finite() {
+        return Err(BarError::NotFinite { index, field: "high" });
+    }
+    if !bar.low.is_finite() {
+        return Err(BarError::NotFinite { index, field: "low" });
+    }
+    if !bar.close.is_finite() {
+        return Err(BarError::NotFinite { index, field: "close" });
+    }
+    if !bar.volume.is_finite() {
+        return Err(BarError::NotFinite { index, field: "volume" });
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -205,6 +216,11 @@ impl StepValues {
     }
 }
 
+#[derive(Debug, Default, Clone)]
+pub struct PreviewScratch {
+    state: Option<State>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Folded {
     state: State,
@@ -259,6 +275,18 @@ impl Folded {
     pub fn preview_values(&self, current: &BarInput) -> Result<StepValues, BarError> {
         self.check_next(current)?;
         Ok(self.step_values(self.state.clone().step(current)))
+    }
+
+    pub fn preview_values_with(&self, current: &BarInput, scratch: &mut PreviewScratch) -> Result<StepValues, BarError> {
+        self.check_next(current)?;
+        let state = match &mut scratch.state {
+            Some(existing) => {
+                existing.copy_from(&self.state);
+                existing
+            }
+            None => scratch.state.insert(self.state.clone()),
+        };
+        Ok(self.step_values(state.step(current)))
     }
 
     pub fn len(&self) -> usize {

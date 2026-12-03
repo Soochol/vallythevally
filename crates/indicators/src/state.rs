@@ -29,6 +29,11 @@ impl Window {
         Window { len, buf: VecDeque::with_capacity(len + 1) }
     }
 
+    fn copy_from(&mut self, source: &Self) {
+        self.len = source.len;
+        self.buf.clone_from(&source.buf);
+    }
+
     fn push(&mut self, x: f64) -> bool {
         self.buf.push_back(x);
         if self.buf.len() > self.len {
@@ -66,6 +71,10 @@ impl Sma {
         Sma(Window::new(period))
     }
 
+    fn copy_from(&mut self, source: &Self) {
+        self.0.copy_from(&source.0);
+    }
+
     fn step(&mut self, x: f64) -> f64 {
         if self.0.push(x) { self.0.mean() } else { NAN }
     }
@@ -90,6 +99,14 @@ struct Ema {
 impl Ema {
     fn new(period: u16) -> Self {
         Ema { alpha: 2.0 / (f64::from(period) + 1.0), phase: EmaPhase::Seed(Sma::new(period)) }
+    }
+
+    fn copy_from(&mut self, source: &Self) {
+        self.alpha = source.alpha;
+        match (&mut self.phase, &source.phase) {
+            (EmaPhase::Seed(dst), EmaPhase::Seed(src)) => dst.copy_from(src),
+            _ => self.phase = source.phase.clone(),
+        }
     }
 
     fn step(&mut self, x: f64) -> f64 {
@@ -126,6 +143,11 @@ struct Midpoint {
 impl Midpoint {
     fn new(period: u16) -> Self {
         Midpoint { high: Window::new(period), low: Window::new(period) }
+    }
+
+    fn copy_from(&mut self, source: &Self) {
+        self.high.copy_from(&source.high);
+        self.low.copy_from(&source.low);
     }
 
     fn step(&mut self, bar: &BarInput) -> f64 {
@@ -259,6 +281,45 @@ impl State {
                 let k = on_defined(balance(bar.close - ll, hh - ll), |fast| smooth.step(fast));
                 values(&[k, on_defined(k, |k| d.step(k))])
             }
+        }
+    }
+
+    pub(crate) fn copy_from(&mut self, source: &Self) {
+        match (&mut self.0, &source.0) {
+            (Kind::Ma(Average::Sma(d)), Kind::Ma(Average::Sma(s))) => d.copy_from(s),
+            (Kind::Ma(Average::Ema(d)), Kind::Ma(Average::Ema(s))) => d.copy_from(s),
+            (Kind::Bollinger { window: dw, k: dk }, Kind::Bollinger { window: sw, k: sk }) => {
+                dw.copy_from(sw);
+                *dk = *sk;
+            }
+            (
+                Kind::Ichimoku { conversion: dc, base: db, span_b: ds },
+                Kind::Ichimoku { conversion: sc, base: sb, span_b: ss },
+            ) => {
+                dc.copy_from(sc);
+                db.copy_from(sb);
+                ds.copy_from(ss);
+            }
+            (Kind::Volume { ma: Some(d) }, Kind::Volume { ma: Some(s) }) => d.copy_from(s),
+            (Kind::Rsi { rsi: dr, signal: Some(ds) }, Kind::Rsi { rsi: sr, signal: Some(ss) }) => {
+                *dr = sr.clone();
+                ds.copy_from(ss);
+            }
+            (Kind::Macd { fast: df, slow: dl, signal: ds }, Kind::Macd { fast: sf, slow: sl, signal: ss }) => {
+                df.copy_from(sf);
+                dl.copy_from(sl);
+                ds.copy_from(ss);
+            }
+            (
+                Kind::StochSlow { high: dh, low: dl, smooth: ds, d: dd },
+                Kind::StochSlow { high: sh, low: sl, smooth: ss, d: sd },
+            ) => {
+                dh.copy_from(sh);
+                dl.copy_from(sl);
+                ds.copy_from(ss);
+                dd.copy_from(sd);
+            }
+            _ => *self = source.clone(),
         }
     }
 

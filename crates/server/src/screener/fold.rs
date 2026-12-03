@@ -1,0 +1,868 @@
+use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
+use std::sync::{Arc, Mutex};
+
+use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec};
+
+use crate::api::{BarField, Extreme, ScreenPeriod};
+use crate::screener::exact::{Decimal, Exact};
+use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
+use crate::screener::line::{Cell, Kind, Line, extreme_field, natural_value, near, stored_exponent, within};
+use crate::screener::memory::{Bar, Edition, PeriodBars};
+
+pub(crate) const DEFAULT_FOLD_CACHE_BYTES: usize = 256 * 1024 * 1024;
+
+#[derive(Default)]
+pub(crate) struct PreviewBuf {
+    previews: Vec<StepValues>,
+    scratch: PreviewScratch,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ActiveBar {
+    values: [u128; 6],
+}
+
+impl ActiveBar {
+    pub(crate) fn from_bar(bar: Bar) -> ActiveBar {
+        ActiveBar {
+            values: [
+                u128::from(bar.open),
+                u128::from(bar.high),
+                u128::from(bar.low),
+                u128::from(bar.close),
+                u128::from(bar.volume),
+                u128::from(bar.traded),
+            ],
+        }
+    }
+
+    pub(crate) fn from_stored(bars: &PeriodBars, idx: usize) -> ActiveBar {
+        ActiveBar {
+            values: [
+                bars.column(BarField::Open).at(idx),
+                bars.column(BarField::High).at(idx),
+                bars.column(BarField::Low).at(idx),
+                bars.column(BarField::Close).at(idx),
+                bars.column(BarField::Volume).at(idx),
+                bars.column(BarField::TradedValue).at(idx),
+            ],
+        }
+    }
+
+    pub(crate) fn joined(bars: &PeriodBars, idx: usize, today: Bar) -> ActiveBar {
+        ActiveBar {
+            values: [
+                bars.column(BarField::Open).at(idx),
+                bars.column(BarField::High).at(idx).max(u128::from(today.high)),
+                bars.column(BarField::Low).at(idx).min(u128::from(today.low)),
+                u128::from(today.close),
+                bars.column(BarField::Volume).at(idx) + u128::from(today.volume),
+                bars.column(BarField::TradedValue).at(idx) + u128::from(today.traded),
+            ],
+        }
+    }
+
+    pub(crate) fn field(&self, field: BarField) -> u128 {
+        self.values[field as usize]
+    }
+
+    fn to_bar_input(self, t: Cell, mask: u8) -> BarInput {
+        build_bar_input(t, mask, |field| self.field(field))
+    }
+}
+
+fn build_bar_input(t: Cell, mask: u8, get: impl Fn(BarField) -> u128) -> BarInput {
+    let read = |bit: u8, field: BarField| {
+        if mask & bit != 0 { natural_value(field, get(field)) } else { 0.0 }
+    };
+    BarInput {
+        t,
+        open: read(INPUT_OPEN, BarField::Open),
+        high: read(INPUT_HIGH, BarField::High),
+        low: read(INPUT_LOW, BarField::Low),
+        close: read(INPUT_CLOSE, BarField::Close),
+        volume: read(INPUT_VOLUME, BarField::Volume),
+    }
+}
+
+fn period_key(period: ScreenPeriod) -> u8 {
+    match period {
+        ScreenPeriod::Day => 0,
+        ScreenPeriod::Week => 1,
+        ScreenPeriod::Month => 2,
+    }
+}
+
+fn bar_field_key(field: BarField) -> u8 {
+    field as u8
+}
+
+fn extreme_key(extreme: Extreme) -> u8 {
+    match extreme {
+        Extreme::High => 0,
+        Extreme::Low => 1,
+    }
+}
+
+fn decimal_key(d: Decimal) -> String {
+    format!("{d:?}")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum KindKey {
+    NewExtreme(u8, u8, u32),
+    ValueRange(u8, Option<String>, Option<String>),
+    Change(u32, Option<String>, Option<String>),
+    NearExtreme(u8, u32, String),
+    Surge(u8, u32, String),
+    VolumePercent(String),
+    Indicator(IndicatorKey),
+}
+
+impl KindKey {
+    fn of(kind: &Kind) -> KindKey {
+        match *kind {
+            Kind::NewExtreme { extreme, field, n } => KindKey::NewExtreme(extreme_key(extreme), bar_field_key(field), n),
+            Kind::ValueRange { field, min, max } => KindKey::ValueRange(bar_field_key(field), min.map(decimal_key), max.map(decimal_key)),
+            Kind::Change { back, min_pct, max_pct } => KindKey::Change(back, min_pct.map(decimal_key), max_pct.map(decimal_key)),
+            Kind::NearExtreme { extreme, n, within_pct } => KindKey::NearExtreme(extreme_key(extreme), n, decimal_key(within_pct)),
+            Kind::Surge { field, n, times } => KindKey::Surge(bar_field_key(field), n, decimal_key(times)),
+            Kind::VolumePercent { min_pct } => KindKey::VolumePercent(decimal_key(min_pct)),
+            Kind::Indicator(ref indicator) => KindKey::Indicator(indicator.key()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct FoldKey {
+    period: u8,
+    split_open_bucket: bool,
+    recent_scope: Option<u64>,
+    kind: KindKey,
+}
+
+impl FoldKey {
+    pub(crate) fn of(period: ScreenPeriod, split_open_bucket: bool, line: &Line) -> FoldKey {
+        let recent_scope = match &line.kind {
+            Kind::Indicator(ind) if !ind.all_bounded_memory() => None,
+            _ => Some(u64::from(line.recent_bars)),
+        };
+        FoldKey {
+            period: period_key(period),
+            split_open_bucket,
+            recent_scope,
+            kind: KindKey::of(&line.kind),
+        }
+    }
+}
+
+pub(crate) enum LineFold {
+    Plain {
+        last_hits: Vec<Option<u32>>,
+    },
+    ExtremeTail {
+        last_hits: Vec<Option<u32>>,
+        tail_best: Vec<Option<u128>>,
+    },
+    SurgeTail {
+        last_hits: Vec<Option<u32>>,
+        tail_sum: Vec<Option<u128>>,
+    },
+    Indicator {
+        spec_count: usize,
+        last_hits: Vec<Option<u32>>,
+        states: Vec<Folded>,
+    },
+}
+
+pub(crate) fn closed_range_of(
+    edition: &Edition,
+    period: ScreenPeriod,
+    split_open_bucket: bool,
+    stock: usize,
+) -> Range<usize> {
+    let bars = edition.bars(period);
+    let range = bars.range(stock);
+    if !split_open_bucket {
+        return range;
+    }
+    let last_bucket = edition.last_bucket(period);
+    if bars.cells(range.clone()).last().copied() == last_bucket && last_bucket.is_some() {
+        range.start..range.end - 1
+    } else {
+        range
+    }
+}
+
+fn bar_input_at(bars: &PeriodBars, abs: usize, t: Cell, mask: u8) -> BarInput {
+    build_bar_input(t, mask, |field| bars.column(field).at(abs))
+}
+
+fn max_positive_shift(spec: &ValidSpec) -> usize {
+    spec.lines()
+        .into_iter()
+        .filter_map(|id| spec.shift_of(id))
+        .filter_map(|shift| usize::try_from(shift).ok())
+        .max()
+        .unwrap_or(0)
+}
+
+fn tail_extreme(col: &crate::screener::memory::Column, range: Range<usize>, n: usize, extreme: Extreme) -> Option<u128> {
+    if n <= 1 || range.len() < n - 1 {
+        return None;
+    }
+    let start = range.end - (n - 1);
+    let mut best = col.at(start);
+    for idx in start + 1..range.end {
+        let v = col.at(idx);
+        best = match extreme {
+            Extreme::High => best.max(v),
+            Extreme::Low => best.min(v),
+        };
+    }
+    Some(best)
+}
+
+fn build_new_extreme(
+    edition: &Edition,
+    period: ScreenPeriod,
+    split_open_bucket: bool,
+    extreme: Extreme,
+    field: BarField,
+    n: u32,
+    recent_bars: usize,
+) -> LineFold {
+    let bars = edition.bars(period);
+    let col = bars.column(field);
+    let n = n as usize;
+    let stocks = edition.stocks.len();
+    let mut last_hits = vec![None; stocks];
+    let mut tail_best = vec![None; stocks];
+    let mut window: VecDeque<usize> = VecDeque::new();
+    let outlasts = |older: u128, newer: u128| match extreme {
+        Extreme::High => older > newer,
+        Extreme::Low => older < newer,
+    };
+    for s in 0..stocks {
+        if edition.stocks[s].delisted_on.is_some() {
+            continue;
+        }
+        let range = closed_range_of(edition, period, split_open_bucket, s);
+        let len = range.len();
+        tail_best[s] = tail_extreme(col, range.clone(), n, extreme);
+        if len < n {
+            continue;
+        }
+        let recent = len.saturating_sub(recent_bars);
+        window.clear();
+        let scan_start = recent.saturating_sub(n - 1);
+        let mut last = None;
+        for i in scan_start..len {
+            let val = col.at(range.start + i);
+            while window.back().is_some_and(|&j| !outlasts(col.at(range.start + j), val)) {
+                window.pop_back();
+            }
+            window.push_back(i);
+            while window.front().is_some_and(|&j| i - j >= n) {
+                window.pop_front();
+            }
+            if i >= recent && i + 1 >= n && val == col.at(range.start + window[0]) {
+                last = Some(i as u32);
+            }
+        }
+        last_hits[s] = last;
+    }
+    LineFold::ExtremeTail { last_hits, tail_best }
+}
+
+fn build_near_extreme(
+    edition: &Edition,
+    period: ScreenPeriod,
+    split_open_bucket: bool,
+    extreme: Extreme,
+    n: u32,
+    within_pct: Decimal,
+    recent_bars: usize,
+) -> LineFold {
+    let bars = edition.bars(period);
+    let ext_col = bars.column(extreme_field(extreme));
+    let close_col = bars.column(BarField::Close);
+    let n = n as usize;
+    let stocks = edition.stocks.len();
+    let mut last_hits = vec![None; stocks];
+    let mut tail_best = vec![None; stocks];
+    let mut window: VecDeque<usize> = VecDeque::new();
+    let outlasts = |older: u128, newer: u128| match extreme {
+        Extreme::High => older > newer,
+        Extreme::Low => older < newer,
+    };
+    for s in 0..stocks {
+        if edition.stocks[s].delisted_on.is_some() {
+            continue;
+        }
+        let range = closed_range_of(edition, period, split_open_bucket, s);
+        let len = range.len();
+        tail_best[s] = tail_extreme(ext_col, range.clone(), n, extreme);
+        if len < n {
+            continue;
+        }
+        let recent = len.saturating_sub(recent_bars);
+        window.clear();
+        let scan_start = recent.saturating_sub(n - 1);
+        let mut last = None;
+        for i in scan_start..len {
+            let val = ext_col.at(range.start + i);
+            while window.back().is_some_and(|&j| !outlasts(ext_col.at(range.start + j), val)) {
+                window.pop_back();
+            }
+            window.push_back(i);
+            while window.front().is_some_and(|&j| i - j >= n) {
+                window.pop_front();
+            }
+            if i >= recent
+                && i + 1 >= n
+                && near(extreme, close_col.at(range.start + i), ext_col.at(range.start + window[0]), within_pct)
+            {
+                last = Some(i as u32);
+            }
+        }
+        last_hits[s] = last;
+    }
+    LineFold::ExtremeTail { last_hits, tail_best }
+}
+
+fn build_surge(
+    edition: &Edition,
+    period: ScreenPeriod,
+    split_open_bucket: bool,
+    field: BarField,
+    n: u32,
+    times: Decimal,
+    recent_bars: usize,
+) -> LineFold {
+    let bars = edition.bars(period);
+    let col = bars.column(field);
+    let n = n as usize;
+    let stocks = edition.stocks.len();
+    let mut last_hits = vec![None; stocks];
+    let mut tail_sum = vec![None; stocks];
+    for s in 0..stocks {
+        if edition.stocks[s].delisted_on.is_some() {
+            continue;
+        }
+        let range = closed_range_of(edition, period, split_open_bucket, s);
+        let len = range.len();
+        if len < n {
+            continue;
+        }
+        let recent = len.saturating_sub(recent_bars);
+        let first = recent.max(n);
+        if first < len {
+            let mut before: u128 = (first - n..first).map(|j| col.at(range.start + j)).sum();
+            let mut last = None;
+            for i in first..len {
+                if i > first {
+                    before = before + col.at(range.start + i - 1) - col.at(range.start + i - 1 - n);
+                }
+                let val = col.at(range.start + i);
+                if val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before) {
+                    last = Some(i as u32);
+                }
+            }
+            last_hits[s] = last;
+            tail_sum[s] = Some(before + col.at(range.end - 1) - col.at(range.end - 1 - n));
+        } else {
+            let sum: u128 = (range.end - n..range.end).map(|idx| col.at(idx)).sum();
+            tail_sum[s] = Some(sum);
+        }
+    }
+    LineFold::SurgeTail { last_hits, tail_sum }
+}
+
+fn build_indicator(
+    edition: &Edition,
+    period: ScreenPeriod,
+    split_open_bucket: bool,
+    ind: &Indicator,
+    recent_bars: usize,
+) -> LineFold {
+    let bars = edition.bars(period);
+    let specs = ind.specs();
+    let spec_count = specs.len();
+    let reads_before = ind.reads_the_bar_before();
+    let checked_before = ind.bars_checked_before();
+    let bounded = ind.all_bounded_memory();
+    let mask = ind.input_mask();
+    let keeps: Vec<usize> = specs.iter().map(|s| max_positive_shift(s) + usize::from(reads_before) + 1).collect();
+    let stocks = edition.stocks.len();
+    let mut last_hits = vec![None; stocks];
+    let mut states = Vec::with_capacity(stocks * spec_count);
+    let mut froms = vec![0usize; spec_count];
+    for (s, hit_slot) in last_hits.iter_mut().enumerate() {
+        if edition.stocks[s].delisted_on.is_some() {
+            for (spec, &keep) in specs.iter().zip(&keeps) {
+                states.push(Folded::new(spec, keep));
+            }
+            continue;
+        }
+        let range = closed_range_of(edition, period, split_open_bucket, s);
+        let len = range.len();
+        if len == 0 {
+            for (spec, &keep) in specs.iter().zip(&keeps) {
+                states.push(Folded::new(spec, keep));
+            }
+            continue;
+        }
+        let stored_cells = bars.cells(range.clone());
+        let recent_closed = if bounded { len.saturating_sub(recent_bars) } else { 0 };
+        let first_read = recent_closed.saturating_sub(checked_before);
+        let mut min_from = len;
+        for (k, spec) in specs.iter().enumerate() {
+            let from = match spec.memory() {
+                Memory::EveryBar => 0,
+                Memory::LastBars(b) => first_read.saturating_sub(b - 1),
+            };
+            froms[k] = from;
+            min_from = min_from.min(from);
+        }
+        let base = states.len();
+        for (spec, &keep) in specs.iter().zip(&keeps) {
+            states.push(Folded::new(spec, keep));
+        }
+        let stock_folded = &mut states[base..base + spec_count];
+        let mut last = None;
+        let mut ok = true;
+        for (i, &cell) in stored_cells.iter().enumerate().skip(min_from) {
+            let abs = range.start + i;
+            let bar = bar_input_at(bars, abs, Cell::from(cell), mask);
+            for (k, folded) in stock_folded.iter_mut().enumerate() {
+                if i >= froms[k] && folded.push_confirmed_values(&bar).is_err() {
+                    ok = false;
+                    break;
+                }
+            }
+            if !ok {
+                break;
+            }
+            if i >= recent_closed && ind.eval_confirmed(stock_folded, bars, abs, i > 0) {
+                last = Some(i as u32);
+            }
+        }
+        if !ok {
+            for (k, (spec, &keep)) in specs.iter().zip(&keeps).enumerate() {
+                stock_folded[k] = Folded::new(spec, keep);
+            }
+            last = None;
+        }
+        *hit_slot = last;
+    }
+    LineFold::Indicator { spec_count, last_hits, states }
+}
+
+impl LineFold {
+    pub(crate) fn build(edition: &Edition, period: ScreenPeriod, split_open_bucket: bool, line: &Line) -> LineFold {
+        let recent_bars = usize::try_from(u64::from(line.recent_bars)).unwrap_or(usize::MAX);
+        let bars = edition.bars(period);
+        let stocks = edition.stocks.len();
+        match line.kind {
+            Kind::NewExtreme { extreme, field, n } => build_new_extreme(edition, period, split_open_bucket, extreme, field, n, recent_bars),
+            Kind::NearExtreme { extreme, n, within_pct } => build_near_extreme(edition, period, split_open_bucket, extreme, n, within_pct, recent_bars),
+            Kind::Surge { field, n, times } => build_surge(edition, period, split_open_bucket, field, n, times, recent_bars),
+            Kind::ValueRange { field, min, max } => {
+                let col = bars.column(field);
+                let mut last_hits = vec![None; stocks];
+                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
+                    if edition.stocks[s].delisted_on.is_some() {
+                        continue;
+                    }
+                    let range = closed_range_of(edition, period, split_open_bucket, s);
+                    let len = range.len();
+                    let recent = len.saturating_sub(recent_bars);
+                    *hit_slot = (recent..len)
+                        .rev()
+                        .find(|&i| within(Exact::new(false, col.at(range.start + i), stored_exponent(field)), min, max, 1))
+                        .map(|i| i as u32);
+                }
+                LineFold::Plain { last_hits }
+            }
+            Kind::Change { back, min_pct, max_pct } => {
+                let close = bars.column(BarField::Close);
+                let back = back as usize;
+                let mut last_hits = vec![None; stocks];
+                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
+                    if edition.stocks[s].delisted_on.is_some() {
+                        continue;
+                    }
+                    let range = closed_range_of(edition, period, split_open_bucket, s);
+                    let len = range.len();
+                    let recent = len.saturating_sub(recent_bars);
+                    *hit_slot = (recent.max(back)..len)
+                        .rev()
+                        .find(|&i| {
+                            let (from, to) = (close.at(range.start + i - back), close.at(range.start + i));
+                            within(Exact::new(to < from, to.abs_diff(from) * 100, 0), min_pct, max_pct, from)
+                        })
+                        .map(|i| i as u32);
+                }
+                LineFold::Plain { last_hits }
+            }
+            Kind::VolumePercent { min_pct } => {
+                let volume = bars.column(BarField::Volume);
+                let mut last_hits = vec![None; stocks];
+                for (s, hit_slot) in last_hits.iter_mut().enumerate() {
+                    if edition.stocks[s].delisted_on.is_some() {
+                        continue;
+                    }
+                    let range = closed_range_of(edition, period, split_open_bucket, s);
+                    let len = range.len();
+                    let recent = len.saturating_sub(recent_bars);
+                    *hit_slot = (recent.max(1)..len)
+                        .rev()
+                        .find(|&i| {
+                            let prev = volume.at(range.start + i - 1);
+                            prev > 0 && Exact::new(false, volume.at(range.start + i), 2) >= min_pct.times(prev)
+                        })
+                        .map(|i| i as u32);
+                }
+                LineFold::Plain { last_hits }
+            }
+            Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
+        }
+    }
+
+    pub(crate) fn last_candidate(
+        &self,
+        edition: &Edition,
+        split_open_bucket: bool,
+        line: &Line,
+        stock: usize,
+        active: Option<(Cell, ActiveBar)>,
+        buf: &mut PreviewBuf,
+    ) -> Option<Cell> {
+        let bars = edition.bars(line.period);
+        let closed_range = closed_range_of(edition, line.period, split_open_bucket, stock);
+        let closed_len = closed_range.len();
+        let total_len = closed_len + usize::from(active.is_some());
+        if total_len == 0 {
+            return None;
+        }
+        let recent_bars = usize::try_from(u64::from(line.recent_bars)).unwrap_or(usize::MAX);
+        let recent = total_len.saturating_sub(recent_bars);
+        if let Some((active_cell, active_bar)) = active
+            && self.active_matches(bars, &closed_range, line, stock, (active_cell, active_bar), buf)
+        {
+            return Some(active_cell);
+        }
+        let last_hit = match self {
+            LineFold::Plain { last_hits }
+            | LineFold::ExtremeTail { last_hits, .. }
+            | LineFold::SurgeTail { last_hits, .. }
+            | LineFold::Indicator { last_hits, .. } => last_hits[stock],
+        };
+        last_hit
+            .filter(|&i| (i as usize) >= recent)
+            .map(|i| Cell::from(bars.cells(closed_range)[i as usize]))
+    }
+
+    fn active_matches(
+        &self,
+        bars: &PeriodBars,
+        closed_range: &Range<usize>,
+        line: &Line,
+        stock: usize,
+        (active_cell, active_bar): (Cell, ActiveBar),
+        buf: &mut PreviewBuf,
+    ) -> bool {
+        let closed_len = closed_range.len();
+        match (&line.kind, self) {
+            (Kind::NewExtreme { extreme, field, n }, LineFold::ExtremeTail { tail_best, .. }) => {
+                let n = *n as usize;
+                if closed_len + 1 < n {
+                    return false;
+                }
+                if n <= 1 {
+                    return true;
+                }
+                let Some(best) = tail_best[stock] else { return false };
+                let val = active_bar.field(*field);
+                match extreme {
+                    Extreme::High => val >= best,
+                    Extreme::Low => val <= best,
+                }
+            }
+            (Kind::NearExtreme { extreme, n, within_pct }, LineFold::ExtremeTail { tail_best, .. }) => {
+                let n = *n as usize;
+                if closed_len + 1 < n {
+                    return false;
+                }
+                let ext_val = active_bar.field(extreme_field(*extreme));
+                let best = if n <= 1 {
+                    ext_val
+                } else {
+                    let Some(prev_best) = tail_best[stock] else { return false };
+                    match extreme {
+                        Extreme::High => prev_best.max(ext_val),
+                        Extreme::Low => prev_best.min(ext_val),
+                    }
+                };
+                near(*extreme, active_bar.field(BarField::Close), best, *within_pct)
+            }
+            (Kind::ValueRange { field, min, max }, LineFold::Plain { .. }) => {
+                within(Exact::new(false, active_bar.field(*field), stored_exponent(*field)), *min, *max, 1)
+            }
+            (Kind::Change { back, min_pct, max_pct }, LineFold::Plain { .. }) => {
+                let back = *back as usize;
+                if closed_len < back {
+                    return false;
+                }
+                let to = active_bar.field(BarField::Close);
+                let from = if back == 0 { to } else { bars.column(BarField::Close).at(closed_range.end - back) };
+                within(Exact::new(to < from, to.abs_diff(from) * 100, 0), *min_pct, *max_pct, from)
+            }
+            (Kind::Surge { field, n, times }, LineFold::SurgeTail { tail_sum, .. }) => {
+                let n = *n as usize;
+                if closed_len < n {
+                    return false;
+                }
+                let Some(before) = tail_sum[stock] else { return false };
+                let val = active_bar.field(*field);
+                val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before)
+            }
+            (Kind::VolumePercent { min_pct }, LineFold::Plain { .. }) => {
+                if closed_len < 1 {
+                    return false;
+                }
+                let prev = bars.column(BarField::Volume).at(closed_range.end - 1);
+                prev > 0 && Exact::new(false, active_bar.field(BarField::Volume), 2) >= min_pct.times(prev)
+            }
+            (Kind::Indicator(indicator), LineFold::Indicator { spec_count, states, .. }) => {
+                let folded_slice = &states[stock * spec_count..(stock + 1) * spec_count];
+                let bar = active_bar.to_bar_input(active_cell, indicator.input_mask());
+                buf.previews.clear();
+                for folded in folded_slice {
+                    match folded.preview_values_with(&bar, &mut buf.scratch) {
+                        Ok(step) => buf.previews.push(step),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "봉 열을 지표에 넣지 못해 이 종목의 지표 조건은 맞지 않는 것으로 봅니다");
+                            return false;
+                        }
+                    }
+                }
+                indicator.eval_preview(folded_slice, &buf.previews, bars, closed_range.end, &active_bar, closed_len > 0)
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        match self {
+            LineFold::Plain { last_hits } => size_of::<Self>() + last_hits.capacity() * size_of::<Option<u32>>(),
+            LineFold::ExtremeTail { last_hits, tail_best } => {
+                size_of::<Self>()
+                    + last_hits.capacity() * size_of::<Option<u32>>()
+                    + tail_best.capacity() * size_of::<Option<u128>>()
+            }
+            LineFold::SurgeTail { last_hits, tail_sum } => {
+                size_of::<Self>()
+                    + last_hits.capacity() * size_of::<Option<u32>>()
+                    + tail_sum.capacity() * size_of::<Option<u128>>()
+            }
+            LineFold::Indicator { last_hits, states, .. } => {
+                let folded_bytes: usize = states.iter().map(Folded::bytes).sum();
+                let spare = (states.capacity() - states.len()) * size_of::<Folded>();
+                size_of::<Self>() + last_hits.capacity() * size_of::<Option<u32>>() + folded_bytes + spare
+            }
+        }
+    }
+}
+
+struct CacheEntry {
+    fold: Arc<LineFold>,
+    bytes: usize,
+    last_used: u64,
+}
+
+struct FoldCacheInner {
+    max_bytes: usize,
+    used_bytes: usize,
+    tick: u64,
+    entries: HashMap<FoldKey, CacheEntry>,
+}
+
+pub(crate) struct FoldCache {
+    inner: Mutex<FoldCacheInner>,
+}
+
+impl Default for FoldCache {
+    fn default() -> FoldCache {
+        FoldCache::with_max_bytes(DEFAULT_FOLD_CACHE_BYTES)
+    }
+}
+
+impl FoldCache {
+    pub(crate) fn with_max_bytes(max_bytes: usize) -> FoldCache {
+        FoldCache {
+            inner: Mutex::new(FoldCacheInner {
+                max_bytes,
+                used_bytes: 0,
+                tick: 0,
+                entries: HashMap::new(),
+            }),
+        }
+    }
+
+    pub(crate) fn get_or_build(
+        &self,
+        edition: &Edition,
+        period: ScreenPeriod,
+        split_open_bucket: bool,
+        line: &Line,
+    ) -> Arc<LineFold> {
+        let key = FoldKey::of(period, split_open_bucket, line);
+        {
+            let mut guard = self.inner.lock().expect("접기 캐시 잠금");
+            guard.tick += 1;
+            let tick = guard.tick;
+            if let Some(entry) = guard.entries.get_mut(&key) {
+                entry.last_used = tick;
+                return entry.fold.clone();
+            }
+        }
+        let built = Arc::new(LineFold::build(edition, period, split_open_bucket, line));
+        let bytes = built.bytes();
+        let mut guard = self.inner.lock().expect("접기 캐시 잠금");
+        guard.tick += 1;
+        let tick = guard.tick;
+        if let Some(existing) = guard.entries.get_mut(&key) {
+            existing.last_used = tick;
+            return existing.fold.clone();
+        }
+        if bytes <= guard.max_bytes {
+            while guard.used_bytes + bytes > guard.max_bytes {
+                let Some(oldest_key) = guard
+                    .entries
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.last_used)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some(removed) = guard.entries.remove(&oldest_key) {
+                    guard.used_bytes -= removed.bytes;
+                }
+            }
+            guard.used_bytes += bytes;
+            guard.entries.insert(key, CacheEntry { fold: built.clone(), bytes, last_used: tick });
+        }
+        built
+    }
+
+    #[cfg(test)]
+    pub(crate) fn entry_count(&self) -> usize {
+        self.inner.lock().expect("접기 캐시 잠금").entries.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn used_bytes(&self) -> usize {
+        self.inner.lock().expect("접기 캐시 잠금").used_bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
+
+    use super::*;
+    use crate::api::{Market, RecentBars};
+    use crate::kiwoom::wire::{MillionWon, ScreenerListing};
+    use crate::screener::store::{DayBar, Store, Write};
+
+    fn test_edition(stocks: usize, bars_per_stock: usize) -> (tempfile::TempDir, Edition) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+        let start = KstDate::new(2026, 1, 2).unwrap();
+        let days: Vec<KstDate> = std::iter::successors(Some(start), |d| Some(d.add_days(1)))
+            .filter(|d| !matches!(d.weekday(), domain::Weekday::Sat | domain::Weekday::Sun))
+            .take(bars_per_stock)
+            .collect();
+        let listing: Vec<ScreenerListing> = (0..stocks)
+            .map(|i| ScreenerListing {
+                code: StockCode::parse(&format!("{:06}", 100_000 + i)).unwrap(),
+                name: format!("가상{i}"),
+                listed_on: Some(days[0]),
+                excludable_as: vec![],
+                market: Market::Kospi,
+                listed_shares: NonZeroU64::new(1_000),
+            })
+            .collect();
+        store.replace_listing(&listing).unwrap();
+        store.extend_calendar(&days).unwrap();
+        let price = Price::from_centi(10_000).unwrap();
+        let writes: Vec<Write> = listing
+            .iter()
+            .map(|s| Write::Replace {
+                code: s.code,
+                bars: days
+                    .iter()
+                    .map(|&day| DayBar {
+                        day,
+                        ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(),
+                        traded: MillionWon(1),
+                    })
+                    .collect(),
+            })
+            .collect();
+        store.write(&writes).unwrap();
+        store.set_last_day(*days.last().unwrap()).unwrap();
+        (dir, Edition::load(&store).unwrap())
+    }
+
+    #[test]
+    fn fold_cache_evicts_least_recently_used_entries_when_byte_cap_is_exceeded() {
+        let (_dir, edition) = test_edition(100, 30);
+        let line = |n: u32| Line {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(5).unwrap(),
+            kind: Kind::NewExtreme { extreme: Extreme::High, field: BarField::High, n },
+        };
+        let one_size = LineFold::build(&edition, ScreenPeriod::Day, false, &line(5)).bytes();
+        let cache = FoldCache::with_max_bytes(one_size * 2);
+
+        let a = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
+        let b = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(10));
+        assert_eq!(cache.entry_count(), 2);
+        assert_eq!(cache.used_bytes(), one_size * 2);
+
+        let a_again = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
+        assert!(Arc::ptr_eq(&a, &a_again));
+
+        let _c = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(15));
+        assert_eq!(cache.entry_count(), 2);
+        assert!(cache.used_bytes() <= one_size * 2);
+
+        let a_kept = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(5));
+        assert!(Arc::ptr_eq(&a, &a_kept));
+
+        let b_rebuilt = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line(10));
+        assert!(!Arc::ptr_eq(&b, &b_rebuilt));
+    }
+
+    #[test]
+    fn fold_cache_returns_entry_without_storing_when_single_entry_exceeds_cap() {
+        let (_dir, edition) = test_edition(20, 10);
+        let line = Line {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(3).unwrap(),
+            kind: Kind::ValueRange { field: BarField::Close, min: None, max: None },
+        };
+        let cache = FoldCache::with_max_bytes(1);
+        let first = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line);
+        let second = cache.get_or_build(&edition, ScreenPeriod::Day, false, &line);
+        assert_eq!(cache.entry_count(), 0);
+        assert_eq!(cache.used_bytes(), 0);
+        assert!(!Arc::ptr_eq(&first, &second));
+    }
+}
