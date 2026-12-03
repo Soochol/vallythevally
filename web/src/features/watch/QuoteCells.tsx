@@ -17,6 +17,7 @@ import { appliedThemeKey } from "../../persist/theme";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, RateBadge } from "../list/listRow";
+import { useWatchLeaseLimited } from "./watchLease";
 
 export const quoteCellIds = (base: string, columns: readonly WatchColumn[]) => ({
   name: `${base}-name`,
@@ -122,7 +123,9 @@ interface QuoteCellsProps {
 }
 
 export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
-  const { quote, limited } = useWatchQuote(code);
+  const { quote, limited: bookLimited } = useWatchQuote(code);
+  const capLimited = useWatchLeaseLimited(code);
+  const limited = bookLimited || capLimited;
   const needsMicro = columns.some(isMicroWatchColumn);
   const micro = useWatchMicro(code, needsMicro);
   const isIndex = isIndexCode(code);

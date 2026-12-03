@@ -10,6 +10,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
 const GROUP_HEAD = "sticky top-0 z-[1] flex h-7 items-center gap-1.5 border-y border-line pl-1 pr-1.5 text-xs font-[600] text-text-2 phone:h-11 phone:pl-3";
+const FLOW_GROUP_HEAD = "flex h-[var(--row-h)] flex-none items-center gap-1.5 border-y border-line pl-1 pr-1.5 text-xs font-[600] text-text-2";
 type HeadDropState = "idle" | "accept" | "refuse";
 const HEAD_FILL: Record<HeadDropState, string> = {
   idle: "bg-surface",
@@ -45,9 +46,10 @@ function DropNote({ note }: { note: HeadDropNote | null }) {
   return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[note.tone]}`}>{note.text}</span>;
 }
 
-export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }) {
+export function UngroupedHead({ count, drop, flow = false }: { count: number; drop: HeadDrop; flow?: boolean }) {
+  const baseClass = flow ? FLOW_GROUP_HEAD : GROUP_HEAD;
   return (
-    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`${GROUP_HEAD} ${HEAD_FILL[drop.state]} pl-5`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
+    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`${baseClass} ${HEAD_FILL[drop.state]} pl-5`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
       <span>그룹 없음</span>
       <span className={COUNT_BADGE}>{count}<span className="sr-only">종목</span></span>
       <span className="flex-1" />
@@ -56,10 +58,11 @@ export function UngroupedHead({ count, drop }: { count: number; drop: HeadDrop }
   );
 }
 
-export function GroupHead({ list, group, collapsed, naming, onNaming, drop, panelId }: { list: Watchlist; group: WatchGroup; collapsed: boolean; naming: boolean; onNaming: GroupNaming["onNaming"]; drop: HeadDrop; panelId: string }) {
-  if (naming) return <div className={`${GROUP_HEAD} ${HEAD_FILL.idle}`}><GroupNameInput list={list} group={group} onDone={() => onNaming(null)} /></div>;
+export function GroupHead({ list, group, collapsed, naming, onNaming, drop, panelId, flow = false }: { list: Watchlist; group: WatchGroup; collapsed: boolean; naming: boolean; onNaming: GroupNaming["onNaming"]; drop: HeadDrop; panelId: string; flow?: boolean }) {
+  const baseClass = flow ? FLOW_GROUP_HEAD : GROUP_HEAD;
+  if (naming) return <div className={`${baseClass} ${HEAD_FILL.idle}`}><GroupNameInput list={list} group={group} onDone={() => onNaming(null)} /></div>;
   return (
-    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`group/head ${GROUP_HEAD} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
+    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`group/head ${baseClass} ${HEAD_FILL[drop.state]}`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
       <button
         type="button"
         className="flex h-full min-w-0 flex-1 items-center gap-1 text-left"

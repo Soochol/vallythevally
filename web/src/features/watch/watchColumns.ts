@@ -21,7 +21,6 @@ export { WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH };
 
 export interface ColumnPlanInput {
   readonly width: number;
-  readonly height?: number;
   readonly choice: WatchColumnCount;
   readonly chosen: readonly WatchColumn[];
   readonly rowFontPx: number;
@@ -134,25 +133,29 @@ export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
   return { count, columnWidth, narrowed, shown, hidden };
 }
 
+export function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): SymbolCode[] {
+  const seen = new Set<SymbolCode>();
+  const unique: SymbolCode[] = [];
+  for (const list of lists) {
+    for (const code of list) {
+      if (seen.has(code)) continue;
+      seen.add(code);
+      unique.push(code);
+    }
+  }
+  return unique;
+}
+
 export function capWatchLeases(
   lists: readonly (readonly SymbolCode[])[],
   cap = WATCH_LEASE_CAP,
 ): WatchLeaseCapResult {
   const limit = Math.max(0, Math.floor(cap));
-  const seen = new Set<SymbolCode>();
-  const leased: SymbolCode[] = [];
-  const overflow: SymbolCode[] = [];
-
-  for (const list of lists) {
-    for (const code of list) {
-      if (seen.has(code)) continue;
-      seen.add(code);
-      if (leased.length < limit) leased.push(code);
-      else overflow.push(code);
-    }
-  }
-
-  return { leased, overflow };
+  const unique = dedupeSymbols(lists);
+  return {
+    leased: unique.slice(0, limit),
+    overflow: unique.slice(limit),
+  };
 }
 
 function buildFlowItems(
@@ -257,7 +260,7 @@ export function planWatchFlow(input: FlowPlanInput): FlowPlan {
     }
   }
 
-  const visibleDeduped = capWatchLeases([visibleRaw], Number.MAX_SAFE_INTEGER).leased;
+  const visibleDeduped = dedupeSymbols([visibleRaw]);
   const capped = capWatchLeases([visibleDeduped], input.leaseCap ?? WATCH_LEASE_CAP);
 
   return {

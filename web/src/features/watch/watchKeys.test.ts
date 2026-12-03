@@ -7,6 +7,7 @@ import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { planWatchFlow } from "./watchColumns";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, nextWatchRow, resolveWatchRow, syncWatchActiveRows, visibleWatchRows, type WatchKeyEvent, watchKeyStep } from "./watchKeys";
 
 class KeyTarget extends EventTarget {
@@ -94,9 +95,16 @@ test("다음 줄 계산은 초점 줄·첫 줄·미리보기 줄과 양 끝 멈�
 });
 
 test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키는 쓰지 않는다", () => {
-  expect(watchKeyStep(key({ key: "ArrowDown" }))).toBe(1);
-  expect(watchKeyStep(key({ key: "ArrowUp" }))).toBe(-1);
+  expect(watchKeyStep(key({ key: "ArrowDown" }))).toEqual({ axis: "row", step: 1 });
+  expect(watchKeyStep(key({ key: "ArrowUp" }))).toEqual({ axis: "row", step: -1 });
   expect(watchKeyStep(key({ key: "ArrowLeft" }))).toBeNull();
+  expect(watchKeyStep(key({ key: "ArrowRight" }))).toBeNull();
+  expect(watchKeyStep(key({ key: "PageDown" }))).toBeNull();
+
+  expect(watchKeyStep(key({ key: "ArrowLeft" }), true)).toEqual({ axis: "col", step: -1 });
+  expect(watchKeyStep(key({ key: "ArrowRight" }), true)).toEqual({ axis: "col", step: 1 });
+  expect(watchKeyStep(key({ key: "PageUp" }), true)).toEqual({ axis: "page", step: -1 });
+  expect(watchKeyStep(key({ key: "PageDown" }), true)).toEqual({ axis: "page", step: 1 });
 
   for (const patch of [
     { altKey: true },
@@ -115,10 +123,32 @@ test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키�
     { target: new KeyTarget("BUTTON", ["[role=alertdialog]"]) },
   ]) {
     expect(watchKeyStep(key(patch))).toBeNull();
+    expect(watchKeyStep(key({ key: "ArrowRight", ...patch }), true)).toBeNull();
   }
 
   useSelectionStore.getState().openSearch();
   expect(watchKeyStep(key())).toBeNull();
+});
+
+test("다열 흐름에서 좌우 키는 같은 높이 옆 열(±K)로 이동하고 끝 열에서 멈추며 PgUp/PgDn은 페이지 단위로 이동한다", () => {
+  const symbols = Array.from({ length: 120 }, (_, i) => String(100_000 + i));
+  const rows = symbols.map((code) => ({ code, groupId: null }));
+  const flowPlan = planWatchFlow({
+    sections: [{ group: null, symbols }],
+    grouped: false,
+    collapsed: [],
+    columnCount: 4,
+    viewportHeight: 23 * 32,
+    rowHeight: 32,
+    scrollTop: 0,
+  });
+
+  expect(nextWatchRow(rows, { axis: "col", step: 1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toEqual(rows[27]);
+  expect(nextWatchRow(rows, { axis: "col", step: -1 }, { previewKey: null, watched: symbols[27]!, focusedKey: null }, flowPlan)).toEqual(rows[4]);
+  expect(nextWatchRow(rows, { axis: "col", step: -1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toBeNull();
+  expect(nextWatchRow(rows, { axis: "col", step: 1 }, { previewKey: null, watched: symbols[69 + 4]!, focusedKey: null }, flowPlan)).toBeNull();
+  expect(nextWatchRow(rows, { axis: "page", step: 1 }, { previewKey: null, watched: symbols[4]!, focusedKey: null }, flowPlan)).toEqual(rows[92 + 4]);
+  expect(nextWatchRow(rows, { axis: "page", step: -1 }, { previewKey: null, watched: symbols[92 + 4]!, focusedKey: null }, flowPlan)).toEqual(rows[4]);
 });
 
 test("셋업 마법사가 보이는 동안에는 방향키를 쓰지 않는다", () => {
@@ -135,7 +165,7 @@ test("셋업 마법사가 보이는 동안에는 방향키를 쓰지 않는다",
   expect(watchKeyStep(key({ key: "ArrowUp" }))).toBeNull();
 
   useWizardStore.getState().hide();
-  expect(watchKeyStep(key({ key: "ArrowDown" }))).toBe(1);
+  expect(watchKeyStep(key({ key: "ArrowDown" }))).toEqual({ axis: "row", step: 1 });
 
   useAccountStore.setState({
     status: {
