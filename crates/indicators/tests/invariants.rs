@@ -1,4 +1,4 @@
-use indicators::{BarInput, Columns, Engine, Input, LineId, MaMethod, Memory, Output, Spec, Tail, ValidSpec, compute};
+use indicators::{BarInput, Columns, Engine, Folded, Input, LineId, MaMethod, Memory, Output, Spec, StepValues, Tail, ValidSpec, compute};
 use proptest::prelude::*;
 
 struct Bars {
@@ -48,12 +48,20 @@ fn assert_same_output(a: &Output, b: &Output) {
     }
 }
 
+fn at_index(output: &Output, i: usize) -> Vec<(LineId, u64)> {
+    output.lines.iter().map(|l| (l.id, l.values[i].to_bits())).collect()
+}
+
 fn last_of(output: &Output) -> Vec<(LineId, u64)> {
     output.lines.iter().map(|l| (l.id, l.values.last().unwrap().to_bits())).collect()
 }
 
 fn tail_bits(tail: &Tail) -> Vec<(LineId, u64)> {
     tail.values.iter().map(|(id, v)| (*id, v.to_bits())).collect()
+}
+
+fn step_bits(step: &StepValues) -> Vec<(LineId, u64)> {
+    step.iter().map(|(id, v)| (id, v.to_bits())).collect()
 }
 
 fn period() -> impl Strategy<Value = u16> {
@@ -174,6 +182,105 @@ proptest! {
             prop_assert_eq!(line.values.len(), bars.len());
         }
     }
+
+    #[test]
+    fn folded_confirmed_bars_and_last_ring_match_compute_bitwise(
+        spec in spec(),
+        bars in bars(120),
+        split in 0usize..120,
+        keep in 0usize..40,
+    ) {
+        let split = split.min(bars.len());
+        let whole = compute_bars(&spec, &bars);
+        let head = Bars::from(&bars[..split]);
+        let mut folded = Folded::from_columns(&spec, &head.columns(), keep);
+        prop_assert_eq!(folded.len(), split);
+        prop_assert_eq!(folded.keep(), keep);
+        prop_assert_eq!(folded.last_len(), split.min(keep));
+        prop_assert_eq!(folded.last_t(), split.checked_sub(1).map(|i| bars[i].t));
+        for bars_ago in 0..folded.last_len() {
+            let expected = at_index(&whole, split - 1 - bars_ago);
+            let step = folded.last(bars_ago).unwrap();
+            prop_assert_eq!(step_bits(&step), expected.clone());
+            for &(id, bits) in &expected {
+                prop_assert_eq!(folded.last_value(id, bars_ago).unwrap().to_bits(), bits);
+            }
+        }
+        prop_assert!(folded.last(folded.last_len()).is_none());
+        for (n, bar) in bars.iter().enumerate().skip(split) {
+            let tail = folded.push_confirmed(bar).unwrap();
+            prop_assert_eq!(tail_bits(&tail), at_index(&whole, n));
+            prop_assert_eq!(folded.len(), n + 1);
+            prop_assert_eq!(folded.last_t(), Some(bar.t));
+            prop_assert_eq!(folded.last_len(), (n + 1).min(keep));
+            if let Some(latest) = folded.last(0) {
+                prop_assert_eq!(step_bits(&latest), at_index(&whole, n));
+            }
+            if let Some(oldest_ago) = folded.last_len().checked_sub(1) {
+                prop_assert_eq!(step_bits(&folded.last(oldest_ago).unwrap()), at_index(&whole, n - oldest_ago));
+            }
+        }
+    }
+
+    #[test]
+    fn folded_preview_matches_compute_bitwise_and_preserves_state(
+        spec in spec(),
+        bars in bars(120),
+        keep in 0usize..40,
+        alt in bar(),
+    ) {
+        let (current, confirmed) = bars.split_last().unwrap();
+        let alt_current = BarInput { t: current.t, open: alt.0, high: alt.1, low: alt.2, close: alt.3, volume: alt.4 };
+        let folded = Folded::from_columns(&spec, &Bars::from(confirmed).columns(), keep);
+        let expected_current = last_of(&compute_bars(&spec, &bars));
+        let mut alt_bars = confirmed.to_vec();
+        alt_bars.push(alt_current);
+        let expected_alt = last_of(&compute_bars(&spec, &alt_bars));
+
+        let first = folded.preview(current).unwrap();
+        let first_values = folded.preview_values(current).unwrap();
+        prop_assert_eq!(tail_bits(&first), expected_current.clone());
+        prop_assert_eq!(step_bits(&first_values), expected_current.clone());
+
+        let second = folded.preview(&alt_current).unwrap();
+        prop_assert_eq!(tail_bits(&second), expected_alt);
+
+        let repeated = folded.preview(current).unwrap();
+        prop_assert_eq!(tail_bits(&repeated), expected_current);
+
+        prop_assert_eq!(folded.len(), confirmed.len());
+        if !confirmed.is_empty() {
+            let confirmed_output = compute_bars(&spec, confirmed);
+            for bars_ago in 0..folded.last_len() {
+                let idx = confirmed.len() - 1 - bars_ago;
+                prop_assert_eq!(step_bits(&folded.last(bars_ago).unwrap()), at_index(&confirmed_output, idx));
+            }
+        }
+    }
+
+    #[test]
+    fn folded_new_pushed_bar_by_bar_matches_from_columns_bitwise(
+        spec in spec(),
+        bars in bars(120),
+        keep in 0usize..40,
+    ) {
+        let (current, confirmed) = bars.split_last().unwrap();
+        let by_columns = Folded::from_columns(&spec, &Bars::from(confirmed).columns(), keep);
+        let mut by_step = Folded::new(&spec, keep);
+        for bar in confirmed {
+            by_step.push_confirmed_values(bar).unwrap();
+        }
+        prop_assert_eq!(by_step.len(), by_columns.len());
+        prop_assert_eq!(by_step.last_t(), by_columns.last_t());
+        prop_assert_eq!(by_step.last_len(), by_columns.last_len());
+        for bars_ago in 0..by_step.last_len() {
+            prop_assert_eq!(step_bits(&by_step.last(bars_ago).unwrap()), step_bits(&by_columns.last(bars_ago).unwrap()));
+        }
+        prop_assert_eq!(
+            step_bits(&by_step.preview_values(current).unwrap()),
+            step_bits(&by_columns.preview_values(current).unwrap()),
+        );
+    }
 }
 
 #[test]
@@ -254,4 +361,34 @@ fn previewing_the_same_next_bar_again_is_allowed() {
     let changed = engine.preview(&BarInput { close: 2.5, ..bars[2] }).unwrap();
     assert_eq!(tail_bits(&engine.preview(&bars[2]).unwrap()), tail_bits(&first));
     assert_ne!(tail_bits(&changed), tail_bits(&first));
+}
+
+#[test]
+fn folded_rejects_bad_next_bars_and_releases_ema_seed_memory() {
+    let first = BarInput { t: 60, open: 10.0, high: 10.0, low: 10.0, close: 10.0, volume: 10.0 };
+    let next = BarInput { t: 120, open: 30.0, high: 30.0, low: 30.0, close: 30.0, volume: 30.0 };
+    let spec = valid(Spec::Ma { method: MaMethod::Sma, period: 2 });
+    for bad in [
+        BarInput { t: 60, ..next },
+        BarInput { t: 59, ..next },
+        BarInput { close: f64::NAN, ..next },
+        BarInput { volume: f64::INFINITY, ..next },
+    ] {
+        let full = Bars::from(&[first, bad]);
+        let full_error =
+            Columns::new(&full.t, &full.open, &full.high, &full.low, &full.close, &full.volume).unwrap_err();
+        let mut folded = Folded::from_columns(&spec, &Bars::from(&[first]).columns(), 2);
+        assert_eq!(folded.preview(&bad).unwrap_err(), full_error, "{bad:?}");
+        assert_eq!(folded.push_confirmed(&bad).unwrap_err(), full_error, "{bad:?}");
+        assert_eq!(folded.len(), 1, "{bad:?}");
+        assert_eq!(tail_bits(&folded.push_confirmed(&next).unwrap()), [(LineId::Ma, 20f64.to_bits())]);
+    }
+
+    let ema_spec = valid(Spec::Ma { method: MaMethod::Ema, period: 100 });
+    let mut ema = Folded::new(&ema_spec, 1);
+    let before = ema.bytes();
+    for i in 0..100 {
+        ema.push_confirmed(&BarInput { t: i, open: 10.0, high: 10.0, low: 10.0, close: 10.0, volume: 1.0 }).unwrap();
+    }
+    assert!(ema.bytes() < before);
 }

@@ -52,6 +52,10 @@ impl Window {
     fn min(&self) -> f64 {
         self.buf.iter().copied().fold(f64::INFINITY, f64::min)
     }
+
+    fn heap_bytes(&self) -> usize {
+        self.buf.capacity() * size_of::<f64>()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -65,29 +69,51 @@ impl Sma {
     fn step(&mut self, x: f64) -> f64 {
         if self.0.push(x) { self.0.mean() } else { NAN }
     }
+
+    fn heap_bytes(&self) -> usize {
+        self.0.heap_bytes()
+    }
+}
+
+#[derive(Debug, Clone)]
+enum EmaPhase {
+    Seed(Sma),
+    Ready(f64),
 }
 
 #[derive(Debug, Clone)]
 struct Ema {
     alpha: f64,
-    seed: Sma,
-    last: Option<f64>,
+    phase: EmaPhase,
 }
 
 impl Ema {
     fn new(period: u16) -> Self {
-        Ema { alpha: 2.0 / (f64::from(period) + 1.0), seed: Sma::new(period), last: None }
+        Ema { alpha: 2.0 / (f64::from(period) + 1.0), phase: EmaPhase::Seed(Sma::new(period)) }
     }
 
     fn step(&mut self, x: f64) -> f64 {
-        let next = match self.last {
-            Some(prev) => self.alpha * x + (1.0 - self.alpha) * prev,
-            None => self.seed.step(x),
-        };
-        if !next.is_nan() {
-            self.last = Some(next);
+        match &mut self.phase {
+            EmaPhase::Ready(prev) => {
+                let next = self.alpha * x + (1.0 - self.alpha) * *prev;
+                *prev = next;
+                next
+            }
+            EmaPhase::Seed(seed) => {
+                let next = seed.step(x);
+                if !next.is_nan() {
+                    self.phase = EmaPhase::Ready(next);
+                }
+                next
+            }
         }
-        next
+    }
+
+    fn heap_bytes(&self) -> usize {
+        match &self.phase {
+            EmaPhase::Seed(seed) => seed.heap_bytes(),
+            EmaPhase::Ready(_) => 0,
+        }
     }
 }
 
@@ -105,6 +131,10 @@ impl Midpoint {
     fn step(&mut self, bar: &BarInput) -> f64 {
         self.high.push(bar.high);
         if self.low.push(bar.low) { (self.high.max() + self.low.min()) / 2.0 } else { NAN }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        self.high.heap_bytes() + self.low.heap_bytes()
     }
 }
 
@@ -228,6 +258,23 @@ impl State {
                 let (hh, ll) = (high.max(), low.min());
                 let k = on_defined(balance(bar.close - ll, hh - ll), |fast| smooth.step(fast));
                 values(&[k, on_defined(k, |k| d.step(k))])
+            }
+        }
+    }
+
+    pub(crate) fn heap_bytes(&self) -> usize {
+        match &self.0 {
+            Kind::Ma(Average::Sma(sma)) => sma.heap_bytes(),
+            Kind::Ma(Average::Ema(ema)) => ema.heap_bytes(),
+            Kind::Bollinger { window, .. } => window.heap_bytes(),
+            Kind::Ichimoku { conversion, base, span_b } => {
+                conversion.heap_bytes() + base.heap_bytes() + span_b.heap_bytes()
+            }
+            Kind::Volume { ma } => ma.as_ref().map_or(0, Sma::heap_bytes),
+            Kind::Rsi { signal, .. } => signal.as_ref().map_or(0, Sma::heap_bytes),
+            Kind::Macd { fast, slow, signal } => fast.heap_bytes() + slow.heap_bytes() + signal.heap_bytes(),
+            Kind::StochSlow { high, low, smooth, d } => {
+                high.heap_bytes() + low.heap_bytes() + smooth.heap_bytes() + d.heap_bytes()
             }
         }
     }

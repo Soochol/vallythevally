@@ -1,7 +1,8 @@
+use std::collections::VecDeque;
 use std::fmt;
 
 use crate::spec::{LineId, ValidSpec};
-use crate::state::{State, Values};
+use crate::state::{MAX_LINES, State, Values};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BarError {
@@ -175,4 +176,156 @@ impl Engine {
 
 pub fn compute(spec: &ValidSpec, bars: &Columns) -> Output {
     Engine::new(spec, bars).output
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LineMeta {
+    id: LineId,
+    shift: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct StepValues {
+    ids: [LineId; MAX_LINES],
+    values: Values,
+    len: usize,
+}
+
+impl StepValues {
+    pub fn get(&self, id: LineId) -> Option<f64> {
+        (0..self.len).find(|&i| self.ids[i] == id).map(|i| self.values[i])
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (LineId, f64)> + '_ {
+        (0..self.len).map(|i| (self.ids[i], self.values[i]))
+    }
+
+    pub fn to_tail(self) -> Tail {
+        Tail { values: self.iter().collect() }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Folded {
+    state: State,
+    lines: [LineMeta; MAX_LINES],
+    line_count: usize,
+    last: VecDeque<Values>,
+    keep: usize,
+    count: usize,
+    last_t: Option<i64>,
+}
+
+impl Folded {
+    pub fn new(spec: &ValidSpec, keep: usize) -> Self {
+        let mut lines = [LineMeta { id: LineId::Ma, shift: 0 }; MAX_LINES];
+        let spec_lines = spec.lines();
+        for (slot, id) in lines.iter_mut().zip(&spec_lines) {
+            *slot = LineMeta { id: *id, shift: spec.shift_of(*id).unwrap_or(0) };
+        }
+        Folded {
+            state: State::new(spec),
+            lines,
+            line_count: spec_lines.len(),
+            last: VecDeque::with_capacity(keep),
+            keep,
+            count: 0,
+            last_t: None,
+        }
+    }
+
+    pub fn from_columns(spec: &ValidSpec, confirmed: &Columns, keep: usize) -> Self {
+        let mut folded = Folded::new(spec, keep);
+        for i in 0..confirmed.len() {
+            folded.record(&confirmed.bar(i));
+        }
+        folded
+    }
+
+    pub fn push_confirmed(&mut self, bar: &BarInput) -> Result<Tail, BarError> {
+        self.push_confirmed_values(bar).map(StepValues::to_tail)
+    }
+
+    pub fn push_confirmed_values(&mut self, bar: &BarInput) -> Result<StepValues, BarError> {
+        self.check_next(bar)?;
+        let values = self.record(bar);
+        Ok(self.step_values(values))
+    }
+
+    pub fn preview(&self, current: &BarInput) -> Result<Tail, BarError> {
+        self.preview_values(current).map(StepValues::to_tail)
+    }
+
+    pub fn preview_values(&self, current: &BarInput) -> Result<StepValues, BarError> {
+        self.check_next(current)?;
+        Ok(self.step_values(self.state.clone().step(current)))
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    pub fn keep(&self) -> usize {
+        self.keep
+    }
+
+    pub fn last_len(&self) -> usize {
+        self.last.len()
+    }
+
+    pub fn last_t(&self) -> Option<i64> {
+        self.last_t
+    }
+
+    pub fn last(&self, bars_ago: usize) -> Option<StepValues> {
+        let idx = self.last.len().checked_sub(1)?.checked_sub(bars_ago)?;
+        Some(self.step_values(self.last[idx]))
+    }
+
+    pub fn last_value(&self, id: LineId, bars_ago: usize) -> Option<f64> {
+        let idx = self.last.len().checked_sub(1)?.checked_sub(bars_ago)?;
+        let slot = (0..self.line_count).find(|&i| self.lines[i].id == id)?;
+        Some(self.last[idx][slot])
+    }
+
+    pub fn line_shift(&self, id: LineId) -> Option<i32> {
+        (0..self.line_count).find(|&i| self.lines[i].id == id).map(|i| self.lines[i].shift)
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (LineId, i32)> + '_ {
+        self.lines[..self.line_count].iter().map(|line| (line.id, line.shift))
+    }
+
+    pub fn bytes(&self) -> usize {
+        size_of::<Self>() + self.state.heap_bytes() + self.last.capacity() * size_of::<Values>()
+    }
+
+    fn check_next(&self, bar: &BarInput) -> Result<(), BarError> {
+        check_bar(self.count, self.last_t, bar)
+    }
+
+    fn record(&mut self, bar: &BarInput) -> Values {
+        let values = self.state.step(bar);
+        if self.keep > 0 {
+            if self.last.len() == self.keep {
+                self.last.pop_front();
+            }
+            self.last.push_back(values);
+        }
+        self.count += 1;
+        self.last_t = Some(bar.t);
+        values
+    }
+
+    fn step_values(&self, values: Values) -> StepValues {
+        let mut ids = [LineId::Ma; MAX_LINES];
+        for (dst, line) in ids.iter_mut().zip(&self.lines[..self.line_count]) {
+            *dst = line.id;
+        }
+        StepValues { ids, values, len: self.line_count }
+    }
 }
