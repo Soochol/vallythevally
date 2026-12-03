@@ -1,5 +1,6 @@
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -10,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use contract::feed::{FeedClientMessage, FeedCloseReason};
 use contract::ingest::{HubDemand, HubId, IngestEvent};
-use contract::ticket::{TicketPublicKey, TicketTarget};
+use contract::ticket::{AccountId, TicketPublicKey, TicketTarget};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::mpsc;
@@ -23,6 +24,7 @@ use crate::outbox::{Outbound, Outbox};
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: usize = 5;
 
 pub enum HubCommand {
     Connect(ConnId, Outbox),
@@ -90,10 +92,50 @@ impl Now for SystemNow {
     }
 }
 
+#[derive(Clone)]
+struct ConnectionSlots {
+    limit: usize,
+    counts: Arc<Mutex<HashMap<AccountId, usize>>>,
+}
+
+struct ConnectionSlot {
+    account: AccountId,
+    counts: Arc<Mutex<HashMap<AccountId, usize>>>,
+}
+
+impl ConnectionSlots {
+    fn new(limit: usize) -> ConnectionSlots {
+        ConnectionSlots { limit, counts: Arc::new(Mutex::new(HashMap::new())) }
+    }
+
+    fn acquire(&self, account: AccountId) -> Option<ConnectionSlot> {
+        let mut counts = self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let current = counts.get(&account).copied().unwrap_or(0);
+        if current >= self.limit {
+            return None;
+        }
+        counts.insert(account, current + 1);
+        Some(ConnectionSlot { account, counts: Arc::clone(&self.counts) })
+    }
+}
+
+impl Drop for ConnectionSlot {
+    fn drop(&mut self) {
+        let mut counts = self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(count) = counts.get_mut(&self.account) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.account);
+            }
+        }
+    }
+}
+
 struct ServerState {
     hub: HubHandle,
     ticket_key: TicketPublicKey,
     now: Box<dyn Now>,
+    slots: ConnectionSlots,
 }
 
 #[derive(Deserialize)]
@@ -101,18 +143,26 @@ struct FeedQuery {
     ticket: String,
 }
 
-pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now) -> Router {
-    let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now) });
+pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, max_connections_per_account: usize) -> Router {
+    let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(max_connections_per_account) });
     Router::new().route("/v1/feed", get(upgrade)).with_state(state)
 }
 
 async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<FeedQuery>, QueryRejection>, ws: WebSocketUpgrade) -> Response {
     let Ok(Query(query)) = query else { return StatusCode::UNAUTHORIZED.into_response() };
-    if state.ticket_key.verify(&query.ticket, TicketTarget::Rt, state.now.unix_secs()).is_err() {
+    let Ok(claims) = state.ticket_key.verify(&query.ticket, TicketTarget::Rt, state.now.unix_secs()) else {
         return StatusCode::UNAUTHORIZED.into_response();
-    }
+    };
+    let Some(slot) = state.slots.acquire(claims.account()) else {
+        return ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(reject_limit);
+    };
     let hub = state.hub.clone();
-    ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub))
+    ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub, slot))
+}
+
+async fn reject_limit(mut socket: WebSocket) {
+    let (code, reason) = close_code(FeedCloseReason::ConnectionLimit);
+    let _ = tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() })))).await;
 }
 
 fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
@@ -124,7 +174,7 @@ fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
     }
 }
 
-async fn serve(socket: WebSocket, hub: HubHandle) {
+async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     let id = hub.next_id();
     let outbox = Outbox::default();
     if hub.commands.send(HubCommand::Connect(id, outbox.clone())).await.is_err() {
@@ -170,5 +220,6 @@ async fn serve(socket: WebSocket, hub: HubHandle) {
         () = reader => writer.abort(),
         _ = &mut writer => {}
     }
+    drop(slot);
     let _ = hub.commands.send(HubCommand::Disconnect(id)).await;
 }
