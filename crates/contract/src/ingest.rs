@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::SymbolCode;
-use crate::feed::{BookState, FeedChannel, FeedVenue, MinuteBars, QuoteState, SourceState, TradePrint};
+use crate::feed::{AfterHoursState, BookState, BrokersState, FeedChannel, FeedVenue, IndexState, MinuteBars, ProgramRow, QuoteState, SourceState, TradePrint, VI_STREAM_SYMBOL, ViRow};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -9,6 +9,12 @@ pub struct DemandKey {
     pub symbol: SymbolCode,
     pub channel: FeedChannel,
     pub venue: FeedVenue,
+}
+
+impl DemandKey {
+    pub fn vi() -> DemandKey {
+        DemandKey { symbol: SymbolCode::parse(VI_STREAM_SYMBOL).expect("VI:ALL은 유효한 기호다"), channel: FeedChannel::Vi, venue: FeedVenue::Combined }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -29,17 +35,26 @@ pub enum MarketData {
     Book { symbol: SymbolCode, venue: FeedVenue, state: BookState },
     Quote { symbol: SymbolCode, venue: FeedVenue, state: QuoteState },
     Bars { symbol: SymbolCode, venue: FeedVenue, bars: MinuteBars },
+    Index { symbol: SymbolCode, state: IndexState },
+    Program { symbol: SymbolCode, rows: Vec<ProgramRow> },
+    Brokers { symbol: SymbolCode, state: BrokersState },
+    AfterHours { symbol: SymbolCode, state: AfterHoursState },
+    Vi { reset: bool, rows: Vec<ViRow> },
 }
 
 impl MarketData {
     pub fn key(&self) -> DemandKey {
-        let (symbol, channel, venue) = match self {
-            MarketData::Trades { symbol, venue, .. } => (symbol, FeedChannel::Trades, venue),
-            MarketData::Book { symbol, venue, .. } => (symbol, FeedChannel::Book, venue),
-            MarketData::Quote { symbol, venue, .. } => (symbol, FeedChannel::Quote, venue),
-            MarketData::Bars { symbol, venue, .. } => (symbol, FeedChannel::Bars, venue),
-        };
-        DemandKey { symbol: symbol.clone(), channel, venue: *venue }
+        match self {
+            MarketData::Trades { symbol, venue, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Trades, venue: *venue },
+            MarketData::Book { symbol, venue, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Book, venue: *venue },
+            MarketData::Quote { symbol, venue, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Quote, venue: *venue },
+            MarketData::Bars { symbol, venue, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Bars, venue: *venue },
+            MarketData::Index { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Index, venue: FeedVenue::Combined },
+            MarketData::Program { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Program, venue: FeedVenue::Combined },
+            MarketData::Brokers { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Brokers, venue: FeedVenue::Combined },
+            MarketData::AfterHours { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined },
+            MarketData::Vi { .. } => DemandKey::vi(),
+        }
     }
 }
 

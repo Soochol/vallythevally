@@ -1,4 +1,5 @@
 import type { BookLevel } from "../api/generated/contract/BookLevel";
+import type { BrokerRow } from "../api/generated/contract/BrokerRow";
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
@@ -6,7 +7,11 @@ import type { FeedVenue } from "../api/generated/contract/FeedVenue";
 import type { FrameKind } from "../api/generated/contract/FrameKind";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
 import type { PrintVenue } from "../api/generated/contract/PrintVenue";
+import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { TradeSide } from "../api/generated/contract/TradeSide";
+import type { ViDirection } from "../api/generated/contract/ViDirection";
+import type { ViMarket } from "../api/generated/contract/ViMarket";
+import type { ViRow } from "../api/generated/contract/ViRow";
 
 export const FEED_FRAME_VERSION = 2;
 export const FEED_HEADER_BYTES = 16;
@@ -14,24 +19,69 @@ export const MAX_BOOK_LEVELS = 10;
 export const MAX_TRADES_PER_FRAME = 4096;
 export const MAX_MINUTE_BARS = 60;
 export const MINUTE_MS = 60_000;
+export const MAX_PROGRAM_ROWS_PER_FRAME = 4096;
+export const MAX_BROKER_ROWS = 10;
+export const MAX_BROKER_CODE_BYTES = 8;
+export const MAX_BROKER_NAME_BYTES = 48;
+export const MAX_VI_ROWS_PER_FRAME = 4096;
+export const VI_CODE_BYTES = 6;
+export const VI_STREAM_SYMBOL = "VI:ALL";
+
 const TRADE_PRINT_BYTES = 18;
 const EXPECTED_FILL_BYTES = 13;
 const MINUTE_BAR_BYTES = 32;
 const BOOK_LEVEL_BYTES = 12;
 const QUOTE_BODY_BYTES = 44;
+const INDEX_BODY_BYTES = 25;
+const PROGRAM_ROW_BYTES = 77;
+const BROKER_TRAILER_BYTES = 18;
+const AFTER_HOURS_BODY_BYTES = 24;
+const VI_ROW_BYTES = 34;
+
+const VI_FLAG_TRIGGER_PRICE = 1 << 0;
+const VI_FLAG_BASE = 1 << 1;
+const VI_FLAG_TRIGGERED_AT_MS = 1 << 2;
+const VI_FLAG_RELEASED_AT_MS = 1 << 3;
+const VI_FLAGS_MASK = 0x0f;
 
 const KINDS: readonly FrameKind[] = ["snapshot", "delta"];
-const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars"];
+const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi"];
 const VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 const SIDES: readonly TradeSide[] = ["unknown", "buy", "sell"];
 const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
+const VI_MARKETS: readonly ViMarket[] = ["krx", "nxt"];
+const VI_DIRECTIONS: readonly (ViDirection | null)[] = [null, "up", "down"];
+
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+const UTF8_ENCODER = new TextEncoder();
 
 export class FrameDecodeError extends Error {}
+export class FrameEncodeError extends Error {}
 
 function tag<T>(table: readonly T[], value: number, offset: number, field: string): T {
   const found = table[value - offset];
   if (found === undefined) throw new FrameDecodeError(`${field} 값 ${value}을 모른다`);
   return found;
+}
+
+function isAsciiBytes(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i]! >= 0x80) return false;
+  }
+  return true;
+}
+
+function decodeAscii(bytes: Uint8Array, field: string): string {
+  if (!isAsciiBytes(bytes)) throw new FrameDecodeError(`${field}의 글자 형식이 틀렸다`);
+  return UTF8_DECODER.decode(bytes);
+}
+
+function decodeUtf8(bytes: Uint8Array, field: string): string {
+  try {
+    return UTF8_DECODER.decode(bytes);
+  } catch {
+    throw new FrameDecodeError(`${field}의 글자 형식이 틀렸다`);
+  }
 }
 
 class Reader {
@@ -53,12 +103,22 @@ class Reader {
     return this.view.getUint8(this.take(1));
   }
 
+  bool(field: string): boolean {
+    const value = this.u8();
+    if (value > 1) throw new FrameDecodeError(`${field} 값 ${value}을 모른다`);
+    return value === 1;
+  }
+
   u16(): number {
     return this.view.getUint16(this.take(2), true);
   }
 
   u32(): number {
     return this.view.getUint32(this.take(4), true);
+  }
+
+  i32(): number {
+    return this.view.getInt32(this.take(4), true);
   }
 
   u64(): number {
@@ -68,12 +128,31 @@ class Reader {
   i64(): number {
     return Number(this.view.getBigInt64(this.take(8), true));
   }
+
+  bytes(count: number): Uint8Array {
+    const start = this.take(count);
+    return new Uint8Array(this.view.buffer, this.view.byteOffset + start, count);
+  }
 }
 
 function readLevels(r: Reader, count: number): BookLevel[] {
   const levels: BookLevel[] = [];
   for (let i = 0; i < count; i++) levels.push({ price: r.u32(), quantity: r.u64() });
   return levels;
+}
+
+function readBrokerRows(r: Reader, count: number): BrokerRow[] {
+  const rows: BrokerRow[] = [];
+  for (let i = 0; i < count; i++) {
+    const codeLen = r.u8();
+    if (codeLen > MAX_BROKER_CODE_BYTES) throw new FrameDecodeError(`brokerCode 길이 ${codeLen}은 상한을 넘는다`);
+    const code = decodeAscii(r.bytes(codeLen), "brokerCode");
+    const nameLen = r.u8();
+    if (nameLen > MAX_BROKER_NAME_BYTES) throw new FrameDecodeError(`brokerName 길이 ${nameLen}은 상한을 넘는다`);
+    const name = decodeUtf8(r.bytes(nameLen), "brokerName");
+    rows.push({ code, name, cumulativeQty: r.u64(), changeQty: r.i64() });
+  }
+  return rows;
 }
 
 function readBody(r: Reader, channel: FeedChannel): FeedBody {
@@ -95,10 +174,9 @@ function readBody(r: Reader, channel: FeedChannel): FeedBody {
       if (askCount > MAX_BOOK_LEVELS || bidCount > MAX_BOOK_LEVELS) throw new FrameDecodeError("호가 단 수가 상한을 넘는다");
       const asks = readLevels(r, askCount);
       const bids = readLevels(r, bidCount);
-      const flag = r.u8();
-      if (flag > 1) throw new FrameDecodeError(`expected 값 ${flag}을 모른다`);
+      const hasExpected = r.bool("expected");
       const expected = { price: r.u32(), quantity: r.u64() };
-      return { channel, data: { atMs, asks, bids, totalAskQuantity, totalBidQuantity, expected: flag === 1 ? expected : null } };
+      return { channel, data: { atMs, asks, bids, totalAskQuantity, totalBidQuantity, expected: hasExpected ? expected : null } };
     }
     case "bars": {
       const coveredFromMs = r.i64();
@@ -110,6 +188,96 @@ function readBody(r: Reader, channel: FeedChannel): FeedBody {
     }
     case "quote":
       return { channel, data: { atMs: r.i64(), price: r.u32(), previousClose: r.u32(), open: r.u32(), high: r.u32(), low: r.u32(), volume: r.u64(), tradedWon: r.u64() } };
+    case "index": {
+      const atMs = r.i64();
+      const levelCenti = r.u32();
+      const hasChange = r.bool("changeCenti");
+      const changeCenti = r.i32();
+      const cumulativeVolume = r.u64();
+      return { channel, data: { atMs, levelCenti, changeCenti: hasChange ? changeCenti : null, cumulativeVolume } };
+    }
+    case "program": {
+      const count = r.u16();
+      if (count > MAX_PROGRAM_ROWS_PER_FRAME) throw new FrameDecodeError(`프로그램 ${count}건은 상한을 넘는다`);
+      if (r.remaining() < count * PROGRAM_ROW_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+      const data: ProgramRow[] = [];
+      for (let i = 0; i < count; i++) {
+        const atMs = r.i64();
+        const hasPrice = r.bool("price");
+        const price = r.u32();
+        data.push({
+          atMs,
+          price: hasPrice ? price : null,
+          sellQty: r.u64(),
+          sellAmountMw: r.u64(),
+          buyQty: r.u64(),
+          buyAmountMw: r.u64(),
+          netQty: r.i64(),
+          netQtyChange: r.i64(),
+          netAmountMw: r.i64(),
+          netAmountChangeMw: r.i64(),
+        });
+      }
+      return { channel, data };
+    }
+    case "brokers": {
+      const atMs = r.i64();
+      const sellCount = r.u8();
+      const buyCount = r.u8();
+      if (sellCount > MAX_BROKER_ROWS || buyCount > MAX_BROKER_ROWS) throw new FrameDecodeError("거래원 수가 상한을 넘는다");
+      const sells = readBrokerRows(r, sellCount);
+      const buys = readBrokerRows(r, buyCount);
+      const hasForeign = r.bool("foreignNet");
+      const foreignNet = r.i64();
+      const hasForeignChange = r.bool("foreignChange");
+      const foreignChange = r.i64();
+      return {
+        channel,
+        data: {
+          atMs,
+          sells,
+          buys,
+          foreignNet: hasForeign ? foreignNet : null,
+          foreignChange: hasForeignChange ? foreignChange : null,
+        },
+      };
+    }
+    case "after_hours":
+      return { channel, data: { atMs: r.i64(), totalAsk: r.u64(), totalBid: r.u64() } };
+    case "vi": {
+      const reset = r.bool("reset");
+      const count = r.u16();
+      if (count > MAX_VI_ROWS_PER_FRAME) throw new FrameDecodeError(`VI ${count}건은 상한을 넘는다`);
+      if (r.remaining() < count * VI_ROW_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+      const rows: ViRow[] = [];
+      for (let i = 0; i < count; i++) {
+        const code = decodeAscii(r.bytes(VI_CODE_BYTES), "viCode");
+        const market = tag(VI_MARKETS, r.u8(), 1, "viMarket");
+        const active = r.bool("active");
+        const direction = tag(VI_DIRECTIONS, r.u8(), 0, "viDirection");
+        const flags = r.u8();
+        if ((flags & ~VI_FLAGS_MASK) !== 0) throw new FrameDecodeError(`viFlags 값 ${flags}을 모른다`);
+        const triggerPrice = r.u32();
+        const base = r.u32();
+        const triggeredAtMs = r.i64();
+        const releasedAtMs = r.i64();
+        rows.push({
+          code,
+          market,
+          active,
+          direction,
+          triggerPrice: (flags & VI_FLAG_TRIGGER_PRICE) !== 0 ? triggerPrice : null,
+          base: (flags & VI_FLAG_BASE) !== 0 ? base : null,
+          triggeredAtMs: (flags & VI_FLAG_TRIGGERED_AT_MS) !== 0 ? triggeredAtMs : null,
+          releasedAtMs: (flags & VI_FLAG_RELEASED_AT_MS) !== 0 ? releasedAtMs : null,
+        });
+      }
+      return { channel, data: { reset, rows } };
+    }
+    default: {
+      const exhaustive: never = channel;
+      return exhaustive;
+    }
   }
 }
 
@@ -128,82 +296,275 @@ export function decodeFeedFrame(bytes: ArrayBuffer | ArrayBufferView): FeedFrame
   return { kind, venue, symbol, sequence, body };
 }
 
-function bodyBytes(body: FeedBody): number {
+type EncodedBrokerRow = {
+  readonly code: Uint8Array;
+  readonly name: Uint8Array;
+  readonly cumulativeQty: number;
+  readonly changeQty: number;
+};
+
+type EncodedViRow = {
+  readonly code: Uint8Array;
+  readonly row: ViRow;
+};
+
+class Writer {
+  private at = 0;
+  private readonly view: DataView;
+
+  constructor(private readonly out: Uint8Array) {
+    this.view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  }
+
+  u8(v: number): void {
+    this.view.setUint8(this.at, v);
+    this.at += 1;
+  }
+
+  u16(v: number): void {
+    this.view.setUint16(this.at, v, true);
+    this.at += 2;
+  }
+
+  u32(v: number): void {
+    this.view.setUint32(this.at, v, true);
+    this.at += 4;
+  }
+
+  i32(v: number): void {
+    this.view.setInt32(this.at, v, true);
+    this.at += 4;
+  }
+
+  u64(v: number): void {
+    this.view.setBigUint64(this.at, BigInt(v), true);
+    this.at += 8;
+  }
+
+  i64(v: number): void {
+    this.view.setBigInt64(this.at, BigInt(v), true);
+    this.at += 8;
+  }
+
+  bytes(v: Uint8Array): void {
+    this.out.set(v, this.at);
+    this.at += v.length;
+  }
+}
+
+function encodeBrokerRows(rows: readonly BrokerRow[], field: string): EncodedBrokerRow[] {
+  if (rows.length > MAX_BROKER_ROWS) throw new FrameEncodeError(`${field}가 상한 ${MAX_BROKER_ROWS}개를 넘는다`);
+  return rows.map((row) => {
+    const code = UTF8_ENCODER.encode(row.code);
+    if (code.length > MAX_BROKER_CODE_BYTES) throw new FrameEncodeError(`brokerCode 길이 ${code.length}은 상한을 넘는다`);
+    if (!isAsciiBytes(code)) throw new FrameEncodeError("brokerCode의 글자 형식이 틀렸다");
+    const name = UTF8_ENCODER.encode(row.name);
+    if (name.length > MAX_BROKER_NAME_BYTES) throw new FrameEncodeError(`brokerName 길이 ${name.length}은 상한을 넘는다`);
+    return { code, name, cumulativeQty: row.cumulativeQty, changeQty: row.changeQty };
+  });
+}
+
+function encodeViRows(rows: readonly ViRow[]): EncodedViRow[] {
+  if (rows.length > MAX_VI_ROWS_PER_FRAME) throw new FrameEncodeError(`vi가 상한 ${MAX_VI_ROWS_PER_FRAME}개를 넘는다`);
+  return rows.map((row) => {
+    const code = UTF8_ENCODER.encode(row.code);
+    if (code.length !== VI_CODE_BYTES || !isAsciiBytes(code)) throw new FrameEncodeError("viCode의 글자 형식이 틀렸다");
+    return { code, row };
+  });
+}
+
+function prepareBody(body: FeedBody): { readonly size: number; readonly write: (w: Writer) => void } {
   switch (body.channel) {
-    case "trades":
-      return 2 + body.data.length * TRADE_PRINT_BYTES;
-    case "book":
-      return 26 + (body.data.asks.length + body.data.bids.length) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES;
-    case "quote":
-      return QUOTE_BODY_BYTES;
-    case "bars":
-      return 9 + body.data.bars.length * MINUTE_BAR_BYTES;
+    case "trades": {
+      const prints = body.data;
+      if (prints.length > MAX_TRADES_PER_FRAME) throw new FrameEncodeError(`trades가 상한 ${MAX_TRADES_PER_FRAME}개를 넘는다`);
+      return {
+        size: 2 + prints.length * TRADE_PRINT_BYTES,
+        write: (w) => {
+          w.u16(prints.length);
+          for (const print of prints) {
+            w.i64(print.atMs);
+            w.u32(print.price);
+            w.u32(print.quantity);
+            w.u8(SIDES.indexOf(print.side));
+            w.u8(PRINT_VENUES.indexOf(print.venue));
+          }
+        },
+      };
+    }
+    case "book": {
+      const book = body.data;
+      if (book.asks.length > MAX_BOOK_LEVELS || book.bids.length > MAX_BOOK_LEVELS) throw new FrameEncodeError(`호가 단 수가 상한 ${MAX_BOOK_LEVELS}개를 넘는다`);
+      return {
+        size: 26 + (book.asks.length + book.bids.length) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES,
+        write: (w) => {
+          w.i64(book.atMs);
+          w.u64(book.totalAskQuantity);
+          w.u64(book.totalBidQuantity);
+          w.u8(book.asks.length);
+          w.u8(book.bids.length);
+          for (const level of [...book.asks, ...book.bids]) {
+            w.u32(level.price);
+            w.u64(level.quantity);
+          }
+          w.u8(book.expected ? 1 : 0);
+          w.u32(book.expected?.price ?? 0);
+          w.u64(book.expected?.quantity ?? 0);
+        },
+      };
+    }
+    case "bars": {
+      const bars = body.data;
+      if (bars.bars.length > MAX_MINUTE_BARS) throw new FrameEncodeError(`bars가 상한 ${MAX_MINUTE_BARS}개를 넘는다`);
+      return {
+        size: 9 + bars.bars.length * MINUTE_BAR_BYTES,
+        write: (w) => {
+          w.i64(bars.coveredFromMs);
+          w.u8(bars.bars.length);
+          for (const bar of bars.bars) {
+            w.i64(bar.startMs);
+            w.u32(bar.open);
+            w.u32(bar.high);
+            w.u32(bar.low);
+            w.u32(bar.close);
+            w.u64(bar.volume);
+          }
+        },
+      };
+    }
+    case "quote": {
+      const quote = body.data;
+      return {
+        size: QUOTE_BODY_BYTES,
+        write: (w) => {
+          w.i64(quote.atMs);
+          w.u32(quote.price);
+          w.u32(quote.previousClose);
+          w.u32(quote.open);
+          w.u32(quote.high);
+          w.u32(quote.low);
+          w.u64(quote.volume);
+          w.u64(quote.tradedWon);
+        },
+      };
+    }
+    case "index": {
+      const index = body.data;
+      return {
+        size: INDEX_BODY_BYTES,
+        write: (w) => {
+          w.i64(index.atMs);
+          w.u32(index.levelCenti);
+          w.u8(index.changeCenti !== null ? 1 : 0);
+          w.i32(index.changeCenti ?? 0);
+          w.u64(index.cumulativeVolume);
+        },
+      };
+    }
+    case "program": {
+      const rows = body.data;
+      if (rows.length > MAX_PROGRAM_ROWS_PER_FRAME) throw new FrameEncodeError(`program가 상한 ${MAX_PROGRAM_ROWS_PER_FRAME}개를 넘는다`);
+      return {
+        size: 2 + rows.length * PROGRAM_ROW_BYTES,
+        write: (w) => {
+          w.u16(rows.length);
+          for (const row of rows) {
+            w.i64(row.atMs);
+            w.u8(row.price !== null ? 1 : 0);
+            w.u32(row.price ?? 0);
+            w.u64(row.sellQty);
+            w.u64(row.sellAmountMw);
+            w.u64(row.buyQty);
+            w.u64(row.buyAmountMw);
+            w.i64(row.netQty);
+            w.i64(row.netQtyChange);
+            w.i64(row.netAmountMw);
+            w.i64(row.netAmountChangeMw);
+          }
+        },
+      };
+    }
+    case "brokers": {
+      const brokers = body.data;
+      const rows = [...encodeBrokerRows(brokers.sells, "sells"), ...encodeBrokerRows(brokers.buys, "buys")];
+      let size = 10 + BROKER_TRAILER_BYTES;
+      for (const row of rows) size += 1 + row.code.length + 1 + row.name.length + 16;
+      return {
+        size,
+        write: (w) => {
+          w.i64(brokers.atMs);
+          w.u8(brokers.sells.length);
+          w.u8(brokers.buys.length);
+          for (const row of rows) {
+            w.u8(row.code.length);
+            w.bytes(row.code);
+            w.u8(row.name.length);
+            w.bytes(row.name);
+            w.u64(row.cumulativeQty);
+            w.i64(row.changeQty);
+          }
+          w.u8(brokers.foreignNet !== null ? 1 : 0);
+          w.i64(brokers.foreignNet ?? 0);
+          w.u8(brokers.foreignChange !== null ? 1 : 0);
+          w.i64(brokers.foreignChange ?? 0);
+        },
+      };
+    }
+    case "after_hours": {
+      const afterHours = body.data;
+      return {
+        size: AFTER_HOURS_BODY_BYTES,
+        write: (w) => {
+          w.i64(afterHours.atMs);
+          w.u64(afterHours.totalAsk);
+          w.u64(afterHours.totalBid);
+        },
+      };
+    }
+    case "vi": {
+      const vi = body.data;
+      const rows = encodeViRows(vi.rows);
+      return {
+        size: 3 + rows.length * VI_ROW_BYTES,
+        write: (w) => {
+          w.u8(vi.reset ? 1 : 0);
+          w.u16(rows.length);
+          for (const { code, row } of rows) {
+            const flags =
+              (row.triggerPrice !== null ? VI_FLAG_TRIGGER_PRICE : 0) |
+              (row.base !== null ? VI_FLAG_BASE : 0) |
+              (row.triggeredAtMs !== null ? VI_FLAG_TRIGGERED_AT_MS : 0) |
+              (row.releasedAtMs !== null ? VI_FLAG_RELEASED_AT_MS : 0);
+            w.bytes(code);
+            w.u8(VI_MARKETS.indexOf(row.market) + 1);
+            w.u8(row.active ? 1 : 0);
+            w.u8(VI_DIRECTIONS.indexOf(row.direction));
+            w.u8(flags);
+            w.u32(row.triggerPrice ?? 0);
+            w.u32(row.base ?? 0);
+            w.i64(row.triggeredAtMs ?? 0);
+            w.i64(row.releasedAtMs ?? 0);
+          }
+        },
+      };
+    }
+    default: {
+      const exhaustive: never = body;
+      return exhaustive;
+    }
   }
 }
 
 export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
-  const out = new Uint8Array(FEED_HEADER_BYTES + bodyBytes(frame.body));
-  const view = new DataView(out.buffer);
-  let at = 0;
-  const u8 = (v: number) => { view.setUint8(at, v); at += 1; };
-  const u16 = (v: number) => { view.setUint16(at, v, true); at += 2; };
-  const u32 = (v: number) => { view.setUint32(at, v, true); at += 4; };
-  const u64 = (v: number) => { view.setBigUint64(at, BigInt(v), true); at += 8; };
-  const i64 = (v: number) => { view.setBigInt64(at, BigInt(v), true); at += 8; };
-  u8(FEED_FRAME_VERSION);
-  u8(KINDS.indexOf(frame.kind) + 1);
-  u8(CHANNELS.indexOf(frame.body.channel) + 1);
-  u8(VENUES.indexOf(frame.venue));
-  u32(frame.symbol);
-  u64(frame.sequence);
-  const body = frame.body;
-  switch (body.channel) {
-    case "trades":
-      u16(body.data.length);
-      for (const print of body.data) {
-        i64(print.atMs);
-        u32(print.price);
-        u32(print.quantity);
-        u8(SIDES.indexOf(print.side));
-        u8(PRINT_VENUES.indexOf(print.venue));
-      }
-      break;
-    case "book":
-      i64(body.data.atMs);
-      u64(body.data.totalAskQuantity);
-      u64(body.data.totalBidQuantity);
-      u8(body.data.asks.length);
-      u8(body.data.bids.length);
-      for (const level of [...body.data.asks, ...body.data.bids]) {
-        u32(level.price);
-        u64(level.quantity);
-      }
-      u8(body.data.expected ? 1 : 0);
-      u32(body.data.expected?.price ?? 0);
-      u64(body.data.expected?.quantity ?? 0);
-      break;
-    case "bars":
-      i64(body.data.coveredFromMs);
-      u8(body.data.bars.length);
-      for (const bar of body.data.bars) {
-        i64(bar.startMs);
-        u32(bar.open);
-        u32(bar.high);
-        u32(bar.low);
-        u32(bar.close);
-        u64(bar.volume);
-      }
-      break;
-    case "quote":
-      i64(body.data.atMs);
-      u32(body.data.price);
-      u32(body.data.previousClose);
-      u32(body.data.open);
-      u32(body.data.high);
-      u32(body.data.low);
-      u64(body.data.volume);
-      u64(body.data.tradedWon);
-      break;
-  }
+  const prepared = prepareBody(frame.body);
+  const out = new Uint8Array(FEED_HEADER_BYTES + prepared.size);
+  const w = new Writer(out);
+  w.u8(FEED_FRAME_VERSION);
+  w.u8(KINDS.indexOf(frame.kind) + 1);
+  w.u8(CHANNELS.indexOf(frame.body.channel) + 1);
+  w.u8(VENUES.indexOf(frame.venue));
+  w.u32(frame.symbol);
+  w.u64(frame.sequence);
+  prepared.write(w);
   return out;
 }
