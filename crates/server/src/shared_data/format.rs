@@ -23,11 +23,12 @@ pub enum DataKind {
     Rankings,
     QuoteMinutes,
     TradeMinute,
+    MinuteClosed,
     Symbols,
 }
 
 impl DataKind {
-    pub const ALL: [DataKind; 13] = [
+    pub const ALL: [DataKind; 14] = [
         DataKind::Probe,
         DataKind::KiwoomThemes,
         DataKind::IntradayThemes,
@@ -40,6 +41,7 @@ impl DataKind {
         DataKind::Rankings,
         DataKind::QuoteMinutes,
         DataKind::TradeMinute,
+        DataKind::MinuteClosed,
         DataKind::Symbols,
     ];
 
@@ -57,6 +59,7 @@ impl DataKind {
             DataKind::Minute => "minute",
             DataKind::QuoteMinutes => "quote-minutes",
             DataKind::TradeMinute => "trade-minute",
+            DataKind::MinuteClosed => "minute-closed",
             DataKind::Symbols => "symbols",
         }
     }

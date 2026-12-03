@@ -6,12 +6,21 @@ use std::path::PathBuf;
 use domain::KstDate;
 use server::shared_data::{Broker, DataKind, FeedWriter, Header, MinuteBar, SourceKey, minute_path};
 
+use super::archive;
 use crate::protocol::KeyName;
 
 pub trait MinuteStore: Send {
     fn load(&mut self, date: u32) -> io::Result<Vec<MinuteBar>>;
     fn append(&mut self, date: u32, bars: &[MinuteBar], as_of: i64) -> io::Result<()>;
     fn finish(&mut self) -> io::Result<()>;
+
+    fn close_day(&mut self, _date: u32, _written_at: i64) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn backfill_and_prune(&mut self, _today: u32, _written_at: i64) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 pub struct FileMinuteStore {
@@ -69,5 +78,22 @@ impl MinuteStore for FileMinuteStore {
             Some((_, writer)) => writer.sync(),
             None => Ok(()),
         }
+    }
+
+    fn close_day(&mut self, date: u32, written_at: i64) -> io::Result<()> {
+        if let Some((open_date, writer)) = self.open.as_ref()
+            && *open_date == date
+        {
+            writer.sync()?;
+        }
+        archive::close_day(&self.shared_dir, date, written_at)?;
+        archive::prune_archives(&self.shared_dir, date)?;
+        Ok(())
+    }
+
+    fn backfill_and_prune(&mut self, today: u32, written_at: i64) -> io::Result<()> {
+        archive::backfill_missing_days(&self.shared_dir, today, written_at)?;
+        archive::prune_archives(&self.shared_dir, today)?;
+        Ok(())
     }
 }
