@@ -52,10 +52,49 @@ describe("computeEmptyRowDock", () => {
       startRow: 0,
       rowCount: 7,
       topPx: LADDER_TOP_PAD_PX,
+      leftPx: 0,
       heightPx: 7 * 24,
       widthPx: 340,
       showDetails: true,
     });
+  });
+
+  it("정보 카드·체결 박스가 있는 구간을 피하도록 topSpan·bottomSpan을 적용하고 최소 폭 미만이면 도킹하지 않는다", () => {
+    const topDock = computeEmptyRowDock({
+      rows: singlePriceRows(3, 3),
+      rowHeightPx: 24,
+      scrollTop: 0,
+      viewportHeight: 520,
+      headHeightPx: 24,
+      containerWidth: 360,
+      topSpan: { leftPx: 0, widthPx: 240 },
+      bottomSpan: { leftPx: 120, widthPx: 240 },
+    });
+    expect(topDock).toMatchObject({ position: "top", leftPx: 0, widthPx: 240 });
+
+    const bottomDock = computeEmptyRowDock({
+      rows: singlePriceRows(3, 3),
+      rowHeightPx: 24,
+      scrollTop: 140,
+      viewportHeight: 380,
+      headHeightPx: 24,
+      containerWidth: 360,
+      topSpan: { leftPx: 0, widthPx: 240 },
+      bottomSpan: { leftPx: 120, widthPx: 240 },
+    });
+    expect(bottomDock).toMatchObject({ position: "bottom", leftPx: 120, widthPx: 240 });
+
+    const tooNarrow = computeEmptyRowDock({
+      rows: singlePriceRows(3, 3),
+      rowHeightPx: 24,
+      scrollTop: 0,
+      viewportHeight: 520,
+      headHeightPx: 24,
+      containerWidth: 360,
+      topSpan: { leftPx: 0, widthPx: 140 },
+      bottomSpan: { leftPx: 220, widthPx: 140 },
+    });
+    expect(tooNarrow).toBeNull();
   });
 
   it("상단 빈 행이 스크롤로 3행 미만만 남으면 하단 보이는 빈 행으로 도킹한다", () => {

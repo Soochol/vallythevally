@@ -27,7 +27,13 @@ export interface ViTrapAlert {
 }
 
 export type ViViewState =
-  | { readonly kind: "inactive"; readonly reason?: "cleared" | "released" }
+  | {
+      readonly kind: "inactive";
+      readonly reason?: "cleared" | "released";
+      readonly market?: ViState["market"];
+      readonly triggeredAt?: UnixSeconds | null;
+      readonly releasedAt?: UnixSeconds | null;
+    }
   | {
       readonly kind: "active";
       readonly sessionKey: string;
@@ -95,14 +101,24 @@ export interface ViViewInput {
   readonly expectedSeries: readonly ExpectedPoint[];
 }
 
+function inactiveViState(vi: ViState | null): ViViewState {
+  if (vi === null || vi.active) return { kind: "inactive", reason: "cleared" };
+  return {
+    kind: "inactive",
+    reason: "released",
+    market: vi.market,
+    triggeredAt: vi.triggeredAt,
+    releasedAt: vi.releasedAt,
+  };
+}
+
 export function resolveViViewState({
   sessionKey,
   vi,
   nowSec,
   expectedSeries,
 }: ViViewInput): ViViewState {
-  if (vi === null) return { kind: "inactive", reason: "cleared" };
-  if (!vi.active) return { kind: "inactive", reason: "released" };
+  if (vi === null || !vi.active) return inactiveViState(vi);
   const { elapsedSec, remainingSec } = computeViTiming(vi, nowSec);
   const trapAlert = detectTrapAlert(expectedSeries, vi.direction, elapsedSec, vi.triggeredAt);
   return {
@@ -167,9 +183,7 @@ export function useViSession(
   }, [trackingActive, code, market, triggeredAt, expected?.price, expected?.qty, expectedAt, serverTimeOrigin]);
 
   return useMemo(() => {
-    if (!visible || vi === null || sessionKey === null) {
-      return { kind: "inactive", reason: vi === null ? "cleared" : "released" };
-    }
+    if (!visible || vi === null || sessionKey === null) return inactiveViState(vi);
     return resolveViViewState({
       sessionKey,
       vi,

@@ -1001,26 +1001,8 @@ impl MarketHub {
         let nxt_enabled = self.nxt_enabled(symbol);
         let today_fill = |exchange| self.last_fill.get(&(code, exchange)).copied().filter(|filled| filled.kst_date() == at.kst_date());
         let from = quotes::expected_exchange(nxt_enabled, expected.hhmmss, today_fill(Exchange::Krx), today_fill(Exchange::Nxt));
-        let krx_vi = self.vi.is_active_at(code, ViMarket::Krx, at);
-        let nxt_vi = self.vi.is_active_at(code, ViMarket::Nxt, at);
-        let auction = call_auction_for_expected(expected.hhmmss, nxt_enabled);
-        let krx_auction = matches!(auction, Some(CallAuctionKind::Opening | CallAuctionKind::Closing));
-        if krx_vi && (from == Exchange::Krx || !nxt_vi) {
-            if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Krx) {
-                self.expected_history.record_vi_expected(code, ViMarket::Krx, triggered_at, expected.price, expected.expected_qty, at);
-            }
-        } else if !krx_vi
-            && let Some(kind @ (CallAuctionKind::Opening | CallAuctionKind::Closing)) = auction
-        {
-            self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.expected_qty, at);
-        }
-        if nxt_vi && (from == Exchange::Nxt || (!krx_vi && !krx_auction)) {
-            if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Nxt) {
-                self.expected_history.record_vi_expected(code, ViMarket::Nxt, triggered_at, expected.price, expected.expected_qty, at);
-            }
-        } else if !nxt_vi && auction == Some(CallAuctionKind::NxtAfter) {
-            self.expected_history.record_call_auction_expected(code, CallAuctionKind::NxtAfter, expected.price, expected.expected_qty, at);
-        }
+        let trade = ExpectedTrade { price: expected.price, qty: expected.expected_qty };
+        self.record_stream_expected(code, from, nxt_enabled, trade, at);
         let watchers: Vec<ConnId> = self.manager.watchers(symbol).collect();
         let book_targets = self.feed_targets(symbol, FeedKind::Book);
         if watchers.is_empty() && book_targets.is_empty() {
@@ -1041,13 +1023,12 @@ impl MarketHub {
             }
         }
         if !book_targets.is_empty() {
-            let trade = ExpectedTrade { price: expected.price, qty: expected.expected_qty };
             let mut updated_venues: HashMap<Venue, api::FeedBook> = HashMap::new();
             for (conn, sub) in book_targets {
                 let Some(venue) = self.conns.get(&conn).and_then(|c| c.feeds.get(&sub)).map(|f| f.venue) else {
                     continue;
                 };
-                let vi_matches = (krx_vi && vi_market_matches_venue(ViMarket::Krx, venue)) || (nxt_vi && vi_market_matches_venue(ViMarket::Nxt, venue));
+                let vi_matches = self.vi.active_accepts_expected(code, venue, at);
                 let auction_matches = quotes::call_auction_window(expected.hhmmss, venue, nxt_enabled).is_some();
                 if !quotes::expected_moves_row(venue, from, nxt_enabled, expected.hhmmss) && !vi_matches && !auction_matches {
                     continue;
@@ -1623,43 +1604,58 @@ impl MarketHub {
         self.replan(now);
     }
 
+    fn record_market_expected(
+        &mut self,
+        code: StockCode,
+        market: ViMarket,
+        vi_trigger: Option<KstTime>,
+        auction: Option<CallAuctionKind>,
+        expected: ExpectedTrade,
+        at: KstTime,
+    ) -> bool {
+        if let Some(triggered_at) = vi_trigger {
+            self.expected_history.record_vi_expected(code, market, triggered_at, expected.price, expected.qty, at);
+            true
+        } else if let Some(kind) = auction {
+            self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, at);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn record_stream_expected(&mut self, code: StockCode, from: Exchange, nxt_enabled: bool, expected: ExpectedTrade, at: KstTime) {
+        let krx_vi = self.vi.active_trigger_at(code, ViMarket::Krx, at);
+        let nxt_vi = self.vi.active_trigger_at(code, ViMarket::Nxt, at);
+        let auction = call_auction_for_expected(at.kst_time_of_day(), nxt_enabled);
+        let krx_auction = auction.filter(|kind| kind.market() == ViMarket::Krx);
+        let nxt_auction = auction.filter(|kind| kind.market() == ViMarket::Nxt);
+        let route_krx_vi = krx_vi.filter(|_| from == Exchange::Krx || nxt_vi.is_none());
+        let route_nxt_vi = nxt_vi.filter(|_| from == Exchange::Nxt || (krx_vi.is_none() && krx_auction.is_none()));
+        if krx_vi.is_none() || route_krx_vi.is_some() {
+            self.record_market_expected(code, ViMarket::Krx, route_krx_vi, krx_auction, expected, at);
+        }
+        if nxt_vi.is_none() || route_nxt_vi.is_some() {
+            self.record_market_expected(code, ViMarket::Nxt, route_nxt_vi, nxt_auction, expected, at);
+        }
+    }
+
     fn record_book_expected(&mut self, code: StockCode, venue: Venue, nxt_enabled: bool, expected: ExpectedTrade, book_at: KstTime) {
-        let tod = book_at.kst_time_of_day();
-        let krx_vi = self.vi.is_active_at(code, ViMarket::Krx, book_at);
-        let nxt_vi = self.vi.is_active_at(code, ViMarket::Nxt, book_at);
-        let auction = quotes::call_auction_window(tod, venue, nxt_enabled);
+        let krx_vi = self.vi.active_trigger_at(code, ViMarket::Krx, book_at);
+        let nxt_vi = self.vi.active_trigger_at(code, ViMarket::Nxt, book_at);
+        let auction = quotes::call_auction_window(book_at.kst_time_of_day(), venue, nxt_enabled);
         match venue {
             Venue::Krx => {
-                if krx_vi {
-                    if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Krx) {
-                        self.expected_history.record_vi_expected(code, ViMarket::Krx, triggered_at, expected.price, expected.qty, book_at);
-                    }
-                } else if let Some(kind) = auction {
-                    self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, book_at);
-                }
+                self.record_market_expected(code, ViMarket::Krx, krx_vi, auction, expected, book_at);
             }
             Venue::Nxt => {
-                if nxt_vi {
-                    if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Nxt) {
-                        self.expected_history.record_vi_expected(code, ViMarket::Nxt, triggered_at, expected.price, expected.qty, book_at);
-                    }
-                } else if let Some(kind) = auction {
-                    self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, book_at);
-                }
+                self.record_market_expected(code, ViMarket::Nxt, nxt_vi, auction, expected, book_at);
             }
             Venue::Combined => {
-                if krx_vi {
-                    if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Krx) {
-                        self.expected_history.record_vi_expected(code, ViMarket::Krx, triggered_at, expected.price, expected.qty, book_at);
-                    }
-                } else if let Some(kind @ (CallAuctionKind::Opening | CallAuctionKind::Closing)) = auction {
-                    self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, book_at);
-                } else if nxt_vi {
-                    if let Some(triggered_at) = self.vi.triggered_at(code, ViMarket::Nxt) {
-                        self.expected_history.record_vi_expected(code, ViMarket::Nxt, triggered_at, expected.price, expected.qty, book_at);
-                    }
-                } else if let Some(kind @ CallAuctionKind::NxtAfter) = auction {
-                    self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, book_at);
+                let krx_auction = auction.filter(|kind| kind.market() == ViMarket::Krx);
+                let nxt_auction = auction.filter(|kind| kind.market() == ViMarket::Nxt);
+                if !self.record_market_expected(code, ViMarket::Krx, krx_vi, krx_auction, expected, book_at) {
+                    self.record_market_expected(code, ViMarket::Nxt, nxt_vi, nxt_auction, expected, book_at);
                 }
             }
         }
@@ -1970,14 +1966,6 @@ fn venue_takes(requested: Venue, exchange: Option<Exchange>) -> bool {
         Venue::Combined => true,
         Venue::Krx => exchange == Some(Exchange::Krx),
         Venue::Nxt => exchange == Some(Exchange::Nxt),
-    }
-}
-
-fn vi_market_matches_venue(market: ViMarket, venue: Venue) -> bool {
-    match venue {
-        Venue::Combined => true,
-        Venue::Krx => market == ViMarket::Krx,
-        Venue::Nxt => market == ViMarket::Nxt,
     }
 }
 

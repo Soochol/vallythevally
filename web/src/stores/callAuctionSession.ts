@@ -9,7 +9,9 @@ import {
   activeCallAuction,
   type CallAuctionKind,
   type CallAuctionWindow,
+  DAY_SECS,
   EMPTY_EXPECTED_POINTS,
+  KST_OFFSET_SECS,
   kstDayOf,
 } from "./expectedHistory";
 import { expectedHistoryStore } from "./realtime";
@@ -26,6 +28,7 @@ export type CallAuctionViewState =
       readonly sessionKey: string;
       readonly auction: CallAuctionWindow;
       readonly remainingSec: number;
+      readonly endAt: UnixSeconds;
       readonly expectedSeries: readonly ExpectedPoint[];
       readonly coverageFrom?: UnixSeconds | null;
     };
@@ -83,13 +86,15 @@ export function useCallAuctionSession(
     if (auction === null || sessionKey === null) return { kind: "inactive" };
     const second = secondOfDay(nowSec);
     const remainingSec = Math.max(0, auction.endSecond - second);
+    const endAt = kstDay * DAY_SECS - KST_OFFSET_SECS + auction.endSecond;
     return {
       kind: "active",
       sessionKey,
       auction,
       remainingSec,
+      endAt,
       expectedSeries,
       coverageFrom: expectedSeries[0]?.t ?? null,
     };
-  }, [auction, sessionKey, nowSec, expectedSeries]);
+  }, [auction, sessionKey, kstDay, nowSec, expectedSeries]);
 }

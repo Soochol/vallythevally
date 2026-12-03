@@ -17,7 +17,7 @@ import type { LastTrade, TradeRow } from "../trades/tape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { useFeedDownSince } from "./feedStatus";
-import { type ResolvedLadderMarket, resolveLadderMarket, viForExpected } from "./ladderMarket";
+import { type ResolvedLadderMarket, resolveLadderMarket } from "./ladderMarket";
 import { type InfoKey, type InfoLine, type InfoPage, quoteInfoItems, toggleInfoKey } from "./quoteInfo";
 import { tradeRows } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
@@ -119,8 +119,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
     [feed.book, feed.afterHours, feed.lastPrice, feed.previousClose, fundamentals, symbolInfo?.kind, replay, replayOrderLock, vi, nxtVi, venue, nxtEnabled, nowSeconds, skipSpreadGap],
   );
 
-  const venueVi = viForExpected(venue, vi, nxtVi);
-  const viInfo = useViInfo({ code, vi: venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
+  const viInfo = useViInfo({ code, vi: resolved.venueVi, shown: pager.page === 1, regularSession: resolved.regularSession, now: nowSeconds, tickRule: resolved.tickRule });
   const info = quoteInfoItems(
     pager.page,
     { price: feed.lastPrice ?? summary?.price ?? null, previousClose: feed.previousClose, summary, fundamentals: fundamentals ?? null, sameTimeRatio: trades.sameTimeRatio, vi: viInfo },
