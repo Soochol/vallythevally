@@ -107,6 +107,8 @@ export function useOrderWrites(
     return () => clearTimeout(timer);
   }, [rawStatus]);
   const tail = useRef<Promise<void>>(Promise.resolve());
+  const pendingCountRef = useRef(0);
+  const needsInvalidateRef = useRef(false);
   const accountRef = account?.ref ?? null;
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
@@ -118,7 +120,16 @@ export function useOrderWrites(
     setStatusScope(writeScope);
     setStatusEntry((prev) => (prev?.preserveAcrossScope ? prev : null));
   }
-  useEffect(() => () => pendingWrites.clear({ owner: windowId, scope: writeScope }), [windowId, writeScope]);
+  const flushInvalidation = useCallback(() => {
+    if (!needsInvalidateRef.current) return;
+    needsInvalidateRef.current = false;
+    void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
+    void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
+  }, [queryClient]);
+  useEffect(() => () => {
+    pendingWrites.clear({ owner: windowId, scope: writeScope });
+    flushInvalidation();
+  }, [windowId, writeScope, flushInvalidation]);
 
   const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false) => {
     setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope });
@@ -136,13 +147,16 @@ export function useOrderWrites(
     const commandId = coalesced?.id ?? orderLedger.issueEach(windowId, ledgerKey);
     setStatusEntry((prev) => (prev?.status.action ? null : prev));
     pendingWrites.begin({ ...plan.mark, owner: windowId, scope: writeScope });
+    pendingCountRef.current += 1;
     setQueued((n) => n + 1);
     tail.current = tail.current.then(async () => {
       if (guardRef.current?.blocked) {
         pendingWrites.resolve(plan.mark.key, []);
         if (coalesced) orderLedger.settle(ledgerKey, "answered");
         else orderLedger.settleEach(windowId, ledgerKey, commandId, "answered");
+        pendingCountRef.current -= 1;
         setQueued((n) => n - 1);
+        if (pendingCountRef.current === 0) flushInvalidation();
         if (writeScopeRef.current === callWriteScope) {
           setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
         }
@@ -174,12 +188,13 @@ export function useOrderWrites(
         pendingWrites.resolve(plan.mark.key, []);
         if (coalesced) orderLedger.settle(ledgerKey, settlement);
         else orderLedger.settleEach(windowId, ledgerKey, commandId, settlement);
+        needsInvalidateRef.current = true;
+        pendingCountRef.current -= 1;
         setQueued((n) => n - 1);
-        void queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY });
-        void queryClient.invalidateQueries({ queryKey: EXECUTION_FORENSICS_QUERY_KEY });
+        if (pendingCountRef.current === 0) flushInvalidation();
       }
     });
-  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan]);
+  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();

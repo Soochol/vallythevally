@@ -537,19 +537,10 @@ impl Trading {
                         (upper, amount)
                     }
                 };
-                match side {
-                    OrderSide::Sell => {
-                        let balance = self.balance_at(Priority::Order).await?;
-                        let sellable = balance.holdings.iter().find(|h| h.code == code.as_str()).map_or(0, |h| h.sellable_quantity);
-                        if quantity.get() > sellable {
-                            return Err(OrderRejectReason::SellOverSellable.into());
-                        }
-                    }
-                    OrderSide::Buy => {
-                        let orderable = self.orderable_at(*code, OrderSide::Buy, check_price, Priority::Order).await?;
-                        if amount > orderable.amount {
-                            return Err(OrderRejectReason::BuyOverBuyingPower.into());
-                        }
+                if *side == OrderSide::Buy {
+                    let orderable = self.orderable_at(*code, OrderSide::Buy, check_price, Priority::Order).await?;
+                    if amount > orderable.amount {
+                        return Err(OrderRejectReason::BuyOverBuyingPower.into());
                     }
                 }
                 if self.broker() == Broker::Kis {

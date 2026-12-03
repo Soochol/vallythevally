@@ -435,6 +435,26 @@ async fn a_buy_for_the_kis_account_goes_only_to_kis_as_one_cash_buy_and_the_kiwo
 }
 
 #[tokio::test]
+async fn kis_rapid_sell_orders_skip_balance_and_business_rejection_stays_final() {
+    let f = kis_fixture(Some(KIS_ACCOUNT), None).await;
+    let (_, reference_b) = f.enable_both().await;
+    let before = f.kis.trs().len();
+    for i in 1..=3 {
+        let (code, placed) = f.place(&reference_b, &format!("cmd-kis-sell-b{i}"), "krx", "sell").await;
+        assert_eq!((code, placed["state"].clone()), (StatusCode::OK, json!("accepted")), "{placed}");
+    }
+    assert_eq!(f.kis.trs()[before..], ["TTTC0011U", "TTTC0011U", "TTTC0011U"]);
+
+    *f.kis.write.lock().unwrap() = KisWrite::BusinessReject;
+    let before = f.kis.trs().len();
+    let (code, rejected) = f.place(&reference_b, "cmd-kis-sell-rej", "krx", "sell").await;
+    assert_eq!((code, rejected["state"].clone(), rejected["reason"].clone()), (StatusCode::OK, json!("rejected"), json!("kiwoom_rejected")), "{rejected}");
+    assert_eq!(f.kis.trs()[before..], ["TTTC0011U"]);
+    let (_, commands) = get(&f.app, &format!("/api/trading/commands?account={reference_b}")).await;
+    assert_eq!(commands["blocked"], false);
+}
+
+#[tokio::test]
 async fn kis_reads_answer_with_the_kis_reference_and_neutral_shapes() {
     let f = kis_fixture(Some(KIS_ACCOUNT), None).await;
     let (_, reference_b) = f.enable_both().await;
