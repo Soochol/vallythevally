@@ -14,6 +14,7 @@ use crate::api::{Bar, FeedBook, FeedTrade, OfiSnapshot, Quote, ServerMessage, Ve
 
 pub const MUST_CAPACITY: usize = 256;
 pub const PENDING_TRADES_CAPACITY: usize = 4096;
+pub const WHALE_PENDING_CAPACITY: usize = 128;
 
 /// 버리면 안 되는 메시지가 MUST_CAPACITY만큼 밀렸거나 연결이 이미 닫혔다. 연결을 닫는다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,8 @@ struct State {
     books: BTreeMap<String, FeedBook>,
     ofis: BTreeMap<String, OfiSnapshot>,
     vi: BTreeMap<(String, ViMarket), ViState>,
+    whale_snapshot: Option<ServerMessage>,
+    whale_ticks: VecDeque<ServerMessage>,
     closed: bool,
 }
 
@@ -130,6 +133,38 @@ impl Outbox {
         }
     }
 
+    pub fn set_whale_snapshot(&self, snapshot: ServerMessage) {
+        let mut s = self.state.lock().expect("outbox 잠금");
+        if s.closed {
+            return;
+        }
+        s.whale_ticks.clear();
+        s.whale_snapshot = Some(snapshot);
+        drop(s);
+        self.wake.notify_one();
+    }
+
+    pub fn push_whale_tick(&self, tick: ServerMessage) -> bool {
+        let mut s = self.state.lock().expect("outbox 잠금");
+        if s.closed {
+            return true;
+        }
+        if s.whale_ticks.len() >= WHALE_PENDING_CAPACITY {
+            s.whale_ticks.clear();
+            return false;
+        }
+        s.whale_ticks.push_back(tick);
+        drop(s);
+        self.wake.notify_one();
+        true
+    }
+
+    pub fn clear_whales(&self) {
+        let mut s = self.state.lock().expect("outbox 잠금");
+        s.whale_snapshot = None;
+        s.whale_ticks.clear();
+    }
+
     pub fn forget_feed(&self, sub: &SubId) {
         let mut s = self.state.lock().expect("outbox 잠금");
         if let Some(dropped) = s.trades.remove(&sub.0) {
@@ -149,6 +184,10 @@ impl Outbox {
     pub fn take(&self, with_bars: bool) -> Batch {
         let mut s = self.state.lock().expect("outbox 잠금");
         let mut messages: Vec<ServerMessage> = s.must.drain(..).collect();
+        if let Some(snapshot) = s.whale_snapshot.take() {
+            messages.push(snapshot);
+        }
+        messages.extend(s.whale_ticks.drain(..));
         if with_bars {
             let trades = std::mem::take(&mut s.trades);
             s.pending_trades = 0;
@@ -387,5 +426,43 @@ mod tests {
         }
         assert_eq!(out.add_trade(&sub, feed_trade()), Err(Closed));
         assert!(out.take(true).closed);
+    }
+
+    #[test]
+    fn whale_lane_overflow_coalesces_to_snapshot_without_closing_or_blocking_must() {
+        let out = Outbox::new();
+        let sample_tick = |id: u64| ServerMessage::WhaleTick {
+            event: crate::api::WhaleEvent {
+                id,
+                at: UnixSeconds(1_764_205_200 + id as i64),
+                symbol: crate::api::SymbolCode("005930".into()),
+                side: crate::api::WhaleSide::Buy,
+                price: 75_000.0,
+                quantity: 1_000,
+                amount_won: 75_000_000,
+            },
+            summary: crate::api::WhaleStockSummary {
+                symbol: crate::api::SymbolCode("005930".into()),
+                buy_count: id as u32,
+                sell_count: 0,
+                buy_won: 75_000_000 * id as i64,
+                sell_won: 0,
+                net_won: 75_000_000 * id as i64,
+                last_price: 75_000.0,
+                last_at: UnixSeconds(1_764_205_200 + id as i64),
+            },
+            watched_count: 100,
+        };
+        for id in 0..WHALE_PENDING_CAPACITY as u64 {
+            assert!(out.push_whale_tick(sample_tick(id)));
+        }
+        assert!(!out.push_whale_tick(sample_tick(999)));
+        out.set_whale_snapshot(ServerMessage::WhaleSnapshot { events: vec![], summaries: vec![], watched_count: 100 });
+        out.push(ServerMessage::Confirmed { sub: "a".into(), seq: 1, bar: bar(1.0) }).unwrap();
+        let batch = out.take(false);
+        assert!(!batch.closed);
+        assert_eq!(batch.messages.len(), 2);
+        assert!(matches!(batch.messages[0], ServerMessage::Confirmed { .. }));
+        assert!(matches!(batch.messages[1], ServerMessage::WhaleSnapshot { .. }));
     }
 }

@@ -6,10 +6,12 @@ import { type RowRange, visibleRowRange } from "../order/priceRange";
 export const ROW_HEIGHT_PX = 24;
 const OVERSCAN_ROWS = 12;
 const FIRST_PAINT_HEIGHT_PX = 600;
+const FIRST_PAINT_WIDTH_PX = 600;
 
 interface Viewport {
   readonly top: number;
   readonly height: number;
+  readonly width: number;
 }
 
 export interface WindowedRows {
@@ -18,6 +20,7 @@ export interface WindowedRows {
   readonly onScroll: () => void;
   readonly range: RowRange;
   readonly spacing: { readonly paddingTop: number; readonly paddingBottom: number };
+  readonly width: number;
 }
 
 export function useWindowedRows(rowCount: number, rowHeightPx?: number): WindowedRows {
@@ -25,7 +28,7 @@ export function useWindowedRows(rowCount: number, rowHeightPx?: number): Windowe
   const rowHeight = rowHeightPx ?? tapeRowHeightPx(density);
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [viewport, setViewport] = useState<Viewport>({ top: 0, height: FIRST_PAINT_HEIGHT_PX });
+  const [viewport, setViewport] = useState<Viewport>({ top: 0, height: FIRST_PAINT_HEIGHT_PX, width: FIRST_PAINT_WIDTH_PX });
 
   const measure = useCallback(() => {
     const element = scroller.current;
@@ -33,7 +36,8 @@ export function useWindowedRows(rowCount: number, rowHeightPx?: number): Windowe
     const listTop = list.current ? list.current.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop : 0;
     const top = Math.floor(Math.max(0, element.scrollTop - listTop) / rowHeight) * rowHeight;
     const height = element.clientHeight;
-    setViewport((previous) => (previous.top === top && previous.height === height ? previous : { top, height }));
+    const width = element.clientWidth > 0 ? element.clientWidth : FIRST_PAINT_WIDTH_PX;
+    setViewport((previous) => (previous.top === top && previous.height === height && previous.width === width ? previous : { top, height, width }));
   }, [rowHeight]);
 
   useLayoutEffect(() => {
@@ -46,5 +50,12 @@ export function useWindowedRows(rowCount: number, rowHeightPx?: number): Windowe
   }, [measure]);
 
   const range = visibleRowRange(viewport.top, viewport.height, rowCount, rowHeight, OVERSCAN_ROWS);
-  return { scroller, list, onScroll: measure, range, spacing: { paddingTop: range.start * rowHeight, paddingBottom: (rowCount - range.end) * rowHeight } };
+  return {
+    scroller,
+    list,
+    onScroll: measure,
+    range,
+    spacing: { paddingTop: range.start * rowHeight, paddingBottom: (rowCount - range.end) * rowHeight },
+    width: viewport.width,
+  };
 }

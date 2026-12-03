@@ -112,3 +112,45 @@ test("WhaleBook은 rAF 전까지 노출된 snapshot.summaries를 변이하지 �
 
   unsub();
 });
+
+test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1억+ 체결을 계층 보존하고 스냅샷마다 epoch을 올린다", () => {
+  const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
+  const book = new WhaleBook({
+    subscribeWhales: (cb) => {
+      stream.emit = cb;
+      return () => {
+        stream.emit = null;
+      };
+    },
+  });
+  const unsub = book.subscribe(() => {});
+
+  const initialEpoch = book.getSnapshot().epoch;
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 100,
+    events: [
+      { id: 1, at: 1_764_205_000, symbol: "005930", side: "buy", price: 78_000, quantity: 3_000, amountWon: 234_000_000 },
+    ],
+    summaries: [
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 234_000_000, sellWon: 0, netWon: 234_000_000, lastPrice: 78_000, lastAt: 1_764_205_000 },
+    ],
+  });
+  expect(book.getSnapshot().epoch).toBe(initialEpoch + 1);
+
+  for (let i = 2; i <= 2_101; i++) {
+    stream.emit?.({
+      type: "whale_tick",
+      watchedCount: 100,
+      event: { id: i, at: 1_764_205_000 + i, symbol: "000660", side: "buy", price: 100_000, quantity: 150, amountWon: 15_000_000 },
+      summary: { symbol: "000660", buyCount: i - 1, sellCount: 0, buyWon: (i - 1) * 15_000_000, sellWon: 0, netWon: (i - 1) * 15_000_000, lastPrice: 100_000, lastAt: 1_764_205_000 + i },
+    });
+  }
+
+  const snap = book.getSnapshot();
+  expect(snap.events).toHaveLength(2_000);
+  expect(snap.events.some((ev) => ev.id === 1 && ev.amountWon === 234_000_000)).toBe(true);
+  expect(snap.events[0]!.id).toBe(2_101);
+
+  unsub();
+});

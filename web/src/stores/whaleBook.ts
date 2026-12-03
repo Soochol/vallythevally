@@ -4,12 +4,59 @@ import type { WhaleStockSummary } from "../api/generated/WhaleStockSummary";
 import type { MarketSocket, WhaleSocketEvent } from "../api/socket";
 
 const MAX_EVENTS = 2_000;
+const RECENT_CAP = 1_000;
+const LARGE_MIN_WON = 100_000_000;
+const LARGE_CAP = 1_000;
+
+export function capTieredWhaleEvents(events: readonly WhaleEvent[]): WhaleEvent[] {
+  if (events.length <= MAX_EVENTS) return Array.from(events);
+  const recentEnd = Math.min(RECENT_CAP, events.length);
+  const olderLarge: number[] = [];
+  for (let i = recentEnd; i < events.length; i++) {
+    if (events[i]!.amountWon >= LARGE_MIN_WON) {
+      olderLarge.push(i);
+      if (olderLarge.length === LARGE_CAP) break;
+    }
+  }
+  const fillNeeded = Math.max(0, MAX_EVENTS - recentEnd - olderLarge.length);
+  const filler: number[] = [];
+  if (fillNeeded > 0) {
+    for (let i = recentEnd; i < events.length; i++) {
+      if (events[i]!.amountWon < LARGE_MIN_WON) {
+        filler.push(i);
+        if (filler.length === fillNeeded) break;
+      }
+    }
+  }
+  const out: WhaleEvent[] = events.slice(0, recentEnd);
+  let largePos = 0;
+  let fillPos = 0;
+  while (largePos < olderLarge.length && fillPos < filler.length) {
+    if (olderLarge[largePos]! < filler[fillPos]!) {
+      out.push(events[olderLarge[largePos]!]!);
+      largePos += 1;
+    } else {
+      out.push(events[filler[fillPos]!]!);
+      fillPos += 1;
+    }
+  }
+  while (largePos < olderLarge.length) {
+    out.push(events[olderLarge[largePos]!]!);
+    largePos += 1;
+  }
+  while (fillPos < filler.length) {
+    out.push(events[filler[fillPos]!]!);
+    fillPos += 1;
+  }
+  return out;
+}
 
 export interface WhaleBookSnapshot {
   readonly events: readonly WhaleEvent[];
   readonly summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>;
   readonly watchedCount: number;
   readonly initialized: boolean;
+  readonly epoch: number;
 }
 
 export class WhaleBook {
@@ -17,11 +64,18 @@ export class WhaleBook {
   private summaries = new Map<SymbolCode, WhaleStockSummary>();
   private watchedCount = 0;
   private initialized = false;
+  private epoch = 0;
   private pendingEvents: WhaleEvent[] = [];
   private pendingSummaries = new Map<SymbolCode, WhaleStockSummary>();
   private pendingWatchedCount: number | null = null;
   private rafId: number | null = null;
-  private snapshot: WhaleBookSnapshot = { events: this.events, summaries: this.summaries, watchedCount: 0, initialized: false };
+  private snapshot: WhaleBookSnapshot = {
+    events: this.events,
+    summaries: this.summaries,
+    watchedCount: 0,
+    initialized: false,
+    epoch: 0,
+  };
   private readonly listeners = new Set<() => void>();
   private unsubSocket: (() => void) | null = null;
 
@@ -66,6 +120,7 @@ export class WhaleBook {
     this.summaries = new Map();
     this.watchedCount = 0;
     this.initialized = false;
+    this.epoch += 1;
     this.publish();
   }
 
@@ -78,12 +133,13 @@ export class WhaleBook {
       this.pendingEvents = [];
       this.pendingSummaries.clear();
       this.pendingWatchedCount = null;
-      this.events = event.events.slice(0, MAX_EVENTS);
+      this.events = capTieredWhaleEvents(event.events);
       const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
       for (const s of event.summaries) nextSummaries.set(s.symbol, s);
       this.summaries = nextSummaries;
       this.watchedCount = event.watchedCount;
       this.initialized = true;
+      this.epoch += 1;
       this.publish();
       return;
     }
@@ -106,7 +162,7 @@ export class WhaleBook {
     if (this.pendingEvents.length === 0 && this.pendingSummaries.size === 0) return;
     const incoming = this.pendingEvents.reverse();
     this.pendingEvents = [];
-    this.events = [...incoming, ...this.events].slice(0, MAX_EVENTS);
+    this.events = capTieredWhaleEvents([...incoming, ...this.events]);
     const nextSummaries = new Map(this.summaries);
     for (const [symbol, summary] of this.pendingSummaries) nextSummaries.set(symbol, summary);
     this.pendingSummaries.clear();
@@ -125,6 +181,7 @@ export class WhaleBook {
       summaries: this.summaries,
       watchedCount: this.watchedCount,
       initialized: this.initialized,
+      epoch: this.epoch,
     };
     for (const listener of this.listeners) listener();
   }

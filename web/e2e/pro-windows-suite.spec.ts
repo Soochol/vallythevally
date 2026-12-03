@@ -212,12 +212,16 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   scenario.live.emit({
     type: "whale_snapshot",
     events: [{ id: 1, at: 1_764_200_000, symbol: "005930", side: "buy", price: 70_000, quantity: 3_000, amountWon: 210_000_000 }],
-    summaries: [{ symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 210_000_000, sellWon: 0, netWon: 210_000_000, lastPrice: 70_000, lastAt: 1_764_200_000 }],
+    summaries: [{ symbol: "005930", buyCount: 3, sellCount: 1, buyWon: 630_000_000, sellWon: 120_000_000, netWon: 510_000_000, lastPrice: 70_000, lastAt: 1_764_200_000 }],
     watchedCount: 1,
   });
-  expect((await measure(page.getByTestId("whale-window").locator(".wh-head"))).height).toBe(32);
-  expect((await measure(page.getByTestId("whale-window").locator(".wh-table thead th").first())).height).toBe(24);
-  expect(await measure(page.getByTestId("whale-stream-table").locator("tbody tr").first())).toEqual({ height: 24, fontSize: 13 });
+  const whaleWin = page.getByTestId("whale-window");
+  const whaleRow = page.getByTestId("whale-stream-table").locator("tbody tr").first();
+  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(32);
+  expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(24);
+  expect(await measure(whaleRow)).toEqual({ height: 24, fontSize: 13 });
+  await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
+  await expect(whaleRow.getByTestId("whale-cum-cell")).toContainText("+5.10억");
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(32);
