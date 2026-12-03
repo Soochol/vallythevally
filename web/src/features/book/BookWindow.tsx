@@ -60,6 +60,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
     rowHeightPx,
     enabled: view !== null && replay.kind === "live",
     lastPrice: replay.kind === "live" ? feed.lastPrice : null,
+    lastPriceAt: replay.kind === "live" ? feed.lastPriceAt : null,
     previousClose: market.headPreviousClose,
   });
   const settingsPopover = useMemo(

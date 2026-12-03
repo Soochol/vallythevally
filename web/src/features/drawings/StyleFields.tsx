@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Select } from "../menu/Select";
 import type { StyleField } from "../../chart/drawings/toolSpec";
 import { drawingColor } from "../../chart/drawings/DrawingLayer";
@@ -11,7 +11,17 @@ import { Switch } from "../ui/Switch";
 export const INPUT = "draw-input";
 export function ColorInput({ label, value, compact = false, onChange }: { label: string; value: string; compact?: boolean; onChange(v: string): void }) {
   const color = drawingColor(value);
-  return <ColorPicker label={label} value={color} rawValue={value} compact={compact} onChange={onChange} onRevert={onChange} />;
+  const snapshot = useRef(value);
+  return (
+    <ColorPicker
+      label={label}
+      value={color}
+      compact={compact}
+      onOpen={() => { snapshot.current = value; }}
+      onChange={onChange}
+      onRevert={() => onChange(snapshot.current)}
+    />
+  );
 }
 function ToggleRow({ label, checked, onChange }: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return <Switch label={label} ariaLabel={label} checked={checked} className="draw-toggle" onChange={onChange} />;

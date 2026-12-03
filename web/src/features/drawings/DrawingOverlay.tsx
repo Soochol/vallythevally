@@ -260,6 +260,7 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
   const size = useRef({ w: 420, h: 38 });
   const framesWithoutBounds = useRef(0);
   const lastSpot = useRef<{ x: number; y: number } | null>(null);
+  const styleSnapshot = useRef<ReadonlyMap<string, DrawingBody["style"]> | null>(null);
   const [shown, setShown] = useState(false);
   useEffect(() => {
     let raf = 0;
@@ -334,6 +335,21 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
   const change = (update: (d: DrawingBody) => DrawingBody) => {
     surface.updateSelected(update);
   };
+  const captureStyles = () => {
+    styleSnapshot.current = new Map(visibleSelected.map((d) => [d.id, d.style]));
+  };
+  const clearStyleSnapshot = () => {
+    styleSnapshot.current = null;
+  };
+  const revertStyles = () => {
+    const saved = styleSnapshot.current;
+    styleSnapshot.current = null;
+    if (!saved) return;
+    change((d) => {
+      const prev = saved.get(d.id);
+      return prev === undefined ? d : { ...d, style: prev };
+    });
+  };
   const extendVal = common("extend") && tool.bar.extend ? tool.bar.extend.get(first.style) : null;
   const statsVal = common("statsAlways") && tool.bar.statsAlways ? tool.bar.statsAlways.get(first.style) : null;
   const fillVal = common("fill") && tool.bar.fill ? tool.bar.fill.get(first.style) : null;
@@ -343,17 +359,23 @@ function FloatingBar({ cellId }: { cellId: WindowId }) {
       onPointerMove={(e) => { const d = drag.current; if (d) useDrawingSession.getState().patchCell(cellId, { toolbarAt: { x: d.baseX + e.clientX - d.x, y: d.baseY + e.clientY - d.y } }); }} onPointerUp={() => { drag.current = null; }}><Icon path={DRAWING_ICONS.grip} /></button>
     {visibleSelected.length > 1 && <span className="draw-bar-count" aria-live="polite">{visibleSelected.length}개 선택</span>}
     {(common("lineColor") || common("width") || common("dash")) && <TemplatePicker first={first} change={change} />}
-    {common("lineColor") && tool.bar.lineColor && <ColorPicker compact label="선 색" value={drawingColor(tool.bar.lineColor.get(first.style))} rawValue={tool.bar.lineColor.get(first.style)} width={tool.bar.width?.get(first.style)}
+    {common("lineColor") && tool.bar.lineColor && <ColorPicker compact label="선 색" value={drawingColor(tool.bar.lineColor.get(first.style))} width={tool.bar.width?.get(first.style)}
       opacity={lineOpacityVal === undefined ? undefined : { value: lineOpacityVal, min: 0.1, max: 1, onChange: (v) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.lineOpacity?.set(d.style, v) ?? d.style })) }}
-      onRevert={(raw) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.lineColor?.set(d.style, raw) ?? d.style }))}
+      onOpen={captureStyles}
+      onConfirm={clearStyleSnapshot}
+      onRevert={revertStyles}
       onChange={(color) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.lineColor?.set(d.style, color) ?? d.style }))} />}
-    {fillVal && tool.bar.fill && <ColorPicker compact label="채움 색" value={drawingColor(fillVal.color)} rawValue={fillVal.color}
+    {fillVal && tool.bar.fill && <ColorPicker compact label="채움 색" value={drawingColor(fillVal.color)}
       toggle={{ label: "채움 켜기", checked: fillVal.on, onChange: (on) => change((d) => { const lens = toolOf(d.tool)?.bar.fill; return lens ? { ...d, style: lens.set(d.style, { ...lens.get(d.style), on }) } : d; }) }}
       opacity={{ value: fillVal.opacity, min: 0, max: 0.85, onChange: (opacity) => change((d) => { const lens = toolOf(d.tool)?.bar.fill; return lens ? { ...d, style: lens.set(d.style, { ...lens.get(d.style), on: opacity > 0, opacity }) } : d; }) }}
-      onRevert={(raw) => change((d) => { const lens = toolOf(d.tool)?.bar.fill; return lens ? { ...d, style: lens.set(d.style, { ...lens.get(d.style), color: raw }) } : d; })}
+      onOpen={captureStyles}
+      onConfirm={clearStyleSnapshot}
+      onRevert={revertStyles}
       onChange={(color) => change((d) => { const lens = toolOf(d.tool)?.bar.fill; return lens ? { ...d, style: lens.set(d.style, { ...lens.get(d.style), on: true, color }) } : d; })} />}
-    {common("textColor") && tool.bar.textColor && <ColorPicker compact label="글자 색" value={drawingColor(tool.bar.textColor.get(first.style))} rawValue={tool.bar.textColor.get(first.style)}
-      onRevert={(raw) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.textColor?.set(d.style, raw) ?? d.style }))}
+    {common("textColor") && tool.bar.textColor && <ColorPicker compact label="글자 색" value={drawingColor(tool.bar.textColor.get(first.style))}
+      onOpen={captureStyles}
+      onConfirm={clearStyleSnapshot}
+      onRevert={revertStyles}
       onChange={(color) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.textColor?.set(d.style, color) ?? d.style }))} />}
     {common("width") && tool.bar.width && <WidthInput label="선 굵기" value={tool.bar.width.get(first.style)} onChange={(v) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.width?.set(d.style, v) ?? d.style }))} />}
     {common("dash") && tool.bar.dash && <DashInput label="선 모양" value={tool.bar.dash.get(first.style)} onChange={(v) => change((d) => ({ ...d, style: toolOf(d.tool)?.bar.dash?.set(d.style, v) ?? d.style }))} />}

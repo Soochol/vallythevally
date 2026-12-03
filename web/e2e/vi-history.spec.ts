@@ -200,3 +200,49 @@ test("10호가창에도 상단 VI 히스토리 오버레이가 보이고 종목 
   });
   await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
 });
+
+test("combined 보기에서 이전 해제 KRX VI가 남아 있어도 활성 NXT VI가 사라질 때 가짜 60초 종료 배너를 띄우지 않는다", async ({ page, scenario }) => {
+  setupLayout(scenario, "book");
+  setupSymbolApi(scenario, SAMSUNG, 70_000);
+  setupSymbolApi(scenario, HYNIX, 200_000);
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await activateWindow(page, "10호가");
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", SAMSUNG);
+
+  const sub1 = await latestBookSub(scenario, SAMSUNG);
+  const krxReleased = {
+    symbol: SAMSUNG,
+    market: "krx" as const,
+    active: false,
+    direction: "up" as const,
+    triggerPrice: 75_000,
+    base: 70_000,
+    triggeredAt: REG_SEC - 1800,
+    releasedAt: REG_SEC - 1680,
+  };
+  const nxtTriggeredAt = REG_SEC - 20;
+  scenario.live.emit({
+    type: "vi_snapshot",
+    states: [
+      krxReleased,
+      {
+        symbol: SAMSUNG,
+        market: "nxt",
+        active: true,
+        direction: "up",
+        triggerPrice: 77_000,
+        base: 70_000,
+        triggeredAt: nxtTriggeredAt,
+        releasedAt: null,
+      },
+    ],
+  });
+  scenario.live.emit({ type: "feed_book", sub: sub1, book: liveBook(70_000, nxtTriggeredAt + 5, { price: 77_200, qty: 300 }) });
+  await expect(page.getByTestId("order-vi-top")).toBeVisible();
+
+  scenario.live.emit({ type: "vi_snapshot", states: [krxReleased] });
+  await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
+  await expect(page.getByTestId("order-expected-ended")).toHaveCount(0);
+});

@@ -1,23 +1,25 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import type { Venue } from "../../api/generated/Venue";
-import type { ViState } from "../../api/generated/ViState";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
 import type { ChartWindowState } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
+import { visibleExpected } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
+import { viForExpected } from "../market-window/ladderMarket";
 import { tradeRows } from "../market-window/recentTrades";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
@@ -32,14 +34,7 @@ type BookSheetTab = "book" | "trades";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const EXPAND_DRAG_THRESHOLD = 40;
-
-function activeViFor(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null): ViState | null {
-  if (venue === "nxt") return nxtVi;
-  if (venue === "krx") return krxVi;
-  if (krxVi?.active) return krxVi;
-  if (nxtVi?.active) return nxtVi;
-  return krxVi ?? nxtVi;
-}
+const CLOCK_MS = 1000;
 
 export function PhoneBook({ cell, info }: { cell: ChartWindowState; info: SymbolInfo | undefined }) {
   const open = useSelectionStore((s) => s.dialog?.kind === "phone-book");
@@ -66,12 +61,23 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
   const tape = useTradeTape(marketSocket, code, venue, 1, liveEnabled && tab === "trades");
   const trades = useMemo(() => tradeRows(tape.state, tape.state.historyVenue ?? venue), [tape.state, venue]);
 
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
+  useEffect(() => {
+    if (!liveEnabled) return;
+    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, [liveEnabled, serverTimeOrigin]);
+
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
-  const activeVi = activeViFor(venue, krxVi, nxtVi);
+  const nxtEnabled = info?.nxtEnabled === true;
+  const expectedVi = viForExpected(venue, krxVi, nxtVi);
   const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const viState = useViSession(code, activeVi, view?.expected ?? null, liveEnabled, view !== null, view?.t ?? null);
-  const auctionState = useCallAuctionSession(code, venue, info?.nxtEnabled === true, view?.expected ?? null, liveEnabled && view !== null && viState.kind === "inactive", view?.t ?? null);
+  const expected = view !== null ? visibleExpected(view.t, nowSeconds, view.expected, expectedVi, venue, nxtEnabled) : null;
+  const viState = useViSession(code, expectedVi, expected, liveEnabled, view !== null, view?.t ?? null);
+  const auctionState = useCallAuctionSession(code, venue, nxtEnabled, expected, liveEnabled && view !== null && viState.kind === "inactive", view?.t ?? null);
 
   useEffect(() => {
     const panel = panelRef.current;

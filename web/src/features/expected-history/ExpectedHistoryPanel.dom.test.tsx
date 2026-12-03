@@ -1,19 +1,34 @@
 // @vitest-environment happy-dom
 import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeCallAuction } from "../../stores/expectedHistory";
+import { installDomShims } from "../../test/domSetup";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { DialogFrame } from "../dialog/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
+import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
 import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
 import { ExpectedMiniPanelAnchor } from "./ExpectedPanelView";
-import { type ActiveExpectedSession, type ActiveViSession, partialCoverageLabel, resolveActiveExpectedSession } from "./model";
+import {
+  type ActiveAuctionSession,
+  type ActiveExpectedSession,
+  type ActiveViSession,
+  partialCoverageLabel,
+  resolveActiveExpectedSession,
+} from "./model";
 import { useEmptyRowDock } from "./useEmptyRowDock";
-import { ENDED_HOLD_SEC, useExpectedSessionLatch } from "./useExpectedSessionLatch";
+import { ENDED_HOLD_SEC, useExpectedSessionLatch, type ViReleaseMatch } from "./useExpectedSessionLatch";
+
+beforeEach(() => {
+  installDomShims();
+});
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 function sampleViSession(): ActiveViSession {
@@ -97,6 +112,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
             startRow: 0,
             rowCount: 7,
             topPx: 4,
+            leftPx: 0,
             heightPx: 168,
             widthPx: 320,
             showDetails: true,
@@ -161,6 +177,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
           startRow: 0,
           rowCount: 7,
           topPx: 4,
+          leftPx: 0,
           heightPx: 168,
           widthPx: 320,
           showDetails: true,
@@ -213,6 +230,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
           startRow: 0,
           rowCount: 7,
           topPx: 4,
+          leftPx: 0,
           heightPx: 168,
           widthPx: 320,
           showDetails: true,
@@ -241,6 +259,7 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
           startRow: 0,
           rowCount: 3,
           topPx: 4,
+          leftPx: 0,
           heightPx: 72,
           widthPx: 260,
           showDetails: false,
@@ -269,11 +288,88 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
         sessionKey: "005930:1:opening",
         auction,
         remainingSec: 598,
+        endAt: Math.floor(Date.parse("2026-11-18T09:00:00+09:00") / 1000),
         expectedSeries: [{ t: t085002, price: 70_500, qty: 200 }],
         coverageFrom: t085002,
       },
     )!;
     expect(partialCoverageLabel(resolved)).toBeNull();
+  });
+
+  it("미니 카드는 부분 이력 라벨과 발동가를 보조 행에 배치하고 닫기 버튼을 헤더 우측에 고정한다", () => {
+    const base = sampleViSession();
+    const lateStart = (base.startedAt ?? 0) + 45;
+    const partialSession: ActiveViSession = {
+      ...base,
+      expectedSeries: [{ t: lateStart, price: 77_200, qty: 400 }],
+      coverageFrom: lateStart,
+    };
+    const { container } = render(
+      <ExpectedHistoryPanel
+        mode="mini"
+        session={partialSession}
+        previousClose={70_000}
+        onClose={vi.fn()}
+      />,
+    );
+    const top = container.querySelector(".xh-panel-top")!;
+    const lead = top.querySelector(".xh-panel-lead");
+    const closeBtn = screen.getByTestId("expected-mini-close");
+    const sub = container.querySelector(".xh-panel-sub")!;
+    expect(lead).not.toBeNull();
+    expect(closeBtn.parentElement).toBe(top);
+    expect(top.querySelector('[data-testid="expected-coverage"]')).toBeNull();
+    expect(sub.querySelector('[data-testid="expected-coverage"]')?.textContent).toBe("◔ 10:00:45부터");
+    expect(sub.textContent).toContain("발동 77,000");
+  });
+
+  it("DialogFrame 안에서 panelControl 없이 연 미니 카드는 Top-Layer Popover로 열리고 Escape 시 다이얼로그를 닫지 않는다", () => {
+    const onDialogClose = vi.fn();
+    const start = Math.floor(Date.parse("2026-11-18T10:00:00+09:00") / 1000);
+    render(
+      <DialogFrame labelledBy="phone-book-title" width="w-[360px]" onClose={onDialogClose}>
+        <h2 id="phone-book-title">삼성전자 호가</h2>
+        <ExpectedHeaderBar
+          variant="book"
+          viState={{
+            kind: "active",
+            sessionKey: "005930:krx:up:1",
+            trigger: {
+              symbol: "005930",
+              market: "krx",
+              active: true,
+              direction: "up",
+              triggerPrice: 77_000,
+              base: 70_000,
+              triggeredAt: start,
+              releasedAt: null,
+            },
+            elapsedSec: 20,
+            remainingSec: 100,
+            expectedSeries: [{ t: start + 5, price: 77_200, qty: 300 }],
+            trapAlert: null,
+            coverageFrom: start + 5,
+          }}
+          auctionState={{ kind: "inactive" }}
+          previousClose={70_000}
+        />
+      </DialogFrame>,
+    );
+
+    const trigger = screen.getByTestId("order-vi-top").querySelector("button.od-xhead-main")!;
+    fireEvent.click(trigger);
+
+    const card = screen.getByTestId("order-expected-popover");
+    const popoverHost = card.closest('[popover="manual"]');
+    expect(popoverHost).not.toBeNull();
+    expect(popoverHost?.classList.contains("xh-standalone-anchor")).toBe(true);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("order-expected-popover")).toBeNull();
+    expect(onDialogClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onDialogClose).toHaveBeenCalledTimes(1);
   });
 
   it("미니 카드는 스크롤 바깥 sticky 앵커(xh-mini-anchor) 안에 렌더링된다", () => {
@@ -348,6 +444,29 @@ describe("useEmptyRowDock 모바일 행 높이 측정", () => {
     render(<DockHarness rows={rows} scrollTop={280} viewportHeight={320} />);
     expect(screen.getByTestId("dock-out").textContent).toBe("none");
   });
+
+  it("스크롤 이벤트에서는 캐시한 레이아웃 지표를 재사용하고 getComputedStyle을 다시 부르지 않는다", () => {
+    const rows: LadderRow[] = Array.from({ length: 20 }, (_, i) => ({
+      key: `r${i}`,
+      price: i >= 10 && i <= 15 ? 70_000 - (i - 10) * 100 : null,
+      ask: null,
+      bid: null,
+      askRatio: 0,
+      bidRatio: 0,
+      current: i === 12,
+      repeat: false,
+      rate: null,
+    }));
+    const spy = vi.spyOn(window, "getComputedStyle");
+    const { container } = render(<DockHarness rows={rows} scrollTop={0} viewportHeight={440} />);
+    const scrollBox = container.firstElementChild as HTMLElement;
+    spy.mockClear();
+
+    fireEvent.scroll(scrollBox);
+    fireEvent.scroll(scrollBox);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
 });
 
 function LatchHarness({
@@ -355,21 +474,27 @@ function LatchHarness({
   scopeKey,
   enabled,
   lastPrice,
+  lastPriceAt,
   suppressViEnd = false,
+  releasedVi,
 }: {
   readonly session: ActiveExpectedSession | null;
   readonly scopeKey: string;
   readonly enabled: boolean;
   readonly lastPrice: number | null;
+  readonly lastPriceAt?: UnixSeconds | null;
   readonly suppressViEnd?: boolean;
+  readonly releasedVi?: ViReleaseMatch | null;
 }) {
   const { state, foldToChip } = useExpectedSessionLatch({
     activeSession: session,
     scopeKey,
     enabled,
     lastPrice,
+    lastPriceAt,
     previousClose: 70_000,
     suppressViEnd,
+    releasedVi,
   });
   return (
     <div>
@@ -451,5 +576,77 @@ describe("useExpectedSessionLatch", () => {
     });
     expect(intervalSpy).toHaveBeenCalledTimes(1);
     intervalSpy.mockRestore();
+  });
+
+  it("동시호가 종료 틱보다 먼저 도착한 09:00 시가 체결을 고정해 이후 정규 체결가가 덮어쓰지 못하게 막는다", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse("2026-11-18T08:59:59+09:00"));
+    const endAt = Math.floor(Date.parse("2026-11-18T09:00:00+09:00") / 1000);
+    const opening: ActiveAuctionSession = {
+      kind: "auction",
+      sessionKey: "auction:005930:1:opening",
+      auctionKind: "opening",
+      market: "krx",
+      tone: "warning",
+      badgeFull: "장전동시",
+      badgeShort: "장전",
+      fullLabel: "장전 동시호가 · KRX",
+      startSecond: 8 * 3600 + 30 * 60,
+      endSecond: 9 * 3600,
+      endAt,
+      remainingSec: 1,
+      durationSec: 1800,
+      expectedSeries: [{ t: endAt - 10, price: 71_200, qty: 500 }],
+      outcomeLabel: "시가",
+    };
+
+    const view = render(
+      <LatchHarness session={opening} scopeKey="005930:krx" enabled lastPrice={70_000} lastPriceAt={endAt - 600} />,
+    );
+    view.rerender(
+      <LatchHarness session={opening} scopeKey="005930:krx" enabled lastPrice={71_400} lastPriceAt={endAt} />,
+    );
+    view.rerender(
+      <LatchHarness session={opening} scopeKey="005930:krx" enabled lastPrice={71_800} lastPriceAt={endAt} />,
+    );
+    view.rerender(
+      <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={71_800} lastPriceAt={endAt} />,
+    );
+    expect(screen.getByTestId("phase").textContent).toBe("ended_hold");
+    expect(screen.getByTestId("outcome").textContent).toBe("71400");
+
+    view.rerender(
+      <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={72_500} lastPriceAt={endAt + 2} />,
+    );
+    expect(screen.getByTestId("outcome").textContent).toBe("71400");
+  });
+
+  it("combined에서 활성 NXT VI가 사라져 이전 해제 KRX VI로 폴백해도 가짜 종료 배너를 띄우지 않는다", () => {
+    vi.useFakeTimers();
+    const start = Math.floor(Date.parse("2026-11-18T10:15:00+09:00") / 1000);
+    const nxtSession: ActiveViSession = {
+      ...sampleViSession(),
+      sessionKey: `vi:005930:nxt:up:${start}`,
+      market: "nxt",
+      badgeMarket: "NXT",
+      fullLabel: "상승 VI · NXT",
+      startedAt: start,
+    };
+
+    const view = render(
+      <LatchHarness session={nxtSession} scopeKey="005930:combined" enabled lastPrice={70_000} />,
+    );
+    expect(screen.getByTestId("phase").textContent).toBe("active");
+
+    view.rerender(
+      <LatchHarness
+        session={null}
+        scopeKey="005930:combined"
+        enabled
+        lastPrice={70_000}
+        releasedVi={{ market: "krx", triggeredAt: start - 2700, releasedAt: start - 2580 }}
+      />,
+    );
+    expect(screen.getByTestId("phase").textContent).toBe("idle");
   });
 });

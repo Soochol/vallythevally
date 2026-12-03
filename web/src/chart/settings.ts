@@ -1,4 +1,4 @@
-import type { FlowAggregation, FlowDisplayMode, FlowUnit, IndicatorKind, IndicatorSpec, QuoteTotalsUnit } from "./indicators/kinds";
+import type { FlowAggregation, FlowDisplayMode, FlowUnit, FreshWallDisplay, IndicatorKind, IndicatorSpec, QuoteTotalsUnit } from "./indicators/kinds";
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
@@ -314,10 +314,12 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 const isNumOrNull = (x: unknown): x is number | null => x === null || isNum(x);
 const QUOTE_TOTALS_UNITS = ["shares", "won", "density", "turnover"] as const satisfies readonly QuoteTotalsUnit[];
 const QUOTE_DEPTH_SOURCES = ["priceMax", "peak", "close"] as const satisfies readonly QuoteDepthSource[];
+const FRESH_WALL_DISPLAYS = ["number", "line", "both"] as const satisfies readonly FreshWallDisplay[];
 const FLOW_DISPLAY_MODES = ["histogram", "line", "both"] as const satisfies readonly FlowDisplayMode[];
 const FLOW_AGGREGATIONS = ["bar", "cumulative"] as const satisfies readonly FlowAggregation[];
 const FLOW_UNITS = ["eok", "shares"] as const satisfies readonly FlowUnit[];
 const isOptionalBool = (x: unknown): x is boolean | undefined => x === undefined || typeof x === "boolean";
+const isOptionalFreshWallDisplay = (x: unknown): x is FreshWallDisplay | undefined => x === undefined || isOneOf(FRESH_WALL_DISPLAYS, x);
 const isTopLevels = (x: unknown): x is number | null => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 5);
 const isDepthOpacity = (x: unknown): x is number => isNum(x) && x >= 0.2 && x <= 1;
 
@@ -546,14 +548,22 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
           }
         : null;
     case "freshWall":
-      return isNum(r.windowMin)
+      return isOptionalFreshWallDisplay(r.display)
+        && isNum(r.windowMin)
         && Number.isInteger(r.windowMin)
         && r.windowMin >= FRESH_WALL_WINDOW_MIN
         && r.windowMin <= FRESH_WALL_WINDOW_MAX
         && typeof r.showAsk === "boolean"
         && typeof r.showBid === "boolean"
         && isDepthOpacity(r.maxOpacity)
-        ? { kind: "freshWall", windowMin: r.windowMin, showAsk: r.showAsk, showBid: r.showBid, maxOpacity: r.maxOpacity }
+        ? {
+            kind: "freshWall",
+            display: r.display ?? "number",
+            windowMin: r.windowMin,
+            showAsk: r.showAsk,
+            showBid: r.showBid,
+            maxOpacity: r.maxOpacity,
+          }
         : null;
     case "ma":
       return (r.method === "sma" || r.method === "ema") && isNum(r.period) ? { kind: "ma", method: r.method, period: r.period } : null;

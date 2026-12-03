@@ -71,6 +71,12 @@ export function hasDraggedSymbol(dataTransfer: DataTransfer | null): boolean {
   return Array.from(dataTransfer.types).includes(SYMBOL_DRAG_MIME);
 }
 
+export function canDropDraggedSymbol(dataTransfer: DataTransfer | null, targetWindow: WindowId): boolean {
+  const active = useSymbolDragStore.getState().payload;
+  if (active !== null) return active.sourceWindow !== targetWindow;
+  return hasDraggedSymbol(dataTransfer);
+}
+
 let cachedBlankImage: HTMLCanvasElement | null = null;
 
 export function emptyDragImage(): HTMLCanvasElement {

@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 import { act, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, test } from "vitest";
 import { windowId } from "../../layout/kinds";
-import { readDraggedSymbol, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
+import { chartWindow, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { readDraggedSymbol, SYMBOL_DRAG_MIME, useSymbolDragStore, type SymbolDragPayload } from "../../stores/symbolDrag";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { DockGroup } from "./DockGroup";
 import { SymbolDragOverlay } from "./SymbolDragOverlay";
+import { WindowFrame } from "./WindowFrame";
 
 beforeEach(() => {
   installDomShims();
@@ -88,4 +92,95 @@ test("SymbolDragOverlay는 원본 도크 창 탭 바 영역 위에서는 드래�
     view.getByTestId("target-panel").dispatchEvent(overTarget);
   });
   expect(view.container.querySelector("[data-symbol-drag-chip]")).not.toBeNull();
+});
+
+test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그에 드롭 오버레이와 셀프 드롭을 차단한다", () => {
+  const cell0 = windowId("cell-0");
+  useLayoutStore.setState({
+    layout: {
+      ...structuredClone(DEFAULT_LAYOUT),
+      windows: structuredClone(DEFAULT_LAYOUT).windows.map((w) =>
+        w.id === cell0 && w.kind === "chart" ? { ...w, symbol: "005930" } : w,
+      ),
+    },
+    lockedWindows: [],
+  });
+
+  const selfPayload: SymbolDragPayload = { code: "000660", name: "SK하이닉스", sourceWindow: cell0 };
+  const frameView = render(
+    <WindowFrame
+      id={cell0}
+      name="차트 1"
+      rect={{ x: 0, y: 0, w: 400, h: 300 }}
+      layer={1}
+      panelId="panel-0"
+      overflow="hidden"
+      header={<span>차트 1</span>}
+      bindings={{ activate: () => {}, header: {}, resize: () => () => {} }}
+      maximized={false}
+      active
+    />,
+  );
+
+  const section = frameView.container.querySelector(`section[data-canvas-window="${cell0}"]`)!;
+  act(() => {
+    useSymbolDragStore.getState().start(selfPayload);
+  });
+
+  const dragOverSelf = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(dragOverSelf, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "" } });
+  act(() => {
+    section.dispatchEvent(dragOverSelf);
+  });
+  expect(dragOverSelf.defaultPrevented).toBe(false);
+  expect(section.hasAttribute("data-symbol-drop-active")).toBe(false);
+
+  const dropSelf = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(dropSelf, "dataTransfer", { value: { getData: () => JSON.stringify(selfPayload) } });
+  act(() => {
+    section.dispatchEvent(dropSelf);
+  });
+  expect(dropSelf.defaultPrevented).toBe(false);
+  expect(chartWindow(useLayoutStore.getState().layout, cell0).symbol).toBe("005930");
+  frameView.unmount();
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const dockView = render(
+    <QueryClientProvider client={client}>
+      <DockGroup
+        group={{ kind: "group", id: "g1", tabs: [cell0], active: cell0 }}
+        rect={{ x: 0, y: 0, w: 400, h: 300 }}
+        number={1}
+        interaction={{
+          selectTab: () => {},
+          keyTab: () => false,
+          pressTab: () => {},
+          contextTab: () => {},
+          grabbed: null,
+        }}
+        maximized={false}
+        onToggleMaximize={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  const panel = dockView.container.querySelector(".dock-panel")!;
+  const tabGroup = dockView.container.querySelector(".dock-tab-group")!;
+  const dockGroup = dockView.container.querySelector(".dock-group")!;
+
+  const panelOver = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(panelOver, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "" } });
+  act(() => {
+    panel.dispatchEvent(panelOver);
+  });
+  expect(panelOver.defaultPrevented).toBe(false);
+  expect(dockGroup.hasAttribute("data-symbol-drop-active")).toBe(false);
+
+  const tabOver = new Event("dragover", { bubbles: true, cancelable: true });
+  Object.defineProperty(tabOver, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "" } });
+  act(() => {
+    tabGroup.dispatchEvent(tabOver);
+  });
+  expect(tabOver.defaultPrevented).toBe(false);
+  expect(tabGroup.hasAttribute("data-symbol-drop-target")).toBe(false);
+  dockView.unmount();
 });

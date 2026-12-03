@@ -7,6 +7,7 @@ import { useCell } from "../../stores/layout";
 import { isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { MoreIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { useSimilarWindowForCell } from "../similar/linkedSimilar";
 import { SimilarChartHeadTools } from "../similar/SimilarChartHeadTools";
 import { CellJumpCalendar, ChartJumpChip } from "./ChartJumpChip";
 import { ChartSettingsButton } from "./ChartSettingsButton";
@@ -35,21 +36,25 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
   const pastView = useJumpBadge(cellId) !== null;
   const calendarOpen = useJumpCalendarOpen(cellId);
   const closeCalendar = useJumpBadgeStore((s) => s.closeCalendar);
+  const hasSimilar = useSimilarWindowForCell(cellId) !== null;
   const narrow = useNarrowWindow(root);
   const [open, setOpen] = useState(false);
-  const folded = narrow && !pastView && isPastViewPeriod(cell.period);
+  const foldAll = narrow && !pastView && (isPastViewPeriod(cell.period) || hasSimilar);
+  const foldExtras = narrow && pastView;
+  const folded = foldAll || foldExtras;
   if (!folded && open) setOpen(false);
   const tools = (
     <>
       <SimilarChartHeadTools cellId={cellId} />
-      <ChartJumpChip cellId={cellId} variant={variant} />
+      {!foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
       <ChartSettingsButton cellId={cellId} variant={variant} />
     </>
   );
   if (!folded) return <span ref={root} className="head-tools">{tools}</span>;
   return (
     <span ref={root} className="head-tools">
-      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={isChartSettingsModified(cell.chartSettings) ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open || calendarOpen} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => (calendarOpen && !open ? closeCalendar() : setOpen(!open))}>
+      {foldExtras && <ChartJumpChip cellId={cellId} variant={variant} />}
+      <button ref={more} type="button" className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"} data-testid="chart-head-more" data-modified={isChartSettingsModified(cell.chartSettings) ? "true" : undefined} aria-label="차트 도구" title="창이 좁아 접은 차트 도구" aria-haspopup="true" aria-expanded={open || (!foldExtras && calendarOpen)} aria-controls={open ? listId : undefined} onPointerDown={(event) => event.stopPropagation()} onClick={() => (!foldExtras && calendarOpen && !open ? closeCalendar() : setOpen(!open))}>
         <MoreIcon size={14} />
         <span aria-hidden="true" className="dock-chart-settings-dot" />
       </button>
@@ -57,7 +62,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
         <Popover id={listId} anchor={more} placement="bottom" role="group" aria-label="차트 도구" className="head-tools-list" data-testid="chart-head-tools" onPointerDown={(event) => event.stopPropagation()} onClose={() => setOpen(false)}>
           {tools}
         </Popover>
-      ) : calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
+      ) : !foldExtras && calendarOpen && <CellJumpCalendar cellId={cellId} anchor={more} selectedDate={null} />}
     </span>
   );
 }

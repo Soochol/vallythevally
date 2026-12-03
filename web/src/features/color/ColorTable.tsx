@@ -1,8 +1,9 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { colorName, isHexColor, sameColor, type HexColor } from "../../lib/colors";
 import { adaptHexForBackground } from "../../lib/colorContrast";
 import { readChartBackgroundHex } from "../../chart/theme";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
+import { beginSettingsTransaction, flushSettledSettingsTransactions, type SettingsTransaction } from "../indicator-command/settingsHistory";
 import { ColorGrid, Swatch } from "./ColorGrid";
 import { ChevronIcon } from "../icons";
 import { type ColorMore } from "./colorMore";
@@ -22,6 +23,10 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
   const [recent] = useState(readRecent);
   const [custom, setCustom] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<(() => void) | null>(null);
+  const snapshotRef = useRef<HexColor | T>(value);
+  const txRef = useRef<SettingsTransaction | null>(null);
+  const endModeRef = useRef<"commit" | "cancel" | null>(null);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const themed = theme.find((swatch) => swatch.value === value);
   const hex = isHexColor(value) ? value : resolvedColor(themed?.css ?? "");
@@ -30,6 +35,34 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
   const adapted = adaptContrast && !themed && !sameColor(shownHex, hex);
   const chooseHex = (color: HexColor) => { rememberColor(color); onChange(color); };
   const folded = more !== undefined && !more.open;
+
+  const settleTransaction = (flushNow: boolean) => {
+    const tx = txRef.current;
+    if (tx === null) return;
+    txRef.current = null;
+    const mode = endModeRef.current ?? "commit";
+    endModeRef.current = null;
+    tx.settle(mode);
+    if (flushNow) tx.flush();
+  };
+
+  useEffect(() => {
+    if (!custom || folded) settleTransaction(false);
+  }, [custom, folded]);
+
+  useEffect(() => () => settleTransaction(true), []);
+
+  const toggleCustom = () => {
+    if (custom) {
+      confirmRef.current?.();
+      return;
+    }
+    flushSettledSettingsTransactions();
+    snapshotRef.current = value;
+    endModeRef.current = null;
+    txRef.current = beginSettingsTransaction();
+    setCustom(true);
+  };
   return <div role="group" aria-label={label} className="color-table">
     <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? shownHex }} />{themed?.name ?? colorName(hex)}</span></div>
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
@@ -52,24 +85,22 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     </div>
     <div className="color-table-foot">
       <span className="ui-field"><span>HEX</span>{hex}</span>
-      <button ref={trigger} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={custom} onClick={() => setCustom((open) => !open)}>직접 고르기</button>
+      <button ref={trigger} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={custom} onClick={toggleCustom}>직접 고르기</button>
     </div>
     </>}
     {custom && !folded && (
       <ColorDialog
         label={label}
         initial={hex}
-        initialRaw={value}
         width={width}
         trigger={trigger}
+        confirmRef={confirmRef}
         startCustom
         onChange={onChange}
-        onRevert={(raw) => {
-          if (isHexColor(raw)) onChange(raw);
-          else {
-            const match = theme.find((swatch) => swatch.value === raw);
-            if (match) onChange(match.value);
-          }
+        onConfirm={() => { endModeRef.current = "commit"; }}
+        onRevert={() => {
+          endModeRef.current = "cancel";
+          onChange(snapshotRef.current);
         }}
         onClose={() => setCustom(false)}
       />

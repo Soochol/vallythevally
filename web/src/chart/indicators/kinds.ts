@@ -16,7 +16,8 @@ export type QuoteDepthSpec = {
 };
 export type QuoteTotalsUnit = "shares" | "won" | "density" | "turnover";
 export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit };
-export type FreshWallSpec = { kind: "freshWall"; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
+export type FreshWallDisplay = "number" | "line" | "both";
+export type FreshWallSpec = { kind: "freshWall"; display: FreshWallDisplay; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
 export const FRESH_WALL_WINDOW_MIN = 1;
 export const FRESH_WALL_WINDOW_MAX = 120;
 export type QuoteSpec = QuoteTotalsSpec | QuoteDepthSpec | FreshWallSpec;
@@ -406,8 +407,9 @@ export const KINDS: Registry = {
   freshWall: {
     label: "새 호가 벽",
     place: "price",
-    defaults: { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+    defaults: { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
     fields: [
+      { key: "display", label: "표시 방식", type: "choice", options: [["number", "숫자만"], ["line", "라인만"], ["both", "둘다"]] },
       int("windowMin", "기준창", "분"),
       { key: "showAsk", label: "매도벽 표시", type: "flag" },
       { key: "showBid", label: "매수벽 표시", type: "flag" },

@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import type { LadderRow } from "../market-window/ladder";
@@ -53,6 +54,7 @@ export function useExpectedPanel({
   headSelector,
   enabled,
   lastPrice,
+  lastPriceAt,
   previousClose,
 }: {
   readonly windowId: string;
@@ -65,18 +67,29 @@ export function useExpectedPanel({
   readonly headSelector?: string;
   readonly enabled: boolean;
   readonly lastPrice: number | null;
+  readonly lastPriceAt?: UnixSeconds | null;
   readonly previousClose: number | null;
 }): ExpectedPanelResult {
   const activeSession = enabled ? resolveActiveExpectedSession(viState, auctionState) : null;
   const sessionKey = activeSession?.sessionKey ?? null;
+  const releasedVi =
+    viState.kind === "inactive" && viState.reason === "released" && viState.market !== undefined
+      ? {
+          market: viState.market,
+          triggeredAt: viState.triggeredAt ?? null,
+          releasedAt: viState.releasedAt ?? null,
+        }
+      : null;
 
   const { state: latch, foldToChip } = useExpectedSessionLatch({
     activeSession,
     scopeKey,
     enabled,
     lastPrice,
+    lastPriceAt,
     previousClose,
     suppressViEnd: viState.kind === "inactive" && viState.reason === "cleared",
+    releasedVi,
   });
 
   const dock = useEmptyRowDock({

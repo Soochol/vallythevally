@@ -16,29 +16,39 @@ const PANEL_FOOT_H = 18;
 const MINI_CARD_W = 248;
 const MINI_CHART_H = 56;
 
-interface ExpectedHistoryPanelProps {
-  readonly mode: "docked" | "mini";
+interface ExpectedHistoryPanelBaseProps {
   readonly session: ActiveExpectedSession;
   readonly previousClose: number | null;
-  readonly dock?: DockPlacement;
-  readonly sparkTestId?: string;
-  readonly showTrapInPanel?: boolean;
-  readonly ended?: boolean;
-  readonly outcomePrice?: number | null;
   readonly onClose: () => void;
 }
 
-export function ExpectedHistoryPanel({
-  mode,
-  session,
-  previousClose,
-  dock,
-  sparkTestId,
-  showTrapInPanel = false,
-  ended = false,
-  outcomePrice = null,
-  onClose,
-}: ExpectedHistoryPanelProps) {
+type ExpectedHistoryPanelProps = ExpectedHistoryPanelBaseProps &
+  (
+    | {
+        readonly mode: "docked";
+        readonly dock: DockPlacement;
+        readonly sparkTestId?: string;
+        readonly showTrapInPanel?: boolean;
+      }
+    | {
+        readonly mode: "mini";
+        readonly ended?: false;
+      }
+    | {
+        readonly mode: "mini";
+        readonly ended: true;
+        readonly outcomePrice: number | null;
+      }
+  );
+
+export function ExpectedHistoryPanel(props: ExpectedHistoryPanelProps) {
+  const { mode, session, previousClose, onClose } = props;
+  const dock = mode === "docked" ? props.dock : undefined;
+  const sparkTestId = mode === "docked" ? props.sparkTestId : undefined;
+  const showTrapInPanel = mode === "docked" ? (props.showTrapInPanel ?? false) : false;
+  const ended = mode === "mini" && props.ended === true;
+  const outcomePrice = mode === "mini" && props.ended === true ? props.outcomePrice : null;
+
   const { latest, rate } = latestExpectedOf(session, previousClose);
   const timer = resolveExpectedTimer(session);
   const coverageLabel = partialCoverageLabel(session);
@@ -56,7 +66,9 @@ export function ExpectedHistoryPanel({
   useEffect(() => {
     if (mode !== "mini") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -64,7 +76,12 @@ export function ExpectedHistoryPanel({
 
   const panelStyle =
     mode === "docked" && dock !== undefined
-      ? { top: `${dock.topPx}px`, height: `${dock.heightPx}px` }
+      ? {
+          top: `${dock.topPx}px`,
+          left: `${dock.leftPx}px`,
+          width: `${dock.widthPx}px`,
+          height: `${dock.heightPx}px`,
+        }
       : undefined;
 
   const outcomeDiff =
@@ -91,50 +108,50 @@ export function ExpectedHistoryPanel({
       onContextMenu={(event) => event.stopPropagation()}
     >
       <div className="xh-panel-top">
-        {mode === "mini" ? (
-          ended ? (
-            <>
-              <span className="ui-badge od-xbar-badge" data-tone="neutral">
-                종료
-              </span>
-              <span className="xh-title">{session.fullLabel}</span>
-            </>
+        <div className="xh-panel-lead">
+          {mode === "mini" ? (
+            ended ? (
+              <>
+                <span className="ui-badge od-xbar-badge" data-tone="neutral">
+                  종료
+                </span>
+                <span className="xh-title">{session.fullLabel}</span>
+              </>
+            ) : (
+              <>
+                <span className="ui-badge od-xbar-badge" data-tone={session.tone}>
+                  {session.fullLabel}
+                </span>
+                <span
+                  className="od-xbar-timer"
+                  data-late={timer.late ? "" : undefined}
+                  data-overtime={timer.overtime ? "" : undefined}
+                  title={timer.fullText}
+                >
+                  {timer.shortText}
+                </span>
+              </>
+            )
           ) : (
             <>
-              <span className="ui-badge od-xbar-badge" data-tone={session.tone}>
-                {session.fullLabel}
-              </span>
-              {session.kind === "vi" && session.triggerPrice !== null && (
+              <span className="xh-title">예상체결 추이</span>
+              {trapText !== null && (
+                <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
+                  {trapText}
+                </span>
+              )}
+              {session.kind === "vi" && session.triggerPrice !== null && chartW >= 280 && (
                 <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
               )}
-              <span
-                className="od-xbar-timer"
-                data-late={timer.late ? "" : undefined}
-                data-overtime={timer.overtime ? "" : undefined}
-              >
-                {timer.fullText}
+              {!showDetails && latest !== null && (
+                <span className="xh-inline-qty">{formatVolume(latest.qty)}주</span>
+              )}
+              <span className="xh-count" data-testid={showDetails ? undefined : "expected-coverage"}>
+                {!showDetails && coverageLabel !== null ? coverageLabel : `${session.expectedSeries.length}점`}
               </span>
             </>
-          )
-        ) : (
-          <>
-            <span className="xh-title">예상체결 추이</span>
-            {trapText !== null && (
-              <span className="od-xbar-trap" data-testid="order-vi-trap" role="alert">
-                {trapText}
-              </span>
-            )}
-            {session.kind === "vi" && session.triggerPrice !== null && chartW >= 280 && (
-              <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
-            )}
-            {!showDetails && latest !== null && (
-              <span className="xh-inline-qty">{formatVolume(latest.qty)}주</span>
-            )}
-          </>
-        )}
-        <span className="xh-count" data-testid={showDetails ? undefined : "expected-coverage"}>
-          {!showDetails && coverageLabel !== null ? coverageLabel : `${session.expectedSeries.length}점`}
-        </span>
+          )}
+        </div>
         <button
           type="button"
           className="xh-icon-btn"
@@ -146,6 +163,17 @@ export function ExpectedHistoryPanel({
           {mode === "mini" ? <CloseIcon size={12} /> : <ChevronIcon size={12} />}
         </button>
       </div>
+
+      {mode === "mini" && (
+        <div className="xh-panel-sub">
+          {!ended && session.kind === "vi" && session.triggerPrice !== null && (
+            <span className="xh-meta">발동 {formatPrice(session.triggerPrice, false)}</span>
+          )}
+          <span className="xh-count" data-testid="expected-coverage">
+            {coverageLabel ?? `${session.expectedSeries.length}점`}
+          </span>
+        </div>
+      )}
 
       <div className="xh-panel-body">
         <ExpectedChart

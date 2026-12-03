@@ -607,6 +607,51 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
     await miniCard.getByTestId("expected-mini-close").click();
     await expect(miniCard).toHaveCount(0);
   });
+
+  test("220px 좁은 10호가창의 206px 미니 카드에 부분 이력 라벨이 떠도 헤더가 넘치지 않고 닫기 버튼을 클릭할 수 있다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const bookWin = page.getByTestId("book-window");
+    const subs = await bookSubs(scenario);
+    const lateSec = Math.floor(Date.parse("2026-11-18T08:52:45+09:00") / 1000);
+    for (const sub of subs) {
+      scenario.live.emit({ type: "feed_book", sub, book: liveBook(BASE, lateSec, { price: 70_400, qty: 18_000 }) });
+    }
+
+    await page.evaluate(() => {
+      const bookGroup = document.querySelector('[data-testid="book-window"]')?.closest<HTMLElement>("[data-canvas-window]");
+      if (bookGroup) bookGroup.style.width = "220px";
+    });
+
+    await bookWin.getByTestId("order-auction-top").locator("button.od-xhead-main").click();
+    const miniCard = bookWin.getByTestId("order-expected-popover");
+    await expect(miniCard).toBeVisible();
+    await expect(miniCard.getByTestId("expected-coverage")).toContainText("◔ 08:52:45부터");
+
+    const layout = await miniCard.evaluate((card) => {
+      const cardRect = card.getBoundingClientRect();
+      const top = card.querySelector<HTMLElement>(".xh-panel-top")!;
+      const closeBtn = card.querySelector<HTMLElement>('[data-testid="expected-mini-close"]')!;
+      const closeRect = closeBtn.getBoundingClientRect();
+      return {
+        cardWidth: Math.round(cardRect.width),
+        topOverflow: top.scrollWidth - top.clientWidth,
+        closeRight: closeRect.right,
+        cardRight: cardRect.right,
+        closeWidth: closeRect.width,
+        closeHeight: closeRect.height,
+      };
+    });
+    expect(layout.cardWidth).toBeLessThanOrEqual(210);
+    expect(layout.topOverflow).toBeLessThanOrEqual(0);
+    expect(layout.closeRight).toBeLessThanOrEqual(layout.cardRight + 0.5);
+    expect(layout.closeWidth).toBeGreaterThanOrEqual(16);
+    expect(layout.closeHeight).toBeGreaterThanOrEqual(16);
+
+    await miniCard.getByTestId("expected-mini-close").click();
+    await expect(miniCard).toHaveCount(0);
+  });
 });
 
 test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
@@ -680,6 +725,41 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
     await expect(endedCard.locator("circle.xh-outcome-dot")).toHaveCount(1);
     await endedCard.getByTestId("expected-mini-close").click();
     await expect(endedCard).toHaveCount(0);
+  });
+
+  test("09:00 시가 체결이 1초 타이머 틱보다 먼저 도착해도 이후 정규 체결가가 시가 결과를 덮어쓰지 않는다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const bookWin = page.getByTestId("book-window");
+    const bSubs = await bookSubs(scenario);
+    const tSubs = await tradeSubs(scenario);
+    const startSec = Math.floor(scenario.now / 1000);
+    const openSec = Math.floor(Date.parse("2026-11-18T09:00:00+09:00") / 1000);
+
+    for (const sub of bSubs) {
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, startSec, { price: 71_200, qty: 15_000 }) });
+    }
+    await expect(orderWin.getByTestId("order-auction-expected-latest")).toContainText("71,200");
+
+    for (const sub of tSubs) {
+      scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: openSec, price: 71_400, qty: 200, venue: null, strength: 105 }] });
+    }
+    await expect(bookWin.locator(".mw-head-price")).toContainText("71,400");
+    await expect(orderWin.getByTestId("order-auction-top")).toBeVisible();
+
+    await page.clock.fastForward(12_000);
+    const orderEnded = orderWin.getByTestId("order-expected-ended");
+    await expect(orderEnded).toBeVisible();
+    await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("71,400");
+
+    for (const sub of tSubs) {
+      scenario.live.emit({ type: "feed_trades", sub, seq: 2, trades: [{ t: openSec + 2, price: 72_500, qty: 150, venue: null, strength: 110 }] });
+    }
+    await expect(bookWin.locator(".mw-head-price")).toContainText("72,500");
+    await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("71,400");
+    await expect(orderEnded.getByTestId("order-expected-outcome")).not.toContainText("72,500");
   });
 });
 

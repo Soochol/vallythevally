@@ -1,12 +1,13 @@
 import { Popover } from "../overlay/Popover";
 import { belowTopbar } from "../overlay/position";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { FALLBACK_PICKED_COLOR, hexToHsv, hsvToHex, isHexColor, normalizeHex, type HexColor, type HsvColor } from "../../lib/colors";
 import { CheckIcon, ChevronIcon, CloseIcon } from "../icons";
 import { Switch } from "../ui/Switch";
 import { ColorGrid } from "./ColorGrid";
 
 const RECENT_KEY = "vv.recent-colors.v1";
+const SELF_ENTER_CONTROL = "button, a[href], [role='button'], [role='tab'], [role='switch'], [role='link']";
 
 
 export function rememberColor(color: HexColor): void {
@@ -42,23 +43,40 @@ export interface ColorToggleControl {
   onChange(checked: boolean): void;
 }
 
-export function ColorPicker({ label, value, rawValue, width = 1, compact = false, opacity, toggle, onChange, onRevert }: {
+export function ColorPicker({ label, value, width = 1, compact = false, opacity, toggle, onOpen, onChange, onConfirm, onRevert }: {
   label: string;
   value: string;
-  rawValue?: string;
   width?: number;
   compact?: boolean;
   opacity?: ColorOpacityControl;
   toggle?: ColorToggleControl;
+  onOpen?(): void;
   onChange(color: HexColor): void;
-  onRevert?(raw: string): void;
+  onConfirm?(): void;
+  onRevert?(): void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<(() => void) | null>(null);
   const swatchOpacity = toggle && !toggle.checked ? 0 : opacity ? opacity.value : 1;
   return (
     <div className="color-control" data-compact={compact}>
-      <button ref={trigger} type="button" className="color-trigger" aria-label={`${label} 선택`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      <button
+        ref={trigger}
+        type="button"
+        className="color-trigger"
+        aria-label={`${label} 선택`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          if (open) {
+            confirmRef.current?.();
+            return;
+          }
+          onOpen?.();
+          setOpen(true);
+        }}
+      >
         <i className={opacity || toggle ? "color-swatch-alpha" : undefined} style={opacity || toggle ? undefined : { background: value }}>
           {(opacity || toggle) && <span style={{ background: value, opacity: swatchOpacity }} />}
         </i>
@@ -66,27 +84,43 @@ export function ColorPicker({ label, value, rawValue, width = 1, compact = false
         <ChevronIcon />
       </button>
       <span className="color-line-sample" role="img" aria-label={`${label} · 굵기 ${width} 선 샘플`}><i style={{ background: value, height: width, opacity: swatchOpacity }} /></span>
-      {open && <ColorDialog label={label} initial={resolvedColor(value)} initialRaw={rawValue ?? value} width={width} opacity={opacity} toggle={toggle} trigger={trigger} onChange={onChange} onRevert={onRevert} onClose={() => setOpen(false)} />}
+      {open && (
+        <ColorDialog
+          label={label}
+          initial={resolvedColor(value)}
+          width={width}
+          opacity={opacity}
+          toggle={toggle}
+          trigger={trigger}
+          confirmRef={confirmRef}
+          onChange={onChange}
+          onConfirm={onConfirm}
+          onRevert={onRevert}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
-export function ColorDialog({ label, initial, initialRaw, width, trigger, startCustom = false, opacity, toggle, onChange, onRevert, onClose }: {
+export function ColorDialog({ label, initial, width, trigger, confirmRef, startCustom = false, opacity, toggle, onChange, onConfirm, onRevert, onClose }: {
   label: string;
   initial: HexColor;
-  initialRaw?: string;
   width: number;
   startCustom?: boolean;
   opacity?: ColorOpacityControl;
   toggle?: ColorToggleControl;
   trigger: React.RefObject<HTMLButtonElement | null>;
+  confirmRef?: React.RefObject<(() => void) | null>;
   onChange(color: HexColor): void;
-  onRevert?(raw: string): void;
+  onConfirm?(): void;
+  onRevert?(): void;
   onClose(): void;
 }) {
   const id = useId();
-  const snapshot = useRef({ color: initial, raw: initialRaw ?? initial, opacity: opacity?.value, checked: toggle?.checked });
+  const snapshot = useRef({ color: initial, opacity: opacity?.value, checked: toggle?.checked });
   const dirtyColor = useRef(false);
+  const dirtyAny = useRef(false);
   const closed = useRef(false);
   const [custom, setCustom] = useState(startCustom);
   const [hsv, setHsv] = useState(() => hexToHsv(initial));
@@ -97,6 +131,7 @@ export function ColorDialog({ label, initial, initialRaw, width, trigger, startC
 
   const emitColor = (next: HexColor) => {
     dirtyColor.current = true;
+    dirtyAny.current = true;
     onChange(next);
   };
 
@@ -117,21 +152,31 @@ export function ColorDialog({ label, initial, initialRaw, width, trigger, startC
     if (closed.current) return;
     closed.current = true;
     if (dirtyColor.current) rememberColor(color);
+    onConfirm?.();
     onClose();
   };
 
   const revert = () => {
     if (closed.current) return;
     closed.current = true;
-    const start = snapshot.current;
-    if (dirtyColor.current || color !== start.color) {
-      if (onRevert) onRevert(start.raw);
-      else onChange(start.color);
+    if (onRevert) {
+      if (dirtyAny.current) onRevert();
+    } else {
+      const start = snapshot.current;
+      if (dirtyColor.current || color !== start.color) onChange(start.color);
+      if (opacity && start.opacity !== undefined && opacity.value !== start.opacity) opacity.onChange(start.opacity);
+      if (toggle && start.checked !== undefined && toggle.checked !== start.checked) toggle.onChange(start.checked);
     }
-    if (opacity && start.opacity !== undefined && opacity.value !== start.opacity) opacity.onChange(start.opacity);
-    if (toggle && start.checked !== undefined && toggle.checked !== start.checked) toggle.onChange(start.checked);
     onClose();
   };
+
+  useLayoutEffect(() => {
+    if (!confirmRef) return;
+    confirmRef.current = confirm;
+    return () => {
+      if (confirmRef.current === confirm) confirmRef.current = null;
+    };
+  });
 
   const selectSv = (e: React.PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -150,6 +195,7 @@ export function ColorDialog({ label, initial, initialRaw, width, trigger, startC
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); revert(); }
         if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          if (e.target instanceof Element && e.target.closest(SELF_ENTER_CONTROL) !== null) return;
           if (e.target instanceof HTMLInputElement && e.target.type === "text" && !valid) return;
           e.preventDefault();
           e.stopPropagation();
@@ -167,7 +213,7 @@ export function ColorDialog({ label, initial, initialRaw, width, trigger, startC
         <h3 id={`${id}-title`}>{label}</h3>
         <div className="color-picker-head-actions">
           {toggle && (
-            <Switch ariaLabel={toggle.label} checked={toggle.checked} className="draw-switch" onChange={toggle.onChange} />
+            <Switch ariaLabel={toggle.label} checked={toggle.checked} className="draw-switch" onChange={(checked) => { dirtyAny.current = true; toggle.onChange(checked); }} />
           )}
           <button type="button" className="icon-btn" aria-label="색상 선택 닫기" onClick={confirm}><CloseIcon size={14} /></button>
         </div>
@@ -195,7 +241,7 @@ export function ColorDialog({ label, initial, initialRaw, width, trigger, startC
       {opacity && (
         <div className="color-opacity-row">
           <span>불투명도</span>
-          <input type="range" aria-label={`${label} 불투명도`} min={Math.round((opacity.min ?? 0) * 100)} max={Math.round((opacity.max ?? 1) * 100)} step={1} value={opacityPct} onChange={(e) => opacity.onChange(Number(e.target.value) / 100)} />
+          <input type="range" aria-label={`${label} 불투명도`} min={Math.round((opacity.min ?? 0) * 100)} max={Math.round((opacity.max ?? 1) * 100)} step={1} value={opacityPct} onChange={(e) => { dirtyAny.current = true; opacity.onChange(Number(e.target.value) / 100); }} />
           <output>{opacityPct}%</output>
         </div>
       )}
