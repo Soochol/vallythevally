@@ -854,7 +854,7 @@ test("실시간 복귀 버튼, Esc 키, 연동 그룹 종목 변경으로 틱 �
   await expect(replayToolbar(page)).toHaveAttribute("data-mode", "tick");
   await expect(replayToolbar(page).getByTestId("tick-replay-buffering")).toHaveCount(0);
 
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("combobox", { name: "종목 검색" }).fill(ALT_CODE);

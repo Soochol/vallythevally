@@ -36,10 +36,10 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(global(key("KeyM"))).toEqual({ kind: "period", period: "M" });
   });
 
-  test("검색은 / 와 Ctrl+K(⌘K)", () => {
+  test("검색은 / 만 기본 단축키다", () => {
     expect(global(key("Slash"))).toEqual({ kind: "search" });
-    expect(global(key("KeyK", { ctrlKey: true }))).toEqual({ kind: "search" });
-    expect(global(key("KeyK", { metaKey: true }))).toEqual({ kind: "search" });
+    expect(global(key("KeyK", { ctrlKey: true }))).toBeNull();
+    expect(global(key("KeyK", { metaKey: true }))).toBeNull();
     expect(global(key("KeyK"))).toBeNull();
   });
 
@@ -111,16 +111,15 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(drawing(key("KeyH", { metaKey: true, altKey: true }))).toEqual({ kind: "hideAll" });
   });
 
-  test("Ctrl+K와 모든 드로잉 숨기기는 지금처럼 Shift가 눌려 있어도 먹는다", () => {
-    expect(global(key("KeyK", { ctrlKey: true, shiftKey: true }))).toEqual({ kind: "search" });
-    expect(global(key("KeyK", { metaKey: true, shiftKey: true }), "phone")).toEqual({ kind: "search" });
+  test("모든 드로잉 숨기기는 지금처럼 Shift가 눌려 있어도 먹는다", () => {
+    expect(global(key("KeyK", { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(global(key("KeyK", { metaKey: true, shiftKey: true }), "phone")).toBeNull();
     expect(drawing(key("KeyH", { ctrlKey: true, altKey: true, shiftKey: true }))).toEqual({ kind: "hideAll" });
-    expect(global(key("KeyK", { ctrlKey: true, altKey: true, shiftKey: true }))).toBeNull();
     expect(drawing(key("KeyH", { ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 
   test("Shift를 무시하는 키도 다른 동작이 그 조합을 쓰면 그 동작이 이긴다", () => {
-    const keys = actualKeys({ "tool:text": ["Ctrl+Shift+KeyK"] });
+    const keys = actualKeys({ search: ["Ctrl+KeyK"], "tool:text": ["Ctrl+Shift+KeyK"] });
     expect(matchHotkey(key("KeyK", { ctrlKey: true, shiftKey: true }), "desktop", keys)).toBeNull();
     expect(matchDrawingHotkey(key("KeyK", { ctrlKey: true, shiftKey: true }), keys)).toEqual({ kind: "tool", tool: "text" });
     expect(matchHotkey(key("KeyK", { ctrlKey: true }), "desktop", keys)).toEqual({ kind: "search" });
@@ -164,7 +163,8 @@ describe("키 글자", () => {
   });
 
   test("검색 칸 제목은 앞 키 둘을 보이고, 키가 없으면 글자와 괄호를 뺀다", () => {
-    expect(searchTitle(DEFAULT_KEYS)).toBe("종목 검색 (/ 또는 Ctrl+K)");
+    expect(searchTitle(DEFAULT_KEYS)).toBe("종목 검색 (/)");
+    expect(searchTitle(actualKeys({ search: ["Slash", "KeyQ"] }))).toBe("종목 검색 (/ 또는 Q)");
     expect(searchTitle(actualKeys({ search: ["KeyQ"] }))).toBe("종목 검색 (Q)");
     expect(searchTitle(actualKeys({ search: [] }))).toBe("종목 검색");
   });

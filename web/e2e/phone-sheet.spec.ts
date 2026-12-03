@@ -202,7 +202,7 @@ test.describe("휴대폰 가로 검색 시트 키보드 대응", () => {
     });
 
     await expect(dialog.locator("[data-sheet-handle]")).toBeHidden();
-    await expect(dialog.locator("[data-testid='search-target-bar']")).toBeHidden();
+    await expect(dialog.getByRole("group", { name: "시장 필터" })).toBeHidden();
 
     const visibleLimit = 390 - 210;
     const metrics = await dialog.evaluate((el) => {
