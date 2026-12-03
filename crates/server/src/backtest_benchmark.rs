@@ -32,12 +32,23 @@ fn index_code(index: Benchmark) -> domain::IndexCode {
     }
 }
 
-pub(crate) fn benchmark_of(prepared: &Prepared, rules: &backtest::Rules, simulation: &backtest::Simulation, picked: &[usize]) -> Option<BacktestBenchmark> {
-    let first = *simulation.dates.first()?;
+pub(crate) fn index_closes_of(prepared: &Prepared, rules: &backtest::Rules, simulation: &backtest::Simulation) -> Vec<f64> {
+    let Some(first) = simulation.dates.first() else { return Vec::new() };
+    let start = prepared.calendar.partition_point(|d| d < first);
+    prepared.index_closes(index_code(rules.benchmark_index()), start..start + simulation.dates.len())
+}
+
+pub(crate) fn regimes_of(prepared: &Prepared, rules: &backtest::Rules, simulation: &backtest::Simulation) -> Vec<i8> {
+    let Some(first) = simulation.dates.first() else { return Vec::new() };
+    let window = backtest::metrics::regime_window(rules.periods_per_year());
+    let start = prepared.calendar.partition_point(|d| d < first);
+    let closes = prepared.index_closes(index_code(rules.benchmark_index()), 0..start + simulation.dates.len());
+    backtest::metrics::regimes(&closes, window).split_off(start)
+}
+
+pub(crate) fn benchmark_of(rules: &backtest::Rules, simulation: &backtest::Simulation, picked: &[usize], closes: &[f64]) -> Option<BacktestBenchmark> {
     let index = rules.benchmark_index();
-    let start = prepared.calendar.partition_point(|d| *d < first);
-    let closes = prepared.index_closes(index_code(index), start..start + simulation.dates.len());
-    let report = backtest::benchmark::benchmark(&simulation.dates, &simulation.equity, &closes, rules.capital, rules.periods_per_year())?;
+    let report = backtest::benchmark::benchmark(&simulation.dates, &simulation.equity, closes, rules.capital, rules.periods_per_year())?;
     let drawdown = backtest::metrics::drawdown(&report.equity);
     let m = report.metrics;
     Some(BacktestBenchmark {

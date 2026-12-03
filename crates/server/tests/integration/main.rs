@@ -92,4 +92,5 @@ mod vi_markets;
 mod watch_expected;
 mod watch_expected_close;
 mod watch_expected_rules;
+mod ws_shutdown;
 mod yearly_bars;

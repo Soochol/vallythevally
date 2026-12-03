@@ -3,7 +3,7 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { DEFAULT_VIEW, pageOf, reasonCounts, reasonText, sortedBy, tradeKey, viewTrades } from "./trades";
 
 function trade(code: string, entryDate: string, exitDate: string | null, returnPct: number | null, reason: BacktestTrade["reason"], barsHeld: number, label: string | null = null): BacktestTrade {
-  return { code, name: code, entryDate, entryPrice: 100, quantity: 10, exitDate, exitPrice: exitDate ? 100 : null, profit: null, returnPct, reason, label, barsHeld };
+  return { code, name: code, entryDate, entryPrice: 100, quantity: 10, exitDate, exitPrice: exitDate ? 100 : null, profit: null, returnPct, reason, label, barsHeld, mfePct: 0, maePct: 0 };
 }
 
 const TRADES = [

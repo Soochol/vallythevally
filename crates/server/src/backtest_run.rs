@@ -17,6 +17,9 @@ use ts_rs::TS;
 
 use crate::api::{self, BarField};
 use crate::backtest_benchmark::BacktestBenchmark;
+pub use crate::backtest_trades::BacktestExitReason;
+use crate::backtest_trades::{exit_reason, trade_columns, BacktestTradeColumns};
+use backtest::metrics::hundredths;
 use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::memory::{Edition, PeriodBars};
@@ -152,6 +155,7 @@ pub struct BacktestResult {
     pub trade_count: u32,
     pub elapsed_ms: u32,
     pub benchmark: Option<BacktestBenchmark>,
+    pub columns: BacktestTradeColumns,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -276,18 +280,8 @@ pub struct BacktestTrade {
     pub reason: Option<BacktestExitReason>,
     pub label: Option<String>,
     pub bars_held: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum BacktestExitReason {
-    Signal,
-    StopLoss,
-    TakeProfit,
-    TrailingStop,
-    TimeStop,
-    Rebalance,
+    pub mfe_pct: f64,
+    pub mae_pct: f64,
 }
 
 type Key = ([u8; 32], u64);
@@ -505,8 +499,10 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     };
     let picked = thinned(&report.simulation.dates, &report.drawdown);
     let ghost_points = points_at(&picked, &ghost.dates, &ghost.equity, None);
-    let benchmark = crate::backtest_benchmark::benchmark_of(&prepared, rules, &report.simulation, &picked);
-    let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark }, stock_count, &names, started.elapsed());
+    let closes = crate::backtest_benchmark::index_closes_of(&prepared, rules, &report.simulation);
+    let benchmark = crate::backtest_benchmark::benchmark_of(rules, &report.simulation, &picked, &closes);
+    let regimes = crate::backtest_benchmark::regimes_of(&prepared, rules, &report.simulation);
+    let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark, regimes }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used);
     Ok(result)
@@ -516,6 +512,7 @@ struct Curves {
     picked: Vec<usize>,
     ghost: Vec<BacktestEquityPoint>,
     benchmark: Option<BacktestBenchmark>,
+    regimes: Vec<i8>,
 }
 
 fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, curves: Curves, stocks: u32, names: &HashMap<&str, &str>, elapsed: Duration) -> BacktestResult {
@@ -528,15 +525,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, cur
         .rev()
         .take(TRADES_SHOWN)
         .map(|t| {
-            let (reason, label) = match &t.reason {
-                None => (None, None),
-                Some(backtest::ExitReason::Signal(label)) => (Some(BacktestExitReason::Signal), label.clone()),
-                Some(backtest::ExitReason::StopLoss) => (Some(BacktestExitReason::StopLoss), None),
-                Some(backtest::ExitReason::TakeProfit) => (Some(BacktestExitReason::TakeProfit), None),
-                Some(backtest::ExitReason::TrailingStop) => (Some(BacktestExitReason::TrailingStop), None),
-                Some(backtest::ExitReason::TimeStop) => (Some(BacktestExitReason::TimeStop), None),
-                Some(backtest::ExitReason::Rebalance) => (Some(BacktestExitReason::Rebalance), None),
-            };
+            let (reason, label) = t.reason.as_ref().map(exit_reason).map_or((None, None), |(reason, label)| (Some(reason), label));
             BacktestTrade {
                 code: t.code.clone(),
                 name: names.get(t.code.as_str()).map_or_else(String::new, |n| n.to_string()),
@@ -550,6 +539,8 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, cur
                 reason,
                 label,
                 bars_held: t.bars_held as u32,
+                mfe_pct: hundredths(t.max_favorable * 100.0),
+                mae_pct: hundredths(t.max_adverse * 100.0),
             }
         })
         .collect();
@@ -572,6 +563,7 @@ fn result_of(generation: u64, strategy: &Strategy, report: backtest::Report, cur
         trade_count: trades.len() as u32,
         elapsed_ms: elapsed.as_millis().min(u128::from(u32::MAX)) as u32,
         benchmark: curves.benchmark,
+        columns: trade_columns(rules, simulation, &curves.regimes),
     }
 }
 
@@ -975,6 +967,33 @@ pub(crate) mod tests {
         assert!(result.equity.len() < days.len(), "솎는 길이여야 한다");
         let dates = |points: &[BacktestEquityPoint]| points.iter().map(|p| p.date.clone()).collect::<Vec<_>>();
         assert_eq!(dates(&result.benchmark.expect("벤치마크").equity), dates(&result.equity));
+    }
+
+    #[test]
+    fn a_strategy_that_starts_late_still_judges_the_regime_from_its_first_day_with_earlier_index_history() {
+        let days = open_days(KstDate::new(2020, 1, 2).unwrap(), 400);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().map(|(i, &d)| (d, 250_000 + i as u64 * 100)).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let source = format!("strategy(\"t\", start=\"{}\")\nbuy(when=close > open)\nsell(when=close < open)\n", days[300]);
+        let result = compute(&edition, &strategy_of(&source), &|| None).unwrap();
+        assert_eq!(result.first_day.as_deref(), Some(days[300].to_string().as_str()));
+        assert!(!result.columns.regime.is_empty(), "닫힌 거래가 있어야 한다");
+        assert!(result.columns.regime.iter().all(|&r| r == 1), "시작 전 지수 이력으로 첫날부터 120일선 위를 판단한다: {:?}", result.columns.regime);
+    }
+
+    #[test]
+    fn a_missing_index_close_right_where_the_regime_window_begins_is_filled_from_an_even_earlier_close() {
+        let days = open_days(KstDate::new(2020, 1, 2).unwrap(), 400);
+        let (_dir, store) = market(2, &days);
+        let kospi: Vec<(KstDate, u64)> = days.iter().enumerate().filter(|(i, _)| !(170..=185).contains(i)).map(|(i, &d)| (d, 250_000 + i as u64 * 100)).collect();
+        store.write_index_days("001", &kospi).unwrap();
+        let edition = edition(&store);
+        let source = format!("strategy(\"t\", start=\"{}\")\nbuy(when=close > open)\nsell(when=close < open)\n", days[300]);
+        let result = compute(&edition, &strategy_of(&source), &|| None).unwrap();
+        assert!(!result.columns.regime.is_empty());
+        assert!(result.columns.regime.iter().all(|&r| r == 1), "창 시작 자리의 결측은 그 전 종가로 채운다: {:?}", result.columns.regime);
     }
 
     #[test]

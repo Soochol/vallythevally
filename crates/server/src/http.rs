@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Path, Query, State};
@@ -64,6 +65,50 @@ pub struct AppState {
     pub quote_minutes: Arc<crate::quote_minutes::QuoteCache>,
     pub program_trades: Arc<crate::intraday_feed::ProgramTradeCache>,
     pub daily_program: Arc<crate::micro_series::DailyProgramCache>,
+    pub(crate) shutdown: Shutdown,
+}
+
+pub(crate) struct Shutdown {
+    signal: tokio::sync::watch::Sender<bool>,
+    active_ws: tokio::sync::watch::Sender<usize>,
+}
+
+impl Shutdown {
+    pub(crate) fn new() -> Self {
+        let (signal, _) = tokio::sync::watch::channel(false);
+        let (active_ws, _) = tokio::sync::watch::channel(0);
+        Self { signal, active_ws }
+    }
+}
+
+pub(crate) struct WsConnectionGuard {
+    active_ws: tokio::sync::watch::Sender<usize>,
+}
+
+impl Drop for WsConnectionGuard {
+    fn drop(&mut self) {
+        self.active_ws.send_modify(|count| *count = count.saturating_sub(1));
+    }
+}
+
+impl AppState {
+    pub fn subscribe_shutdown(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown.signal.subscribe()
+    }
+
+    pub fn begin_shutdown(&self) {
+        self.shutdown.signal.send_replace(true);
+    }
+
+    pub(crate) fn track_ws(&self) -> WsConnectionGuard {
+        self.shutdown.active_ws.send_modify(|count| *count = count.saturating_add(1));
+        WsConnectionGuard { active_ws: self.shutdown.active_ws.clone() }
+    }
+
+    pub async fn wait_for_ws_drain(&self, timeout: Duration) {
+        let mut active = self.shutdown.active_ws.subscribe();
+        let _ = tokio::time::timeout(timeout, active.wait_for(|count| *count == 0)).await;
+    }
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -713,8 +758,6 @@ fn file_response(bytes: Vec<u8>, content_type: &'static str, cache: Option<&'sta
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt;

@@ -125,17 +125,163 @@ export const PERIODS: ReadonlyArray<{ code: PeriodCode; label: string }> = [
   { code: "1Y", label: "년" },
 ];
 
+export function periodIn(located: Located | null): PeriodCode | null {
+  if (!located?.period) return located?.strategy ? "1D" : null;
+  const text = located.source.slice(located.period.start + 1, located.period.end - 1);
+  return PERIODS.some((p) => p.code === text) ? (text as PeriodCode) : null;
+}
+
+interface CallArg {
+  start: number;
+  end: number;
+  name: string | null;
+  valueStart: number;
+}
+
+interface Call {
+  open: number;
+  close: number;
+  args: CallArg[];
+  commas: number[];
+}
+
+const OPENERS = "([{";
+const CLOSERS = ")]}";
+
+function stringEnd(source: string, at: number): number {
+  const quote = source[at]!;
+  const triple = source.startsWith(quote.repeat(3), at);
+  const closing = triple ? quote.repeat(3) : quote;
+  for (let i = at + closing.length; i < source.length; i++) {
+    if (source[i] === "\\") i++;
+    else if (source.startsWith(closing, i)) return i + closing.length;
+  }
+  return source.length;
+}
+
+function scanCall(source: string, from: number, to: number): Call | null {
+  const open = source.indexOf("(", from);
+  if (open < 0 || open >= to) return null;
+  const args: CallArg[] = [];
+  const commas: number[] = [];
+  let depth = 1;
+  let start = -1;
+  let end = -1;
+  const finish = () => {
+    if (start < 0) return;
+    const text = source.slice(start, end);
+    const named = /^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*/.exec(text);
+    args.push({ start, end, name: named ? named[1]! : null, valueStart: start + (named ? named[0].length : 0) });
+    start = -1;
+  };
+  for (let i = open + 1; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === "#") {
+      const stop = source.indexOf("\n", i);
+      i = stop < 0 ? source.length : stop - 1;
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    if (depth === 1 && ch === ",") {
+      finish();
+      commas.push(i);
+      continue;
+    }
+    if (start < 0) start = i;
+    if (ch === '"' || ch === "'") {
+      i = stringEnd(source, i) - 1;
+      end = i + 1;
+      continue;
+    }
+    if (CLOSERS.includes(ch)) {
+      depth -= 1;
+      if (depth === 0) {
+        if (start === i) start = -1;
+        finish();
+        return { open, close: i, args, commas };
+      }
+    } else if (OPENERS.includes(ch)) depth += 1;
+    end = i + 1;
+  }
+  return null;
+}
+
+function strategyCall(located: Located): Call | null {
+  return located.strategy ? scanCall(located.source, located.strategy.start, located.strategy.end) : null;
+}
+
+function literalOf(text: string): string | null {
+  const trimmed = text.trim();
+  const quote = trimmed[0];
+  if (quote !== '"' && quote !== "'") return null;
+  const fence = trimmed.startsWith(quote.repeat(3)) && trimmed.length >= 6 ? quote.repeat(3) : quote;
+  return trimmed.length >= fence.length * 2 && trimmed.endsWith(fence) ? trimmed.slice(fence.length, -fence.length) : null;
+}
+
+export function startIn(located: Located | null): string | null {
+  if (!located) return null;
+  const call = strategyCall(located);
+  const arg = call?.args.find((a) => a.name === "start");
+  return arg ? literalOf(located.source.slice(arg.valueStart, arg.end)) : null;
+}
+
+const lineStartOf = (source: string, at: number) => source.lastIndexOf("\n", at - 1) + 1;
+
+const lineEndOf = (source: string, at: number) => {
+  const end = source.indexOf("\n", at);
+  return end < 0 ? source.length : end;
+};
+
+const blank = (text: string) => text.trim() === "";
+
+function replaceIn(located: Located, edit: Range, text: string): Located {
+  const delta = text.length - (edit.end - edit.start);
+  const next = applyEdit(located, edit, text);
+  return { ...next, period: located.period && located.period.end <= edit.start ? located.period : next.period, strategy: located.strategy ? { start: located.strategy.start, end: located.strategy.end + delta } : null };
+}
+
+function appendArg(located: Located, call: Call, arg: string): { next: Located; at: number } {
+  const { source } = located;
+  const last = call.args.at(-1);
+  if (!last) return { next: replaceIn(located, { start: call.open + 1, end: call.open + 1 }, arg), at: call.open + 1 };
+  const trailing = call.commas.find((c) => c >= last.end);
+  if (trailing === undefined) return { next: replaceIn(located, { start: last.end, end: last.end }, `, ${arg}`), at: last.end + 2 };
+  if (!source.slice(trailing + 1, call.close).includes("\n")) return { next: replaceIn(located, { start: trailing + 1, end: trailing + 1 }, ` ${arg},`), at: trailing + 2 };
+  const indent = /^[ \t]*/.exec(source.slice(lineStartOf(source, last.start)))![0];
+  const at = lineEndOf(source, trailing);
+  return { next: replaceIn(located, { start: at, end: at }, `\n${indent}${arg},`), at: at + 1 + indent.length };
+}
+
+function removeArg(located: Located, call: Call, arg: CallArg): Located {
+  const { source } = located;
+  const after = call.commas.find((c) => c >= arg.end);
+  const ownLine = blank(source.slice(lineStartOf(source, arg.start), arg.start));
+  if (after !== undefined) {
+    const rest = source.slice(after + 1, lineEndOf(source, after));
+    if (ownLine && blank(rest)) return replaceIn(located, { start: lineStartOf(source, arg.start), end: Math.min(source.length, lineEndOf(source, after) + 1) }, "");
+    const gap = /^[ \t]*/.exec(source.slice(after + 1))![0].length;
+    return replaceIn(located, { start: arg.start, end: after + 1 + gap }, "");
+  }
+  const before = [...call.commas].reverse().find((c) => c < arg.start);
+  if (before === undefined) return replaceIn(located, { start: arg.start, end: arg.end }, "");
+  const between = source.slice(before + 1, arg.start);
+  if (!between.includes("\n") && !between.includes("#")) return replaceIn(located, { start: before, end: arg.end }, "");
+  const tail = source.slice(arg.end, lineEndOf(source, arg.end));
+  const argGone = ownLine && blank(tail) ? replaceIn(located, { start: lineStartOf(source, arg.start), end: Math.min(source.length, lineEndOf(source, arg.end) + 1) }, "") : replaceIn(located, { start: arg.start, end: arg.end }, "");
+  return replaceIn(argGone, { start: before, end: before + 1 }, "");
+}
+
 export function setPeriod(located: Located, code: PeriodCode): Located {
   const literal = `"${code}"`;
   if (located.period) {
     return applyEdit(located, located.period, literal, (range) => ({ start: range.start, end: range.start + literal.length }));
   }
-  if (located.strategy) {
-    const close = located.strategy.end - 1;
-    const inserted = `, period=${literal}`;
-    const next = applyEdit(located, { start: close, end: close }, inserted);
-    const start = close + ", period=".length;
-    return { ...next, period: { start, end: start + literal.length }, strategy: { start: located.strategy.start, end: located.strategy.end + inserted.length } };
+  const call = strategyCall(located);
+  if (call) {
+    const arg = `period=${literal}`;
+    const { next, at } = appendArg(located, call, arg);
+    const start = at + "period=".length;
+    return { ...next, period: { start, end: start + literal.length } };
   }
   const line = `strategy("내 전략", period=${literal})\n`;
   const next = applyEdit(located, { start: 0, end: 0 }, line);
@@ -143,8 +289,29 @@ export function setPeriod(located: Located, code: PeriodCode): Located {
   return { ...next, strategy: { start: 0, end: line.length - 1 }, period: { start, end: start + literal.length } };
 }
 
-export function periodIn(located: Located | null): PeriodCode | null {
-  if (!located?.period) return located?.strategy ? "1D" : null;
-  const text = located.source.slice(located.period.start + 1, located.period.end - 1);
-  return PERIODS.some((p) => p.code === text) ? (text as PeriodCode) : null;
+export function setStart(located: Located, date: string | null): Located {
+  const call = strategyCall(located);
+  if (!call) {
+    if (date === null) return located;
+    const line = `strategy("내 전략", start="${date}")\n`;
+    const next = applyEdit(located, { start: 0, end: 0 }, line);
+    return { ...next, strategy: { start: 0, end: line.length - 1 } };
+  }
+  const arg = call.args.find((a) => a.name === "start");
+  if (arg) return date === null ? removeArg(located, call, arg) : replaceIn(located, { start: arg.valueStart, end: arg.end }, `"${date}"`);
+  return date === null ? located : appendArg(located, call, `start="${date}"`).next;
+}
+
+export const SPANS: ReadonlyArray<{ years: number | null; label: string }> = [
+  { years: null, label: "전체" },
+  { years: 10, label: "10년" },
+  { years: 5, label: "5년" },
+  { years: 3, label: "3년" },
+  { years: 1, label: "1년" },
+];
+
+export function startFor(years: number | null, today: string): string | null {
+  if (years === null) return null;
+  const monthDay = today.slice(4, 10) === "-02-29" ? "-02-28" : today.slice(4, 10);
+  return `${Number(today.slice(0, 4)) - years}${monthDay}`;
 }
