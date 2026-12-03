@@ -273,12 +273,20 @@ impl MarketStream for KisFeed {
     }
 
     fn set_desired(&self, desired: DesiredFeeds) {
-        let session = self.session.lock().expect("세션 잠금");
-        self.wanted.lock().expect("구독 잠금").desired.clone_from(&desired);
-        if let Some(session) = session.as_ref() {
-            session.stream.set_desired(desired.clone());
+        {
+            let session = self.session.lock().expect("세션 잠금");
+            self.wanted.lock().expect("구독 잠금").desired.clone_from(&desired);
+            if let Some(session) = session.as_ref() {
+                session.stream.set_desired(desired.clone());
+            }
         }
-        self.desired.send_replace(desired);
+        self.desired.send_if_modified(|cur| {
+            let changed = *cur != desired;
+            if changed {
+                *cur = desired;
+            }
+            changed
+        });
     }
 
     fn watch_desired(&self) -> watch::Receiver<DesiredFeeds> {
