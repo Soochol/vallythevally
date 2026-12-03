@@ -1,6 +1,14 @@
 import { expect, test } from "vitest";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
-import { aggregateWhaleRows, filterWhaleEvents, summarizeWhaleEvents, WHALE_MIN_PRESETS } from "./whaleModel";
+import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
+import {
+  filterWhaleEvents,
+  fitWhaleTableColumns,
+  selectWhaleRows,
+  toWhaleDaySummary,
+  WHALE_MIN_PRESETS,
+} from "./whaleModel";
 
 const sample = (overrides: Partial<WhaleEvent>): WhaleEvent => ({
   id: 1,
@@ -13,8 +21,21 @@ const sample = (overrides: Partial<WhaleEvent>): WhaleEvent => ({
   ...overrides,
 });
 
-test("최소 금액 프리셋은 3천만~5억+ 다섯 단계다", () => {
+const summaryOf = (overrides: Partial<WhaleStockSummary>): WhaleStockSummary => ({
+  symbol: "005930",
+  buyCount: 1,
+  sellCount: 0,
+  buyWon: 100_000_000,
+  sellWon: 0,
+  netWon: 100_000_000,
+  lastPrice: 78_000,
+  lastAt: 1_764_205_200,
+  ...overrides,
+});
+
+test("최소 금액 프리셋은 1천만~5억+ 여섯 단계다", () => {
   expect(WHALE_MIN_PRESETS.map((p) => [p.label, p.minWon])).toEqual([
+    ["1천", 10_000_000],
     ["3천", 30_000_000],
     ["5천", 50_000_000],
     ["1억", 100_000_000],
@@ -23,41 +44,89 @@ test("최소 금액 프리셋은 3천만~5억+ 다섯 단계다", () => {
   ]);
 });
 
-test("금액·방향·검색어로 필터링하고 종목별 순매수/횟수로 집계한다", () => {
+test("금액·방향·검색어·집중 종목으로 필터링한다", () => {
   const events: WhaleEvent[] = [
-    sample({ id: 1, symbol: "005930", side: "buy", amountWon: 35_000_000 }),
+    sample({ id: 1, symbol: "005930", side: "buy", amountWon: 15_000_000 }),
     sample({ id: 2, symbol: "005930", side: "sell", amountWon: 120_000_000 }),
     sample({ id: 3, symbol: "000660", side: "buy", amountWon: 250_000_000 }),
   ];
   const names: Record<string, string> = { "005930": "삼성전자", "000660": "SK하이닉스" };
   const nameOf = (code: string) => names[code] ?? code;
 
-  expect(filterWhaleEvents(events, 30_000_000, "all", "", nameOf)).toHaveLength(3);
-  expect(filterWhaleEvents(events, 100_000_000, "all", "", nameOf)).toHaveLength(2);
-  expect(filterWhaleEvents(events, 30_000_000, "buy", "하이닉스", nameOf).map((e) => e.id)).toEqual([3]);
-
-  const byCount = aggregateWhaleRows(events, "count", nameOf);
-  expect(byCount.map((r) => r.symbol)).toEqual(["005930", "000660"]);
-  expect(byCount[0]!.netWon).toBe(-85_000_000);
-
-  const byNet = aggregateWhaleRows(events, "net", nameOf);
-  expect(byNet.map((r) => r.symbol)).toEqual(["000660", "005930"]);
+  expect(filterWhaleEvents(events, { minWon: 10_000_000, side: "all", query: "", focusedSymbol: null, nameOf })).toHaveLength(3);
+  expect(filterWhaleEvents(events, { minWon: 100_000_000, side: "all", query: "", focusedSymbol: null, nameOf })).toHaveLength(2);
+  expect(filterWhaleEvents(events, { minWon: 10_000_000, side: "buy", query: "하이닉스", focusedSymbol: null, nameOf }).map((e) => e.id)).toEqual([3]);
+  expect(filterWhaleEvents(events, { minWon: 10_000_000, side: "all", query: "005930", focusedSymbol: null, nameOf }).map((e) => e.id)).toEqual([1, 2]);
+  expect(filterWhaleEvents(events, { minWon: 10_000_000, side: "all", query: "", focusedSymbol: "005930", nameOf }).map((e) => e.id)).toEqual([1, 2]);
 });
 
-test("필터 적용 시 실시간 요약 맵과 종목집계 행의 횟수·순매수가 일치한다", () => {
+test("순매수·횟수·총대금 정렬은 종목당 최신 대표 체결 1행으로 집약하고 서버 당일 summaries로 정렬한다", () => {
   const events: WhaleEvent[] = [
-    sample({ id: 1, symbol: "005930", side: "buy", amountWon: 35_000_000 }),
-    sample({ id: 2, symbol: "005930", side: "buy", amountWon: 180_000_000 }),
-    sample({ id: 3, symbol: "005930", side: "sell", amountWon: 120_000_000 }),
+    sample({ id: 4, at: 1_764_205_240, symbol: "005930", side: "buy", amountWon: 110_000_000 }),
+    sample({ id: 3, at: 1_764_205_230, symbol: "000660", side: "buy", amountWon: 200_000_000 }),
+    sample({ id: 2, at: 1_764_205_220, symbol: "005930", side: "sell", amountWon: 120_000_000 }),
+    sample({ id: 1, at: 1_764_205_210, symbol: "035420", side: "sell", amountWon: 150_000_000 }),
   ];
-  const filtered = filterWhaleEvents(events, 100_000_000, "all", "", (c) => c);
-  const streamSummary = summarizeWhaleEvents(filtered).get("005930")!;
-  const rankRow = aggregateWhaleRows(filtered, "count", (c) => c)[0]!;
+  const summaries = new Map<SymbolCode, WhaleStockSummary>([
+    ["005930", summaryOf({ symbol: "005930", buyCount: 12, sellCount: 3, buyWon: 900_000_000, sellWon: 200_000_000, netWon: 700_000_000 })],
+    ["000660", summaryOf({ symbol: "000660", buyCount: 4, sellCount: 1, buyWon: 1_400_000_000, sellWon: 100_000_000, netWon: 1_300_000_000 })],
+    ["035420", summaryOf({ symbol: "035420", buyCount: 2, sellCount: 18, buyWon: 300_000_000, sellWon: 1_700_000_000, netWon: -1_400_000_000 })],
+  ]);
 
-  expect(streamSummary.buyCount).toBe(1);
-  expect(streamSummary.sellCount).toBe(1);
-  expect(streamSummary.netWon).toBe(60_000_000);
-  expect(streamSummary.buyCount).toBe(rankRow.buyCount);
-  expect(streamSummary.sellCount).toBe(rankRow.sellCount);
-  expect(streamSummary.netWon).toBe(rankRow.netWon);
+  expect(selectWhaleRows(events, "latest", null, summaries).map((e) => e.id)).toEqual([4, 3, 2, 1]);
+
+  const byNet = selectWhaleRows(events, "net", null, summaries);
+  expect(byNet.map((e) => [e.symbol, e.id])).toEqual([
+    ["000660", 3],
+    ["005930", 4],
+    ["035420", 1],
+  ]);
+
+  const byCount = selectWhaleRows(events, "count", null, summaries);
+  expect(byCount.map((e) => e.symbol)).toEqual(["035420", "005930", "000660"]);
+
+  const byTotal = selectWhaleRows(events, "total", null, summaries);
+  expect(byTotal.map((e) => e.symbol)).toEqual(["035420", "000660", "005930"]);
+
+  const focusedSamsung = filterWhaleEvents(events, {
+    minWon: 100_000_000,
+    side: "all",
+    query: "",
+    focusedSymbol: "005930",
+    nameOf: (c) => c,
+  });
+  expect(selectWhaleRows(focusedSamsung, "net", "005930", summaries).map((e) => e.id)).toEqual([4, 2]);
+});
+
+test("당일 누적 요약은 매수 비중을 계산하고 서버 요약이 없을 때 체결로 폴백한다", () => {
+  const fromServer = toWhaleDaySummary(
+    summaryOf({ buyCount: 8, sellCount: 2, buyWon: 800_000_000, sellWon: 200_000_000, netWon: 600_000_000 }),
+  );
+  expect(fromServer.totalCount).toBe(10);
+  expect(fromServer.totalWon).toBe(1_000_000_000);
+  expect(fromServer.buyPct).toBe(80);
+
+  const fallback = toWhaleDaySummary(undefined, sample({ side: "sell", amountWon: 150_000_000 }));
+  expect(fallback.buyCount).toBe(0);
+  expect(fallback.sellCount).toBe(1);
+  expect(fallback.netWon).toBe(-150_000_000);
+  expect(fallback.buyPct).toBe(0);
+});
+
+test("340px~600px 모든 폭에서 종목명 열이 80px 이상 남고 단계별 열이 전환된다", () => {
+  for (const width of [340, 380, 400, 420, 490, 600]) {
+    const cols = fitWhaleTableColumns(width);
+    const fixed =
+      cols.timeWidth
+      + (cols.showPrice ? cols.priceWidth : 0)
+      + cols.amountWidth
+      + cols.netWidth
+      + (cols.showCount ? cols.countWidth : 0)
+      + cols.pinWidth;
+    expect(width - fixed).toBeGreaterThanOrEqual(80);
+  }
+  expect(fitWhaleTableColumns(340)).toMatchObject({ compactTime: true, showPrice: false, showCount: false, inlineCount: false });
+  expect(fitWhaleTableColumns(380)).toMatchObject({ compactTime: true, showPrice: false, showCount: false, inlineCount: true });
+  expect(fitWhaleTableColumns(420)).toMatchObject({ compactTime: false, showPrice: true, showCount: false, inlineCount: true });
+  expect(fitWhaleTableColumns(490)).toMatchObject({ compactTime: false, showPrice: true, showCount: true, inlineCount: false });
 });
