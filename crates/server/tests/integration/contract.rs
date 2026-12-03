@@ -583,6 +583,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<PatternSimilarResponse>(),
         generated::<PatternSlope>(),
         generated::<PatternTrendFrame>(),
+        generated::<LiveToken>(),
+        generated::<LiveCadence>(),
+        generated::<ScreenerLiveRequest>(),
+        generated::<ScreenerLive>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

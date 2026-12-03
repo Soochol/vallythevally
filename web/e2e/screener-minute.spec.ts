@@ -92,7 +92,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
 
   let runCount = 0;
   page.on("request", (req) => {
-    if (new URL(req.url()).pathname === "/api/screener/run") runCount += 1;
+    if (new URL(req.url()).pathname === "/api/screener/live") runCount += 1;
   });
 
   await runButton(page).click();

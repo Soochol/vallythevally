@@ -19,10 +19,10 @@ pub(crate) const CURRENT_CACHE_BUCKET_SECS: i64 = 5;
 pub(crate) const CLOSED_IDLE_EVICT_SECS: i64 = 30 * 60;
 
 pub const KRX_MINUTE_STEPS: [u16; 7] = [1, 3, 5, 10, 15, 30, 60];
-const KRX_OPEN_MINUTE: u16 = 9 * 60;
-const KRX_CONTINUOUS_END_MINUTE: u16 = 15 * 60 + 19;
-const KRX_CLOSE_MINUTE: u16 = 15 * 60 + 30;
-const KRX_SESSION_END_MINUTE: u16 = 15 * 60 + 31;
+pub(super) const KRX_OPEN_MINUTE: u16 = 9 * 60;
+pub(super) const KRX_CONTINUOUS_END_MINUTE: u16 = 15 * 60 + 19;
+pub(super) const KRX_CLOSE_MINUTE: u16 = 15 * 60 + 30;
+pub(super) const KRX_SESSION_END_MINUTE: u16 = 15 * 60 + 31;
 const STALE_CHECK_START_SECS: u32 = 9 * 3600 + 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -459,7 +459,7 @@ impl MinuteEditionCache {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum MinuteCacheKey {
     Confirmed(Vec<(ScreenPeriod, i64)>),
     Current {

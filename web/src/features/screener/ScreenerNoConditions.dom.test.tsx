@@ -93,7 +93,7 @@ beforeEach(() => {
         }
         return new Response(JSON.stringify(storedScreens), { status: 200, headers: { "content-type": "application/json" } });
       }
-      if (url.pathname === "/api/screener/run") {
+      if (url.pathname === "/api/screener/run" || url.pathname === "/api/screener/live") {
         const result: ScreenerResult = {
           asOf: "2026-11-06",
           collectionStartedAt: 1_762_420_000,
@@ -103,7 +103,10 @@ beforeEach(() => {
           excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
           rows: makeRows(),
         };
-        return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } });
+        const payload = url.pathname === "/api/screener/live"
+          ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result }
+          : result;
+        return new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } });
       }
       return new Response("{}", { status: 404 });
     }),

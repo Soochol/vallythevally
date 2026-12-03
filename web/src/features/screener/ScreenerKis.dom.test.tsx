@@ -88,6 +88,9 @@ beforeEach(() => {
       if (url.pathname === "/api/screener/run") {
         return new Response(JSON.stringify(RESULT), { status: 200, headers: { "content-type": "application/json" } });
       }
+      if (url.pathname === "/api/screener/live") {
+        return new Response(JSON.stringify({ token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result: RESULT }), { status: 200, headers: { "content-type": "application/json" } });
+      }
       if (url.pathname === "/api/screener/update") {
         if (updateFail) {
           return new Response(

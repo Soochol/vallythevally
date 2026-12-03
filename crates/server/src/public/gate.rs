@@ -26,7 +26,8 @@ fn kind_of(method: &Method, path: &str) -> Kind {
     }
     if path == "/api" || path.starts_with("/api/") {
         let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
-        let light = *method == Method::GET && (path == "/api/symbols" || path == "/api/screener/status" || (segments.len() == 3 && segments[1] == "symbols"));
+        let light = (*method == Method::GET && (path == "/api/symbols" || path == "/api/screener/status" || (segments.len() == 3 && segments[1] == "symbols")))
+            || (*method == Method::POST && path == "/api/screener/live");
         return Kind::Api { light };
     }
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
@@ -69,6 +70,26 @@ impl Meters {
 
     fn refund_account(&self, account: &str, cost: f64, now: i64) {
         self.account.with(account, || TokenBucket::new(self.account_rate, now), |bucket| bucket.refund(cost));
+    }
+
+    pub(super) fn charge_extra(&self, account: &str, cost: f64, now: i64) -> Result<(), i64> {
+        if cost <= 0.0 {
+            return Ok(());
+        }
+        self.account(account, cost, now)?;
+        if let Err(retry_at) = locked(&self.total).take(cost, now) {
+            self.refund_account(account, cost, now);
+            return Err(retry_at);
+        }
+        Ok(())
+    }
+
+    pub(super) fn refund_extra(&self, account: &str, cost: f64, now: i64) {
+        if cost <= 0.0 {
+            return;
+        }
+        self.refund_account(account, cost, now);
+        locked(&self.total).refund(cost);
     }
 
     fn login_ip(&self, key: LoginClientKey, now: i64) -> Result<(), i64> {

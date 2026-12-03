@@ -7,14 +7,14 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
-use super::minute::MinuteCacheKey;
+use super::live::{DataVersion, rows_fingerprint};
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
-use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
+use crate::api::{ApiErrorReason, Broker, Condition, Screen, ScreenerResult, ScreenerRow};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, MicroLiveVersion, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
 
-const KEPT_RESULTS: usize = 64;
+pub(super) const MAX_RESULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReuseCounts {
@@ -22,11 +22,30 @@ pub struct ReuseCounts {
     pub misses: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct SnapshotId {
     observation_day: KstDate,
     as_of: i64,
     written_at: i64,
+}
+
+impl SnapshotId {
+    pub(super) fn observation_day(self) -> KstDate {
+        self.observation_day
+    }
+
+    pub(super) fn as_of(self) -> i64 {
+        self.as_of
+    }
+
+    pub(super) fn written_at(self) -> i64 {
+        self.written_at
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(observation_day: KstDate, as_of: i64, written_at: i64) -> Self {
+        SnapshotId { observation_day, as_of, written_at }
+    }
 }
 
 pub(super) struct Snapshot {
@@ -40,25 +59,116 @@ impl Snapshot {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ResultKey {
-    pub(super) screen: String,
-    pub(super) snapshot: SnapshotId,
-    pub(super) basis: CollectionBasis,
-    pub(super) today: KstDate,
-    pub(super) observation: Observation,
-    pub(super) minute_basis: Option<MinuteCacheKey>,
-    pub(super) micro_live: Option<MicroLiveVersion>,
-    pub(super) daily_micro_stamp: u64,
+    screen: String,
+    version: DataVersion,
 }
 
-pub(super) type Slot = Arc<OnceCell<Arc<ScreenerResult>>>;
+impl ResultKey {
+    pub(super) fn new(screen: String, version: DataVersion) -> Self {
+        ResultKey { screen, version }
+    }
+}
 
-#[derive(Default)]
+pub(super) struct SharedResult {
+    pub result: Arc<ScreenerResult>,
+    pub rows_hash: u64,
+    pub bytes: usize,
+}
+
+impl SharedResult {
+    pub(super) fn new(result: ScreenerResult) -> Arc<Self> {
+        let rows_hash = rows_fingerprint(&result);
+        let bytes = estimate_result_bytes(&result);
+        Arc::new(SharedResult { result: Arc::new(result), rows_hash, bytes })
+    }
+}
+
+pub(super) fn estimate_result_bytes(result: &ScreenerResult) -> usize {
+    let fixed = std::mem::size_of::<ScreenerResult>()
+        + result.rows.len().saturating_mul(std::mem::size_of::<ScreenerRow>());
+    let strings: usize = result.rows.iter().map(|row| row.symbol.0.len() + row.name.len()).sum();
+    fixed.saturating_add(strings)
+}
+
+pub(super) type Slot = Arc<OnceCell<Arc<SharedResult>>>;
+
+struct CacheEntry {
+    key: ResultKey,
+    slot: Slot,
+    bytes: usize,
+}
+
+struct ByteLru {
+    entries: VecDeque<CacheEntry>,
+    total_bytes: usize,
+    max_bytes: usize,
+}
+
+impl ByteLru {
+    fn new(max_bytes: usize) -> Self {
+        ByteLru { entries: VecDeque::new(), total_bytes: 0, max_bytes }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+
+    fn slot(&mut self, key: ResultKey) -> Slot {
+        if let Some(pos) = self.entries.iter().position(|entry| entry.key == key) {
+            let entry = self.entries.remove(pos).expect("찾은 캐시 항목");
+            let slot = entry.slot.clone();
+            self.entries.push_back(entry);
+            return slot;
+        }
+        if let Some(pos) = self.entries.iter().position(|entry| entry.key.screen == key.screen) {
+            let replaced = self.entries.remove(pos).expect("같은 조건식의 이전 판");
+            self.total_bytes = self.total_bytes.saturating_sub(replaced.bytes);
+        }
+        let slot = Slot::default();
+        self.entries.push_back(CacheEntry { key, slot: slot.clone(), bytes: 0 });
+        slot
+    }
+
+    fn record_bytes(&mut self, key: &ResultKey, bytes: usize) {
+        let Some(pos) = self.entries.iter().position(|entry| entry.key == *key) else {
+            return;
+        };
+        let mut entry = self.entries.remove(pos).expect("크기를 기록할 캐시 항목");
+        self.total_bytes = self.total_bytes.saturating_sub(entry.bytes).saturating_add(bytes);
+        entry.bytes = bytes;
+        self.entries.push_back(entry);
+        self.evict_excess();
+    }
+
+    fn evict_excess(&mut self) {
+        while self.total_bytes > self.max_bytes && self.entries.len() > 1 {
+            let Some(oldest) = self.entries.pop_front() else {
+                break;
+            };
+            self.total_bytes = self.total_bytes.saturating_sub(oldest.bytes);
+        }
+    }
+}
+
 struct State {
     snapshot: Option<SnapshotId>,
-    results: VecDeque<(ResultKey, Slot)>,
+    results: ByteLru,
+    bar_results: ByteLru,
     batch: Option<(SnapshotId, CollectionBasis, KstDate, Arc<SummaryBatch>)>,
+}
+
+impl State {
+    fn new(max_bytes: usize) -> Self {
+        State {
+            snapshot: None,
+            results: ByteLru::new(max_bytes),
+            bar_results: ByteLru::new(max_bytes),
+            batch: None,
+        }
+    }
 }
 
 pub(super) struct SharedQuotes {
@@ -67,9 +177,16 @@ pub(super) struct SharedQuotes {
     state: Mutex<State>,
     hits: AtomicU64,
     misses: AtomicU64,
+    bar_hits: AtomicU64,
+    bar_misses: AtomicU64,
 }
 
-pub(super) fn screen_key(screen: &Screen) -> String {
+pub(super) struct ScreenKeys {
+    pub(super) full: String,
+    pub(super) bar: String,
+}
+
+fn format_screen_key(conditions: &[&Condition], screen: &Screen) -> String {
     fn json<T: serde::Serialize>(value: &T) -> String {
         serde_json::to_string(value).expect("조건식 값은 JSON이 된다")
     }
@@ -79,12 +196,32 @@ pub(super) fn screen_key(screen: &Screen) -> String {
         texts.dedup();
         texts.join(",")
     }
-    format!("{}|{}|{}|{}", json(&screen.conditions), unordered(&screen.markets), unordered(&screen.exclude), json(&screen.minute_bars))
+    format!("{}|{}|{}|{}", json(&conditions), unordered(&screen.markets), unordered(&screen.exclude), json(&screen.minute_bars))
+}
+
+fn is_micro_condition(condition: &Condition) -> bool {
+    matches!(condition, Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. })
+}
+
+pub(super) fn screen_keys(screen: &Screen) -> ScreenKeys {
+    let all: Vec<&Condition> = screen.conditions.iter().collect();
+    let bar_only: Vec<&Condition> = screen.conditions.iter().filter(|c| !is_micro_condition(c)).collect();
+    let full = format_screen_key(&all, screen);
+    let bar = if bar_only.len() == all.len() { full.clone() } else { format_screen_key(&bar_only, screen) };
+    ScreenKeys { full, bar }
 }
 
 impl SharedQuotes {
     pub(super) fn new(data: Arc<SharedData>, stale_limit: Duration) -> Self {
-        SharedQuotes { data, stale_limit, state: Mutex::new(State::default()), hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
+        SharedQuotes {
+            data,
+            stale_limit,
+            state: Mutex::new(State::new(MAX_RESULT_CACHE_BYTES)),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            bar_hits: AtomicU64::new(0),
+            bar_misses: AtomicU64::new(0),
+        }
     }
 
     pub(super) fn minutes(&self) -> &MinuteBook {
@@ -97,6 +234,15 @@ impl SharedQuotes {
 
     pub(super) fn count(&self, judged_here: bool) {
         let counter = if judged_here { &self.misses } else { &self.hits };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn bar_stage_counts(&self) -> ReuseCounts {
+        ReuseCounts { hits: self.bar_hits.load(Ordering::Relaxed), misses: self.bar_misses.load(Ordering::Relaxed) }
+    }
+
+    pub(super) fn count_bar_stage(&self, judged_here: bool) {
+        let counter = if judged_here { &self.bar_misses } else { &self.bar_hits };
         counter.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -130,19 +276,34 @@ impl SharedQuotes {
 
     pub(super) fn slot(&self, key: ResultKey) -> Slot {
         let mut state = self.state.lock().expect("공용 스냅샷 결과 잠금");
-        if state.snapshot != Some(key.snapshot) {
-            state.snapshot = Some(key.snapshot);
+        let snapshot = key.version.shared_snapshot();
+        if snapshot.is_some() && state.snapshot != snapshot {
+            state.snapshot = snapshot;
             state.results.clear();
+            state.bar_results.clear();
         }
-        if let Some((_, slot)) = state.results.iter().find(|(kept, _)| *kept == key) {
-            return slot.clone();
+        state.results.slot(key)
+    }
+
+    pub(super) fn record_result_bytes(&self, key: &ResultKey, bytes: usize) {
+        let mut state = self.state.lock().expect("공용 스냅샷 결과 잠금");
+        state.results.record_bytes(key, bytes);
+    }
+
+    pub(super) fn bar_slot(&self, key: ResultKey) -> Slot {
+        let mut state = self.state.lock().expect("공용 스냅샷 결과 잠금");
+        let snapshot = key.version.shared_snapshot();
+        if snapshot.is_some() && state.snapshot != snapshot {
+            state.snapshot = snapshot;
+            state.results.clear();
+            state.bar_results.clear();
         }
-        let slot = Slot::default();
-        state.results.push_back((key, slot.clone()));
-        if state.results.len() > KEPT_RESULTS {
-            state.results.pop_front();
-        }
-        slot
+        state.bar_results.slot(key)
+    }
+
+    pub(super) fn record_bar_bytes(&self, key: &ResultKey, bytes: usize) {
+        let mut state = self.state.lock().expect("공용 스냅샷 결과 잠금");
+        state.bar_results.record_bytes(key, bytes);
     }
 
     pub(super) fn batch(&self, snapshot: &Snapshot, codes: impl Iterator<Item = StockCode>, basis: CollectionBasis, target: KstDate) -> Arc<SummaryBatch> {
@@ -198,4 +359,84 @@ fn summary_of(row: &SnapshotRow) -> Result<KrxSummary, WireError> {
         KrxSummaryValues::Traded { ohlcv, traded: MillionWon(row.traded_million_won) }
     };
     Ok(KrxSummary { day, trade_time, base, values })
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::KstDate;
+
+    use super::*;
+    use crate::api::{BarField, Bound, MinuteBarMode, RecentBars, ScreenPeriod};
+    use crate::shared_data::MicroLiveVersion;
+
+    fn sample_version(snap_as_of: i64, micro_ms: Option<i64>) -> DataVersion {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let snap = SnapshotId::for_test(day, snap_as_of, snap_as_of);
+        let micro = micro_ms.map(|ms| MicroLiveVersion { date: 20261109, updated_at_ms: ms, fingerprint: ms as u64 });
+        DataVersion::for_shared(1, 1, day, Observation::Current, snap, None, micro, 0)
+    }
+
+    #[test]
+    fn byte_lru_keeps_latest_edition_per_screen_and_evicts_oldest_over_cap() {
+        let mut lru = ByteLru::new(1_000);
+        let k_a1 = ResultKey::new("a".into(), sample_version(100, Some(100_000)));
+        let s_a1 = lru.slot(k_a1.clone());
+        lru.record_bytes(&k_a1, 400);
+
+        let k_a2 = ResultKey::new("a".into(), sample_version(100, Some(105_000)));
+        let s_a2 = lru.slot(k_a2.clone());
+        assert!(!Arc::ptr_eq(&s_a1, &s_a2));
+        lru.record_bytes(&k_a2, 400);
+        assert_eq!(lru.entries.len(), 1);
+        assert_eq!(lru.total_bytes, 400);
+
+        let k_b = ResultKey::new("b".into(), sample_version(100, None));
+        let _s_b = lru.slot(k_b.clone());
+        lru.record_bytes(&k_b, 400);
+        assert_eq!(lru.total_bytes, 800);
+
+        let s_a2_again = lru.slot(k_a2.clone());
+        assert!(Arc::ptr_eq(&s_a2, &s_a2_again));
+
+        let k_c = ResultKey::new("c".into(), sample_version(100, None));
+        let _s_c = lru.slot(k_c.clone());
+        lru.record_bytes(&k_c, 400);
+
+        assert_eq!(lru.total_bytes, 800);
+        assert_eq!(lru.entries.len(), 2);
+        assert!(lru.entries.iter().any(|e| e.key == k_a2));
+        assert!(lru.entries.iter().any(|e| e.key == k_c));
+        assert!(!lru.entries.iter().any(|e| e.key == k_b));
+    }
+
+    #[test]
+    fn screen_keys_strips_only_micro_conditions_for_bar_stage() {
+        let screen_a = Screen {
+            id: "a".into(),
+            name: "a".into(),
+            markets: vec![],
+            exclude: vec![],
+            minute_bars: MinuteBarMode::Confirmed,
+            conditions: vec![
+                Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::Close, n: 20 },
+                Condition::ProgramNetBuy { days: 1, min_million_won: Bound(Some(100.0)), max_million_won: Bound(None) },
+            ],
+        };
+        let screen_b = Screen {
+            id: "b".into(),
+            name: "b".into(),
+            markets: vec![],
+            exclude: vec![],
+            minute_bars: MinuteBarMode::Confirmed,
+            conditions: vec![
+                Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::Close, n: 20 },
+                Condition::ProgramNetBuy { days: 1, min_million_won: Bound(Some(500.0)), max_million_won: Bound(None) },
+            ],
+        };
+        let keys_a = screen_keys(&screen_a);
+        let keys_b = screen_keys(&screen_b);
+        assert_ne!(keys_a.full, keys_b.full);
+        assert_eq!(keys_a.bar, keys_b.bar);
+        assert_ne!(keys_a.full, keys_a.bar);
+    }
 }

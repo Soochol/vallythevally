@@ -372,10 +372,11 @@ function seedScreenerWindows(scenario: Scenario, windows: LayoutWindow[] = SCREE
   const ran: string[] = [];
   scenario.documents.saveScreens({ screens: [SCREEN_A, SCREEN_B], revision: 1 });
   scenario.on("/api/screener/status", () => ({ body: readyStatus() }));
-  scenario.on("/api/screener/run", (request) => {
-    const id: string = request.postDataJSON().id;
+  scenario.on("/api/screener/live", (request) => {
+    const id: string = request.postDataJSON().screen.id;
     ran.push(id);
-    return { body: id === SCREEN_B.id ? resultRows([["110040", "나종목", "당일"], ["110050", "나둘", "당일"]]) : resultRows([["110030", "가종목", "당일"]]) };
+    const result = id === SCREEN_B.id ? resultRows([["110040", "나종목", "당일"], ["110050", "나둘", "당일"]]) : resultRows([["110030", "가종목", "당일"]]);
+    return { body: { token: `0000000000000001.${id}`, cadence: "closed", nextCheckAt: null, result } };
   });
   if (mode === "dock") {
     saveWindows(scenario, windows, "dock");

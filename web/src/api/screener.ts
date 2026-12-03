@@ -1,7 +1,10 @@
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isUpdating, msUntilStatusTurns } from "../lib/screener";
+import type { LiveToken } from "./generated/LiveToken";
 import type { Revision } from "./generated/Revision";
 import type { Screen } from "./generated/Screen";
+import type { ScreenerLive } from "./generated/ScreenerLive";
+import type { ScreenerLiveRequest } from "./generated/ScreenerLiveRequest";
 import type { ScreenerResult } from "./generated/ScreenerResult";
 import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { ScreenerUpdateRequest } from "./generated/ScreenerUpdateRequest";
@@ -12,6 +15,9 @@ const SCREENS_KEY = ["screens"] as const;
 const STATUS_KEY = ["screener", "status"] as const;
 
 export const runScreen = (screen: Screen) => sendJson<ScreenerResult>("POST", "/api/screener/run", JSON.stringify(screen));
+
+export const pollScreenLive = (screen: Screen, known: LiveToken | null, signal?: AbortSignal) =>
+  sendJson<ScreenerLive>("POST", "/api/screener/live", JSON.stringify({ screen, known } satisfies ScreenerLiveRequest), { signal });
 
 export const screensQuery = queryOptions({ queryKey: SCREENS_KEY, queryFn: ({ signal }) => getJson<Screens>("/api/screens", signal) });
 

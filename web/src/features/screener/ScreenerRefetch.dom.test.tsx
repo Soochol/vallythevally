@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
+import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
@@ -14,7 +15,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ScreenerPanel } from "./ScreenerPanel";
 
-const SCREEN = {
+const SCREEN: Screen = {
   id: "high60",
   name: "60일 신고가",
   markets: [],
@@ -101,7 +102,7 @@ test("refetch_started 상태는 info role=status 안내와 자동 UpdateBand를 
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
       if (url.pathname === "/api/screens") return new Response(JSON.stringify({ revision: 1, screens: [SCREEN] }), { status: 200 });
       if (url.pathname === "/api/screener/status") return new Response(JSON.stringify(status), { status: 200 });
-      if (url.pathname === "/api/screener/run") {
+      if (url.pathname === "/api/screener/run" || url.pathname === "/api/screener/live") {
         status = {
           ...READY,
           update: { phase: "refetch", done: 0, total: 1, error: null, full: false, origin: "auto_refetch" },
@@ -123,7 +124,7 @@ test("refetch_started 상태는 info role=status 안내와 자동 UpdateBand를 
   expect(screen.queryByText(/수집 중 자료가 바뀌었습니다/)).toBeNull();
   expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   expect(screen.getAllByRole("status").length).toBeGreaterThanOrEqual(2);
-  expect(runBtn.hasAttribute("disabled")).toBe(true);
+  expect(runBtn.getAttribute("aria-label")).toBe("중지");
   client.clear();
 });
 
@@ -146,7 +147,7 @@ test("refetch_in_progress 상태는 진행 중 안내를 보이고 다시 시도
     }),
   );
 
-  await useScreenerStore.getState().run(SCREEN as never);
+  await useScreenerStore.getState().run(SCREEN);
   const client = mountPanel();
 
   await waitFor(() => expect(screen.getByText("수정 이력 업데이트가 진행 중입니다")).toBeTruthy());
@@ -177,6 +178,9 @@ test("불일치 지속 종목이 있어도 정상 결과를 표시하고 Amber �
       if (url.pathname === "/api/screens") return new Response(JSON.stringify({ revision: 1, screens: [SCREEN] }), { status: 200 });
       if (url.pathname === "/api/screener/status") return new Response(JSON.stringify(mismatchStatus), { status: 200 });
       if (url.pathname === "/api/screener/run") return new Response(JSON.stringify(RESULT), { status: 200 });
+      if (url.pathname === "/api/screener/live") {
+        return new Response(JSON.stringify({ token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result: RESULT }), { status: 200 });
+      }
       if (url.pathname === "/api/screener/update") {
         updateCalls += 1;
         return new Response(JSON.stringify(mismatchStatus), { status: 200 });
@@ -223,7 +227,7 @@ test("수동 필요 상태(대량 감지 및 한투 단독)에서는 경고와 �
   );
 
   useKiwoomLinkStore.getState().receiveSourcePush(KIS_SOURCE);
-  await useScreenerStore.getState().run(SCREEN as never);
+  await useScreenerStore.getState().run(SCREEN);
   const client = mountPanel();
 
   await waitFor(() => expect(screen.getByText("수정 이력 확인이 필요합니다 (25종목)")).toBeTruthy());
@@ -247,12 +251,15 @@ test("refetch_started 직후 상태 폴링 전에 자동 재수집이 끝나도 
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
       if (url.pathname === "/api/screens") return new Response(JSON.stringify({ revision: 1, screens: [SCREEN] }), { status: 200 });
       if (url.pathname === "/api/screener/status") return new Response(JSON.stringify(READY), { status: 200 });
-      if (url.pathname === "/api/screener/run") {
+      if (url.pathname === "/api/screener/run" || url.pathname === "/api/screener/live") {
         runCalls += 1;
         if (runCalls === 1) {
           return apiError("refetch_started", "수정 이력 확인이 필요한 종목(300001)을 감지해 확정 이력 업데이트를 자동으로 시작했습니다. 끝나면 다시 실행하세요");
         }
-        return new Response(JSON.stringify(RESULT), { status: 200 });
+        const payload = url.pathname === "/api/screener/live"
+          ? { token: "0000000000000001.0000000000000001", cadence: "closed", nextCheckAt: null, result: RESULT }
+          : RESULT;
+        return new Response(JSON.stringify(payload), { status: 200 });
       }
       return new Response("{}", { status: 404 });
     }),

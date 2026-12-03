@@ -47,6 +47,17 @@ export function screenerScenario(scenario: Scenario, options: { status?: Screene
   let cancel = readyStatus();
   scenario.on("/api/screener/status", () => ({ body: clone(status) }));
   scenario.on("/api/screener/run", () => clone(run));
+  scenario.on("/api/screener/live", () => {
+    if (run.status !== undefined && run.status >= 400) return clone(run);
+    return {
+      body: {
+        token: "0000000000000001.0000000000000001",
+        cadence: "closed",
+        nextCheckAt: null,
+        result: clone(run.body),
+      },
+    };
+  });
   scenario.on("/api/screener/update", () => { status = clone(update); return { body: clone(status) }; });
   scenario.on("/api/screener/update/cancel", () => { status = clone(cancel); return { body: clone(status) }; });
   scenario.on((url) => /^\/api\/symbols\/(110|120)/.test(url.pathname), request => ({ body: symbolInfo(decodeURIComponent(new URL(request.url()).pathname.slice("/api/symbols/".length))) }));
