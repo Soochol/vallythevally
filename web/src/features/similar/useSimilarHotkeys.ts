@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
-import { useLayoutStore } from "../../stores/layout";
+import { useLayoutStore, type SimilarWindowState } from "../../stores/layout";
 import { periodTargetCellId, useSelectionStore } from "../../stores/selection";
-import { useSimilarStore } from "../../stores/similar";
+import { isChartLinkedToSimilar, useSimilarStore } from "../../stores/similar";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { findSimilarWindowForCell } from "./linkedSimilar";
 import { installSimilarLayoutWatcher, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
@@ -25,26 +25,35 @@ function resolveActiveSimilarWindow(target: EventTarget | null): {
   readonly targetCell: WindowId;
 } | null {
   const layout = useLayoutStore.getState().layout;
-  const layoutIds = new Set(layout.windows.filter((w) => w.kind === "similar").map((w) => w.id));
-  if (layoutIds.size === 0) return null;
+  const similarById = new Map(
+    layout.windows
+      .filter((w): w is SimilarWindowState => w.kind === "similar")
+      .map((w) => [w.id, w]),
+  );
+  if (similarById.size === 0) return null;
 
   const sel = useSelectionStore.getState();
   const targetCell = periodTargetCellId(layout, sel);
 
   const focused = focusedSimilarWindowId(target);
-  if (focused && layoutIds.has(focused)) {
+  if (focused && similarById.has(focused)) {
     return { winId: focused, inSimilar: true, targetCell };
   }
 
+  const targetChart = layout.windows.find((w) => w.id === targetCell && w.kind === "chart");
+  if (!targetChart || targetChart.kind !== "chart") return null;
+
   const entries = useSimilarStore.getState().windows;
   for (const [id, entry] of Object.entries(entries) as [WindowId, (typeof entries)[WindowId]][]) {
-    if (!layoutIds.has(id) || !entry.session) continue;
+    const simWin = similarById.get(id);
+    if (!simWin || !entry.session || !isChartLinkedToSimilar(targetChart, simWin)) continue;
     if (entry.nav.kind === "case" && entry.nav.cellId === targetCell) {
       return { winId: id, inSimilar: false, targetCell };
     }
   }
   for (const [id, entry] of Object.entries(entries) as [WindowId, (typeof entries)[WindowId]][]) {
-    if (!layoutIds.has(id) || !entry.session) continue;
+    const simWin = similarById.get(id);
+    if (!simWin || !entry.session || !isChartLinkedToSimilar(targetChart, simWin)) continue;
     if (entry.nav.kind === "free" && entry.nav.cellId === targetCell && entry.nav.resume !== null && !entry.nav.dismissed) {
       return { winId: id, inSimilar: false, targetCell };
     }
@@ -107,11 +116,13 @@ export function useSimilarHotkeys(enabled: boolean): void {
           return;
         }
         if (entry.nav.kind === "free" && entry.nav.resume !== null && !entry.nav.dismissed) {
+          if (!inSimilar && entry.nav.cellId !== targetCell) return;
           e.preventDefault();
           resumeFromFree(winId);
           return;
         }
         if (entry.nav.kind === "case") {
+          if (!inSimilar && entry.nav.cellId !== targetCell) return;
           e.preventDefault();
           navigateToRef(winId);
           return;

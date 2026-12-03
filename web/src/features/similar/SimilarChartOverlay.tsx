@@ -229,10 +229,11 @@ export function SimilarChartOverlay({ cellId, controllerRef, hostRef }: SimilarC
     const ctl = controllerRef.current;
     if (!ctl) return;
     const layout = useLayoutStore.getState().layout;
-    const stillHasSim = layout.windows.some((w) => w.id === targetWinId && w.kind === "similar");
-    if (!stillHasSim) return;
+    const targetSim = layout.windows.find((w) => w.id === targetWinId && w.kind === "similar");
+    if (!targetSim || targetSim.kind !== "similar") return;
     const currentCell = layout.windows.find((w) => w.id === cellId && w.kind === "chart");
-    if (!currentCell || currentCell.kind !== "chart" || currentCell.symbol !== expectedSymbol || currentCell.period !== "D") return;
+    if (!currentCell || currentCell.kind !== "chart" || !isChartLinkedToSimilar(currentCell, targetSim)) return;
+    if (currentCell.symbol !== expectedSymbol || currentCell.period !== "D") return;
 
     const snap = ctl.viewportSnapshot();
     if (!snap) return;
