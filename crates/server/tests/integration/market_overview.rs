@@ -28,6 +28,7 @@ fn at(day: u8, h: u32, m: u32, s: u32) -> KstTime {
 struct Harness {
     fake: ScriptedTransport,
     app: Router,
+    state: Arc<server::http::AppState>,
     clock: Clock,
     rest: KiwoomRest,
     sampler: Option<tokio::task::JoinHandle<()>>,
@@ -60,7 +61,7 @@ impl Harness {
         rest.set_access(if connected { Access::Open } else { Access::Closed });
         let app = router(state.clone());
         tokio::time::pause();
-        Harness { fake, app, clock, rest, sampler: None, _tmp: tmp }
+        Harness { fake, app, state, clock, rest, sampler: None, _tmp: tmp }
     }
 
     async fn start_with_samples(clock_at: KstTime, samples: &Path) -> Harness {
@@ -84,8 +85,8 @@ impl Harness {
         rest.set_access(Access::Open);
         let app = router(state.clone());
         tokio::time::pause();
-        let sampler = Some(server::market_overview::start(state, samples.to_owned()));
-        Harness { fake, app, clock, rest, sampler, _tmp: tmp }
+        let sampler = Some(server::market_overview::start(state.clone(), samples.to_owned()));
+        Harness { fake, app, state, clock, rest, sampler, _tmp: tmp }
     }
 
     fn script_market_overview(&self) {
@@ -181,6 +182,7 @@ fn refused() -> Value {
 async fn the_index_card_carries_levels_breadth_volatility_and_the_response_time() {
     let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
     h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893"), ("013_AL", "전기전자", "-100", "+50", "+25")]));
     let body = h.ok("/api/market-overview/index?market=kospi").await;
     assert_eq!(
         body,
@@ -191,11 +193,17 @@ async fn the_index_card_carries_levels_breadth_volatility_and_the_response_time(
                 "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
                 "tradeValueEok": 134859.76,
                 "volatility": {"level": 17.2, "changeRate": 1.5}
+            }},
+            "investors": {"status": "ok", "value": {
+                "individualEok": -8787,
+                "foreignEok": 6473,
+                "institutionEok": 1893
             }}
         })
     );
     assert_eq!(h.calls("ka20003")[0].body, json!({"mrkt_tp": "0", "inds_cd": "001"}));
     assert_eq!(h.calls("ka20003")[0].path, "/api/dostk/sect");
+    assert_eq!(h.calls("ka10051")[0].body, json!({"mrkt_tp": "0", "amt_qty_tp": "0", "base_dt": "20261109", "stex_tp": "3"}));
 }
 
 #[tokio::test]
@@ -251,6 +259,9 @@ async fn a_tr_that_fails_makes_only_its_own_part_an_error() {
     assert!(body["context"]["receivedAt"].is_i64(), "다른 구역의 응답 시각은 남는다: {body}");
     let index = h.ok("/api/market-overview/index?market=kospi").await;
     assert_eq!(index["index"]["status"], "ok", "다른 칸은 그대로다");
+    assert_eq!(index["investors"]["status"], "failed", "{index}");
+    assert!(index["investors"]["error"]["code"].is_string(), "{index}");
+    assert!(index["context"]["receivedAt"].is_i64(), "{index}");
 }
 
 #[tokio::test]
@@ -312,6 +323,7 @@ async fn bad_arguments_are_bad_requests_and_cost_no_kiwoom_call() {
 async fn every_response_says_the_market_phase() {
     let h = Harness::start(at(MONDAY, 8, 30, 0), true).await;
     h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
     assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "preMarket");
     h.clock.jump(60 * 60);
     assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "regular");
@@ -325,7 +337,16 @@ async fn every_response_says_the_market_phase() {
 async fn not_connected_is_an_error_in_every_part_with_no_response_time() {
     let h = Harness::start(at(MONDAY, 10, 0, 0), false).await;
     let body = h.ok("/api/market-overview/index?market=kospi").await;
-    assert_eq!((body["index"]["status"].as_str(), body["index"]["error"]["reason"].as_str(), &body["context"]["receivedAt"]), (Some("failed"), Some("not_connected"), &Value::Null));
+    assert_eq!(
+        (
+            body["index"]["status"].as_str(),
+            body["index"]["error"]["reason"].as_str(),
+            body["investors"]["status"].as_str(),
+            body["investors"]["error"]["reason"].as_str(),
+            &body["context"]["receivedAt"],
+        ),
+        (Some("failed"), Some("not_connected"), Some("failed"), Some("not_connected"), &Value::Null)
+    );
 }
 
 fn minutes_of(body: &Value) -> Vec<i64> {
@@ -479,8 +500,8 @@ async fn sampling_yields_to_what_the_screen_waits_for() {
     h.ok("/api/market-overview/index?market=kospi").await;
     h.until_quiet().await;
     let order: Vec<_> = h.market_calls().into_iter().skip(before).map(|c| c.api_id).collect();
-    assert_eq!(order.len(), 5, "{order:?}");
-    assert!(order.iter().position(|id| id == "ka20003").unwrap() <= 1, "화면이 기다리는 요청이 뒤쪽 표본 호출보다 먼저 나간다: {order:?}");
+    assert!((5..=6).contains(&order.len()), "{order:?}");
+    assert!(order.iter().position(|id| id == "ka20003").unwrap() <= 2, "화면이 기다리는 요청이 뒤쪽 표본 호출보다 먼저 나간다: {order:?}");
 }
 
 #[tokio::test]
@@ -496,4 +517,97 @@ async fn a_sample_written_after_a_torn_last_line_survives_the_next_restart() {
     let second = Harness::start_with_samples(at(MONDAY, 10, 1, 30), dir.path()).await;
     let body = second.ok("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!(body["points"][1]["individualEok"], -8787, "{body}");
+}
+
+#[tokio::test]
+async fn index_card_isolates_index_and_investor_failures() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, refused());
+    let investors_failed = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(investors_failed["index"]["status"], "ok");
+    assert_eq!(investors_failed["investors"]["status"], "failed");
+    assert!(investors_failed["context"]["receivedAt"].is_i64());
+
+    h.fake.respond_with("ka20003", 200, refused());
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
+    let index_failed = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(index_failed["index"]["status"], "failed");
+    assert_eq!(index_failed["investors"], json!({"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}));
+    assert!(index_failed["context"]["receivedAt"].is_i64());
+}
+
+#[tokio::test]
+async fn index_card_returns_null_investors_without_caching_when_ka10051_is_empty() {
+    let h = Harness::start(at(MONDAY, 8, 59, 50), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}));
+    let before_open = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(before_open["context"]["phase"], "preMarket");
+    assert_eq!(before_open["investors"], json!({"status": "ok", "value": null}));
+    assert_eq!(h.calls("ka10051").len(), 1);
+
+    h.clock.jump(20);
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
+    let after_open = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(after_open["context"]["phase"], "regular");
+    assert_eq!(after_open["investors"], json!({"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}));
+    assert_eq!(h.calls("ka10051").len(), 2);
+}
+
+#[tokio::test]
+async fn index_card_caches_investors_for_60s_and_invalidates_on_rollover_and_source_switch() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
+    let first = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(first["investors"]["value"], json!({"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}));
+    assert_eq!(h.calls("ka10051").len(), 1);
+
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-100", "+200", "+300")]));
+    h.clock.jump(59);
+    let cached = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(cached["investors"]["value"], json!({"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}));
+    assert_eq!(h.calls("ka10051").len(), 1);
+
+    h.clock.jump(1);
+    let refreshed = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(refreshed["investors"]["value"], json!({"individualEok": -100, "foreignEok": 200, "institutionEok": 300}));
+    assert_eq!(h.calls("ka10051").len(), 2);
+
+    h.clock.jump(10);
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-1", "+2", "+3")]));
+    h.state.market_overview.choose(None);
+    let after_switch = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(after_switch["investors"]["value"], json!({"individualEok": -1, "foreignEok": 2, "institutionEok": 3}));
+    assert_eq!(h.calls("ka10051").len(), 3);
+
+    let before_rollover = at(MONDAY + 1, 7, 44, 30);
+    h.clock.jump(before_rollover.unix() - h.clock.now().unix());
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-50", "+60", "+70")]));
+    let pre_roll = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(pre_roll["investors"]["value"], json!({"individualEok": -50, "foreignEok": 60, "institutionEok": 70}));
+    assert_eq!(h.calls("ka10051").len(), 4);
+
+    h.clock.jump(30);
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-9", "+8", "+7")]));
+    let post_roll = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(post_roll["investors"]["value"], json!({"individualEok": -9, "foreignEok": 8, "institutionEok": 7}));
+    assert_eq!(h.calls("ka10051").len(), 5);
+    assert_eq!(h.calls("ka10051").last().unwrap().body["base_dt"], "20261110");
+}
+
+#[tokio::test]
+async fn index_card_uses_previous_observation_day_before_0745_kst() {
+    let h = Harness::start(at(MONDAY + 1, 1, 30, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
+    let overnight = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(overnight["investors"]["value"], json!({"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}));
+    assert_eq!(h.calls("ka10051")[0].body["base_dt"], "20261109");
+
+    h.clock.jump(at(MONDAY + 1, 7, 45, 0).unix() - h.clock.now().unix());
+    let new_day = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(new_day["investors"]["status"], "ok");
+    assert_eq!(h.calls("ka10051")[1].body["base_dt"], "20261110");
 }

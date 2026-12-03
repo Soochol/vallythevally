@@ -39,7 +39,7 @@
 
 | 경로 | 칸 | 키움 호출 |
 |---|---|---|
-| `/api/market-overview/index` | 지수·폭 | `ka20003` 1건 |
+| `/api/market-overview/index` | 지수·폭 | `ka20003`, `ka10051` 1건씩(`ka10051`은 60초 캐시) |
 | `/api/market-overview/sectors` | 업종 지도 | `ka20003`, `ka10051` 1건씩 |
 | `/api/market-overview/flow` | 누가 사고 파나: 기간 | `ka20006` 1건, 거래일마다 `ka10051`, `ka90010` 1건 |
 | `/api/market-overview/flow/intraday` | 누가 사고 파나: 오늘 누적선 | 없음(장중 표본) |
@@ -54,7 +54,14 @@
 
 ### `index`
 
-`index` 구역 하나. `level`은 지수, `changeRate`는 퍼센트(부호 있음), `tradeValueEok`은 억원이다. `breadth`는 종합지수 행의 상승·보합·하락 종목 수와 상한가·하한가 수다. `volatility`는 코스피 응답에 있는 VKOSPI(업종 코드 `603`)이고 없으면 `null`이다. 응답에 종합지수 행(`001`, `101`)이 없으면 `index`가 프로토콜 오류로 실패한다.
+`index`와 `investors` 두 구역을 병렬로 채운다.
+
+- `index`: `level`은 지수, `changeRate`는 퍼센트(부호 있음), `tradeValueEok`은 억원이다. `breadth`는 종합지수 행의 상승·보합·하락 종목 수와 상한가·하한가 수다. `volatility`는 코스피 응답에 있는 VKOSPI(업종 코드 `603`)이고 없으면 `null`이다. 응답에 종합지수 행(`001`, `101`)이 없으면 `index`가 프로토콜 오류로 실패한다.
+- `investors`: 당일 시장 전체 누적 순매수(`individualEok`, `foreignEok`, `institutionEok`, 억원 정수)다. 키움은 `ka10051`(`base_dt`는 07:45 KST 경계의 `observation_day`), 한투는 `FHPTJ04030000`에서 읽는다.
+  - `status: "ok", value: { ... }`: 당일 수급을 정상 수신한 상태다. `(broker, market)`별 60초 TTL 인메모리 캐시에 저장하며, 07:45 관측일 전환이나 시세 공급원 변경 시 비운다.
+  - `status: "ok", value: null`: 증권사 응답은 정상이나 종합 행이 비어 있는 상태(장전·휴장일)다. 개장 직후 바로 반영되도록 캐시하지 않는다.
+  - `status: "failed", error: ...`: 수급 TR 호출 실패. 캐시하지 않으며 `index` 구역은 그대로 온다.
+  - 구버전 공용 자료 호환을 위해 JSON에서는 선택 필드(`investors?`)다. 구버전 스냅샷에 없으면 필드 자체가 생략된다.
 
 ### `sectors`
 
@@ -137,7 +144,7 @@
 
 | 칸 | 키움 | 한투 |
 |---|---|---|
-| `index` | `ka20003` | `FHPUP02100000`(변동성 지수 없음) |
+| `index` | `ka20003`·`ka10051` | `FHPUP02100000`(변동성 지수 없음)·`FHPTJ04030000` |
 | `sectors` | `ka20003`·`ka10051` | `FHPUP02140000`과 업종마다 `FHPTJ04030000`(배경 우선순위) |
 | `flow` | `ka20006`·`ka10051`·`ka90010` | `FHKUP03500100`·`FHPTJ04040000`·`FHPPG04600001` |
 | `flow/intraday` 표본 | `ka10051`·`ka90005` | `FHPTJ04030000`·`FHPPG04600101` |

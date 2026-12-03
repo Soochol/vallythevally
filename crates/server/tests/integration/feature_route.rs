@@ -97,6 +97,12 @@ fn kiwoom_indices() -> Value {
     ], "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
 }
 
+fn kiwoom_sector_flows() -> Value {
+    json!({"inds_netprps": [
+        {"inds_cd": "001_AL", "inds_nm": "종합(KOSPI)", "cur_prc": "+658091", "flu_rt": "349", "ind_netprps": "-8787", "frgnr_netprps": "+6473", "orgn_netprps": "+1893"},
+    ], "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
+}
+
 struct Env {
     _tmp: tempfile::TempDir,
     lock: PathBuf,
@@ -129,6 +135,7 @@ impl Rig {
         kiwoom.set_krx_market(KrxMarket::sample(KstDate::new(2026, 11, 6).unwrap()));
         kiwoom.respond_with("ka10032", 200, kiwoom_trade_amount_page());
         kiwoom.respond_with("ka20003", 200, kiwoom_indices());
+        kiwoom.respond_with("ka10051", 200, kiwoom_sector_flows());
         let mut overrides: Vec<(&str, &std::ffi::OsStr)> = vec![("VALLY_CLOCK_START", std::ffi::OsStr::new(clock))];
         overrides.extend(extra.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))));
         let parts = KisFeedParts { connect: KisPeer::default().connect(), master: Arc::new(ListedMaster) };

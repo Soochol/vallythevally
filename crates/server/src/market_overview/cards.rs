@@ -17,7 +17,7 @@ use crate::api::{self, ApiErrorBody, Broker, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
-use crate::market_source::{IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay};
+use crate::market_source::{GenerationTicket, IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay};
 
 const DEFAULT_PERIOD: MarketOverviewPeriod = MarketOverviewPeriod::Days20;
 
@@ -106,9 +106,12 @@ pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
     let started = env.book.ticket();
-    let mut answers = Answers::new(env.broker);
-    let result = answers.ask(env, env.source.index(market, env.priority)).await;
-    if let Ok(snapshot) = &result {
+    let (mut index_answers, mut investor_answers) = (Answers::new(env.broker), Answers::new(env.broker));
+    let (index_result, investors_result) = tokio::join!(
+        index_answers.ask(env, env.source.index(market, env.priority)),
+        index_investors(env, market, started, &mut investor_answers),
+    );
+    if let Ok(snapshot) = &index_result {
         env.book.cache_index_quote(
             env.clock.now(),
             env.broker,
@@ -121,8 +124,33 @@ pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewInde
             started,
         );
     }
-    let index = part(result.map(index_dto));
-    MarketOverviewIndexCard { context: answers.context(env.clock, market), index }
+    let index = part(index_result.map(index_dto));
+    let investors = Some(part(investors_result));
+    let latest = index_answers.latest.max(investor_answers.latest);
+    MarketOverviewIndexCard { context: Answers { latest, source: env.broker }.context(env.clock, market), index, investors }
+}
+
+async fn index_investors(
+    env: &CardEnv<'_>,
+    market: Market,
+    started: GenerationTicket,
+    answers: &mut Answers,
+) -> Result<Option<MarketOverviewInvestorFlow>, ApiErrorBody> {
+    let now = env.clock.now();
+    if let Some((flow, fetched_at)) = env.book.cached_index_investors(now, env.broker, market) {
+        answers.latest = Some(fetched_at);
+        return Ok(Some(flow));
+    }
+    let net = answers.ask(env, env.source.intraday_investors(market, now, env.priority)).await?;
+    let flow = net.map(|row| MarketOverviewInvestorFlow {
+        individual_eok: row.individual,
+        foreign_eok: row.foreign,
+        institution_eok: row.institution,
+    });
+    if let Some(flow) = flow {
+        env.book.cache_index_investors(env.clock.now(), env.broker, market, flow, started);
+    }
+    Ok(flow)
 }
 
 fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {

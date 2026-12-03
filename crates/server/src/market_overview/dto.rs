@@ -88,12 +88,24 @@ pub struct MarketOverviewIndex {
     pub volatility: Option<MarketOverviewVolatility>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketOverviewInvestorFlow {
+    pub individual_eok: i64,
+    pub foreign_eok: i64,
+    pub institution_eok: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct MarketOverviewIndexCard {
     pub context: MarketOverviewContext,
     pub index: MarketOverviewPart<MarketOverviewIndex>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub investors: Option<MarketOverviewPart<Option<MarketOverviewInvestorFlow>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

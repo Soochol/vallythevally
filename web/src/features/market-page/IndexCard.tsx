@@ -2,13 +2,16 @@ import { useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewBreadth } from "../../api/generated/MarketOverviewBreadth";
 import type { MarketOverviewIndex } from "../../api/generated/MarketOverviewIndex";
+import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
+import type { MarketOverviewInvestorFlow } from "../../api/generated/MarketOverviewInvestorFlow";
+import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketIndex } from "../../api/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { breadthShares, formatOptionalCount } from "./breadth";
 import { diagnoseMarket, type HealthAxis, type MarketDiagnosisTone } from "./marketDiagnosis";
-import { formatEok, formatLevel, pointChangeOf, signedPoints, signedRate, toneOf } from "./marketFormat";
+import { exactSignedEok, formatEok, formatLevel, pointChangeOf, signedEok, signedPoints, signedRate, toneOf } from "./marketFormat";
 
 function BreadthBar({ breadth }: { breadth: MarketOverviewBreadth }) {
   const shares = breadthShares(breadth);
@@ -32,6 +35,84 @@ function BreadthBar({ breadth }: { breadth: MarketOverviewBreadth }) {
 }
 
 const BLANK = "\u00a0";
+
+const INVESTOR_SUBJECTS = [
+  { id: "foreign", label: "외국인", key: "foreignEok" },
+  { id: "institution", label: "기관", key: "institutionEok" },
+  { id: "individual", label: "개인", key: "individualEok" },
+] as const;
+
+type InvestorStripState =
+  | { kind: "ready"; flow: MarketOverviewInvestorFlow }
+  | { kind: "waiting"; note: string | null }
+  | { kind: "failed"; note: string };
+
+function resolveInvestorStrip(
+  investors: MarketOverviewIndexCard["investors"],
+  phase: MarketOverviewPhase,
+): InvestorStripState {
+  if (investors === undefined) {
+    return { kind: "waiting", note: null };
+  }
+  if (investors.status === "failed") {
+    return { kind: "failed", note: "수급 일시 지연" };
+  }
+  if (investors.value !== null) {
+    return { kind: "ready", flow: investors.value };
+  }
+  if (phase === "preMarket") {
+    return { kind: "waiting", note: "정규장 09:00 개시 후 수신" };
+  }
+  if (phase === "closed") {
+    return { kind: "waiting", note: "휴장 · 수급 미수신" };
+  }
+  return { kind: "waiting", note: "수급 미수신" };
+}
+
+function InvestorStrip({
+  investors,
+  phase,
+}: {
+  investors: MarketOverviewIndexCard["investors"];
+  phase: MarketOverviewPhase;
+}) {
+  const state = resolveInvestorStrip(investors, phase);
+  return (
+    <div className="mk-inv-strip" data-cell="investors" data-state={state.kind}>
+      <div className="mk-inv-grid">
+        {INVESTOR_SUBJECTS.map((subject) => {
+          if (state.kind === "ready") {
+            const value = Number(state.flow[subject.key]);
+            return (
+              <div key={subject.id} className="mk-inv-cell" data-subject={subject.id} title={`${subject.label} ${exactSignedEok(value)}`}>
+                <span className="mk-inv-label">
+                  <i className="mk-inv-dot" data-subject={subject.id} aria-hidden="true" />
+                  {subject.label}
+                </span>
+                <span className="mk-inv-val mk-num" data-tone={toneOf(value)}>{signedEok(value)}</span>
+              </div>
+            );
+          }
+          return (
+            <div key={subject.id} className="mk-inv-cell" data-subject={subject.id} title={`${subject.label} ${state.note ?? "수급 미수신"}`}>
+              <span className="mk-inv-label">
+                <i className="mk-inv-dot" data-subject={subject.id} aria-hidden="true" />
+                {subject.label}
+              </span>
+              <span className="mk-inv-val mk-num" data-tone="muted">—</span>
+            </div>
+          );
+        })}
+      </div>
+      {state.kind !== "ready" && state.note !== null && (
+        <span className="mk-inv-note" data-state={state.kind}>
+          {state.kind === "failed" && <i className="mk-inv-note-dot" aria-hidden="true" />}
+          {state.note}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function MarketTilePlaceholder() {
   return (
@@ -57,6 +138,19 @@ function MarketTilePlaceholder() {
         <div className="mk-breadth">
           <div className="mk-breadth-bar" />
           <div className="mk-breadth-count"><span>{BLANK}</span></div>
+        </div>
+      </div>
+      <div className="mk-inv-strip">
+        <div className="mk-inv-grid">
+          {INVESTOR_SUBJECTS.map((subject) => (
+            <div key={subject.id} className="mk-inv-cell">
+              <span className="mk-inv-label">
+                <i className="mk-inv-dot" />
+                {BLANK}
+              </span>
+              <span className="mk-inv-val">{BLANK}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -199,11 +293,15 @@ function HealthRadar({
 function MarketCommandTile({
   market,
   index,
+  investors,
+  phase,
   focused,
   onToggle,
 }: {
   market: Market;
   index: MarketOverviewIndex;
+  investors: MarketOverviewIndexCard["investors"];
+  phase: MarketOverviewPhase;
   focused: boolean;
   onToggle: (market: Market) => void;
 }) {
@@ -252,6 +350,7 @@ function MarketCommandTile({
       <div className="mk-market-breadth" data-cell="breadth">
         <BreadthBar breadth={index.breadth} />
       </div>
+      <InvestorStrip investors={investors} phase={phase} />
     </button>
   );
 }
@@ -302,6 +401,8 @@ export function IndexCard({
                       <MarketCommandTile
                         market="kospi"
                         index={index}
+                        investors={card.investors}
+                        phase={card.context.phase}
                         focused={scope === "kospi"}
                         onToggle={toggleMarket}
                       />
@@ -322,6 +423,8 @@ export function IndexCard({
                       <MarketCommandTile
                         market="kosdaq"
                         index={index}
+                        investors={card.investors}
+                        phase={card.context.phase}
                         focused={scope === "kosdaq"}
                         onToggle={toggleMarket}
                       />

@@ -878,6 +878,17 @@ async fn when_shared_folder_is_empty_public_listener_never_calls_kiwoom_while_op
         }),
     );
     fake.respond_with(
+        "ka10051",
+        200,
+        json!({
+            "inds_netprps": [
+                {"inds_cd": "001_AL", "inds_nm": "종합(KOSPI)", "cur_prc": "+265000", "flu_rt": "125", "ind_netprps": "-8787", "frgnr_netprps": "+6473", "orgn_netprps": "+1893"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    fake.respond_with(
         "ka90001",
         200,
         json!({

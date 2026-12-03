@@ -244,6 +244,11 @@ async fn the_kospi_index_card_asks_the_kis_index_tr_once_and_fills_the_neutral_c
                 "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
                 "tradeValueEok": 134859.76,
                 "volatility": null
+            }},
+            "investors": {"status": "ok", "value": {
+                "individualEok": -8787,
+                "foreignEok": 6473,
+                "institutionEok": 1893
             }}
         })
     );
@@ -251,7 +256,10 @@ async fn the_kospi_index_card_asks_the_kis_index_tr_once_and_fills_the_neutral_c
     assert_eq!(sent.len(), 1);
     assert_eq!((sent[0].get("FID_COND_MRKT_DIV_CODE"), sent[0].get("FID_INPUT_ISCD")), ("U", "0001"));
     assert_eq!(KisApiId::IndexPrice.tr_id(), "FHPUP02100000");
-    assert_eq!(h.kis.total(), 1);
+    let investors = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
+    assert_eq!(investors.len(), 1);
+    assert_eq!((investors[0].get("FID_INPUT_ISCD"), investors[0].get("FID_INPUT_ISCD_2")), ("0001", "0001"));
+    assert_eq!(h.kis.total(), 2);
 }
 
 fn paged_index_days(days: Vec<KstDate>, rows_per_page: Arc<AtomicUsize>) -> impl Fn(&Sent) -> HttpResponse + Send + Sync + 'static {
@@ -286,6 +294,9 @@ async fn an_empty_breadth_count_is_none() {
     let blank = Arc::new(AtomicBool::new(true));
     let blank_in_handler = blank.clone();
     let h = Harness::start(at(10, 0, 0), move |sent| {
+        if sent.is(KisApiId::InvestorTimeByMarket) {
+            return route(sent);
+        }
         assert!(sent.is(KisApiId::IndexPrice));
         let mut body: Value = serde_json::from_str(&fixture("index_price.json")).unwrap();
         if blank_in_handler.load(Ordering::SeqCst) {
