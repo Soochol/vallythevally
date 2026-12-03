@@ -45,6 +45,7 @@ pub use samples::{Sample, SampleBook, SampleValue};
 pub use session::{SAMPLE_INTERVAL_SECS, is_sampling_minute, minute_floor, observation_day, phase};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
+const INDEX_INVESTOR_TTL_SECS: i64 = 60;
 const LIVE_NXT_TRADE_TTL_SECS: i64 = 60;
 
 #[derive(Debug, Clone, Copy)]
@@ -65,6 +66,19 @@ struct IndexQuotes {
     observation_day: Option<KstDate>,
     filled_in: Option<GenerationTicket>,
     entries: HashMap<(Broker, Market), CachedIndexQuote>,
+}
+
+#[derive(Clone, Copy)]
+struct CachedIndexInvestors {
+    fetched_at: KstTime,
+    flow: MarketOverviewInvestorFlow,
+}
+
+#[derive(Default)]
+struct IndexInvestors {
+    observation_day: Option<KstDate>,
+    filled_in: Option<GenerationTicket>,
+    entries: HashMap<(Broker, Market), CachedIndexInvestors>,
 }
 
 #[derive(Clone)]
@@ -147,6 +161,7 @@ pub struct MarketOverview {
     pub samples: SampleBook,
     investor_days: Mutex<InvestorDays>,
     index_quotes: Mutex<IndexQuotes>,
+    index_investors: Mutex<IndexInvestors>,
     pub(crate) live_nxt_trade: LiveNxtTradeCache,
     chosen: Mutex<Option<Arc<dyn OverviewSource>>>,
     generation: SourceGeneration,
@@ -222,6 +237,7 @@ impl MarketOverview {
             samples: SampleBook::with_generation(generation.clone()),
             investor_days: Mutex::default(),
             index_quotes: Mutex::default(),
+            index_investors: Mutex::default(),
             live_nxt_trade: LiveNxtTradeCache::default(),
             chosen: Mutex::default(),
             generation,
@@ -248,6 +264,25 @@ impl MarketOverview {
         cache.roll(now, current);
         if started == current {
             cache.entries.insert((broker, market), CachedIndexQuote { fetched_at: now, quote });
+        }
+    }
+
+    pub fn cached_index_investors(&self, now: KstTime, broker: Broker, market: Market) -> Option<(MarketOverviewInvestorFlow, KstTime)> {
+        let mut cache = self.index_investors.lock().expect("지수 투자자 캐시 잠금");
+        cache.roll(now, self.generation.ticket());
+        cache
+            .entries
+            .get(&(broker, market))
+            .filter(|entry| (0..INDEX_INVESTOR_TTL_SECS).contains(&(now.unix() - entry.fetched_at.unix())))
+            .map(|entry| (entry.flow, entry.fetched_at))
+    }
+
+    pub fn cache_index_investors(&self, now: KstTime, broker: Broker, market: Market, flow: MarketOverviewInvestorFlow, started: GenerationTicket) {
+        let mut cache = self.index_investors.lock().expect("지수 투자자 캐시 잠금");
+        let current = self.generation.ticket();
+        cache.roll(now, current);
+        if started == current {
+            cache.entries.insert((broker, market), CachedIndexInvestors { fetched_at: now, flow });
         }
     }
 
@@ -303,6 +338,17 @@ impl InvestorDays {
 }
 
 impl IndexQuotes {
+    fn roll(&mut self, now: KstTime, generation: GenerationTicket) {
+        let day = observation_day(now);
+        if self.observation_day != Some(day) || self.filled_in != Some(generation) {
+            self.observation_day = Some(day);
+            self.filled_in = Some(generation);
+            self.entries.clear();
+        }
+    }
+}
+
+impl IndexInvestors {
     fn roll(&mut self, now: KstTime, generation: GenerationTicket) {
         let day = observation_day(now);
         if self.observation_day != Some(day) || self.filled_in != Some(generation) {
