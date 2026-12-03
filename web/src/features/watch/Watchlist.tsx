@@ -25,20 +25,31 @@ import { densitySpec, listRowHeightPx } from "../../persist/density";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useDensity, useUiStore } from "../../stores/ui";
-import { watchMicroBook } from "../../stores/watchMicro";
 import { chooseWatchlist, useWatchlistStore, useWindowWatchlist } from "../../stores/watchlist";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ChevronIcon, CloseIcon, CopyIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { Kbd } from "../ui/Kbd";
-import { ListHead } from "../list/ListHead";
-import { columnTemplate, fitColumnsAt, type WatchVariant } from "./columns";
+import { LIST_HEAD, ListHead } from "../list/ListHead";
+import { LIST_COLUMN_GAP } from "../list/listRow";
+import { columnTemplate, type WatchVariant } from "./columns";
 import { GroupHead, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { type NewGroupSlotOver, type NewGroupSlotProps, useWatchDrag } from "./useWatchDrag";
+import {
+  type ColumnPlan,
+  type FlowCell,
+  flowColumnTailGroupId,
+  planWatchColumns,
+  planWatchFlow,
+  WATCH_LEASE_CAP,
+  type WatchColumnCount,
+} from "./watchColumns";
 import { createActiveRowStore, createRowPreviewStore, createRowSelectionStore, syncWatchActiveRows, useWatchKeys, watchActiveTarget } from "./watchKeys";
+import { useWatchWindowLease } from "./watchLease";
+import { setWindowWatchColumns, useWindowWatchView } from "./watchView";
 import {
   findWatchRowTop,
   planWatchVirtual,
@@ -52,11 +63,17 @@ import {
   type WatchViewport,
 } from "./watchVirtual";
 import { NARROW_HIDDEN } from "../list/NarrowHidden";
-import { useFitted } from "../list/useFitted";
 import { useBeforeConnect } from "../status/beforeConnect";
 
 const GROUPED_INDENT = 20;
 const NO_COLUMNS: readonly WatchColumn[] = [];
+const COLUMN_CHOICES: readonly { readonly value: WatchColumnCount; readonly label: string }[] = [
+  { value: 1, label: "1열" },
+  { value: 2, label: "2열" },
+  { value: 3, label: "3열" },
+  { value: 4, label: "4열" },
+  { value: "auto", label: "자동" },
+];
 
 const NEW_GROUP_SLOT = "flex h-[34px] w-full items-center gap-1.5 rounded-m px-2.5 text-s text-text-2 hover:bg-[var(--hover)] hover:text-text disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent disabled:hover:text-text-3 phone:h-11";
 const NEW_GROUP_SLOT_REST = "border border-dashed border-[var(--line-strong)]";
@@ -67,17 +84,54 @@ const GROUP_SPACING = "[&:not(:first-child)]:mt-1.5";
 const GROUP_DROP_ACTIVE = "rounded-s bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] shadow-[inset_0_0_0_1px_var(--accent)]";
 const LIST_DROP_ACTIVE = "bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] shadow-[inset_0_0_0_2px_var(--accent)]";
 
+function sameColumnList(a: readonly WatchColumn[], b: readonly WatchColumn[]): boolean {
+  return a.length === b.length && a.every((col, index) => col === b[index]);
+}
+
+function sameColumnPlan(a: ColumnPlan, b: ColumnPlan): boolean {
+  return a.count === b.count && a.narrowed === b.narrowed && sameColumnList(a.shown, b.shown) && sameColumnList(a.hidden, b.hidden);
+}
+
+function useWatchColumnPlan(
+  ref: RefObject<HTMLElement | null>,
+  choice: WatchColumnCount,
+  chosen: readonly WatchColumn[],
+  rowFontPx: number,
+): ColumnPlan {
+  const fallback = useMemo<ColumnPlan>(
+    () => ({ count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS }),
+    [chosen],
+  );
+  const [plan, setPlan] = useState<ColumnPlan | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const read = () => {
+      const width = element.clientWidth;
+      const next = width > 0
+        ? planWatchColumns({ width, choice, chosen, rowFontPx, variant: "desktop" })
+        : { count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS };
+      setPlan((now) => (now !== null && sameColumnPlan(now, next) ? now : next));
+    };
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    read();
+    return () => observer.disconnect();
+  }, [ref, choice, chosen, rowFontPx]);
+  return plan ?? fallback;
+}
+
 export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const chosen = useUiStore((s) => s.prefs.watchColumns);
   const rowFontPx = densitySpec(useDensity()).rowFontPx;
-  const fit = useMemo(() => fitColumnsAt(rowFontPx), [rowFontPx]);
-  const { shown: columns, hidden } = useFitted(scroller, chosen, fit);
+  const view = useWindowWatchView(id);
+  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, rowFontPx);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <WatchHead window={id} hidden={hidden} onNaming={onNaming} />
-      <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columns} scrollerRef={scroller} />
+      <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />
+      <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columnPlan.shown} columnCount={columnPlan.count} scrollerRef={scroller} />
     </aside>
   );
 }
@@ -95,7 +149,7 @@ export function PhoneWatch() {
           {editing ? "완료" : "편집"}
         </button>
       </WatchHead>
-      <WatchList variant="phone" sender={null} editing={editing} naming={naming} onNaming={onNaming} columns={editing ? NO_COLUMNS : chosen} />
+      <WatchList variant="phone" sender={null} editing={editing} naming={naming} onNaming={onNaming} columns={editing ? NO_COLUMNS : chosen} columnCount={1} />
     </section>
   );
 }
@@ -107,7 +161,7 @@ function putGroupIn(list: Watchlist): string | null {
   return target?.listId === list.id ? target.groupId : null;
 }
 
-function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | null; hidden: readonly WatchColumn[]; children?: React.ReactNode; onNaming: GroupNaming["onNaming"] }) {
+function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window: WindowId | null; hidden: readonly WatchColumn[]; columnPlan?: ColumnPlan; children?: React.ReactNode; onNaming: GroupNaming["onNaming"] }) {
   const list = useWindowWatchlist(window);
   const openSearch = useSelectionStore((s) => s.openSearch);
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -119,7 +173,7 @@ function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | 
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
       ) : (
         <>
-          <ListMenu window={window} list={list} hidden={hidden} onName={setNaming} onNaming={onNaming} />
+          <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
           <span className="flex-none text-s text-text-3">{list.symbols.length}종목</span>
           {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-xs text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
@@ -142,9 +196,10 @@ function WatchHead({ window, hidden, children, onNaming }: { window: WindowId | 
   );
 }
 
-function ListMenu({ window, list, hidden, onName, onNaming }: { window: WindowId | null; list: Watchlist; hidden: readonly WatchColumn[]; onName(n: Naming): void; onNaming: GroupNaming["onNaming"] }) {
+function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { window: WindowId | null; list: Watchlist; hidden: readonly WatchColumn[]; columnPlan?: ColumnPlan; onName(n: Naming): void; onNaming: GroupNaming["onNaming"] }) {
   const lists = useWatchlistStore((s) => s.lists);
   const columns = useUiStore((s) => s.prefs.watchColumns);
+  const view = useWindowWatchView(window);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -161,6 +216,24 @@ function ListMenu({ window, list, hidden, onName, onNaming }: { window: WindowId
     if (next) chooseWatchlist(window, next.id);
   };
   const ui = useUiStore.getState();
+  const layoutItems: MenuItem[] = window !== null && columnPlan !== undefined
+    ? [
+      { kind: "separator" },
+      { kind: "heading", label: "배치" },
+      ...COLUMN_CHOICES.map((option): MenuItem => ({
+        kind: "radio",
+        label: option.label,
+        value: `cols:${option.value}`,
+        checked: view.columns === option.value,
+        hint: option.value === "auto"
+          ? (view.columns === "auto" ? `지금 ${columnPlan.count}열` : undefined)
+          : view.columns === option.value && columnPlan.narrowed
+            ? `좁아서 ${columnPlan.count}열`
+            : undefined,
+        onSelect: () => setWindowWatchColumns(window, option.value),
+      })),
+    ]
+    : [];
   const items: MenuItem[] = [
     { kind: "heading", label: "목록" },
     ...lists.map((l): MenuItem => ({ kind: "radio", label: l.name, hint: `${l.symbols.length}`, checked: l.id === list.id, onSelect: () => chooseWatchlist(window, l.id) })),
@@ -173,6 +246,7 @@ function ListMenu({ window, list, hidden, onName, onNaming }: { window: WindowId
       useWatchlistStore.getState().duplicate(list.id, id);
       chooseWatchlist(window, id);
     } },
+    ...layoutItems,
     { kind: "separator" },
     { kind: "heading", label: "열" },
     ...WATCH_COLUMNS.map((c): MenuItem => ({ kind: "check", label: WATCH_COLUMN_LABEL[c], checked: columns.includes(c), hint: hidden.includes(c) ? NARROW_HIDDEN : undefined, onSelect: () => ui.toggleWatchColumn(c) })),
@@ -263,10 +337,12 @@ interface WatchListProps extends GroupNaming {
   sender: WindowId | null;
   editing: boolean;
   columns: readonly WatchColumn[];
+  columnCount: number;
   scrollerRef?: RefObject<HTMLDivElement | null>;
 }
 
-function WatchList({ variant, sender, editing, naming, onNaming, columns, scrollerRef }: WatchListProps) {
+function WatchList({ variant, sender, editing, naming, onNaming, columns, columnCount, scrollerRef }: WatchListProps) {
+  const isFlow = variant === "desktop" && columnCount > 1;
   const list = useWindowWatchlist(sender);
   const panelPrefix = useId();
   const symbols = list.symbols;
@@ -348,14 +424,15 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
       ? WATCH_PHONE_ROW_HEIGHT
       : parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
     const headHeight = variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT;
-    const top = Math.floor(Math.max(0, element.scrollTop) / rowHeight) * rowHeight;
+    const rawTop = Math.max(0, element.scrollTop);
+    const top = isFlow ? Math.round(rawTop) : Math.floor(rawTop / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
     setViewport((prev) =>
       prev.top === top && prev.height === height && prev.rowHeight === rowHeight && prev.headHeight === headHeight
         ? prev
         : { top, height, rowHeight, headHeight, groupGap: WATCH_GROUP_GAP },
     );
-  }, [variant, desktopRowHeight]);
+  }, [variant, desktopRowHeight, isFlow]);
 
   useLayoutEffect(() => {
     measureViewport();
@@ -367,18 +444,45 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   }, [measureViewport]);
 
   const virtualPlan = useMemo(
-    () => planWatchVirtual(sections, grouped, collapsed, viewport),
-    [sections, grouped, collapsed, viewport],
+    () => (isFlow ? null : planWatchVirtual(sections, grouped, collapsed, viewport)),
+    [isFlow, sections, grouped, collapsed, viewport],
   );
-  const stableLeasedRef = useRef(virtualPlan.leasedSymbols);
-  if (!sameSymbols(stableLeasedRef.current, virtualPlan.leasedSymbols)) {
-    stableLeasedRef.current = virtualPlan.leasedSymbols;
+  const flowPlan = useMemo(
+    () => (isFlow
+      ? planWatchFlow({
+        sections,
+        grouped,
+        collapsed,
+        columnCount,
+        viewportHeight: viewport.height,
+        rowHeight: viewport.rowHeight,
+        scrollTop: viewport.top,
+        leaseCap: WATCH_LEASE_CAP,
+      })
+      : null),
+    [isFlow, sections, grouped, collapsed, columnCount, viewport.height, viewport.rowHeight, viewport.top],
+  );
+  const rawLeased = flowPlan !== null ? flowPlan.visibleSymbols : virtualPlan!.leasedSymbols;
+  const stableLeasedRef = useRef(rawLeased);
+  if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
+    stableLeasedRef.current = rawLeased;
   }
   const leasedSymbols = stableLeasedRef.current;
 
   const revealOffscreen = useCallback((targetKey: string): boolean => {
     const box = scroller.current;
     if (!box) return false;
+    if (flowPlan !== null) {
+      const coord = flowPlan.coord(targetKey);
+      if (coord === null) return false;
+      const pageTop = coord.page * flowPlan.pageHeight;
+      const pageBottom = pageTop + flowPlan.pageHeight;
+      if (pageBottom > box.scrollTop + box.clientHeight || pageTop < box.scrollTop) {
+        box.scrollTop = pageTop;
+        measureViewport();
+      }
+      return true;
+    }
     const top = findWatchRowTop(sections, grouped, collapsed, targetKey, viewport);
     if (top === null) return false;
     const bottom = top + viewport.rowHeight;
@@ -386,14 +490,13 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     else if (top < box.scrollTop) box.scrollTop = top;
     measureViewport();
     return true;
-  }, [sections, grouped, collapsed, viewport, measureViewport]);
+  }, [flowPlan, sections, grouped, collapsed, viewport, measureViewport]);
 
   const needsMicro = columns.some(isMicroWatchColumn);
 
-  useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed, scroller, preview, selection, revealOffscreen });
+  useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed, scroller, preview, selection, flowPlan, revealOffscreen });
   useEffect(() => (onScreen ? quoteBook.prime(primedSymbols) : undefined), [onScreen, primedSymbols]);
-  useEffect(() => (onScreen ? quoteBook.lease(leasedSymbols) : undefined), [onScreen, leasedSymbols]);
-  useEffect(() => (onScreen && needsMicro ? watchMicroBook.lease(leasedSymbols) : undefined), [onScreen, needsMicro, leasedSymbols]);
+  useWatchWindowLease(onScreen, leasedSymbols, needsMicro);
 
   useEffect(() => {
     if (focusRow === null) return;
@@ -421,6 +524,11 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     const added = symbols.filter((code) => !known.symbols.includes(code));
     if (added.length === 0) return;
     const lastAdded = added[added.length - 1]!;
+    if (flowPlan !== null) {
+      const targetSection = sections.find((section) => section.symbols.includes(lastAdded));
+      if (targetSection) revealOffscreen(rowKey({ code: lastAdded, groupId: targetSection.group?.id ?? null }));
+      return;
+    }
     const line = box.querySelector<HTMLElement>(`li[data-code="${CSS.escape(lastAdded)}"]`);
     if (line) {
       const room = box.getBoundingClientRect();
@@ -431,41 +539,104 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
     }
     const targetSection = sections.find((section) => section.symbols.includes(lastAdded));
     if (targetSection) revealOffscreen(rowKey({ code: lastAdded, groupId: targetSection.group?.id ?? null }));
-  }, [list.id, symbols, sections, revealOffscreen]);
+  }, [list.id, symbols, sections, flowPlan, revealOffscreen]);
 
   const clearSwipe = useCallback(() => setSwipedRow(null), []);
   const drag = useWatchDrag({ list, variant, sender, scroller, onNaming, onFocusRow: setFocusRow, onClearSwipe: clearSwipe });
+  const renderWatchRow = (code: string, sectionId: string | null, index: number) => {
+    const key = rowKey({ code, groupId: sectionId });
+    return (
+      <WatchRow
+        key={key}
+        list={list}
+        code={code}
+        groupId={sectionId}
+        index={index}
+        columns={columns}
+        template={template}
+        variant={variant}
+        sender={sender}
+        activeRow={activeRow}
+        selection={selection}
+        editing={editing}
+        menuOpen={menu !== null && menu.row.code === code && menu.row.groupId === sectionId}
+        swipeOpen={swipedRow === key}
+        onSwipeOpen={setSwipedRow}
+        dropBefore={drag.isRowDropBefore(sectionId, code)}
+        dragging={drag.dragged !== null && drag.dragged.code === code && drag.dragged.groupId === sectionId}
+        onMoved={setFocusRow}
+        onOpenMenu={openRowMenu}
+        drag={drag.rowDrag}
+      />
+    );
+  };
   const rows = (section: WatchSection, slice: WatchSectionSlice) => {
     const sectionId = section.group?.id ?? null;
     const visibleCodes = section.symbols.slice(slice.start, slice.end);
-    return visibleCodes.map((code, offset) => {
-      const i = slice.start + offset;
-      const key = rowKey({ code, groupId: sectionId });
-      return (
-        <WatchRow
-          key={key}
-          list={list}
-          code={code}
-          groupId={sectionId}
-          index={i}
-          columns={columns}
-          template={template}
-          variant={variant}
-          sender={sender}
-          activeRow={activeRow}
-          selection={selection}
-          editing={editing}
-          menuOpen={menu !== null && menu.row.code === code && menu.row.groupId === sectionId}
-          swipeOpen={swipedRow === key}
-          onSwipeOpen={setSwipedRow}
-          dropBefore={drag.isRowDropBefore(sectionId, code)}
-          dragging={drag.dragged !== null && drag.dragged.code === code && drag.dragged.groupId === sectionId}
-          onMoved={setFocusRow}
-          onOpenMenu={openRowMenu}
-          drag={drag.rowDrag}
-        />
+    return visibleCodes.map((code, offset) => renderWatchRow(code, sectionId, slice.start + offset));
+  };
+  const renderFlowColumnCells = (cells: readonly FlowCell[], pageIndex: number, colIndex: number) => {
+    const nodes: React.ReactNode[] = [];
+    let i = 0;
+    while (i < cells.length) {
+      const cell = cells[i]!;
+      if (cell.kind === "spacer") {
+        nodes.push(<div key={`sp-${pageIndex}-${colIndex}-${i}`} aria-hidden="true" className="h-[var(--row-h)] flex-none" />);
+        i += 1;
+        continue;
+      }
+      if (cell.kind === "head") {
+        const section = sections[cell.sectionIndex]!;
+        if (section.group !== null) {
+          nodes.push(
+            <GroupHead
+              key={`head-${section.group.id}`}
+              list={list}
+              group={section.group}
+              collapsed={collapsed.includes(section.group.id)}
+              naming={naming === section.group.id}
+              onNaming={onNaming}
+              drop={drag.headDrop(section.group.id)}
+              panelId={`${panelPrefix}-${section.group.id}`}
+              flow
+            />,
+          );
+        } else {
+          nodes.push(
+            <UngroupedHead
+              key="head-ungrouped"
+              count={section.symbols.length}
+              drop={drag.headDrop(null)}
+              flow
+            />,
+          );
+        }
+        i += 1;
+        continue;
+      }
+      const sectionIndex = cell.sectionIndex;
+      const section = sections[sectionIndex]!;
+      const run: Extract<FlowCell, { kind: "row" }>[] = [];
+      while (i < cells.length) {
+        const current = cells[i]!;
+        if (current.kind !== "row" || current.sectionIndex !== sectionIndex) break;
+        run.push(current);
+        i += 1;
+      }
+      const firstIndex = run[0]!.index;
+      nodes.push(
+        <ul
+          key={`run-${pageIndex}-${colIndex}-${sectionIndex}-${firstIndex}`}
+          id={firstIndex === 0 && section.group ? `${panelPrefix}-${section.group.id}` : undefined}
+          aria-label={section.group ? section.group.name : (grouped ? "그룹 없음" : list.name)}
+          data-watch-group={section.group?.id}
+          data-watch-ungrouped={grouped && section.group === null ? "" : undefined}
+        >
+          {run.map((rowCell) => renderWatchRow(rowCell.ref.code, rowCell.ref.groupId, rowCell.index))}
+        </ul>,
       );
-    });
+    }
+    return nodes;
   };
   const sliceStyle = (slice: WatchSectionSlice) =>
     slice.paddingTop > 0 || slice.paddingBottom > 0
@@ -474,20 +645,49 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
   const hasUngroupedSection = grouped && sections.some((section) => section.group === null && section.symbols.length > 0);
   const listDropActive = drag.isListDropActive(hasUngroupedSection);
   const scrollClass = "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none [scrollbar-gutter:stable]";
+  const flowScrollClass = `${scrollClass} ${drag.active ? "" : "snap-y snap-mandatory"}`;
   const putSymbols = () => useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId: putGroupIn(list) });
+  const visiblePageSet = useMemo(() => new Set(flowPlan?.visiblePages ?? []), [flowPlan]);
+  const sectionLengthFor = (groupId: string | null): number =>
+    sections.find((section) => (section.group?.id ?? null) === groupId)?.symbols.length ?? 0;
 
   return (
     <>
-      <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
-        <span>종목</span>
-        {columns.map((c) => (
-          <span key={c} className="text-right">
-            {WATCH_COLUMN_LABEL[c]}
-          </span>
-        ))}
-      </ListHead>
+      {isFlow ? (
+        <div
+          className="flex h-[var(--win-colhead-h)] flex-none overflow-hidden border-b border-line bg-bg [scrollbar-gutter:stable]"
+          aria-hidden="true"
+          title="끌거나 Alt+↑↓로 순서를 바꿉니다"
+        >
+          {Array.from({ length: columnCount }, (_, colIndex) => (
+            <div
+              key={colIndex}
+              data-watch-column-head={colIndex}
+              className={`grid min-w-0 flex-1 items-center px-3 ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
+              style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
+            >
+              <span>종목</span>
+              {columns.map((c) => (
+                <span key={c} className="text-right">
+                  {WATCH_COLUMN_LABEL[c]}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+          <span>종목</span>
+          {columns.map((c) => (
+            <span key={c} className="text-right">
+              {WATCH_COLUMN_LABEL[c]}
+            </span>
+          ))}
+        </ListHead>
+      )}
       <div
         data-watch-drop-area=""
+        data-watch-columns={isFlow ? columnCount : 1}
         data-symbol-drop-target={listDropActive ? "list" : undefined}
         className={`flex min-h-0 flex-1 flex-col ${listDropActive ? LIST_DROP_ACTIVE : ""}`}
         {...drag.areaDropProps}
@@ -505,48 +705,104 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, scroll
           tabIndex={-1}
           role={grouped ? "group" : undefined}
           aria-label={grouped ? list.name : undefined}
-          className={scrollClass}
+          className={isFlow ? flowScrollClass : scrollClass}
           onScroll={() => {
             if (swipedRowRef.current !== null) setSwipedRow(null);
             measureViewport();
           }}
+          onDragOverCapture={drag.scrollerDragOverCapture}
           onDragLeave={drag.scrollerDragLeave}
         >
-          {!grouped ? (
-            <ul aria-label={list.name} style={sliceStyle(virtualPlan.slices[0]!)}>{rows(sections[0]!, virtualPlan.slices[0]!)}</ul>
-          ) : (
-            sections.map(({ group, symbols: codes }, i) => {
-              const slice = virtualPlan.slices[i]!;
-              if (group) {
-                const groupDropActive = drag.isSectionDropActive(group.id);
+          {flowPlan !== null ? (
+            <>
+              {flowPlan.renderPages[0]! > 0 && (
+                <div aria-hidden="true" style={{ height: flowPlan.renderPages[0]! * flowPlan.pageHeight }} />
+              )}
+              {flowPlan.renderPages.map((pageIndex) => {
+                const page = flowPlan.pages[pageIndex]!;
+                const isVisiblePage = visiblePageSet.has(pageIndex);
+                const isLastPage = pageIndex === flowPlan.pages.length - 1;
                 return (
                   <div
-                    key={group.id}
-                    data-watch-group={group.id}
-                    data-symbol-drop-target={groupDropActive ? "group" : undefined}
-                    className={`${GROUP_SPACING} ${groupDropActive ? GROUP_DROP_ACTIVE : ""}`}
-                    {...drag.sectionDropProps(group.id)}
+                    key={pageIndex}
+                    data-watch-page={pageIndex}
+                    data-visible-page={isVisiblePage ? "true" : undefined}
+                    style={{ height: flowPlan.pageHeight }}
+                    className={`flex flex-none ${drag.active ? "" : "snap-start"} ${!isLastPage ? "border-b border-dashed border-line" : ""}`}
                   >
-                    <GroupHead list={list} group={group} collapsed={collapsed.includes(group.id)} naming={naming === group.id} onNaming={onNaming} drop={drag.headDrop(group.id)} panelId={`${panelPrefix}-${group.id}`} />
-                    {!collapsed.includes(group.id) && codes.length > 0 && <ul id={`${panelPrefix}-${group.id}`} aria-label={group.name} style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>}
+                    {page.columns.map((cells, colIndex) => {
+                      const tailKey = `${pageIndex}:${colIndex}`;
+                      const tailGroupId = flowColumnTailGroupId(flowPlan, pageIndex, colIndex, sections, grouped);
+                      const tailActive = drag.isColumnTailDropActive(tailKey);
+                      const showTail = isLastPage || cells.length < flowPlan.rowsPerColumn;
+                      return (
+                        <div
+                          key={colIndex}
+                          data-watch-column={isVisiblePage ? colIndex : undefined}
+                          data-watch-flow-column={colIndex}
+                          className={`flex min-w-0 flex-1 flex-col ${colIndex > 0 ? "border-l border-line" : ""}`}
+                        >
+                          {renderFlowColumnCells(cells, pageIndex, colIndex)}
+                          {showTail && (
+                            <div
+                              data-watch-column-tail={tailGroupId ?? ""}
+                              data-symbol-drop-target={tailActive ? "column-tail" : undefined}
+                              className={`min-h-0 flex-1 ${tailActive ? GROUP_DROP_ACTIVE : ""}`}
+                              {...drag.columnTailDropProps(tailKey, tailGroupId, sectionLengthFor(tailGroupId))}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
-              }
-              if (codes.length === 0) return false;
-              const ungroupedDropActive = drag.isSectionDropActive(null);
-              return (
+              })}
+              {flowPlan.renderPages[flowPlan.renderPages.length - 1]! < flowPlan.pages.length - 1 && (
                 <div
-                  key="ungrouped"
-                  data-watch-ungrouped=""
-                  data-symbol-drop-target={ungroupedDropActive ? "ungrouped" : undefined}
-                  className={`${GROUP_SPACING} ${ungroupedDropActive ? GROUP_DROP_ACTIVE : ""}`}
-                  {...drag.sectionDropProps(null)}
-                >
-                  <UngroupedHead count={codes.length} drop={drag.headDrop(null)} />
-                  <ul aria-label="그룹 없음" style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>
-                </div>
-              );
-            })
+                  aria-hidden="true"
+                  style={{ height: (flowPlan.pages.length - 1 - flowPlan.renderPages[flowPlan.renderPages.length - 1]!) * flowPlan.pageHeight }}
+                />
+              )}
+            </>
+          ) : (
+            <div data-watch-column={0}>
+              {!grouped ? (
+                <ul aria-label={list.name} style={sliceStyle(virtualPlan!.slices[0]!)}>{rows(sections[0]!, virtualPlan!.slices[0]!)}</ul>
+              ) : (
+                sections.map(({ group, symbols: codes }, i) => {
+                  const slice = virtualPlan!.slices[i]!;
+                  if (group) {
+                    const groupDropActive = drag.isSectionDropActive(group.id);
+                    return (
+                      <div
+                        key={group.id}
+                        data-watch-group={group.id}
+                        data-symbol-drop-target={groupDropActive ? "group" : undefined}
+                        className={`${GROUP_SPACING} ${groupDropActive ? GROUP_DROP_ACTIVE : ""}`}
+                        {...drag.sectionDropProps(group.id)}
+                      >
+                        <GroupHead list={list} group={group} collapsed={collapsed.includes(group.id)} naming={naming === group.id} onNaming={onNaming} drop={drag.headDrop(group.id)} panelId={`${panelPrefix}-${group.id}`} />
+                        {!collapsed.includes(group.id) && codes.length > 0 && <ul id={`${panelPrefix}-${group.id}`} aria-label={group.name} style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>}
+                      </div>
+                    );
+                  }
+                  if (codes.length === 0) return false;
+                  const ungroupedDropActive = drag.isSectionDropActive(null);
+                  return (
+                    <div
+                      key="ungrouped"
+                      data-watch-ungrouped=""
+                      data-symbol-drop-target={ungroupedDropActive ? "ungrouped" : undefined}
+                      className={`${GROUP_SPACING} ${ungroupedDropActive ? GROUP_DROP_ACTIVE : ""}`}
+                      {...drag.sectionDropProps(null)}
+                    >
+                      <UngroupedHead count={codes.length} drop={drag.headDrop(null)} />
+                      <ul aria-label="그룹 없음" style={sliceStyle(slice)}>{rows(sections[i]!, slice)}</ul>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           )}
           {drag.newGroupSlot && <NewGroupSlot {...drag.newGroupSlot} />}
         </div>

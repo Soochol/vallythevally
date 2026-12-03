@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { WATCH_COLUMNS } from "../../lib/watchlist";
-import { columnTemplate, fitColumnsAt, fittedWidth } from "./columns";
+import { columnTemplate, fitColumnsAt, fittedWidth, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH } from "./columns";
 
 const fitColumns = fitColumnsAt(13);
 
@@ -39,4 +39,19 @@ test("열 폭은 13px보다 큰 행 글자에서만 늘어 14px 글자에서는 
   expect(columnTemplate("desktop", ["price", "changeRate"], 13)).toBe("minmax(96px, 220px) 76px 64px");
   expect(columnTemplate("desktop", ["price", "changeRate"], 11)).toBe("minmax(96px, 220px) 76px 64px");
   expect(columnTemplate("phone", ["price", "changeRate"], 11)).toBe("minmax(0,1fr) 76px 64px");
+});
+
+test("다열 기준 폭 상수와 열 폭별 축약 경계가 일치한다", () => {
+  expect(WATCH_MIN_COLUMN_WIDTH).toBe(204);
+  expect(WATCH_AUTO_COLUMN_WIDTH).toBe(276);
+  const chosen = ["price", "changeRate", "tradedValue", "program", "whale"] as const;
+  expect(fitColumns(chosen, 490)).toEqual(["price", "changeRate", "tradedValue", "program", "whale"]);
+  expect(fitColumns(chosen, 489)).toEqual(["price", "changeRate", "tradedValue", "program"]);
+  expect(fitColumns(chosen, 418)).toEqual(["price", "changeRate", "tradedValue", "program"]);
+  expect(fitColumns(chosen, 417)).toEqual(["price", "changeRate", "tradedValue"]);
+  expect(fitColumns(chosen, 346)).toEqual(["price", "changeRate", "tradedValue"]);
+  expect(fitColumns(chosen, 345)).toEqual(["price", "changeRate"]);
+  expect(fitColumns(chosen, 276)).toEqual(["price", "changeRate"]);
+  expect(fitColumns(chosen, 275)).toEqual(["price"]);
+  expect(fitColumns(chosen, 204)).toEqual(["price"]);
 });

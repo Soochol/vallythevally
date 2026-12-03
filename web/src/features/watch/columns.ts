@@ -25,5 +25,8 @@ export const columnTemplate = (variant: WatchVariant, columns: readonly WatchCol
 export const fittedWidth = (columns: readonly WatchColumn[], rowFontPx: number) =>
   PADDING_X + scaled(NAME_MIN, rowFontPx) + columns.reduce((w, c) => w + LIST_COLUMN_GAP + columnWidth("desktop", c, rowFontPx), 0);
 
+export const WATCH_MIN_COLUMN_WIDTH = fittedWidth(["price"], BASE_ROW_FONT_PX);
+export const WATCH_AUTO_COLUMN_WIDTH = fittedWidth(["price", "changeRate"], BASE_ROW_FONT_PX);
+
 export const fitColumnsAt = (rowFontPx: number) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] =>
   fitByPriority(columns, { keepOrder: KEEP_ORDER, fits: (kept) => fittedWidth(kept, rowFontPx) <= width, minKept: 1 });

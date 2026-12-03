@@ -2,6 +2,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { rowKey, type WatchSection } from "../../lib/watchlist";
 
 export const WATCH_OVERSCAN_ROWS = 8;
+export const WATCH_LEASE_OVERSCAN_ROWS = 0;
 export const WATCH_VIRTUAL_THRESHOLD = 60;
 export const WATCH_DEFAULT_ROW_HEIGHT = 32;
 export const WATCH_PHONE_ROW_HEIGHT = 56;
@@ -40,12 +41,17 @@ export function planWatchVirtual(
   collapsed: readonly string[],
   viewport: WatchViewport,
   overscanRows = WATCH_OVERSCAN_ROWS,
+  leaseOverscanRows = WATCH_LEASE_OVERSCAN_ROWS,
 ): WatchVirtualPlan {
   const hidden = new Set(collapsed);
   const rowH = Math.max(1, viewport.rowHeight);
+  const viewHeight = Math.max(rowH, viewport.height);
   const overscanPx = overscanRows * rowH;
   const viewTop = Math.max(0, viewport.top - overscanPx);
-  const viewBottom = viewport.top + Math.max(rowH, viewport.height) + overscanPx;
+  const viewBottom = viewport.top + viewHeight + overscanPx;
+  const leaseOverscanPx = Math.max(0, leaseOverscanRows) * rowH;
+  const leaseTop = Math.max(0, viewport.top - leaseOverscanPx);
+  const leaseBottom = viewport.top + viewHeight + leaseOverscanPx;
   const slices: WatchSectionSlice[] = [];
   const leased: SymbolCode[] = [];
   const seen = new Set<SymbolCode>();
@@ -72,7 +78,9 @@ export function planWatchVirtual(
         paddingBottom: (count - end) * rowH,
         bodyTop: 0,
       });
-      for (let i = start; i < end; i++) {
+      const leaseStart = Math.max(0, Math.min(count, Math.floor(leaseTop / rowH)));
+      const leaseEnd = Math.max(leaseStart, Math.min(count, Math.ceil(leaseBottom / rowH)));
+      for (let i = leaseStart; i < leaseEnd; i++) {
         const code = section.symbols[i]!;
         if (!seen.has(code)) {
           seen.add(code);
@@ -111,7 +119,11 @@ export function planWatchVirtual(
       paddingBottom: (count - end) * rowH,
       bodyTop,
     });
-    for (let i = start; i < end; i++) {
+    const leaseLocalTop = leaseTop - bodyTop;
+    const leaseLocalBottom = leaseBottom - bodyTop;
+    const leaseStart = Math.max(0, Math.min(count, Math.floor(leaseLocalTop / rowH)));
+    const leaseEnd = Math.max(leaseStart, Math.min(count, Math.ceil(leaseLocalBottom / rowH)));
+    for (let i = leaseStart; i < leaseEnd; i++) {
       const code = section.symbols[i]!;
       if (!seen.has(code)) {
         seen.add(code);

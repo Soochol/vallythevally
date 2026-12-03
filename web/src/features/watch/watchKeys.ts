@@ -16,10 +16,16 @@ import {
   revealElementInScroller,
   useListKeyNav,
 } from "../list/listKeys";
+import { flowAdjacentRow, type FlowPlan } from "./watchColumns";
 
 export const WATCH_REPEAT_COMMIT_MS = LIST_REPEAT_COMMIT_MS;
 
 export type WatchKeyEvent = ListKeyEvent;
+
+export type WatchKeyStep =
+  | { readonly axis: "row"; readonly step: -1 | 1 }
+  | { readonly axis: "col"; readonly step: -1 | 1 }
+  | { readonly axis: "page"; readonly step: -1 | 1 };
 
 export interface RowPreviewStore {
   get(): string | null;
@@ -224,10 +230,12 @@ export function visibleWatchRows(list: Watchlist, collapsed: readonly string[]):
 
 export function nextWatchRow(
   rows: readonly WatchRowRef[],
-  step: -1 | 1,
+  step: -1 | 1 | WatchKeyStep,
   state: { previewKey: string | null; selectedKey?: string | null; watched: SymbolCode | null; focusedKey: string | null },
+  flowPlan: FlowPlan | null = null,
 ): WatchRowRef | null {
   if (rows.length === 0) return null;
+  const move: WatchKeyStep = typeof step === "number" ? { axis: "row", step } : step;
   let at = -1;
   if (state.previewKey !== null) {
     at = rows.findIndex((row) => rowKey(row) === state.previewKey);
@@ -243,16 +251,21 @@ export function nextWatchRow(
       at = rows.findIndex((row) => row.code === state.watched);
     }
   }
-  if (at < 0) return step === 1 ? rows[0]! : rows[rows.length - 1]!;
-  const next = Math.max(0, Math.min(rows.length - 1, at + step));
-  return next === at ? null : rows[next]!;
+  if (at < 0) return move.step === 1 ? rows[0]! : rows[rows.length - 1]!;
+  if (move.axis === "row") {
+    const next = Math.max(0, Math.min(rows.length - 1, at + move.step));
+    return next === at ? null : rows[next]!;
+  }
+  if (flowPlan === null) return null;
+  return flowAdjacentRow(flowPlan, rowKey(rows[at]!), { axis: move.axis, delta: move.step });
 }
 
 export function resolveWatchRow(
   sender: WindowId,
   rows: readonly WatchRowRef[],
-  step: -1 | 1,
+  step: -1 | 1 | WatchKeyStep,
   state: { previewKey: string | null; selectedKey?: string | null; focusedKey: string | null },
+  flowPlan: FlowPlan | null = null,
 ): WatchRowRef | null {
   const { layout, groupSymbols } = useLayoutStore.getState();
   if (isUnlinkedSender(layout, sender)) {
@@ -261,16 +274,22 @@ export function resolveWatchRow(
       selectedKey: state.selectedKey ?? null,
       watched: null,
       focusedKey: state.focusedKey,
-    });
+    }, flowPlan);
   }
   const watched = watchedSymbol(layout, sender, useSelectionStore.getState().activeCell, groupSymbols);
-  return nextWatchRow(rows, step, { previewKey: state.previewKey, selectedKey: null, watched, focusedKey: state.focusedKey });
+  return nextWatchRow(rows, step, { previewKey: state.previewKey, selectedKey: null, watched, focusedKey: state.focusedKey }, flowPlan);
 }
 
-export function watchKeyStep(event: WatchKeyEvent): -1 | 1 | null {
-  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return null;
+export function watchKeyStep(event: WatchKeyEvent, multiColumn = false): WatchKeyStep | null {
   if (isListKeyBlocked(event)) return null;
-  return event.key === "ArrowDown" ? 1 : -1;
+  if (event.key === "ArrowUp") return { axis: "row", step: -1 };
+  if (event.key === "ArrowDown") return { axis: "row", step: 1 };
+  if (!multiColumn) return null;
+  if (event.key === "ArrowLeft") return { axis: "col", step: -1 };
+  if (event.key === "ArrowRight") return { axis: "col", step: 1 };
+  if (event.key === "PageUp") return { axis: "page", step: -1 };
+  if (event.key === "PageDown") return { axis: "page", step: 1 };
+  return null;
 }
 
 function focusedRowKey(scroller: HTMLElement | null): string | null {
@@ -279,13 +298,19 @@ function focusedRowKey(scroller: HTMLElement | null): string | null {
   return active.closest<HTMLElement>("li[data-row]")?.dataset.row ?? null;
 }
 
-function focusAndRevealRow(scroller: HTMLElement | null, key: string, revealOffscreen?: (key: string) => boolean) {
+function focusAndRevealRow(
+  scroller: HTMLElement | null,
+  key: string,
+  revealOffscreen?: (key: string) => boolean,
+  isFlow = false,
+) {
   if (!scroller) return;
+  const revealed = isFlow ? (revealOffscreen?.(key) ?? false) : false;
   const selector = `li[data-row="${CSS.escape(key)}"]`;
   const line = scroller.querySelector<HTMLElement>(selector);
   const button = line?.querySelector<HTMLElement>("[data-main]");
   if (!line || !button) {
-    if (revealOffscreen?.(key)) {
+    if (revealed || (!isFlow && revealOffscreen?.(key))) {
       requestAnimationFrame(() => {
         scroller.querySelector<HTMLElement>(`${selector} [data-main]`)?.focus({ preventScroll: true });
       });
@@ -293,7 +318,7 @@ function focusAndRevealRow(scroller: HTMLElement | null, key: string, revealOffs
     return;
   }
   button.focus({ preventScroll: true });
-  revealElementInScroller(scroller, line);
+  if (!isFlow) revealElementInScroller(scroller, line);
 }
 
 interface UseWatchKeysOptions {
@@ -304,11 +329,13 @@ interface UseWatchKeysOptions {
   scroller: RefObject<HTMLElement | null>;
   preview: RowPreviewStore;
   selection: RowPreviewStore;
+  flowPlan?: FlowPlan | null;
   revealOffscreen?: (key: string) => boolean;
 }
 
-export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, selection, revealOffscreen }: UseWatchKeysOptions) {
+export function useWatchKeys({ enabled, sender, list, collapsed, scroller, preview, selection, flowPlan = null, revealOffscreen }: UseWatchKeysOptions) {
   const queryClient = useQueryClient();
+  const isFlow = flowPlan !== null;
 
   const commitRow = (activeSender: WindowId, row: WatchRowRef) => {
     const layoutStore = useLayoutStore.getState();
@@ -322,11 +349,11 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
     if (notice) useSelectionStore.getState().showToast(notice);
   };
 
-  useListKeyNav<WatchRowRef, -1 | 1>({
+  useListKeyNav<WatchRowRef, WatchKeyStep>({
     enabled,
     sender,
     scroller,
-    parseEvent: watchKeyStep,
+    parseEvent: (event) => watchKeyStep(event, isFlow),
     resolve: (step) => {
       const rows = visibleWatchRows(list, collapsed);
       return {
@@ -337,19 +364,19 @@ export function useWatchKeys({ enabled, sender, list, collapsed, scroller, previ
             previewKey: preview.get(),
             selectedKey: selection.get(),
             focusedKey: focusedRowKey(scroller.current),
-          }),
+          }, flowPlan),
         repeatable: true,
       };
     },
     onPreview: (row) => {
       const key = rowKey(row);
       preview.set(key);
-      focusAndRevealRow(scroller.current, key, revealOffscreen);
+      focusAndRevealRow(scroller.current, key, revealOffscreen, isFlow);
     },
     onCommit: (row, fromRepeat) => {
       if (sender !== null) commitRow(sender, row);
       preview.set(null);
-      if (!fromRepeat) focusAndRevealRow(scroller.current, rowKey(row), revealOffscreen);
+      if (!fromRepeat) focusAndRevealRow(scroller.current, rowKey(row), revealOffscreen, isFlow);
     },
     onCancelPreview: () => {
       preview.set(null);
