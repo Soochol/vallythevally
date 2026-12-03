@@ -77,6 +77,20 @@ export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetc
   return { ok: true, view: null };
 }
 
+export async function resetSyncBlob(
+  signer: DeviceSigner,
+  knownVersion: number | null,
+  fetcher: typeof fetch = fetch,
+  now: () => number = Date.now,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly latestVersion: number | null }> {
+  let written = await deleteBlob(signer, knownVersion ?? 0, fetcher, now);
+  if (!written.ok && written.latest !== null) {
+    written = await deleteBlob(signer, written.latest.blob.version, fetcher, now);
+  }
+  if (!written.ok) return { ok: false, latestVersion: written.latest?.blob.version ?? null };
+  return { ok: true };
+}
+
 export function rememberedVersion(account: string): number | null {
   try {
     const value = Number(localStorage.getItem(versionKey(account)));

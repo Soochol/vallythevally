@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
-import { loginReturn, needsChoice, wizardVisible } from "./wizardOpen";
+import { loginReturn, needsChoice, openKeyWizard, useWizardStore, wizardVisible } from "./wizardOpen";
 
 const sync = { lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null };
 const signedIn = (state: "running" | "needs_choice"): AccountStatus =>
@@ -23,5 +23,15 @@ describe("마법사를 여는 때", () => {
     expect(wizardVisible(signedIn("needs_choice"), false)).toBe(true);
     expect(needsChoice(signedIn("needs_choice"))).toBe(true);
     expect(needsChoice(null)).toBe(false);
+  });
+
+  test("openKeyWizard는 수동 열기 상태로 마법사를 열고 showAuto는 자동 열기로 표시한다", () => {
+    useWizardStore.getState().hide();
+    useWizardStore.getState().showAuto();
+    expect(useWizardStore.getState()).toMatchObject({ open: true, autoOpened: true });
+    openKeyWizard();
+    expect(useWizardStore.getState()).toMatchObject({ open: true, autoOpened: false });
+    useWizardStore.getState().hide();
+    expect(useWizardStore.getState()).toMatchObject({ open: false, autoOpened: false });
   });
 });
