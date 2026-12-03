@@ -12,7 +12,7 @@ use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary
 use crate::api::{ApiErrorReason, Broker, Condition, Screen, ScreenerResult, ScreenerRow};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MinuteBook, QuoteCellBook, SharedData, SnapshotBody, SnapshotRow};
 
 pub(super) const MAX_RESULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -226,6 +226,10 @@ impl SharedQuotes {
 
     pub(super) fn minutes(&self) -> &MinuteBook {
         &self.data.minutes
+    }
+
+    pub(super) fn quote_cells(&self) -> &QuoteCellBook {
+        &self.data.quote_cells
     }
 
     pub(super) fn counts(&self) -> ReuseCounts {

@@ -5,6 +5,7 @@ use super::indicator::Indicator;
 use super::line::{Kind, Line};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
+use super::minute::QuoteColumnNeeds;
 use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
 use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, RsiTest, Screen, StochasticTest, SurgeField};
 
@@ -42,6 +43,38 @@ impl RunnableScreen {
             }
         }
         out
+    }
+
+    pub(super) fn quote_column_needs(&self) -> QuoteColumnNeeds {
+        let mut needs = QuoteColumnNeeds::default();
+        for line in &self.lines {
+            match line.kind {
+                Kind::QuoteWall { .. } => needs.peaks = true,
+                Kind::QuoteTotals { .. } => needs.totals = true,
+                _ => {}
+            }
+        }
+        needs
+    }
+
+    pub(super) fn quote_column_needs_for(&self, period: MinutePeriod) -> QuoteColumnNeeds {
+        let target = period.screen_period();
+        let mut needs = QuoteColumnNeeds::default();
+        for line in &self.lines {
+            if line.period != target {
+                continue;
+            }
+            match line.kind {
+                Kind::QuoteWall { .. } => needs.peaks = true,
+                Kind::QuoteTotals { .. } => needs.totals = true,
+                _ => {}
+            }
+        }
+        needs
+    }
+
+    pub(super) fn uses_quote_cells(&self) -> bool {
+        self.quote_column_needs().any()
     }
 }
 
@@ -259,6 +292,34 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             micro_days(days)?;
             at_least_one("minCount", min_count)?;
             Ok(Rule::Micro(MicroRule::ViTriggered { days, min_count }))
+        }
+        Condition::QuoteWall { period, recent_bars, side, basis, test, min_wall_won } => {
+            if !is_minute(period) {
+                return Err("호가벽 도달 조건은 분봉 주기에서만 쓸 수 있습니다".to_owned());
+            }
+            if min_wall_won == Some(0) {
+                return Err("minWallWon는 1 이상이어야 합니다".to_owned());
+            }
+            line(period, recent_bars, Kind::QuoteWall { side, basis, test, min_wall_won })
+        }
+        Condition::QuoteTotals { period, recent_bars, mode, min_ratio, min_total_won } => {
+            if !is_minute(period) {
+                return Err("호가 총잔량 조건은 분봉 주기에서만 쓸 수 있습니다".to_owned());
+            }
+            let min_ratio = min_ratio
+                .map(|value| {
+                    let invalid = || format!("minRatio는 1 이상의 유한한 수여야 합니다: {value}");
+                    if (1.0..=f64::MAX).contains(&value) {
+                        Decimal::of(value).ok_or_else(invalid)
+                    } else {
+                        Err(invalid())
+                    }
+                })
+                .transpose()?;
+            if min_total_won == Some(0) {
+                return Err("minTotalWon는 1 이상이어야 합니다".to_owned());
+            }
+            line(period, recent_bars, Kind::QuoteTotals { mode, min_ratio, min_total_won })
         }
     }
 }
@@ -553,5 +614,111 @@ mod tests {
             "conditions": [{"kind": "surge", "period": "5m", "recentBars": 3, "field": "volume", "n": 20, "times": 3.0}]
         })).unwrap()).unwrap();
         assert!(runnable.has_minute_lines());
+    }
+
+    #[test]
+    fn quote_wall_and_quote_totals_validate_minute_only_filters_and_column_needs() {
+        let wall_ok = json!({
+            "kind": "quote_wall",
+            "period": "5m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        });
+        let wall_no_min = json!({
+            "kind": "quote_wall",
+            "period": "15m",
+            "recentBars": 3,
+            "side": "bid",
+            "basis": "previous",
+            "test": "break",
+            "minWallWon": null
+        });
+        let totals_ok = json!({
+            "kind": "quote_totals",
+            "period": "5m",
+            "recentBars": 2,
+            "mode": "to_buy",
+            "minRatio": 1.5,
+            "minTotalWon": 500_000_000
+        });
+        let totals_plain = json!({
+            "kind": "quote_totals",
+            "period": "1m",
+            "recentBars": 1,
+            "mode": "buy_dominant",
+            "minRatio": null,
+            "minTotalWon": null
+        });
+        for ok in [&wall_ok, &wall_no_min, &totals_ok, &totals_plain] {
+            assert_eq!(judged(ok.clone()), Ok(()), "{ok}");
+        }
+
+        for period in ["D", "W", "M"] {
+            let mut bad_wall = wall_ok.clone();
+            bad_wall["period"] = json!(period);
+            assert!(judged(bad_wall).unwrap_err().contains("분봉 주기에서만"), "wall {period}");
+
+            let mut bad_totals = totals_ok.clone();
+            bad_totals["period"] = json!(period);
+            assert!(judged(bad_totals).unwrap_err().contains("분봉 주기에서만"), "totals {period}");
+        }
+
+        let mut zero_wall = wall_ok.clone();
+        zero_wall["minWallWon"] = json!(0);
+        assert!(judged(zero_wall).unwrap_err().contains("minWallWon"));
+
+        let mut low_ratio = totals_ok.clone();
+        low_ratio["minRatio"] = json!(0.99);
+        assert!(judged(low_ratio).unwrap_err().contains("minRatio"));
+
+        let mut zero_total = totals_ok.clone();
+        zero_total["minTotalWon"] = json!(0);
+        assert!(judged(zero_total).unwrap_err().contains("minTotalWon"));
+
+        let mut over_retention = wall_ok.clone();
+        over_retention["period"] = json!("1m");
+        over_retention["recentBars"] = json!(800);
+        assert!(judged(over_retention).unwrap_err().contains("보관한 1분봉"));
+
+        let nan_totals = Condition::QuoteTotals {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            mode: crate::api::QuoteTotalsMode::BuyDominant,
+            min_ratio: Some(f64::NAN),
+            min_total_won: None,
+        };
+        let screen_nan = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, conditions: vec![nan_totals] };
+        assert!(parse_screen(&screen_nan).map(drop).unwrap_err().to_string().contains("minRatio"));
+
+        let inf_totals = Condition::QuoteTotals {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            mode: crate::api::QuoteTotalsMode::ToSell,
+            min_ratio: Some(f64::INFINITY),
+            min_total_won: None,
+        };
+        let screen_inf = Screen { id: "S".into(), name: "기본".into(), markets: vec![], exclude: vec![], minute_bars: crate::api::MinuteBarMode::Confirmed, conditions: vec![inf_totals] };
+        assert!(parse_screen(&screen_inf).map(drop).unwrap_err().to_string().contains("minRatio"));
+
+        let normal = parse_screen(&screen_of(vec![json!({"kind": "value_range", "period": "5m", "recentBars": 1, "field": "close", "min": 1000.0, "max": null})])).unwrap();
+        assert!(!normal.uses_quote_cells());
+        assert_eq!(normal.quote_column_needs(), QuoteColumnNeeds::default());
+
+        let wall_only = parse_screen(&screen_of(vec![wall_ok.clone()])).unwrap();
+        assert!(wall_only.uses_quote_cells());
+        assert_eq!(wall_only.quote_column_needs(), QuoteColumnNeeds { peaks: true, totals: false });
+        assert_eq!(wall_only.quote_column_needs_for(MinutePeriod::M5), QuoteColumnNeeds { peaks: true, totals: false });
+        assert_eq!(wall_only.quote_column_needs_for(MinutePeriod::M15), QuoteColumnNeeds::default());
+
+        let totals_only = parse_screen(&screen_of(vec![totals_ok.clone()])).unwrap();
+        assert!(totals_only.uses_quote_cells());
+        assert_eq!(totals_only.quote_column_needs(), QuoteColumnNeeds { peaks: false, totals: true });
+
+        let split_periods = parse_screen(&screen_of(vec![wall_no_min, totals_ok])).unwrap();
+        assert_eq!(split_periods.quote_column_needs_for(MinutePeriod::M15), QuoteColumnNeeds { peaks: true, totals: false });
+        assert_eq!(split_periods.quote_column_needs_for(MinutePeriod::M5), QuoteColumnNeeds { peaks: false, totals: true });
     }
 }

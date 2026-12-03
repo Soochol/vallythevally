@@ -43,7 +43,10 @@ use memory::{Edition, Memory};
 pub(crate) use live::{LiveAdmit, LiveGuard, LiveOutcomeKind};
 use live::{DataVersion, LOCAL_COLLECT_INTERVAL_SECS, LiveFailure};
 use micro::MicroRule;
-use minute::{ClosedMinuteProvider, MinuteBasisInput, MinuteCacheKey, MinuteContext, MinuteEditionCache, build_minute_context, check_minute_freshness, minute_session};
+use minute::{
+    ClosedMinuteProvider, MinuteBasisInput, MinuteCacheKey, MinuteContext, MinuteEditionCache, QuoteColumnNeeds, build_minute_context, check_minute_freshness, check_quote_cell_freshness,
+    minute_session,
+};
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
 pub use shared::ReuseCounts;
 use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
@@ -892,19 +895,41 @@ impl Screener {
         }
         let session = minute_session(now, observation);
         let live = shared.minutes().krx_snapshot();
-        check_minute_freshness(session, now.kst_date(), &live, now)?;
+        let today = now.kst_date();
+        check_minute_freshness(session, today, &live, now)?;
+        let uses_quotes = screen.uses_quote_cells();
+        let quote_live = if uses_quotes {
+            let snap = shared.quote_cells().snapshot();
+            check_quote_cell_freshness(session, today, &snap, now)?;
+            Some(snap)
+        } else {
+            None
+        };
         let periods = screen.minute_periods();
         let cache = self.minute_cache.clone();
-        let today = now.kst_date();
-        let load_periods = periods.clone();
-        let closed = tokio::task::spawn_blocking(move || -> Result<Vec<_>, String> {
-            load_periods.into_iter().map(|p| cache.get_or_load(p, today, now).map(|e| (p, e))).collect()
+        let period_needs: Vec<(period::MinutePeriod, QuoteColumnNeeds)> = periods
+            .iter()
+            .map(|&p| (p, screen.quote_column_needs_for(p)))
+            .collect();
+        let loaded = tokio::task::spawn_blocking(move || -> Result<Vec<_>, String> {
+            period_needs
+                .into_iter()
+                .map(|(p, needs)| cache.get_or_load_with_quotes(p, today, now, needs).map(|(ed, quotes)| (p, ed, quotes)))
+                .collect()
         })
         .await
         .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}")))?
         .map_err(|e| ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}")))?;
+        let mut closed = Vec::with_capacity(loaded.len());
+        let mut closed_quotes = Vec::new();
+        for (p, ed, quotes) in loaded {
+            closed.push((p, ed));
+            if uses_quotes {
+                closed_quotes.push((p, quotes));
+            }
+        }
         let input = MinuteBasisInput { mode: screen.minute_bars, session, today, previous_day: need_day, now };
-        let (ctx, key) = build_minute_context(&periods, input, live, closed);
+        let (ctx, key) = build_minute_context(&periods, input, live, closed, quote_live, closed_quotes);
         Ok((Some(ctx), Some(key)))
     }
 

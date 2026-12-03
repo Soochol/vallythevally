@@ -2,7 +2,7 @@ pub(in crate::screener) mod fold;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
 
@@ -13,10 +13,12 @@ use crate::http::ApiFailure;
 use crate::shared_data::minute_closed::{
     self, ClosedDayStamp, ClosedMinutePeriod, ClosedPeriodDays, KRX_REGULAR_CLOSE_MINUTE, KRX_REGULAR_CONTINUOUS_END_MINUTE, KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute,
 };
-use crate::shared_data::{MinuteBar, SharedData};
+use crate::shared_data::quote_cell::{self, ClosedDayQuotes, ClosedQuotePeriodDays, QuoteColumnGroup};
+use crate::shared_data::{KrxQuoteCellSnapshot, MinuteBar, SharedData};
 
 pub(crate) const CONFIRM_MARGIN_SECS: i64 = 10;
 pub(crate) const MINUTE_STALE_LIMIT_SECS: i64 = 60;
+pub(crate) const QUOTE_CELL_STALE_LIMIT_SECS: i64 = 120;
 pub(crate) const CURRENT_CACHE_BUCKET_SECS: i64 = 5;
 pub(crate) const CLOSED_IDLE_EVICT_SECS: i64 = 30 * 60;
 
@@ -26,6 +28,7 @@ pub(super) const KRX_CONTINUOUS_END_MINUTE: u16 = KRX_REGULAR_CONTINUOUS_END_MIN
 pub(super) const KRX_CLOSE_MINUTE: u16 = KRX_REGULAR_CLOSE_MINUTE;
 pub(super) const KRX_SESSION_END_MINUTE: u16 = 15 * 60 + 31;
 const STALE_CHECK_START_SECS: u32 = 9 * 3600 + 60;
+const QUOTE_STALE_CHECK_START_SECS: u32 = 9 * 3600 + 120;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompactMinuteBar {
@@ -145,6 +148,45 @@ pub struct ClosedEditionVersion {
     pub days: Vec<ClosedDayStamp>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct QuoteColumnNeeds {
+    pub peaks: bool,
+    pub totals: bool,
+}
+
+impl QuoteColumnNeeds {
+    pub const fn any(self) -> bool {
+        self.peaks || self.totals
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedPeakColumns {
+    pub ask_price_won: Box<[u32]>,
+    pub ask_qty: Box<[u32]>,
+    pub bid_price_won: Box<[u32]>,
+    pub bid_qty: Box<[u32]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedTotalColumns {
+    pub tot_ask: Box<[u32]>,
+    pub tot_bid: Box<[u32]>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ClosedQuoteBundle {
+    pub version: ClosedEditionVersion,
+    pub peaks: Option<Arc<ClosedPeakColumns>>,
+    pub totals: Option<Arc<ClosedTotalColumns>>,
+}
+
+#[derive(Debug, Clone)]
+struct QuoteColumnSlot<T> {
+    version: ClosedEditionVersion,
+    columns: Arc<T>,
+}
+
 #[derive(Debug)]
 pub struct ClosedPeriodEdition {
     pub period: MinutePeriod,
@@ -158,6 +200,8 @@ pub struct ClosedPeriodEdition {
     close_won: Vec<u32>,
     volume: Vec<u64>,
     value_won: Vec<u64>,
+    peaks_slot: RwLock<Option<QuoteColumnSlot<ClosedPeakColumns>>>,
+    totals_slot: RwLock<Option<QuoteColumnSlot<ClosedTotalColumns>>>,
     fold_cache: fold::MinuteFoldCache,
 }
 
@@ -175,6 +219,8 @@ impl ClosedPeriodEdition {
             close_won: Vec::new(),
             volume: Vec::new(),
             value_won: Vec::new(),
+            peaks_slot: RwLock::new(None),
+            totals_slot: RwLock::new(None),
             fold_cache: fold::MinuteFoldCache::default(),
         }
     }
@@ -226,6 +272,168 @@ impl ClosedPeriodEdition {
         self.bar_starts[idx]
     }
 
+    pub(crate) fn open_won_at(&self, idx: usize) -> u32 {
+        self.open_won[idx]
+    }
+
+    pub(crate) fn high_won_at(&self, idx: usize) -> u32 {
+        self.high_won[idx]
+    }
+
+    pub(crate) fn low_won_at(&self, idx: usize) -> u32 {
+        self.low_won[idx]
+    }
+
+    pub(crate) fn close_won_at(&self, idx: usize) -> u32 {
+        self.close_won[idx]
+    }
+
+    pub fn has_loaded_peaks(&self) -> bool {
+        self.peaks_slot.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    pub fn has_loaded_totals(&self) -> bool {
+        self.totals_slot.read().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    pub(crate) fn load_quote_columns(
+        &self,
+        provider: &dyn ClosedMinuteProvider,
+        before_day: KstDate,
+        needs: QuoteColumnNeeds,
+    ) -> Result<ClosedQuoteBundle, String> {
+        if !needs.any() {
+            return Ok(ClosedQuoteBundle::default());
+        }
+        let observed = provider.closed_quote_version(self.period, before_day);
+        let mut peaks = if needs.peaks {
+            self.peaks_slot
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .filter(|slot| slot.version == observed)
+                .map(|slot| slot.columns.clone())
+        } else {
+            None
+        };
+        let mut totals = if needs.totals {
+            self.totals_slot
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .filter(|slot| slot.version == observed)
+                .map(|slot| slot.columns.clone())
+        } else {
+            None
+        };
+        let fetch_peaks = needs.peaks && peaks.is_none();
+        let fetch_totals = needs.totals && totals.is_none();
+        if fetch_peaks || fetch_totals {
+            let group = match (fetch_peaks, fetch_totals) {
+                (true, true) => QuoteColumnGroup::All,
+                (true, false) => QuoteColumnGroup::Peaks,
+                (false, true) => QuoteColumnGroup::Totals,
+                (false, false) => unreachable!(),
+            };
+            let loaded = provider.load_quote_columns(self.period, before_day, group)?;
+            let (aligned_peaks, aligned_totals) = self.align_quote_days(&loaded.days, fetch_peaks, fetch_totals);
+            if let Some(built) = aligned_peaks {
+                let arc = Arc::new(built);
+                *self.peaks_slot.write().unwrap_or_else(|e| e.into_inner()) = Some(QuoteColumnSlot {
+                    version: observed.clone(),
+                    columns: arc.clone(),
+                });
+                peaks = Some(arc);
+            }
+            if let Some(built) = aligned_totals {
+                let arc = Arc::new(built);
+                *self.totals_slot.write().unwrap_or_else(|e| e.into_inner()) = Some(QuoteColumnSlot {
+                    version: observed.clone(),
+                    columns: arc.clone(),
+                });
+                totals = Some(arc);
+            }
+        }
+        Ok(ClosedQuoteBundle { version: observed, peaks, totals })
+    }
+
+    fn align_quote_days(
+        &self,
+        days: &[ClosedDayQuotes],
+        want_peaks: bool,
+        want_totals: bool,
+    ) -> (Option<ClosedPeakColumns>, Option<ClosedTotalColumns>) {
+        let len = self.bar_starts.len();
+        let mut ask_price_won = want_peaks.then(|| vec![0u32; len]);
+        let mut ask_qty = want_peaks.then(|| vec![0u32; len]);
+        let mut bid_price_won = want_peaks.then(|| vec![0u32; len]);
+        let mut bid_qty = want_peaks.then(|| vec![0u32; len]);
+        let mut tot_ask = want_totals.then(|| vec![0u32; len]);
+        let mut tot_bid = want_totals.then(|| vec![0u32; len]);
+
+        for day in days {
+            let midnight = today_midnight_unix(day.date);
+            let next_midnight = midnight + 86_400;
+            for (stock_idx, symbol) in day.symbols.iter().enumerate() {
+                let Ok(code) = StockCode::parse(symbol) else {
+                    continue;
+                };
+                let Some(ed_range) = self.index.get(&code) else {
+                    continue;
+                };
+                let starts = &self.bar_starts[ed_range.clone()];
+                let mut bi = starts.partition_point(|&s| s < midnight);
+                let q_range = day.range(stock_idx);
+                let mut qi = q_range.start;
+                while bi < starts.len() && starts[bi] < next_midnight && qi < q_range.end {
+                    let bar_ts = starts[bi];
+                    let quote_ts = midnight + i64::from(day.minutes[qi]) * 60;
+                    if bar_ts == quote_ts {
+                        let abs = ed_range.start + bi;
+                        if let Some(src) = &day.peaks
+                            && let (Some(ap), Some(aq), Some(bp), Some(bq)) = (&mut ask_price_won, &mut ask_qty, &mut bid_price_won, &mut bid_qty)
+                        {
+                            ap[abs] = src.ask_price_won[qi];
+                            aq[abs] = src.ask_qty[qi];
+                            bp[abs] = src.bid_price_won[qi];
+                            bq[abs] = src.bid_qty[qi];
+                        }
+                        if let Some(src) = &day.totals
+                            && let (Some(ta), Some(tb)) = (&mut tot_ask, &mut tot_bid)
+                        {
+                            ta[abs] = src.tot_ask[qi];
+                            tb[abs] = src.tot_bid[qi];
+                        }
+                        bi += 1;
+                        qi += 1;
+                    } else if bar_ts < quote_ts {
+                        bi += 1;
+                    } else {
+                        qi += 1;
+                    }
+                }
+            }
+        }
+
+        let peaks = match (ask_price_won, ask_qty, bid_price_won, bid_qty) {
+            (Some(ap), Some(aq), Some(bp), Some(bq)) => Some(ClosedPeakColumns {
+                ask_price_won: ap.into_boxed_slice(),
+                ask_qty: aq.into_boxed_slice(),
+                bid_price_won: bp.into_boxed_slice(),
+                bid_qty: bq.into_boxed_slice(),
+            }),
+            _ => None,
+        };
+        let totals = match (tot_ask, tot_bid) {
+            (Some(ta), Some(tb)) => Some(ClosedTotalColumns {
+                tot_ask: ta.into_boxed_slice(),
+                tot_bid: tb.into_boxed_slice(),
+            }),
+            _ => None,
+        };
+        (peaks, totals)
+    }
+
     pub(crate) fn field_at(&self, idx: usize, field: BarField) -> u128 {
         match field {
             BarField::Open => u128::from(self.open_won[idx]) * 100,
@@ -260,6 +468,21 @@ impl ClosedPeriodEdition {
 pub trait ClosedMinuteProvider: Send + Sync {
     fn closed_version(&self, period: MinutePeriod, before_day: KstDate) -> ClosedEditionVersion;
     fn load_period(&self, period: MinutePeriod, before_day: KstDate) -> Result<ClosedPeriodEdition, String>;
+    fn closed_quote_version(&self, _period: MinutePeriod, _before_day: KstDate) -> ClosedEditionVersion {
+        ClosedEditionVersion::default()
+    }
+    fn load_quote_columns(
+        &self,
+        period: MinutePeriod,
+        _before_day: KstDate,
+        _group: QuoteColumnGroup,
+    ) -> Result<ClosedQuotePeriodDays, String> {
+        Ok(ClosedQuotePeriodDays {
+            period: to_closed_period(period),
+            days: Vec::new(),
+            skipped_corrupt: 0,
+        })
+    }
 }
 
 fn to_closed_period(period: MinutePeriod) -> ClosedMinutePeriod {
@@ -353,6 +576,28 @@ impl ClosedMinuteProvider for DiskClosedMinuteProvider {
             .map_err(|e| format!("닫힌 날 분봉 판을 읽지 못했습니다: {e}"))?;
         Ok(edition_from_closed_days(period, loaded))
     }
+
+    fn closed_quote_version(&self, period: MinutePeriod, before_day: KstDate) -> ClosedEditionVersion {
+        let Some(dir) = self.shared.dir() else {
+            return ClosedEditionVersion::default();
+        };
+        let days = quote_cell::quote_period_stamps_before(dir, to_closed_period(period), before_day).unwrap_or_default();
+        ClosedEditionVersion { days }
+    }
+
+    fn load_quote_columns(
+        &self,
+        period: MinutePeriod,
+        before_day: KstDate,
+        group: QuoteColumnGroup,
+    ) -> Result<ClosedQuotePeriodDays, String> {
+        let closed_period = to_closed_period(period);
+        let Some(dir) = self.shared.dir() else {
+            return Ok(ClosedQuotePeriodDays { period: closed_period, days: Vec::new(), skipped_corrupt: 0 });
+        };
+        quote_cell::read_closed_quote_period_before(dir, closed_period, before_day, group)
+            .map_err(|e| format!("닫힌 날 호가 셀 판을 읽지 못했습니다: {e}"))
+    }
 }
 
 pub struct EmptyClosedProvider;
@@ -370,11 +615,17 @@ impl ClosedMinuteProvider for EmptyClosedProvider {
 #[derive(Default)]
 pub struct MemoryClosedProvider {
     editions: HashMap<MinutePeriod, Arc<ClosedPeriodEdition>>,
+    quotes: HashMap<MinutePeriod, Vec<ClosedDayQuotes>>,
 }
 
 impl MemoryClosedProvider {
     pub fn with_edition(mut self, edition: ClosedPeriodEdition) -> Self {
         self.editions.insert(edition.period, Arc::new(edition));
+        self
+    }
+
+    pub fn with_quote_days(mut self, period: MinutePeriod, days: Vec<ClosedDayQuotes>) -> Self {
+        self.quotes.insert(period, days);
         self
     }
 }
@@ -400,8 +651,66 @@ impl ClosedMinuteProvider for MemoryClosedProvider {
             close_won: existing.close_won.clone(),
             volume: existing.volume.clone(),
             value_won: existing.value_won.clone(),
+            peaks_slot: RwLock::new(None),
+            totals_slot: RwLock::new(None),
             fold_cache: fold::MinuteFoldCache::default(),
         })
+    }
+
+    fn closed_quote_version(&self, period: MinutePeriod, before_day: KstDate) -> ClosedEditionVersion {
+        let Some(days) = self.quotes.get(&period) else {
+            return ClosedEditionVersion::default();
+        };
+        ClosedEditionVersion {
+            days: days
+                .iter()
+                .filter(|day| day.date < before_day)
+                .map(|day| ClosedDayStamp {
+                    date: day.date,
+                    written_at: day.written_at,
+                    stock_count: u32::try_from(day.symbols.len()).unwrap_or(u32::MAX),
+                    bar_count: u32::try_from(day.bar_count()).unwrap_or(u32::MAX),
+                })
+                .collect(),
+        }
+    }
+
+    fn load_quote_columns(
+        &self,
+        period: MinutePeriod,
+        before_day: KstDate,
+        group: QuoteColumnGroup,
+    ) -> Result<ClosedQuotePeriodDays, String> {
+        let closed_period = to_closed_period(period);
+        let days = self
+            .quotes
+            .get(&period)
+            .map(|all| {
+                all.iter()
+                    .filter(|day| day.date < before_day)
+                    .map(|day| ClosedDayQuotes {
+                        date: day.date,
+                        period: day.period,
+                        column_mask: day.column_mask,
+                        written_at: day.written_at,
+                        symbols: day.symbols.clone(),
+                        offsets: day.offsets.clone(),
+                        minutes: day.minutes.clone(),
+                        peaks: if matches!(group, QuoteColumnGroup::Peaks | QuoteColumnGroup::All) {
+                            day.peaks.clone()
+                        } else {
+                            None
+                        },
+                        totals: if matches!(group, QuoteColumnGroup::Totals | QuoteColumnGroup::All) {
+                            day.totals.clone()
+                        } else {
+                            None
+                        },
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ClosedQuotePeriodDays { period: closed_period, days, skipped_corrupt: 0 })
     }
 }
 
@@ -446,7 +755,18 @@ impl MinuteEditionCache {
         inner.slots = std::array::from_fn(|_| None);
     }
 
+    #[cfg(test)]
     pub(crate) fn get_or_load(&self, period: MinutePeriod, before_day: KstDate, now: KstTime) -> Result<Arc<ClosedPeriodEdition>, String> {
+        self.get_or_load_with_quotes(period, before_day, now, QuoteColumnNeeds::default()).map(|(ed, _)| ed)
+    }
+
+    pub(crate) fn get_or_load_with_quotes(
+        &self,
+        period: MinutePeriod,
+        before_day: KstDate,
+        now: KstTime,
+        quote_needs: QuoteColumnNeeds,
+    ) -> Result<(Arc<ClosedPeriodEdition>, ClosedQuoteBundle), String> {
         let now_unix = now.unix();
         let idx = period.index();
         let (provider, generation) = {
@@ -461,7 +781,7 @@ impl MinuteEditionCache {
             (inner.provider.clone(), inner.provider_generation)
         };
         let observed_version = provider.closed_version(period, before_day);
-        {
+        let cached = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if inner.provider_generation == generation
                 && let Some(entry) = &mut inner.slots[idx]
@@ -469,20 +789,29 @@ impl MinuteEditionCache {
                 && entry.observed_version == observed_version
             {
                 entry.last_used_unix = now_unix;
-                return Ok(entry.edition.clone());
+                Some(entry.edition.clone())
+            } else {
+                None
             }
-        }
-        let loaded = Arc::new(provider.load_period(period, before_day)?);
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if inner.provider_generation == generation {
-            inner.slots[idx] = Some(CachedPeriod {
-                before_day,
-                observed_version: loaded.version.clone(),
-                last_used_unix: now_unix,
-                edition: loaded.clone(),
-            });
-        }
-        Ok(loaded)
+        };
+        let edition = match cached {
+            Some(ed) => ed,
+            None => {
+                let loaded = Arc::new(provider.load_period(period, before_day)?);
+                let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if inner.provider_generation == generation {
+                    inner.slots[idx] = Some(CachedPeriod {
+                        before_day,
+                        observed_version: loaded.version.clone(),
+                        last_used_unix: now_unix,
+                        edition: loaded.clone(),
+                    });
+                }
+                loaded
+            }
+        };
+        let quotes = edition.load_quote_columns(provider.as_ref(), before_day, quote_needs)?;
+        Ok((edition, quotes))
     }
 
     #[cfg(test)]
@@ -500,17 +829,26 @@ pub(crate) struct ConfirmedPeriodKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct QuoteCacheVersion {
+    pub(crate) watermark_minute: Option<u16>,
+    pub(crate) live_generation: Option<u64>,
+    pub(crate) closed_versions: Vec<(ScreenPeriod, ClosedEditionVersion)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum MinuteCacheKey {
     Confirmed {
         periods: Vec<ConfirmedPeriodKey>,
         live_day: Option<KstDate>,
         live_generation: Option<u64>,
+        quote_version: Option<QuoteCacheVersion>,
     },
     Current {
         time_bucket: i64,
         book_day: Option<KstDate>,
         live_generation: Option<u64>,
         closed_versions: Vec<(ScreenPeriod, ClosedEditionVersion)>,
+        quote_version: Option<QuoteCacheVersion>,
     },
 }
 
@@ -521,12 +859,24 @@ pub(crate) struct MinuteContext {
     pub(crate) today: KstDate,
     pub(crate) live: KrxMinuteSnapshot,
     pub(crate) closed: Vec<(MinutePeriod, Arc<ClosedPeriodEdition>)>,
+    pub(crate) requires_quotes: bool,
+    pub(crate) quote_live: Option<KrxQuoteCellSnapshot>,
+    pub(crate) closed_quotes: Vec<(MinutePeriod, ClosedQuoteBundle)>,
     pub(crate) basis: ScreenerMinuteBasis,
 }
 
 impl MinuteContext {
     pub(crate) fn closed_for(&self, period: MinutePeriod) -> Option<&ClosedPeriodEdition> {
         self.closed.iter().find(|(p, _)| *p == period).map(|(_, e)| e.as_ref())
+    }
+
+    pub(crate) fn closed_quotes_for(&self, period: MinutePeriod) -> Option<&ClosedQuoteBundle> {
+        self.closed_quotes.iter().find(|(p, _)| *p == period).map(|(_, q)| q)
+    }
+
+    pub(crate) fn quote_watermark_minute(&self) -> Option<u16> {
+        let quote = self.quote_live.as_ref()?;
+        (quote.day == Some(self.today)).then_some(quote.watermark_minute).flatten()
     }
 
     pub(crate) fn include_today_bars(&self) -> bool {
@@ -574,6 +924,54 @@ pub(crate) fn is_today_bar_confirmed(today: KstDate, start_minute: u16, period: 
     end_unix + CONFIRM_MARGIN_SECS <= now.unix()
 }
 
+pub(crate) fn is_today_bar_confirmed_with_quotes(
+    today: KstDate,
+    start_minute: u16,
+    period: MinutePeriod,
+    now: KstTime,
+    quote_watermark_minute: Option<u16>,
+    requires_quotes: bool,
+) -> bool {
+    if !is_today_bar_confirmed(today, start_minute, period, now) {
+        return false;
+    }
+    if !requires_quotes {
+        return true;
+    }
+    quote_watermark_minute.is_some_and(|wm| wm >= bucket_end_minute(start_minute, period))
+}
+
+pub(crate) fn check_quote_cell_freshness(
+    session: MinuteSession,
+    today: KstDate,
+    live: &KrxQuoteCellSnapshot,
+    now: KstTime,
+) -> Result<(), ApiFailure> {
+    if session != MinuteSession::Open {
+        return Ok(());
+    }
+    let now_sec = now.kst_time_of_day().secs();
+    if now_sec < QUOTE_STALE_CHECK_START_SECS {
+        return Ok(());
+    }
+    let watermark = (live.day == Some(today)).then_some(live.watermark_minute).flatten();
+    let Some(wm) = watermark else {
+        return Err(ApiFailure::screener_not_ready(
+            ApiErrorReason::StaleData,
+            "호가 요약 수집 자료가 아직 들어오지 않았습니다. 수집 데몬이 실행 중인지 확인하세요",
+        ));
+    };
+    let watermark_sec = u32::from(wm) * 60;
+    let age = i64::from(now_sec) - i64::from(watermark_sec);
+    if age > QUOTE_CELL_STALE_LIMIT_SECS {
+        return Err(ApiFailure::screener_not_ready(
+            ApiErrorReason::StaleData,
+            format!("호가 요약 수집이 멈춘 것 같습니다. 마지막 호가 요약이 {age}초 전이라 한도 {QUOTE_CELL_STALE_LIMIT_SECS}초를 넘었습니다. 수집 데몬을 확인하세요"),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn check_minute_freshness(session: MinuteSession, today: KstDate, live: &KrxMinuteSnapshot, now: KstTime) -> Result<(), ApiFailure> {
     if session != MinuteSession::Open {
         return Ok(());
@@ -607,15 +1005,21 @@ fn theoretical_prev_bar_start(previous_day: KstDate, period: MinutePeriod) -> i6
     today_midnight_unix(previous_day) + i64::from(closing_bucket_minute(period)) * 60
 }
 
-fn latest_confirmed_today_minute(today: KstDate, period: MinutePeriod, now: KstTime) -> Option<u16> {
+fn latest_confirmed_today_minute(
+    today: KstDate,
+    period: MinutePeriod,
+    now: KstTime,
+    quote_watermark_minute: Option<u16>,
+    requires_quotes: bool,
+) -> Option<u16> {
     let step = period.step();
     let closing = closing_bucket_minute(period);
-    if is_today_bar_confirmed(today, closing, period, now) {
+    if is_today_bar_confirmed_with_quotes(today, closing, period, now, quote_watermark_minute, requires_quotes) {
         return Some(closing);
     }
     let mut candidate = KRX_CONTINUOUS_END_MINUTE - KRX_CONTINUOUS_END_MINUTE % step;
     loop {
-        if is_today_bar_confirmed(today, candidate, period, now) {
+        if is_today_bar_confirmed_with_quotes(today, candidate, period, now, quote_watermark_minute, requires_quotes) {
             return Some(candidate);
         }
         if candidate < KRX_OPEN_MINUTE + step {
@@ -623,6 +1027,29 @@ fn latest_confirmed_today_minute(today: KstDate, period: MinutePeriod, now: KstT
         }
         candidate -= step;
     }
+}
+
+pub(super) fn has_bar_waiting_for_quote_watermark(ctx: &MinuteContext) -> bool {
+    if !ctx.requires_quotes || ctx.mode != MinuteBarMode::Confirmed {
+        return false;
+    }
+    if matches!(ctx.session, MinuteSession::PreOpen | MinuteSession::Holiday) {
+        return false;
+    }
+    let wm = ctx.quote_watermark_minute();
+    for item in &ctx.basis.periods {
+        let Some(period) = MinutePeriod::of(item.period) else {
+            continue;
+        };
+        let Some(time_confirmed) = latest_confirmed_today_minute(ctx.today, period, ctx.now, None, false) else {
+            continue;
+        };
+        let end = bucket_end_minute(time_confirmed, period);
+        if wm.is_none_or(|w| w < end) {
+            return true;
+        }
+    }
+    false
 }
 
 fn latest_regular_minute_at_or_before(now_min: u16, period: MinutePeriod) -> u16 {
@@ -649,6 +1076,8 @@ fn period_basis(
     input: MinuteBasisInput,
     closed: &ClosedPeriodEdition,
     live: &KrxMinuteSnapshot,
+    quote_watermark_minute: Option<u16>,
+    requires_quotes: bool,
 ) -> MinutePeriodBasis {
     let MinuteBasisInput { mode, session, today, previous_day, now } = input;
     let include_today = !matches!(session, MinuteSession::PreOpen | MinuteSession::Holiday) && live.day == Some(today);
@@ -658,7 +1087,7 @@ fn period_basis(
         let step_idx = period.index();
         for stock in live.stocks.values() {
             for bar in stock.bars(step_idx).iter().rev() {
-                let confirmed = is_today_bar_confirmed(today, bar.minute, period, now);
+                let confirmed = is_today_bar_confirmed_with_quotes(today, bar.minute, period, now, quote_watermark_minute, requires_quotes);
                 if mode == MinuteBarMode::Confirmed && !confirmed {
                     continue;
                 }
@@ -691,7 +1120,7 @@ fn period_basis(
         };
     }
     if mode == MinuteBarMode::Confirmed {
-        if let Some(confirmed_min) = latest_confirmed_today_minute(today, period, now) {
+        if let Some(confirmed_min) = latest_confirmed_today_minute(today, period, now, quote_watermark_minute, requires_quotes) {
             return MinutePeriodBasis {
                 period: period.screen_period(),
                 bar_start: UnixSeconds(today_midnight_unix(today) + i64::from(confirmed_min) * 60),
@@ -713,7 +1142,7 @@ fn period_basis(
     }
     let now_min = (now.kst_time_of_day().secs() / 60) as u16;
     let start_min = latest_regular_minute_at_or_before(now_min, period);
-    let confirmed = is_today_bar_confirmed(today, start_min, period, now);
+    let confirmed = is_today_bar_confirmed_with_quotes(today, start_min, period, now, quote_watermark_minute, requires_quotes);
     MinutePeriodBasis {
         period: period.screen_period(),
         bar_start: UnixSeconds(today_midnight_unix(today) + i64::from(start_min) * 60),
@@ -726,9 +1155,18 @@ pub(super) fn build_minute_context(
     input: MinuteBasisInput,
     live: KrxMinuteSnapshot,
     closed: Vec<(MinutePeriod, Arc<ClosedPeriodEdition>)>,
+    quote_live: Option<KrxQuoteCellSnapshot>,
+    closed_quotes: Vec<(MinutePeriod, ClosedQuoteBundle)>,
 ) -> (MinuteContext, MinuteCacheKey) {
+    let requires_quotes = quote_live.is_some();
+    let include_today = !matches!(input.session, MinuteSession::PreOpen | MinuteSession::Holiday) && live.day == Some(input.today);
+    let quote_watermark_minute = quote_live
+        .as_ref()
+        .filter(|q| q.day == Some(input.today))
+        .and_then(|q| q.watermark_minute);
     let mut period_bases = Vec::with_capacity(periods.len());
     let mut closed_versions = Vec::with_capacity(periods.len());
+    let mut quote_closed_versions = Vec::new();
     for &period in periods {
         let closed_ed = closed.iter().find(|(p, _)| *p == period).map(|(_, e)| e.as_ref());
         let empty;
@@ -739,11 +1177,31 @@ pub(super) fn build_minute_context(
                 &empty
             }
         };
-        period_bases.push(period_basis(period, input, ed, &live));
+        period_bases.push(period_basis(period, input, ed, &live, quote_watermark_minute, requires_quotes));
         closed_versions.push((period.screen_period(), ed.version.clone()));
+        if requires_quotes {
+            let qv = closed_quotes
+                .iter()
+                .find(|(p, _)| *p == period)
+                .map(|(_, q)| q.version.clone())
+                .unwrap_or_default();
+            quote_closed_versions.push((period.screen_period(), qv));
+        }
     }
-    let include_today = !matches!(input.session, MinuteSession::PreOpen | MinuteSession::Holiday) && live.day == Some(input.today);
     let live_generation = include_today.then_some(live.generation);
+    let quote_version = if requires_quotes {
+        let live_quote_gen = match input.mode {
+            MinuteBarMode::Confirmed => None,
+            MinuteBarMode::Current => quote_live.as_ref().filter(|q| q.day == Some(input.today)).map(|q| q.generation),
+        };
+        Some(QuoteCacheVersion {
+            watermark_minute: include_today.then_some(quote_watermark_minute).flatten(),
+            live_generation: live_quote_gen,
+            closed_versions: quote_closed_versions,
+        })
+    } else {
+        None
+    };
     let cache_key = match input.mode {
         MinuteBarMode::Confirmed => MinuteCacheKey::Confirmed {
             periods: period_bases
@@ -758,13 +1216,20 @@ pub(super) fn build_minute_context(
                 .collect(),
             live_day: include_today.then_some(input.today),
             live_generation,
+            quote_version,
         },
         MinuteBarMode::Current => MinuteCacheKey::Current {
             time_bucket: input.now.unix() / CURRENT_CACHE_BUCKET_SECS,
             book_day: live.day,
             live_generation,
             closed_versions,
+            quote_version,
         },
+    };
+    let quote_watermark = if requires_quotes && include_today {
+        quote_watermark_minute.map(|wm| UnixSeconds(today_midnight_unix(input.today) + i64::from(wm.saturating_sub(1)) * 60))
+    } else {
+        None
     };
     let ctx = MinuteContext {
         session: input.session,
@@ -773,7 +1238,10 @@ pub(super) fn build_minute_context(
         today: input.today,
         live,
         closed,
-        basis: ScreenerMinuteBasis { session: input.session, periods: period_bases },
+        requires_quotes,
+        quote_live,
+        closed_quotes,
+        basis: ScreenerMinuteBasis { session: input.session, periods: period_bases, quote_watermark },
     };
     (ctx, cache_key)
 }
@@ -925,12 +1393,16 @@ mod tests {
                 MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now: before_confirm },
                 live.clone(),
                 empty_closed.clone(),
+                None,
+                Vec::new(),
             );
             let (after_ctx, after_key) = build_minute_context(
                 &[period],
                 MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now: after_confirm },
                 live.clone(),
                 empty_closed,
+                None,
+                Vec::new(),
             );
             assert_eq!(before_ctx.basis.periods[0].bar_start.0, theoretical_prev_bar_start(prev, period));
             assert_eq!(after_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + i64::from(KRX_OPEN_MINUTE) * 60);
@@ -972,5 +1444,185 @@ mod tests {
         second.append_column(BarField::Close, second.range(&code).unwrap(), &mut second_close);
         assert_eq!(second_close, vec![65_000 * 100]);
         assert_ne!(first.version, second.version);
+    }
+
+    #[test]
+    fn lazy_quote_column_loading_only_reads_requested_column_groups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+
+        let mut per_stock = BTreeMap::new();
+        let mut bars = BTreeMap::new();
+        bars.insert(9 * 60, sample_bar("005930", 9 * 60, 70_000.0, 100, 9 * 3600 + 30));
+        bars.insert(9 * 60 + 5, sample_bar("005930", 9 * 60 + 5, 71_000.0, 200, 9 * 3600 + 330));
+        per_stock.insert("005930".to_owned(), bars);
+        let agg = minute_closed::aggregate_day(prev, ClosedMinutePeriod::M5, &per_stock, 1_700_000_010);
+        let bar_path = minute_closed::closed_period_path(tmp.path(), &prev.yyyymmdd(), ClosedMinutePeriod::M5);
+        std::fs::create_dir_all(bar_path.parent().unwrap()).unwrap();
+        std::fs::write(bar_path, minute_closed::encode_day(&agg)).unwrap();
+
+        let mut quote_per_stock = BTreeMap::new();
+        let mut qcells = BTreeMap::new();
+        qcells.insert(
+            9 * 60,
+            crate::shared_data::QuoteCell {
+                ask_price_won: 70_500,
+                ask_qty: 2_000,
+                bid_price_won: 69_900,
+                bid_qty: 1_500,
+                tot_ask: 10_000,
+                tot_bid: 25_000,
+            },
+        );
+        qcells.insert(
+            9 * 60 + 5,
+            crate::shared_data::QuoteCell {
+                ask_price_won: 71_200,
+                ask_qty: 3_000,
+                bid_price_won: 70_800,
+                bid_qty: 1_800,
+                tot_ask: 30_000,
+                tot_bid: 12_000,
+            },
+        );
+        quote_per_stock.insert("005930".to_owned(), qcells);
+        let qagg = crate::shared_data::aggregate_quote_day(prev, ClosedMinutePeriod::M5, &quote_per_stock, 1_700_000_010);
+        let qpath = crate::shared_data::closed_quote_path(tmp.path(), &prev.yyyymmdd(), ClosedMinutePeriod::M5);
+        std::fs::create_dir_all(qpath.parent().unwrap()).unwrap();
+        std::fs::write(qpath, crate::shared_data::encode_quote_day(&qagg)).unwrap();
+
+        let shared = SharedData::new();
+        shared.enable(tmp.path().to_path_buf());
+        let cache = MinuteEditionCache::new(Arc::new(DiskClosedMinuteProvider::new(shared)));
+
+        let (ed, empty_bundle) = cache.get_or_load_with_quotes(MinutePeriod::M5, today, time(today, 9, 10, 0), QuoteColumnNeeds::default()).unwrap();
+        assert!(!ed.has_loaded_peaks());
+        assert!(!ed.has_loaded_totals());
+        assert!(empty_bundle.peaks.is_none());
+        assert!(empty_bundle.totals.is_none());
+
+        let (ed_peaks, peaks_bundle) = cache
+            .get_or_load_with_quotes(MinutePeriod::M5, today, time(today, 9, 10, 1), QuoteColumnNeeds { peaks: true, totals: false })
+            .unwrap();
+        assert!(Arc::ptr_eq(&ed, &ed_peaks));
+        assert!(ed_peaks.has_loaded_peaks());
+        assert!(!ed_peaks.has_loaded_totals());
+        let range = ed_peaks.range(&code).unwrap();
+        let peaks = peaks_bundle.peaks.as_ref().unwrap();
+        assert_eq!((peaks.ask_price_won[range.start], peaks.ask_qty[range.start]), (70_500, 2_000));
+        assert_eq!((peaks.bid_price_won[range.start + 1], peaks.bid_qty[range.start + 1]), (70_800, 1_800));
+        assert!(peaks_bundle.totals.is_none());
+
+        let (ed_totals, totals_bundle) = cache
+            .get_or_load_with_quotes(MinutePeriod::M5, today, time(today, 9, 10, 2), QuoteColumnNeeds { peaks: false, totals: true })
+            .unwrap();
+        assert!(ed_totals.has_loaded_peaks());
+        assert!(ed_totals.has_loaded_totals());
+        assert!(totals_bundle.peaks.is_none());
+        let totals = totals_bundle.totals.as_ref().unwrap();
+        assert_eq!((totals.tot_ask[range.start], totals.tot_bid[range.start]), (10_000, 25_000));
+        assert_eq!((totals.tot_ask[range.start + 1], totals.tot_bid[range.start + 1]), (30_000, 12_000));
+    }
+
+    #[test]
+    fn quote_cell_freshness_enforces_120s_limit_only_during_open_session() {
+        let today = day(2026, 12, 3);
+        let fresh_snap = KrxQuoteCellSnapshot {
+            day: Some(today),
+            generation: 1,
+            watermark_minute: Some(10 * 60),
+            latest_sec: Some(10 * 3600 + 20),
+            stocks: Arc::new(HashMap::new()),
+        };
+        assert!(check_quote_cell_freshness(MinuteSession::Open, today, &fresh_snap, time(today, 10, 2, 0)).is_ok());
+        let stale = check_quote_cell_freshness(MinuteSession::Open, today, &fresh_snap, time(today, 10, 2, 1)).unwrap_err();
+        assert_eq!(stale.into_body().reason, Some(ApiErrorReason::StaleData));
+        assert!(check_quote_cell_freshness(MinuteSession::ClosingAuction, today, &fresh_snap, time(today, 15, 25, 0)).is_ok());
+        assert!(check_quote_cell_freshness(MinuteSession::Closed, today, &fresh_snap, time(today, 16, 0, 0)).is_ok());
+
+        let empty_snap = KrxQuoteCellSnapshot {
+            day: Some(today),
+            generation: 1,
+            watermark_minute: None,
+            latest_sec: None,
+            stocks: Arc::new(HashMap::new()),
+        };
+        let missing = check_quote_cell_freshness(MinuteSession::Open, today, &empty_snap, time(today, 10, 2, 20)).unwrap_err();
+        assert_eq!(missing.into_body().reason, Some(ApiErrorReason::StaleData));
+    }
+
+    #[test]
+    fn quote_watermark_gates_confirmed_bars_and_leaves_non_quote_cache_keys_untouched() {
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let now = time(today, 10, 5, 15);
+        assert!(is_today_bar_confirmed_with_quotes(today, 10 * 60, MinutePeriod::M5, now, Some(10 * 60 + 4), false));
+        assert!(!is_today_bar_confirmed_with_quotes(today, 10 * 60, MinutePeriod::M5, now, Some(10 * 60 + 4), true));
+        assert!(is_today_bar_confirmed_with_quotes(today, 10 * 60, MinutePeriod::M5, now, Some(10 * 60 + 5), true));
+
+        let book = MinuteBook::new();
+        let code = StockCode::parse("005930").unwrap();
+        let mut mins = BTreeMap::new();
+        mins.insert(10 * 60, sample_bar("005930", 10 * 60, 70_000.0, 100, 10 * 3600 + 290));
+        book.publish_krx_bars(today, [(code, mins)]);
+        let live = book.krx_snapshot();
+        let empty_closed = vec![(MinutePeriod::M5, Arc::new(ClosedPeriodEdition::empty(MinutePeriod::M5)))];
+
+        let (no_quote_ctx, no_quote_key) = build_minute_context(
+            &[MinutePeriod::M5],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live.clone(),
+            empty_closed.clone(),
+            None,
+            Vec::new(),
+        );
+        assert_eq!(no_quote_ctx.basis.quote_watermark, None);
+        assert_eq!(no_quote_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + 10 * 3600);
+        assert!(!has_bar_waiting_for_quote_watermark(&no_quote_ctx));
+        match no_quote_key {
+            MinuteCacheKey::Confirmed { quote_version, .. } => assert!(quote_version.is_none()),
+            MinuteCacheKey::Current { .. } => panic!("expected confirmed key"),
+        }
+
+        let lagging_quote = KrxQuoteCellSnapshot {
+            day: Some(today),
+            generation: 1,
+            watermark_minute: Some(10 * 60 + 4),
+            latest_sec: Some(10 * 3600 + 240),
+            stocks: Arc::new(HashMap::new()),
+        };
+        let (lag_ctx, lag_key) = build_minute_context(
+            &[MinutePeriod::M5],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live.clone(),
+            empty_closed.clone(),
+            Some(lagging_quote),
+            Vec::new(),
+        );
+        assert_eq!(lag_ctx.basis.quote_watermark, Some(UnixSeconds(today_midnight_unix(today) + (10 * 60 + 3) * 60)));
+        assert_eq!(lag_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + (9 * 60 + 55) * 60);
+        assert!(has_bar_waiting_for_quote_watermark(&lag_ctx));
+
+        let ready_quote = KrxQuoteCellSnapshot {
+            day: Some(today),
+            generation: 2,
+            watermark_minute: Some(10 * 60 + 5),
+            latest_sec: Some(10 * 3600 + 300),
+            stocks: Arc::new(HashMap::new()),
+        };
+        let (ready_ctx, ready_key) = build_minute_context(
+            &[MinutePeriod::M5],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live,
+            empty_closed,
+            Some(ready_quote),
+            Vec::new(),
+        );
+        assert_eq!(ready_ctx.basis.quote_watermark, Some(UnixSeconds(today_midnight_unix(today) + (10 * 60 + 4) * 60)));
+        assert_eq!(ready_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + 10 * 3600);
+        assert!(!has_bar_waiting_for_quote_watermark(&ready_ctx));
+        assert_ne!(lag_key, ready_key);
     }
 }

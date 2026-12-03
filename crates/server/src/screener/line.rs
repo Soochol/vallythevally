@@ -4,12 +4,134 @@ use std::collections::VecDeque;
 use super::exact::{Decimal, Exact};
 use super::indicator::Indicator;
 use super::period::is_minute;
-use crate::api::{BarField, RecentBars, Extreme, ScreenPeriod};
+use crate::api::{BarField, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest, RecentBars, ScreenPeriod};
+#[cfg(test)]
+use crate::shared_data::QuoteCell;
 
 pub(super) type Cell = i64;
 
 const CENTI_EXPONENT: i32 = -2;
 const MILLION_EXPONENT: i32 = 6;
+const KST_OFFSET_SECS: i64 = 9 * 3600;
+const DAY_SECS: i64 = 86_400;
+
+pub(super) fn kst_day_index(unix_sec: i64) -> i64 {
+    (unix_sec + KST_OFFSET_SECS).div_euclid(DAY_SECS)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TotalsSide {
+    Bid,
+    Ask,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TotalsState {
+    Bid,
+    Ask,
+    Neutral,
+}
+
+impl TotalsState {
+    pub(super) const fn side(self) -> Option<TotalsSide> {
+        match self {
+            TotalsState::Bid => Some(TotalsSide::Bid),
+            TotalsState::Ask => Some(TotalsSide::Ask),
+            TotalsState::Neutral => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct QuoteTotalsState {
+    last_day: Option<i64>,
+    last_decidable: Option<TotalsSide>,
+}
+
+impl QuoteTotalsState {
+    pub(super) fn step(&mut self, day: i64, state: TotalsState, mode: QuoteTotalsMode) -> bool {
+        if self.last_day != Some(day) {
+            self.last_day = Some(day);
+            self.last_decidable = None;
+        }
+        let hit = match (mode, state) {
+            (QuoteTotalsMode::BuyDominant, TotalsState::Bid) => true,
+            (QuoteTotalsMode::SellDominant, TotalsState::Ask) => true,
+            (QuoteTotalsMode::ToBuy, TotalsState::Bid) => self.last_decidable == Some(TotalsSide::Ask),
+            (QuoteTotalsMode::ToSell, TotalsState::Ask) => self.last_decidable == Some(TotalsSide::Bid),
+            _ => false,
+        };
+        if let Some(side) = state.side() {
+            self.last_decidable = Some(side);
+        }
+        hit
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct QuoteWallBar {
+    pub(super) open_won: u32,
+    pub(super) high_won: u32,
+    pub(super) low_won: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct QuoteWallPeak {
+    pub(super) price_won: u32,
+    pub(super) qty: u32,
+}
+
+pub(super) fn quote_wall_matches(
+    side: QuoteWallSide,
+    test: QuoteWallTest,
+    min_wall_won: Option<u64>,
+    bar: QuoteWallBar,
+    peak: QuoteWallPeak,
+) -> bool {
+    if peak.price_won == 0 || peak.qty == 0 {
+        return false;
+    }
+    if let Some(min_won) = min_wall_won
+        && u64::from(peak.price_won) * u64::from(peak.qty) < min_won
+    {
+        return false;
+    }
+    match (side, test) {
+        (QuoteWallSide::Ask, QuoteWallTest::FreshReach) => bar.open_won < peak.price_won && bar.high_won >= peak.price_won,
+        (QuoteWallSide::Ask, QuoteWallTest::Reach) => bar.high_won >= peak.price_won,
+        (QuoteWallSide::Ask, QuoteWallTest::Break) => bar.high_won > peak.price_won,
+        (QuoteWallSide::Bid, QuoteWallTest::FreshReach) => bar.open_won > peak.price_won && bar.low_won <= peak.price_won,
+        (QuoteWallSide::Bid, QuoteWallTest::Reach) => bar.low_won <= peak.price_won,
+        (QuoteWallSide::Bid, QuoteWallTest::Break) => bar.low_won < peak.price_won,
+    }
+}
+
+pub(super) fn totals_state(
+    tot_ask: u32,
+    tot_bid: u32,
+    close_won: u32,
+    min_ratio: Option<Decimal>,
+    min_total_won: Option<u64>,
+) -> TotalsState {
+    if tot_ask == 0 && tot_bid == 0 {
+        return TotalsState::Neutral;
+    }
+    if let Some(min_won) = min_total_won {
+        let approx_won = (u128::from(tot_ask) + u128::from(tot_bid)) * u128::from(close_won);
+        if approx_won < u128::from(min_won) {
+            return TotalsState::Neutral;
+        }
+    }
+    if tot_bid > tot_ask {
+        let enough = min_ratio.is_none_or(|ratio| Exact::new(false, u128::from(tot_bid), 0) >= ratio.times(u128::from(tot_ask)));
+        if enough { TotalsState::Bid } else { TotalsState::Neutral }
+    } else if tot_ask > tot_bid {
+        let enough = min_ratio.is_none_or(|ratio| Exact::new(false, u128::from(tot_ask), 0) >= ratio.times(u128::from(tot_bid)));
+        if enough { TotalsState::Ask } else { TotalsState::Neutral }
+    } else {
+        TotalsState::Neutral
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(super) enum Kind {
@@ -20,6 +142,17 @@ pub(super) enum Kind {
     Surge { field: BarField, n: u32, times: Decimal },
     VolumePercent { min_pct: Decimal },
     Indicator(Indicator),
+    QuoteWall {
+        side: QuoteWallSide,
+        basis: QuoteWallBasis,
+        test: QuoteWallTest,
+        min_wall_won: Option<u64>,
+    },
+    QuoteTotals {
+        mode: QuoteTotalsMode,
+        min_ratio: Option<Decimal>,
+        min_total_won: Option<u64>,
+    },
 }
 
 impl Kind {
@@ -31,6 +164,14 @@ impl Kind {
             Kind::Surge { n, .. } => i64::from(n) + 1,
             Kind::VolumePercent { .. } => 2,
             Kind::Indicator(ref indicator) => indicator.needed_bars(),
+            Kind::QuoteWall { basis, .. } => match basis {
+                QuoteWallBasis::Same => 1,
+                QuoteWallBasis::Previous => 2,
+            },
+            Kind::QuoteTotals { mode, .. } => match mode {
+                QuoteTotalsMode::BuyDominant | QuoteTotalsMode::SellDominant => 1,
+                QuoteTotalsMode::ToBuy | QuoteTotalsMode::ToSell => 2,
+            },
         }
     }
 
@@ -42,6 +183,8 @@ impl Kind {
             Kind::NearExtreme { extreme, .. } => vec![extreme_field(extreme), BarField::Close],
             Kind::VolumePercent { .. } => vec![BarField::Volume],
             Kind::Indicator(ref indicator) => indicator.columns(),
+            Kind::QuoteWall { .. } => vec![BarField::Open, BarField::High, BarField::Low],
+            Kind::QuoteTotals { .. } => vec![BarField::Close],
         }
     }
 }
@@ -96,6 +239,51 @@ impl Line {
                 })
             }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
+            Kind::QuoteWall { side, basis, test, min_wall_won } => {
+                let open = &series.column(BarField::Open)[..end];
+                let high = &series.column(BarField::High)[..end];
+                let low = &series.column(BarField::Low)[..end];
+                let start = match basis {
+                    QuoteWallBasis::Same => recent,
+                    QuoteWallBasis::Previous => recent.max(1),
+                };
+                (start..cells.len()).rev().find(|&i| {
+                    let peak_idx = match basis {
+                        QuoteWallBasis::Same => i,
+                        QuoteWallBasis::Previous => i - 1,
+                    };
+                    let quote = series.quote_cell_at(peak_idx);
+                    let (peak_price_won, peak_qty) = match side {
+                        QuoteWallSide::Ask => (quote.ask_price_won, quote.ask_qty),
+                        QuoteWallSide::Bid => (quote.bid_price_won, quote.bid_qty),
+                    };
+                    quote_wall_matches(
+                        side,
+                        test,
+                        min_wall_won,
+                        QuoteWallBar {
+                            open_won: (open[i] / 100) as u32,
+                            high_won: (high[i] / 100) as u32,
+                            low_won: (low[i] / 100) as u32,
+                        },
+                        QuoteWallPeak { price_won: peak_price_won, qty: peak_qty },
+                    )
+                })
+            }
+            Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
+                let close = &series.column(BarField::Close)[..end];
+                let mut state = QuoteTotalsState::default();
+                let mut hit = None;
+                for i in 0..cells.len() {
+                    let quote = series.quote_cell_at(i);
+                    let bar_state = totals_state(quote.tot_ask, quote.tot_bid, (close[i] / 100) as u32, min_ratio, min_total_won);
+                    let matched = state.step(kst_day_index(cells[i]), bar_state, mode);
+                    if i >= recent && matched {
+                        hit = Some(i);
+                    }
+                }
+                hit
+            }
         };
         last.map(|i| cells[i])
     }
@@ -106,6 +294,7 @@ impl Line {
 pub(super) struct Series {
     cells: Vec<Cell>,
     columns: [Vec<u128>; 6],
+    quote_cells: Vec<QuoteCell>,
     traded_in_won: bool,
 }
 
@@ -114,7 +303,16 @@ impl Series {
     pub(super) fn clear(&mut self) {
         self.cells.clear();
         self.columns.iter_mut().for_each(Vec::clear);
+        self.quote_cells.clear();
         self.traded_in_won = false;
+    }
+
+    pub(super) fn push_quote_cell(&mut self, cell: QuoteCell) {
+        self.quote_cells.push(cell);
+    }
+
+    pub(super) fn quote_cell_at(&self, index: usize) -> QuoteCell {
+        self.quote_cells.get(index).copied().unwrap_or(QuoteCell::EMPTY)
     }
 
     pub(super) fn set_traded_in_won(&mut self, in_won: bool) {

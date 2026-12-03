@@ -486,3 +486,93 @@ test("nextMinuteConfirm은 장마감 동시호가 걸쳐 있는 봉과 60분봉 
   });
   expect(nextMinuteConfirm({ session: "closed", periods: [{ period: "15m", barStart: sec("15:15"), confirmed: true }] }, "2026-12-03", "confirmed", ms("15:31:15") / 1000)).toBeNull();
 });
+
+test("호가벽 도달과 호가 총잔량 우위 문장과 필요 봉 수를 생성한다", () => {
+  expect(
+    conditionSentence({
+      kind: "quote_wall",
+      period: "5m",
+      recentBars: 1,
+      side: "ask",
+      basis: "same",
+      test: "fresh_reach",
+      minWallWon: 100_000_000,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 고가가 매도 최대 잔량 가격(1억 원 이상)에 다가와 도달한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_wall",
+      period: "15m",
+      recentBars: 3,
+      side: "bid",
+      basis: "previous",
+      test: "break",
+      minWallWon: null,
+    }),
+  ).toBe("15분봉 최근 3봉 이내 저가가 직전 봉 매수 최대 잔량 가격을 돌파한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_wall",
+      period: "1m",
+      recentBars: 2,
+      side: "ask",
+      basis: "same",
+      test: "reach",
+      minWallWon: 50_000_000,
+    }),
+  ).toBe("1분봉 최근 2봉 이내 고가가 매도 최대 잔량 가격(0.5억 원 이상)에 도달한 봉이 있다");
+
+  expect(
+    conditionSentence({
+      kind: "quote_totals",
+      period: "5m",
+      recentBars: 1,
+      mode: "buy_dominant",
+      minRatio: null,
+      minTotalWon: null,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가 총잔량이 매수 우위인 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_totals",
+      period: "5m",
+      recentBars: 2,
+      mode: "sell_dominant",
+      minRatio: 2,
+      minTotalWon: 1_000_000_000,
+    }),
+  ).toBe("5분봉 최근 2봉 이내 호가 총잔량이 매도 우위(2배 이상 · 총잔량 10억 원 이상)인 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_totals",
+      period: "3m",
+      recentBars: 1,
+      mode: "to_buy",
+      minRatio: 1.5,
+      minTotalWon: null,
+    }),
+  ).toBe("3분봉 최근 1봉 이내 호가 총잔량이 매도 우위에서 매수 우위(1.5배 이상)로 전환한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_totals",
+      period: "5m",
+      recentBars: 1,
+      mode: "to_sell",
+      minRatio: null,
+      minTotalWon: 500_000_000,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가 총잔량이 매수 우위에서 매도 우위(총잔량 5억 원 이상)로 전환한 봉이 있다");
+
+  expect(
+    conditionNeededBars({ kind: "quote_wall", period: "5m", recentBars: 3, side: "ask", basis: "same", test: "fresh_reach", minWallWon: null }),
+  ).toBe(3);
+  expect(
+    conditionNeededBars({ kind: "quote_wall", period: "5m", recentBars: 3, side: "ask", basis: "previous", test: "fresh_reach", minWallWon: null }),
+  ).toBe(4);
+  expect(
+    conditionNeededBars({ kind: "quote_totals", period: "5m", recentBars: 2, mode: "buy_dominant", minRatio: null, minTotalWon: null }),
+  ).toBe(2);
+  expect(
+    conditionNeededBars({ kind: "quote_totals", period: "5m", recentBars: 2, mode: "to_buy", minRatio: 1.5, minTotalWon: null }),
+  ).toBe(3);
+});

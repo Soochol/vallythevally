@@ -28,6 +28,8 @@ import {
   formatPendingSample,
   hasCalendarConditions,
   hasMinuteConditions,
+  hasQuoteTotalsConditions,
+  hasQuoteWallConditions,
   isUpdating,
   kstDateFromUnix,
   MINUTE_SESSION_LABEL,
@@ -40,6 +42,7 @@ import {
   progressPercent,
   progressText,
   PUBLIC_UPDATE_TOOLTIP,
+  quoteWatermarkBadge,
   type RunBlock,
   runBlock,
   SCREENER_QUICK_PRESETS,
@@ -254,13 +257,15 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
   const minuteSyncFor = useCallback((code: SymbolCode): MinuteOpenSync | undefined => {
     const period = screen ? firstMinutePeriod(screen) : null;
-    if (!period) return undefined;
+    if (!period || !screen) return undefined;
+    const quoteTotalsShares = hasQuoteTotalsConditions(screen) || undefined;
+    const venue = hasQuoteWallConditions(screen) || quoteTotalsShares ? "krx" : undefined;
     const matched = result?.rows.find((row) => row.symbol === code);
     if (matched?.matchedAt !== undefined && result) {
       const matchedDay = kstDateFromUnix(matched.matchedAt);
-      return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null };
+      return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null, venue, quoteTotalsShares };
     }
-    return { period, jumpDate: null };
+    return { period, jumpDate: null, venue, quoteTotalsShares };
   }, [screen, result]);
   const select = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
@@ -1022,6 +1027,11 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
               {minutePeriodBadge(item, minuteBasis.session, result.asOf)}
             </span>
           ))}
+          {minuteBasis.quoteWatermark !== undefined && (
+            <span data-quote-watermark className="text-text-3">
+              {quoteWatermarkBadge(minuteBasis.quoteWatermark, result.asOf)}
+            </span>
+          )}
           {minuteUncovered > 0 && (
             <span className="text-text-3">분봉 미수집 {count(minuteUncovered)}종목</span>
           )}

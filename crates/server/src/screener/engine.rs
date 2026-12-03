@@ -14,9 +14,9 @@ use super::line::{Cell, Kind, Line};
 #[cfg(test)]
 use super::line::Series;
 use super::minute::fold::{StockMinuteSlices, evaluate_uncached};
-use super::minute::MinuteContext;
+use super::minute::{ClosedEditionVersion, MinuteContext};
 #[cfg(test)]
-use super::minute::{is_today_bar_confirmed, today_midnight_unix};
+use super::minute::{is_today_bar_confirmed_with_quotes, today_midnight_unix};
 use super::period::{CalendarPeriod, MinutePeriod};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
@@ -661,7 +661,10 @@ fn matched(
                         .collect();
                     let candidates: Vec<Option<Cell>> = match closed {
                         Some(ed) => {
-                            let (key, fold) = ed.fold_cache().get_or_create(edition.generation(), ctx.today, line, edition.stocks.len());
+                            let quote_hash = ctx
+                                .closed_quotes_for(period)
+                                .map_or(0, |bundle| closed_version_hash(&bundle.version));
+                            let (key, fold) = ed.fold_cache().get_or_create(edition.generation(), ctx.today, quote_hash, line, edition.stocks.len());
                             let res = fold.evaluate_batch(line, &requests, &mut preview_buf);
                             ed.fold_cache().record_bytes(&key, &fold);
                             res
@@ -709,6 +712,24 @@ fn matched(
         })
         .collect();
     Ok(Matches { hits, standings })
+}
+
+fn closed_version_hash(version: &ClosedEditionVersion) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mix = |h: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    mix(&mut hash, &(version.days.len() as u64).to_le_bytes());
+    for stamp in &version.days {
+        mix(&mut hash, stamp.date.yyyymmdd().as_bytes());
+        mix(&mut hash, &stamp.written_at.to_le_bytes());
+        mix(&mut hash, &stamp.stock_count.to_le_bytes());
+        mix(&mut hash, &stamp.bar_count.to_le_bytes());
+    }
+    hash
 }
 
 fn merge_standing(current: Standing, next: Standing) -> Standing {
@@ -829,6 +850,7 @@ fn fill_minute_series(edition: &Edition, ctx: &MinuteContext, period: MinutePeri
     series.set_traded_in_won(true);
     let cutoff_unix = edition.minute_cutoff(&stock.code).map(today_midnight_unix);
     let today_midnight = today_midnight_unix(ctx.today);
+    let closed_quotes = ctx.closed_quotes_for(period);
     if let Some(closed) = ctx.closed_for(period)
         && let Some(range) = closed.range(&stock.code)
     {
@@ -841,12 +863,43 @@ fn fill_minute_series(edition: &Edition, ctx: &MinuteContext, period: MinutePeri
             for &field in columns {
                 closed.append_column(field, sub.clone(), series.column_mut(field));
             }
+            if ctx.requires_quotes {
+                let peaks = closed_quotes.and_then(|q| q.peaks.as_deref());
+                let totals = closed_quotes.and_then(|q| q.totals.as_deref());
+                for idx in sub {
+                    let (ask_price_won, ask_qty, bid_price_won, bid_qty) = match peaks {
+                        Some(p) => (p.ask_price_won[idx], p.ask_qty[idx], p.bid_price_won[idx], p.bid_qty[idx]),
+                        None => (0, 0, 0, 0),
+                    };
+                    let (tot_ask, tot_bid) = match totals {
+                        Some(t) => (t.tot_ask[idx], t.tot_bid[idx]),
+                        None => (0, 0),
+                    };
+                    series.push_quote_cell(crate::shared_data::QuoteCell {
+                        ask_price_won,
+                        ask_qty,
+                        bid_price_won,
+                        bid_qty,
+                        tot_ask,
+                        tot_bid,
+                    });
+                }
+            }
         }
     }
     if ctx.include_today_bars() {
         let bars = ctx.live.bars(&stock.code, period.index());
+        let quote_watermark = ctx.quote_watermark_minute();
+        let today_quotes = ctx
+            .quote_live
+            .as_ref()
+            .filter(|q| q.day == Some(ctx.today))
+            .and_then(|q| q.stocks.get(&stock.code));
+        let include_current = ctx.mode == MinuteBarMode::Current;
         for bar in bars {
-            if ctx.mode == MinuteBarMode::Confirmed && !is_today_bar_confirmed(ctx.today, bar.minute, period, ctx.now) {
+            if ctx.mode == MinuteBarMode::Confirmed
+                && !is_today_bar_confirmed_with_quotes(ctx.today, bar.minute, period, ctx.now, quote_watermark, ctx.requires_quotes)
+            {
                 break;
             }
             let start = today_midnight + i64::from(bar.minute) * 60;
@@ -864,6 +917,12 @@ fn fill_minute_series(edition: &Edition, ctx: &MinuteContext, period: MinutePeri
                     BarField::TradedValue => u128::from(bar.value_won),
                 };
                 series.column_mut(field).push(value);
+            }
+            if ctx.requires_quotes {
+                let cell = today_quotes.map_or(crate::shared_data::QuoteCell::EMPTY, |q| {
+                    q.cell_at(period.index(), bar.minute, include_current)
+                });
+                series.push_quote_cell(cell);
             }
         }
     }
@@ -932,14 +991,21 @@ mod tests {
     use indicators::MaMethod;
 
     use super::*;
-    use crate::api::{BollingerBand, BollingerTest, Direction, Extreme, IchimokuTest, MaOrder, MacdTest, Market, MinuteSession, PriceField, RecentBars, RsiTest, ScreenPeriod, ScreenerMinuteBasis, Side, StochasticTest};
+    use crate::api::{
+        BollingerBand, BollingerTest, Direction, Extreme, IchimokuTest, MaOrder, MacdTest, Market, MinuteSession, PriceField,
+        QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest, RecentBars, RsiTest, ScreenPeriod, ScreenerMinuteBasis,
+        Side, StochasticTest,
+    };
     use crate::kiwoom::wire::{MillionWon, ScreenerListing};
     use crate::screener::exact::Decimal;
     use crate::screener::indicator::Indicator;
     use crate::screener::line::Kind;
-    use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars};
+    use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider, QuoteColumnNeeds};
     use crate::screener::store::{DayBar, Write};
-    use crate::shared_data::{MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue};
+    use crate::shared_data::{
+        ClosedMinutePeriod, CurrentQuoteCellEntry, MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue, QuoteCell, QuoteCellBook,
+        aggregate_quote_day,
+    };
 
     struct Rng(u64);
 
@@ -1349,7 +1415,10 @@ mod tests {
                     today,
                     live: live.clone(),
                     closed: closed_editions.clone(),
-                    basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![] },
+                    requires_quotes: false,
+                    quote_live: None,
+                    closed_quotes: Vec::new(),
+                    basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
                 };
                 for period in test_periods {
                     for recent in [1, 2, 5, 20] {
@@ -1376,5 +1445,283 @@ mod tests {
                 assert_matches_oracle(&edition, &calendars, &min_first, &judged, (today, true), Some(&ctx), &format!("min_first step={step_idx} mode={mode:?}"));
             }
         }
+    }
+
+    #[test]
+    fn folded_minute_quote_wall_and_totals_match_full_series_oracle_and_edge_cases() {
+        let all_days = open_days(KstDate::new(2026, 2, 2).unwrap(), 10);
+        let stored_days = &all_days[..9];
+        let prev = *stored_days.last().unwrap();
+        let today = all_days[9];
+        let (_dir, edition, _) = build_market_edition(stored_days, 123);
+        let calendars = Calendars::for_edition(&edition, Some(today));
+
+        let stocks: Vec<Stock<'_>> = edition
+            .stocks
+            .iter()
+            .enumerate()
+            .map(|(stored, s)| Stock {
+                stored,
+                code: s.code,
+                name: &s.name,
+                excludable_as: s.excludable_as,
+                listed_on: s.listed_on,
+                listed_shares: s.listed_shares,
+                complete: s.complete,
+                first_stored_day: s.first_day,
+                on_last_day: s.on_last_day,
+                refetch: s.refetch,
+                today: None,
+            })
+            .collect();
+        let judged: Vec<&Stock<'_>> = stocks.iter().collect();
+
+        let prev_midnight = KstTime::from_kst_civil(prev, TimeOfDay::MIDNIGHT).unix();
+        let closed_bars: Vec<ClosedStockBars> = edition
+            .stocks
+            .iter()
+            .enumerate()
+            .map(|(idx, s)| {
+                let starts = vec![prev_midnight + 15 * 3600 + 10 * 60, prev_midnight + 15 * 3600 + 15 * 60];
+                let base = 10_000_u32 + (idx as u32) * 100;
+                ClosedStockBars {
+                    code: s.code,
+                    bar_starts: starts,
+                    open_won: vec![base, base],
+                    high_won: vec![base + 300, base + 400],
+                    low_won: vec![base - 300, base - 200],
+                    close_won: vec![base + 100, base + 200],
+                    volume: vec![1_000, 1_000],
+                    value_won: vec![u64::from(base + 100) * 1_000, u64::from(base + 200) * 1_000],
+                }
+            })
+            .collect();
+        let closed_ed = Arc::new(ClosedPeriodEdition::from_stocks(MinutePeriod::M5, Some(prev), closed_bars));
+
+        let mut prev_quote_map = BTreeMap::new();
+        for (idx, s) in edition.stocks.iter().enumerate() {
+            let mut m = BTreeMap::new();
+            let base = 10_000_u32 + (idx as u32) * 100;
+            m.insert(
+                15 * 60 + 10,
+                QuoteCell {
+                    ask_price_won: base + 250,
+                    ask_qty: 20_000,
+                    bid_price_won: base - 250,
+                    bid_qty: 20_000,
+                    tot_ask: 80_000,
+                    tot_bid: 20_000,
+                },
+            );
+            m.insert(
+                15 * 60 + 15,
+                QuoteCell {
+                    ask_price_won: base + 350,
+                    ask_qty: 20_000,
+                    bid_price_won: base - 150,
+                    bid_qty: 20_000,
+                    tot_ask: 90_000,
+                    tot_bid: 20_000,
+                },
+            );
+            prev_quote_map.insert(s.code.as_str().to_owned(), m);
+        }
+        let qday = aggregate_quote_day(prev, ClosedMinutePeriod::M5, &prev_quote_map, 1_700_000_001);
+        let qprovider = MemoryClosedProvider::default().with_quote_days(MinutePeriod::M5, vec![qday]);
+        let closed_bundle = closed_ed
+            .load_quote_columns(&qprovider, today, QuoteColumnNeeds { peaks: true, totals: true })
+            .unwrap();
+
+        let mk_bar = |sym: &str, m: u16, o: f64, h: f64, l: f64, c: f64| MinuteBar {
+            symbol: sym.to_owned(),
+            instrument: MinuteInstrument::Stock,
+            venue: Some(MinuteVenue::Krx),
+            minute: m,
+            open: o,
+            high: h,
+            low: l,
+            close: c,
+            volume: 500,
+            value: (c as i64) * 500,
+            trades: 5,
+            first_sec: u32::from(m) * 60,
+            last_sec: u32::from(m) * 60 + 40,
+        };
+
+        let mut bar_entries = Vec::new();
+        let mut quote_entries = Vec::new();
+        let mut current_overrides = Vec::new();
+        for (idx, s) in edition.stocks.iter().enumerate() {
+            let sym = s.code.as_str();
+            let base = 10_000_u32 + (idx as u32) * 100;
+            let mut bm = BTreeMap::new();
+            let mut qm = BTreeMap::new();
+
+            match idx % 5 {
+                0 => {
+                    bm.insert(9 * 60, mk_bar(sym, 9 * 60, f64::from(base), f64::from(base + 500), f64::from(base - 100), f64::from(base + 200)));
+                    bm.insert(9 * 60 + 5, mk_bar(sym, 9 * 60 + 5, f64::from(base + 200), f64::from(base + 300), f64::from(base + 100), f64::from(base + 250)));
+                    bm.insert(9 * 60 + 10, mk_bar(sym, 9 * 60 + 10, f64::from(base + 250), f64::from(base + 600), f64::from(base + 200), f64::from(base + 550)));
+                    bm.insert(9 * 60 + 15, mk_bar(sym, 9 * 60 + 15, f64::from(base + 550), f64::from(base + 700), f64::from(base + 500), f64::from(base + 650)));
+                    qm.insert(9 * 60, QuoteCell { ask_price_won: base + 400, ask_qty: 20_000, bid_price_won: base - 200, bid_qty: 20_000, tot_ask: 100_000, tot_bid: 30_000 });
+                    qm.insert(9 * 60 + 5, QuoteCell { ask_price_won: 0, ask_qty: 0, bid_price_won: 0, bid_qty: 0, tot_ask: 50_000, tot_bid: 50_000 });
+                    qm.insert(9 * 60 + 10, QuoteCell { ask_price_won: base + 550, ask_qty: 5_000, bid_price_won: base + 150, bid_qty: 20_000, tot_ask: 30_000, tot_bid: 90_000 });
+                    current_overrides.push((
+                        s.code,
+                        CurrentQuoteCellEntry::new(
+                            9 * 60 + 15,
+                            9 * 3600 + 15 * 60 + 30,
+                            QuoteCell {
+                                ask_price_won: base + 600,
+                                ask_qty: 30_000,
+                                bid_price_won: base + 450,
+                                bid_qty: 30_000,
+                                tot_ask: 120_000,
+                                tot_bid: 20_000,
+                            },
+                        ),
+                    ));
+                }
+                1 => {
+                    bm.insert(9 * 60, mk_bar(sym, 9 * 60, f64::from(base + 400), f64::from(base + 500), f64::from(base + 300), f64::from(base + 350)));
+                    bm.insert(9 * 60 + 5, mk_bar(sym, 9 * 60 + 5, f64::from(base + 350), f64::from(base + 400), f64::from(base - 300), f64::from(base - 200)));
+                    bm.insert(9 * 60 + 10, mk_bar(sym, 9 * 60 + 10, f64::from(base - 200), f64::from(base - 100), f64::from(base - 400), f64::from(base - 350)));
+                    qm.insert(9 * 60, QuoteCell { ask_price_won: base + 400, ask_qty: 30_000, bid_price_won: base - 200, bid_qty: 30_000, tot_ask: 0, tot_bid: 100_000 });
+                    qm.insert(9 * 60 + 5, QuoteCell { ask_price_won: base + 500, ask_qty: 30_000, bid_price_won: base - 250, bid_qty: 30_000, tot_ask: 0, tot_bid: 0 });
+                    qm.insert(9 * 60 + 10, QuoteCell { ask_price_won: base + 100, ask_qty: 30_000, bid_price_won: base - 350, bid_qty: 30_000, tot_ask: 80_000, tot_bid: 20_000 });
+                }
+                2 => {
+                    bm.insert(9 * 60, mk_bar(sym, 9 * 60, f64::from(base), f64::from(base + 100), f64::from(base - 100), f64::from(base)));
+                    bm.insert(15 * 60 + 30, mk_bar(sym, 15 * 60 + 30, f64::from(base), f64::from(base + 500), f64::from(base - 500), f64::from(base + 100)));
+                    qm.insert(9 * 60, QuoteCell::EMPTY);
+                }
+                3 => {
+                    bm.insert(9 * 60, mk_bar(sym, 9 * 60, f64::from(base), f64::from(base + 200), f64::from(base - 200), f64::from(base + 50)));
+                    bm.insert(9 * 60 + 5, mk_bar(sym, 9 * 60 + 5, f64::from(base + 50), f64::from(base + 250), f64::from(base - 100), f64::from(base + 100)));
+                    qm.insert(9 * 60, QuoteCell { ask_price_won: base + 150, ask_qty: 500, bid_price_won: base - 150, bid_qty: 500, tot_ask: 10_000, tot_bid: 12_000 });
+                    qm.insert(9 * 60 + 5, QuoteCell { ask_price_won: base + 200, ask_qty: 20_000, bid_price_won: base - 150, bid_qty: 20_000, tot_ask: 30_000, tot_bid: 10_000 });
+                }
+                _ => {
+                    bm.insert(9 * 60, mk_bar(sym, 9 * 60, f64::from(base), f64::from(base + 100), f64::from(base - 100), f64::from(base)));
+                    qm.insert(9 * 60, QuoteCell { ask_price_won: base + 300, ask_qty: 30_000, bid_price_won: base - 300, bid_qty: 30_000, tot_ask: 10_000, tot_bid: 50_000 });
+                }
+            }
+            bar_entries.push((s.code, bm));
+            quote_entries.push((s.code, qm));
+        }
+
+        let bar_book = MinuteBook::new();
+        bar_book.publish_krx_bars(today, bar_entries);
+        let live_bars = bar_book.krx_snapshot();
+
+        let quote_book = QuoteCellBook::new();
+        quote_book.publish_cells_with_current(today, Some(9 * 60 + 15), quote_entries, current_overrides);
+        let live_quotes = quote_book.snapshot();
+
+        let quote_lines = vec![
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteWall { side: QuoteWallSide::Ask, basis: QuoteWallBasis::Same, test: QuoteWallTest::FreshReach, min_wall_won: Some(100_000_000) } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteWall { side: QuoteWallSide::Ask, basis: QuoteWallBasis::Same, test: QuoteWallTest::Reach, min_wall_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteWall { side: QuoteWallSide::Ask, basis: QuoteWallBasis::Previous, test: QuoteWallTest::Break, min_wall_won: Some(100_000_000) } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::QuoteWall { side: QuoteWallSide::Bid, basis: QuoteWallBasis::Same, test: QuoteWallTest::FreshReach, min_wall_won: Some(100_000_000) } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(3).unwrap(), kind: Kind::QuoteWall { side: QuoteWallSide::Bid, basis: QuoteWallBasis::Previous, test: QuoteWallTest::Reach, min_wall_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::BuyDominant, min_ratio: None, min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::BuyDominant, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: Some(1_000_000_000) } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::SellDominant, min_ratio: Some(Decimal::of(2.0).unwrap()), min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToBuy, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToSell, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None } },
+        ];
+
+        for (step_idx, tod) in [
+            TimeOfDay::hms(9, 5, 15).unwrap(),
+            TimeOfDay::hms(9, 10, 15).unwrap(),
+            TimeOfDay::hms(9, 15, 15).unwrap(),
+            TimeOfDay::hms(15, 35, 0).unwrap(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let now = KstTime::from_kst_civil(today, tod);
+            for mode in [MinuteBarMode::Confirmed, MinuteBarMode::Current] {
+                let ctx = MinuteContext {
+                    session: MinuteSession::Open,
+                    mode,
+                    now,
+                    today,
+                    live: live_bars.clone(),
+                    closed: vec![(MinutePeriod::M5, closed_ed.clone())],
+                    requires_quotes: true,
+                    quote_live: Some(live_quotes.clone()),
+                    closed_quotes: vec![(MinutePeriod::M5, closed_bundle.clone())],
+                    basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
+                };
+                for (line_idx, line) in quote_lines.iter().enumerate() {
+                    assert_matches_oracle(
+                        &edition,
+                        &calendars,
+                        std::slice::from_ref(line),
+                        &judged,
+                        (today, true),
+                        Some(&ctx),
+                        &format!("quote step={step_idx} mode={mode:?} line={line_idx}"),
+                    );
+                }
+            }
+        }
+
+        let ctx_first_bar = MinuteContext {
+            session: MinuteSession::Open,
+            mode: MinuteBarMode::Confirmed,
+            now: KstTime::from_kst_civil(today, TimeOfDay::hms(9, 5, 15).unwrap()),
+            today,
+            live: live_bars.clone(),
+            closed: vec![(MinutePeriod::M5, closed_ed.clone())],
+            requires_quotes: true,
+            quote_live: Some(live_quotes.clone()),
+            closed_quotes: vec![(MinutePeriod::M5, closed_bundle.clone())],
+            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
+        };
+        let to_buy = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToBuy, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None },
+        };
+        let same_day_only = matched(&edition, &calendars, &[to_buy], &judged, today, true, Some(&ctx_first_bar)).unwrap();
+        assert!(same_day_only.hits.is_empty(), "전일 매도 우위에서 당일 첫 봉 매수 우위로 바뀌어도 당일 전환으로 치지 않는다");
+
+        let upper_limit_buy = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteTotals { mode: QuoteTotalsMode::BuyDominant, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None },
+        };
+        let upper_res = matched(&edition, &calendars, &[upper_limit_buy], &judged, today, true, Some(&ctx_first_bar)).unwrap();
+        assert!(upper_res.hits.iter().any(|(idx, _, _)| idx % 5 == 1), "tot_ask=0이고 tot_bid>0인 상한가 봉도 배수 필터를 통과한다");
+
+        let wall_same = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteWall { side: QuoteWallSide::Ask, basis: QuoteWallBasis::Same, test: QuoteWallTest::FreshReach, min_wall_won: Some(100_000_000) },
+        };
+        let wall_res = matched(&edition, &calendars, &[wall_same], &judged, today, true, Some(&ctx_first_bar)).unwrap();
+        assert!(!matches!(wall_res.standings[2], Standing::HistoryShort), "피크 없는 봉(P=0)은 HistoryShort가 아니라 거짓이다");
+
+        let ctx_915 = MinuteContext {
+            session: MinuteSession::Open,
+            mode: MinuteBarMode::Confirmed,
+            now: KstTime::from_kst_civil(today, TimeOfDay::hms(9, 15, 15).unwrap()),
+            today,
+            live: live_bars,
+            closed: vec![(MinutePeriod::M5, closed_ed)],
+            requires_quotes: true,
+            quote_live: Some(live_quotes),
+            closed_quotes: vec![(MinutePeriod::M5, closed_bundle)],
+            basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
+        };
+        let flip_skip = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToBuy, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None },
+        };
+        let flip_res = matched(&edition, &calendars, &[flip_skip], &judged, today, true, Some(&ctx_915)).unwrap();
+        assert!(flip_res.hits.iter().any(|(idx, _, _)| idx % 5 == 0), "중간 동률 중립 봉을 건너뛰어 09:00 매도 우위 -> 09:10 매수 우위 전환을 인정한다");
     }
 }

@@ -1042,3 +1042,421 @@ async fn ichimoku_cross_needed_bars_includes_displacement_in_validation_and_hist
     assert!(res.rows.is_empty());
     assert_eq!(res.excluded.history_short, 1);
 }
+
+#[tokio::test]
+async fn quote_wall_and_quote_totals_run_over_shared_data_with_watermark_current_and_stale_checks() {
+    use server::shared_data::{CurrentQuoteCellEntry, CurrentQuoteCells, LiveQuoteCellWriter, QuoteCell};
+
+    let days = last_open_days(4, day(2026, 12, 3));
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store_with_flat_stocks(dir.path(), &days[..days.len() - 1], &[("500001", 20_000), ("500002", 20_000)]);
+
+    let shared_dir = dir.path().join("shared");
+    let now_101015 = kst(today, 10, 10, 15);
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now_101015.unix(), now_101015.unix(), Vec::new()),
+        SnapshotBody {
+            closing: false,
+            requested: 2,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![
+                snapshot_row("500001", today, 20_600, now_101015.unix()),
+                snapshot_row("500002", today, 20_000, now_101015.unix()),
+            ],
+        },
+    )
+    .unwrap();
+
+    let bar_ohlc = |sym: &str, m: u16, o: f64, h: f64, l: f64, c: f64, last_sec: u32| MinuteBar {
+        symbol: sym.to_owned(),
+        instrument: MinuteInstrument::Stock,
+        venue: Some(MinuteVenue::Krx),
+        minute: m,
+        open: o,
+        high: h,
+        low: l,
+        close: c,
+        volume: 500,
+        value: (c as i64) * 500,
+        trades: 5,
+        first_sec: u32::from(m) * 60,
+        last_sec,
+    };
+
+    write_minute_feed(
+        &shared_dir,
+        today,
+        &[
+            bar_ohlc("500001", 10 * 60, 20_000.0, 20_200.0, 19_900.0, 20_100.0, 10 * 3600 + 290),
+            bar_ohlc("500001", 10 * 60 + 5, 20_100.0, 20_700.0, 20_050.0, 20_600.0, 10 * 3600 + 9 * 60 + 55),
+            bar_ohlc("500001", 10 * 60 + 10, 20_600.0, 21_200.0, 20_550.0, 21_100.0, 10 * 3600 + 10 * 60 + 10),
+            bar_ohlc("500002", 10 * 60, 20_000.0, 20_100.0, 19_900.0, 20_000.0, 10 * 3600 + 290),
+            bar_ohlc("500002", 10 * 60 + 5, 20_000.0, 20_100.0, 19_900.0, 20_000.0, 10 * 3600 + 9 * 60 + 55),
+        ],
+    );
+
+    let mut qwriter = LiveQuoteCellWriter::open(&shared_dir, &today.yyyymmdd(), "k1", now_101015.unix()).unwrap();
+    qwriter
+        .append_cell(
+            "500001",
+            10 * 60 + 4,
+            10 * 3600 + 4 * 60 + 59,
+            QuoteCell { ask_price_won: 20_500, ask_qty: 10_000, bid_price_won: 19_800, bid_qty: 10_000, tot_ask: 80_000, tot_bid: 20_000 },
+        )
+        .unwrap();
+    qwriter
+        .append_cell(
+            "500002",
+            10 * 60 + 4,
+            10 * 3600 + 4 * 60 + 59,
+            QuoteCell { ask_price_won: 20_500, ask_qty: 1_000, bid_price_won: 19_800, bid_qty: 1_000, tot_ask: 50_000, tot_bid: 50_000 },
+        )
+        .unwrap();
+    qwriter
+        .append_cell(
+            "500001",
+            10 * 60 + 8,
+            10 * 3600 + 8 * 60 + 59,
+            QuoteCell { ask_price_won: 20_500, ask_qty: 10_000, bid_price_won: 19_900, bid_qty: 10_000, tot_ask: 20_000, tot_bid: 80_000 },
+        )
+        .unwrap();
+    qwriter
+        .write_current(
+            &CurrentQuoteCells {
+                cells: BTreeMap::from([(
+                    "500001".to_owned(),
+                    CurrentQuoteCellEntry::new(
+                        10 * 60 + 10,
+                        10 * 3600 + 10 * 60 + 10,
+                        QuoteCell { ask_price_won: 21_000, ask_qty: 10_000, bid_price_won: 20_400, bid_qty: 10_000, tot_ask: 15_000, tot_bid: 90_000 },
+                    ),
+                )]),
+            },
+            now_101015.unix(),
+        )
+        .unwrap();
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let clock = Clock::frozen(now_101015);
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), clock.clone());
+    screener.read_shared_snapshots(shared_data.clone(), Duration::from_secs(120));
+
+    let wall_confirmed: Screen = serde_json::from_value(json!({
+        "id": "QW-CONF",
+        "name": "호가벽 확정",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "5m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    }))
+    .unwrap();
+    let wall_current: Screen = serde_json::from_value(json!({
+        "id": "QW-CURR",
+        "name": "호가벽 현재",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "current",
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "5m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    }))
+    .unwrap();
+    let totals_flip: Screen = serde_json::from_value(json!({
+        "id": "QT-FLIP",
+        "name": "총잔량 전환",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "quote_totals",
+            "period": "5m",
+            "recentBars": 1,
+            "mode": "to_buy",
+            "minRatio": 1.5,
+            "minTotalWon": null
+        }]
+    }))
+    .unwrap();
+
+    let lag_wall = screener.run_shared(&wall_confirmed).await.unwrap();
+    assert!(lag_wall.rows.is_empty(), "수위선 10:08이라 10:05 5분봉은 아직 확정되지 않았다");
+    assert_eq!(lag_wall.minute_basis.as_ref().and_then(|b| b.quote_watermark), Some(server::api::UnixSeconds(kst(today, 10, 8, 0).unix())));
+
+    let curr_wall = screener.run_shared(&wall_current).await.unwrap();
+    assert_eq!(curr_wall.rows.len(), 1);
+    assert_eq!(curr_wall.rows[0].symbol.0, "500001");
+    assert_eq!(curr_wall.rows[0].matched_at.map(|t| t.0), Some(kst(today, 10, 10, 0).unix()));
+
+    qwriter
+        .append_cell(
+            "500001",
+            10 * 60 + 9,
+            10 * 3600 + 9 * 60 + 59,
+            QuoteCell { ask_price_won: 20_500, ask_qty: 10_000, bid_price_won: 19_900, bid_qty: 10_000, tot_ask: 20_000, tot_bid: 80_000 },
+        )
+        .unwrap();
+    shared_data.poll_once(&shared_dir).await;
+
+    let ready_wall = screener.run_shared(&wall_confirmed).await.unwrap();
+    assert_eq!(ready_wall.rows.len(), 1);
+    assert_eq!(ready_wall.rows[0].symbol.0, "500001");
+    assert_eq!(ready_wall.rows[0].matched_at.map(|t| t.0), Some(kst(today, 10, 5, 0).unix()));
+    assert_eq!(ready_wall.minute_basis.as_ref().and_then(|b| b.quote_watermark), Some(server::api::UnixSeconds(kst(today, 10, 9, 0).unix())));
+
+    let ready_totals = screener.run_shared(&totals_flip).await.unwrap();
+    assert_eq!(ready_totals.rows.len(), 1);
+    assert_eq!(ready_totals.rows[0].symbol.0, "500001");
+    assert_eq!(ready_totals.rows[0].matched_at.map(|t| t.0), Some(kst(today, 10, 5, 0).unix()));
+
+    clock.jump(130);
+    let now_stale = clock.now().unix();
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now_stale, now_stale, Vec::new()),
+        SnapshotBody {
+            closing: false,
+            requested: 2,
+            missing: 0,
+            indices: vec![],
+            stocks: vec![
+                snapshot_row("500001", today, 20_600, now_stale),
+                snapshot_row("500002", today, 20_000, now_stale),
+            ],
+        },
+    )
+    .unwrap();
+    let mut fresh_mins = BTreeMap::new();
+    fresh_mins.insert(10 * 60 + 12, bar_ohlc("500001", 10 * 60 + 12, 20_600.0, 20_700.0, 20_500.0, 20_650.0, 10 * 3600 + 12 * 60 + 20));
+    shared_data.minutes.publish_krx_bars(today, [(StockCode::parse("500001").unwrap(), fresh_mins)]);
+    shared_data.poll_once(&shared_dir).await;
+
+    let stale_err = screener.run_shared(&wall_confirmed).await.unwrap_err();
+    let stale_resp = axum::response::IntoResponse::into_response(stale_err);
+    assert_eq!(stale_resp.status(), axum::http::StatusCode::CONFLICT);
+    let stale_bytes = http_body_util::BodyExt::collect(stale_resp.into_body()).await.unwrap().to_bytes();
+    let stale_json: Value = serde_json::from_slice(&stale_bytes).unwrap();
+    assert_eq!(stale_json["error"]["reason"], json!("stale_data"));
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_quote_minute_screen_over_4000_stocks_finishes_within_the_time_budget() {
+    let days = last_open_days(12, day(2026, 12, 3));
+    let stored_days = &days[..days.len() - 1];
+    let prev = *stored_days.last().unwrap();
+    let today = *days.last().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+
+    let stock_count = 4_000_usize;
+    let codes: Vec<StockCode> = (0..stock_count).map(|i| StockCode::parse(&format!("{:06}", 100_000 + i)).unwrap()).collect();
+    let listing: Vec<ScreenerListing> = codes
+        .iter()
+        .map(|&code| ScreenerListing {
+            code,
+            name: format!("종목{}", code.as_str()),
+            listed_on: Some(days[0]),
+            excludable_as: vec![],
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+        })
+        .collect();
+    store.replace_listing(&listing).unwrap();
+    store.extend_calendar(stored_days).unwrap();
+    let mk_daily = || {
+        stored_days
+            .iter()
+            .map(|&d| {
+                let p = Price::from_centi(20_000 * 100).unwrap();
+                DayBar { day: d, ohlcv: Ohlcv::try_new(p, p, p, p, Volume(1_000)).unwrap(), traded: MillionWon(20) }
+            })
+            .collect::<Vec<_>>()
+    };
+    let writes: Vec<Write> = codes.iter().map(|&code| Write::Replace { code, bars: mk_daily() }).collect();
+    store.write(&writes).unwrap();
+    store.set_last_day(prev).unwrap();
+
+    let now = kst(today, 10, 30, 15);
+    let shared_dir = dir.path().join("shared");
+    let snap_rows: Vec<SnapshotRow> = codes.iter().map(|c| snapshot_row(c.as_str(), today, 20_500, now.unix())).collect();
+    write_snapshot(
+        &shared_dir,
+        Header::new(DataKind::SnapshotKrx, today, now.unix(), now.unix(), Vec::new()),
+        SnapshotBody { closing: false, requested: stock_count as u32, missing: 0, indices: vec![], stocks: snap_rows },
+    )
+    .unwrap();
+
+    let shared_data = SharedData::new();
+    shared_data.enable(shared_dir.clone());
+    shared_data.poll_once(&shared_dir).await;
+
+    let mut live_bars = Vec::with_capacity(stock_count);
+    let mut live_quotes = Vec::with_capacity(stock_count);
+    for (idx, &code) in codes.iter().enumerate() {
+        let mut bm = BTreeMap::new();
+        let mut qm = BTreeMap::new();
+        for step in 0..18_u16 {
+            let m = 9 * 60 + step * 5;
+            let o = 20_000.0;
+            let h = if idx % 20 == 0 && step == 17 { 20_600.0 } else { 20_200.0 };
+            bm.insert(
+                m,
+                MinuteBar {
+                    symbol: code.as_str().to_owned(),
+                    instrument: MinuteInstrument::Stock,
+                    venue: Some(MinuteVenue::Krx),
+                    minute: m,
+                    open: o,
+                    high: h,
+                    low: 19_900.0,
+                    close: 20_100.0,
+                    volume: 500,
+                    value: 10_050_000,
+                    trades: 5,
+                    first_sec: u32::from(m) * 60,
+                    last_sec: u32::from(m) * 60 + 290,
+                },
+            );
+            qm.insert(
+                m,
+                server::shared_data::QuoteCell {
+                    ask_price_won: 20_500,
+                    ask_qty: 10_000,
+                    bid_price_won: 19_800,
+                    bid_qty: 10_000,
+                    tot_ask: if step % 2 == 0 { 80_000 } else { 20_000 },
+                    tot_bid: if step % 2 == 0 { 20_000 } else { 80_000 },
+                },
+            );
+        }
+        live_bars.push((code, bm));
+        live_quotes.push((code, qm));
+    }
+    shared_data.minutes.publish_krx_bars(today, live_bars);
+    shared_data.quote_cells.publish_cells(today, Some(10 * 60 + 30), live_quotes);
+
+    let closed_days = &stored_days[stored_days.len().saturating_sub(10)..];
+    let bars_per_day = 77_usize;
+    let total_closed = closed_days.len() * bars_per_day;
+    let closed_stocks: Vec<ClosedStockBars> = codes
+        .iter()
+        .map(|&code| {
+            let mut starts = Vec::with_capacity(total_closed);
+            for &d in closed_days {
+                let mid = KstTime::from_kst_civil(d, TimeOfDay::MIDNIGHT).unix();
+                for b in 0..bars_per_day {
+                    starts.push(mid + (9 * 60 + (b as i64) * 5) * 60);
+                }
+            }
+            ClosedStockBars {
+                code,
+                bar_starts: starts,
+                open_won: vec![20_000; total_closed],
+                high_won: vec![20_200; total_closed],
+                low_won: vec![19_800; total_closed],
+                close_won: vec![20_100; total_closed],
+                volume: vec![300; total_closed],
+                value_won: vec![6_030_000; total_closed],
+            }
+        })
+        .collect();
+    let closed_ed = ClosedPeriodEdition::from_stocks(MinutePeriod::M5, Some(prev), closed_stocks);
+
+    let mut qdays = Vec::with_capacity(closed_days.len());
+    for &d in closed_days {
+        let mut per_stock = BTreeMap::new();
+        for &code in &codes {
+            let mut qm = BTreeMap::new();
+            for b in 0..bars_per_day {
+                let m = 9 * 60 + (b as u16) * 5;
+                qm.insert(
+                    m,
+                    server::shared_data::QuoteCell {
+                        ask_price_won: 20_500,
+                        ask_qty: 10_000,
+                        bid_price_won: 19_800,
+                        bid_qty: 10_000,
+                        tot_ask: 50_000,
+                        tot_bid: 30_000,
+                    },
+                );
+            }
+            per_stock.insert(code.as_str().to_owned(), qm);
+        }
+        qdays.push(server::shared_data::aggregate_quote_day(d, server::shared_data::ClosedMinutePeriod::M5, &per_stock, now.unix()));
+    }
+
+    let provider = Arc::new(MemoryClosedProvider::default().with_edition(closed_ed).with_quote_days(MinutePeriod::M5, qdays));
+    let screener = server::shared_reads::shared_screener(store, Arc::new(server::symbols::SymbolDirectory::default()), Clock::frozen(now));
+    screener.read_shared_snapshots(shared_data, Duration::from_secs(120));
+    screener.set_closed_minute_provider(provider);
+
+    let wall_screen: Screen = serde_json::from_value(json!({
+        "id": "PERF-WALL",
+        "name": "4000종목 호가벽",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "5m",
+            "recentBars": 3,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    }))
+    .unwrap();
+    let totals_screen: Screen = serde_json::from_value(json!({
+        "id": "PERF-TOT",
+        "name": "4000종목 총잔량 전환",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "quote_totals",
+            "period": "5m",
+            "recentBars": 3,
+            "mode": "to_buy",
+            "minRatio": 1.5,
+            "minTotalWon": 100_000_000
+        }]
+    }))
+    .unwrap();
+
+    let t0 = std::time::Instant::now();
+    let wall_res = screener.run_shared(&wall_screen).await.unwrap();
+    let wall_cold_ms = t0.elapsed().as_millis();
+    assert_eq!(wall_res.rows.len(), 200);
+
+    let t1 = std::time::Instant::now();
+    let totals_res = screener.run_shared(&totals_screen).await.unwrap();
+    let totals_cold_ms = t1.elapsed().as_millis();
+    assert_eq!(totals_res.rows.len(), stock_count);
+
+    let t2 = std::time::Instant::now();
+    let wall_warm = screener.run_shared(&wall_screen).await.unwrap();
+    let wall_warm_ms = t2.elapsed().as_millis();
+    assert_eq!(wall_warm.rows.len(), 200);
+
+    println!("4000종목 5분봉 호가벽 cold={wall_cold_ms}ms warm={wall_warm_ms}ms / 총잔량전환 cold={totals_cold_ms}ms");
+    assert!(wall_cold_ms < 2_000, "호가벽 4000종목 cold 판정이 너무 느리다: {wall_cold_ms}ms");
+    assert!(totals_cold_ms < 2_000, "총잔량 4000종목 cold 판정이 너무 느리다: {totals_cold_ms}ms");
+}

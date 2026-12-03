@@ -5,6 +5,7 @@ mod micro_live;
 mod minute;
 pub mod minute_closed;
 pub mod quote_cell;
+mod quote_cell_book;
 mod quote_minutes;
 mod rankings;
 mod overview;
@@ -38,9 +39,10 @@ pub use quote_cell::{
     CurrentQuoteCellEntry, CurrentQuoteCells, LiveQuoteCellWriter, PEAK_COLUMNS_MASK, PeakColumns, QUOTE_CELL_CURRENT_FILE, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine,
     QuoteColumnGroup, SCREENER_QUOTE_MAX_MINUTE, TOTAL_COLUMNS_MASK, TotalColumns, aggregate_quote_cells, aggregate_quote_day, available_closed_quote_days, closed_quote_file_name,
     closed_quote_path, decode_quote_day, decode_quote_day_columns, encode_quote_day, extract_day_quote_cells, extract_screener_day_quote_cells, fold_quote_cell, live_quote_cell_current_path,
-    live_quote_cell_day_dir, live_quote_cell_feed_path, live_quote_cell_root, merge_minute_quote_cell, read_closed_quote_day, read_closed_quote_day_columns, read_closed_quote_period,
-    read_closed_quote_period_before, read_live_quote_cell_current, read_live_quote_cell_feed,
+    live_quote_cell_day_dir, live_quote_cell_feed_path, live_quote_cell_root, merge_minute_quote_cell, quote_period_stamps_before, read_closed_quote_day, read_closed_quote_day_columns,
+    read_closed_quote_day_stamp, read_closed_quote_period, read_closed_quote_period_before, read_live_quote_cell_current, read_live_quote_cell_feed,
 };
+pub use quote_cell_book::{KrxQuoteCellSnapshot, KrxStockQuoteCells, QuoteCellBook};
 pub use quote_minutes::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, CurrentQuotes, Ladder, LadderBandTotals, LevelQty, LiveQuoteWriter, QuoteDay, QuoteMinute, QuoteMinuteBuilder, SideBandTotals, VenueQuote, closed_day_dir, live_day_dir,
     live_quote_days_for_stock, live_quote_stock_keys, quote_days, read_closed_quotes_file, read_quote_day, write_closed_quotes,
@@ -195,6 +197,7 @@ pub struct SharedData {
     pub snapshot_nxt: Board<SnapshotBody>,
     pub symbols: Board<SymbolsBody>,
     pub minutes: MinuteBook,
+    pub quote_cells: QuoteCellBook,
     dir: OnceLock<PathBuf>,
     snapshot_stale_limit: OnceLock<Duration>,
     pub rankings: RankingsBoard,
@@ -217,6 +220,7 @@ impl SharedData {
             vi_events: Board::new(DataKind::ViEvents),
             market_overview: Board::new(DataKind::MarketOverview),
             minutes: MinuteBook::new(),
+            quote_cells: QuoteCellBook::new(),
             market_samples: SampleBoard::new(),
             daily_micro_stamp: DailyMicroStamp::new(),
             dir: OnceLock::new(),
@@ -247,8 +251,9 @@ impl SharedData {
             DataKind::SnapshotCombined => self.snapshot_combined.current().is_some(),
             DataKind::SnapshotNxt => self.snapshot_nxt.current().is_some(),
             DataKind::Minute => self.minutes.day().is_some(),
+            DataKind::QuoteCellLive => self.quote_cells.day().is_some(),
             DataKind::Rankings => self.rankings.current().is_some(),
-            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed | DataKind::QuoteCellLive => false,
+            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => false,
         }
     }
 
@@ -334,6 +339,7 @@ impl SharedData {
             data.symbols.poll(&dir);
             data.market_samples.poll(&dir);
             data.minutes.poll(&dir);
+            data.quote_cells.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
         })
         .await

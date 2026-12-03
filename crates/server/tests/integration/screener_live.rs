@@ -874,3 +874,117 @@ async fn minute_live_tracks_confirmed_and_current_modes_with_fold_cache_and_micr
     assert_eq!(bar_counts2.misses, bar_counts1.misses);
     assert_eq!(bar_counts2.hits, bar_counts1.hits + 1);
 }
+
+#[tokio::test]
+async fn live_minute_quote_screen_waits_for_watermark_and_leaves_non_quote_screen_cached() {
+    let site = LiveSite::start("20261106100515", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let day = KstDate::new(2026, 11, 6).unwrap();
+    let t0 = friday(10, 5, 15);
+    site.write_krx_snapshot(t0, t0 + 1, 130).await;
+
+    let samsung = StockCode::parse("005930").unwrap();
+    let hynix = StockCode::parse("000660").unwrap();
+    let bar_1m = |symbol: &str, minute: u16, open: f64, high: f64, low: f64, close: f64, last_sec: u32| MinuteBar {
+        symbol: symbol.to_owned(),
+        instrument: MinuteInstrument::Stock,
+        venue: Some(MinuteVenue::Krx),
+        minute,
+        open,
+        high,
+        low,
+        close,
+        volume: 100,
+        value: (close as i64) * 100,
+        trades: 1,
+        first_sec: u32::from(minute) * 60,
+        last_sec,
+    };
+
+    let mut s_bars = BTreeMap::new();
+    s_bars.insert(10 * 60, bar_1m("005930", 10 * 60, 10_000.0, 10_600.0, 9_900.0, 10_500.0, 10 * 3600 + 4 * 60 + 50));
+    let mut h_bars = BTreeMap::new();
+    h_bars.insert(10 * 60, bar_1m("000660", 10 * 60, 10_000.0, 10_100.0, 9_900.0, 10_050.0, 10 * 3600 + 4 * 60 + 50));
+    site.state.shared_data.minutes.publish_krx_bars(day, [(samsung, s_bars), (hynix, h_bars)]);
+
+    let mut s_quotes = BTreeMap::new();
+    s_quotes.insert(
+        10 * 60 + 3,
+        server::shared_data::QuoteCell {
+            ask_price_won: 10_500,
+            ask_qty: 20_000,
+            bid_price_won: 9_800,
+            bid_qty: 20_000,
+            tot_ask: 30_000,
+            tot_bid: 90_000,
+        },
+    );
+    site.state.shared_data.quote_cells.publish_cells(day, Some(10 * 60 + 4), [(samsung, s_quotes.clone())]);
+
+    let alice = site.login("alice").await;
+    let plain_minute = json!({
+        "id": "PLAIN-5M",
+        "name": "일반 5분봉",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "confirmed",
+        "conditions": [{"kind": "value_range", "period": "5m", "recentBars": 1, "field": "close", "min": 10_400.0, "max": null}]
+    });
+    let quote_wall = json!({
+        "id": "QWALL-5M",
+        "name": "호가벽 5분봉",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "confirmed",
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "5m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    });
+
+    let p1 = site.post_live(&alice, &plain_minute, None).await;
+    assert_eq!(p1.status, 200, "{}", p1.text());
+    let p1_body = p1.json();
+    assert_eq!(p1_body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert!(p1_body["result"]["minuteBasis"]["quoteWatermark"].is_null());
+    let plain_token = p1_body["token"].as_str().unwrap().to_owned();
+
+    let q1 = site.post_live(&alice, &quote_wall, None).await;
+    assert_eq!(q1.status, 200, "{}", q1.text());
+    let q1_body = q1.json();
+    assert_eq!(q1_body["cadence"], "minute_confirmed");
+    assert_eq!(q1_body["nextCheckAt"], json!(t0 + 2), "수위선 대기 중에는 2초 뒤 재확인한다");
+    assert_eq!(q1_body["result"]["rows"].as_array().unwrap().len(), 0);
+    let q_token = q1_body["token"].as_str().unwrap().to_owned();
+
+    s_quotes.insert(
+        10 * 60 + 4,
+        server::shared_data::QuoteCell {
+            ask_price_won: 10_500,
+            ask_qty: 20_000,
+            bid_price_won: 9_800,
+            bid_qty: 20_000,
+            tot_ask: 30_000,
+            tot_bid: 90_000,
+        },
+    );
+    site.state.shared_data.quote_cells.publish_cells(day, Some(10 * 60 + 5), [(samsung, s_quotes)]);
+
+    let p2 = site.post_live(&alice, &plain_minute, Some(&plain_token)).await;
+    assert_eq!(p2.status, 200, "{}", p2.text());
+    assert!(p2.json()["result"].is_null(), "호가 수위선 갱신은 일반 분봉 조건식 캐시를 깨지 않는다");
+
+    let q2 = site.post_live(&alice, &quote_wall, Some(&q_token)).await;
+    assert_eq!(q2.status, 200, "{}", q2.text());
+    let q2_body = q2.json();
+    assert_eq!(q2_body["nextCheckAt"], json!(friday(10, 10, 10)));
+    assert_eq!(q2_body["result"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(q2_body["result"]["rows"][0]["symbol"], "005930");
+    assert_eq!(q2_body["result"]["minuteBasis"]["quoteWatermark"], json!(friday(10, 4, 0)));
+}

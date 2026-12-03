@@ -12,16 +12,21 @@ interface Props {
   describedBy?: string;
   presets: readonly string[];
   period?: ScreenPeriod;
+  periodOptions?: readonly SelectOption<ScreenPeriod>[];
   onChange(value: string, period?: ScreenPeriod): void;
 }
 
-export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
-  ...MINUTE_PERIODS.map((value): SelectOption<ScreenPeriod> => ({
+export const MINUTE_PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = MINUTE_PERIODS.map(
+  (value): SelectOption<ScreenPeriod> => ({
     value,
     label: PERIOD_NAME[value],
     group: "분봉",
     hint: `${MINUTE_RETENTION[value].bars}봉 · ${MINUTE_RETENTION[value].days}일`,
-  })),
+  }),
+);
+
+export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
+  ...MINUTE_PERIOD_SELECT_OPTIONS,
   ...CALENDAR_PERIODS.map((value): SelectOption<ScreenPeriod> => ({
     value,
     label: PERIOD_NAME[value],
@@ -30,7 +35,7 @@ export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
   })),
 ];
 
-export function NumberToken({ label, meaning, value, error, describedBy, presets, period, onChange }: Props) {
+export function NumberToken({ label, meaning, value, error, describedBy, presets, period, periodOptions = PERIOD_SELECT_OPTIONS, onChange }: Props) {
   const token = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -59,7 +64,7 @@ export function NumberToken({ label, meaning, value, error, describedBy, presets
       }} />
     <Popover anchor={input} placement="bottom" focus={false} restoreFocus={false} role="dialog" aria-label={`${label} 자주 쓰는 값`} onClose={(reason) => settle(reason === "escape" ? null : draft, reason === "escape")} className="p-2">
       <div ref={pop} className="flex flex-col gap-2">
-      {period && <Select label="봉 주기" value={period} options={PERIOD_SELECT_OPTIONS} className="ui-field px-2" onChange={(next) => settle(draft, true, next)} />}
+      {period && <Select label="봉 주기" value={period} options={periodOptions} className="ui-field px-2" onChange={(next) => settle(draft, true, next)} />}
       {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map((preset) => <button key={preset} type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => settle(preset, true)}>{preset}{period ? UNIT[period] : ""}</button>)}</div>}
       <p className="text-xs text-text-2">Enter 적용 · Esc 취소</p>
       </div>
