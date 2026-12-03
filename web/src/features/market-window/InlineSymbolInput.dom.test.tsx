@@ -9,6 +9,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
+import { hasBlockingLayer } from "../overlay/topLayer";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -535,5 +536,41 @@ describe("InlineSymbolInput", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByTestId("chart-sym").hasAttribute("draggable")).toBe(false);
+  });
+
+  it("F2: 최근 본 종목 행을 활성 관심종목으로 드롭해 그룹이 바뀌고 dragend 없이 drop이 끝나도 팝오버와 topLayer가 즉시 정리된다", () => {
+    const client = createClient();
+    client.setQueryData(["symbol", "005930"], SAMSUNG);
+    client.setQueryData(["symbol", "000660"], HYNIX);
+    client.setQueryData(["symbol", "035420"], NAVER);
+    useWatchlistStore.setState({
+      lists: [{ id: "all", name: "관심", symbols: ["005930"], groups: [] }],
+    });
+    useUiStore.setState((s) => ({
+      prefs: { ...s.prefs, activeWatchlistId: "all", recentSymbols: ["035420"] },
+    }));
+
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    expect(hasBlockingLayer()).toBe(true);
+    const naverOption = screen.getByRole("option", { name: /NAVER/ });
+
+    const dataTransfer = { effectAllowed: "", setData: vi.fn(), setDragImage: vi.fn() };
+    fireEvent.dragStart(naverOption, { dataTransfer });
+    expect(screen.getByTestId("inline-symbol-popover").hasAttribute("data-dragging")).toBe(true);
+
+    act(() => {
+      useWatchlistStore.getState().add("all", "035420");
+      useSymbolDragStore.getState().end();
+    });
+
+    expect(screen.queryByTestId("inline-symbol-popover")).toBeNull();
+    expect(screen.queryByTestId("chart-sym-input")).toBeNull();
+    expect(hasBlockingLayer()).toBe(false);
   });
 });

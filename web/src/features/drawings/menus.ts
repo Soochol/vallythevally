@@ -43,6 +43,7 @@ function pastViewItems(
   barTime: number | null,
 ): MenuItem[] {
   if ((period !== "D" && !isIntraday(period)) || barTime === null) return [];
+  if (controllerFor(surface.cellId)?.isTickReplayActive() || surface.host.el?.dataset.tickReplay === "active") return [];
   const date = barKstDate(barTime);
   const today = barKstDate(nowSeconds());
   const inPastView = useJumpBadgeStore.getState().byCell[surface.cellId] !== undefined;

@@ -292,7 +292,7 @@
 .hm-list-add-input::-webkit-search-cancel-button { display: none; }
 .hm-list-add-close { display: inline-grid; place-items: center; width: var(--size-18); height: var(--size-18); border-radius: var(--r-s); color: var(--text-3); }
 .hm-list-add-close:hover { background: var(--hover); color: var(--text); }
-.hm-list-add-drop { position: absolute; top: calc(100% + var(--size-4)); right: 0; left: 0; z-index: 30; max-height: var(--size-240); overflow-y: auto; padding: var(--size-4); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); }
+.hm-list-add-drop { position: absolute; top: calc(100% + var(--size-4)); right: 0; left: 0; z-index: 15; max-height: var(--size-240); overflow-y: auto; padding: var(--size-4); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); }
 .hm-list-add-results { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .hm-list-add-results button { display: flex; align-items: center; gap: var(--size-6); width: 100%; height: var(--size-26); padding: 0 var(--size-6); border-radius: var(--r-s); text-align: left; font-size: var(--fs-s); }
 .hm-list-add-results button:hover:not(:disabled), .hm-list-add-results button:focus-visible { background: var(--hover); outline: none; }
@@ -339,13 +339,16 @@
 .hm-list-head-more, .hm-list-row-more { display: inline-grid; place-items: center; width: var(--touch-min); height: var(--touch-min); border-radius: var(--r-s); color: var(--text-2); }
 .hm-list-head-more:hover, .hm-list-row-more:hover { background: var(--hover); color: var(--text); }
 
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
   .hm-list-head-slot { display: inline-flex; gap: var(--size-4); }
   .hm-list-head-slot > * { grid-area: auto; }
   .hm-list-head:hover .hm-list-head-meta,
   .hm-list-head:focus-within .hm-list-head-meta { opacity: 1; }
   .hm-list-grip, .hm-list-head-actions, .hm-list-row-grip { opacity: 0.78; pointer-events: auto; }
   .hm-zoom-kbd { display: none; }
+  .hm-list-row { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); height: auto; min-height: var(--touch-min); }
+  .hm-list-row[data-variant="chip"] { grid-template-columns: var(--size-10) minmax(var(--size-54), 1fr) var(--size-60) var(--size-60) var(--size-54) var(--touch-min); }
+  .hm-zoom-cols { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); }
 }
 
 @media (width >= 56rem) {

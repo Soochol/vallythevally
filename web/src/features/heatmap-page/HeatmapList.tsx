@@ -5,7 +5,7 @@ import { useSymbolSearch } from "../../api/queries";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
-import { DESKTOP_QUERY, PHONE_QUERY, useMediaQuery } from "../../lib/media";
+import { DESKTOP_QUERY, PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode } from "../../lib/symbol";
 import { quoteBook } from "../../stores/realtime";
 import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIcon } from "../icons";
@@ -52,6 +52,7 @@ interface RowProps {
   leader?: boolean;
   sharePercent?: number | null;
   desktop?: boolean;
+  showMore?: boolean;
   dndEnabled: boolean;
   customSort: boolean;
   dragRef: RefObject<ListDrag | null>;
@@ -87,6 +88,7 @@ export const ListRow = memo(function ListRow({
   leader = false,
   sharePercent = null,
   desktop = true,
+  showMore = !desktop,
   dndEnabled,
   customSort,
   dragRef,
@@ -231,7 +233,7 @@ export const ListRow = memo(function ListRow({
             </span>
           </>
         )}
-        {!desktop && (
+        {showMore && (
           <button
             type="button"
             className="hm-list-row-more"
@@ -389,6 +391,7 @@ interface GroupProps {
   names: ReadonlyMap<SymbolCode, string>;
   themes: readonly ThemeChoice[];
   desktop: boolean;
+  showRowMore: boolean;
   dndEnabled: boolean;
   customSort: boolean;
   collapsed: boolean;
@@ -417,6 +420,7 @@ const ListGroup = memo(function ListGroup({
   names,
   themes,
   desktop,
+  showRowMore,
   dndEnabled,
   customSort,
   collapsed,
@@ -743,6 +747,7 @@ const ListGroup = memo(function ListGroup({
                   leader={row.code === leaderCode}
                   sharePercent={shareOf(row)}
                   desktop={desktop}
+                  showMore={showRowMore}
                   dndEnabled={dndEnabled}
                   customSort={customSort}
                   dragRef={dragRef}
@@ -794,6 +799,8 @@ const ListGroup = memo(function ListGroup({
 export function HeatmapList({ sections, settings, names, themes, query, edit, onZoom }: ListProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const phone = useMediaQuery(PHONE_QUERY);
+  const touch = useMediaQuery(TOUCH_QUERY);
+  const showRowMore = !desktop || touch;
   const groupsRef = useRef<HTMLDivElement>(null);
   const { w: listWidth } = useElementSize(groupsRef);
   const plan = planListColumns(listWidth, phone);
@@ -897,6 +904,7 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
                   names={names}
                   themes={themes}
                   desktop={desktop}
+                  showRowMore={showRowMore}
                   dndEnabled={!needle}
                   customSort={settings.sort === "custom"}
                   collapsed={collapsed.has(section.key)}

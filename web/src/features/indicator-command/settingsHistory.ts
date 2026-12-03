@@ -1,3 +1,4 @@
+import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
   applyPeriodSettings,
@@ -48,10 +49,103 @@ type Entry = PeriodEntry | CompareEntry | OhlcChangeEntry;
 
 export type UndoScope = { kind: "chart"; cellId: WindowId } | { kind: "workspace" } | { kind: "open" };
 
+interface CellSnapshot {
+  readonly period: Period;
+  readonly profile: PeriodProfile;
+  readonly periodSettings: PeriodChartSettings;
+  readonly compare: readonly SymbolCode[];
+  readonly showOhlcChange: boolean;
+}
+
+interface TransactionState {
+  readonly session: number;
+  readonly layoutId: string;
+  readonly before: ReadonlyMap<WindowId, CellSnapshot>;
+  settled: "commit" | "cancel" | null;
+  done: boolean;
+}
+
+export interface SettingsTransaction {
+  settle(mode: "commit" | "cancel"): void;
+  flush(): void;
+}
+
 const past: Entry[] = [];
 const future: Entry[] = [];
 const drawingDepths = new Map<WindowId, () => number>();
+const activeTransactions = new Set<TransactionState>();
+const settledTransactions = new Set<TransactionState>();
 let applying = false;
+let clockNow: () => number = () => performance.now();
+
+function finalizeTransaction(tx: TransactionState): void {
+  if (tx.done) return;
+  tx.done = true;
+  activeTransactions.delete(tx);
+  settledTransactions.delete(tx);
+  if (tx.settled !== "commit") return;
+  const state = useLayoutStore.getState();
+  if (state.session !== tx.session || state.layout.id !== tx.layoutId) return;
+  const now = clockNow();
+  for (const cell of chartWindows(state.layout)) {
+    const old = tx.before.get(cell.id);
+    if (old === undefined || old.period !== cell.period) continue;
+    const nextPeriod = extractPeriodSettings(cell.chartSettings);
+    if (!samePeriodSettings(old.periodSettings, nextPeriod)) {
+      recordPeriodChange(cell.id, old.profile, old.periodSettings, nextPeriod, now, false);
+    }
+    if (!sameCompare(old.compare, cell.chartSettings.compare)) {
+      recordCompareChange(cell.id, old.compare, cell.chartSettings.compare, now, false);
+    }
+    if (old.showOhlcChange !== cell.chartSettings.showOhlcChange) {
+      recordOhlcChange(cell.id, old.showOhlcChange, cell.chartSettings.showOhlcChange, now, false);
+    }
+  }
+}
+
+export function flushSettledSettingsTransactions(): void {
+  for (const tx of [...settledTransactions]) {
+    finalizeTransaction(tx);
+  }
+}
+
+export function beginSettingsTransaction(): SettingsTransaction {
+  flushSettledSettingsTransactions();
+  const state = useLayoutStore.getState();
+  const before = new Map<WindowId, CellSnapshot>(
+    chartWindows(state.layout).map((cell) => [
+      cell.id,
+      {
+        period: cell.period,
+        profile: periodProfileOf(cell.period),
+        periodSettings: extractPeriodSettings(cell.chartSettings),
+        compare: cell.chartSettings.compare,
+        showOhlcChange: cell.chartSettings.showOhlcChange,
+      },
+    ]),
+  );
+  const tx: TransactionState = {
+    session: state.session,
+    layoutId: state.layout.id,
+    before,
+    settled: null,
+    done: false,
+  };
+  activeTransactions.add(tx);
+  return {
+    settle(mode) {
+      if (tx.done) return;
+      tx.settled = mode;
+      settledTransactions.add(tx);
+      queueMicrotask(() => finalizeTransaction(tx));
+    },
+    flush() {
+      if (tx.done) return;
+      if (tx.settled === null) tx.settled = "commit";
+      finalizeTransaction(tx);
+    },
+  };
+}
 
 export function withoutSettingsHistory<T>(work: () => T): T {
   const prev = applying;
@@ -76,6 +170,9 @@ const marksNow = (): Marks => ({
 export function clearSettingsHistory(): void {
   past.length = 0;
   future.length = 0;
+  for (const tx of activeTransactions) tx.done = true;
+  activeTransactions.clear();
+  settledTransactions.clear();
 }
 
 export function clearPeriodSettingsHistory(profile: PeriodProfile): void {
@@ -89,39 +186,39 @@ export function clearPeriodSettingsHistory(profile: PeriodProfile): void {
 const sameCompare = (a: readonly SymbolCode[], b: readonly SymbolCode[]): boolean =>
   a.length === b.length && a.every((code, index) => code === b[index]);
 
-function recordPeriodChange(cellId: WindowId, profile: PeriodProfile, before: PeriodChartSettings, after: PeriodChartSettings, now: number): void {
+function recordPeriodChange(cellId: WindowId, profile: PeriodProfile, before: PeriodChartSettings, after: PeriodChartSettings, now: number, coalesce = true): void {
   future.length = 0;
   const top = past.at(-1);
-  if (top && top.kind === "period" && top.cellId === cellId && top.profile === profile && now - top.at < SETTINGS_COALESCE_MS) {
+  if (coalesce && top && top.kind === "period" && top.cellId === cellId && top.profile === profile && now - top.at < SETTINGS_COALESCE_MS) {
     top.after = after;
     top.at = now;
     return;
   }
-  past.push({ kind: "period", cellId, profile, before, after, at: now, marks: marksNow() });
+  past.push({ kind: "period", cellId, profile, before, after, at: coalesce ? now : 0, marks: marksNow() });
   if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
 }
 
-function recordCompareChange(cellId: WindowId, before: readonly SymbolCode[], after: readonly SymbolCode[], now: number): void {
+function recordCompareChange(cellId: WindowId, before: readonly SymbolCode[], after: readonly SymbolCode[], now: number, coalesce = true): void {
   future.length = 0;
   const top = past.at(-1);
-  if (top && top.kind === "compare" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
+  if (coalesce && top && top.kind === "compare" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
     top.after = after;
     top.at = now;
     return;
   }
-  past.push({ kind: "compare", cellId, before, after, at: now, marks: marksNow() });
+  past.push({ kind: "compare", cellId, before, after, at: coalesce ? now : 0, marks: marksNow() });
   if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
 }
 
-function recordOhlcChange(cellId: WindowId, before: boolean, after: boolean, now: number): void {
+function recordOhlcChange(cellId: WindowId, before: boolean, after: boolean, now: number, coalesce = true): void {
   future.length = 0;
   const top = past.at(-1);
-  if (top && top.kind === "ohlcChange" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
+  if (coalesce && top && top.kind === "ohlcChange" && top.cellId === cellId && now - top.at < SETTINGS_COALESCE_MS) {
     top.after = after;
     top.at = now;
     return;
   }
-  past.push({ kind: "ohlcChange", cellId, before, after, at: now, marks: marksNow() });
+  past.push({ kind: "ohlcChange", cellId, before, after, at: coalesce ? now : 0, marks: marksNow() });
   if (past.length > SETTINGS_HISTORY_LIMIT) past.shift();
 }
 
@@ -153,6 +250,7 @@ function applyEntry(entry: Entry, redo: boolean): "applied" | "missing" | "misma
 }
 
 export function undoChartSettings(scope: UndoScope, redo = false): boolean {
+  flushSettledSettingsTransactions();
   const from = redo ? future : past;
   for (let i = from.length - 1; i >= 0; i -= 1) {
     const entry = from[i]!;
@@ -169,10 +267,11 @@ export function undoChartSettings(scope: UndoScope, redo = false): boolean {
 }
 
 export function watchChartSettings(now: () => number = () => performance.now()): () => void {
+  clockNow = now;
   return useLayoutStore.subscribe((state, prev) => {
     if (state.layout === prev.layout) return;
     if (state.session !== prev.session || state.layout.id !== prev.layout.id) return clearSettingsHistory();
-    if (applying) return;
+    if (applying || activeTransactions.size > 0) return;
     const before = new Map(chartWindows(prev.layout).map((cell) => [cell.id, cell]));
     for (const cell of chartWindows(state.layout)) {
       const old = before.get(cell.id);
