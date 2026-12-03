@@ -1,5 +1,6 @@
 mod common;
 
+use std::net::IpAddr;
 use std::sync::Arc;
 
 use broker_gw::*;
@@ -7,7 +8,7 @@ use common::sealing::*;
 use common::*;
 use contract::Broker;
 use contract::envelope::{GatewayKeyCertificate, KeyBundle, RecipientKeyId, RootSignature, SealedEnvelope};
-use contract::gateway::{BrokerRefusal, ConnectRejected, ConnectReply, GatewayCall, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayServerMessage, KeysAccepted, LeaseUntil, RequestId};
+use contract::gateway::{BrokerRefusal, ConnectRejected, ConnectReply, EgressAssignment, GatewayCall, GatewayEgress, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayServerMessage, KeysAccepted, LeaseUntil, RequestId};
 use contract::ticket::{Audience, CellId};
 use futures_util::{SinkExt, StreamExt};
 use ring::rand::SystemRandom;
@@ -52,8 +53,12 @@ async fn start_with(socket: Arc<dyn AccountSocket>) -> Running {
 }
 
 async fn start_full(socket: Arc<dyn AccountSocket>, broker: SyntheticBroker) -> Running {
+    start_with_egress(socket, broker, Vec::new()).await
+}
+
+async fn start_with_egress(socket: Arc<dyn AccountSocket>, broker: SyntheticBroker, egress_ips: Vec<IpAddr>) -> Running {
     let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
-    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key) };
+    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key), egress_ips };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let gateway = Arc::new(Gateway::new(cell, broker, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed).with_account_socket(socket));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -83,6 +88,26 @@ async fn the_gateway_key_certificate_is_served_to_the_vault_origin() {
     assert_eq!(response.headers()["access-control-allow-origin"], VAULT);
     let served: GatewayKeyCertificate = response.json().await.unwrap();
     assert_eq!((served.recipient, served.public_key), (running.key.recipient(), running.key.public_key()));
+}
+
+#[tokio::test]
+async fn the_gateway_egress_route_serves_configured_ips_to_the_app_origin() {
+    let unconfigured = start().await;
+    let missing = unconfigured.http.get(format!("http://{}/v1/gateway-egress", unconfigured.base)).send().await.unwrap();
+    assert_eq!(missing.status(), 404);
+    assert_eq!(missing.headers()["access-control-allow-origin"], APP);
+    assert_eq!(missing.headers()["vary"], "Origin");
+
+    let ips = vec!["203.0.113.10".parse().unwrap(), "198.51.100.7".parse().unwrap()];
+    let configured = start_with_egress(Arc::new(NoAccountSocket), SyntheticBroker::default(), ips).await;
+    let response = configured.http.get(format!("http://{}/v1/gateway-egress", configured.base)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["access-control-allow-origin"], APP);
+    assert_eq!(response.headers()["vary"], "Origin");
+    let raw: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(raw, serde_json::json!({ "ips": ["203.0.113.10", "198.51.100.7"], "assignment": "register_all" }));
+    let decoded: GatewayEgress = serde_json::from_value(raw).unwrap();
+    assert_eq!(decoded, GatewayEgress { ips: vec!["203.0.113.10".to_owned(), "198.51.100.7".to_owned()], assignment: EgressAssignment::RegisterAll });
 }
 
 #[tokio::test]
@@ -321,7 +346,7 @@ async fn broker_token_refusals_map_to_categories_without_exposing_raw_codes() {
     let kis = Arc::new(common::synthetic::SyntheticKis::default());
     let transports = Transports { kiwoom: kiwoom.clone(), kis: kis.clone() };
     let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
-    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key) };
+    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key), egress_ips: Vec::new() };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let gateway = Arc::new(Gateway::new(cell, transports, GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -47,7 +47,7 @@ fn certificate(key: &GatewayKey) -> GatewayKeyCertificate {
 
 async fn start() -> Running {
     let key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
-    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key) };
+    let config = GatewayConfig { app_origin: APP.to_owned(), vault_origin: VAULT.to_owned(), ticket_key: signer().public_key(), certificate: certificate(&key), egress_ips: Vec::new() };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let gateway = Arc::new(Gateway::new(cell, SyntheticBroker::default(), GatewayKey::derive(RecipientKeyId(9), &[30; 32]), config, Fixed));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

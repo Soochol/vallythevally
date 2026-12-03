@@ -7,6 +7,7 @@
 | 경로 | 출처 | 내용 |
 |---|---|---|
 | `GET /v1/gateway-key` | 누구나(응답에 금고 출처 CORS) | 오프라인 루트 키가 서명한 `GatewayKeyCertificate`(수신 키 번호, P-256 공개키, 만료) |
+| `GET /v1/gateway-egress` | 누구나(응답에 앱 출처 CORS) | 셀의 출구 IP 목록 `GatewayEgress`(`TIKK_GW_EGRESS_IPS`, `assignment: "register_all"`). 설정이 비어 있으면 `404` |
 | `OPTIONS`, `POST /v1/keys` | 금고 출처만 | `Authorization: Bearer <gw 입장권>`, `application/octet-stream` 봉투, 32KB 이하. 성공이면 `KeysAccepted`, 실패면 `ConnectRejected` |
 | `GET /v1/gateway?ticket=` | 앱 출처만 | 계좌 WSS. 붙으면 `ConnectReply`, Actor가 없으면 `ConnectRejected{not_connected}` 뒤 `4404`로 닫는다. 그 뒤 `GatewayRequest` 텍스트를 받아 `GatewayServerMessage::Response`로 답한다. 형식이 틀리면 `1008`로 닫는다 |
 
