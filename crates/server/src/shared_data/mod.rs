@@ -11,6 +11,7 @@ mod symbols;
 mod themes;
 mod trade_minute;
 mod vi;
+mod whales;
 mod write;
 
 use std::path::{Path, PathBuf};
@@ -40,6 +41,10 @@ pub use symbols::{ListedRow, SymbolsBody, directory_of};
 pub use themes::{IntradayThemesBody, ThemeEntry, ThemesBody};
 pub use trade_minute::{TradeMinuteLine, read_trade_minute_file, trade_minute_path};
 pub use vi::{ViEventRow, ViEventsBody};
+pub use whales::{
+    KeyedWhaleRecord, WHALES_FOLDER, WHALE_MIN_AMOUNT_WON, WHALE_RETENTION_DAYS, WhaleDayPoll, WhaleDayTailer, WhaleLogCursor, WhaleLogPoll, WhaleLogRecord, WhaleLogSide, WhaleLogVenue,
+    WhaleLogWriter, list_whale_key_files, local_whale_log_path, prune_old_whale_dirs, prune_old_whale_files, read_whale_log_file, whale_log_path, whales_day_dir, whales_root_dir,
+};
 
 use domain::{Feed as DomainFeed, KstDate, KstTime, Venue};
 

@@ -20,6 +20,7 @@ mod symbols;
 pub mod trade_minute;
 mod usage;
 mod vi;
+pub mod whales;
 mod wire;
 
 pub use assignment::{AssignedJob, Assignment, AssignmentError, AssignmentPath, AssignmentStore, KeyOptions, Reload, SharedJobsCheck, SharedJobsOff, SharedJobsState};

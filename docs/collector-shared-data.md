@@ -116,6 +116,7 @@ TR 줄:
 | `minute` (1분봉) | `minute/<YYYYMMDD>/` | | `minute/<YYYYMMDD>/<키 이름>.jsonl` | `MinuteBar` |
 | `quoteMinutes` (분 호가) | `quote-minutes/<YYYYMMDD>/`, `quote-minutes-live/<YYYYMMDD>/` | `quote-minutes/<YYYYMMDD>/<종목>.json.gz`, `quote-minutes-live/<YYYYMMDD>/<키 이름>/_current.json` | `quote-minutes-live/<YYYYMMDD>/<키 이름>/<종목>.jsonl`, `_gaps.jsonl` | `ClosedQuotes`, `CurrentQuotes`, `QuoteMinute` |
 | `tradeMinute` (1분 체결) | `trade-minute/<YYYYMMDD>/` | | `trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl` | `TradeMinuteLine` |
+| 고래 체결 (`whales`) | `whales/<YYYYMMDD>/` | | `whales/<YYYYMMDD>/<키 이름>.jsonl` | `WhaleLogRecord` |
 | 종목 흐름 (`symbol-flow`) | `symbol-flow/<YYYYMMDD>/` | | `symbol-flow/<YYYYMMDD>/<타입>/<종목코드>/<키 이름>.flow`, `links/<키 이름>.jsonl` | `FlowDescription`, `FlowRow` |
 | `marketOverview` | `market-overview/` | `market-overview/<YYYYMMDD>.json` | | `OverviewBody`, `MadeCard` |
 | `kiwoomThemes` | `kiwoom-themes/` | `kiwoom-themes/<YYYYMMDD>.json` | | `ThemesBody`, `ThemeEntry` |
@@ -244,3 +245,15 @@ TR 줄:
   - `0B`(주식 체결): FID 20, 10, 15, 1313, 9081.
 - **연결 기록(`links`)**: `{"t":<유닉스 ms>,"event":"start"|"live"|"down"|"alive"|"end"}` JSONL이다. worker가 시작하면 `start`, 끝나면 `end`, 세션이 `live`·`down`으로 바뀔 때 각각 기록하고 30초마다 `alive`를 남긴다.
 - **지우기**: `finalize`가 `complete.json`을 쓴 뒤 `remove_finished_days`를 불러 정리 완료 표시(`store/<YYYYMMDD>/complete.json`)가 있는 가장 새 날보다 앞선 정리 완료 날의 `symbol-flow/<YYYYMMDD>` 폴더를 지운다. 정리 완료 표시가 없는 날은 지우지 않는다. 기본 공용 자료 폴더는 `<데이터 폴더>/shared`이며, 감독 데몬이 다른 `--shared` 경로를 쓰면 `finalize`에 `--shared`로 넘긴다. 지우기 오류는 로그만 남기고 정리를 실패시키지 않는다.
+
+## 고래 체결 (`whales`)
+
+`collect` 자식이 `--shared`가 있을 때 받은 실시간 `0B`(주식체결)에서 체결 금액이 1,000만 원 이상인 부호 있는 체결만 골라 250ms마다 `<공용 자료 폴더>/whales/<YYYYMMDD>/<키 이름>.jsonl`에 묶어 덧붙인다. 형식과 작성기·커서(`WhaleLogRecord`, `WhaleLogWriter`, `WhaleLogCursor`, `WhaleDayTailer`)는 `crates/server/src/shared_data/whales.rs`, 수집 탭은 `crates/collector/src/shared/whales/`에 있다. `DataKind`와 서버의 `SharedData::poll_once`에는 넣지 않고, 서버 고래 소스가 250ms 주기로 당일 폴더를 직접 tail한다.
+
+- **대상과 부호 규칙**: `_AL`로 끝나고 `domain::StockCode::parse`를 지나는 종목의 `0B`만 읽는다. 수량(`f15`) 원문 접두사 `'+'`는 `buy`, `'-'`는 `sell`로 기록하고, 부호가 없는 동시호가 체결은 제외한다. `priceWon × qty < 10_000_000` 항목도 쓰지 않는다.
+- **줄 형식(camelCase, 머리 줄 없음)**:
+  ```json
+  {"seq":142,"atMs":1796259612340,"sec":32412,"symbol":"005930","side":"buy","priceWon":78200,"qty":1500,"amountWon":117300000,"venue":"krx"}
+  ```
+- **경합 제거와 멱등 재오픈**: 키마다 독립 파일을 쓰므로 자식 프로세스 간 락 경합이 없다. 다시 열 때 `complete_jsonl_prefix`로 줄바꿈 없는 잘린 꼬리를 잘라 내고, 기존 최대 `seq` 뒤부터 단조 증가 번호를 이어 붙인다. 쓰기에 실패하면 쓰기 전 길이로 되돌리고 다음 250ms 주기에 다시 쓴다.
+- **읽기·정리**: 읽는 쪽(`WhaleLogCursor`)은 파일별 `(inode, byte_offset, head_64b)`와 단조 `seq`로 증분 읽기한다. 새 날짜를 처음 쓸 때 `whales/` 아래 8자리 날짜 폴더 가운데 최근 7개 밖을 지운다.
