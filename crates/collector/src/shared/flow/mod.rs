@@ -3,7 +3,7 @@ mod store;
 mod task;
 
 pub use store::{FileFlowStore, remove_finished_days};
-pub use task::{FLUSH_EVERY, FlowFeed, FlowStats, FlowWorker, spawn};
+pub use task::{FLUSH_EVERY, FlowFeed, FlowStats, FlowWorker, LIVE_MICRO_EVERY, spawn};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlowKindSpec {

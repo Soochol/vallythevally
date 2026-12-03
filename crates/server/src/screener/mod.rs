@@ -31,6 +31,7 @@ use crate::http::PublicRoute;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
+use crate::shared_data::{DailyMicroLive, MicroLiveCache, daily_micro_dir_fingerprint};
 use crate::symbols::SymbolDirectory;
 use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
@@ -160,6 +161,7 @@ struct SnapshotRun {
     now: KstTime,
     update_epoch: u64,
     from_shared_data_only: bool,
+    micro_live: Option<Arc<DailyMicroLive>>,
 }
 
 struct Judging {
@@ -171,6 +173,7 @@ struct Judging {
     now: KstTime,
     basis: CollectionBasis,
     from_shared_data_only: bool,
+    micro_live: Option<Arc<DailyMicroLive>>,
 }
 
 pub struct Screener {
@@ -179,6 +182,9 @@ pub struct Screener {
     summaries: Arc<SummaryCollector>,
     shared: OnceLock<SharedQuotes>,
     daily_micro_dir: OnceLock<PathBuf>,
+    micro_live: Arc<MicroLiveCache>,
+    last_ingested_micro_stamp: Mutex<Option<u64>>,
+    export_lock: tokio::sync::Mutex<()>,
     kiwoom: KiwoomHandle,
     bars: Arc<BarService>,
     symbols: Arc<SymbolDirectory>,
@@ -200,6 +206,9 @@ impl Screener {
             summaries: SummaryCollector::new(kiwoom.clone(), clock.clone()),
             shared: OnceLock::new(),
             daily_micro_dir: OnceLock::new(),
+            micro_live: Arc::new(MicroLiveCache::default()),
+            last_ingested_micro_stamp: Mutex::new(None),
+            export_lock: tokio::sync::Mutex::new(()),
             kiwoom,
             bars,
             symbols,
@@ -247,6 +256,56 @@ impl Screener {
 
     pub fn has_daily_micro_dir(&self) -> bool {
         self.daily_micro_dir.get().is_some()
+    }
+
+    async fn ingest_daily_micro_store_only(&self) -> Result<usize, StoreError> {
+        if self.store.is_read_only() {
+            return Ok(0);
+        }
+        let Some(shared_dir) = self.daily_micro_dir.get().cloned() else {
+            return Ok(0);
+        };
+        let stamp_before = self.shared.get().map(SharedQuotes::daily_micro_stamp);
+        let updated = self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await?;
+        if let Some(stamp) = stamp_before {
+            *self.last_ingested_micro_stamp.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(stamp);
+        }
+        Ok(updated)
+    }
+
+    async fn ingest_daily_micro_and_sync_copy(self: &Arc<Self>) -> Result<usize, StoreError> {
+        let updated = self.ingest_daily_micro_store_only().await?;
+        if updated > 0 && self.copy_path.get().is_some() {
+            let me = self.clone();
+            tokio::spawn(async move { me.export_copy_only().await });
+        }
+        Ok(updated)
+    }
+
+    async fn ingest_daily_micro_best_effort(&self) {
+        if let Err(error) = self.ingest_daily_micro_store_only().await {
+            tracing::warn!(%error, "일별 미시 자료를 적재하지 못했습니다");
+        }
+    }
+
+    async fn load_micro_live(&self, day: KstDate) -> Option<Arc<DailyMicroLive>> {
+        let shared_dir = self.daily_micro_dir.get().cloned()?;
+        let cache = self.micro_live.clone();
+        tokio::task::spawn_blocking(move || cache.load(&shared_dir, day)).await.ok().flatten()
+    }
+
+    async fn load_read_only_micro(&self, day: KstDate, fallback_stamp: u64) -> (Option<Arc<DailyMicroLive>>, u64) {
+        let Some(shared_dir) = self.daily_micro_dir.get().cloned() else {
+            return (None, fallback_stamp);
+        };
+        let cache = self.micro_live.clone();
+        tokio::task::spawn_blocking(move || {
+            let live = cache.load(&shared_dir, day);
+            let stamp = daily_micro_dir_fingerprint(&shared_dir);
+            (live, stamp)
+        })
+        .await
+        .unwrap_or((None, fallback_stamp))
     }
 
     pub fn result_reuse(&self) -> Option<ReuseCounts> {
@@ -367,9 +426,12 @@ impl Screener {
         let task = tokio::spawn(async move {
             let outcome = me.update(id, kind).await;
             let succeeded = outcome.is_ok();
+            if succeeded {
+                me.ingest_daily_micro_best_effort().await;
+            }
             me.finish(id, outcome);
             if succeeded {
-                me.export_copy().await;
+                me.export_copy_only().await;
             }
             me.warm_memory();
         });
@@ -714,15 +776,23 @@ impl Screener {
             self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
         }
         self.recents_started_outside_recent()?;
-        if !screen.micros.is_empty()
-            && let Some(shared_dir) = self.daily_micro_dir.get().cloned()
-        {
-            self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await?;
-        }
         let update_epoch = self.next_run.load(Ordering::SeqCst);
         if let Some(shared) = self.shared.get() {
-            return self.run_from_snapshot(shared, SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only }).await;
+            let (micro_live, daily_micro_stamp) = if self.store.is_read_only() {
+                self.load_read_only_micro(now.kst_date(), shared.daily_micro_stamp()).await
+            } else {
+                (self.load_micro_live(now.kst_date()).await, shared.daily_micro_stamp())
+            };
+            return self
+                .run_from_snapshot(
+                    shared,
+                    SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live },
+                    daily_micro_stamp,
+                )
+                .await;
         }
+        self.ingest_daily_micro_and_sync_copy().await?;
+        let micro_live = self.load_micro_live(now.kst_date()).await;
         let (generation, codes) = self.with_store(Store::collection_targets).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
@@ -732,11 +802,17 @@ impl Screener {
             CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
             error => data_changed(error.to_string()),
         })?;
-        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only }).await
+        self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, micro_live }).await
     }
 
-    async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun) -> Result<ScreenerResult, ApiFailure> {
-        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only } = run;
+    async fn run_from_snapshot(self: &Arc<Self>, shared: &SharedQuotes, run: SnapshotRun, daily_micro_stamp: u64) -> Result<ScreenerResult, ApiFailure> {
+        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live } = run;
+        if !self.store.is_read_only()
+            && self.daily_micro_dir.get().is_some()
+            && *self.last_ingested_micro_stamp.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) != Some(daily_micro_stamp)
+        {
+            self.ingest_daily_micro_and_sync_copy().await?;
+        }
         let generation = self.with_store(|store| Ok(store.generation())).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
@@ -748,13 +824,14 @@ impl Screener {
             shared.refuse_if_stale(&snapshot, now)?;
         }
         let basis = CollectionBasis { generation, update_epoch };
-        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation));
+        let micro_live_version = micro_live.as_ref().map(|live| live.version);
+        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation, micro_live_version, daily_micro_stamp));
         let mut judged_here = false;
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
                 let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
-                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
+                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only, micro_live }).await.map(Arc::new)
             })
             .await?;
         shared.count(judged_here);
@@ -762,7 +839,7 @@ impl Screener {
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
-        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only } = judging;
+        let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, micro_live } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
         let edition_generation = edition.generation();
         let me = self.clone();
@@ -806,7 +883,11 @@ impl Screener {
             } else {
                 (edition, generation, false)
             };
-            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store)?;
+            let micro_ctx = engine::MicroContext {
+                live: micro_live.as_deref(),
+                shared_dir: me.daily_micro_dir.get().map(PathBuf::as_path),
+            };
+            let result = engine::screen(&active_edition, &screen, &batch, calendar.observation(me.clock.now()), &me.store, micro_ctx)?;
             if me.store.generation() != expected_gen || me.next_run.load(Ordering::SeqCst) != update_epoch || me.clock.now().kst_date() != batch.target {
                 return Err(data_changed("판정 중 날짜나 확정 이력이 바뀌었습니다. 다시 실행하세요"));
             }
@@ -1013,7 +1094,16 @@ impl Screener {
     }
 
     pub async fn export_copy(self: &Arc<Self>) {
+        if self.copy_path.get().is_none() {
+            return;
+        }
+        self.ingest_daily_micro_best_effort().await;
+        self.export_copy_only().await;
+    }
+
+    async fn export_copy_only(self: &Arc<Self>) {
         let Some(target) = self.copy_path.get().cloned() else { return };
+        let _guard = self.export_lock.lock().await;
         match self.with_store(move |store| store.export_copy(&target)).await {
             Ok(()) => tracing::info!("스크리너 저장소의 읽기 전용 사본을 만들었습니다"),
             Err(e) => tracing::warn!(error = %e, "스크리너 저장소의 읽기 전용 사본을 만들지 못했습니다"),
