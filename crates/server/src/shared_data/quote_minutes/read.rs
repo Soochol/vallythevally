@@ -137,23 +137,27 @@ fn collect_dates(root: &Path, days: &mut BTreeSet<KstDate>) -> io::Result<()> {
     Ok(())
 }
 
-fn read_closed_day(closed_dir: &Path, code: &str) -> io::Result<Option<QuoteDay>> {
-    let path = closed_dir.join(format!("{code}.json.gz"));
-    let file = match File::open(&path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
+pub fn read_closed_quotes_file(path: &Path) -> io::Result<ClosedQuotes> {
+    let file = File::open(path)?;
     let decoder = GzDecoder::new(BufReader::new(file));
     let envelope: Envelope<ClosedQuotes> = serde_json::from_reader(decoder).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if !header_valid(&envelope.header) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "닫힌 날 분 호가 머리가 맞지 않습니다"));
     }
-    Ok(Some(QuoteDay {
-        closed: true,
-        minutes: envelope.body.minutes,
-        gaps: envelope.body.gaps,
-    }))
+    Ok(envelope.body)
+}
+
+fn read_closed_day(closed_dir: &Path, code: &str) -> io::Result<Option<QuoteDay>> {
+    let path = closed_dir.join(format!("{code}.json.gz"));
+    match read_closed_quotes_file(&path) {
+        Ok(quotes) => Ok(Some(QuoteDay {
+            closed: true,
+            minutes: quotes.minutes,
+            gaps: quotes.gaps,
+        })),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 struct KeyQuotes {

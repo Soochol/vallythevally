@@ -1,4 +1,4 @@
-mod bars;
+pub(crate) mod bars;
 mod cache;
 
 use std::collections::HashMap;
