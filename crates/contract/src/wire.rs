@@ -31,12 +31,14 @@ impl std::error::Error for DecodeError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
     TooMany { field: &'static str, count: usize, max: usize },
+    BadText { field: &'static str },
 }
 
 impl fmt::Display for EncodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EncodeError::TooMany { field, count, max } => write!(f, "{field}가 {count}개로 상한 {max}개를 넘는다"),
+            EncodeError::BadText { field } => write!(f, "{field}의 글자 형식이 틀렸다"),
         }
     }
 }
@@ -55,6 +57,10 @@ impl Writer<'_> {
     }
 
     pub(crate) fn u32(&mut self, value: u32) {
+        self.0.extend_from_slice(&value.to_le_bytes());
+    }
+
+    pub(crate) fn i32(&mut self, value: i32) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
@@ -105,6 +111,10 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn u32(&mut self) -> Result<u32, DecodeError> {
         Ok(u32::from_le_bytes(self.array()?))
+    }
+
+    pub(crate) fn i32(&mut self) -> Result<i32, DecodeError> {
+        Ok(i32::from_le_bytes(self.array()?))
     }
 
     pub(crate) fn u64(&mut self) -> Result<u64, DecodeError> {
