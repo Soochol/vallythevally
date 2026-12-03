@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import type { IChartApi, ISeriesApi, SeriesType, Time } from "lightweight-charts";
+import { describe, expect, it, vi } from "vitest";
+import type { Bar } from "../../api/generated/Bar";
 import type { FreshWall } from "../../api/generated/FreshWall";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { FreshWallDisplay } from "../indicators/kinds";
 import { validateNonTechnicalSpec } from "../indicators/validate";
 import { readSpecShape } from "../settings";
+import type { ThemeTokens } from "../theme";
+import { toChartTime } from "../time";
 import { barDates } from "./freshWallFeed";
 import {
   absorbMinutes,
   type FreshWallBand,
   FreshWallBook,
+  FreshWallOverlay,
   formatWallSummary,
   MIN_WALL_OPACITY,
   sameWall,
@@ -103,10 +109,14 @@ describe("wallBarSpan", () => {
 });
 
 describe("freshWall settings", () => {
-  const spec = { kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 } as const;
+  const spec = { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 } as const;
 
-  it("reads a saved spec and rejects out-of-range windows", () => {
+  it("reads a saved spec, defaults missing display to number, and rejects invalid values", () => {
     expect(readSpecShape(spec)).toEqual(spec);
+    expect(readSpecShape({ kind: "freshWall", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 })).toEqual(spec);
+    expect(readSpecShape({ ...spec, display: "line" })).toEqual({ ...spec, display: "line" });
+    expect(readSpecShape({ ...spec, display: "both" })).toEqual({ ...spec, display: "both" });
+    expect(readSpecShape({ ...spec, display: "band" })).toBeNull();
     expect(readSpecShape({ ...spec, windowMin: 0 })).toBeNull();
     expect(readSpecShape({ ...spec, windowMin: 121 })).toBeNull();
     expect(readSpecShape({ ...spec, windowMin: 2.5 })).toBeNull();
@@ -117,5 +127,139 @@ describe("freshWall settings", () => {
     expect(validateNonTechnicalSpec(spec)).toEqual({ ok: true });
     expect(validateNonTechnicalSpec({ ...spec, windowMin: 200 }).ok).toBe(false);
     expect(validateNonTechnicalSpec({ ...spec, showAsk: false, showBid: false }).ok).toBe(false);
+  });
+});
+
+describe("FreshWallOverlay", () => {
+  const tokens = { down: "#5B9BFF", up: "#FF6B78", fontFamily: "Inter" } as unknown as ThemeTokens;
+  const bars: Bar[] = [0, 1, 2].map((m) => ({
+    t: (T0 / 1000 + m * 60) as UnixSeconds,
+    o: 18_300,
+    h: 18_400,
+    l: 18_250,
+    c: 18_350,
+    v: 1_000,
+  }));
+
+  function renderOverlay({
+    display,
+    endedMs = T0 + 130_000,
+    visibleRange = { from: 0, to: 2 },
+    measuredWidth = 30,
+  }: {
+    display: FreshWallDisplay;
+    endedMs?: number | null;
+    visibleRange?: { from: number; to: number };
+    measuredWidth?: number;
+  }) {
+    const coordByChartTime = new Map<number, number>(bars.map((b, i) => [toChartTime(b.t), 100 + i * 20]));
+    const overlay = new FreshWallOverlay({
+      bars: () => bars,
+      tokens: () => tokens,
+      period: () => "1m",
+      layers: () => [
+        {
+          spec: { kind: "freshWall", display, windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
+          style: { colors: ["down", "up"], width: 1 },
+          bands: [band({ bornMs: T0 + 10_000, endedMs, lowWon: 18_370, highWon: 18_390, peakQty: 7_000 })],
+        },
+      ],
+    });
+    const chart = {
+      timeScale: () => ({
+        getVisibleLogicalRange: () => visibleRange,
+        options: () => ({ barSpacing: 20 }),
+        timeToCoordinate: (time: Time) => coordByChartTime.get(Number(time)) ?? null,
+      }),
+    } as unknown as IChartApi;
+    const series = {
+      priceToCoordinate: (price: number) => (price === 18_390 ? 50 : price === 18_370 ? 80 : null),
+    } as unknown as ISeriesApi<SeriesType, Time>;
+
+    overlay.attached({ chart, series, requestUpdate: () => {}, horzScaleBehavior: {} as never });
+
+    const fillTextSnapshot: { fillStyle: string; globalAlpha: number; font: string; textBaseline: string }[] = [];
+    const fillRect = vi.fn();
+    const strokeRect = vi.fn();
+    const beginPath = vi.fn();
+    const moveTo = vi.fn();
+    const lineTo = vi.fn();
+    const stroke = vi.fn();
+    const fillText = vi.fn(() => {
+      fillTextSnapshot.push({
+        fillStyle: context.fillStyle,
+        globalAlpha: context.globalAlpha,
+        font: context.font,
+        textBaseline: context.textBaseline,
+      });
+    });
+    const context = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect,
+      strokeRect,
+      beginPath,
+      moveTo,
+      lineTo,
+      stroke,
+      fillText,
+      measureText: vi.fn(() => ({ width: measuredWidth })),
+      font: "",
+      textBaseline: "",
+      fillStyle: "",
+      strokeStyle: "",
+      globalAlpha: 1,
+      lineWidth: 1,
+    };
+
+    const view = overlay.paneViews()[0]!;
+    view.renderer()!.draw({
+      useBitmapCoordinateSpace: (cb: (scope: { context: unknown; horizontalPixelRatio: number; verticalPixelRatio: number }) => void) =>
+        cb({ context, horizontalPixelRatio: 2, verticalPixelRatio: 2 }),
+    } as never);
+
+    return { context, fillRect, strokeRect, beginPath, moveTo, lineTo, stroke, fillText, fillTextSnapshot };
+  }
+
+  it("draws only the +qty label in number mode", () => {
+    const draw = renderOverlay({ display: "number" });
+    expect(draw.fillRect).not.toHaveBeenCalled();
+    expect(draw.strokeRect).not.toHaveBeenCalled();
+    expect(draw.stroke).not.toHaveBeenCalled();
+    expect(draw.fillText).toHaveBeenCalledTimes(1);
+    expect(draw.fillText).toHaveBeenCalledWith("+7,000", 186, 94);
+    expect(draw.fillTextSnapshot).toEqual([
+      { fillStyle: "#5B9BFF", globalAlpha: 1, font: "600 20px Inter", textBaseline: "bottom" },
+    ]);
+  });
+
+  it("skips the +qty label when the wall starts before the visible range or is narrower than the label", () => {
+    expect(renderOverlay({ display: "number", visibleRange: { from: 1, to: 2 } }).fillText).not.toHaveBeenCalled();
+    expect(renderOverlay({ display: "number", measuredWidth: 109 }).fillText).not.toHaveBeenCalled();
+  });
+
+  it("draws only the band and end line in line mode", () => {
+    const ended = renderOverlay({ display: "line" });
+    expect(ended.fillRect).toHaveBeenCalledWith(180, 96, 120, 68);
+    expect(ended.strokeRect).toHaveBeenCalledWith(180, 96, 120, 68);
+    expect(ended.beginPath).toHaveBeenCalledTimes(1);
+    expect(ended.moveTo).toHaveBeenCalledWith(300, 96);
+    expect(ended.lineTo).toHaveBeenCalledWith(300, 164);
+    expect(ended.stroke).toHaveBeenCalledTimes(1);
+    expect(ended.fillText).not.toHaveBeenCalled();
+
+    const open = renderOverlay({ display: "line", endedMs: null });
+    expect(open.fillRect).toHaveBeenCalledTimes(1);
+    expect(open.strokeRect).toHaveBeenCalledTimes(1);
+    expect(open.stroke).not.toHaveBeenCalled();
+    expect(open.fillText).not.toHaveBeenCalled();
+  });
+
+  it("draws both the band and the +qty label in both mode", () => {
+    const draw = renderOverlay({ display: "both" });
+    expect(draw.fillRect).toHaveBeenCalledWith(180, 96, 120, 68);
+    expect(draw.strokeRect).toHaveBeenCalledWith(180, 96, 120, 68);
+    expect(draw.stroke).toHaveBeenCalledTimes(1);
+    expect(draw.fillText).toHaveBeenCalledWith("+7,000", 186, 94);
   });
 });

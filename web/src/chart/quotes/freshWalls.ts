@@ -16,7 +16,7 @@ import type { MicroSide } from "../../api/generated/MicroSide";
 import type { Period } from "../../api/generated/Period";
 import { kstYyyymmdd } from "../../api/microEvents";
 import { formatVolume } from "../../lib/format";
-import type { FreshWallSpec } from "../indicators/kinds";
+import type { FreshWallDisplay, FreshWallSpec } from "../indicators/kinds";
 import { avgTurnoverPerMinAt } from "../indicators/quoteTotals";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
@@ -158,6 +158,12 @@ export function formatWallSummary(band: FreshWallBand, minutes: number | null): 
   return `${side} ${price} +${formatVolume(band.peakQty)}${absorb}`;
 }
 
+const FRESH_WALL_DRAW_MODE: Record<FreshWallDisplay, { readonly band: boolean; readonly label: boolean }> = {
+  number: { band: false, label: true },
+  line: { band: true, label: false },
+  both: { band: true, label: true },
+};
+
 export interface FreshWallLayer {
   readonly spec: FreshWallSpec;
   readonly style: IndicatorConfig["style"];
@@ -236,6 +242,7 @@ export class FreshWallOverlay implements ISeriesPrimitive<Time> {
       return bar ? timeScale.timeToCoordinate(toChartTime(bar.t)) : null;
     };
     target.useBitmapCoordinateSpace(({ context, horizontalPixelRatio, verticalPixelRatio }) => {
+      const mode = FRESH_WALL_DRAW_MODE[layer.spec.display];
       const pad = 2 * verticalPixelRatio;
       const fontSize = Math.max(9, Math.round(10 * verticalPixelRatio));
       context.save();
@@ -250,32 +257,35 @@ export class FreshWallOverlay implements ISeriesPrimitive<Time> {
         const top = series.priceToCoordinate(band.highWon);
         const bottom = series.priceToCoordinate(band.lowWon);
         if (left === null || right === null || top === null || bottom === null) continue;
-        const minutes = absorbMinutes(band, avgTurnoverPerMinAt(bars, span.start, period));
-        const alpha = wallOpacity(minutes, layer.spec.maxOpacity);
-        const part = band.side === "ask" ? "ask" : "bid";
         const x0 = (left - half) * horizontalPixelRatio;
         const x1 = (right + half) * horizontalPixelRatio;
         const y0 = Math.min(top, bottom) * verticalPixelRatio - pad;
         const y1 = Math.max(top, bottom) * verticalPixelRatio + pad;
-        const color = resolvePartColor(layer, part, tokens);
+        const color = resolvePartColor(layer, band.side === "ask" ? "ask" : "bid", tokens);
         context.fillStyle = color;
-        context.strokeStyle = color;
-        context.globalAlpha = alpha;
-        context.fillRect(x0, y0, x1 - x0, y1 - y0);
-        context.globalAlpha = Math.min(1, alpha + 0.35);
-        context.lineWidth = Math.max(1, horizontalPixelRatio);
-        context.strokeRect(x0, y0, x1 - x0, y1 - y0);
-        if (band.endedMs !== null) {
-          context.beginPath();
-          context.moveTo(x1, y0);
-          context.lineTo(x1, y1);
-          context.lineWidth = Math.max(2, 2 * horizontalPixelRatio);
-          context.stroke();
+        if (mode.band) {
+          const minutes = absorbMinutes(band, avgTurnoverPerMinAt(bars, span.start, period));
+          const alpha = wallOpacity(minutes, layer.spec.maxOpacity);
+          context.strokeStyle = color;
+          context.globalAlpha = alpha;
+          context.fillRect(x0, y0, x1 - x0, y1 - y0);
+          context.globalAlpha = Math.min(1, alpha + 0.35);
+          context.lineWidth = Math.max(1, horizontalPixelRatio);
+          context.strokeRect(x0, y0, x1 - x0, y1 - y0);
+          if (band.endedMs !== null) {
+            context.beginPath();
+            context.moveTo(x1, y0);
+            context.lineTo(x1, y1);
+            context.lineWidth = Math.max(2, 2 * horizontalPixelRatio);
+            context.stroke();
+          }
         }
-        context.globalAlpha = 1;
-        const label = `+${formatVolume(band.peakQty)}`;
-        if (span.start >= from && x1 - x0 >= context.measureText(label).width + 6 * horizontalPixelRatio) {
-          context.fillText(label, x0 + 3 * horizontalPixelRatio, y0 - verticalPixelRatio);
+        if (mode.label) {
+          context.globalAlpha = 1;
+          const label = `+${formatVolume(band.peakQty)}`;
+          if (span.start >= from && x1 - x0 >= context.measureText(label).width + 6 * horizontalPixelRatio) {
+            context.fillText(label, x0 + 3 * horizontalPixelRatio, y0 - verticalPixelRatio);
+          }
         }
       }
       context.restore();
