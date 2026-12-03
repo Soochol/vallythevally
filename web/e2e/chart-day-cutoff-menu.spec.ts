@@ -109,11 +109,12 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(installChartProbe);
 });
 
-test("일봉 과거 봉을 우클릭하면 날짜 라벨 항목이 노출되고 클릭 시 그 날로 이동한다", async ({ page, scenario }) => {
+test("일봉 과거 봉을 우클릭하면 날짜 라벨 항목이 노출되고 클릭 시 그 날 시점 차단에 진입한다", async ({ page, scenario }) => {
   seed(scenario, [DAILY]);
   await ready(page, 1);
 
-  const target = barsOf(scenario, "D").at(-11)!;
+  const allBars = barsOf(scenario, "D");
+  const target = allBars.at(-11)!;
   const targetDate = formatBarTime(target.t, "D");
   const point = await pointOnBar(page, 1, target.t);
   await page.mouse.click(point.x, point.y, { button: "right" });
@@ -126,6 +127,11 @@ test("일봉 과거 봉을 우클릭하면 날짜 라벨 항목이 노출되고 
 
   await item.click();
   await expect(menu).toBeHidden();
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(target.t));
+  await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", String(allBars.length - 10));
+  await expect(badge(page, 1)).toBeVisible();
+  await expect(badge(page, 1)).toContainText(targetDate);
+  await expect(badge(page, 1)).toHaveAttribute("aria-label", new RegExp(targetDate));
   await expect.poll(() => edgeTimeOf(page, 1)).toBe(target.t);
 });
 
@@ -179,6 +185,8 @@ test("분봉 과거 봉을 우클릭하면 날짜 라벨 항목이 노출되고 
   await expect(menu).toBeHidden();
   const expectedLast = scenario.market.jumpPage({ symbol: SYMBOL, period: "5m", date: targetDate }).bars.at(-1)!.t;
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(expectedLast));
+  await expect(badge(page, 1)).toBeVisible();
+  await expect(badge(page, 1)).toContainText(targetDate);
   await expect(badge(page, 1)).toHaveAttribute("aria-label", new RegExp(targetDate));
   await expect.poll(() => edgeTimeOf(page, 1)).toBe(expectedLast);
 });

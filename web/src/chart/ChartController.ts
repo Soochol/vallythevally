@@ -1906,6 +1906,12 @@ export class ChartController {
     return outcome;
   }
 
+  async loadDailyDate(date: KstDate): Promise<JumpOutcome> {
+    const view = this.view;
+    if (!view || view.period !== "D" || this.disposed) return "cancelled";
+    return this.jumpTo({ date, interval: dayInterval(date), forceMode: false });
+  }
+
   async jumpToDate(date: KstDate): Promise<JumpOutcome | "live"> {
     const view = this.view;
     if (!view || this.disposed) return "cancelled";

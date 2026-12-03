@@ -573,10 +573,11 @@ test("과거 보기 중 분봉 주기를 바꿔도 과거 날짜·칩·비교 �
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "15m")).toBe(true);
 });
 
-test("과거 보기 중 차트를 앞 시각으로 스크롤한 뒤 분봉 주기를 바꾸면 그 구간 위치를 유지하고, 일봉으로 바꾸면 과거 보기를 종료한다", async ({ page, scenario }) => {
+test("과거 보기 중 차트를 앞 시각으로 스크롤한 뒤 분봉 주기를 바꾸면 그 구간 위치를 유지하고, 일봉은 기준일을 이어 가며 주봉으로 바꾸면 과거 보기를 종료한다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, MINUTE]);
   await ready(page);
   const date = dateBack(scenario, 8);
+  const expectedDailyT = dailyBars(scenario).at(-1 - 8)!.t;
   await scrollTo(page, 1, 8);
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
@@ -601,10 +602,18 @@ test("과거 보기 중 차트를 앞 시각으로 스크롤한 뒤 분봉 주�
   await page.keyboard.press("d");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /일$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(badge(page, 2)).toContainText(date);
+  await expect(badge(page, 2)).toHaveAttribute("aria-label", new RegExp(date));
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(expectedDailyT));
+  await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expectedDailyT);
+
+  await page.keyboard.press("w");
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /주$/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 2)).toBeHidden();
-  const latestDaily = scenario.market.page({ symbol: SYMBOL, period: "D" }).current!;
-  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(latestDaily.t));
-  await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "D")).toBe(true);
+  const latestWeekly = scenario.market.page({ symbol: SYMBOL, period: "W" }).current!;
+  await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(latestWeekly.t));
+  await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "W")).toBe(true);
 });
 
 test("과거 보기 스크롤 전환 뒤 우측 끝으로 돌아와 분봉 주기를 다시 바꾸면 우측 끝 위치를 유지한다", async ({ page, scenario }) => {

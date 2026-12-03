@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
+import type { Period } from "../src/api/generated/Period";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
@@ -32,7 +33,7 @@ const snapshot: OrderBook = {
 
 type Rects = Record<string, { x: number; y: number; w: number; h: number }>;
 
-function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal", period: "D" | "5m" = "D") {
+function seed(scenario: Scenario, rects: Rects, ladderDensity: OrderSettings["ladderDensity"] = "normal", period: Period = "D") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period, chartSettings: SETTINGS },
@@ -329,8 +330,8 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   await expect(tools).toHaveCount(0);
 });
 
-test("일봉 차트 창은 좁아도 설정 단추 하나라 접지 않는다", async ({ page, scenario }) => {
-  seed(scenario, SPREAD);
+test("주봉 차트 창은 좁아도 설정 단추 하나라 접지 않는다", async ({ page, scenario }) => {
+  seed(scenario, SPREAD, "normal", "W");
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const head = frame(page, "cell-0").locator(".window-head");

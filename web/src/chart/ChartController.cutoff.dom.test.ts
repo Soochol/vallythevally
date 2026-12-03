@@ -485,4 +485,41 @@ describe("ChartController 일봉 시점 차단", () => {
     expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-03" });
     h.controller.dispose();
   });
+
+  test("Q15: loadDailyDate는 시점 차단에 들어가지 않고 과거 일봉 페이지를 적재하며 이후 봉을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const recent = [dayBar("2026-11-05"), dayBar("2026-11-06"), dayBar("2026-11-09")];
+    const older = [dayBar("2026-11-02"), dayBar("2026-11-03"), dayBar("2026-11-04")];
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", recent.slice(0, -1), kst("2026-11-05T00:00:00"), recent.at(-1)!));
+    await flush();
+
+    const loading = h.controller.loadDailyDate("2026-11-03");
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "D", before: kst("2026-11-05T00:00:00") });
+    h.normal.shift()!.resolve(pageOf("D", older, null, null));
+    expect(await loading).toBe("moved");
+
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.el.dataset.barCount).toBe("6");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-09T00:00:00")));
+    expect(h.controller.viewportSnapshot()?.bars.map((b) => b.t)).toEqual([
+      ...older,
+      ...recent,
+    ].map((b) => b.t));
+
+    expect(await h.controller.jumpToDate("2026-11-04")).toBe("moved");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-04");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-04T00:00:00")));
+
+    expect(await h.controller.loadDailyDate("2026-11-03")).toBe("moved");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(h.el.dataset.barCount).toBe("6");
+    expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-09T00:00:00")));
+
+    h.controller.apply(h.view("5m"));
+    expect(await h.controller.loadDailyDate("2026-11-03")).toBe("cancelled");
+    h.controller.dispose();
+  });
 });
