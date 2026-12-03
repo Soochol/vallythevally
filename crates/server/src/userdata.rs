@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 use crate::sync_log;
 use setup::{DocumentKind, SINGLETON_ID};
@@ -252,7 +252,14 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
             let Some(venue) = venue else { return Err(corrupt("호가주문 창", id.as_str())) };
             WindowContent::Order { venue: from_wire_name("venue", venue)?, symbol: r.get::<Option<String>, _>("symbol").map(SymbolCode) }
         }
-        "watchlist" => WindowContent::Watchlist { list: r.get("list") },
+        "watchlist" => {
+            let view = r
+                .get::<Option<String>, _>("watch_view")
+                .map(|raw| serde_json::from_str::<WatchView>(&raw).map_err(|e| corrupt("관심종목 보기", e)))
+                .transpose()?
+                .and_then(WatchView::normalized);
+            WindowContent::Watchlist { list: r.get("list"), view }
+        }
         "screener" => WindowContent::Screener { screen: r.get("screen") },
         "ranking" => {
             let Some(ranking) = r.get::<Option<String>, _>("ranking") else { return Err(corrupt("순위 창", id.as_str())) };
@@ -343,6 +350,7 @@ struct WindowRowColumns {
     broker_view: Option<String>,
     broker_cards: Option<String>,
     similar: Option<String>,
+    watch_view: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -360,7 +368,13 @@ impl WindowRowColumns {
                 venue: Some(wire_name(venue)),
                 ..Self::default()
             },
-            WindowContent::Watchlist { list } => Self { list: list.clone(), ..Self::default() },
+            WindowContent::Watchlist { list, view } => Self {
+                list: list.clone(),
+                watch_view: view
+                    .and_then(WatchView::normalized)
+                    .map(|v| serde_json::to_string(&v).expect("WatchView는 언제나 직렬화된다")),
+                ..Self::default()
+            },
             WindowContent::Screener { screen } => Self { screen: screen.clone(), ..Self::default() },
             WindowContent::Ranking { ranking } => Self {
                 ranking: Some(serde_json::to_string(ranking).expect("Ranking은 언제나 직렬화된다")),
@@ -429,7 +443,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -446,6 +460,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.broker_view)
         .bind(cols.broker_cards)
         .bind(cols.similar)
+        .bind(cols.watch_view)
         .execute(&mut *tx)
         .await?;
     }
@@ -817,7 +832,7 @@ mod tests {
     fn stateful_windows() -> Vec<LayoutWindow> {
         let pinned = |content: WindowContent| side(content);
         let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
-        windows.push(pinned(WindowContent::Watchlist { list: Some("L-등락".into()) }));
+        windows.push(pinned(WindowContent::Watchlist { list: Some("L-등락".into()), view: None }));
         windows.push(pinned(WindowContent::Screener { screen: Some("S1".into()) }));
         windows.push(pinned(WindowContent::Trades { symbol: Some(SymbolCode("000660".into())) }));
         windows.push(pinned(WindowContent::Book { symbol: Some(SymbolCode("0000D0".into())) }));
@@ -848,12 +863,12 @@ mod tests {
     #[test]
     fn window_json_without_the_state_fields_reads_as_none() {
         let read = |w: serde_json::Value| serde_json::from_value::<LayoutWindow>(w).unwrap().content;
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist"})), WindowContent::Watchlist { list: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist"})), WindowContent::Watchlist { list: None, view: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener"})), WindowContent::Screener { screen: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "book"})), WindowContent::Book { symbol: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "order", "venue": "nxt"})), WindowContent::Order { venue: Venue::Nxt, symbol: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "symbol": null})), WindowContent::Trades { symbol: None });
-        let written = serde_json::to_value(LayoutWindow { id: window_id("w"), link: None, content: WindowContent::Watchlist { list: None } }).unwrap();
+        let written = serde_json::to_value(LayoutWindow { id: window_id("w"), link: None, content: WindowContent::Watchlist { list: None, view: None } }).unwrap();
         assert_eq!(written, json!({"id": "w", "link": null, "kind": "watchlist"}), "비어 있으면 JSON에 쓰지 않는다");
     }
 
@@ -861,7 +876,7 @@ mod tests {
     fn a_state_field_on_another_kind_is_dropped_on_reading_not_stored() {
         let read = |w: serde_json::Value| serde_json::from_value::<LayoutWindow>(w).unwrap().content;
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "list": "L1", "screen": "S1"})), WindowContent::Trades { symbol: None });
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist", "symbol": "005930", "screen": "S1"})), WindowContent::Watchlist { list: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist", "symbol": "005930", "screen": "S1"})), WindowContent::Watchlist { list: None, view: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener", "list": "L1"})), WindowContent::Screener { screen: None });
     }
 
@@ -879,8 +894,8 @@ mod tests {
             WindowContent::Order { venue: Venue::Krx, symbol: Some(SymbolCode("IDX:001".into())) },
             WindowContent::Program { symbol: Some(SymbolCode("5930".into())) },
             WindowContent::Brokers { symbol: Some(SymbolCode("abcdef".into())), view: None, cards: None },
-            WindowContent::Watchlist { list: Some(String::new()) },
-            WindowContent::Watchlist { list: Some("x".repeat(setup::MAX_WATCHLIST_ID_BYTES + 1)) },
+            WindowContent::Watchlist { list: Some(String::new()), view: None },
+            WindowContent::Watchlist { list: Some("x".repeat(setup::MAX_WATCHLIST_ID_BYTES + 1)), view: None },
             WindowContent::Screener { screen: Some(String::new()) },
             WindowContent::Screener { screen: Some("x".repeat(65)) },
         ] {
@@ -888,7 +903,7 @@ mod tests {
             assert!(matches!(failure, crate::setup_documents::Refusal::Invalid(_)), "{kind:?}");
         }
         assert!(check(WindowContent::Trades { symbol: Some(SymbolCode("005930".into())) }).is_ok());
-        assert!(check(WindowContent::Watchlist { list: Some("지워진 목록".into()) }).is_ok(), "없는 id여도 형식만 맞으면 받는다");
+        assert!(check(WindowContent::Watchlist { list: Some("지워진 목록".into()), view: None }).is_ok(), "없는 id여도 형식만 맞으면 받는다");
         assert!(check(WindowContent::Screener { screen: Some("x".repeat(64)) }).is_ok());
     }
 
@@ -931,7 +946,7 @@ mod tests {
                 ("o", "order".into(), None)
             ]
         );
-        assert_eq!(migrated.windows[1].content, WindowContent::Watchlist { list: None });
+        assert_eq!(migrated.windows[1].content, WindowContent::Watchlist { list: None, view: None });
         assert_eq!(migrated.windows[2].content, WindowContent::Screener { screen: None });
         assert_eq!(migrated.windows[3].content, WindowContent::Trades { symbol: None });
         assert_eq!(migrated.windows[4].content, WindowContent::Order { venue: Venue::Krx, symbol: None });
@@ -1190,7 +1205,7 @@ mod tests {
                 let (symbol, venue, period, chart_settings, list, screen) = match &w.content {
                     WindowContent::Chart { feed, period, chart_settings } => (Some(feed.0.symbol().as_wire()), feed.0.venue().map(|v| v.as_wire().to_owned()), Some(wire_name(period)), Some(chart_settings.to_string()), None, None),
                     WindowContent::Order { venue, symbol } => (symbol.as_ref().map(|s| s.0.clone()), Some(wire_name(venue)), None, None, None, None),
-                    WindowContent::Watchlist { list } => (None, None, None, None, list.clone(), None),
+                    WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
                     WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } => unreachable!(),
@@ -1235,7 +1250,7 @@ mod tests {
 
     fn same_kind_contents() -> Vec<WindowContent> {
         vec![
-            WindowContent::Watchlist { list: None },
+            WindowContent::Watchlist { list: None, view: None },
             WindowContent::Screener { screen: None },
             WindowContent::Trades { symbol: None },
             WindowContent::Book { symbol: None },
@@ -1454,7 +1469,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
         let one = layout("R", "race", vec![chart("a", "005930", Some(Venue::Krx))]);
-        let two = layout("R", "race", vec![chart("a", "005930", Some(Venue::Krx)), chart("b", "000660", Some(Venue::Krx)), side(WindowContent::Watchlist { list: None })]);
+        let two = layout("R", "race", vec![chart("a", "005930", Some(Venue::Krx)), chart("b", "000660", Some(Venue::Krx)), side(WindowContent::Watchlist { list: None, view: None })]);
         put_layout(&db, &one, UnixSeconds(0)).await.unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writer = {
@@ -1669,5 +1684,73 @@ mod tests {
         let mut tx = db.begin_write().await.unwrap();
         assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, similar) VALUES ('L6', 'bad1', 90, 'trades', '{}')").execute(&mut *tx).await.is_err());
         assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, similar) VALUES ('L6', 'bad2', 91, 'similar', 'not-json')").execute(&mut *tx).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn watchlist_view_round_trips_normalizes_default_and_rejects_bad_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(39, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L7', '다열', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L7', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, list) VALUES ('L7', 'w-old', 1, 'watchlist', 'L1')").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let migrated = get_layout(&db, "L7").await.unwrap();
+        assert_eq!(migrated.windows[1].content, WindowContent::Watchlist { list: Some("L1".into()), view: None });
+
+        let flow4 = WatchView { arrange: crate::api::WatchArrange::Flow, columns: crate::api::WatchColumnCount::Four };
+        let flow_auto = WatchView { arrange: crate::api::WatchArrange::Flow, columns: crate::api::WatchColumnCount::Auto };
+        let board1 = WatchView { arrange: crate::api::WatchArrange::Board, columns: crate::api::WatchColumnCount::One };
+        let board3 = WatchView { arrange: crate::api::WatchArrange::Board, columns: crate::api::WatchColumnCount::Three };
+        let updated = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            LayoutWindow { id: window_id("w-none"), link: None, content: WindowContent::Watchlist { list: Some("L1".into()), view: None } },
+            LayoutWindow { id: window_id("w-default"), link: None, content: WindowContent::Watchlist { list: None, view: Some(WatchView::DEFAULT) } },
+            LayoutWindow { id: window_id("w-flow4"), link: Some(LinkColor::A), content: WindowContent::Watchlist { list: Some("L2".into()), view: Some(flow4) } },
+            LayoutWindow { id: window_id("w-auto"), link: None, content: WindowContent::Watchlist { list: None, view: Some(flow_auto) } },
+            LayoutWindow { id: window_id("w-board1"), link: None, content: WindowContent::Watchlist { list: None, view: Some(board1) } },
+            LayoutWindow { id: window_id("w-board3"), link: None, content: WindowContent::Watchlist { list: None, view: Some(board3) } },
+        ];
+        assert!(crate::setup_documents::check_layout("L7", &layout_at("L7", "다열", updated.clone(), 2)).is_ok());
+        put_layout(&db, &layout_at("L7", "다열", updated.clone(), 2), UnixSeconds(100)).await.unwrap();
+
+        let mut expected = updated.clone();
+        expected[2].content = WindowContent::Watchlist { list: None, view: None };
+        assert_eq!(get_layout(&db, "L7").await.unwrap().windows, expected);
+
+        let stored_none: Option<String> = sqlx::query_scalar("SELECT watch_view FROM layout_windows WHERE layout_id = 'L7' AND id = 'w-none'").fetch_one(db.read()).await.unwrap();
+        let stored_default: Option<String> = sqlx::query_scalar("SELECT watch_view FROM layout_windows WHERE layout_id = 'L7' AND id = 'w-default'").fetch_one(db.read()).await.unwrap();
+        let stored_flow4: Option<String> = sqlx::query_scalar("SELECT watch_view FROM layout_windows WHERE layout_id = 'L7' AND id = 'w-flow4'").fetch_one(db.read()).await.unwrap();
+        assert_eq!((stored_none, stored_default), (None, None));
+        assert_eq!(stored_flow4.as_deref(), Some(r#"{"arrange":"flow","columns":4}"#));
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, watch_view) VALUES ('L7', 'bad1', 90, 'trades', '{\"arrange\":\"flow\",\"columns\":2}')").execute(&mut *tx).await.is_err());
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, watch_view) VALUES ('L7', 'bad2', 91, 'watchlist', 'not-json')").execute(&mut *tx).await.is_err());
+        }
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            sqlx::query("UPDATE layout_windows SET watch_view = '{\"arrange\":\"flow\",\"columns\":1}' WHERE layout_id = 'L7' AND id = 'w-none'").execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(get_layout(&db, "L7").await.unwrap().windows[1].content, WindowContent::Watchlist { list: Some("L1".into()), view: None });
+
+        for corrupt_json in [
+            r#"{"arrange":"grid","columns":2}"#,
+            r#"{"arrange":"flow","columns":5}"#,
+            r#"{"arrange":"flow","columns":"2"}"#,
+            r#"{}"#,
+        ] {
+            let mut tx = db.begin_write().await.unwrap();
+            sqlx::query("UPDATE layout_windows SET watch_view = ? WHERE layout_id = 'L7' AND id = 'w-none'").bind(corrupt_json).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+            assert!(matches!(get_layout(&db, "L7").await, Err(StoreError::Db(_))), "{corrupt_json}");
+        }
     }
 }
