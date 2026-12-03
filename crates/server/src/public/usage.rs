@@ -15,6 +15,7 @@ pub enum Bundle {
     Rankings,
     MarketOverview,
     ScreenerRun,
+    ScreenerLive,
     Board,
     Flow,
     Shared,
@@ -32,6 +33,8 @@ impl Bundle {
             Bundle::MarketOverview
         } else if path == "/api/screener/run" {
             Bundle::ScreenerRun
+        } else if path == "/api/screener/live" {
+            Bundle::ScreenerLive
         } else if path == "/api/heatmap/board" {
             Bundle::Board
         } else if path == "/api/heatmap/flow" {
@@ -116,12 +119,22 @@ pub struct LatencyMinute {
     pub max_ms: u64,
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenerLiveCounts {
+    pub unchanged: u64,
+    pub judged: u64,
+    pub shared: u64,
+    pub rejected: u64,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSnapshot {
     pub since: i64,
     pub bundles: BTreeMap<Bundle, BundleCounters>,
     pub cache_hits: CacheHits,
+    pub screener_live: ScreenerLiveCounts,
     pub top_accounts: Vec<TopAccount>,
     pub operator_kiwoom_latency: OperatorLatency,
     #[serde(flatten)]
@@ -139,6 +152,7 @@ pub struct OperatorLatency {
 struct Counted {
     bundles: BTreeMap<Bundle, BundleCounters>,
     cache_hits: CacheHits,
+    screener_live: ScreenerLiveCounts,
     accounts: HashMap<String, u64>,
     minute_activity: u64,
 }
@@ -205,6 +219,16 @@ impl Usage {
         locked(&self.counted).cache_hits.screener_status += 1;
     }
 
+    pub(crate) fn screener_live(&self, outcome: crate::screener::LiveOutcomeKind) {
+        let mut counted = locked(&self.counted);
+        match outcome {
+            crate::screener::LiveOutcomeKind::Unchanged => counted.screener_live.unchanged += 1,
+            crate::screener::LiveOutcomeKind::Judged => counted.screener_live.judged += 1,
+            crate::screener::LiveOutcomeKind::Shared => counted.screener_live.shared += 1,
+            crate::screener::LiveOutcomeKind::Rejected => counted.screener_live.rejected += 1,
+        }
+    }
+
     pub fn operator_kiwoom_response(&self, now: i64, elapsed: Duration) {
         let mut latency = locked(&self.latency);
         latency.roll(now);
@@ -220,7 +244,7 @@ impl Usage {
         latency.roll(now);
         let mut samples = latency.samples.clone();
         let current = summary(latency.minute_started_at, &mut samples);
-        UsageSnapshot { since: *locked(&self.since), bundles: counted.bundles.clone(), cache_hits: counted.cache_hits.clone(), top_accounts: accounts, operator_kiwoom_latency: OperatorLatency { current, last_minute: latency.last.clone() }, reading }
+        UsageSnapshot { since: *locked(&self.since), bundles: counted.bundles.clone(), cache_hits: counted.cache_hits.clone(), screener_live: counted.screener_live, top_accounts: accounts, operator_kiwoom_latency: OperatorLatency { current, last_minute: latency.last.clone() }, reading }
     }
 
     pub fn take_minute_line(&self, now: i64, reading: impl FnOnce() -> SharedReading) -> Option<String> {
@@ -270,6 +294,7 @@ mod tests {
             assert_eq!(Bundle::of_path(path), Bundle::UserData, "{path}");
         }
         assert_eq!((Bundle::of_path("/api/heatmap/board"), Bundle::of_path("/api/heatmap/flow")), (Bundle::Board, Bundle::Flow));
+        assert_eq!((Bundle::of_path("/api/screener/run"), Bundle::of_path("/api/screener/live")), (Bundle::ScreenerRun, Bundle::ScreenerLive));
         assert_eq!(Bundle::of_path("/api/layoutsx"), Bundle::Shared);
     }
 

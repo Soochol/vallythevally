@@ -105,6 +105,29 @@ impl MinuteWindow {
     }
 }
 
+const LIVE_SCREEN_WINDOW_SECS: i64 = 60;
+
+#[derive(Debug, Default)]
+pub(super) struct ActiveScreens {
+    last_seen: HashMap<u64, i64>,
+}
+
+impl ActiveScreens {
+    pub fn admit(&mut self, screen_hash: u64, limit: usize, now: i64) -> Result<(), i64> {
+        self.last_seen.retain(|_, &mut seen_at| seen_at + LIVE_SCREEN_WINDOW_SECS > now);
+        if let Some(seen_at) = self.last_seen.get_mut(&screen_hash) {
+            *seen_at = (*seen_at).max(now);
+            return Ok(());
+        }
+        if self.last_seen.len() >= limit {
+            let earliest = self.last_seen.values().copied().min().unwrap_or(now);
+            return Err(earliest + LIVE_SCREEN_WINDOW_SECS);
+        }
+        self.last_seen.insert(screen_hash, now);
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct PerAccount<T> {
     entries: Mutex<HashMap<String, T>>,
@@ -194,6 +217,16 @@ mod tests {
         assert_eq!(window.admit(2, 30), Err(70));
         assert!(window.admit(2, 70).is_ok());
         assert_eq!(window.admit(2, 71), Err(80));
+    }
+
+    #[test]
+    fn active_screens_caps_distinct_screens_within_a_minute() {
+        let mut active = ActiveScreens::default();
+        assert!(active.admit(1, 2, 10).is_ok());
+        assert!(active.admit(2, 2, 20).is_ok());
+        assert!(active.admit(1, 2, 25).is_ok());
+        assert_eq!(active.admit(3, 2, 30), Err(80));
+        assert!(active.admit(3, 2, 80).is_ok());
     }
 
     #[test]

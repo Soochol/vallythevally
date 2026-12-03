@@ -89,7 +89,7 @@
 | `GET /api/market-overview/derived?scope=`, `GET /api/market-overview/pro?scope=` | 시세 스냅샷(KRX·NXT·통합), 시장 개요 판, 1분봉, 순위 판, 장중 테마, 키움 테마, 장중 표본, 스크리너 사본(켰을 때), 재무 저장소(켰을 때), 메모리 스냅샷 |
 | `GET /api/market-overview/flow/intraday?market=` | 장중 표본, 메모리 스냅샷 |
 | `GET /api/symbols/{code}/financials`, `GET /api/symbols/{code}/financial-source` | 재무 저장소(켰을 때만) |
-| `GET /api/screener/status`, `POST /api/screener/run` | 스크리너 저장소와 시세 스냅샷(켰을 때만). 본문 상한 64 KiB |
+| `GET /api/screener/status`, `POST /api/screener/run`, `POST /api/screener/live` | 스크리너 저장소와 시세 스냅샷(켰을 때만). 본문 상한 64 KiB |
 | `GET /api/heatmap/board`, `GET /api/heatmap/flow` | 계정의 `heatmap_themes` 문서, 시세 스냅샷, 1분봉 |
 | `GET /api/quotes` | 공용 시세 스냅샷 먼저. 운영자 키가 있으면 스냅샷에 없는 종목만 키움 REST, 없으면 스냅샷에 있는 종목만 답한다(`OperatorMarket::SnapshotOnly`) |
 | `GET /api/symbols/{code}/{day-summary,fundamentals,order-book,trades}`, `GET /api/kiwoom-themes`, `GET /api/kiwoom-themes/{code}` | 운영자 키움 REST(시세는 공용 스냅샷 먼저). 운영자 키를 줬을 때만 |

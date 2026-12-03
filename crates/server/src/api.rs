@@ -2977,6 +2977,41 @@ pub struct Screens {
     pub revision: Revision,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LiveToken(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LiveCadence {
+    Snapshot,
+    MicroLive,
+    MinuteConfirmed,
+    MinuteCurrent,
+    LocalCollect,
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLiveRequest {
+    pub screen: Screen,
+    #[serde(default)]
+    pub known: Option<LiveToken>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ScreenerLive {
+    pub token: LiveToken,
+    pub cadence: LiveCadence,
+    pub next_check_at: Option<UnixSeconds>,
+    pub result: Option<ScreenerResult>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

@@ -2,6 +2,7 @@ mod engine;
 mod exact;
 mod indicator;
 mod line;
+mod live;
 mod market_cap;
 pub mod memory;
 mod micro;
@@ -20,11 +21,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Extension, State};
-use axum::response::Json;
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, TimeOfDay, Weekday};
 
-use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, RefetchMismatch, RefetchStatus, Screen, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
+use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
 use crate::clock::Clock;
 use crate::http::PublicRoute;
@@ -36,9 +37,11 @@ use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
 use setup::JSON_LIMIT;
 use memory::{Edition, Memory};
+pub(crate) use live::{LiveAdmit, LiveGuard, LiveOutcomeKind};
+use live::{DataVersion, LOCAL_COLLECT_INTERVAL_SECS, LiveFailure};
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
 pub use shared::ReuseCounts;
-use shared::{ResultKey, SharedQuotes, screen_key};
+use shared::{ResultKey, SharedQuotes, SharedResult, screen_key};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
 use store::{Listed, RefetchMismatchRecord, Store, StoreError};
 use update::UpdateKind;
@@ -160,6 +163,18 @@ struct SnapshotRun {
     now: KstTime,
     update_epoch: u64,
     from_shared_data_only: bool,
+}
+
+struct LocalLiveRun {
+    screen: RunnableScreen,
+    calendar: Arc<Calendar>,
+    need_day: Option<KstDate>,
+    observation: Observation,
+    now: KstTime,
+    update_epoch: u64,
+    from_shared_data_only: bool,
+    known: Option<LiveToken>,
+    parsed_known: Option<live::ParsedToken>,
 }
 
 struct Judging {
@@ -748,17 +763,176 @@ impl Screener {
             shared.refuse_if_stale(&snapshot, now)?;
         }
         let basis = CollectionBasis { generation, update_epoch };
-        let slot = shared.slot(ResultKey::new(screen_key, &snapshot, basis, now.kst_date(), observation));
+        let version = DataVersion::for_shared(generation, update_epoch, now.kst_date(), observation, snapshot.id());
+        let slot = shared.slot(ResultKey::new(screen_key, version));
         let mut judged_here = false;
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
                 let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
-                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(Arc::new)
+                self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await.map(SharedResult::new)
             })
             .await?;
         shared.count(judged_here);
-        Ok(ScreenerResult::clone(result))
+        Ok(ScreenerResult::clone(&result.result))
+    }
+
+    async fn live_screen(
+        self: &Arc<Self>,
+        screen: RunnableScreen,
+        screen_key: String,
+        known: Option<LiveToken>,
+        from_shared_data_only: bool,
+        guard: Option<Arc<dyn LiveAdmit>>,
+    ) -> Result<ScreenerLive, LiveFailure> {
+        let now = self.clock.now();
+        if let Some(ref admit) = guard
+            && let Err(retry_at) = admit.admit_screen(live::screen_hash(&screen_key), now.unix())
+        {
+            admit.record(LiveOutcomeKind::Rejected);
+            return Err(LiveFailure::TooMany { now: now.unix(), retry_at, message: "자동 갱신 조건식이 너무 많습니다. 잠시 뒤 다시 시도하세요" });
+        }
+        let calendar = if from_shared_data_only {
+            self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
+        } else {
+            self.calendar(CalendarUse::Status).await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?
+        };
+        let need_day = calendar.need_day(now);
+        let observation = calendar.observation(now);
+        self.recents_started_outside_recent()?;
+        if let Run::Running { progress, .. } = &*self.run()
+            && (progress.phase == UpdatePhase::Refetch || progress.full)
+        {
+            return Err(refetch_in_progress(progress.done, progress.total).into());
+        }
+        let update_epoch = self.next_run.load(Ordering::SeqCst);
+        let parsed_known = known.as_ref().and_then(live::parse_token);
+        if let Some(shared) = self.shared.get() {
+            return self
+                .live_from_snapshot(
+                    shared,
+                    SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only },
+                    observation,
+                    known,
+                    parsed_known,
+                    guard,
+                )
+                .await;
+        }
+        self.live_local(LocalLiveRun { screen, calendar, need_day, observation, now, update_epoch, from_shared_data_only, known, parsed_known }).await
+    }
+
+    async fn live_from_snapshot(
+        self: &Arc<Self>,
+        shared: &SharedQuotes,
+        run: SnapshotRun,
+        observation: Observation,
+        known: Option<LiveToken>,
+        parsed_known: Option<live::ParsedToken>,
+        guard: Option<Arc<dyn LiveAdmit>>,
+    ) -> Result<ScreenerLive, LiveFailure> {
+        let SnapshotRun { screen, screen_key, calendar, need_day, now, update_epoch, from_shared_data_only } = run;
+        let Some(snapshot) = shared.snapshot(observation, now.kst_date(), need_day) else {
+            return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 수집 데몬이 오늘 첫 스냅샷을 쓴 뒤 다시 실행하세요").into());
+        };
+        if observation == Observation::Current && !Period::Day.bucket(now).is_confirmed_at(now) {
+            shared.refuse_if_stale(&snapshot, now)?;
+        }
+        let (cadence, next_check_at) = live::schedule_shared(observation, now, snapshot.id());
+        let hint_version = DataVersion::for_shared(self.generation_hint(), update_epoch, now.kst_date(), observation, snapshot.id());
+        if let Some(parsed) = parsed_known
+            && parsed.data == hint_version.fingerprint()
+        {
+            if let Some(ref admit) = guard {
+                admit.record(LiveOutcomeKind::Unchanged);
+            }
+            return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
+        }
+        if !from_shared_data_only {
+            self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
+            if !screen.micros.is_empty()
+                && let Some(shared_dir) = self.daily_micro_dir.get().cloned()
+            {
+                self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await?;
+            }
+        }
+        let generation = self.with_store(|store| Ok(store.generation())).await?;
+        let edition = self.memory.edition_for(&self.store, generation).await?;
+        self.check_ready(&edition, need_day, now, from_shared_data_only)?;
+        let basis = CollectionBasis { generation, update_epoch };
+        let version = DataVersion::for_shared(generation, update_epoch, now.kst_date(), observation, snapshot.id());
+        let data_fp = version.fingerprint();
+        let slot = shared.slot(ResultKey::new(screen_key, version));
+        let mut judged_here = false;
+        let shared_result = slot
+            .get_or_try_init(|| async {
+                if let Some(ref admit) = guard
+                    && let Err(retry_at) = admit.admit_judge(now.unix())
+                {
+                    admit.record(LiveOutcomeKind::Rejected);
+                    return Err(LiveFailure::TooMany { now: now.unix(), retry_at, message: "자동 갱신 판정 한도를 넘었습니다. 잠시 뒤 다시 시도하세요" });
+                }
+                judged_here = true;
+                let batch = shared.batch(&snapshot, edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code), basis, now.kst_date());
+                let judged = self.judge(Judging { screen, edition: edition.clone(), batch, calendar, need_day, now, basis, from_shared_data_only }).await?;
+                Ok(SharedResult::new(judged))
+            })
+            .await?;
+        shared.count(judged_here);
+        if let Some(ref admit) = guard {
+            admit.record(if judged_here { LiveOutcomeKind::Judged } else { LiveOutcomeKind::Shared });
+        }
+        let token = live::format_token(data_fp, shared_result.rows_hash);
+        let result = parsed_known.is_none_or(|parsed| parsed.rows != shared_result.rows_hash).then(|| ScreenerResult::clone(&shared_result.result));
+        Ok(ScreenerLive { token, cadence, next_check_at, result })
+    }
+
+    async fn live_local(self: &Arc<Self>, run: LocalLiveRun) -> Result<ScreenerLive, LiveFailure> {
+        let LocalLiveRun { screen, calendar, need_day, observation, now, update_epoch, from_shared_data_only, known, parsed_known } = run;
+        let hint_generation = self.generation_hint();
+        let closed = live::is_market_closed(observation, now);
+        let reusable = self.summaries.completed().filter(|batch| {
+            batch.target == now.kst_date()
+                && batch.basis.generation == hint_generation
+                && batch.basis.update_epoch == update_epoch
+                && (closed || now.unix() - batch.completed_at.unix() < LOCAL_COLLECT_INTERVAL_SECS)
+        });
+        if let Some(batch) = &reusable {
+            let hint_version = DataVersion::for_local(batch.basis.generation, batch.basis.update_epoch, now.kst_date(), observation, Some(batch.id));
+            let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
+            if let Some(parsed) = parsed_known
+                && parsed.data == hint_version.fingerprint()
+            {
+                return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
+            }
+        }
+        if !from_shared_data_only {
+            self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
+            if !screen.micros.is_empty()
+                && let Some(shared_dir) = self.daily_micro_dir.get().cloned()
+            {
+                self.with_store(move |store| store.ingest_daily_micro(&shared_dir)).await?;
+            }
+        }
+        let (generation, codes) = self.with_store(Store::collection_targets).await?;
+        let edition = self.memory.edition_for(&self.store, generation).await?;
+        self.check_ready(&edition, need_day, now, from_shared_data_only)?;
+        let basis = CollectionBasis { generation, update_epoch };
+        let batch = match reusable.filter(|batch| batch.basis == basis) {
+            Some(batch) => batch,
+            None => self.summaries.collect_observing(codes, basis, observation).await.map_err(|error| match error {
+                CollectionError::Kiwoom(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
+                CollectionError::Kis(error) => Lookup::ScreenerRun.failure(error.into(), self.clock.now()),
+                error => data_changed(error.to_string()),
+            })?,
+        };
+        let version = DataVersion::for_local(generation, update_epoch, now.kst_date(), observation, Some(batch.id));
+        let (cadence, next_check_at) = live::schedule_local(observation, now, batch.completed_at);
+        let judged = self.judge(Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only }).await?;
+        let rows_hash = live::rows_fingerprint(&judged);
+        let token = live::format_token(version.fingerprint(), rows_hash);
+        let result = parsed_known.is_none_or(|parsed| parsed.rows != rows_hash).then_some(judged);
+        Ok(ScreenerLive { token, cadence, next_check_at, result })
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
@@ -969,6 +1143,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/screener/update/cancel", post(cancel_update))
         .route("/api/screener/status", get(status))
         .route("/api/screener/run", post(run_screen))
+        .route("/api/screener/live", post(live_screen))
 }
 
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {
@@ -1007,6 +1182,26 @@ async fn run_screen(State(st): State<Arc<AppState>>, public: Option<Extension<Pu
     Ok(Json(st.screener.run_screen(runnable, screen_key(&screen), public.is_some()).await?))
 }
 
+async fn live_screen(
+    State(st): State<Arc<AppState>>,
+    public: Option<Extension<PublicRoute>>,
+    guard: Option<Extension<LiveGuard>>,
+    body: Body,
+) -> Response {
+    let request: ScreenerLiveRequest = match read_json(body, JSON_LIMIT, "자동 갱신 본문").await {
+        Ok(request) => request,
+        Err(failure) => return failure.into_response(),
+    };
+    let runnable = match parse_stored_screen(&request.screen) {
+        Ok(runnable) => runnable,
+        Err(failure) => return ApiFailure::from(failure).into_response(),
+    };
+    match st.screener.live_screen(runnable, screen_key(&request.screen), request.known, public.is_some(), guard.map(|Extension(g)| g.0)).await {
+        Ok(reply) => Json(reply).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
 impl Screener {
     pub fn copy_after_updates(&self, target: PathBuf) {
         let _ = self.copy_path.set(target);
@@ -1027,6 +1222,15 @@ impl Screener {
     pub async fn run_shared(self: &Arc<Self>, screen: &Screen) -> Result<ScreenerResult, ApiFailure> {
         let runnable = parse_stored_screen(screen)?;
         self.run_screen(runnable, screen_key(screen), true).await
+    }
+
+    pub async fn live_shared(self: &Arc<Self>, request: &ScreenerLiveRequest) -> Result<ScreenerLive, ApiFailure> {
+        let runnable = parse_stored_screen(&request.screen)?;
+        match self.live_screen(runnable, screen_key(&request.screen), request.known.clone(), true, None).await {
+            Ok(reply) => Ok(reply),
+            Err(LiveFailure::Api(failure)) => Err(failure),
+            Err(LiveFailure::TooMany { retry_at, message, .. }) => Err(ApiFailure::screener_not_ready_with(ApiErrorReason::RateLimited, message, Some(KstTime::from_unix(retry_at)), false)),
+        }
     }
 
     pub async fn shared_status(&self) -> Result<ScreenerStatus, ApiFailure> {

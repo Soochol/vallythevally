@@ -7,6 +7,7 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
+use super::live::{DataVersion, rows_fingerprint};
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
 use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
 use crate::http::ApiFailure;
@@ -21,11 +22,30 @@ pub struct ReuseCounts {
     pub misses: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct SnapshotId {
     observation_day: KstDate,
     as_of: i64,
     written_at: i64,
+}
+
+impl SnapshotId {
+    pub(super) fn observation_day(self) -> KstDate {
+        self.observation_day
+    }
+
+    pub(super) fn as_of(self) -> i64 {
+        self.as_of
+    }
+
+    pub(super) fn written_at(self) -> i64 {
+        self.written_at
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(observation_day: KstDate, as_of: i64, written_at: i64) -> Self {
+        SnapshotId { observation_day, as_of, written_at }
+    }
 }
 
 pub(super) struct Snapshot {
@@ -33,22 +53,37 @@ pub(super) struct Snapshot {
     loaded: Arc<Loaded<SnapshotBody>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct ResultKey {
-    screen: String,
-    snapshot: SnapshotId,
-    basis: CollectionBasis,
-    today: KstDate,
-    observation: Observation,
-}
-
-impl ResultKey {
-    pub(super) fn new(screen: String, snapshot: &Snapshot, basis: CollectionBasis, today: KstDate, observation: Observation) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation }
+impl Snapshot {
+    pub(super) fn id(&self) -> SnapshotId {
+        self.id
     }
 }
 
-pub(super) type Slot = Arc<OnceCell<Arc<ScreenerResult>>>;
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ResultKey {
+    screen: String,
+    version: DataVersion,
+}
+
+impl ResultKey {
+    pub(super) fn new(screen: String, version: DataVersion) -> Self {
+        ResultKey { screen, version }
+    }
+}
+
+pub(super) struct SharedResult {
+    pub result: Arc<ScreenerResult>,
+    pub rows_hash: u64,
+}
+
+impl SharedResult {
+    pub(super) fn new(result: ScreenerResult) -> Arc<Self> {
+        let rows_hash = rows_fingerprint(&result);
+        Arc::new(SharedResult { result: Arc::new(result), rows_hash })
+    }
+}
+
+pub(super) type Slot = Arc<OnceCell<Arc<SharedResult>>>;
 
 #[derive(Default)]
 struct State {
@@ -118,8 +153,9 @@ impl SharedQuotes {
 
     pub(super) fn slot(&self, key: ResultKey) -> Slot {
         let mut state = self.state.lock().expect("공용 스냅샷 결과 잠금");
-        if state.snapshot != Some(key.snapshot) {
-            state.snapshot = Some(key.snapshot);
+        let snapshot = key.version.shared_snapshot();
+        if snapshot.is_some() && state.snapshot != snapshot {
+            state.snapshot = snapshot;
             state.results.clear();
         }
         if let Some((_, slot)) = state.results.iter().find(|(kept, _)| *kept == key) {

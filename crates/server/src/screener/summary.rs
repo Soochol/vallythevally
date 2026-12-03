@@ -24,16 +24,20 @@ const KIS_ROWS_TRADE_FROM: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
 
 static NEXT_COLLECTION: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CollectionId(u64);
 
 impl CollectionId {
     pub(super) fn next() -> CollectionId {
         CollectionId(NEXT_COLLECTION.fetch_add(1, Ordering::SeqCst))
     }
+
+    pub(super) fn raw(self) -> u64 {
+        self.0
+    }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct CollectionBasis {
     pub generation: u64,
     pub update_epoch: u64,
