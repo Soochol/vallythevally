@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ExpectedHistoryDay } from "../api/generated/ExpectedHistoryDay";
 import type { ServerMessage } from "../api/generated/ServerMessage";
 import type { ViState } from "../api/generated/ViState";
@@ -8,18 +8,23 @@ import {
   ExpectedHistoryStore,
   kstDayOf,
   MAX_CALL_AUCTION_POINTS,
+  MAX_EXPECTED_POINTS,
+  MAX_EXPECTED_SESSIONS,
   MAX_VI_POINTS,
 } from "./expectedHistory";
 import { ViBook } from "./viBook";
 
 const SAMSUNG = "005930";
+const HYNIX = "000660";
 const kstUnix = (date: string, clock: string): number =>
   Math.floor(Date.parse(`${date}T${clock}+09:00`) / 1000);
 
 const DAY1 = "2026-11-24";
+const DAY2 = "2026-11-25";
 const OPEN_START = kstUnix(DAY1, "08:30:00");
 const VI_1 = kstUnix(DAY1, "09:30:00");
 const VI_2 = kstUnix(DAY1, "10:15:00");
+const DAY2_0905 = kstUnix(DAY2, "09:05:00");
 const HELLO: ServerMessage = {
   type: "hello",
   protocol: 1,
@@ -55,8 +60,12 @@ function setup(dayResponse?: ExpectedHistoryDay) {
   const receive = (...messages: ServerMessage[]) => {
     for (const message of messages) links.at(-1)!.message(JSON.stringify(message));
   };
-  return { socket, store, fetcher, receive };
+  return { socket, store, fetcher, receive, drop: () => links.at(-1)!.close(), connections: () => links.length };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("activeCallAuction", () => {
   test("KRX opening call auction starts at 08:30 while combined starts at 08:50", () => {
@@ -272,6 +281,217 @@ describe("ExpectedHistoryStore", () => {
     expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153100), "nxt_after")).toEqual([
       { t: t153100, price: 71_200, qty: 50 },
     ]);
+    stop();
+  });
+
+  test("records unique VI points in order, caps at MAX_EXPECTED_POINTS, and ignores pre-trigger or stale timestamps", () => {
+    const { store } = setup();
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_000, qty: 100 }, VI_1 - 1);
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([]);
+
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_100, qty: 100 }, VI_1 + 5);
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_100, qty: 100 }, VI_1 + 6);
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_200, qty: 120 }, VI_1 + 4);
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([{ t: VI_1 + 5, price: 77_100, qty: 100 }]);
+
+    for (let i = 1; i <= MAX_EXPECTED_POINTS + 10; i++) {
+      store.record(SAMSUNG, "krx", VI_1, { price: 77_100 + i * 100, qty: 100 + i }, VI_1 + 10 + i);
+    }
+    const series = store.get(SAMSUNG, "krx", VI_1);
+    expect(series).toHaveLength(MAX_EXPECTED_POINTS);
+    expect(series[0]).toEqual({ t: VI_1 + 21, price: 78_200, qty: 111 });
+    expect(series.at(-1)).toEqual({
+      t: VI_1 + 10 + MAX_EXPECTED_POINTS + 10,
+      price: 77_100 + (MAX_EXPECTED_POINTS + 10) * 100,
+      qty: 100 + MAX_EXPECTED_POINTS + 10,
+    });
+  });
+
+  test("merges HTTP expected-history backfill with local points and survives reconnect", async () => {
+    vi.useFakeTimers();
+    const { store, receive, drop, connections } = setup({
+      symbol: SAMSUNG,
+      day: DAY1,
+      asOf: VI_1 + 40,
+      sessions: [
+        {
+          id: `${SAMSUNG}:krx:${DAY1}:vi:${VI_1}`,
+          symbol: SAMSUNG,
+          market: "krx",
+          kind: "vi",
+          vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+          startedAt: VI_1,
+          endedAt: null,
+          outcome: null,
+          points: [
+            { t: VI_1 + 5, price: 77_100, qty: 200 },
+            { t: VI_1 + 20, price: 77_300, qty: 300 },
+            { t: VI_1 + 30, price: 77_500, qty: 400 },
+            { t: VI_1 + 40, price: 77_600, qty: 500 },
+          ],
+        },
+      ],
+    });
+    const listener = vi.fn();
+    store.subscribe(SAMSUNG, listener);
+
+    receive(HELLO, { type: "vi_update", state: viState(SAMSUNG) });
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_500, qty: 400 }, VI_1 + 30);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    drop();
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([{ t: VI_1 + 30, price: 77_500, qty: 400 }]);
+
+    vi.advanceTimersByTime(1_000);
+    expect(connections()).toBe(2);
+    receive(HELLO, { type: "vi_snapshot", states: [viState(SAMSUNG)] });
+    await store.hydrate(SAMSUNG, "krx");
+
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([
+      { t: VI_1 + 5, price: 77_100, qty: 200 },
+      { t: VI_1 + 20, price: 77_300, qty: 300 },
+      { t: VI_1 + 30, price: 77_500, qty: 400 },
+      { t: VI_1 + 40, price: 77_600, qty: 500 },
+    ]);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  test("clears prior-day sessions on KST day rollover and rejects stale prior-day call auction and VI frames", () => {
+    const { store } = setup();
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_100, qty: 200 }, VI_1 + 5);
+    store.record(HYNIX, "krx", DAY2_0905, { price: 201_000, qty: 100 }, DAY2_0905 + 5);
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([]);
+    expect(store.get(HYNIX, "krx", DAY2_0905)).toEqual([{ t: DAY2_0905 + 5, price: 201_000, qty: 100 }]);
+
+    store.recordCallAuction(SAMSUNG, "opening", { price: 70_500, qty: 150 }, OPEN_START + 60);
+    expect(store.getCallAuction(SAMSUNG, "krx", kstDayOf(OPEN_START), "opening")).toEqual([]);
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_200, qty: 300 }, VI_1 + 10);
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([]);
+  });
+
+  test("evicts inactive sessions first when exceeding MAX_EXPECTED_SESSIONS", () => {
+    const { store, receive } = setup();
+    receive(HELLO, { type: "vi_update", state: viState(SAMSUNG) });
+    store.record(SAMSUNG, "krx", VI_1, { price: 77_100, qty: 200 }, VI_1 + 1);
+
+    for (let i = 0; i < MAX_EXPECTED_SESSIONS + 5; i++) {
+      const code = String(100_000 + i);
+      store.record(code, "krx", VI_1, { price: 10_000 + i, qty: 10 }, VI_1 + 2);
+    }
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([{ t: VI_1 + 1, price: 77_100, qty: 200 }]);
+    expect(store.get("100000", "krx", VI_1)).toEqual([]);
+  });
+
+  test("captures burst feed_book expected updates synchronously via feed tap", () => {
+    const { socket, store, receive } = setup();
+    const stop = socket.subscribeFeed({ symbol: SAMSUNG, kind: "book", venue: "combined" }, () => undefined);
+    receive(HELLO, { type: "vi_update", state: viState(SAMSUNG) });
+    receive(
+      { type: "feed_book", sub: "s1", book: { t: VI_1 + 5, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 77_200, qty: 300 } } },
+      { type: "feed_book", sub: "s1", book: { t: VI_1 + 10, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 77_500, qty: 450 } } },
+    );
+    stop();
+    expect(store.get(SAMSUNG, "krx", VI_1)).toEqual([
+      { t: VI_1 + 5, price: 77_200, qty: 300 },
+      { t: VI_1 + 10, price: 77_500, qty: 450 },
+    ]);
+  });
+
+  test("in-flight hydrate does not resurrect VI active state after vi_update release or empty vi_snapshot", async () => {
+    let resolveFirst!: (day: ExpectedHistoryDay) => void;
+    let resolveSecond!: (day: ExpectedHistoryDay) => void;
+    let call = 0;
+    const links: TransportEvents[] = [];
+    const socket = new MarketSocket({
+      url: () => "ws://test/api/ws",
+      connect: (_url, on) => {
+        links.push(on);
+        return { send: () => undefined, close: () => undefined };
+      },
+    });
+    const book = new ViBook(socket);
+    const fetcher = vi.fn(() => {
+      call += 1;
+      return new Promise<ExpectedHistoryDay>((resolve) => {
+        if (call === 1) resolveFirst = resolve;
+        else resolveSecond = resolve;
+      });
+    });
+    const store = new ExpectedHistoryStore(socket, book, fetcher);
+    socket.start();
+    const receive = (...messages: ServerMessage[]) => {
+      for (const message of messages) links.at(-1)!.message(JSON.stringify(message));
+    };
+
+    receive(HELLO, { type: "vi_update", state: viState(SAMSUNG, { triggeredAt: VI_1 }) });
+    const pendingRelease = store.hydrate(SAMSUNG, "krx");
+    receive({ type: "vi_update", state: viState(SAMSUNG, { active: false, triggeredAt: VI_1, releasedAt: VI_1 + 120 }) });
+    resolveFirst({
+      symbol: SAMSUNG,
+      day: DAY1,
+      asOf: VI_1 + 30,
+      sessions: [
+        {
+          id: `${SAMSUNG}:krx:${DAY1}:vi:${VI_1}`,
+          symbol: SAMSUNG,
+          market: "krx",
+          kind: "vi",
+          vi: null,
+          startedAt: VI_1,
+          endedAt: null,
+          outcome: null,
+          points: [{ t: VI_1 + 10, price: 77_300, qty: 200 }],
+        },
+      ],
+    });
+    await pendingRelease;
+
+    const released = store.sessionsFor(SAMSUNG).find((s) => s.triggeredAt === VI_1)!;
+    expect(released.active).toBe(false);
+    expect(released.endedAt).toBe(VI_1 + 120);
+    expect(released.points).toEqual([{ t: VI_1 + 10, price: 77_300, qty: 200 }]);
+
+    receive({ type: "vi_update", state: viState(SAMSUNG, { active: true, triggeredAt: VI_2 }) });
+    store.record(SAMSUNG, "krx", VI_2, { price: 78_100, qty: 100 }, VI_2 + 5);
+    const pendingSnapshot = store.hydrate(SAMSUNG, "krx");
+    receive({ type: "vi_snapshot", states: [] });
+    resolveSecond({
+      symbol: SAMSUNG,
+      day: DAY1,
+      asOf: VI_2 + 15,
+      sessions: [
+        {
+          id: `${SAMSUNG}:krx:${DAY1}:vi:${VI_2}`,
+          symbol: SAMSUNG,
+          market: "krx",
+          kind: "vi",
+          vi: null,
+          startedAt: VI_2,
+          endedAt: null,
+          outcome: null,
+          points: [{ t: VI_2 + 10, price: 78_200, qty: 150 }],
+        },
+      ],
+    });
+    await pendingSnapshot;
+
+    const cleared = store.sessionsFor(SAMSUNG).find((s) => s.triggeredAt === VI_2)!;
+    expect(cleared.active).toBe(false);
+  });
+
+  test("setNxtEnabled(false) blocks nxt_after feed tap even on nxt venue", () => {
+    const { socket, store, receive } = setup();
+    const stop = socket.subscribeFeed({ symbol: SAMSUNG, kind: "book", venue: "nxt" }, () => undefined);
+    receive(HELLO);
+    store.setNxtEnabled(SAMSUNG, false);
+
+    const t153100 = kstUnix(DAY1, "15:31:00");
+    receive({
+      type: "feed_book",
+      sub: "s1",
+      book: { t: t153100, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 71_200, qty: 50 } },
+    });
+    expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153100), "nxt_after")).toEqual([]);
     stop();
   });
 });

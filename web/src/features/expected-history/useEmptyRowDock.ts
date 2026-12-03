@@ -1,6 +1,12 @@
-import { type RefObject, useCallback, useLayoutEffect, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { LadderRow } from "../market-window/ladder";
-import { computeEmptyRowDock, type DockPlacement, LADDER_TOP_PAD_PX, sameDockPlacement } from "./emptyRowDock";
+import {
+  computeEmptyRowDock,
+  type DockHorizontalSpan,
+  type DockPlacement,
+  LADDER_TOP_PAD_PX,
+  sameDockPlacement,
+} from "./emptyRowDock";
 
 interface UseEmptyRowDockInput {
   readonly containerRef: RefObject<HTMLElement | null>;
@@ -8,6 +14,16 @@ interface UseEmptyRowDockInput {
   readonly rowHeightPx: number;
   readonly headSelector?: string;
   readonly enabled: boolean;
+}
+
+interface LayoutMetrics {
+  readonly headHeightPx: number;
+  readonly stageWidth: number;
+  readonly effectiveRowHeightPx: number;
+  readonly topPadPx: number;
+  readonly viewportHeight: number;
+  readonly topSpan: DockHorizontalSpan;
+  readonly bottomSpan: DockHorizontalSpan;
 }
 
 function resolveRenderedRowHeightPx(element: HTMLElement, fallback: number): number {
@@ -30,6 +46,55 @@ function resolveLadderTopPadPx(ladderEl: HTMLElement | null): number {
   return Number.isFinite(padTop) && padTop >= 0 ? padTop : LADDER_TOP_PAD_PX;
 }
 
+function readHorizontalSpans(
+  ladderEl: HTMLElement | null,
+  stageWidth: number,
+): { readonly topSpan: DockHorizontalSpan; readonly bottomSpan: DockHorizontalSpan } {
+  const full: DockHorizontalSpan = { leftPx: 0, widthPx: stageWidth };
+  if (ladderEl === null) return { topSpan: full, bottomSpan: full };
+  const ladderRect = ladderEl.getBoundingClientRect();
+  if (!(ladderRect.width > 0)) return { topSpan: full, bottomSpan: full };
+
+  let topSpan: DockHorizontalSpan = full;
+  const infoCell = ladderEl.querySelector<HTMLElement>(".mw-info-cell");
+  if (infoCell !== null) {
+    const infoRect = infoCell.getBoundingClientRect();
+    if (infoRect.width > 0 && infoRect.height > 0) {
+      topSpan = { leftPx: 0, widthPx: Math.max(0, Math.floor(infoRect.left - ladderRect.left)) };
+    }
+  }
+
+  let bottomSpan: DockHorizontalSpan = full;
+  const tradeBox = ladderEl.querySelector<HTMLElement>(".mw-box");
+  if (tradeBox !== null) {
+    const boxRect = tradeBox.getBoundingClientRect();
+    if (boxRect.width > 0 && boxRect.height > 0) {
+      const leftPx = Math.max(0, Math.ceil(boxRect.right - ladderRect.left));
+      bottomSpan = { leftPx, widthPx: Math.max(0, Math.floor(stageWidth - leftPx)) };
+    }
+  }
+
+  return { topSpan, bottomSpan };
+}
+
+function readLayoutMetrics(element: HTMLElement, headSelector: string | undefined, rowHeightPx: number): LayoutMetrics {
+  const headHeightPx = headSelector ? (element.querySelector<HTMLElement>(headSelector)?.offsetHeight ?? 0) : 0;
+  const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
+  const stageWidth = ladderEl?.clientWidth || element.clientWidth;
+  const effectiveRowHeightPx = resolveRenderedRowHeightPx(element, rowHeightPx);
+  const topPadPx = resolveLadderTopPadPx(ladderEl);
+  const { topSpan, bottomSpan } = readHorizontalSpans(ladderEl, stageWidth);
+  return {
+    headHeightPx,
+    stageWidth,
+    effectiveRowHeightPx,
+    topPadPx,
+    viewportHeight: element.clientHeight,
+    topSpan,
+    bottomSpan,
+  };
+}
+
 export function useEmptyRowDock({
   containerRef,
   rows,
@@ -38,55 +103,74 @@ export function useEmptyRowDock({
   enabled,
 }: UseEmptyRowDockInput): DockPlacement | null {
   const [dock, setDock] = useState<DockPlacement | null>(null);
+  const metricsRef = useRef<LayoutMetrics | null>(null);
 
-  const measure = useCallback(() => {
+  const computeWithMetrics = useCallback(
+    (element: HTMLElement, metrics: LayoutMetrics) => {
+      const next = computeEmptyRowDock({
+        rows,
+        rowHeightPx: metrics.effectiveRowHeightPx,
+        scrollTop: element.scrollTop,
+        viewportHeight: metrics.viewportHeight,
+        headHeightPx: metrics.headHeightPx,
+        containerWidth: metrics.stageWidth,
+        topPadPx: metrics.topPadPx,
+        topSpan: metrics.topSpan,
+        bottomSpan: metrics.bottomSpan,
+      });
+      setDock((prev) => (sameDockPlacement(prev, next) ? prev : next));
+    },
+    [rows],
+  );
+
+  const measureLayout = useCallback(() => {
+    const element = containerRef.current;
+    if (!enabled || element === null) {
+      metricsRef.current = null;
+      setDock((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const metrics = readLayoutMetrics(element, headSelector, rowHeightPx);
+    metricsRef.current = metrics;
+    computeWithMetrics(element, metrics);
+  }, [containerRef, enabled, headSelector, rowHeightPx, computeWithMetrics]);
+
+  const measureScroll = useCallback(() => {
     const element = containerRef.current;
     if (!enabled || element === null) {
       setDock((prev) => (prev === null ? prev : null));
       return;
     }
-    const headHeightPx = headSelector ? (element.querySelector<HTMLElement>(headSelector)?.offsetHeight ?? 0) : 0;
-    const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
-    const stageWidth = ladderEl?.clientWidth || element.clientWidth;
-    const effectiveRowHeightPx = resolveRenderedRowHeightPx(element, rowHeightPx);
-    const topPadPx = resolveLadderTopPadPx(ladderEl);
-    const next = computeEmptyRowDock({
-      rows,
-      rowHeightPx: effectiveRowHeightPx,
-      scrollTop: element.scrollTop,
-      viewportHeight: element.clientHeight,
-      headHeightPx,
-      containerWidth: stageWidth,
-      topPadPx,
-    });
-    setDock((prev) => (sameDockPlacement(prev, next) ? prev : next));
-  }, [containerRef, rows, rowHeightPx, headSelector, enabled]);
+    const metrics = metricsRef.current ?? readLayoutMetrics(element, headSelector, rowHeightPx);
+    metricsRef.current = metrics;
+    computeWithMetrics(element, metrics);
+  }, [containerRef, enabled, headSelector, rowHeightPx, computeWithMetrics]);
 
   useLayoutEffect(() => {
     if (!enabled) {
+      metricsRef.current = null;
       setDock((prev) => (prev === null ? prev : null));
       return;
     }
-    measure();
+    measureLayout();
     const element = containerRef.current;
     if (element === null) return;
 
-    const onScroll = () => measure();
-    element.addEventListener("scroll", onScroll, { passive: true });
+    element.addEventListener("scroll", measureScroll, { passive: true });
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(measure);
+      observer = new ResizeObserver(measureLayout);
       observer.observe(element);
       const ladderEl = element.querySelector<HTMLElement>(".mw-ladder");
       if (ladderEl !== null) observer.observe(ladderEl);
     }
 
     return () => {
-      element.removeEventListener("scroll", onScroll);
+      element.removeEventListener("scroll", measureScroll);
       observer?.disconnect();
     };
-  }, [enabled, measure, containerRef]);
+  }, [enabled, measureLayout, measureScroll, containerRef]);
 
   return enabled ? dock : null;
 }

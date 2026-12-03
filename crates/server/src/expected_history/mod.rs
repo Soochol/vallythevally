@@ -58,16 +58,8 @@ async fn expected_history<H: CollectedHost>(
         let expected_slice = expected_res.map_err(|e| internal_error("예상체결 수집 이력을 읽지 못했습니다", e))?;
         let vi_slice = vi_res.map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
 
-        let mut prepared = prepare_sessions(PrepareInput {
-            code: stock,
-            venue,
-            day,
-            nxt_enabled,
-            now,
-            collected_expected: &expected_slice.snapshots,
-            collected_vi: &vi_slice.snapshots,
-            live_sessions: &live_sessions,
-        });
+        let ctx = DayContext { code: stock, venue, day, nxt_enabled, now };
+        let mut prepared = prepare_sessions(ctx, &expected_slice.snapshots, &vi_slice.snapshots, &live_sessions);
         if sessions_need_tick_outcomes(&prepared) {
             let ticks_slice = collected
                 .ticks_day(paths, stock, day, &date_str, None, now)
@@ -206,67 +198,59 @@ pub struct MergeDayInput<'a> {
     pub live_sessions: &'a [BoardSession],
 }
 
-struct PrepareInput<'a> {
+#[derive(Clone, Copy)]
+struct DayContext {
     code: StockCode,
     venue: Venue,
     day: KstDate,
     nxt_enabled: Option<bool>,
     now: KstTime,
-    collected_expected: &'a [CollectedExpectedTrade],
-    collected_vi: &'a [CollectedViEvent],
-    live_sessions: &'a [BoardSession],
 }
 
 pub fn merge_day(input: MergeDayInput<'_>) -> ExpectedHistoryDay {
-    let MergeDayInput {
-        code,
-        venue,
-        day,
-        nxt_enabled,
-        now,
-        collected_expected,
-        collected_vi,
-        collected_ticks,
-        live_sessions,
-    } = input;
-    let mut prepared = prepare_sessions(PrepareInput {
-        code,
-        venue,
-        day,
-        nxt_enabled,
-        now,
-        collected_expected,
-        collected_vi,
-        live_sessions,
-    });
+    let ctx = DayContext {
+        code: input.code,
+        venue: input.venue,
+        day: input.day,
+        nxt_enabled: input.nxt_enabled,
+        now: input.now,
+    };
+    let mut prepared = prepare_sessions(ctx, input.collected_expected, input.collected_vi, input.live_sessions);
     if sessions_need_tick_outcomes(&prepared) {
-        apply_tick_outcomes(&mut prepared, collected_ticks, day);
+        apply_tick_outcomes(&mut prepared, input.collected_ticks, input.day);
     }
-    finalize_day(code, day, now, prepared)
+    finalize_day(input.code, input.day, input.now, prepared)
 }
 
-fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, MergedSession> {
-    let PrepareInput {
-        code,
-        venue,
-        day,
-        nxt_enabled,
-        now,
-        collected_expected,
-        collected_vi,
-        live_sessions,
-    } = input;
-    let markets = markets_for_venue(venue);
-    let allow_nxt_after = nxt_enabled.unwrap_or(true) && markets.contains(&ViMarket::Nxt);
+fn prepare_sessions(
+    ctx: DayContext,
+    collected_expected: &[CollectedExpectedTrade],
+    collected_vi: &[CollectedViEvent],
+    live_sessions: &[BoardSession],
+) -> BTreeMap<ExpectedSessionKey, MergedSession> {
+    let markets = markets_for_venue(ctx.venue);
+    let allow_nxt_after = ctx.nxt_enabled.unwrap_or(true) && markets.contains(&ViMarket::Nxt);
     let mut sessions: BTreeMap<ExpectedSessionKey, MergedSession> = BTreeMap::new();
+    ingest_collected_vi(&mut sessions, ctx, markets, collected_vi);
+    overlay_live_sessions(&mut sessions, ctx, markets, allow_nxt_after, live_sessions);
+    finalize_vi_windows(&mut sessions, ctx.now);
+    ingest_collected_expected(&mut sessions, ctx, markets, allow_nxt_after, collected_expected);
+    sessions
+}
 
+fn ingest_collected_vi(
+    sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>,
+    ctx: DayContext,
+    markets: &[ViMarket],
+    collected_vi: &[CollectedViEvent],
+) {
     for event in collected_vi {
         if !markets.contains(&event.market) || !vi_triggers_at(event.market, event.triggered) {
             continue;
         }
-        let triggered_at = KstTime::from_kst_civil(day, event.triggered);
-        let released_at = event.released.filter(|&time| time >= event.triggered).map(|time| KstTime::from_kst_civil(day, time));
-        let key = ExpectedSessionKey::Vi { code, market: event.market, triggered_at };
+        let triggered_at = KstTime::from_kst_civil(ctx.day, event.triggered);
+        let released_at = event.released.filter(|&time| time >= event.triggered).map(|time| KstTime::from_kst_civil(ctx.day, time));
+        let key = ExpectedSessionKey::Vi { code: ctx.code, market: event.market, triggered_at };
         let vi_kind = map_vi_kind(event.kind);
         let entry = sessions.entry(key).or_insert_with(|| MergedSession {
             key,
@@ -295,9 +279,17 @@ fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, Mer
             entry.ended_confirmed = true;
         }
     }
+}
 
+fn overlay_live_sessions(
+    sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>,
+    ctx: DayContext,
+    markets: &[ViMarket],
+    allow_nxt_after: bool,
+    live_sessions: &[BoardSession],
+) {
     for live in live_sessions {
-        if live.key.code() != code || live.key.day() != day || !markets.contains(&live.key.market()) {
+        if live.key.code() != ctx.code || live.key.day() != ctx.day || !markets.contains(&live.key.market()) {
             continue;
         }
         if matches!(live.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::NxtAfter, .. }) && !allow_nxt_after {
@@ -352,7 +344,9 @@ fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, Mer
             );
         }
     }
+}
 
+fn finalize_vi_windows(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>, now: KstTime) {
     for market in [ViMarket::Krx, ViMarket::Nxt] {
         let mut vi_keys: Vec<(KstTime, ExpectedSessionKey)> = sessions
             .keys()
@@ -389,7 +383,15 @@ fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, Mer
             session.outcome = None;
         }
     }
+}
 
+fn ingest_collected_expected(
+    sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>,
+    ctx: DayContext,
+    markets: &[ViMarket],
+    allow_nxt_after: bool,
+    collected_expected: &[CollectedExpectedTrade],
+) {
     let vi_intervals: Vec<(ExpectedSessionKey, KstTime, KstTime, bool)> = sessions
         .iter()
         .filter_map(|(&key, session)| match key {
@@ -406,7 +408,7 @@ fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, Mer
         if row.price_won == 0 {
             continue;
         }
-        let at = KstTime::from_kst_civil(day, row.hhmmss);
+        let at = KstTime::from_kst_civil(ctx.day, row.hhmmss);
         let point = ExpectedPoint { t: UnixSeconds(at.unix()), price: row.price_won as f64, qty: row.expected_qty };
         let mut matched_krx_vi = false;
         let mut matched_nxt_vi = false;
@@ -429,19 +431,17 @@ fn prepare_sessions(input: PrepareInput<'_>) -> BTreeMap<ExpectedSessionKey, Mer
                 None
             };
             if let Some(kind) = krx_auction {
-                let key = ExpectedSessionKey::CallAuction { code, market: ViMarket::Krx, day, kind };
-                let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(code, day, kind, now));
+                let key = ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Krx, day: ctx.day, kind };
+                let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(ctx.code, ctx.day, kind, ctx.now));
                 entry.collector_points.insert(at.unix(), point);
             }
         }
         if !matched_nxt_vi && allow_nxt_after && CallAuctionKind::NxtAfter.contains(row.hhmmss) {
-            let key = ExpectedSessionKey::CallAuction { code, market: ViMarket::Nxt, day, kind: CallAuctionKind::NxtAfter };
-            let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(code, day, CallAuctionKind::NxtAfter, now));
+            let key = ExpectedSessionKey::CallAuction { code: ctx.code, market: ViMarket::Nxt, day: ctx.day, kind: CallAuctionKind::NxtAfter };
+            let entry = sessions.entry(key).or_insert_with(|| MergedSession::new_call_auction(ctx.code, ctx.day, CallAuctionKind::NxtAfter, ctx.now));
             entry.collector_points.insert(at.unix(), point);
         }
     }
-
-    sessions
 }
 
 fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSession>) -> bool {
@@ -868,16 +868,14 @@ mod tests {
     #[test]
     fn active_sessions_skip_tick_outcome_lookup() {
         let collected_expected = vec![col_expected(8, 35, 0, 70_400, 500)];
-        let prepared = prepare_sessions(PrepareInput {
+        let ctx = DayContext {
             code: code(SAMSUNG),
             venue: Venue::Krx,
             day: day(),
             nxt_enabled: Some(true),
             now: at(8, 40, 0),
-            collected_expected: &collected_expected,
-            collected_vi: &[],
-            live_sessions: &[],
-        });
+        };
+        let prepared = prepare_sessions(ctx, &collected_expected, &[], &[]);
         assert!(!sessions_need_tick_outcomes(&prepared));
     }
 

@@ -49,11 +49,16 @@ export interface ResolvedLadderMarket {
   readonly headPreviousClose: number | null;
 }
 
+function viEventTime(vi: ViState): number {
+  return vi.releasedAt ?? vi.triggeredAt ?? -1;
+}
+
 export function viForExpected(venue: Venue, krxVi: ViState | null, nxtVi: ViState | null): ViState | null {
   if (venue === "nxt") return nxtVi;
   if (venue === "krx") return krxVi;
   if (krxVi?.active) return krxVi;
   if (nxtVi?.active) return nxtVi;
+  if (krxVi !== null && nxtVi !== null && viEventTime(nxtVi) > viEventTime(krxVi)) return nxtVi;
   return krxVi ?? nxtVi;
 }
 

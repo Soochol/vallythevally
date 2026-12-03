@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ActiveExpectedSession } from "./model";
 
 export const ENDED_HOLD_SEC = 60;
 const TICK_INTERVAL_MS = 1000;
+
+export interface ViReleaseMatch {
+  readonly market: "krx" | "nxt";
+  readonly triggeredAt: UnixSeconds | null;
+  readonly releasedAt: UnixSeconds | null;
+}
 
 export interface EndedSessionSnapshot {
   readonly session: ActiveExpectedSession;
@@ -21,8 +28,16 @@ interface LatchedEnded {
   readonly scopeKey: string;
   readonly snapshot: EndedSessionSnapshot;
   readonly priceAtEnd: number | null;
+  readonly sessionEndAt: UnixSeconds | null;
   readonly outcomeLocked: boolean;
   readonly folded: boolean;
+}
+
+interface PendingOutcome {
+  readonly scopeKey: string;
+  readonly sessionKey: string;
+  readonly price: number;
+  readonly t: UnixSeconds;
 }
 
 export function remainingHoldSeconds(endedAtMs: number, nowMs: number): number {
@@ -35,15 +50,19 @@ export function useExpectedSessionLatch({
   scopeKey,
   enabled,
   lastPrice,
+  lastPriceAt,
   previousClose,
   suppressViEnd = false,
+  releasedVi,
 }: {
   readonly activeSession: ActiveExpectedSession | null;
   readonly scopeKey: string;
   readonly enabled: boolean;
   readonly lastPrice: number | null;
+  readonly lastPriceAt?: UnixSeconds | null;
   readonly previousClose: number | null;
   readonly suppressViEnd?: boolean;
+  readonly releasedVi?: ViReleaseMatch | null;
 }): {
   readonly state: ExpectedLatchState;
   readonly foldToChip: () => void;
@@ -62,6 +81,7 @@ export function useExpectedSessionLatch({
     lastPrice,
   });
 
+  const pendingOutcomeRef = useRef<PendingOutcome | null>(null);
   const [latched, setLatched] = useState<LatchedEnded | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -70,22 +90,79 @@ export function useExpectedSessionLatch({
     prevRef.current = { scopeKey, enabled, session: activeSession, previousClose, lastPrice };
 
     if (!enabled || prev.scopeKey !== scopeKey) {
+      pendingOutcomeRef.current = null;
       setLatched(null);
       return;
     }
 
     if (activeSession !== null) {
+      if (
+        pendingOutcomeRef.current !== null &&
+        (pendingOutcomeRef.current.scopeKey !== scopeKey ||
+          pendingOutcomeRef.current.sessionKey !== activeSession.sessionKey)
+      ) {
+        pendingOutcomeRef.current = null;
+      }
+      if (
+        activeSession.kind === "auction" &&
+        activeSession.endAt !== undefined &&
+        lastPrice !== null &&
+        lastPriceAt !== undefined &&
+        lastPriceAt !== null &&
+        lastPriceAt >= activeSession.endAt &&
+        pendingOutcomeRef.current === null
+      ) {
+        pendingOutcomeRef.current = {
+          scopeKey,
+          sessionKey: activeSession.sessionKey,
+          price: lastPrice,
+          t: lastPriceAt,
+        };
+      }
       setLatched(null);
       return;
     }
 
     if (prev.enabled && prev.session !== null) {
-      if (prev.session.kind === "vi" && suppressViEnd) {
-        setLatched(null);
-        return;
+      const pending =
+        pendingOutcomeRef.current !== null &&
+        pendingOutcomeRef.current.scopeKey === scopeKey &&
+        pendingOutcomeRef.current.sessionKey === prev.session.sessionKey
+          ? pendingOutcomeRef.current
+          : null;
+      pendingOutcomeRef.current = null;
+
+      if (prev.session.kind === "vi") {
+        if (suppressViEnd) {
+          setLatched(null);
+          return;
+        }
+        if (
+          releasedVi !== undefined &&
+          (releasedVi === null ||
+            releasedVi.market !== prev.session.market ||
+            releasedVi.triggeredAt !== prev.session.startedAt)
+        ) {
+          setLatched(null);
+          return;
+        }
       }
+
       const endedAtMs = Date.now();
+      const sessionEndAt =
+        prev.session.kind === "auction"
+          ? (prev.session.endAt ?? null)
+          : (releasedVi?.releasedAt ?? null);
+      const timestampCaptured =
+        lastPrice !== null &&
+        lastPriceAt !== undefined &&
+        lastPriceAt !== null &&
+        sessionEndAt !== null &&
+        lastPriceAt >= sessionEndAt;
       const capturedNewPrice = lastPrice !== null && lastPrice !== prev.lastPrice;
+      const outcomePrice = pending !== null ? pending.price : lastPrice;
+      const outcomeLocked = pending !== null || timestampCaptured || capturedNewPrice;
+
       setNowMs(endedAtMs);
       setLatched({
         scopeKey,
@@ -93,10 +170,11 @@ export function useExpectedSessionLatch({
           session: prev.session,
           previousClose: previousClose ?? prev.previousClose,
           endedAtMs,
-          outcomePrice: lastPrice,
+          outcomePrice,
         },
         priceAtEnd: lastPrice,
-        outcomeLocked: capturedNewPrice,
+        sessionEndAt,
+        outcomeLocked,
         folded: false,
       });
       return;
@@ -105,6 +183,14 @@ export function useExpectedSessionLatch({
     if (lastPrice !== null) {
       setLatched((current) => {
         if (current === null || current.scopeKey !== scopeKey || current.outcomeLocked) return current;
+        if (lastPriceAt !== undefined && lastPriceAt !== null && current.sessionEndAt !== null) {
+          if (lastPriceAt < current.sessionEndAt) return current;
+          return {
+            ...current,
+            snapshot: { ...current.snapshot, outcomePrice: lastPrice },
+            outcomeLocked: true,
+          };
+        }
         if (lastPrice === current.priceAtEnd) return current;
         return {
           ...current,
@@ -113,7 +199,7 @@ export function useExpectedSessionLatch({
         };
       });
     }
-  }, [activeSession, scopeKey, enabled, previousClose, lastPrice, suppressViEnd]);
+  }, [activeSession, scopeKey, enabled, previousClose, lastPrice, lastPriceAt, suppressViEnd, releasedVi]);
 
   const currentLatched =
     latched !== null && latched.scopeKey === scopeKey && enabled && activeSession === null

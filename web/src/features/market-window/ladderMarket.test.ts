@@ -274,5 +274,9 @@ describe("resolveLadderMarket", () => {
     expect(viForExpected("combined", krxIdle, nxtActive)).toBe(nxtActive);
     expect(viForExpected("combined", krxActive, nxtActive)).toBe(krxActive);
     expect(viForExpected("combined", krxIdle, null)).toBe(krxIdle);
+
+    const krxReleasedEarly = { ...krxActive, active: false, triggeredAt: at1000 - 600, releasedAt: at1000 - 480 };
+    const nxtReleasedLater = { ...nxtActive, active: false, triggeredAt: at1000, releasedAt: at1000 + 120 };
+    expect(viForExpected("combined", krxReleasedEarly, nxtReleasedLater)).toBe(nxtReleasedLater);
   });
 });
