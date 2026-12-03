@@ -325,7 +325,7 @@ async fn forensics_endpoint_classifies_all_tags_joins_commands_and_validates_dat
     )
     .await;
 
-    let account_ref = h.state.accounts.status(None).unwrap().account_ref.unwrap();
+    let account_ref = h.state.accounts.status(None).await.unwrap().account_ref.unwrap();
     h.insert_order_command("cmd-forensic-001", &account_ref, "0000101", "005930", 70_000, now.unix()).await;
 
     let (bad_status, _) = h.get("/api/trading/executions/forensics?date=2026-11-20").await;
@@ -513,7 +513,7 @@ async fn forensics_intended_price_ignores_prior_day_and_other_symbol_collisions(
 
     let executions = vec![execution_row("0000101", "005930", "삼성전자", "buy", 10, 70_200, "09:10:05")];
     let h = Harness::start(now, Some(hoga), executions, &[("005930", "삼성전자"), ("000660", "SK하이닉스")]).await;
-    let account_ref = h.state.accounts.status(None).unwrap().account_ref.unwrap();
+    let account_ref = h.state.accounts.status(None).await.unwrap().account_ref.unwrap();
 
     h.insert_order_command("cmd-prior-day", &account_ref, "0000101", "005930", 60_000, now.unix() - 86_400).await;
     h.insert_order_command("cmd-other-symbol", &account_ref, "0000101", "000660", 65_000, now.unix()).await;

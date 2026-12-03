@@ -218,6 +218,7 @@ impl KisLink {
 
     async fn connect_steps(&self, epoch: u64) -> Result<LinkState, Stale> {
         let auth = self.0.rest.auth();
+        let disconnect_seq = auth.disconnect_seq();
         loop {
             match self.decide(epoch)? {
                 Decision::Done(state) => return Ok(state),
@@ -259,7 +260,8 @@ impl KisLink {
             self.0.engine.set(outcome.clone());
         })?;
         if outcome == LinkState::Connected {
-            auth.clear_disconnected();
+            let inner = Arc::clone(&self.0);
+            auth.clear_disconnected_if_unchanged_async(disconnect_seq, move || !inner.engine.aborted(epoch)).await;
         }
         Ok(outcome)
     }
@@ -314,10 +316,25 @@ impl KisLink {
     }
 
     pub fn disconnect_by_user(&self) {
+        let mut marked = None;
         self.0.engine.abandon(|| {
-            self.0.rest.auth().keep_disconnected();
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
             self.0.engine.set(self.resting_state());
         });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected(seq, previous);
+        }
+    }
+
+    pub async fn disconnect_by_user_async(&self) {
+        let mut marked = None;
+        self.0.engine.abandon(|| {
+            marked = self.0.rest.auth().mark_disconnected_in_memory();
+            self.0.engine.set(self.resting_state());
+        });
+        if let Some((seq, previous)) = marked {
+            self.0.rest.auth().persist_disconnected_async(seq, previous).await;
+        }
     }
 
     pub fn disconnect(&self) {
@@ -372,10 +389,44 @@ mod tests {
             }
             settle().await;
             clock.jump(66 * 60);
-            settle().await;
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            settle().await;
+            if connected {
+                for _ in 0..200 {
+                    if transport.0.load(Ordering::SeqCst) >= 2 {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            } else {
+                settle().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                settle().await;
+            }
             assert_eq!(transport.0.load(Ordering::SeqCst), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
         }
+    }
+
+    #[tokio::test]
+    async fn failed_or_aborted_kis_connect_preserves_kept_disconnected_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let token_path = dir.path().join("state/vallythevally/kis-token.json");
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport = Arc::new(CountingIssue::default());
+        let credentials = KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-disc".into()), app_secret: Secret::new("FAKE-KIS-SECRET-disc".into()) };
+        let auth = KisAuth::new(credentials.clone(), token_path.clone(), transport.clone(), clock.clone());
+        let link = KisLink::new(KisRest::new(transport.clone(), auth.clone()), clock.clone());
+        assert_eq!(link.connect().await, LinkState::Connected);
+        link.disconnect_by_user_async().await;
+        assert!(link.kept_disconnected());
+
+        let seq = auth.disconnect_seq();
+        let failure = crate::kis::error::judge_market(200, r#"{"rt_cd":"1","msg_cd":"EGW00103","msg1":"유효하지 않은 AppKey입니다."}"#).unwrap();
+        auth.halt(failure);
+        auth.clear_disconnected_if_unchanged_async(seq, || true).await;
+        assert!(auth.kept_disconnected());
+        drop(link);
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, token_path, transport, clock);
+        assert!(reopened.kept_disconnected());
     }
 }

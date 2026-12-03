@@ -212,6 +212,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_WATCHDOG_TIMEOUT_SECS",
     "VALLY_WATCHDOG_INTERVAL_SECS",
     "VALLY_WATCHDOG_DUMP_DIR",
+    DUCKDB_THREADS_ENV,
     "VALLY_HTTP_SLOW_MS",
 ];
 
@@ -263,6 +264,7 @@ pub struct Config {
     pub hoga_archive_dir: Option<PathBuf>,
     pub assist: crate::script_assist::AssistSettings,
     pub watchdog: Option<crate::watchdog::WatchdogConfig>,
+    pub duckdb_threads: usize,
     pub http_log: crate::http_log::HttpLogConfig,
 }
 
@@ -320,6 +322,35 @@ fn screener_snapshot_stale_limit(vars: &BTreeMap<String, String>) -> Result<Dura
             Ok(secs) if secs > 0 => Ok(Duration::from_secs(secs)),
             _ => Err(ConfigError(format!("VALLY_SCREENER_SNAPSHOT_STALE_SECS는 1 이상의 정수입니다: {s}"))),
         },
+    }
+}
+
+pub const DUCKDB_THREADS_ENV: &str = "VALLY_DUCKDB_THREADS";
+pub const DEFAULT_DUCKDB_THREADS: usize = 4;
+pub const MAX_DUCKDB_THREADS: usize = 64;
+
+pub fn parse_duckdb_threads(raw: &str) -> Option<usize> {
+    raw.trim().parse::<usize>().ok().filter(|&n| (1..=MAX_DUCKDB_THREADS).contains(&n))
+}
+
+pub fn default_duckdb_threads() -> usize {
+    std::env::var(DUCKDB_THREADS_ENV)
+        .ok()
+        .as_deref()
+        .and_then(parse_duckdb_threads)
+        .unwrap_or(DEFAULT_DUCKDB_THREADS)
+}
+
+pub fn normalize_duckdb_threads(threads: usize) -> usize {
+    threads.clamp(1, MAX_DUCKDB_THREADS)
+}
+
+fn duckdb_threads(vars: &BTreeMap<String, String>) -> Result<usize, ConfigError> {
+    match vars.get(DUCKDB_THREADS_ENV).filter(|v| !v.is_empty()) {
+        None => Ok(DEFAULT_DUCKDB_THREADS),
+        Some(raw) => parse_duckdb_threads(raw).ok_or_else(|| {
+            ConfigError(format!("{DUCKDB_THREADS_ENV}는 1~{MAX_DUCKDB_THREADS} 정수입니다: {raw}"))
+        }),
     }
 }
 
@@ -580,6 +611,7 @@ impl Config {
             log_filter: vars.get("VALLY_LOG").cloned().unwrap_or_else(|| "info".to_owned()),
             assist,
             watchdog,
+            duckdb_threads: duckdb_threads(&vars)?,
             http_log,
         };
         let mut config = config;
@@ -1707,6 +1739,27 @@ mod tests {
             ("VALLY_WATCHDOG_INTERVAL_SECS", "0"),
         ]));
         assert!(Config::from_vars(file, off_with_bad_interval, lock, token, key, account).is_err());
+    }
+
+    #[test]
+    fn duckdb_threads_defaults_overrides_and_rejects_out_of_range_values() {
+        let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
+        let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.duckdb_threads, DEFAULT_DUCKDB_THREADS);
+
+        let mut custom = vars(&REAL);
+        custom.insert("VALLY_DUCKDB_THREADS".into(), "2".into());
+        let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.duckdb_threads, 2);
+
+        for invalid in ["0", "-2", "65", "abc"] {
+            let mut bad = vars(&REAL);
+            bad.insert("VALLY_DUCKDB_THREADS".into(), invalid.into());
+            let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(invalid);
+            assert!(err.0.contains("VALLY_DUCKDB_THREADS"), "{invalid}: {}", err.0);
+        }
     }
 
     #[test]

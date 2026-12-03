@@ -74,6 +74,7 @@ struct State {
     issued_count: u64,
     halt: Option<Halt>,
     disconnected: bool,
+    disconnect_seq: u64,
 }
 
 enum Mode {
@@ -90,6 +91,7 @@ struct Inner {
     mode: Mode,
     clock: Clock,
     state: Mutex<State>,
+    file_lock: Mutex<()>,
     halted: watch::Sender<Option<Halt>>,
     issuing: tokio::sync::Mutex<()>,
 }
@@ -144,12 +146,12 @@ impl KisAuth {
         let state = loaded_state(&file, &credential_id);
         let halted = watch::channel(state.halt.clone()).0;
         let mode = Mode::Managed { credentials, credential_id, file, transport };
-        KisAuth(Arc::new(Inner { mode, clock, state: Mutex::new(state), halted, issuing: tokio::sync::Mutex::new(()) }))
+        KisAuth(Arc::new(Inner { mode, clock, state: Mutex::new(state), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
     }
 
     pub fn supplied(clock: Clock) -> Self {
         let halted = watch::channel(None).0;
-        KisAuth(Arc::new(Inner { mode: Mode::Supplied, clock, state: Mutex::new(State::default()), halted, issuing: tokio::sync::Mutex::new(()) }))
+        KisAuth(Arc::new(Inner { mode: Mode::Supplied, clock, state: Mutex::new(State::default()), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
     }
 
     pub fn is_supplied(&self) -> bool {
@@ -235,23 +237,68 @@ impl KisAuth {
         self.lock().disconnected
     }
 
-    pub fn keep_disconnected(&self) {
-        self.record_disconnected(true);
+    pub fn disconnect_seq(&self) -> u64 {
+        self.lock().disconnect_seq
     }
 
-    pub fn clear_disconnected(&self) {
-        self.record_disconnected(false);
-    }
-
-    fn record_disconnected(&self, kept: bool) {
+    pub fn mark_disconnected_in_memory(&self) -> Option<(u64, bool)> {
         let mut st = self.lock();
-        if st.disconnected == kept || matches!(st.halt, Some(Halt::TokenFileUnreadable(_))) {
-            return;
+        if matches!(st.halt, Some(Halt::TokenFileUnreadable(_))) {
+            return None;
         }
-        st.disconnected = kept;
-        if let Err(e) = self.save(&st) {
+        let previous = std::mem::replace(&mut st.disconnected, true);
+        st.disconnect_seq = st.disconnect_seq.wrapping_add(1);
+        Some((st.disconnect_seq, previous))
+    }
+
+    pub fn persist_disconnected(&self, expected_seq: u64, previous: bool) {
+        self.persist_disconnected_blocking(expected_seq, previous);
+    }
+
+    pub async fn persist_disconnected_async(&self, expected_seq: u64, previous: bool) {
+        let auth = self.clone();
+        let _ = tokio::task::spawn_blocking(move || auth.persist_disconnected_blocking(expected_seq, previous)).await;
+    }
+
+    pub async fn clear_disconnected_if_unchanged_async(&self, expected_seq: u64, still_current: impl Fn() -> bool + Send + 'static) {
+        let auth = self.clone();
+        let _ = tokio::task::spawn_blocking(move || auth.clear_disconnected_if_unchanged_blocking(expected_seq, still_current)).await;
+    }
+
+    fn persist_disconnected_blocking(&self, expected_seq: u64, previous: bool) {
+        let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
+        let payload = {
+            let st = self.lock();
+            if st.disconnect_seq != expected_seq || matches!(st.halt, Some(Halt::TokenFileUnreadable(_))) {
+                return;
+            }
+            self.snapshot(&st)
+        };
+        if let Err(e) = Self::write_snapshot(payload) {
             tracing::warn!(error = %e, "끊어 둔 기록을 한투 토큰 파일에 쓰지 못했습니다");
-            st.disconnected = !kept;
+            let mut st = self.lock();
+            if st.disconnect_seq == expected_seq {
+                st.disconnected = previous;
+            }
+        }
+    }
+
+    fn clear_disconnected_if_unchanged_blocking(&self, expected_seq: u64, still_current: impl Fn() -> bool) {
+        let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
+        let payload = {
+            let mut st = self.lock();
+            if !still_current() || st.halt.is_some() || st.disconnect_seq != expected_seq || !st.disconnected {
+                return;
+            }
+            st.disconnected = false;
+            self.snapshot(&st)
+        };
+        if let Err(e) = Self::write_snapshot(payload) {
+            tracing::warn!(error = %e, "끊어 둔 기록을 한투 토큰 파일에 쓰지 못했습니다");
+            let mut st = self.lock();
+            if st.disconnect_seq == expected_seq {
+                st.disconnected = true;
+            }
         }
     }
 
@@ -305,7 +352,13 @@ impl KisAuth {
             return Err(AuthError::IssueDisabled);
         };
         let now = self.0.clock.now();
-        let body = self.begin_issue(credentials, now)?;
+        let body = {
+            let auth = self.clone();
+            let credentials = credentials.clone();
+            tokio::task::spawn_blocking(move || auth.begin_issue(&credentials, now))
+                .await
+                .map_err(|_| AuthError::BadResponse)??
+        };
         let response = transport.send(self.credential_request(TOKEN_PATH, body)).await.map_err(AuthError::Transport)?;
         if let Some(failure) = judge_issue(response.status, &response.body) {
             return Err(self.refused(failure, now));
@@ -320,20 +373,31 @@ impl KisAuth {
         if parsed.access_token.is_empty() {
             return Err(AuthError::BadResponse);
         }
-        Ok(self.record_issued(parsed.access_token, now, expires_at))
+        let auth = self.clone();
+        let token = parsed.access_token;
+        tokio::task::spawn_blocking(move || auth.record_issued(token, now, expires_at))
+            .await
+            .map_err(|_| AuthError::BadResponse)
     }
 
     fn begin_issue(&self, credentials: &KisCredentials, now: KstTime) -> Result<Secret<String>, AuthError> {
-        let mut st = self.lock();
-        if let Some(halt) = &st.halt {
-            return Err(AuthError::Halted(halt.clone()));
-        }
-        if let Some(retry_at) = st.last_request_at.map(|at| at.plus_secs(MIN_ISSUE_INTERVAL_SECS)).filter(|until| now < *until) {
-            return Err(AuthError::IssueInterval { retry_at });
-        }
-        let previous = st.last_request_at.replace(now);
-        if let Err(e) = self.save(&st) {
-            st.last_request_at = previous;
+        let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
+        let (previous, payload) = {
+            let mut st = self.lock();
+            if let Some(halt) = &st.halt {
+                return Err(AuthError::Halted(halt.clone()));
+            }
+            if let Some(retry_at) = st.last_request_at.map(|at| at.plus_secs(MIN_ISSUE_INTERVAL_SECS)).filter(|until| now < *until) {
+                return Err(AuthError::IssueInterval { retry_at });
+            }
+            let previous = st.last_request_at.replace(now);
+            (previous, self.snapshot(&st))
+        };
+        if let Err(e) = Self::write_snapshot(payload) {
+            let mut st = self.lock();
+            if st.last_request_at == Some(now) {
+                st.last_request_at = previous;
+            }
             return Err(AuthError::NotRecorded(e));
         }
         Ok(credential_body(credentials, Credential::Token))
@@ -355,28 +419,42 @@ impl KisAuth {
     }
 
     fn record_issued(&self, token: String, now: KstTime, expires_at: KstTime) -> TokenLease {
-        let mut st = self.lock();
-        st.issued_count += 1;
-        let generation = TokenGen(st.issued_count);
-        let token = Secret::new(token);
-        st.issued = Some(Issued { token: token.clone(), issued_at: now, expires_at, generation });
-        st.stale = false;
-        if let Err(e) = self.save(&st) {
+        let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
+        let (lease, payload) = {
+            let mut st = self.lock();
+            st.issued_count += 1;
+            let generation = TokenGen(st.issued_count);
+            let token = Secret::new(token);
+            st.issued = Some(Issued { token: token.clone(), issued_at: now, expires_at, generation });
+            st.stale = false;
+            (TokenLease { token, generation }, self.snapshot(&st))
+        };
+        if let Err(e) = Self::write_snapshot(payload) {
             tracing::error!(error = %e, "받은 한투 토큰을 파일에 쓰지 못했습니다. 다시 켜면 발급 간격이 지난 뒤 새로 받습니다");
         }
-        TokenLease { token, generation }
+        lease
     }
 
-    fn save(&self, st: &State) -> Result<(), FileError> {
+    fn snapshot(&self, st: &State) -> Option<(TokenFile, Saved)> {
         let Mode::Managed { credential_id, file, .. } = &self.0.mode else {
-            return Ok(());
+            return None;
         };
-        file.save(&Saved {
-            credential: Some(credential_id.clone()),
-            token: st.issued.as_ref().map(|issued| SavedToken { value: issued.token.expose().clone(), expires_at: issued.expires_at.unix(), issued_at: issued.issued_at.unix() }),
-            last_request_at: st.last_request_at.map_or(0, KstTime::unix),
-            disconnected: st.disconnected.then(|| credential_id.clone()),
-        })
+        Some((
+            file.clone(),
+            Saved {
+                credential: Some(credential_id.clone()),
+                token: st.issued.as_ref().map(|issued| SavedToken { value: issued.token.expose().clone(), expires_at: issued.expires_at.unix(), issued_at: issued.issued_at.unix() }),
+                last_request_at: st.last_request_at.map_or(0, KstTime::unix),
+                disconnected: st.disconnected.then(|| credential_id.clone()),
+            },
+        ))
+    }
+
+    fn write_snapshot(payload: Option<(TokenFile, Saved)>) -> Result<(), FileError> {
+        match payload {
+            Some((file, saved)) => file.save(&saved),
+            None => Ok(()),
+        }
     }
 
     pub async fn approval_key(&self) -> Result<Secret<String>, AuthError> {
@@ -540,5 +618,33 @@ mod tests {
         assert!(auth.needs_issue());
         assert_eq!(auth.token().await.err(), Some(AuthError::IssueDisabled));
         assert_eq!(auth.halted(), None);
+    }
+
+    #[tokio::test]
+    async fn disconnect_by_user_persists_even_when_halt_races_before_file_write() {
+        struct UnusedTransport;
+        impl Transport for UnusedTransport {
+            fn send(&self, _req: HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
+                Box::pin(async { Err(TransportError::refused()) })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("kis-token.json");
+        let clock = Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport: Arc<dyn Transport> = Arc::new(UnusedTransport);
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-f15".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-f15".into()),
+        };
+        let auth = KisAuth::new(credentials.clone(), path.clone(), transport.clone(), clock.clone());
+        let (seq, previous) = auth.mark_disconnected_in_memory().unwrap();
+        let failure = super::super::error::judge_market(401, r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#).unwrap();
+        auth.halt(failure);
+        auth.persist_disconnected_async(seq, previous).await;
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, path, transport, clock);
+        assert!(reopened.kept_disconnected());
     }
 }

@@ -941,11 +941,7 @@ async fn kis_only_fixture(keys: Vec<StoredKey>, market: Option<KeyId>) -> Kis {
     rest.set_access(Access::Closed);
     let factory = LaneFactory { transport: Arc::new(kiwoom.clone()), clock: clock.clone(), environment: KiwoomEnvironment::Real, spacing: Some(Duration::ZERO), ws_url: None, bases };
     let connector = ScriptedConnector::default();
-    let connect = {
-        let connector = connector.clone();
-        Arc::new(move || Box::new(connector.clone()) as Box<dyn Connector>) as crate::kis::feed::KisConnect
-    };
-    let kis_factory = KisFactory { transport: kis.clone(), clock: clock.clone(), token_base: dir.path().join("state").join("kis-token.json"), feed: Some(KisFeedParts { connect, master: Arc::new(NoMaster) }) };
+    let kis_factory = KisFactory { transport: kis.clone(), clock: clock.clone(), token_base: dir.path().join("state").join("kis-token.json"), feed: None };
     let key_setup = KeySetup { store: key_file, keys: startup.keys, market, factory };
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();

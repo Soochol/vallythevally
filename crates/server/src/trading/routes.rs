@@ -66,7 +66,7 @@ fn account_of(query: &HashMap<String, String>) -> Option<&str> {
 }
 
 async fn status(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::OrdersStatus>, ApiFailure> {
-    st.accounts.status(account_of(&q)).map(Json).map_err(ApiFailure::trading)
+    st.accounts.status(account_of(&q)).await.map(Json).map_err(ApiFailure::trading)
 }
 
 async fn switch(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::OrdersStatus>, ApiFailure> {
@@ -77,7 +77,7 @@ async fn switch(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api:
 }
 
 async fn margin_policy(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::OrdersMargin>, ApiFailure> {
-    st.accounts.margin_policy(account_of(&q)).map(Json).map_err(ApiFailure::trading)
+    st.accounts.margin_policy(account_of(&q)).await.map(Json).map_err(ApiFailure::trading)
 }
 
 async fn set_margin_policy(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::OrdersMargin>, ApiFailure> {

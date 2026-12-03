@@ -18,7 +18,7 @@ use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
 use crate::collected::kind::{CollectedExpectedTrade, CollectedKind, CollectedTradeTick, ExpectedTrades, FidValues};
-use crate::collected_store::{DayIndexState, FileStamp, StampLru, open_connection, path_str, read_path_stamp, read_stamp};
+use crate::collected_store::{DayIndexState, FileStamp, StampLru, path_str, read_path_stamp, read_stamp};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::{CollectorPaths, FlowCursor, SYMBOL_FLOW_FOLDER};
@@ -165,6 +165,13 @@ struct DatesCache {
     dates: Vec<String>,
 }
 
+struct SnapshotTarget {
+    date: KstDate,
+    date_str: String,
+    available_dates: Vec<String>,
+    closed_stamp: Option<FileStamp>,
+}
+
 struct SnapshotJsonCache {
     date: String,
     stamp: FileStamp,
@@ -196,7 +203,7 @@ impl PreMarketService {
 
     pub async fn days(&self, paths: CollectorPaths, stock: StockCode, now: KstTime) -> Result<PreMarketDays, String> {
         let mut days = self.collected.expected_days(paths.clone(), stock, now).await?;
-        append_pending_today(&paths, now, &mut days);
+        append_pending_today_async(&paths, now, &mut days).await;
         Ok(PreMarketDays { symbol: symbol_code(stock), days })
     }
 
@@ -211,7 +218,7 @@ impl PreMarketService {
             Some(list) => list,
             None => {
                 let mut available = self.collected.expected_days(paths.clone(), stock, now).await?;
-                append_pending_today(&paths, now, &mut available);
+                append_pending_today_async(&paths, now, &mut available).await;
                 let start = available.len().saturating_sub(DEFAULT_COMPARE_DAYS);
                 available[start..]
                     .iter()
@@ -240,7 +247,7 @@ impl PreMarketService {
         let stock_str = stock.as_str().to_owned();
         let cache_key = (stock_str, date_str.to_owned());
         let closed_stamp = match hoga_dir {
-            Some(dir) => read_stamp(dir, date_str)?,
+            Some(dir) => read_stamp_async(dir.to_path_buf(), date_str.to_owned()).await?,
             None => None,
         };
         if let Some(stamp) = &closed_stamp
@@ -251,7 +258,7 @@ impl PreMarketService {
         let expected = self.collected.expected_day(paths.clone(), stock, date, date_str, None, now).await?;
         let pending_today = expected.source == api::BrokerDaySource::None
             && date == now.kst_date()
-            && is_premarket_pending_window(&paths, now);
+            && is_premarket_pending_window_async(&paths, now).await;
         let source = if pending_today { api::BrokerDaySource::Flow } else { expected.source };
         let ticks = if source == api::BrokerDaySource::Store {
             self.collected.ticks_day(paths, stock, date, date_str, None, now).await?.snapshots
@@ -280,9 +287,11 @@ impl PreMarketService {
         let available_dates = self.available_snapshot_dates(&paths, now).await?;
         let (date, date_str) = resolve_snapshot_date(requested_date, &available_dates, now);
         let dir_ptr = directory.as_ref().map_or(0, |d| Arc::as_ptr(d) as usize);
-        if let Some(hoga_dir) = paths.hoga_dir()
-            && let Some(stamp) = read_stamp(hoga_dir, &date_str)?
-        {
+        let closed_stamp = match paths.hoga_dir() {
+            Some(hoga_dir) => read_stamp_async(hoga_dir.to_path_buf(), date_str.clone()).await?,
+            None => None,
+        };
+        if let Some(stamp) = closed_stamp {
             if let Some(cached) = self.snapshot_json_cache.lock().expect("premarket snapshot json cache").as_ref()
                 && cached.date == date_str
                 && cached.stamp == stamp
@@ -291,7 +300,14 @@ impl PreMarketService {
             {
                 return Ok(cached.body.clone());
             }
-            let snapshot = self.load_snapshot_with_dates(paths, date, date_str.clone(), available_dates.clone(), directory, now).await?;
+            let snapshot = self
+                .load_snapshot_with_dates(
+                    paths,
+                    SnapshotTarget { date, date_str: date_str.clone(), available_dates: available_dates.clone(), closed_stamp: Some(stamp.clone()) },
+                    directory,
+                    now,
+                )
+                .await?;
             let encoded = Bytes::from(serde_json::to_vec(&snapshot).map_err(|e| format!("장전 스냅샷 직렬화 실패: {e}"))?);
             if snapshot.source == api::BrokerDaySource::Store {
                 *self.snapshot_json_cache.lock().expect("premarket snapshot json cache") = Some(SnapshotJsonCache {
@@ -304,7 +320,9 @@ impl PreMarketService {
             }
             return Ok(encoded);
         }
-        let snapshot = self.load_snapshot_with_dates(paths, date, date_str, available_dates, directory, now).await?;
+        let snapshot = self
+            .load_snapshot_with_dates(paths, SnapshotTarget { date, date_str, available_dates, closed_stamp: None }, directory, now)
+            .await?;
         serde_json::to_vec(&snapshot)
             .map(Bytes::from)
             .map_err(|e| format!("장전 스냅샷 직렬화 실패: {e}"))
@@ -319,20 +337,23 @@ impl PreMarketService {
     ) -> Result<PreMarketSnapshot, String> {
         let available_dates = self.available_snapshot_dates(&paths, now).await?;
         let (date, date_str) = resolve_snapshot_date(requested_date, &available_dates, now);
-        self.load_snapshot_with_dates(paths, date, date_str, available_dates, directory, now).await
+        let closed_stamp = match paths.hoga_dir() {
+            Some(hoga_dir) => read_stamp_async(hoga_dir.to_path_buf(), date_str.clone()).await?,
+            None => None,
+        };
+        self.load_snapshot_with_dates(paths, SnapshotTarget { date, date_str, available_dates, closed_stamp }, directory, now).await
     }
 
     async fn load_snapshot_with_dates(
         self: &Arc<Self>,
         paths: CollectorPaths,
-        date: KstDate,
-        date_str: String,
-        available_dates: Vec<String>,
+        target: SnapshotTarget,
         directory: Option<Arc<Directory>>,
         now: KstTime,
     ) -> Result<PreMarketSnapshot, String> {
+        let SnapshotTarget { date, date_str, available_dates, closed_stamp } = target;
         if let Some(hoga_dir) = paths.hoga_dir().map(Path::to_path_buf)
-            && let Some(stamp) = read_stamp(&hoga_dir, &date_str)?
+            && let Some(stamp) = closed_stamp
         {
             let cache_key = ("snapshot".to_owned(), date_str.clone());
             if let Some(cached) = self.snapshot_cache.lock().expect("premarket snapshot cache").get(&cache_key, &stamp) {
@@ -369,7 +390,13 @@ impl PreMarketService {
         if date == now.kst_date()
             && let Some(shared_dir) = paths.shared_dir().map(Path::to_path_buf)
         {
-            let flow_stamps = read_flow_snapshot_stamps(&shared_dir, &date_str)?;
+            let flow_stamps = {
+                let shared_for_stamps = shared_dir.clone();
+                let date_for_stamps = date_str.clone();
+                tokio::task::spawn_blocking(move || read_flow_snapshot_stamps(&shared_for_stamps, &date_for_stamps))
+                    .await
+                    .map_err(|e| format!("장전 실시간 스냅샷 확인 작업이 멈췄습니다: {e}"))??
+            };
             if let Some(cached) = self.flow_snapshot_cache.lock().expect("premarket flow snapshot cache").as_ref()
                 && cached.shared_dir == shared_dir
                 && cached.date == date_str
@@ -421,13 +448,23 @@ impl PreMarketService {
             return Ok(Vec::new());
         }
         let today_str = now.kst_date().yyyymmdd();
-        let store_day_stamps = match &hoga_dir {
-            Some(dir) => read_store_day_stamps(dir)?,
-            None => Vec::new(),
-        };
-        let flow_stamp = match &shared_dir {
-            Some(dir) => read_path_stamp(&dir.join(SYMBOL_FLOW_FOLDER).join(&today_str).join(ExpectedTrades::TYPE_CODE))?,
-            None => None,
+        let (store_day_stamps, flow_stamp) = {
+            let hoga_for_stamps = hoga_dir.clone();
+            let shared_for_stamps = shared_dir.clone();
+            let today_for_stamps = today_str.clone();
+            tokio::task::spawn_blocking(move || {
+                let store_day_stamps = match &hoga_for_stamps {
+                    Some(dir) => read_store_day_stamps(dir)?,
+                    None => Vec::new(),
+                };
+                let flow_stamp = match &shared_for_stamps {
+                    Some(dir) => read_path_stamp(&dir.join(SYMBOL_FLOW_FOLDER).join(&today_for_stamps).join(ExpectedTrades::TYPE_CODE))?,
+                    None => None,
+                };
+                Ok::<_, String>((store_day_stamps, flow_stamp))
+            })
+            .await
+            .map_err(|e| format!("장전 날짜 스탬프 확인 작업이 멈췄습니다: {e}"))??
         };
         if let Some(cached) = self.dates_cache.lock().expect("premarket dates cache").as_ref()
             && cached.hoga_dir == hoga_dir
@@ -490,6 +527,12 @@ fn resolve_snapshot_date(
     }
 }
 
+async fn read_stamp_async(hoga_dir: PathBuf, date_str: String) -> Result<Option<FileStamp>, String> {
+    tokio::task::spawn_blocking(move || read_stamp(&hoga_dir, &date_str))
+        .await
+        .map_err(|e| format!("장전 스탬프 확인 작업이 멈췄습니다: {e}"))?
+}
+
 fn is_premarket_pending_window(paths: &CollectorPaths, now: KstTime) -> bool {
     if paths.shared_dir().is_none() {
         return false;
@@ -501,8 +544,22 @@ fn is_premarket_pending_window(paths: &CollectorPaths, now: KstTime) -> bool {
     crate::calendar::is_trading_day(paths, now.kst_date())
 }
 
-fn append_pending_today(paths: &CollectorPaths, now: KstTime, days: &mut Vec<String>) {
-    if !is_premarket_pending_window(paths, now) {
+async fn is_premarket_pending_window_async(paths: &CollectorPaths, now: KstTime) -> bool {
+    if paths.shared_dir().is_none() {
+        return false;
+    }
+    let time = now.kst_time_of_day();
+    if time < PENDING_DAY_START || time >= PENDING_DAY_END {
+        return false;
+    }
+    let paths = paths.clone();
+    tokio::task::spawn_blocking(move || is_premarket_pending_window(&paths, now))
+        .await
+        .unwrap_or(false)
+}
+
+async fn append_pending_today_async(paths: &CollectorPaths, now: KstTime, days: &mut Vec<String>) {
+    if !is_premarket_pending_window_async(paths, now).await {
         return;
     }
     let today_str = now.kst_date().yyyymmdd();
@@ -1034,7 +1091,7 @@ fn scan_closed_day_snapshot(
     if expected_files.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
 

@@ -208,8 +208,8 @@ impl Trading {
         record.account_ref.ok_or(TradingError::Off)
     }
 
-    fn ensure_current_account(&self, account_ref: &str) -> Result<(), TradingError> {
-        if Self::account_ref_of_record(self.enabled_record()?)? != account_ref {
+    async fn ensure_current_account(&self, account_ref: &str) -> Result<(), TradingError> {
+        if Self::account_ref_of_record(self.enabled_record().await?)? != account_ref {
             return Err(TradingError::AccountChanged);
         }
         Ok(())
@@ -233,7 +233,7 @@ impl Trading {
             (OrderType::BestLimit, _) => OrderPricing::BestLimit,
         };
         let venue = input.venue.map_or(Venue::Krx, Into::into);
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         let kind = match input.side {
             OrderSide::Buy => OrderCommandKind::Buy,
             OrderSide::Sell => OrderCommandKind::Sell,
@@ -249,7 +249,7 @@ impl Trading {
         }
         let order_no = self.order_number(&input.order_no)?;
         let price = positive(input.price, "가격은 0보다 크고 너무 크지 않아야 합니다")?;
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Modify, order_type: None, code: None, venue: None, quantity: None, price: Some(price.get()), target_order_no: Some(order_no.as_str().to_owned()) };
         self.run_one(prepared, Work::Modify { order_no, price, confirmed: input.confirm_high_value }).await
     }
@@ -259,7 +259,7 @@ impl Trading {
             return Err(TradingError::BadRequest("command_id는 영문자·숫자·`-`·`_` 8~64자여야 합니다"));
         }
         let order_no = self.order_number(&input.order_no)?;
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         let prepared = Prepared { command_id: input.command_id, account_ref, kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.as_str().to_owned()) };
         self.run_one(prepared, Work::Cancel { order_no, listed: None }).await
     }
@@ -271,7 +271,7 @@ impl Trading {
         let code = StockCode::parse(&input.code).map_err(|_| TradingError::BadRequest("종목코드가 올바르지 않습니다"))?;
         positive(input.price, "가격은 0보다 크고 너무 크지 않아야 합니다")?;
         let this = self.clone();
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         tokio::spawn(async move { this.cancel_batch_detached(input, code, account_ref).await }).await.map_err(|_| TradingError::Journal("일괄 취소 작업이 끝나지 못했습니다".to_owned()))?
     }
 
@@ -283,12 +283,12 @@ impl Trading {
         }
         let turn = self.turn_of(&account_ref);
         let _turn = turn.lock().await;
-        self.ensure_current_account(&account_ref)?;
+        self.ensure_current_account(&account_ref).await?;
         let (open_account_ref, entries) = self.open_entries(Priority::Order).await?;
         if open_account_ref != account_ref {
             return Err(TradingError::AccountChanged);
         }
-        self.ensure_current_account(&account_ref)?;
+        self.ensure_current_account(&account_ref).await?;
         let listed: HashMap<String, OpenEntry> = entries.into_iter().filter(|e| e.order.code == code.as_str() && e.order.side == input.side && e.order.price == input.price && e.order.open_quantity > 0).map(|e| (e.order.order_no.clone(), e)).collect();
         let mut targets: Vec<String> = listed.keys().cloned().collect();
         targets.sort();
@@ -335,7 +335,7 @@ impl Trading {
 
     pub async fn commands(&self) -> Result<api::OrderCommands, TradingError> {
         self.ready().await?;
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         let commands = self.journal.recent(&account_ref).await?;
         let blocked = self.journal.blocking_unknown(&account_ref).await? > 0;
         Ok(api::OrderCommands { account_ref, blocked, commands })
@@ -343,10 +343,10 @@ impl Trading {
 
     pub async fn reconcile(self: &Arc<Self>) -> Result<api::OrderReconciliation, TradingError> {
         self.ready().await?;
-        let account_ref = Self::account_ref_of_record(self.enabled_record()?)?;
+        let account_ref = Self::account_ref_of_record(self.enabled_record().await?)?;
         let turn = self.turn_of(&account_ref);
         let _turn = turn.lock().await;
-        self.ensure_current_account(&account_ref)?;
+        self.ensure_current_account(&account_ref).await?;
         let (open_account_ref, entries) = self.open_entries(Priority::Order).await?;
         if open_account_ref != account_ref {
             return Err(TradingError::AccountChanged);
@@ -355,7 +355,7 @@ impl Trading {
         if executions.account_ref != account_ref {
             return Err(TradingError::AccountChanged);
         }
-        self.ensure_current_account(&account_ref)?;
+        self.ensure_current_account(&account_ref).await?;
         let cleared = self.journal.mark_reconciled(&account_ref, self.clock.now().unix()).await?;
         tracing::info!(cleared, "미체결과 당일 체결을 다시 조회해 결과 불명 명령을 대조했습니다");
         self.notify(account_ref.clone());
@@ -404,7 +404,7 @@ impl Trading {
         let orders_on = || self.open.load(std::sync::atomic::Ordering::SeqCst);
         let settled = match outbound {
             Outbound::Kis(outbound) => {
-                match self.kis_desk_for_ref(account_ref) {
+                match self.kis_desk_for_ref(account_ref).await {
                     Ok(desk) => {
                         let (result, transmitted) = self.kis_send_once(&desk, &outbound).await;
                         let settled = settle_kis(result, transmitted, orders_on());
@@ -469,7 +469,7 @@ impl Trading {
     }
 
     pub(super) async fn readiness(&self, account_ref: &str) -> AccountReadiness {
-        let Ok(record) = self.enabled_record() else {
+        let Ok(record) = self.enabled_record().await else {
             return AccountReadiness { available: false, confirm_won: DEFAULT_CONFIRM_WON };
         };
         let confirm_won = OrderLimits::of(&record).confirm_won;
@@ -488,7 +488,7 @@ impl Trading {
     }
 
     async fn vet(&self, command_id: &str, account_ref: &str, work: &Work) -> Result<Outbound, Stop> {
-        let record = self.enabled_record()?;
+        let record = self.enabled_record().await?;
         if record.account_ref.as_deref() != Some(account_ref) {
             return Err(OrderRejectReason::AccountChanged.into());
         }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use domain::KstDate;
 use duckdb::params;
 
-use crate::collected_store::{bucket_file_name, file_exists, open_connection, path_str};
+use crate::collected_store::{CollectedStore, bucket_file_name, file_exists, path_str};
 use crate::clock::kst;
 
 use super::kind::{CollectedKind, FidValues};
@@ -14,6 +14,7 @@ pub(super) struct StoreDay<V> {
 }
 
 pub(super) fn read_day<K: CollectedKind>(
+    store: &CollectedStore,
     day_dir: &Path,
     date: KstDate,
     stock_code: &str,
@@ -33,7 +34,7 @@ pub(super) fn read_day<K: CollectedKind>(
     if targets.is_empty() {
         return Ok(StoreDay { snapshots: Vec::new(), gaps });
     }
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let fids = K::fids();

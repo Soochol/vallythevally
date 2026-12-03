@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,8 +50,73 @@ enum StoredRecords {
     Legacy(SwitchRecord),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    inode: u64,
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+    mode: u32,
+    dir_mode: u32,
+}
+
+impl FileStamp {
+    fn from_metadata(file_meta: &std::fs::Metadata, dir_meta: &std::fs::Metadata) -> Option<Self> {
+        let mode = file_meta.permissions().mode() & 0o777;
+        let dir_mode = dir_meta.permissions().mode() & 0o777;
+        if (mode & 0o077) != 0 || (dir_mode & 0o077) != 0 {
+            return None;
+        }
+        Some(FileStamp {
+            inode: file_meta.ino(),
+            len: file_meta.len(),
+            modified: (file_meta.mtime(), file_meta.mtime_nsec()),
+            changed: (file_meta.ctime(), file_meta.ctime_nsec()),
+            mode,
+            dir_mode,
+        })
+    }
+}
+
+struct CachedFile {
+    stamp: Option<FileStamp>,
+    legacy_key: String,
+    records: BTreeMap<String, SwitchRecord>,
+}
+
+enum StampProbe {
+    Valid(Option<FileStamp>),
+    NeedsRead,
+}
+
+fn probe_stamp_sync(path: &Path, dir: &Path) -> StampProbe {
+    let file_meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return StampProbe::Valid(None),
+        Err(_) => return StampProbe::NeedsRead,
+    };
+    let Ok(dir_meta) = std::fs::metadata(dir) else { return StampProbe::NeedsRead };
+    match FileStamp::from_metadata(&file_meta, &dir_meta) {
+        Some(stamp) => StampProbe::Valid(Some(stamp)),
+        None => StampProbe::NeedsRead,
+    }
+}
+
+async fn probe_stamp_async(path: &Path, dir: &Path) -> StampProbe {
+    let file_meta = match tokio::fs::metadata(path).await {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return StampProbe::Valid(None),
+        Err(_) => return StampProbe::NeedsRead,
+    };
+    let Ok(dir_meta) = tokio::fs::metadata(dir).await else { return StampProbe::NeedsRead };
+    match FileStamp::from_metadata(&file_meta, &dir_meta) {
+        Some(stamp) => StampProbe::Valid(Some(stamp)),
+        None => StampProbe::NeedsRead,
+    }
+}
+
 enum Backing {
-    File { file: PrivateFile, environment: KiwoomEnvironment },
+    File { file: PrivateFile, environment: KiwoomEnvironment, cache: Mutex<Option<CachedFile>> },
     Memory(Mutex<BTreeMap<String, SwitchRecord>>),
 }
 
@@ -60,7 +128,7 @@ pub struct SwitchStore {
 
 impl SwitchStore {
     pub fn file(file: PrivateFile, environment: KiwoomEnvironment) -> SwitchStore {
-        SwitchStore { backing: Backing::File { file, environment }, legacy_owner: Mutex::new(None), writing: Mutex::new(()) }
+        SwitchStore { backing: Backing::File { file, environment, cache: Mutex::new(None) }, legacy_owner: Mutex::new(None), writing: Mutex::new(()) }
     }
 
     pub fn memory() -> SwitchStore {
@@ -69,13 +137,20 @@ impl SwitchStore {
 
     pub fn claim_legacy(&self, key: &KeyId) {
         self.legacy_owner.lock().expect("옛 스위치 주인 잠금").get_or_insert_with(|| key.clone());
+        self.invalidate_cache();
         if let Err(e) = self.move_legacy_to_keyed() {
             tracing::warn!(error = %e, "옛 주문 사용 스위치 파일을 키별 칸으로 옮기지 못했습니다");
         }
     }
 
+    fn invalidate_cache(&self) {
+        if let Backing::File { cache, .. } = &self.backing {
+            *cache.lock().expect("주문 스위치 캐시 잠금") = None;
+        }
+    }
+
     fn move_legacy_to_keyed(&self) -> Result<(), FileError> {
-        let Backing::File { file, environment } = &self.backing else { return Ok(()) };
+        let Backing::File { file, environment, .. } = &self.backing else { return Ok(()) };
         let Some(text) = file.read()? else { return Ok(()) };
         let Ok((stored, StoredRecords::Legacy(_))) = parse_stamped::<StoredRecords>(&text) else { return Ok(()) };
         if stored != *environment {
@@ -88,29 +163,85 @@ impl SwitchStore {
         self.legacy_owner.lock().expect("옛 스위치 주인 잠금").as_ref().map_or_else(|| UNOWNED_LEGACY_KEY.to_owned(), |key| key.as_str().to_owned())
     }
 
+    fn cached_hit(&self, stamp: Option<FileStamp>, legacy_key: &str) -> Option<BTreeMap<String, SwitchRecord>> {
+        let Backing::File { cache, .. } = &self.backing else { return None };
+        let guard = cache.lock().expect("주문 스위치 캐시 잠금");
+        let entry = guard.as_ref()?;
+        (entry.stamp == stamp && entry.legacy_key == legacy_key).then(|| entry.records.clone())
+    }
+
+    fn store_cache(&self, stamp: Option<FileStamp>, legacy_key: String, records: BTreeMap<String, SwitchRecord>) {
+        if let Backing::File { cache, .. } = &self.backing {
+            *cache.lock().expect("주문 스위치 캐시 잠금") = Some(CachedFile { stamp, legacy_key, records });
+        }
+    }
+
     fn read_records(&self) -> Result<BTreeMap<String, SwitchRecord>, FileError> {
+        let _writing = self.writing.lock().expect("스위치 쓰기 잠금");
+        self.read_records_locked()
+    }
+
+    fn read_records_locked(&self) -> Result<BTreeMap<String, SwitchRecord>, FileError> {
         match &self.backing {
             Backing::Memory(records) => Ok(records.lock().expect("주문 스위치 잠금").clone()),
-            Backing::File { file, environment } => {
-                let Some(text) = file.read()? else { return Ok(BTreeMap::new()) };
-                let (stored, records): (KiwoomEnvironment, StoredRecords) = parse_stamped(&text).map_err(|e| file.error(format_args!("JSON {:?} 오류, {}번째 줄", e.classify(), e.line())))?;
-                if stored != *environment {
-                    return Ok(BTreeMap::new());
+            Backing::File { file, environment, .. } => {
+                let legacy_key = self.legacy_key();
+                if let StampProbe::Valid(stamp) = probe_stamp_sync(file.path(), file.dir())
+                    && let Some(cached) = self.cached_hit(stamp, &legacy_key)
+                {
+                    return Ok(cached);
                 }
-                Ok(match records {
-                    StoredRecords::Keyed(keyed) => keyed.keys,
-                    StoredRecords::Legacy(record) => BTreeMap::from([(self.legacy_key(), record)]),
-                })
+                let Some((mut opened, file_meta)) = file.open_read_only()? else {
+                    self.store_cache(None, legacy_key, BTreeMap::new());
+                    return Ok(BTreeMap::new());
+                };
+                let mut text = String::new();
+                opened.read_to_string(&mut text).map_err(|e| file.error(e))?;
+                let (stored, records): (KiwoomEnvironment, StoredRecords) = parse_stamped(&text).map_err(|e| file.error(format_args!("JSON {:?} 오류, {}번째 줄", e.classify(), e.line())))?;
+                let map = if stored != *environment {
+                    BTreeMap::new()
+                } else {
+                    match records {
+                        StoredRecords::Keyed(keyed) => keyed.keys,
+                        StoredRecords::Legacy(record) => BTreeMap::from([(legacy_key.clone(), record)]),
+                    }
+                };
+                if let Ok(dir_meta) = std::fs::metadata(file.dir())
+                    && let Some(stamp) = FileStamp::from_metadata(&file_meta, &dir_meta)
+                {
+                    self.store_cache(Some(stamp), legacy_key, map.clone());
+                }
+                Ok(map)
             }
         }
     }
 
-    pub fn load(&self, key: &KeyId) -> Result<Option<SwitchRecord>, FileError> {
-        let Some(record) = self.read_records()?.remove(key.as_str()) else { return Ok(None) };
+    async fn read_records_async(self: &Arc<Self>) -> Result<BTreeMap<String, SwitchRecord>, FileError> {
+        match &self.backing {
+            Backing::Memory(records) => Ok(records.lock().expect("주문 스위치 잠금").clone()),
+            Backing::File { file, .. } => {
+                let legacy_key = self.legacy_key();
+                if let StampProbe::Valid(stamp) = probe_stamp_async(file.path(), file.dir()).await
+                    && let Some(cached) = self.cached_hit(stamp, &legacy_key)
+                {
+                    return Ok(cached);
+                }
+                self.run_io(SwitchStore::read_records).await
+            }
+        }
+    }
+
+    fn check_loaded(&self, record: Option<SwitchRecord>) -> Result<Option<SwitchRecord>, FileError> {
+        let Some(record) = record else { return Ok(None) };
         if !record.is_usable() {
             return Err(self.problem("켜져 있는데 확인한 계좌가 없어 쓰지 않습니다"));
         }
         Ok(Some(record))
+    }
+
+    pub fn load(&self, key: &KeyId) -> Result<Option<SwitchRecord>, FileError> {
+        let record = self.read_records()?.remove(key.as_str());
+        self.check_loaded(record)
     }
 
     pub fn records(&self) -> Result<Vec<(String, SwitchRecord)>, FileError> {
@@ -156,6 +287,41 @@ impl SwitchStore {
         })
     }
 
+    async fn run_io<T: Send + 'static>(self: &Arc<Self>, op: impl FnOnce(&Self) -> Result<T, FileError> + Send + 'static) -> Result<T, FileError> {
+        if matches!(self.backing, Backing::Memory(_)) {
+            return op(self);
+        }
+        let store = Arc::clone(self);
+        tokio::task::spawn_blocking(move || op(&store))
+            .await
+            .map_err(|e| self.problem(&format!("주문 스위치 파일 작업이 멈췄습니다: {e}")))?
+    }
+
+    pub async fn load_async(self: &Arc<Self>, key: &KeyId) -> Result<Option<SwitchRecord>, FileError> {
+        let record = self.read_records_async().await?.remove(key.as_str());
+        self.check_loaded(record)
+    }
+
+    pub async fn shared_salt_async(self: &Arc<Self>) -> Result<Option<String>, FileError> {
+        Ok(self.read_records_async().await?.into_values().map(|record| record.salt).find(|salt| !salt.is_empty()))
+    }
+
+    pub async fn save_async(self: &Arc<Self>, key: &KeyId, record: &SwitchRecord) -> Result<(), FileError> {
+        let key = key.clone();
+        let record = record.clone();
+        self.run_io(move |store| store.save(&key, &record)).await
+    }
+
+    pub async fn clear_key_async(self: &Arc<Self>, key: &KeyId) -> Result<(), FileError> {
+        let key = key.clone();
+        self.run_io(move |store| store.clear_key(&key)).await
+    }
+
+    pub async fn clear_except_async(self: &Arc<Self>, present: &[KeyId]) -> Result<(), FileError> {
+        let present = present.to_vec();
+        self.run_io(move |store| store.clear_except(&present)).await
+    }
+
     fn update(&self, change: impl FnOnce(&mut BTreeMap<String, SwitchRecord>)) -> Result<(), FileError> {
         let _writing = self.writing.lock().expect("스위치 쓰기 잠금");
         match &self.backing {
@@ -163,15 +329,23 @@ impl SwitchStore {
                 change(&mut slot.lock().expect("주문 스위치 잠금"));
                 Ok(())
             }
-            Backing::File { file, environment } => {
-                let mut records = self.read_records()?;
+            Backing::File { file, environment, .. } => {
+                self.invalidate_cache();
+                let mut records = self.read_records_locked()?;
                 if let Some(stored) = file.stored_environment()?
                     && stored != *environment
                 {
                     return Err(file.error_for_other_environment(stored, *environment));
                 }
                 change(&mut records);
-                file.write(&render_stamped(*environment, &StoredRecords::Keyed(KeyedRecords { keys: records })))
+                let bytes = render_stamped(*environment, &StoredRecords::Keyed(KeyedRecords { keys: records.clone() }));
+                file.write(&bytes)?;
+                if let StampProbe::Valid(stamp) = probe_stamp_sync(file.path(), file.dir()) {
+                    self.store_cache(stamp, self.legacy_key(), records);
+                } else {
+                    self.invalidate_cache();
+                }
+                Ok(())
             }
         }
     }
@@ -376,5 +550,61 @@ mod tests {
         restarted.claim_legacy(&KeyId::numbered(2));
         assert_eq!(restarted.load(&k1).unwrap().map(|r| r.enabled), Some(true));
         assert_eq!(restarted.load(&KeyId::numbered(2)).unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn async_file_stamp_cache_tracks_updates_external_edits_and_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join(ORDER_SWITCH_FILE_NAME);
+        let store = Arc::new(SwitchStore::file(PrivateFile::new(path.clone()), KiwoomEnvironment::Real));
+        assert_eq!(store.load_async(&key()).await.unwrap(), None);
+        store.save_async(&key(), &record(true)).await.unwrap();
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(true)));
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(true)));
+
+        let external = SwitchStore::file(PrivateFile::new(path.clone()), KiwoomEnvironment::Real);
+        external.save(&key(), &record(false)).unwrap();
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(false)));
+
+        open_up(&path, 0o644);
+        assert!(store.load_async(&key()).await.unwrap_err().to_string().contains("chmod 600"));
+        open_up(&path, 0o600);
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(false)));
+    }
+
+    #[tokio::test]
+    async fn read_records_serializes_with_writing_and_never_poisons_stamp_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join(ORDER_SWITCH_FILE_NAME);
+        let store = Arc::new(SwitchStore::file(PrivateFile::new(path.clone()), KiwoomEnvironment::Real));
+        store.save_async(&key(), &record(true)).await.unwrap();
+        store.invalidate_cache();
+
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let holder_store = Arc::clone(&store);
+        let holder_path = path.clone();
+        let holder = std::thread::spawn(move || {
+            let _writing_guard = holder_store.writing.lock().unwrap();
+            let _ = locked_tx.send(());
+            let _ = release_rx.recv();
+            let external = SwitchStore::file(PrivateFile::new(holder_path), KiwoomEnvironment::Real);
+            external.save(&key(), &record(false)).unwrap();
+        });
+        locked_rx.await.unwrap();
+
+        let reader = tokio::spawn({
+            let store = Arc::clone(&store);
+            async move { store.load_async(&key()).await }
+        });
+        tokio::task::yield_now().await;
+        assert!(!reader.is_finished());
+
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+
+        assert_eq!(reader.await.unwrap().unwrap(), Some(record(false)));
+        assert_eq!(store.load_async(&key()).await.unwrap(), Some(record(false)));
+        assert_eq!(store.load(&key()).unwrap(), Some(record(false)));
     }
 }

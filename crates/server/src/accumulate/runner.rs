@@ -66,8 +66,8 @@ impl LiveAccumulateEnv {
         LiveAccumulateEnv { collector_paths, accounts, symbols, hub, source }
     }
 
-    fn resolve_account_ref(&self, account_ref: &str) -> String {
-        self.accounts.canonical_account_ref(account_ref).unwrap_or_else(|| account_ref.to_owned())
+    async fn resolve_account_ref(&self, account_ref: &str) -> String {
+        self.accounts.canonical_account_ref(account_ref).await.unwrap_or_else(|| account_ref.to_owned())
     }
 }
 
@@ -77,8 +77,10 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn account_readiness<'a>(&'a self, account_ref: &'a str) -> BoxFuture<'a, AccountReadiness> {
-        let resolved = self.resolve_account_ref(account_ref);
-        Box::pin(async move { self.accounts.readiness(&resolved).await })
+        Box::pin(async move {
+            let resolved = self.resolve_account_ref(account_ref).await;
+            self.accounts.readiness(&resolved).await
+        })
     }
 
     fn symbol_status<'a>(&'a self, code: StockCode) -> BoxFuture<'a, SymbolStatus> {
@@ -119,8 +121,8 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn buying_power<'a>(&'a self, account_ref: &'a str, code: StockCode, price_won: Won) -> BoxFuture<'a, Option<Won>> {
-        let resolved = self.resolve_account_ref(account_ref);
         Box::pin(async move {
+            let resolved = self.resolve_account_ref(account_ref).await;
             self.accounts
                 .orderable(Some(&resolved), code, OrderSide::Buy, price_won.get())
                 .await
@@ -130,8 +132,12 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn place_order<'a>(&'a self, mut input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
-        input.account = input.account.map(|account| self.resolve_account_ref(&account));
-        Box::pin(async move { self.accounts.place_with_detail(input).await })
+        Box::pin(async move {
+            if let Some(account) = input.account.as_deref() {
+                input.account = Some(self.resolve_account_ref(account).await);
+            }
+            self.accounts.place_with_detail(input).await
+        })
     }
 
     fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
@@ -139,8 +145,10 @@ impl AccumulateEnv for LiveAccumulateEnv {
     }
 
     fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
-        let resolved = self.resolve_account_ref(account_ref);
-        Box::pin(async move { self.accounts.executions_on(Some(&resolved), day).await.map(|reply| reply.executions) })
+        Box::pin(async move {
+            let resolved = self.resolve_account_ref(account_ref).await;
+            self.accounts.executions_on(Some(&resolved), day).await.map(|reply| reply.executions)
+        })
     }
 
     fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {

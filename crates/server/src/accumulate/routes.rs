@@ -329,7 +329,7 @@ async fn overview(State(st): State<Arc<AppState>>) -> Result<Json<api::Accumulat
     let ran_today: HashSet<String> = store.scheduled_rule_ids_on(today).await.map_err(store_failure)?.into_iter().collect();
     let today_spent_won = store.today_live_spent_won(today).await.map_err(store_failure)?;
     let month_filled_won = store.month_filled_won(today.year(), today.month()).await.map_err(store_failure)?;
-    let accounts = st.accounts.listing();
+    let accounts = st.accounts.listing().await;
     let rules_api = rules.iter().map(|rule| rule_to_api(&st, rule, ran_today.contains(&rule.id), now)).collect();
     Ok(Json(api::AccumulateOverview {
         settings: settings_to_api(settings),
@@ -350,7 +350,7 @@ async fn create_rule(State(st): State<Arc<AppState>>, headers: HeaderMap, body: 
         }
     }
     let fields = validate_rule_input(&input)?;
-    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).unwrap_or(fields.account_ref);
+    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).await.unwrap_or(fields.account_ref);
     let now = st.clock.now();
     let stamp = now.unix();
     let rule = AccumulateRule {
@@ -394,7 +394,7 @@ async fn update_rule(State(st): State<Arc<AppState>>, Path(id): Path<String>, he
         return Err(ApiFailure::bad_request("실행 모드 변경은 /mode 경로로 요청해야 합니다"));
     }
     let fields = validate_rule_input(&input)?;
-    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).unwrap_or(fields.account_ref);
+    let account_ref = st.accounts.canonical_account_ref(&fields.account_ref).await.unwrap_or(fields.account_ref);
     let now = st.clock.now();
     let updated_rule = AccumulateRule {
         id: existing.id,
@@ -449,7 +449,7 @@ async fn set_rule_mode(State(st): State<Arc<AppState>>, Path(id): Path<String>, 
         .await
         .map_err(store_failure)?
         .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, "모으기 규칙을 찾을 수 없습니다"))?;
-    let canonical = st.accounts.canonical_account_ref(&existing.account_ref);
+    let canonical = st.accounts.canonical_account_ref(&existing.account_ref).await;
     let saved = store
         .set_rule_mode(&id, mode, canonical.as_deref(), now.unix())
         .await

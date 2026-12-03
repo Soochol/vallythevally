@@ -12,7 +12,7 @@ use duckdb::{Connection, params};
 use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
-use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, open_connection, path_str, read_stamp};
+use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, path_str, read_stamp};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::CollectorPaths;
@@ -155,7 +155,7 @@ fn compute_and_cache_store_day(
         return Ok(None);
     };
     let day_dir = dir.join("store").join(date_str);
-    let events = Arc::new(compute_store_day(&day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
+    let events = Arc::new(compute_store_day(&service.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
     service.cache.lock().expect("micro events cache").insert(cache_key.clone(), stamp, Arc::clone(&events));
     Ok(Some(events))
 }
@@ -204,7 +204,7 @@ pub(crate) fn crossed_gap(gaps: &[(i64, i64)], gap_idx: &mut usize, prev_ms: Opt
     *gap_idx < gaps.len() && curr_ms > gaps[*gap_idx].0
 }
 
-fn compute_store_day(day_dir: &Path, date: KstDate, stock_code: &str, buckets: u64, gaps_ms: &[(i64, i64)]) -> Result<Vec<MicroEvent>, String> {
+fn compute_store_day(store: &CollectedStore, day_dir: &Path, date: KstDate, stock_code: &str, buckets: u64, gaps_ms: &[(i64, i64)]) -> Result<Vec<MicroEvent>, String> {
     let symbol = format!("{stock_code}_AL");
     let bucket_file = bucket_file_name(&symbol, buckets);
     let book_path = day_dir.join("0D").join(&bucket_file);
@@ -212,7 +212,7 @@ fn compute_store_day(day_dir: &Path, date: KstDate, stock_code: &str, buckets: u
     if !file_exists(&book_path)? {
         return Ok(Vec::new());
     }
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let books = query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;

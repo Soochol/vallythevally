@@ -131,8 +131,8 @@ fn file_identity(_meta: &std::fs::Metadata) -> u64 {
     0
 }
 
-fn file_stamp(path: &Path) -> Option<FileStamp> {
-    let meta = std::fs::metadata(path).ok()?;
+async fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
     let modified_nanos = meta
         .modified()
         .ok()
@@ -141,11 +141,11 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
     Some(FileStamp { len: meta.len(), modified_nanos, identity: file_identity(&meta) })
 }
 
-fn db_stamp(path: &Path) -> Option<DbStamp> {
-    let main = file_stamp(path)?;
+async fn db_stamp(path: &Path) -> Option<DbStamp> {
+    let main = file_stamp(path).await?;
     let mut wal_os = path.as_os_str().to_os_string();
     wal_os.push("-wal");
-    let wal = file_stamp(Path::new(&wal_os));
+    let wal = file_stamp(Path::new(&wal_os)).await;
     Some(DbStamp { path: path.to_owned(), main, wal })
 }
 
@@ -215,12 +215,12 @@ impl DisclosureCache {
     }
 
     pub(crate) async fn load(&self, path: &Path) -> Option<Arc<Vec<SecurityDisclosures>>> {
-        let initial_stamp = db_stamp(path)?;
+        let initial_stamp = db_stamp(path).await?;
         if let Some(rows) = self.fast_hit(&initial_stamp) {
             return Some(rows);
         }
         let _reload = self.reload_lock.lock().await;
-        let stamp = db_stamp(path)?;
+        let stamp = db_stamp(path).await?;
         if let Some(rows) = self.fast_hit(&stamp) {
             return Some(rows);
         }

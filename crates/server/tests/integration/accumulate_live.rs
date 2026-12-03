@@ -222,6 +222,7 @@ impl KiwoomHarness {
                 PrivateFile::new(dir.path().join("state").join(ORDER_SWITCH_FILE_NAME)),
                 KiwoomEnvironment::Real,
             )),
+            duckdb_threads: server::config::default_duckdb_threads(),
         };
         let state = application_with_system(
             ApplicationInputs {
@@ -239,7 +240,7 @@ impl KiwoomHarness {
         state.rest.set_access(Access::Open);
         let sink = Arc::new(MemorySink::new());
         state.accumulate.set_alert_sink(Some(sink.clone()));
-        let account_ref = match state.accounts.listing().into_iter().find_map(|a| a.account_ref) {
+        let account_ref = match state.accounts.listing().await.into_iter().find_map(|a| a.account_ref) {
             Some(existing) => existing,
             None => state
                 .accounts
@@ -831,7 +832,7 @@ async fn live_rule_holding_legacy_key_id_resolves_to_canonical_account_and_fills
     let monday = day(2026, 11, 30);
     let h = KiwoomHarness::start(kst(monday, 9, 5, 0)).await;
     let store = h.state.accumulate.store();
-    let key_id = h.state.accounts.listing()[0].key_id.clone();
+    let key_id = h.state.accounts.listing().await[0].key_id.clone();
     assert_ne!(key_id, h.account_ref);
 
     store

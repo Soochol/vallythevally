@@ -18,7 +18,7 @@ use domain::{KstDate, StockCode, Symbol};
 
 use crate::api;
 use crate::collected::TradeWindowQuery;
-use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, open_connection};
+use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru};
 use crate::hoga_archive::{ArchiveDayLookup, query as archive_query, read_meta_previous_close};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState, venue_param};
@@ -677,7 +677,7 @@ fn load_or_cached_previous_close(replay: &BookReplay, lookup: &DayLookup<'_>) ->
         match state {
             DayIndexState::Ready(index) if index.stocks.contains_key(lookup.stock.as_str()) => {
                 let day_dir = hoga_dir.join("store").join(lookup.date_str);
-                let conn = open_connection()?;
+                let conn = replay.store.connect()?;
                 let previous_close = reference::read_store_previous_close(&conn, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets)?;
                 if let Some(stamp) = stamp {
                     replay
@@ -766,7 +766,7 @@ fn load_or_cached_meta(
             DayIndexState::Ready(index) => match index.stocks.get(stock.as_str()) {
                 Some(coverage) => {
                     let day_dir = hoga_dir.join("store").join(date_str);
-                    let response = span::read_day_meta(&day_dir, date, date_str, stock, index.buckets, coverage)?;
+                    let response = span::read_day_meta(&replay.store, &day_dir, date, date_str, stock, index.buckets, coverage)?;
                     let shared = Arc::new(response);
                     if let Some(stamp) = stamp {
                         replay.metas.lock().expect("book replay meta cache").insert(cache_key.clone(), stamp, shared.clone());
@@ -780,7 +780,7 @@ fn load_or_cached_meta(
     if let Some(archive_dir) = &dirs.archive {
         match replay.store.archive().lookup_day(archive_dir, date_str, stock.as_str())? {
             ArchiveDayLookup::Found { hogaplay_dir, stamp } => {
-                let response = archive_query::read_day_meta(&hogaplay_dir, date_str, stock)?;
+                let response = archive_query::read_day_meta(&replay.store, &hogaplay_dir, date_str, stock)?;
                 let shared = Arc::new(response);
                 replay.metas.lock().expect("book replay meta cache").insert(cache_key.clone(), stamp, shared.clone());
                 return Ok(shared);
@@ -832,9 +832,9 @@ fn load_or_cached_span(replay: &BookReplay, lookup: SpanLookup<'_>) -> Result<Op
                 if let Some(coverage) = index.stocks.get(lookup.stock.as_str()) {
                     let day_dir = hoga_dir.join("store").join(lookup.date_str);
                     let span_data = span::read_span(
+                        &replay.store,
                         &day_dir,
                         lookup.date,
-                        lookup.date_u32,
                         lookup.stock.as_str(),
                         index.buckets,
                         coverage,
@@ -853,7 +853,7 @@ fn load_or_cached_span(replay: &BookReplay, lookup: SpanLookup<'_>) -> Result<Op
         && let ArchiveDayLookup::Found { hogaplay_dir, stamp } =
             replay.store.archive().lookup_day(archive_dir, lookup.date_str, lookup.stock.as_str())?
     {
-        let span_data = archive_query::read_span(&hogaplay_dir, lookup.date_u32, lookup.stock.as_str(), lookup.start_minute)?;
+        let span_data = archive_query::read_span(&replay.store, &hogaplay_dir, lookup.date_u32, lookup.stock.as_str(), lookup.start_minute)?;
         let encoded = encode_span_payload(&span_data)?;
         replay.spans.lock().expect("book replay span cache").insert(lookup.cache_key.clone(), stamp, encoded.clone());
         return Ok(Some((encoded, true)));
@@ -886,7 +886,7 @@ fn load_day(replay: &BookReplay, lookup: &DayLookup<'_>) -> Result<(Option<FileS
             DayIndexState::Ready(index) => match index.stocks.get(lookup.stock.as_str()) {
                 Some(coverage) => {
                     let day_dir = hoga_dir.join("store").join(lookup.date_str);
-                    let data = store::read_day_data(&day_dir, lookup.date, lookup.stock.as_str(), index.buckets, coverage)?;
+                    let data = store::read_day_data(&replay.store, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets, coverage)?;
                     return Ok((
                         stamp,
                         api::BookReplayDay {
@@ -908,7 +908,7 @@ fn load_day(replay: &BookReplay, lookup: &DayLookup<'_>) -> Result<(Option<FileS
     if let Some(archive_dir) = &lookup.dirs.archive {
         match replay.store.archive().lookup_day(archive_dir, lookup.date_str, lookup.stock.as_str())? {
             ArchiveDayLookup::Found { hogaplay_dir, stamp } => {
-                let data = archive_query::read_day_data(&hogaplay_dir)?;
+                let data = archive_query::read_day_data(&replay.store, &hogaplay_dir)?;
                 return Ok((
                     Some(stamp),
                     api::BookReplayDay {

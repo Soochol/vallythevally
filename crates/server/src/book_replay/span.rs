@@ -7,7 +7,7 @@ use hoga_format::{Span, Stream, StreamKind};
 
 use crate::api;
 use crate::clock::kst;
-use crate::collected_store::{StockCoverage, bucket_file_name, file_exists, open_connection, path_str};
+use crate::collected_store::{CollectedStore, StockCoverage, bucket_file_name, file_exists, path_str};
 
 use super::store::compute_covered;
 use super::symbol_code;
@@ -189,6 +189,7 @@ struct ProgramMinuteMeta {
 }
 
 pub(super) fn read_day_meta(
+    store: &CollectedStore,
     day_dir: &Path,
     date: KstDate,
     date_str: &str,
@@ -210,9 +211,10 @@ pub(super) fn read_day_meta(
     let mut book_by_min = BTreeMap::new();
     let mut trade_by_min = BTreeMap::new();
     let mut program_by_min = BTreeMap::new();
+    let mut previous_close = None;
 
     if has_books || has_trades || has_program {
-        let conn = open_connection()?;
+        let conn = store.connect()?;
         if has_books {
             book_by_min = query_book_meta(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
         }
@@ -222,6 +224,7 @@ pub(super) fn read_day_meta(
         if has_program {
             program_by_min = query_program_meta(&conn, &program_path, &symbol, day_start_ms, day_end_ms)?;
         }
+        previous_close = super::reference::read_store_previous_close(&conn, day_dir, date, stock.as_str(), buckets)?;
     }
 
     let first_book_minute = book_by_min.keys().next().copied();
@@ -304,13 +307,6 @@ pub(super) fn read_day_meta(
         });
     }
 
-    let previous_close = if has_books || has_trades || has_program {
-        let conn = open_connection()?;
-        super::reference::read_store_previous_close(&conn, day_dir, date, stock.as_str(), buckets)?
-    } else {
-        None
-    };
-
     Ok(api::BookReplayMeta {
         symbol: symbol_code(stock),
         date: date_str.to_owned(),
@@ -327,9 +323,9 @@ pub(super) fn read_day_meta(
 }
 
 pub(super) fn read_span(
+    store: &CollectedStore,
     day_dir: &Path,
     date: KstDate,
-    date_u32: u32,
     stock_code: &str,
     buckets: u64,
     coverage: &StockCoverage,
@@ -350,7 +346,7 @@ pub(super) fn read_span(
 
     let mut streams = Vec::new();
     if has_books || has_trades || has_program {
-        let conn = open_connection()?;
+        let conn = store.connect()?;
         if has_books
             && let Some(stream) = query_book_span(&conn, &book_path, &symbol, day_start_ms, from_ms, to_ms)?
         {
@@ -382,7 +378,7 @@ pub(super) fn read_span(
     }
 
     Ok(Span {
-        date: date_u32,
+        date: crate::calendar::date_yyyymmdd_u32(date),
         start_minute,
         length_minutes: SPAN_MINUTES,
         symbol,
@@ -668,7 +664,7 @@ mod tests {
     fn write_sample_parquet(day_dir: &Path, day_start_ms: i64) {
         std::fs::create_dir_all(day_dir.join("0D")).unwrap();
         std::fs::create_dir_all(day_dir.join("0B")).unwrap();
-        let conn = open_connection().unwrap();
+        let conn = CollectedStore::new().connect().unwrap();
         let m540 = day_start_ms + 540 * 60_000;
         let m545 = day_start_ms + 545 * 60_000;
         let mut book_rows = Vec::new();
@@ -727,8 +723,9 @@ mod tests {
         write_sample_parquet(&day_dir, day_start_ms);
 
         let stock = StockCode::parse("005930").unwrap();
+        let store = CollectedStore::new();
         let coverage = StockCoverage { gaps: Vec::new(), end_minute_exclusive: 1205 };
-        let meta = read_day_meta(&day_dir, date, "20261125", stock, 64, &coverage).unwrap();
+        let meta = read_day_meta(&store, &day_dir, date, "20261125", stock, 64, &coverage).unwrap();
         assert_eq!(meta.resolution, api::BookReplayResolution::Tick);
         assert_eq!(meta.spans.len(), 2);
         assert_eq!(meta.spans[0].start_minute, 540);
@@ -756,7 +753,7 @@ mod tests {
         assert_eq!(ck545.open, Some(71_200));
         assert_eq!(ck545.low, Some(71_100));
 
-        let span = read_span(&day_dir, date, 20261125, "005930", 64, &coverage, 545).unwrap();
+        let span = read_span(&store, &day_dir, date, "005930", 64, &coverage, 545).unwrap();
         let encoded = hoga_format::encode(&span).unwrap();
         let decoded = hoga_format::decode(&encoded).unwrap();
         let books = decoded.stream(StreamKind::Book).unwrap();

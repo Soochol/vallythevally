@@ -138,16 +138,24 @@ impl CatalogStore {
         self.inner.lock().expect("키움 테마 구성종목 잠금").collecting = on;
     }
 
-    fn keep(&self, catalog: StoredCatalog) -> std::io::Result<()> {
+    fn write_catalog_file(dir: &Path, catalog: &StoredCatalog) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{}{FILE_SUFFIX}", catalog.date));
+        let partial = dir.join(format!(".{}{FILE_SUFFIX}.partial", catalog.date));
+        std::fs::write(&partial, serde_json::to_vec(catalog).expect("구성종목은 언제나 직렬화된다"))?;
+        std::fs::rename(&partial, &path)
+    }
+
+    async fn keep_async(&self, catalog: StoredCatalog) -> std::io::Result<()> {
         let dir = self.inner.lock().expect("키움 테마 구성종목 잠금").dir.clone();
+        let catalog = Arc::new(catalog);
         if let Some(dir) = dir {
-            std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{}{FILE_SUFFIX}", catalog.date));
-            let partial = dir.join(format!(".{}{FILE_SUFFIX}.partial", catalog.date));
-            std::fs::write(&partial, serde_json::to_vec(&catalog).expect("구성종목은 언제나 직렬화된다"))?;
-            std::fs::rename(&partial, &path)?;
+            let catalog_for_write = Arc::clone(&catalog);
+            tokio::task::spawn_blocking(move || Self::write_catalog_file(&dir, &catalog_for_write))
+                .await
+                .map_err(std::io::Error::other)??;
         }
-        self.inner.lock().expect("키움 테마 구성종목 잠금").latest = Some(Arc::new(catalog));
+        self.inner.lock().expect("키움 테마 구성종목 잠금").latest = Some(catalog);
         Ok(())
     }
 
@@ -219,7 +227,7 @@ pub fn start_collection(st: Arc<AppState>, dir: PathBuf) -> tokio::task::JoinHan
                 st.kiwoom_catalog.collecting(false);
                 match outcome {
                     Ok(catalog) => {
-                        if let Err(e) = st.kiwoom_catalog.keep(catalog) {
+                        if let Err(e) = st.kiwoom_catalog.keep_async(catalog).await {
                             tracing::warn!(error = %e, "키움 테마 구성종목을 파일에 쓰지 못했습니다. 메모리의 것만 씁니다");
                         }
                     }
@@ -257,15 +265,15 @@ mod tests {
         assert_eq!((info.date.map(|d| d.0.yyyymmdd()), info.themes, info.state), (Some("20261121".to_owned()), 2, KiwoomCatalogState::Ready));
     }
 
-    #[test]
-    fn an_empty_store_is_empty_or_collecting_and_keeping_writes_the_days_file() {
+    #[tokio::test]
+    async fn an_empty_store_is_empty_or_collecting_and_keeping_writes_the_days_file() {
         let tmp = tempfile::tempdir().unwrap();
         let store = CatalogStore::default();
         store.open(tmp.path().join("kiwoom-themes"));
         assert_eq!(store.info().state, KiwoomCatalogState::Empty);
         store.collecting(true);
         assert_eq!(store.info().state, KiwoomCatalogState::Collecting);
-        store.keep(catalog("20261123", &["319"])).unwrap();
+        store.keep_async(catalog("20261123", &["319"])).await.unwrap();
         store.collecting(false);
         assert_eq!(store.info().state, KiwoomCatalogState::Ready);
         let reopened = CatalogStore::default();
@@ -274,13 +282,13 @@ mod tests {
         assert!(!tmp.path().join("kiwoom-themes/.20261123.json.partial").exists());
     }
 
-    #[test]
-    fn collection_is_due_after_half_past_eight_until_the_days_file_exists() {
+    #[tokio::test]
+    async fn collection_is_due_after_half_past_eight_until_the_days_file_exists() {
         let store = CatalogStore::default();
         let day = KstDate::new(2026, 11, 23).unwrap();
         assert!(!due(kst(day, 8, 29, 59), &store));
         assert!(due(kst(day, 8, 30, 0), &store));
-        store.keep(catalog("20261123", &["1"])).unwrap();
+        store.keep_async(catalog("20261123", &["1"])).await.unwrap();
         assert!(!due(kst(day, 15, 0, 0), &store));
         assert!(due(kst(day.add_days(1), 9, 0, 0), &store));
     }
@@ -289,5 +297,17 @@ mod tests {
     fn member_codes_that_are_not_stock_codes_are_dropped() {
         let theme = StoredTheme { code: "1".into(), name: "가".into(), members: vec!["005930".into(), "IDX:001".into(), "bad".into(), "0158S0".into()] };
         assert_eq!(members_of(&theme).iter().map(|c| c.as_str().to_owned()).collect::<Vec<_>>(), ["005930", "0158S0"]);
+    }
+
+    #[tokio::test]
+    async fn keep_async_writes_catalog_and_updates_latest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = CatalogStore::default();
+        store.open(tmp.path().join("kiwoom-themes"));
+        store.keep_async(catalog("20261124", &["701"])).await.unwrap();
+        assert_eq!(store.latest().unwrap().themes[0].code, "701");
+        let reopened = CatalogStore::default();
+        reopened.open(tmp.path().join("kiwoom-themes"));
+        assert_eq!(reopened.latest().unwrap().date, "20261124");
     }
 }

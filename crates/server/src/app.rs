@@ -126,7 +126,7 @@ pub fn application_with_system(inputs: ApplicationInputs, system: impl Into<Syst
 }
 
 pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<SystemStartup>, source: Arc<dyn MarketSource>) -> Arc<AppState> {
-    let SystemStartup { state: system, key_setup, kis_factory, order_switch } = startup.into();
+    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads } = startup.into();
     let ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, events), static_dir, screener_update_on_connect } = inputs;
     let generation = symbols.generation();
     let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -182,7 +182,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
             tracing::warn!(error, "자동감시 규칙 초기 로드 실패");
         }
     });
-    let collected_store = crate::collected_store::CollectedStore::new();
+    let collected_store = crate::collected_store::CollectedStore::with_threads(duckdb_threads);
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
     let shutdown = Shutdown::new();
@@ -359,8 +359,9 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     };
     tracing::info!(path = %config.db_path.display(), "사용자 자료 DB를 열었습니다");
     let screener_path = config.screener_db_path.clone();
+    let duckdb_threads = config.duckdb_threads;
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
-    let screener_store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open(&screener_path))).await {
+    let screener_store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_with_threads(&screener_path, duckdb_threads))).await {
         Ok(Ok(store)) => store,
         Ok(Err(e)) => {
             tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 열 수 없습니다");
@@ -461,7 +462,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
     let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
-    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_public_ip(Arc::new(public_ip)).with_account(account).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
+    let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_account(account).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
     if let Some(factory) = kis_factory {
         system = system.with_kis(factory);
     }

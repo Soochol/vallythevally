@@ -5,7 +5,7 @@ use duckdb::{Connection, params};
 
 use crate::api;
 use crate::clock::kst;
-use crate::collected_store::{StockCoverage, bucket_file_name, file_exists, open_connection, path_str};
+use crate::collected_store::{CollectedStore, StockCoverage, bucket_file_name, file_exists, path_str};
 
 use super::reference::read_store_previous_close;
 
@@ -60,7 +60,7 @@ pub(super) struct DayReplayData {
     pub trades: Vec<(u32, u32, u64, i64)>,
 }
 
-pub(super) fn read_day_data(day_dir: &Path, date: KstDate, stock_code: &str, buckets: u64, coverage: &StockCoverage) -> Result<DayReplayData, String> {
+pub(super) fn read_day_data(store: &CollectedStore, day_dir: &Path, date: KstDate, stock_code: &str, buckets: u64, coverage: &StockCoverage) -> Result<DayReplayData, String> {
     let symbol = format!("{stock_code}_AL");
     let bucket_file = bucket_file_name(&symbol, buckets);
     let book_path = day_dir.join("0D").join(&bucket_file);
@@ -70,7 +70,7 @@ pub(super) fn read_day_data(day_dir: &Path, date: KstDate, stock_code: &str, buc
     if !has_books && !has_trades {
         return Ok(DayReplayData { previous_close: None, covered: Vec::new(), books: Vec::new(), trades: Vec::new() });
     }
-    let conn = open_connection()?;
+    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let books = if has_books { query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)? } else { Vec::new() };
@@ -193,7 +193,8 @@ mod tests {
         let start_ms = kst(date, 9, 0, 0).unix() * 1000;
         let book_path = day_dir.join("0D").join("056.parquet");
         let trade_path = day_dir.join("0B").join("056.parquet");
-        let conn = open_connection().unwrap();
+        let store = CollectedStore::new();
+        let conn = store.connect().unwrap();
         conn.execute_batch(&format!(
             "COPY (
                 SELECT
@@ -242,7 +243,7 @@ mod tests {
         .unwrap();
         let coverage = StockCoverage { gaps: Vec::new(), end_minute_exclusive: 1205 };
         let t0 = std::time::Instant::now();
-        let data = read_day_data(&day_dir, date, "005930", 64, &coverage).unwrap();
+        let data = read_day_data(&store, &day_dir, date, "005930", 64, &coverage).unwrap();
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let book_bytes = std::fs::metadata(&book_path).unwrap().len();
         let trade_bytes = std::fs::metadata(&trade_path).unwrap().len();
