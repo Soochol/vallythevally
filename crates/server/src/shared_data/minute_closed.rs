@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(DataKind::MinuteClosed.folder(), "minute-closed");
         assert_eq!(serde_json::to_string(&DataKind::MinuteClosed).unwrap(), "\"minuteClosed\"");
         assert!(DataKind::ALL.contains(&DataKind::MinuteClosed));
-        assert_eq!(DataKind::ALL.len(), 14);
+        assert_eq!(DataKind::ALL.len(), 15);
         let shared = SharedData::new();
         shared.enable(PathBuf::from("/tmp/shared"));
         assert!(!shared.is_ready(DataKind::MinuteClosed));

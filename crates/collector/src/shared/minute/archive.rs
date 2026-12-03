@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use domain::KstDate;
 use server::shared_data::{
     ClosedMinutePeriod, DataKind, FEED_EXTENSION, FORMAT_VERSION, Header, MinuteBar, MinuteInstrument, MinuteVenue,
-    aggregate_day, closed_root, complete_jsonl_prefix, encode_day,
+    QuoteCell, aggregate_day, aggregate_quote_day, closed_quote_file_name, closed_root, complete_jsonl_prefix,
+    encode_day, encode_quote_day,
 };
 
-use crate::fs_util::{recover_interrupted_dir_swaps, swap_directory};
+use crate::fs_util::{recover_interrupted_dir_swaps, swap_directory, sync_dir, write_atomically};
 
 pub const CLOSE_AFTER_MS_OF_DAY: u32 = 20 * 60 * 60 * 1000;
 pub const MINUTE_JSONL_RETAIN_DAYS: usize = 7;
@@ -26,9 +27,18 @@ pub struct CloseOutcome {
     pub skipped_files: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuotePublishOutcome {
+    pub date: u32,
+    pub stocks: usize,
+    pub bars_m1: usize,
+    pub files_written: usize,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PruneReport {
     pub removed_period_files: usize,
+    pub removed_quote_files: usize,
     pub removed_closed_dirs: usize,
     pub removed_jsonl_dirs: usize,
 }
@@ -54,13 +64,77 @@ pub fn close_day(shared_dir: &Path, date: u32, written_at: i64) -> io::Result<Cl
     close_day_locked(shared_dir, date, kst_date, written_at)
 }
 
+pub fn publish_quote_day(
+    shared_dir: &Path,
+    date: u32,
+    cells: &BTreeMap<String, BTreeMap<u16, QuoteCell>>,
+    periods: &[ClosedMinutePeriod],
+    written_at: i64,
+) -> io::Result<QuotePublishOutcome> {
+    let kst_date = parse_date_u32(date)?;
+    let _lock = ArchiveLock::acquire(shared_dir)?;
+    if periods.is_empty() {
+        return Ok(QuotePublishOutcome { date, stocks: 0, bars_m1: 0, files_written: 0 });
+    }
+    let m1 = aggregate_quote_day(kst_date, ClosedMinutePeriod::M1, cells, written_at);
+    let stocks = m1.symbols.len();
+    let bars_m1 = m1.bar_count();
+    if bars_m1 == 0 {
+        return Ok(QuotePublishOutcome { date, stocks: 0, bars_m1: 0, files_written: 0 });
+    }
+
+    let mut encoded_periods: Vec<(&'static str, Vec<u8>)> = Vec::with_capacity(periods.len());
+    for &period in periods {
+        let bytes = if period == ClosedMinutePeriod::M1 {
+            encode_quote_day(&m1)
+        } else {
+            let day_quotes = aggregate_quote_day(kst_date, period, cells, written_at);
+            encode_quote_day(&day_quotes)
+        };
+        encoded_periods.push((closed_quote_file_name(period), bytes));
+    }
+
+    let date_str = kst_date.yyyymmdd();
+    let root = closed_root(shared_dir);
+    let published = root.join(&date_str);
+    if published.is_dir() {
+        for (file_name, bytes) in &encoded_periods {
+            write_atomically(&published.join(file_name), bytes)?;
+        }
+    } else {
+        fs::create_dir_all(&root)?;
+        let temp_dir = root.join(format!(".{date_str}.quote.tmp-{}", std::process::id()));
+        remove_if_exists(&temp_dir)?;
+        fs::create_dir(&temp_dir)?;
+        let write_result = (|| -> io::Result<()> {
+            for (file_name, bytes) in &encoded_periods {
+                let mut file = File::create(temp_dir.join(file_name))?;
+                file.write_all(bytes)?;
+                file.sync_all()?;
+            }
+            sync_dir(&temp_dir)?;
+            fs::rename(&temp_dir, &published)?;
+            sync_dir(&root)
+        })();
+        if let Err(error) = write_result {
+            let _ = remove_if_exists(&temp_dir);
+            return Err(error);
+        }
+    }
+
+    Ok(QuotePublishOutcome { date, stocks, bars_m1, files_written: encoded_periods.len() })
+}
+
 pub fn backfill_missing_days(shared_dir: &Path, today: u32, written_at: i64) -> io::Result<usize> {
     let _lock = ArchiveLock::acquire(shared_dir)?;
     let root = closed_root(shared_dir);
     recover_interrupted_dir_swaps(&root, REPLACED_SUFFIX, None)?;
     remove_matching_entries(&root, |name| name.starts_with('.') && name.contains(".tmp-"))?;
 
-    let existing_closed = list_date_dirs(&root)?;
+    let existing_closed: BTreeSet<u32> = list_date_dirs(&root)?
+        .into_iter()
+        .filter(|day| has_any_minute_bin_file(&root.join(day.to_string())))
+        .collect();
     let minute_root = shared_dir.join(DataKind::Minute.folder());
     let minute_past: BTreeSet<u32> = list_date_dirs(&minute_root)?.into_iter().filter(|&day| day < today).collect();
     if minute_past.is_empty() {
@@ -116,28 +190,47 @@ pub fn prune_archives(shared_dir: &Path, today: u32) -> io::Result<PruneReport> 
                 Err(error) => return Err(error),
             }
         }
+
+        let mut with_quote: Vec<(u32, PathBuf)> = closed_dates
+            .iter()
+            .filter_map(|&day| {
+                let path = root.join(day.to_string()).join(closed_quote_file_name(period));
+                path.is_file().then_some((day, path))
+            })
+            .collect();
+        with_quote.sort_by_key(|item| std::cmp::Reverse(item.0));
+        for (_, path) in with_quote.into_iter().skip(period.retain_days()) {
+            match fs::remove_file(&path) {
+                Ok(()) => report.removed_quote_files += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
-    let mut remaining_closed = BTreeSet::new();
+    let mut remaining_minute_closed = BTreeSet::new();
     for day in closed_dates {
         let day_dir = root.join(day.to_string());
-        if has_any_bin_file(&day_dir)? {
-            remaining_closed.insert(day);
-        } else {
+        let has_minute = has_any_minute_bin_file(&day_dir);
+        let has_quote = has_any_quote_bin_file(&day_dir);
+        if has_minute {
+            remaining_minute_closed.insert(day);
+        }
+        if !has_minute && !has_quote {
             remove_if_exists(&day_dir)?;
             report.removed_closed_dirs += 1;
         }
     }
 
-    let oldest_closed = remaining_closed.first().copied();
+    let oldest_closed = remaining_minute_closed.first().copied();
     let minute_root = shared_dir.join(DataKind::Minute.folder());
     let mut past_minute_days: Vec<u32> = list_date_dirs(&minute_root)?.into_iter().filter(|&day| day < today).collect();
     past_minute_days.sort_by_key(|day| std::cmp::Reverse(*day));
 
     let keep_past = MINUTE_JSONL_RETAIN_DAYS.saturating_sub(1);
     for day in past_minute_days.into_iter().skip(keep_past) {
-        let is_closed = remaining_closed.contains(&day);
-        let beyond_window = remaining_closed.len() >= ClosedMinutePeriod::MAX_RETAIN_DAYS
+        let is_closed = remaining_minute_closed.contains(&day);
+        let beyond_window = remaining_minute_closed.len() >= ClosedMinutePeriod::MAX_RETAIN_DAYS
             && oldest_closed.is_some_and(|oldest| day < oldest);
         if is_closed || beyond_window {
             remove_if_exists(&minute_root.join(day.to_string()))?;
@@ -180,6 +273,9 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
             write_period_file(&temp_dir, &day_bars)?;
         }
         let published = root.join(&date_str);
+        if published.is_dir() {
+            preserve_quote_sidecars(&published, &temp_dir)?;
+        }
         let replaced_prefix = format!("{date_str}{REPLACED_SUFFIX}");
         swap_directory(&temp_dir, &published, &replaced_prefix)?;
         remove_matching_entries(&root, |name| name.starts_with(&replaced_prefix))?;
@@ -199,6 +295,22 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
             Err(error)
         }
     }
+}
+
+fn preserve_quote_sidecars(published: &Path, temp_dir: &Path) -> io::Result<()> {
+    for period in ClosedMinutePeriod::ALL {
+        let file_name = closed_quote_file_name(period);
+        let source = published.join(file_name);
+        if !source.is_file() {
+            continue;
+        }
+        let destination = temp_dir.join(file_name);
+        if fs::hard_link(&source, &destination).is_err() {
+            fs::copy(&source, &destination)?;
+            File::open(&destination)?.sync_all()?;
+        }
+    }
+    Ok(())
 }
 
 fn write_period_file(temp_dir: &Path, day_bars: &server::shared_data::ClosedDayBars) -> io::Result<()> {
@@ -361,21 +473,12 @@ fn remove_matching_entries(root: &Path, mut matches: impl FnMut(&str) -> bool) -
     Ok(())
 }
 
-fn has_any_bin_file(day_dir: &Path) -> io::Result<bool> {
-    let entries = match fs::read_dir(day_dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    for entry in entries {
-        let entry = entry?;
-        let file_name = entry.file_name();
-        let Some(name) = file_name.to_str() else { continue };
-        if name.ends_with(".bin") && entry.file_type()?.is_file() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+fn has_any_minute_bin_file(day_dir: &Path) -> bool {
+    ClosedMinutePeriod::ALL.iter().any(|&period| day_dir.join(period.file_name()).is_file())
+}
+
+fn has_any_quote_bin_file(day_dir: &Path) -> bool {
+    ClosedMinutePeriod::ALL.iter().any(|&period| day_dir.join(closed_quote_file_name(period)).is_file())
 }
 
 fn remove_if_exists(path: &Path) -> io::Result<()> {
@@ -394,7 +497,9 @@ fn parse_date_u32(date: u32) -> io::Result<KstDate> {
 
 #[cfg(test)]
 mod tests {
-    use server::shared_data::{ClosedBar, FeedWriter, minute_closed, minute_path};
+    use server::shared_data::{
+        ClosedBar, FeedWriter, available_closed_quote_days, minute_closed, minute_path, read_closed_quote_day,
+    };
 
     use super::*;
 
@@ -672,5 +777,203 @@ mod tests {
         let non_krx = close_day(shared, index_only_day, 200).unwrap();
         assert_eq!(non_krx, CloseOutcome { date: index_only_day, stocks: 0, bars_m1: 0, skipped_lines: 0, skipped_files: 0 });
         assert!(!closed_root(shared).join(index_only_day.to_string()).exists());
+    }
+
+    fn quote_cells(ask_qty: u32, tot_ask: u32) -> BTreeMap<String, BTreeMap<u16, QuoteCell>> {
+        let mut per_min = BTreeMap::new();
+        per_min.insert(
+            540,
+            QuoteCell {
+                ask_price_won: 70_100,
+                ask_qty,
+                bid_price_won: 70_000,
+                bid_qty: 80,
+                tot_ask,
+                tot_bid: 300,
+            },
+        );
+        per_min.insert(
+            541,
+            QuoteCell {
+                ask_price_won: 70_200,
+                ask_qty: ask_qty + 25,
+                bid_price_won: 70_100,
+                bid_qty: 60,
+                tot_ask: tot_ask + 40,
+                tot_bid: 250,
+            },
+        );
+        BTreeMap::from([("005930".to_owned(), per_min)])
+    }
+
+    #[test]
+    fn quote_sidecars_and_minute_bars_coexist_regardless_of_publish_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path();
+        let day_quote_first = 20261123u32;
+        let day_minute_first = 20261124u32;
+        let day_empty = 20261125u32;
+
+        let cells_a = quote_cells(120, 500);
+        let outcome_a = publish_quote_day(shared, day_quote_first, &cells_a, &ClosedMinutePeriod::ALL, 111).unwrap();
+        assert_eq!(outcome_a, QuotePublishOutcome { date: day_quote_first, stocks: 1, bars_m1: 2, files_written: 7 });
+
+        write_jsonl(
+            shared,
+            day_quote_first,
+            "k1",
+            &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (10, 700_000), (32401, 32410))],
+            None,
+        );
+        close_day(shared, day_quote_first, 222).unwrap();
+
+        let kst_a = KstDate::parse_yyyymmdd(&day_quote_first.to_string()).unwrap();
+        for period in ClosedMinutePeriod::ALL {
+            assert!(closed_root(shared).join(day_quote_first.to_string()).join(period.file_name()).is_file());
+            let loaded = read_closed_quote_day(shared, kst_a, period).unwrap().unwrap();
+            assert_eq!(loaded, aggregate_quote_day(kst_a, period, &cells_a, 111));
+        }
+
+        write_jsonl(
+            shared,
+            day_quote_first,
+            "k1",
+            &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 541, [70500.0; 4], (20, 1_410_000), (32461, 32470))],
+            None,
+        );
+        close_day(shared, day_quote_first, 333).unwrap();
+        let m1_bars = minute_closed::read_day(shared, kst_a, ClosedMinutePeriod::M1).unwrap().unwrap();
+        assert_eq!(m1_bars.written_at, 333);
+        assert_eq!(m1_bars.stock_bars("005930").count(), 2);
+        let m1_quotes = read_closed_quote_day(shared, kst_a, ClosedMinutePeriod::M1).unwrap().unwrap();
+        assert_eq!(m1_quotes.written_at, 111);
+        assert_eq!(m1_quotes, aggregate_quote_day(kst_a, ClosedMinutePeriod::M1, &cells_a, 111));
+
+        write_jsonl(
+            shared,
+            day_minute_first,
+            "k1",
+            &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [71000.0; 4], (15, 1_065_000), (32401, 32410))],
+            None,
+        );
+        close_day(shared, day_minute_first, 444).unwrap();
+        let cells_b = quote_cells(200, 900);
+        let outcome_b = publish_quote_day(shared, day_minute_first, &cells_b, &ClosedMinutePeriod::ALL, 555).unwrap();
+        assert_eq!(outcome_b, QuotePublishOutcome { date: day_minute_first, stocks: 1, bars_m1: 2, files_written: 7 });
+
+        let kst_b = KstDate::parse_yyyymmdd(&day_minute_first.to_string()).unwrap();
+        assert_eq!(minute_closed::read_day(shared, kst_b, ClosedMinutePeriod::M1).unwrap().unwrap().written_at, 444);
+        assert_eq!(
+            read_closed_quote_day(shared, kst_b, ClosedMinutePeriod::M5).unwrap().unwrap(),
+            aggregate_quote_day(kst_b, ClosedMinutePeriod::M5, &cells_b, 555)
+        );
+
+        let empty_cells = BTreeMap::new();
+        assert_eq!(
+            publish_quote_day(shared, day_empty, &empty_cells, &ClosedMinutePeriod::ALL, 600).unwrap(),
+            QuotePublishOutcome { date: day_empty, stocks: 0, bars_m1: 0, files_written: 0 }
+        );
+        assert!(!closed_root(shared).join(day_empty.to_string()).exists());
+
+        assert_eq!(
+            publish_quote_day(shared, day_empty, &cells_a, &[], 600).unwrap(),
+            QuotePublishOutcome { date: day_empty, stocks: 0, bars_m1: 0, files_written: 0 }
+        );
+        assert!(!closed_root(shared).join(day_empty.to_string()).exists());
+    }
+
+    #[test]
+    fn backfill_missing_days_still_closes_minute_bars_when_only_quote_sidecars_exist() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path();
+        let day = 20261123u32;
+        let today = 20261124u32;
+        let cells = quote_cells(150, 600);
+
+        write_jsonl(
+            shared,
+            day,
+            "k1",
+            &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (10, 700_000), (32401, 32410))],
+            None,
+        );
+        publish_quote_day(shared, day, &cells, &ClosedMinutePeriod::ALL, 100).unwrap();
+
+        let closed = backfill_missing_days(shared, today, 500).unwrap();
+        assert_eq!(closed, 1);
+
+        let kst = KstDate::parse_yyyymmdd(&day.to_string()).unwrap();
+        assert_eq!(minute_closed::read_day(shared, kst, ClosedMinutePeriod::M1).unwrap().unwrap().stock_bars("005930").count(), 1);
+        for period in ClosedMinutePeriod::ALL {
+            assert_eq!(
+                read_closed_quote_day(shared, kst, period).unwrap().unwrap(),
+                aggregate_quote_day(kst, period, &cells, 100)
+            );
+        }
+    }
+
+    #[test]
+    fn prune_enforces_quote_sidecar_retention_and_protects_minute_jsonl_without_minute_bins() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path();
+        let start = KstDate::new(2026, 6, 1).unwrap();
+        let total_days = 113i64;
+        let today = date_u32(start.add_days(total_days));
+        let cells = quote_cells(100, 400);
+
+        for offset in 0..total_days {
+            let day = date_u32(start.add_days(offset));
+            write_jsonl(
+                shared,
+                day,
+                "k1",
+                &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [70000.0; 4], (1, 70_000), (32401, 32402))],
+                None,
+            );
+            close_day(shared, day, 100).unwrap();
+            publish_quote_day(shared, day, &cells, &ClosedMinutePeriod::ALL, 200).unwrap();
+        }
+        write_jsonl(
+            shared,
+            today,
+            "k1",
+            &[bar("005930", MinuteInstrument::Stock, Some(MinuteVenue::Krx), 540, [72000.0; 4], (1, 72_000), (32401, 32402))],
+            None,
+        );
+
+        let quote_only_mid = date_u32(start.add_days(total_days - 10));
+        let quote_only_dir = closed_root(shared).join(quote_only_mid.to_string());
+        for period in ClosedMinutePeriod::ALL {
+            fs::remove_file(quote_only_dir.join(period.file_name())).unwrap();
+        }
+
+        let report = prune_archives(shared, today).unwrap();
+        assert!(report.removed_period_files > 0);
+        assert!(report.removed_quote_files > 0);
+        assert_eq!(report.removed_closed_dirs, 1);
+
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M1).unwrap().len(), 2);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M3).unwrap().len(), 6);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M5).unwrap().len(), 10);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M10).unwrap().len(), 20);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M15).unwrap().len(), 29);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M30).unwrap().len(), 56);
+        assert_eq!(minute_closed::available_days(shared, ClosedMinutePeriod::M60).unwrap().len(), 111);
+
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M1).unwrap().len(), 2);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M3).unwrap().len(), 6);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M5).unwrap().len(), 10);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M10).unwrap().len(), 20);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M15).unwrap().len(), 29);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M30).unwrap().len(), 56);
+        assert_eq!(available_closed_quote_days(shared, ClosedMinutePeriod::M60).unwrap().len(), 111);
+
+        assert!(!closed_root(shared).join(date_u32(start).to_string()).exists());
+        assert!(closed_root(shared).join(date_u32(start.add_days(1)).to_string()).is_dir());
+        assert!(quote_only_dir.is_dir());
+
+        let minute_root = shared.join(DataKind::Minute.folder());
+        assert!(minute_root.join(quote_only_mid.to_string()).is_dir());
+        assert!(!minute_root.join(date_u32(start.add_days(total_days - 7)).to_string()).exists());
     }
 }

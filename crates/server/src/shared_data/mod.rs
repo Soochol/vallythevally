@@ -4,6 +4,7 @@ mod format;
 mod micro_live;
 mod minute;
 pub mod minute_closed;
+pub mod quote_cell;
 mod quote_minutes;
 mod rankings;
 mod overview;
@@ -32,9 +33,17 @@ pub use minute_closed::{
     CLOSED_MINUTE_FORMAT_VERSION, ClosedBar, ClosedDayBars, ClosedMinutePeriod, ClosedPeriodDays, ClosedVolume, aggregate_day, available_days, closed_day_dir as closed_minute_day_dir,
     closed_period_path, closed_root, decode_day, encode_day, read_day, read_period, read_period_before,
 };
+pub use quote_cell::{
+    ALL_COLUMNS_MASK, CLOSED_QUOTE_FORMAT_VERSION, COL_ASK_PRICE_WON, COL_ASK_QTY, COL_BID_PRICE_WON, COL_BID_QTY, COL_TOT_ASK, COL_TOT_BID, ClosedDayQuotes, ClosedQuotePeriodDays,
+    CurrentQuoteCellEntry, CurrentQuoteCells, LiveQuoteCellWriter, PEAK_COLUMNS_MASK, PeakColumns, QUOTE_CELL_CURRENT_FILE, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine,
+    QuoteColumnGroup, SCREENER_QUOTE_MAX_MINUTE, TOTAL_COLUMNS_MASK, TotalColumns, aggregate_quote_cells, aggregate_quote_day, available_closed_quote_days, closed_quote_file_name,
+    closed_quote_path, decode_quote_day, decode_quote_day_columns, encode_quote_day, extract_day_quote_cells, extract_screener_day_quote_cells, fold_quote_cell, live_quote_cell_current_path,
+    live_quote_cell_day_dir, live_quote_cell_feed_path, live_quote_cell_root, merge_minute_quote_cell, read_closed_quote_day, read_closed_quote_day_columns, read_closed_quote_period,
+    read_closed_quote_period_before, read_live_quote_cell_current, read_live_quote_cell_feed,
+};
 pub use quote_minutes::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, CurrentQuotes, Ladder, LadderBandTotals, LevelQty, LiveQuoteWriter, QuoteDay, QuoteMinute, QuoteMinuteBuilder, SideBandTotals, VenueQuote, closed_day_dir, live_day_dir,
-    live_quote_days_for_stock, live_quote_stock_keys, quote_days, read_quote_day, write_closed_quotes,
+    live_quote_days_for_stock, live_quote_stock_keys, quote_days, read_closed_quotes_file, read_quote_day, write_closed_quotes,
 };
 pub use snapshot::{IndexRow, SnapshotBody, SnapshotRow, snapshot_kind};
 pub use rankings::{
@@ -239,7 +248,7 @@ impl SharedData {
             DataKind::SnapshotNxt => self.snapshot_nxt.current().is_some(),
             DataKind::Minute => self.minutes.day().is_some(),
             DataKind::Rankings => self.rankings.current().is_some(),
-            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed => false,
+            DataKind::QuoteMinutes | DataKind::TradeMinute | DataKind::MinuteClosed | DataKind::QuoteCellLive => false,
         }
     }
 
@@ -371,6 +380,7 @@ impl SharedData {
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
             DataKind::MinuteClosed => 0,
+            DataKind::QuoteCellLive => 0,
             DataKind::Symbols => self.symbols.errors(),
         }
     }
@@ -390,6 +400,7 @@ impl SharedData {
             DataKind::QuoteMinutes => None,
             DataKind::TradeMinute => None,
             DataKind::MinuteClosed => None,
+            DataKind::QuoteCellLive => None,
             DataKind::Symbols => self.symbols.age_secs(now),
         }
     }

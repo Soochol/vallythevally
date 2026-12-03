@@ -3,7 +3,9 @@ use std::process::ExitCode;
 
 use crate::args::{ArgSpec, Arguments};
 use crate::build::day::parse_date;
-use crate::finalize::{DEFAULT_THREADS, fill_missing_closed_days, write_closed_day};
+use crate::finalize::{
+    DEFAULT_THREADS, backfill_missing_quote_cells, backfill_quote_cells_day, fill_missing_closed_days, write_closed_day,
+};
 
 const MAX_THREADS: usize = 64;
 
@@ -21,11 +23,12 @@ struct BackfillOptions {
 
 pub fn run(raw_arguments: &[String]) -> ExitCode {
     let Some((subcommand, rest)) = raw_arguments.split_first() else {
-        eprintln!("사용법: collector quotes backfill [--data <폴더>] [--shared <폴더>] [--date YYYYMMDD] [--threads <1..64>]");
+        eprintln!("사용법: collector quotes <backfill|backfill-cells> [--data <폴더>] [--shared <폴더>] [--date YYYYMMDD] [--threads <1..64>]");
         return ExitCode::from(2);
     };
     match subcommand.as_str() {
         "backfill" => run_backfill(rest),
+        "backfill-cells" => run_backfill_cells(rest),
         unknown => {
             eprintln!("quotes: 알 수 없는 하위 명령입니다: {unknown}");
             ExitCode::from(2)
@@ -58,6 +61,37 @@ fn run_backfill(raw_arguments: &[String]) -> ExitCode {
         }
         Err(error) => {
             eprintln!("quotes backfill: 분 호가를 만들지 못했습니다: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_backfill_cells(raw_arguments: &[String]) -> ExitCode {
+    let options = match parse_backfill(raw_arguments) {
+        Ok(options) => options,
+        Err(message) => {
+            eprintln!("quotes backfill-cells: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let outcome = match options.date {
+        Some(date) => backfill_quote_cells_day(&options.shared_dir, date, options.threads).map(|report| vec![report]),
+        None => backfill_missing_quote_cells(&options.shared_dir, options.threads),
+    };
+    match outcome {
+        Ok(reports) if reports.is_empty() => {
+            println!("quotes backfill-cells: 빠진 날 없음");
+            ExitCode::SUCCESS
+        }
+        Ok(reports) => {
+            let stocks: usize = reports.iter().map(|report| report.stocks).sum();
+            let bars: usize = reports.iter().map(|report| report.bars_m1).sum();
+            let files: usize = reports.iter().map(|report| report.files_written).sum();
+            println!("quotes backfill-cells: {}일, {}종목, {}분, 파일 {}개 만듦", reports.len(), stocks, bars, files);
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("quotes backfill-cells: 호가 셀을 만들지 못했습니다: {error}");
             ExitCode::FAILURE
         }
     }

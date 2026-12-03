@@ -1,10 +1,14 @@
+use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use server::shared_data::{CurrentQuotes, LiveQuoteWriter, QuoteMinute};
+use domain::KstDate;
+use server::shared_data::{
+    CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE, live_quote_cell_root,
+};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
@@ -16,6 +20,7 @@ use crate::protocol::KeyName;
 use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
 
 pub const FLUSH_EVERY: Duration = Duration::from_secs(5);
+const DATE_FOLDER_LEN: usize = 8;
 
 #[derive(Debug, Default)]
 pub struct QuoteStats {
@@ -111,10 +116,56 @@ pub fn spawn(shared_dir: PathBuf, key: KeyName, now_ms: i64) -> (QuoteFeed, Quot
     (QuoteFeed { frames: frames_tx, signals: signals_tx, stats: stats.clone() }, QuoteWorker { task, stats })
 }
 
+pub fn prune_old_quote_cell_live_dirs(shared_dir: &Path, current_date: u32) -> io::Result<usize> {
+    let root = live_quote_cell_root(shared_dir);
+    let entries = match fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    let mut dates = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| name.len() == DATE_FOLDER_LEN && KstDate::parse_yyyymmdd(name).is_some()) else {
+            continue;
+        };
+        if entry.file_type()?.is_dir()
+            && let Ok(parsed) = name.parse::<u32>()
+        {
+            dates.push((parsed, entry.path()));
+        }
+    }
+    if !dates.iter().any(|(d, _)| *d == current_date) {
+        dates.push((current_date, root.join(current_date.to_string())));
+    }
+    dates.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.0));
+    let mut removed = 0usize;
+    for (date, path) in dates.into_iter().skip(QUOTE_CELL_LIVE_RETAIN_DAYS) {
+        if date == current_date {
+            continue;
+        }
+        if let Ok(meta) = fs::symlink_metadata(&path)
+            && meta.file_type().is_dir()
+        {
+            fs::remove_dir_all(&path)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+struct OpenDayWriters {
+    date: u32,
+    quotes: LiveQuoteWriter,
+    cells: LiveQuoteCellWriter,
+}
+
 struct QuoteStore {
     shared_dir: PathBuf,
     key: KeyName,
-    open: Option<(u32, LiveQuoteWriter)>,
+    open: Option<OpenDayWriters>,
+    pruned_cell_date: Option<u32>,
 }
 
 struct FlushResult {
@@ -126,19 +177,27 @@ struct FlushResult {
 
 impl QuoteStore {
     fn new(shared_dir: PathBuf, key: KeyName) -> QuoteStore {
-        QuoteStore { shared_dir, key, open: None }
+        QuoteStore { shared_dir, key, open: None, pruned_cell_date: None }
     }
 
-    fn writer_for(&mut self, date: u32, as_of: i64) -> io::Result<&mut LiveQuoteWriter> {
-        if self.open.as_ref().is_none_or(|(open_date, _)| *open_date != date) {
-            let writer = LiveQuoteWriter::open(&self.shared_dir, &date.to_string(), self.key.as_str(), as_of)?;
-            self.open = Some((date, writer));
+    fn writers_for(&mut self, date: u32, as_of: i64) -> io::Result<&mut OpenDayWriters> {
+        if self.open.as_ref().is_none_or(|open| open.date != date) {
+            if self.pruned_cell_date != Some(date) {
+                if let Err(error) = prune_old_quote_cell_live_dirs(&self.shared_dir, date) {
+                    tracing::warn!(%error, date, "오래된 장중 호가 셀 날짜 폴더를 지우지 못했습니다");
+                }
+                self.pruned_cell_date = Some(date);
+            }
+            let date_text = date.to_string();
+            let quotes = LiveQuoteWriter::open(&self.shared_dir, &date_text, self.key.as_str(), as_of)?;
+            let cells = LiveQuoteCellWriter::open(&self.shared_dir, &date_text, self.key.as_str(), as_of)?;
+            self.open = Some(OpenDayWriters { date, quotes, cells });
         }
-        Ok(&mut self.open.as_mut().expect("방금 열었다").1)
+        Ok(self.open.as_mut().expect("방금 열었다"))
     }
 
     fn load(&mut self, date: u32, as_of: i64) -> io::Result<CurrentQuotes> {
-        let result = self.writer_for(date, as_of).and_then(|writer| writer.load_current());
+        let result = self.writers_for(date, as_of).and_then(|writers| writers.quotes.load_current());
         if result.is_err() {
             self.open = None;
         }
@@ -153,8 +212,8 @@ impl QuoteStore {
         pending_gaps: &[(u32, u32)],
         current: Option<&CurrentQuotes>,
     ) -> FlushResult {
-        let writer = match self.writer_for(date, as_of) {
-            Ok(writer) => writer,
+        let writers = match self.writers_for(date, as_of) {
+            Ok(writers) => writers,
             Err(error) => {
                 self.open = None;
                 return FlushResult { minutes_written: 0, gaps_written: 0, current_written: false, error: Some(error) };
@@ -162,7 +221,13 @@ impl QuoteStore {
         };
         let mut minutes_written = 0;
         for (code, minute) in pending_minutes {
-            if let Err(error) = writer.append_minute(code, minute) {
+            if let Err(error) = writers.quotes.append_minute(code, minute) {
+                self.open = None;
+                return FlushResult { minutes_written, gaps_written: 0, current_written: false, error: Some(error) };
+            }
+            if minute.minute < SCREENER_QUOTE_MAX_MINUTE
+                && let Err(error) = writers.cells.append_cell(code, minute.minute, minute.close_sec, QuoteCell::from_quote_minute(minute))
+            {
                 self.open = None;
                 return FlushResult { minutes_written, gaps_written: 0, current_written: false, error: Some(error) };
             }
@@ -170,14 +235,19 @@ impl QuoteStore {
         }
         let mut gaps_written = 0;
         for &(from_sec, to_sec) in pending_gaps {
-            if let Err(error) = writer.append_gap(from_sec, to_sec) {
+            if let Err(error) = writers.quotes.append_gap(from_sec, to_sec) {
                 self.open = None;
                 return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
             }
             gaps_written += 1;
         }
         if let Some(current) = current {
-            if let Err(error) = writer.write_current(current, as_of) {
+            if let Err(error) = writers.quotes.write_current(current, as_of) {
+                self.open = None;
+                return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
+            }
+            let current_cells = CurrentQuoteCells::from_current_quotes(current);
+            if let Err(error) = writers.cells.write_current(&current_cells, as_of) {
                 self.open = None;
                 return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
             }
@@ -188,7 +258,11 @@ impl QuoteStore {
 
     fn sync(&mut self) -> io::Result<()> {
         match self.open.take() {
-            Some((_, writer)) => writer.sync(),
+            Some(writers) => {
+                let quotes_result = writers.quotes.sync();
+                let cells_result = writers.cells.sync();
+                quotes_result.and(cells_result)
+            }
             None => Ok(()),
         }
     }

@@ -5,14 +5,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arrow_array::{Array, Int64Array, RecordBatch, StringArray};
-use domain::StockCode;
+use domain::{KstDate, StockCode};
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::Deserialize;
 use server::shared_data::{
-    BOOK_DEPTH, BookLevel, BookRow, ClosedQuotes, QuoteMinute, QuoteMinuteBuilder, closed_day_dir, live_day_dir, write_closed_quotes,
+    BOOK_DEPTH, BookLevel, BookRow, ClosedMinutePeriod, ClosedQuotes, QuoteCell, QuoteMinute, QuoteMinuteBuilder,
+    closed_day_dir, closed_quote_path, extract_screener_day_quote_cells, fold_quote_cell, live_day_dir,
+    read_closed_quotes_file, write_closed_quotes,
 };
 
 use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, REPLACED_SUFFIX};
@@ -21,6 +24,7 @@ use super::schema::SYMBOL_COLUMN;
 use super::store_dir;
 use crate::calendar::Day;
 use crate::protocol::STOCK_ITEM_SUFFIX;
+use crate::shared::minute::publish_quote_day;
 
 const BOOK_TYPE: &str = "0D";
 const STORE_FOLDER: &str = "store";
@@ -43,6 +47,26 @@ pub struct QuotesReport {
     pub date: u32,
     pub stocks: usize,
     pub minutes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuoteCellBackfillReport {
+    pub date: u32,
+    pub stocks: usize,
+    pub bars_m1: usize,
+    pub files_written: usize,
+}
+
+struct BucketOutput {
+    codes: Vec<String>,
+    minutes: usize,
+    cells: Vec<(String, BTreeMap<u16, QuoteCell>)>,
+}
+
+struct BuiltDay {
+    stocks: usize,
+    minutes: usize,
+    day_cells: BTreeMap<String, BTreeMap<u16, QuoteCell>>,
 }
 
 #[derive(Deserialize)]
@@ -140,8 +164,8 @@ pub fn write_closed_day(data_dir: &Path, shared_dir: &Path, date: u32, threads: 
     fs::create_dir_all(&tmp_dir)?;
 
     let result = build_day_in_tmp(data_dir, &tmp_dir, &date_text, date, threads, &metadata);
-    let (stocks, minutes) = match result {
-        Ok(counts) => counts,
+    let built = match result {
+        Ok(built) => built,
         Err(error) => {
             let _ = fs::remove_dir_all(&tmp_dir);
             return Err(error);
@@ -149,8 +173,169 @@ pub fn write_closed_day(data_dir: &Path, shared_dir: &Path, date: u32, threads: 
     };
 
     publish_closed_day(shared_dir, &date_text, &tmp_dir)?;
+    publish_quote_day(shared_dir, date, &built.day_cells, &ClosedMinutePeriod::ALL, now_unix_secs())?;
     remove_if_exists(&live_day_dir(shared_dir, &date_text))?;
-    Ok(QuotesReport { date, stocks, minutes })
+    Ok(QuotesReport { date, stocks: built.stocks, minutes: built.minutes })
+}
+
+pub fn backfill_quote_cells_day(shared_dir: &Path, date: u32, threads: usize) -> io::Result<QuoteCellBackfillReport> {
+    backfill_quote_cells_periods(shared_dir, date, &ClosedMinutePeriod::ALL, threads)
+}
+
+pub fn backfill_missing_quote_cells(shared_dir: &Path, threads: usize) -> io::Result<Vec<QuoteCellBackfillReport>> {
+    let mut dates = closed_quote_minute_days(shared_dir)?;
+    if dates.len() > ClosedMinutePeriod::MAX_RETAIN_DAYS {
+        dates = dates.split_off(dates.len() - ClosedMinutePeriod::MAX_RETAIN_DAYS);
+    }
+    let total = dates.len();
+    let mut reports = Vec::new();
+    let mut failures = Vec::new();
+    for (index, date) in dates.into_iter().enumerate() {
+        let rank_from_newest = total - 1 - index;
+        let date_text = date.to_string();
+        let missing: Vec<ClosedMinutePeriod> = ClosedMinutePeriod::ALL
+            .into_iter()
+            .filter(|&period| {
+                rank_from_newest < period.retain_days() && !closed_quote_path(shared_dir, &date_text, period).is_file()
+            })
+            .collect();
+        if missing.is_empty() {
+            continue;
+        }
+        match backfill_quote_cells_periods(shared_dir, date, &missing, threads) {
+            Ok(report) => reports.push(report),
+            Err(error) => failures.push(format!("{date}: {error}")),
+        }
+    }
+    if failures.is_empty() {
+        Ok(reports)
+    } else {
+        Err(io::Error::other(failures.join("; ")))
+    }
+}
+
+fn backfill_quote_cells_periods(
+    shared_dir: &Path,
+    date: u32,
+    periods: &[ClosedMinutePeriod],
+    threads: usize,
+) -> io::Result<QuoteCellBackfillReport> {
+    let date_text = date.to_string();
+    if KstDate::parse_yyyymmdd(&date_text).is_none() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{date}는 날짜가 아니다")));
+    }
+    let day_dir = closed_day_dir(shared_dir, &date_text);
+    if !day_dir.is_dir() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{}가 없다", day_dir.display())));
+    }
+    let files = list_closed_quote_files(&day_dir)?;
+    let next = AtomicUsize::new(0);
+    let failure: Mutex<Option<io::Error>> = Mutex::new(None);
+    let day_cells: Mutex<BTreeMap<String, BTreeMap<u16, QuoteCell>>> = Mutex::new(BTreeMap::new());
+    let workers = threads.max(1).min(files.len().max(1));
+
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    if failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some() {
+                        return;
+                    }
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((code, path)) = files.get(index) else { return };
+                    match read_closed_quotes_file(path) {
+                        Ok(closed) => {
+                            let stock_cells = extract_screener_day_quote_cells(&closed.minutes);
+                            if !stock_cells.is_empty() {
+                                let mut locked = day_cells.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                                merge_stock_cells(&mut locked, code.clone(), stock_cells);
+                            }
+                        }
+                        Err(error) => {
+                            failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert(error);
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    if let Some(error) = failure.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()) {
+        return Err(error);
+    }
+
+    let cells = day_cells.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let outcome = publish_quote_day(shared_dir, date, &cells, periods, now_unix_secs())?;
+    Ok(QuoteCellBackfillReport {
+        date,
+        stocks: outcome.stocks,
+        bars_m1: outcome.bars_m1,
+        files_written: outcome.files_written,
+    })
+}
+
+fn closed_quote_minute_days(shared_dir: &Path) -> io::Result<Vec<u32>> {
+    let sample = closed_day_dir(shared_dir, "0");
+    let root = sample.parent().expect("분 호가 폴더에는 부모가 있다");
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut dates = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| name.len() == DATE_FOLDER_LEN && KstDate::parse_yyyymmdd(name).is_some()) else {
+            continue;
+        };
+        if entry.file_type()?.is_dir()
+            && let Ok(date) = name.parse::<u32>()
+        {
+            dates.push(date);
+        }
+    }
+    dates.sort_unstable();
+    Ok(dates)
+}
+
+fn list_closed_quote_files(day_dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(day_dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(code) = name.to_str().and_then(|text| text.strip_suffix(".json.gz")).filter(|code| StockCode::parse(code).is_ok()) else {
+            continue;
+        };
+        files.push((code.to_owned(), entry.path()));
+    }
+    files.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(files)
+}
+
+fn merge_stock_cells(
+    target: &mut BTreeMap<String, BTreeMap<u16, QuoteCell>>,
+    code: String,
+    stock_cells: BTreeMap<u16, QuoteCell>,
+) {
+    if stock_cells.is_empty() {
+        return;
+    }
+    let entry = target.entry(code).or_default();
+    for (minute, cell) in stock_cells {
+        entry
+            .entry(minute)
+            .and_modify(|existing| *existing = fold_quote_cell(*existing, cell))
+            .or_insert(cell);
+    }
+}
+
+fn now_unix_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
 fn build_day_in_tmp(
@@ -160,12 +345,13 @@ fn build_day_in_tmp(
     date: u32,
     threads: usize,
     metadata: &DayMetadata,
-) -> io::Result<(usize, usize)> {
+) -> io::Result<BuiltDay> {
     let files = list_book_files(data_dir, date)?;
     let next = AtomicUsize::new(0);
     let total_minutes = AtomicUsize::new(0);
     let failure: Mutex<Option<io::Error>> = Mutex::new(None);
     let written: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let day_cells: Mutex<BTreeMap<String, BTreeMap<u16, QuoteCell>>> = Mutex::new(BTreeMap::new());
     let workers = threads.max(1).min(files.len().max(1));
 
     thread::scope(|scope| {
@@ -178,9 +364,15 @@ fn build_day_in_tmp(
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     let Some(file) = files.get(index) else { return };
                     match process_bucket(file, tmp_dir, date_text, &metadata.gaps) {
-                        Ok((codes, minutes)) => {
-                            written.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(codes);
-                            total_minutes.fetch_add(minutes, Ordering::Relaxed);
+                        Ok(output) => {
+                            written.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).extend(output.codes);
+                            if !output.cells.is_empty() {
+                                let mut locked = day_cells.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                                for (code, stock_cells) in output.cells {
+                                    merge_stock_cells(&mut locked, code, stock_cells);
+                                }
+                            }
+                            total_minutes.fetch_add(output.minutes, Ordering::Relaxed);
                         }
                         Err(error) => {
                             failure.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert(error);
@@ -204,7 +396,11 @@ fn build_day_in_tmp(
             written_codes.insert(code.clone());
         }
     }
-    Ok((written_codes.len(), total_minutes.load(Ordering::Relaxed)))
+    Ok(BuiltDay {
+        stocks: written_codes.len(),
+        minutes: total_minutes.load(Ordering::Relaxed),
+        day_cells: day_cells.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()),
+    })
 }
 
 fn process_bucket(
@@ -212,7 +408,7 @@ fn process_bucket(
     tmp_dir: &Path,
     date_text: &str,
     gaps_by_code: &HashMap<String, Vec<(u32, u32)>>,
-) -> io::Result<(Vec<String>, usize)> {
+) -> io::Result<BucketOutput> {
     let builder = ParquetRecordBatchReaderBuilder::try_new(File::open(path)?).map_err(into_io)?;
     let mask = projection_mask(&builder)?;
     let reader = builder.with_projection(mask).with_batch_size(BATCH_ROWS).build().map_err(into_io)?;
@@ -220,6 +416,7 @@ fn process_bucket(
     let mut current_code: Option<String> = None;
     let mut builders: BTreeMap<u16, QuoteMinuteBuilder> = BTreeMap::new();
     let mut written_codes = Vec::new();
+    let mut cells = Vec::new();
     let mut total_minutes = 0usize;
 
     for batch in reader {
@@ -236,7 +433,11 @@ fn process_bucket(
             if current_code.as_deref() != Some(code)
                 && let Some(previous) = current_code.replace(code.to_owned())
             {
-                total_minutes += flush_stock(tmp_dir, date_text, &previous, &mut builders, gaps_by_code)?;
+                let (count, stock_cells) = flush_stock(tmp_dir, date_text, &previous, &mut builders, gaps_by_code)?;
+                total_minutes += count;
+                if !stock_cells.is_empty() {
+                    cells.push((previous.clone(), stock_cells));
+                }
                 written_codes.push(previous);
             }
             let Some(sec) = columns.times.and_then(|array| (!array.is_null(row)).then(|| array.value(row))).and_then(parse_hhmmss) else {
@@ -248,10 +449,14 @@ fn process_bucket(
         }
     }
     if let Some(previous) = current_code {
-        total_minutes += flush_stock(tmp_dir, date_text, &previous, &mut builders, gaps_by_code)?;
+        let (count, stock_cells) = flush_stock(tmp_dir, date_text, &previous, &mut builders, gaps_by_code)?;
+        total_minutes += count;
+        if !stock_cells.is_empty() {
+            cells.push((previous.clone(), stock_cells));
+        }
         written_codes.push(previous);
     }
-    Ok((written_codes, total_minutes))
+    Ok(BucketOutput { codes: written_codes, minutes: total_minutes, cells })
 }
 
 fn flush_stock(
@@ -260,12 +465,13 @@ fn flush_stock(
     code: &str,
     builders: &mut BTreeMap<u16, QuoteMinuteBuilder>,
     gaps_by_code: &HashMap<String, Vec<(u32, u32)>>,
-) -> io::Result<usize> {
+) -> io::Result<(usize, BTreeMap<u16, QuoteCell>)> {
     let minutes: Vec<QuoteMinute> = std::mem::take(builders).into_values().filter_map(|builder| builder.finish()).collect();
+    let stock_cells = extract_screener_day_quote_cells(&minutes);
     let count = minutes.len();
     let gaps = gaps_by_code.get(code).cloned().unwrap_or_default();
     write_closed_quotes(tmp_dir, date_text, code, &ClosedQuotes { minutes, gaps })?;
-    Ok(count)
+    Ok((count, stock_cells))
 }
 
 fn projection_mask(builder: &ParquetRecordBatchReaderBuilder<File>) -> io::Result<ProjectionMask> {
