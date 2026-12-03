@@ -27,6 +27,7 @@ pub mod db;
 pub mod drawing_api;
 pub mod drawings;
 pub mod etf;
+pub mod expected_history;
 pub mod fundamentals;
 pub mod heatmap_board;
 pub mod heatmap_flow;

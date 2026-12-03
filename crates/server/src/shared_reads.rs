@@ -536,6 +536,7 @@ impl CollectedReads {
             .merge(crate::micro_events::routes_for())
             .merge(crate::fresh_walls::routes_for())
             .merge(crate::premarket::routes_for())
+            .merge(crate::expected_history::routes_for())
     }
 
     pub fn routes_beside_the_query_pool(&self) -> crate::micro_series::SplitRoutes<CollectedReads> {

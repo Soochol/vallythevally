@@ -278,12 +278,6 @@ pub enum ServerMessage {
     },
     ViSnapshot { states: Vec<ViState> },
     ViUpdate { state: ViState },
-    ViExpectedSnapshot {
-        symbol: SymbolCode,
-        market: ViMarket,
-        triggered_at: Option<UnixSeconds>,
-        points: Vec<ViExpectedPoint>,
-    },
     WhaleSnapshot {
         events: Vec<WhaleEvent>,
         summaries: Vec<WhaleStockSummary>,
@@ -679,6 +673,80 @@ pub struct ViExpectedPoint {
     pub price: f64,
     #[ts(type = "number")]
     pub qty: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExpectedSessionKind {
+    Opening,
+    Closing,
+    NxtAfter,
+    Vi,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExpectedViKind {
+    Static,
+    Dynamic,
+    Both,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedViMeta {
+    pub direction: Option<ViDirection>,
+    pub static_or_dynamic: Option<ExpectedViKind>,
+    pub trigger_price: Option<f64>,
+    pub base: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedPoint {
+    pub t: UnixSeconds,
+    pub price: f64,
+    #[ts(type = "number")]
+    pub qty: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedSessionOutcome {
+    pub price: f64,
+    #[ts(type = "number")]
+    pub qty: u64,
+    pub t: UnixSeconds,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedSession {
+    pub id: String,
+    pub symbol: SymbolCode,
+    pub market: ViMarket,
+    pub kind: ExpectedSessionKind,
+    pub vi: Option<ExpectedViMeta>,
+    pub started_at: UnixSeconds,
+    pub ended_at: Option<UnixSeconds>,
+    pub outcome: Option<ExpectedSessionOutcome>,
+    pub points: Vec<ExpectedPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpectedHistoryDay {
+    pub symbol: SymbolCode,
+    pub day: KstDate,
+    pub as_of: UnixSeconds,
+    pub sessions: Vec<ExpectedSession>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]

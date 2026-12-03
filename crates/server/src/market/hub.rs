@@ -14,6 +14,7 @@ use domain::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+use super::expected_history::{BoardSession, ExpectedHistoryBoard, call_auction_for_expected};
 use super::outbox::Outbox;
 use super::subscriptions::{Holder, SubscriptionManager};
 use super::venue_volume::{DayTallies, DayVolumes, Fill};
@@ -115,6 +116,12 @@ impl HubHandle {
         rx.await.unwrap_or(false)
     }
 
+    pub async fn expected_history(&self, code: StockCode, venue: Venue, day: KstDate) -> Vec<BoardSession> {
+        let (reply, rx) = oneshot::channel();
+        self.send(HubInput::ExpectedHistory { code, venue, day, reply });
+        rx.await.unwrap_or_default()
+    }
+
     pub async fn ping(&self) -> bool {
         let (reply, rx) = oneshot::channel();
         if self.tx.send(HubInput::Ping { reply }).is_err() {
@@ -151,6 +158,7 @@ enum HubInput {
     UnsubscribeWhales(ConnId),
     Snapshot { key: SeriesKey, reply: oneshot::Sender<Option<HubSnapshot>> },
     KrxViActive { code: StockCode, reply: oneshot::Sender<bool> },
+    ExpectedHistory { code: StockCode, venue: Venue, day: KstDate, reply: oneshot::Sender<Vec<BoardSession>> },
     Ping { reply: oneshot::Sender<()> },
     DailyReset,
     SourceSwitched,
@@ -316,6 +324,7 @@ pub struct MarketHub {
     first_expected: FirstOfDay,
     tallies: DayTallies,
     vi: ViBoard,
+    expected_history: ExpectedHistoryBoard,
     vi_holders: BTreeSet<(StockCode, ViMarket)>,
     vi_epoch: u64,
     whales: WhaleBoard,
@@ -360,6 +369,7 @@ impl MarketHub {
             first_expected: FirstOfDay::default(),
             tallies: DayTallies::default(),
             vi: ViBoard::default(),
+            expected_history: ExpectedHistoryBoard::default(),
             vi_holders: BTreeSet::new(),
             vi_epoch: 0,
             whales: WhaleBoard::default(),
@@ -453,6 +463,9 @@ impl MarketHub {
             HubInput::KrxViActive { code, reply } => {
                 let _ = reply.send(self.vi.is_active_at(code, ViMarket::Krx, now));
             }
+            HubInput::ExpectedHistory { code, venue, day, reply } => {
+                let _ = reply.send(self.expected_history.sessions_for(code, venue, day, now));
+            }
             HubInput::Ping { reply } => {
                 let _ = reply.send(());
             }
@@ -462,6 +475,7 @@ impl MarketHub {
                 self.last_books.clear();
                 self.last_expected.clear();
                 self.micro_detectors.clear();
+                self.expected_history.clear();
                 self.reset_vi(now);
                 self.reset_whales();
                 tracing::info!(keys = self.keys.len(), "07:45 실시간 키를 모두 다시 시드합니다");
@@ -473,6 +487,7 @@ impl MarketHub {
                 self.last_books.clear();
                 self.last_expected.clear();
                 self.micro_detectors.clear();
+                self.expected_history.clear();
                 self.manager.reseat(self.stream.seat_rules());
                 self.replan(now);
                 tracing::info!(keys = self.keys.len(), "시세 공급원이 바뀌어 실시간 키를 모두 다시 시드합니다");
@@ -615,19 +630,6 @@ impl MarketHub {
         {
             let msg = ServerMessage::FeedProgram { sub: sub.0.clone(), row: feed_program(row, *received_at) };
             push(&self.conns, &mut self.closing, conn, msg);
-        }
-        if feed.kind == FeedKind::Book
-            && let Symbol::Stock(code) = feed.symbol
-        {
-            for (market, triggered_at, points) in self.vi.expected_snapshots(code, feed.venue) {
-                let msg = ServerMessage::ViExpectedSnapshot {
-                    symbol: api::SymbolCode(feed.symbol.as_wire()),
-                    market: api::ViMarket::from(market),
-                    triggered_at,
-                    points,
-                };
-                push(&self.conns, &mut self.closing, conn, msg);
-            }
         }
     }
 
@@ -891,7 +893,11 @@ impl MarketHub {
         let from = quotes::expected_exchange(nxt_enabled, expected.hhmmss, today_fill(Exchange::Krx), today_fill(Exchange::Nxt));
         let vi_market = self.resolve_expected_vi_market(code, from);
         if let Some(market) = vi_market {
-            self.vi.record_expected(code, market, expected.price, expected.expected_qty, at);
+            if let Some(triggered_at) = self.vi.triggered_at(code, market) {
+                self.expected_history.record_vi_expected(code, market, triggered_at, expected.price, expected.expected_qty, at);
+            }
+        } else if let Some(kind) = call_auction_for_expected(expected.hhmmss, from, nxt_enabled) {
+            self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.expected_qty, at);
         }
         let watchers: Vec<ConnId> = self.manager.watchers(symbol).collect();
         let book_targets = self.feed_targets(symbol, FeedKind::Book);
@@ -920,7 +926,8 @@ impl MarketHub {
                     continue;
                 };
                 let vi_matches = vi_market.is_some_and(|market| vi_market_matches_venue(market, venue));
-                if !quotes::expected_moves_row(venue, from, nxt_enabled, expected.hhmmss) && !vi_matches {
+                let auction_matches = quotes::call_auction_window(expected.hhmmss, venue, nxt_enabled).is_some();
+                if !quotes::expected_moves_row(venue, from, nxt_enabled, expected.hhmmss) && !vi_matches && !auction_matches {
                     continue;
                 }
                 self.last_expected.insert((symbol, venue), (trade, at));
@@ -1205,7 +1212,11 @@ impl MarketHub {
         let resolved = if let Some(expected) = book.expected {
             if let Some(code) = stock_code {
                 if let Some(market) = self.resolve_book_vi_market(code, book.venue) {
-                    self.vi.record_expected(code, market, expected.price, expected.qty, book_at);
+                    if let Some(triggered_at) = self.vi.triggered_at(code, market) {
+                        self.expected_history.record_vi_expected(code, market, triggered_at, expected.price, expected.qty, book_at);
+                    }
+                } else if let Some(kind) = quotes::call_auction_window(book_at.kst_time_of_day(), book.venue, nxt_enabled) {
+                    self.expected_history.record_call_auction_expected(code, kind, expected.price, expected.qty, book_at);
                 }
                 if self.vi.active_accepts_expected(code, book.venue, book_at) {
                     self.last_expected.insert((book.symbol, book.venue), (expected, book_at));
@@ -1336,6 +1347,7 @@ impl MarketHub {
             ViSignal::Reading(reading) => (reading.code, ViMarket::Krx, self.vi.apply_reading(reading, received_at)),
         };
         if changed {
+            self.sync_expected_vi(code, market);
             self.publish_vi(code, market);
             self.sync_vi_holders(received_at);
         }
@@ -1356,6 +1368,7 @@ impl MarketHub {
     fn on_vi_history(&mut self, alerts: &[ViAlert], now: KstTime) {
         let changed: BTreeSet<(StockCode, ViMarket)> = alerts.iter().filter(|alert| self.vi.apply_alert(alert, now, BaseAfterRelease::Unknown)).map(|alert| (alert.code, alert.market)).collect();
         for (code, market) in &changed {
+            self.sync_expected_vi(*code, *market);
             self.publish_vi(*code, *market);
         }
         if !changed.is_empty() {
@@ -1366,10 +1379,17 @@ impl MarketHub {
     fn settle_vi(&mut self, now: KstTime) {
         let expired = self.vi.expire(now);
         for (code, market) in &expired {
+            self.sync_expected_vi(*code, *market);
             self.publish_vi(*code, *market);
         }
         if !expired.is_empty() {
             self.sync_vi_holders(now);
+        }
+    }
+
+    fn sync_expected_vi(&mut self, code: StockCode, market: ViMarket) {
+        if let Some(info) = self.vi.session_info(code, market) {
+            self.expected_history.sync_vi(code, market, info);
         }
     }
 
@@ -1484,6 +1504,9 @@ impl MarketHub {
             && self.vi.take_base(code, tick.price, at)
         {
             self.publish_vi(code, ViMarket::Krx);
+        }
+        if let (Symbol::Stock(code), Some(exchange)) = (tick.symbol, tick.exchange) {
+            self.expected_history.record_trade_outcome(code, exchange, tick.price, tick.qty, at);
         }
         self.publish_quotes(&tick, at);
         self.publish_feed_trade(&tick, at);
@@ -4703,17 +4726,19 @@ mod tests {
 
         let (conn1, out1) = connect(&h).await;
         subscribe_feed(&h, conn1, "b1", FeedKind::Book, Venue::Combined);
-        let msgs1 = take(&out1).await;
-        let expected_points = vec![
-            api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 5).unix()), price: 881_000.0, qty: 200 },
-            api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 12).unix()), price: 883_000.0, qty: 350 },
-        ];
-        assert!(msgs1.contains(&ServerMessage::ViExpectedSnapshot {
-            symbol: api::SymbolCode(SAMSUNG.into()),
-            market: api::ViMarket::Krx,
-            triggered_at: Some(UnixSeconds(at(9, 30, 0).unix())),
-            points: expected_points.clone(),
-        }));
+        take(&out1).await;
+        let samsung_code = StockCode::parse(SAMSUNG).unwrap();
+        let day = at(9, 30, 0).kst_date();
+        let sessions1 = h.hub.expected_history(samsung_code, Venue::Combined, day).await;
+        assert_eq!(sessions1.len(), 1);
+        assert_eq!(sessions1[0].started_at, at(9, 30, 0));
+        assert_eq!(
+            sessions1[0].points.iter().map(|p| (p.t, p.price, p.qty)).collect::<Vec<_>>(),
+            vec![
+                (at(9, 30, 5), won(881_000), Volume(200)),
+                (at(9, 30, 12), won(883_000), Volume(350)),
+            ]
+        );
 
         let StreamEvent::Book { mut book, .. } = book_event_on(&h, Venue::Combined, 881_000, 10) else { unreachable!() };
         book.hhmmss = TimeOfDay::hms(9, 30, 15).unwrap();
@@ -4734,15 +4759,17 @@ mod tests {
 
         let (conn2, out2) = connect(&h).await;
         subscribe_feed(&h, conn2, "b2", FeedKind::Book, Venue::Combined);
-        let msgs2 = take(&out2).await;
-        let mut all_points = expected_points;
-        all_points.push(api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 20).unix()), price: 885_000.0, qty: 420 });
-        assert!(msgs2.contains(&ServerMessage::ViExpectedSnapshot {
-            symbol: api::SymbolCode(SAMSUNG.into()),
-            market: api::ViMarket::Krx,
-            triggered_at: Some(UnixSeconds(at(9, 30, 0).unix())),
-            points: all_points,
-        }));
+        take(&out2).await;
+        let sessions2 = h.hub.expected_history(samsung_code, Venue::Combined, day).await;
+        assert_eq!(sessions2.len(), 1);
+        assert_eq!(
+            sessions2[0].points.iter().map(|p| (p.t, p.price, p.qty)).collect::<Vec<_>>(),
+            vec![
+                (at(9, 30, 5), won(881_000), Volume(200)),
+                (at(9, 30, 12), won(883_000), Volume(350)),
+                (at(9, 30, 20), won(885_000), Volume(420)),
+            ]
+        );
 
         h.hub.unsubscribe(conn1, sub("b1"));
         h.hub.unsubscribe(conn2, sub("b2"));
@@ -4752,6 +4779,76 @@ mod tests {
 
         vi_event(&h, vi_alert(SAMSUNG, TimeOfDay::hms(9, 32, 14))).await;
         until_desired(&h, "VI 해제 즉시 임시 홀더 반납", |desired| !desired.contains_key(&samsung_symbol())).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hub_records_call_auction_from_0830_preserves_retriggered_vi_and_clears_on_daily_reset() {
+        let h = harness(at(8, 30, 0), morning_chart(), Duration::ZERO);
+        live(&h).await;
+        let samsung_code = StockCode::parse(SAMSUNG).unwrap();
+        let day = at(8, 30, 0).kst_date();
+
+        let send_expected = |hour: u32, min: u32, sec: u32, price_won: u64, qty: u64| {
+            let quote = ExpectedQuote {
+                symbol: samsung_symbol(),
+                hhmmss: TimeOfDay::hms(hour, min, sec).unwrap(),
+                price: won(price_won),
+                change_centi: 10_000,
+                expected_qty: Volume(qty),
+            };
+            h.events.send(StreamEvent::Expected { quote, received_at: at(hour, min, sec) })
+        };
+        send_expected(8, 30, 5, 70_100, 120).await.unwrap();
+        send_expected(8, 30, 5, 70_200, 150).await.unwrap();
+        send_expected(8, 55, 0, 71_000, 500).await.unwrap();
+        settle().await;
+
+        let opening_tick = RealTick {
+            symbol: samsung_symbol(),
+            hhmmss: TimeOfDay::hms(9, 0, 1).unwrap(),
+            price: won(71_100),
+            qty: Volume(2_000),
+            exchange: Some(Exchange::Krx),
+            day: None,
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side: None,
+        };
+        h.clock.jump(30 * 60 + 1);
+        h.events.send(StreamEvent::Tick { tick: opening_tick, received_at: at(9, 0, 1) }).await.unwrap();
+
+        h.clock.jump(29 * 60 + 59);
+        vi_event(&h, vi_alert(SAMSUNG, None)).await;
+        send_expected(9, 30, 5, 77_000, 300).await.unwrap();
+        vi_event(&h, vi_alert(SAMSUNG, TimeOfDay::hms(9, 32, 14))).await;
+
+        let second_vi = ViAlert {
+            code: samsung_code,
+            market: ViMarket::Krx,
+            direction: Some(crate::market_source::vi::ViDirection::Up),
+            trigger_price: Some(won(84_700)),
+            static_base: Some(won(77_000)),
+            triggered: TimeOfDay::hms(10, 0, 0).unwrap(),
+            released: None,
+        };
+        h.clock.jump(30 * 60);
+        vi_event(&h, second_vi).await;
+        send_expected(10, 0, 10, 85_000, 410).await.unwrap();
+        settle().await;
+
+        let sessions = h.hub.expected_history(samsung_code, Venue::Krx, day).await;
+        assert_eq!(sessions.len(), 3);
+        assert_eq!(sessions[0].points.len(), 2);
+        assert_eq!(sessions[0].points[0].price, won(70_200));
+        assert_eq!(sessions[0].outcome.map(|o| (o.price, o.qty)), Some((won(71_100), Volume(2_000))));
+        assert_eq!(sessions[1].points.len(), 1);
+        assert_eq!(sessions[1].ended_at, Some(at(9, 32, 14)));
+        assert_eq!(sessions[2].points.len(), 1);
+        assert!(sessions[2].active);
+
+        h.hub.daily_reset();
+        settle().await;
+        assert!(h.hub.expected_history(samsung_code, Venue::Combined, day).await.is_empty());
     }
 
     #[tokio::test(start_paused = true)]

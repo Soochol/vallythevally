@@ -140,6 +140,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::fresh_walls::routes())
         .merge(crate::micro_series::routes())
         .merge(crate::premarket::routes())
+        .merge(crate::expected_history::routes())
         .merge(crate::rankings::routes())
         .merge(crate::market_overview::routes())
         .merge(crate::etf::routes())

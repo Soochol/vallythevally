@@ -201,6 +201,28 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
   });
   await waitFor(() => expect(screen.queryByTestId("order-vi-top")).toBeNull());
 
+  env.expectedHistory = {
+    symbol: CODE,
+    day: "2026-11-09",
+    asOf: triggeredAt + 16,
+    sessions: [
+      {
+        id: `${CODE}:krx:2026-11-09:vi:${triggeredAt}`,
+        symbol: CODE,
+        market: "krx",
+        kind: "vi",
+        vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+        startedAt: triggeredAt,
+        endedAt: null,
+        outcome: null,
+        points: [
+          { t: triggeredAt + 5, price: 77_200, qty: 300 },
+          { t: triggeredAt + 10, price: 77_500, qty: 450 },
+          { t: triggeredAt + 16, price: 77_900, qty: 600 },
+        ],
+      },
+    ],
+  };
   await act(async () => {
     useLayoutStore.setState((s) => ({
       ...s,
@@ -211,21 +233,6 @@ test("10호가창과 호가주문창은 종목을 바꿨다 돌아와도 VI 예�
     }));
   });
   await waitFor(() => expect(screen.getByTestId("order-vi-top")).toBeTruthy());
-  expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(2);
-
-  await act(async () => {
-    env.socket.emit({
-      type: "vi_expected_snapshot",
-      symbol: CODE,
-      market: "krx",
-      triggeredAt,
-      points: [
-        { t: triggeredAt + 5, price: 77_200, qty: 300 },
-        { t: triggeredAt + 10, price: 77_500, qty: 450 },
-        { t: triggeredAt + 16, price: 77_900, qty: 600 },
-      ],
-    });
-  });
   await waitFor(() => expect(screen.getByTestId("order-vi-sparkline").querySelectorAll("rect.od-vi-spark-bar")).toHaveLength(3));
   expect(screen.getByTestId("order-vi-expected-latest").textContent).toContain("77,900");
 
@@ -416,6 +423,27 @@ test("useViSession은 클라이언트 시계가 뒤처져도 서버 시계 기�
   const triggeredAt = serverSec - 110;
 
   const env = setupOrderEnv({ priceLimits: { upperLimit: 91_000, lowerLimit: 49_000 } });
+  env.expectedHistory = {
+    symbol: CODE,
+    day: "2026-11-09",
+    asOf: triggeredAt + 110,
+    sessions: [
+      {
+        id: `${CODE}:krx:2026-11-09:vi:${triggeredAt}`,
+        symbol: CODE,
+        market: "krx",
+        kind: "vi",
+        vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+        startedAt: triggeredAt,
+        endedAt: null,
+        outcome: null,
+        points: [
+          { t: triggeredAt + 30, price: 80_000, qty: 1_000 },
+          { t: triggeredAt + 110, price: 79_000, qty: 1_000 },
+        ],
+      },
+    ],
+  };
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(env.socket.subsOf("book", CODE).length).toBeGreaterThan(0));
@@ -425,16 +453,6 @@ test("useViSession은 클라이언트 시계가 뒤처져도 서버 시계 기�
     env.socket.emit({
       type: "vi_update",
       state: { symbol: CODE, market: "krx", active: true, direction: "up", triggerPrice: 77_000, base: 70_000, triggeredAt, releasedAt: null },
-    });
-    env.socket.emit({
-      type: "vi_expected_snapshot",
-      symbol: CODE,
-      market: "krx",
-      triggeredAt,
-      points: [
-        { t: triggeredAt + 30, price: 80_000, qty: 1_000 },
-        { t: triggeredAt + 110, price: 79_000, qty: 1_000 },
-      ],
     });
     for (const sub of env.socket.subsOf("book", CODE)) {
       env.socket.emit({

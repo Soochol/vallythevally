@@ -13,7 +13,13 @@ describe("activeCallAuction", () => {
     expect(activeCallAuction(t, "nxt", true)).toBeNull();
   });
 
-  it("detects KRX opening auction 08:50~09:00 for krx and combined venues", () => {
+  it("detects KRX opening auction from 08:30 on krx and from 08:50 on combined", () => {
+    const early = kstUnix(8, 35, 0);
+    expect(activeCallAuction(early, "krx", false)?.kind).toBe("opening");
+    expect(activeCallAuction(early, "krx", true)?.kind).toBe("opening");
+    expect(activeCallAuction(early, "combined", true)).toBeNull();
+    expect(activeCallAuction(early, "nxt", true)).toBeNull();
+
     const t = kstUnix(8, 55, 0);
     expect(activeCallAuction(t, "krx", false)?.kind).toBe("opening");
     expect(activeCallAuction(t, "krx", false)?.tinyLabel).toBe("장전");
