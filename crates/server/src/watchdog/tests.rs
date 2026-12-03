@@ -466,6 +466,75 @@ fn wedged_market_hub_on_healthy_multi_worker_runtime_triggers_dump_with_hub_targ
 }
 
 #[test]
+fn wedged_runtime_after_hub_ping_reply_classifies_as_runtime_hang() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("vally-f1-w")
+        .enable_all()
+        .build()
+        .unwrap();
+    let (wedge_tx, wedge_rx) = tokio::sync::oneshot::channel::<()>();
+    let entered_wedge = Arc::new(Barrier::new(2));
+    let release_wedge = Arc::new(Barrier::new(2));
+    let entered_worker = entered_wedge.clone();
+    let release_worker = release_wedge.clone();
+    let blocker = runtime.spawn(async move {
+        let _ = wedge_rx.await;
+        entered_worker.wait();
+        release_worker.wait();
+    });
+
+    let (probe_entered_tx, probe_entered_rx) = mpsc::sync_channel(1);
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel::<()>();
+    let first_probe = Arc::new(std::sync::Mutex::new(Some((probe_entered_tx, reply_rx))));
+    let probe: HubProbe = Arc::new(move || {
+        let first = first_probe.lock().unwrap().take();
+        Box::pin(async move {
+            match first {
+                Some((entered, reply)) => {
+                    let _ = entered.send(());
+                    reply.await.is_ok()
+                }
+                None => std::future::pending().await,
+            }
+        })
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let config = WatchdogConfig::new(
+        Duration::from_millis(10),
+        Duration::from_millis(80),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let guard = spawn_with_handler(
+        runtime.handle().clone(),
+        config,
+        Some(probe),
+        false,
+        move |report, rendered, dump_path| {
+            let _ = tx.send((report, rendered, dump_path));
+        },
+    )
+    .unwrap();
+
+    probe_entered_rx.recv_timeout(Duration::from_secs(2)).expect("probe must enter first poll");
+    let _ = wedge_tx.send(());
+    entered_wedge.wait();
+    let _ = reply_tx.send(());
+
+    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("runtime hang handler must fire");
+    release_wedge.wait();
+    guard.stop();
+    runtime.block_on(blocker).unwrap();
+
+    assert_eq!(report.hang_target, HangTarget::Runtime);
+    assert!(rendered.contains("hang_target: runtime\n"), "{rendered}");
+    assert!(dump_path.is_some());
+}
+
+#[test]
 fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly() {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -476,11 +545,12 @@ fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly
     let (tx, rx) = mpsc::channel();
     let config = WatchdogConfig::new(
         Duration::from_millis(10),
-        Duration::from_millis(80),
+        Duration::from_secs(10),
         dir.path().to_path_buf(),
     )
     .unwrap();
     let closed_probe: HubProbe = Arc::new(|| Box::pin(async { false }));
+    let started = Instant::now();
     let guard = spawn_with_handler(
         runtime.handle().clone(),
         config,
@@ -492,8 +562,10 @@ fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly
     )
     .unwrap();
 
-    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("closed hub handler must fire");
+    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("closed hub handler must fire immediately");
+    let elapsed = started.elapsed();
     guard.stop();
+    assert!(elapsed < Duration::from_secs(2), "closed hub waited too long: {elapsed:?}");
     assert_eq!(report.hang_target, HangTarget::MarketHubClosed);
     assert!(rendered.contains("hang_target: market_hub_closed\n"), "{rendered}");
     assert!(dump_path.is_some());

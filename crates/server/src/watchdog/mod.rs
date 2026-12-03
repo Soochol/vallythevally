@@ -18,6 +18,7 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 pub const MAX_INTERVAL_SECS: u64 = 3_600;
 pub const MAX_TIMEOUT_SECS: u64 = 3_600;
 pub const DEFAULT_DUMP_DIR_NAME: &str = "watchdog-dumps";
+const MAX_RUNTIME_CONFIRM_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WatchdogConfigError(pub String);
@@ -69,16 +70,16 @@ type HubProbe = Arc<dyn Fn() -> BoxFuture<'static, bool> + Send + Sync>;
 
 enum WatchdogEvent {
     Stop,
-    RuntimePong(u64),
-    HubPong(u64),
-    HubClosed(u64),
+    ProbeOk,
+    HubClosed,
+    RuntimeAlive,
     RuntimeDropped,
 }
 
-enum ProbeOutcome {
-    Ok,
-    Stop,
-    Hung(HangTarget),
+enum RuntimeConfirm {
+    Alive { hub_closed: bool },
+    Wedged,
+    Stopped,
 }
 
 struct ProbeAck {
@@ -160,68 +161,36 @@ where
     Ok(WatchdogGuard { tx: Some(tx), thread: Some(thread) })
 }
 
-fn wait_for_probe(
+fn confirm_runtime_alive(
+    handle: &tokio::runtime::Handle,
+    tx: &mpsc::Sender<WatchdogEvent>,
     rx: &mpsc::Receiver<WatchdogEvent>,
-    probe_seq: u64,
-    expect_hub: bool,
     timeout: Duration,
-) -> ProbeOutcome {
+    mut hub_closed: bool,
+) -> RuntimeConfirm {
+    let mut confirm_ack = ProbeAck { tx: tx.clone(), completed: false };
+    let confirm_task = handle.spawn(async move {
+        confirm_ack.complete(WatchdogEvent::RuntimeAlive);
+    });
     let deadline = Instant::now() + timeout;
-    let mut runtime_ok = false;
-    let mut hub_closed = false;
-    loop {
+    let outcome = loop {
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            return ProbeOutcome::Hung(classify_hang(runtime_ok, hub_closed));
+            break RuntimeConfirm::Wedged;
         };
         match rx.recv_timeout(remaining) {
+            Ok(WatchdogEvent::RuntimeAlive) => break RuntimeConfirm::Alive { hub_closed },
             Ok(WatchdogEvent::Stop | WatchdogEvent::RuntimeDropped) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return ProbeOutcome::Stop;
+                break RuntimeConfirm::Stopped;
             }
-            Ok(WatchdogEvent::RuntimePong(seq)) if seq == probe_seq => {
-                runtime_ok = true;
-                if !expect_hub {
-                    return ProbeOutcome::Ok;
-                }
-            }
-            Ok(WatchdogEvent::HubPong(seq)) if seq == probe_seq => {
-                return ProbeOutcome::Ok;
-            }
-            Ok(WatchdogEvent::HubClosed(seq)) if seq == probe_seq => {
-                runtime_ok = true;
+            Ok(WatchdogEvent::HubClosed) => {
                 hub_closed = true;
             }
-            Ok(_) => {}
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                return ProbeOutcome::Hung(classify_hang(runtime_ok, hub_closed));
-            }
+            Ok(WatchdogEvent::ProbeOk) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => break RuntimeConfirm::Wedged,
         }
-    }
-}
-
-fn classify_hang(runtime_ok: bool, hub_closed: bool) -> HangTarget {
-    if !runtime_ok {
-        HangTarget::Runtime
-    } else if hub_closed {
-        HangTarget::MarketHubClosed
-    } else {
-        HangTarget::MarketHub
-    }
-}
-
-fn wait_interval(rx: &mpsc::Receiver<WatchdogEvent>, interval: Duration) -> bool {
-    let wake_at = Instant::now() + interval;
-    loop {
-        let Some(remaining) = wake_at.checked_duration_since(Instant::now()) else {
-            return true;
-        };
-        match rx.recv_timeout(remaining) {
-            Err(mpsc::RecvTimeoutError::Timeout) => return true,
-            Ok(WatchdogEvent::Stop | WatchdogEvent::RuntimeDropped) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return false;
-            }
-            Ok(WatchdogEvent::RuntimePong(_) | WatchdogEvent::HubPong(_) | WatchdogEvent::HubClosed(_)) => {}
-        }
-    }
+    };
+    confirm_task.abort();
+    outcome
 }
 
 fn run_watchdog_loop<F>(
@@ -235,52 +204,60 @@ fn run_watchdog_loop<F>(
 ) where
     F: FnOnce(DiagnosticReport, String, Option<PathBuf>),
 {
+    let confirm_timeout = config.timeout().min(MAX_RUNTIME_CONFIRM_TIMEOUT);
     let mut probe_seq: u64 = 0;
     loop {
-        loop {
-            match rx.try_recv() {
-                Ok(WatchdogEvent::Stop | WatchdogEvent::RuntimeDropped) | Err(mpsc::TryRecvError::Disconnected) => return,
-                Ok(WatchdogEvent::RuntimePong(_) | WatchdogEvent::HubPong(_) | WatchdogEvent::HubClosed(_)) => {}
-                Err(mpsc::TryRecvError::Empty) => break,
-            }
-        }
         probe_seq = probe_seq.saturating_add(1);
         let mut ack = ProbeAck { tx: tx.clone(), completed: false };
-        let probe_tx = tx.clone();
         let hub_probe_call = hub_probe.clone();
-        let expect_hub = hub_probe_call.is_some();
+        let has_hub = hub_probe_call.is_some();
         let task = handle.spawn(async move {
             match hub_probe_call {
-                None => ack.complete(WatchdogEvent::RuntimePong(probe_seq)),
+                None => ack.complete(WatchdogEvent::ProbeOk),
                 Some(hub_probe) => {
-                    let _ = probe_tx.send(WatchdogEvent::RuntimePong(probe_seq));
                     if hub_probe().await {
-                        ack.complete(WatchdogEvent::HubPong(probe_seq));
+                        ack.complete(WatchdogEvent::ProbeOk);
                     } else {
-                        let _ = probe_tx.send(WatchdogEvent::HubClosed(probe_seq));
-                        std::future::pending::<()>().await;
+                        ack.complete(WatchdogEvent::HubClosed);
                     }
                 }
             }
         });
-        match wait_for_probe(&rx, probe_seq, expect_hub, config.timeout()) {
-            ProbeOutcome::Ok => {
-                if !wait_interval(&rx, config.interval()) {
+        let hang_target = match rx.recv_timeout(config.timeout()) {
+            Ok(WatchdogEvent::ProbeOk) => match rx.recv_timeout(config.interval()) {
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Ok(WatchdogEvent::Stop | WatchdogEvent::RuntimeDropped) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(WatchdogEvent::ProbeOk | WatchdogEvent::HubClosed | WatchdogEvent::RuntimeAlive) => continue,
+            },
+            Ok(WatchdogEvent::Stop | WatchdogEvent::RuntimeDropped) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                task.abort();
+                return;
+            }
+            Ok(WatchdogEvent::HubClosed) => match confirm_runtime_alive(&handle, &tx, &rx, confirm_timeout, true) {
+                RuntimeConfirm::Alive { .. } => HangTarget::MarketHubClosed,
+                RuntimeConfirm::Wedged => HangTarget::Runtime,
+                RuntimeConfirm::Stopped => {
+                    task.abort();
                     return;
                 }
-            }
-            ProbeOutcome::Stop => {
-                task.abort();
-                return;
-            }
-            ProbeOutcome::Hung(hang_target) => {
-                let report = report::collect_report(&handle, probe_seq, config.timeout(), hang_target, capture_external);
-                task.abort();
-                let rendered = report::render_report(&report);
-                let dump_path = dump::write_report_file(config.dump_dir(), &report, &rendered);
-                on_hang(report, rendered, dump_path);
-                return;
-            }
-        }
+            },
+            Err(mpsc::RecvTimeoutError::Timeout) if !has_hub => HangTarget::Runtime,
+            Err(mpsc::RecvTimeoutError::Timeout) => match confirm_runtime_alive(&handle, &tx, &rx, confirm_timeout, false) {
+                RuntimeConfirm::Alive { hub_closed: true } => HangTarget::MarketHubClosed,
+                RuntimeConfirm::Alive { hub_closed: false } => HangTarget::MarketHub,
+                RuntimeConfirm::Wedged => HangTarget::Runtime,
+                RuntimeConfirm::Stopped => {
+                    task.abort();
+                    return;
+                }
+            },
+            Ok(WatchdogEvent::RuntimeAlive) => continue,
+        };
+        let report = report::collect_report(&handle, probe_seq, config.timeout(), hang_target, capture_external);
+        task.abort();
+        let rendered = report::render_report(&report);
+        let dump_path = dump::write_report_file(config.dump_dir(), &report, &rendered);
+        on_hang(report, rendered, dump_path);
+        return;
     }
 }

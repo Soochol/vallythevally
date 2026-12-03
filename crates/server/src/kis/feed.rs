@@ -273,13 +273,13 @@ impl MarketStream for KisFeed {
     }
 
     fn set_desired(&self, desired: DesiredFeeds) {
-        {
-            let session = self.session.lock().expect("세션 잠금");
-            self.wanted.lock().expect("구독 잠금").desired.clone_from(&desired);
-            if let Some(session) = session.as_ref() {
-                session.stream.set_desired(desired.clone());
-            }
+        let session = self.session.lock().expect("세션 잠금");
+        let mut wanted = self.wanted.lock().expect("구독 잠금");
+        wanted.desired.clone_from(&desired);
+        if let Some(session) = session.as_ref() {
+            session.stream.set_desired(desired.clone());
         }
+        drop(session);
         self.desired.send_if_modified(|cur| {
             let changed = *cur != desired;
             if changed {
@@ -339,5 +339,98 @@ impl SourceDuty for KisDuty {
             feed.open();
         }
         async { Ok(()) }.boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Barrier};
+
+    use domain::{KstDate, Symbol};
+    use futures::future::BoxFuture;
+    use tokio::sync::watch;
+    use tokio_tungstenite::tungstenite::Error as WsError;
+
+    use super::*;
+    use crate::clock::kst;
+    use crate::config::{KisCredentials, Secret};
+    use crate::kis::auth::KisAuth;
+    use crate::kis::link::KisLink;
+    use crate::kis::master::{MasterError, MasterMarket};
+    use crate::kis::rest::KisRest;
+    use crate::kis::stream::Socket;
+    use crate::kis::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::market_source::stream::StreamKind;
+
+    struct PendingTransport;
+
+    impl Transport for PendingTransport {
+        fn send(&self, _req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    struct PendingConnector;
+
+    impl Connector for PendingConnector {
+        fn connect(&self) -> BoxFuture<'_, Result<Socket, WsError>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    struct EmptyMaster;
+
+    impl MasterDownload for EmptyMaster {
+        fn download(&self, market: MasterMarket) -> BoxFuture<'static, Result<Vec<u8>, MasterError>> {
+            Box::pin(async move { Err(MasterError::Empty(market)) })
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_set_desired_keeps_watch_and_wanted_consistent() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 3).unwrap(), 9, 41, 0));
+        let transport = Arc::new(PendingTransport);
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-feed".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-feed".into()),
+        };
+        let auth = KisAuth::new(credentials, dir.path().join("kis-token.json"), transport.clone(), clock.clone());
+        let lane = KisLink::lane(KisRest::new(transport, auth), clock.clone());
+        let parts = KisFeedParts { connect: Arc::new(|| Box::new(PendingConnector)), master: Arc::new(EmptyMaster) };
+        let (_dir_tx, dir_rx) = watch::channel(None);
+        let supply = KisFeed::supply(lane, parts, clock, dir_rx);
+        let feed = supply.feed;
+
+        let feeds_a = DesiredFeeds::from([(Symbol::parse("005930").unwrap(), BTreeSet::from([StreamKind::Trades]))]);
+        let feeds_b = DesiredFeeds::from([
+            (Symbol::parse("005930").unwrap(), BTreeSet::from([StreamKind::Trades])),
+            (Symbol::parse("000660").unwrap(), BTreeSet::from([StreamKind::Trades])),
+        ]);
+
+        for round in 0..32 {
+            let barrier = Arc::new(Barrier::new(2));
+            let b1 = barrier.clone();
+            let b2 = barrier.clone();
+            let f1 = feed.clone();
+            let f2 = feed.clone();
+            let left = if round % 2 == 0 { feeds_a.clone() } else { DesiredFeeds::new() };
+            let right = feeds_b.clone();
+            let t1 = std::thread::spawn(move || {
+                b1.wait();
+                f1.set_desired(left);
+            });
+            let t2 = std::thread::spawn(move || {
+                b2.wait();
+                f2.set_desired(right);
+            });
+            t1.join().unwrap();
+            t2.join().unwrap();
+
+            let watched = feed.watch_desired().borrow().clone();
+            let wanted = feed.wanted.lock().unwrap().desired.clone();
+            assert_eq!(watched, wanted);
+        }
     }
 }
