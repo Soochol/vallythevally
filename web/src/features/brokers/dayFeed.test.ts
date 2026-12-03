@@ -133,8 +133,12 @@ describe("createTodayBrokerFeed", () => {
     h.flushFrames();
     expect(feed.snapshot().state.grid.times).toEqual([1000, 1060]);
 
+    h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: 1000, reason: "connection_limit" });
+    expect(feed.snapshot().downReason).toBe("connection_limit");
+
     h.emitSocket({ type: "sub_error", sub: "s1", code: "realtime_limit" });
     expect(feed.snapshot().failed).toBe(true);
+    expect(feed.snapshot().downReason).toBeNull();
 
     feed.retry();
     expect(feed.snapshot().failed).toBe(false);

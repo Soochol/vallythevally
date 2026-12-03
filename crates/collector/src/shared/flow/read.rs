@@ -34,6 +34,7 @@ impl CompiledKind {
 pub(super) struct Extracted<'a> {
     pub(super) type_code: &'static str,
     pub(super) fids: &'static [u32],
+    pub(super) raw_item: &'a str,
     pub(super) symbol: &'a str,
     pub(super) row: FlowRow,
 }
@@ -137,6 +138,7 @@ pub(super) fn read_rows(
         sink(Extracted {
             type_code: compiled.spec.type_code,
             fids: compiled.spec.fids,
+            raw_item: item,
             symbol,
             row: FlowRow { recv_ms, values },
         });

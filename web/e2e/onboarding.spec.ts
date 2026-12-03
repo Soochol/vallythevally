@@ -92,60 +92,71 @@ test.describe("처음 설정과 계정 화면", () => {
     const presses = await countPresses(page);
 
     await page.goto("/");
-    await expect(current(page)).toContainText("1. 키 준비");
+    await expect(current(page)).toContainText("1. 준비·IP 등록");
     await finishPrepare(page);
-    await expect(current(page)).toContainText("2. 키 붙여넣기");
+    await expect(current(page)).toContainText("2. 키 입력");
     await page.getByLabel("앱키", { exact: true }).fill(FAKE_KEY.appKey);
     await page.getByLabel("시크릿", { exact: true }).fill(FAKE_KEY.appSecret);
     await wizard(page).getByRole("button", { name: "저장" }).click();
+    await expect(current(page)).toContainText("3. 연결 테스트");
     expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key").map((r) => r.postDataJSON())).toEqual([FAKE_KEY]);
     scenario.live.link(CONNECTED_KIWOOM);
-    await expect(current(page)).toContainText("3. 끝");
+    await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     await wizard(page).getByRole("button", { name: "차트 보기" }).click();
     await expect(wizard(page)).toHaveCount(0);
     await expect(cell(page)).toBeVisible();
     expect(await presses()).toBeLessThanOrEqual(MAX_PRESSES);
   });
 
-  test("마법사의 키 준비·키 붙여넣기·끝 화면마다 주요 버튼이 하나뿐이다", async ({ page, scenario }) => {
+  test("마법사의 준비·IP 등록·키 입력·연결 테스트 화면마다 주요 버튼이 하나뿐이다", async ({ page, scenario }) => {
     scenario.live.account = signedIn();
     scenario.live.kiwoomLink = NO_KEY;
     answerKiwoom(scenario);
     await justLoggedIn(page);
     await page.goto("/");
-    await expect(current(page)).toContainText("1. 키 준비");
+    await expect(current(page)).toContainText("1. 준비·IP 등록");
     await expect(wizardPrimaries(page)).toHaveCount(1);
     await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveClass(/btn-primary/);
 
     await finishPrepare(page);
-    await expect(current(page)).toContainText("2. 키 붙여넣기");
+    await expect(current(page)).toContainText("2. 키 입력");
     await expect(wizardPrimaries(page)).toHaveCount(1);
     await expect(wizard(page).getByRole("button", { name: "저장" })).toHaveClass(/btn-primary/);
 
-    await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
-    await expect(current(page)).toContainText("3. 끝");
+    await page.getByLabel("앱키", { exact: true }).fill(FAKE_KEY.appKey);
+    await page.getByLabel("시크릿", { exact: true }).fill(FAKE_KEY.appSecret);
+    await wizard(page).getByRole("button", { name: "저장" }).click();
+    await expect(current(page)).toContainText("3. 연결 테스트");
+    await expect(wizardPrimaries(page)).toHaveCount(1);
+    await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveClass(/btn-primary/);
+
+    scenario.live.link(CONNECTED_KIWOOM);
     await expect(wizardPrimaries(page)).toHaveCount(1);
     await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toHaveClass(/btn-primary/);
   });
 
-  test("저장한 키를 바꾸는 동안에도 키 붙여넣기 화면의 주요 버튼은 하나뿐이다", async ({ page, scenario }) => {
+  test("저장한 키를 바꾸는 동안에도 키 입력 화면의 주요 버튼은 하나뿐이다", async ({ page, scenario }) => {
     scenario.live.account = signedIn();
     scenario.live.kiwoomLink = DISCONNECTED;
     answerKiwoom(scenario);
     const mostPrimaries = await recordPrimariesPerFrame(page);
     await justLoggedIn(page);
     await page.goto("/");
-    await finishPrepare(page);
-    await expect(current(page)).toContainText("2. 키 붙여넣기");
+    await expect(current(page)).toContainText("3. 연결 테스트");
     await expect(wizardPrimaries(page)).toHaveCount(1);
     await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveClass(/btn-primary/);
+
+    await wizard(page).getByRole("button", { name: "이전" }).click();
+    await expect(current(page)).toContainText("2. 키 입력");
+    await expect(wizardPrimaries(page)).toHaveCount(1);
+    await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveClass(/btn-primary/);
 
     await wizard(page).getByRole("button", { name: "바꾸기" }).click();
     await expect(wizard(page).getByRole("button", { name: "저장" })).toHaveClass(/btn-primary/);
     await expect(wizardPrimaries(page)).toHaveCount(1);
 
     await wizard(page).getByRole("button", { name: "취소" }).click();
-    await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveClass(/btn-primary/);
+    await expect(wizard(page).getByRole("button", { name: "다음" })).toHaveClass(/btn-primary/);
     await expect(wizardPrimaries(page)).toHaveCount(1);
     expect(await mostPrimaries()).toBe(1);
   });
@@ -153,7 +164,7 @@ test.describe("처음 설정과 계정 화면", () => {
   test("셋업 고르기 화면에는 주요 버튼이 둘 이상 없고 덮어쓰기 확인은 위험 단추다", async ({ page, scenario }) => {
     scenario.live.account = signedIn(NEEDS_CHOICE);
     await page.goto("/");
-    await expect(current(page)).toContainText("3. 셋업 고르기");
+    await expect(current(page)).toContainText("4. 셋업 고르기");
     await expect(wizardPrimaries(page)).toHaveCount(0);
     await wizard(page).getByRole("button", { name: /계정 셋업 받기/ }).click();
     await expect(wizardPrimaries(page)).toHaveCount(0);
@@ -181,14 +192,23 @@ test.describe("처음 설정과 계정 화면", () => {
   });
 
   test("나중에 하기로 건너뛴 단계는 나중에로 남고, Esc로 닫으면 연결 전 안내 카드가 이어 받는다", async ({ page, scenario }) => {
-    scenario.live.account = signedIn();
+    scenario.live.account = signedIn(NEEDS_CHOICE);
     scenario.live.kiwoomLink = NO_KEY;
+    scenario.on(route("POST", "/api/account/initial-sync"), () => {
+      const next = signedIn();
+      scenario.live.setAccount(next);
+      return { body: next };
+    });
     await justLoggedIn(page);
     await page.goto("/");
     await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
-    await expect(current(page)).toContainText("3. 끝");
-    await expect(steps(page).getByRole("listitem").filter({ hasText: "1. 키 준비" })).toContainText("나중에");
-    await expect(steps(page).getByRole("listitem").filter({ hasText: "2. 키 붙여넣기" })).toContainText("나중에");
+    await expect(current(page)).toContainText("4. 셋업 고르기");
+    await expect(steps(page).getByRole("listitem").filter({ hasText: "1. 준비·IP 등록" })).toContainText("나중에");
+    await expect(steps(page).getByRole("listitem").filter({ hasText: "2. 키 입력" })).toContainText("나중에");
+    await expect(steps(page).getByRole("listitem").filter({ hasText: "3. 연결 테스트" })).toContainText("나중에");
+    await wizard(page).getByRole("button", { name: /계정 셋업 받기/ }).click();
+    await wizard(page).getByRole("button", { name: "계정 셋업으로 덮어쓰기" }).click();
+    await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(wizard(page)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();

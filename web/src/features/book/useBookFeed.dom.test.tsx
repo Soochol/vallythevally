@@ -7,6 +7,7 @@ import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
+import type { FeedEvent } from "../../api/socket";
 import { marketSocket } from "../../stores/realtime";
 import { createTestQueryClient, errorResponse, installMockWebSocket, jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -292,5 +293,54 @@ test("빈 스냅샷 유지 중 무관한 리렌더에서 book 참조를 유지�
   });
 
   unmount();
+  client.clear();
+});
+
+test("useBookFeed는 connection_limit 끊김 뒤 sub_error를 받으면 downReason과 끊김 상태를 비운다", async () => {
+  let deliver: ((event: FeedEvent) => void) | null = null;
+  let subId = "";
+  marketSocket.routeFeeds({
+    handles: (request) => request.kind === "book",
+    subscribe: (_request, sub, handler) => {
+      subId = sub;
+      deliver = handler;
+      return () => {
+        deliver = null;
+      };
+    },
+  });
+  marketSocket.serveWithoutSocket(1);
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 0, 0, true));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe() {
+    latest = useBookFeed(CODE, "combined", null, true);
+    return null;
+  }
+
+  const { client, unmount } = mountWithQuery(<Probe />);
+  await waitFor(() => expect(deliver).not.toBeNull());
+
+  await act(async () => {
+    deliver!({ type: "feed_link", sub: subId, live: false, at: 1, reason: "connection_limit" });
+    await flushFrame();
+  });
+  expect(latest.connected).toBe(false);
+  expect(latest.downReason).toBe("connection_limit");
+
+  await act(async () => {
+    deliver!({ type: "sub_error", sub: subId, code: "realtime_limit" });
+    await flushFrame();
+  });
+  expect(latest.rejected).toBe("realtime_limit");
+  expect(latest.connected).toBe(true);
+  expect(latest.downReason).toBeNull();
+
+  unmount();
+  marketSocket.routeFeeds(null);
   client.clear();
 });

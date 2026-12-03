@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ScreenerRow } from "../../api/generated/ScreenerRow";
+import type { Condition } from "../../api/generated/Condition";
 import {
   SCREENER_COLUMN_LABEL,
   SCREENER_EXTRA_COLUMNS,
@@ -28,20 +28,22 @@ export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width
   return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => SCREENER_BASE_WIDTH + extraWidth(kept) <= width });
 }
 
-export function autoScreenerColumns(rows: readonly ScreenerRow[]): ReadonlySet<ScreenerExtraColumn> {
+export function autoScreenerColumns(conditions: readonly Condition[]): ReadonlySet<ScreenerExtraColumn> {
   const auto = new Set<ScreenerExtraColumn>();
-  if (rows.some((row) => row.programNetMillionWon !== undefined)) auto.add("programNetMillionWon");
-  if (rows.some((row) => row.whaleNetMillionWon !== undefined)) auto.add("whaleNetMillionWon");
-  if (rows.some((row) => row.viCount !== undefined)) auto.add("viCount");
+  for (const condition of conditions) {
+    if (condition.kind === "program_net_buy") auto.add("programNetMillionWon");
+    else if (condition.kind === "whale_net_buy") auto.add("whaleNetMillionWon");
+    else if (condition.kind === "vi_triggered") auto.add("viCount");
+  }
   return auto;
 }
 
 export function activeScreenerColumns(
-  rows: readonly ScreenerRow[],
+  conditions: readonly Condition[],
   extraColumns: readonly ScreenerExtraColumn[],
   hiddenAutoColumns: readonly ScreenerExtraColumn[],
 ): ScreenerExtraColumn[] {
-  const auto = autoScreenerColumns(rows);
+  const auto = autoScreenerColumns(conditions);
   return SCREENER_EXTRA_COLUMNS.filter((column) =>
     auto.has(column) ? !hiddenAutoColumns.includes(column) : extraColumns.includes(column),
   );
@@ -49,15 +51,15 @@ export function activeScreenerColumns(
 
 const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
 
-export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: readonly ScreenerRow[]; hidden?: readonly ScreenerExtraColumn[] }) {
+export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN }: { conditions: readonly Condition[]; hidden?: readonly ScreenerExtraColumn[] }) {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const auto = autoScreenerColumns(rows);
-  const active = activeScreenerColumns(rows, extraColumns, hiddenAutoColumns);
+  const auto = autoScreenerColumns(conditions);
+  const active = activeScreenerColumns(conditions, extraColumns, hiddenAutoColumns);
   const customized = extraColumns.length > 0 || hiddenAutoColumns.length > 0 || !showBars;
   const store = useScreenerStore.getState();
 

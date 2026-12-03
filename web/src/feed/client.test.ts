@@ -1,9 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { FeedFrame } from "../api/generated/contract/FeedFrame";
-import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import { HubFeed, type PageLife, type WorkerLink } from "./client";
-import { encodeFeedFrame } from "./frame";
-import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
+import { createConnectedFeedHarness } from "./feedTestHarness";
 import type { HubEvent, StreamRef, TabMessage, WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
@@ -113,7 +110,7 @@ describe("탭 쪽 시세 허브", () => {
       {
         type: "frame",
         stream: AFTER,
-        frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
+        frame: { kind: "cache", venue: "combined", symbol: 1, sequence: 3, body: { channel: "after_hours", data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } } },
       },
     ]);
 
@@ -122,60 +119,34 @@ describe("탭 쪽 시세 허브", () => {
     const third: HubEvent[] = [];
     h.feed.subscribe(AFTER, (event) => third.push(event));
     expect(third).toEqual([{ type: "link", stream: AFTER, live: false, atMs: 2_000, reason: "connection_limit" }]);
+
+    h.send({ type: "socket", open: true });
+    h.send({ type: "event", event: { type: "rejected", stream: AFTER, reason: "subscription_limit" } });
+    const fourth: HubEvent[] = [];
+    h.feed.subscribe(AFTER, (event) => fourth.push(event));
+    expect(fourth).toEqual([{ type: "rejected", stream: AFTER, reason: "subscription_limit" }]);
   });
 
   test("탭이 숨김으로 캐시를 비웠다가 동일 epoch subscribed만으로 복귀해도 같은 탭의 두 번째 창이 캐시 스냅샷을 받는다", async () => {
     const AFTER: StreamRef = { channel: "after_hours", venue: "combined", symbol: "005930" };
-    let socketEvents: HubSocketEvents | null = null;
-    const hub = new FeedHub({
-      connect: (_url, on) => {
-        socketEvents = on;
-        return { send: () => {}, close: () => {} };
-      },
-      now: () => 1_000_000,
-      later: () => () => {},
-    });
-    let toTab: (message: WorkerMessage) => void = () => {};
-    const port: TabPort = { post: (message) => toTab(message) };
-    const worker: WorkerLink = {
-      post: (message) => hub.receive(port, message),
-      listen: (handler) => {
-        toTab = handler;
-      },
-    };
-    let visible = true;
-    const onChange: (() => void)[] = [];
-    const page: PageLife = {
-      visible: () => visible,
-      onChange: (handler) => onChange.push(handler),
-      onLeave: () => {},
-      every: () => {},
-    };
-    const feed = new HubFeed(worker, async () => ({ url: "wss://rt.example/v1/feed", ticket: "t1" }), page);
+    const h = createConnectedFeedHarness();
 
-    feed.subscribe(AFTER, () => {});
-    await Promise.resolve();
-    socketEvents!.open();
-    const reply = (message: FeedServerMessage) => socketEvents!.text(JSON.stringify(message));
-    const push = (frame: FeedFrame) => {
-      const bytes = encodeFeedFrame(frame);
-      socketEvents!.binary(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-    };
+    h.feed.subscribe(AFTER, () => {});
+    await h.flush();
+    h.open();
     const body = { channel: "after_hours" as const, data: { atMs: 1_000, totalAsk: 120, totalBid: 340 } };
-    reply({ type: "subscribed", ...AFTER, symbolId: 12, epoch: 11 });
-    push({ kind: "delta", venue: "combined", symbol: 12, sequence: 3, body });
+    h.reply({ type: "subscribed", ...AFTER, symbolId: 12, epoch: 11 });
+    h.push({ kind: "delta", venue: "combined", symbol: 12, sequence: 3, body });
 
-    visible = false;
-    for (const handler of onChange) handler();
-    visible = true;
-    for (const handler of onChange) handler();
-    reply({ type: "subscribed", ...AFTER, symbolId: 15, epoch: 11 });
+    h.hide();
+    h.show();
+    h.reply({ type: "subscribed", ...AFTER, symbolId: 15, epoch: 11 });
 
     const second: HubEvent[] = [];
-    feed.subscribe(AFTER, (event) => second.push(event));
+    h.feed.subscribe(AFTER, (event) => second.push(event));
     expect(second).toEqual([
       { type: "subscribed", stream: AFTER },
-      { type: "frame", stream: AFTER, frame: { kind: "snapshot", venue: "combined", symbol: 15, sequence: 3, body } },
+      { type: "frame", stream: AFTER, frame: { kind: "cache", venue: "combined", symbol: 15, sequence: 3, body } },
     ]);
   });
 });

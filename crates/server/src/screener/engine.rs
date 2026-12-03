@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::num::NonZeroU64;
+use std::path::Path;
 
 use domain::{Bucket, KstDate, KstTime, Period, Price, StockCode, TimeOfDay};
 
@@ -13,6 +14,7 @@ use super::line::{Cell, Line, Series};
 use super::rules::RunnableScreen;
 use super::store::{MicroSums, RefetchRequest, Store, StoreError, base_moved_centi, exclusion_mask, price_of};
 use crate::api::{self, BarField, ScreenPeriod, ScreenerExcluded, ScreenerResult, ScreenerRow, SymbolCode};
+use crate::shared_data::{DailyMicroLive, kst_date_yyyymmdd};
 
 const PERIODS: [ScreenPeriod; 3] = [ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month];
 
@@ -141,7 +143,20 @@ fn today_bar(batch: &SummaryBatch, code: &StockCode) -> Option<Bar> {
     Some(Bar { open: o.open().centi(), high: o.high().centi(), low: o.low().centi(), close: o.close().centi(), volume: o.volume().0, traded: traded.0 })
 }
 
-pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &SummaryBatch, observation: Observation, store: &Store) -> Result<ScreenerResult, ApiFailure> {
+#[derive(Clone, Copy, Default)]
+pub(super) struct MicroContext<'a> {
+    pub(super) live: Option<&'a DailyMicroLive>,
+    pub(super) shared_dir: Option<&'a Path>,
+}
+
+pub(super) fn screen(
+    edition: &Edition,
+    screen: &RunnableScreen,
+    batch: &SummaryBatch,
+    observation: Observation,
+    store: &Store,
+    micro: MicroContext<'_>,
+) -> Result<ScreenerResult, ApiFailure> {
     let stored_day = edition.last_day.expect("확인한 저장소");
     let provisional = stored_day < batch.target;
     let today_traded = batch.stocks.values().any(|s| s.result.as_ref().is_ok_and(|q| matches!(q.values, KrxSummaryValues::Traded { .. })));
@@ -210,26 +225,30 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
             Standing::Judged => (),
         }
     }
-    let micro_windows: HashMap<u32, HashMap<StockCode, MicroSums>> = if screen.micros.is_empty() {
-        HashMap::new()
-    } else {
-        let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).collect();
-        days_list.sort_unstable();
-        days_list.dedup();
-        store.micro_windows(as_of, &days_list)?
-    };
     let program_days = screen.micros.iter().find_map(|rule| match *rule {
         MicroRule::ProgramNetBuy { days, .. } => Some(days),
         _ => None,
-    });
+    }).unwrap_or(1);
     let whale_days = screen.micros.iter().find_map(|rule| match *rule {
         MicroRule::WhaleNetBuy { days, .. } => Some(days),
         _ => None,
-    });
+    }).unwrap_or(1);
     let vi_days = screen.micros.iter().find_map(|rule| match *rule {
         MicroRule::ViTriggered { days, .. } => Some(days),
         _ => None,
-    });
+    }).unwrap_or(1);
+    let micro_windows: HashMap<u32, HashMap<StockCode, MicroSums>> = if hits.is_empty() {
+        HashMap::new()
+    } else {
+        let mut days_list: Vec<u32> = screen.micros.iter().map(MicroRule::days).chain([program_days, whale_days, vi_days]).collect();
+        days_list.sort_unstable();
+        days_list.dedup();
+        let live_today = micro
+            .live
+            .filter(|live| as_of == batch.target && live.version.date == kst_date_yyyymmdd(as_of))
+            .map(|live| &live.rows);
+        store.micro_windows(as_of, &days_list, live_today, micro.shared_dir)?
+    };
     let mut rows: Vec<ScreenerRow> = Vec::new();
     for (idx, matched_on) in hits {
         let stock = judged[idx];
@@ -243,14 +262,17 @@ pub(super) fn screen(edition: &Edition, screen: &RunnableScreen, batch: &Summary
         if !screen.micros.iter().all(|rule| rule.admits(micro_windows.get(&rule.days()).and_then(|map| map.get(&stock.code)))) {
             continue;
         }
-        let program_net_million_won = program_days
-            .and_then(|days| micro_windows.get(&days)?.get(&stock.code))
+        let program_net_million_won = micro_windows
+            .get(&program_days)
+            .and_then(|map| map.get(&stock.code))
             .map(|sums| won_to_million(sums.program_net_won));
-        let whale_net_million_won = whale_days
-            .and_then(|days| micro_windows.get(&days)?.get(&stock.code))
+        let whale_net_million_won = micro_windows
+            .get(&whale_days)
+            .and_then(|map| map.get(&stock.code))
             .map(|sums| won_to_million(sums.whale_net_won));
-        let vi_count = vi_days
-            .and_then(|days| micro_windows.get(&days)?.get(&stock.code))
+        let vi_count = micro_windows
+            .get(&vi_days)
+            .and_then(|map| map.get(&stock.code))
             .map(|sums| sums.vi_count);
         rows.push(ScreenerRow {
             symbol: SymbolCode(stock.code.as_str().to_owned()),

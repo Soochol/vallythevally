@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { DEFAULT_SORT, nextSort, sortRows } from "../../lib/screener";
+import { activeScreenerColumns, autoScreenerColumns } from "./ScreenerColumnPicker";
 import { ResultTable } from "./ResultTable";
 import { nextResult, resultKeyAction } from "./results";
 
@@ -72,7 +73,15 @@ test("결과 표는 세 열과 정렬·선택 상태, 오래된 일봉·잠정 �
   expect(html).not.toContain("60일");
 });
 
-test("미시 수급 값이 있으면 프로그램·고래·VI 열을 함께 표시하고 정렬한다", () => {
+test("미시 조건이 있으면 프로그램·고래·VI 열을 자동 표시하고 일반 조건은 수동 선택 시에만 표시한다", () => {
+  const microScreen: Screen = {
+    ...screen,
+    conditions: [
+      { kind: "program_net_buy", days: 2, minMillionWon: 100, maxMillionWon: null },
+      { kind: "whale_net_buy", days: 1, minMillionWon: null, maxMillionWon: null },
+      { kind: "vi_triggered", days: 1, minCount: 1 },
+    ],
+  };
   const microRows: ScreenerRow[] = [
     { ...rows[0]!, programNetMillionWon: 1300, whaleNetMillionWon: 800, viCount: 2 },
     { ...rows[1]!, programNetMillionWon: -250, whaleNetMillionWon: 1200, viCount: 1 },
@@ -80,7 +89,12 @@ test("미시 수급 값이 있으면 프로그램·고래·VI 열을 함께 표�
   expect(sortRows(microRows, { key: "programNetMillionWon", descending: true }).map((r) => r.symbol)).toEqual(["005930", "000660"]);
   expect(sortRows(microRows, { key: "whaleNetMillionWon", descending: true }).map((r) => r.symbol)).toEqual(["000660", "005930"]);
   expect(sortRows(microRows, { key: "viCount", descending: true }).map((r) => r.symbol)).toEqual(["005930", "000660"]);
-  const html = renderToStaticMarkup(createElement(ResultTable, { screen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: nextSort(DEFAULT_SORT, "programNetMillionWon"), onSort: () => {}, onSelect: () => {}, onOpenInCell: () => {} }));
+  expect([...autoScreenerColumns(screen.conditions)]).toEqual([]);
+  expect([...autoScreenerColumns(microScreen.conditions)]).toEqual(["programNetMillionWon", "whaleNetMillionWon", "viCount"]);
+  expect(activeScreenerColumns(screen.conditions, ["programNetMillionWon"], [])).toEqual(["programNetMillionWon"]);
+  const plainHtml = renderToStaticMarkup(createElement(ResultTable, { screen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: DEFAULT_SORT, onSort: () => {}, onSelect: () => {}, onOpenInCell: () => {} }));
+  expect(plainHtml.match(/scope="col"/g)).toHaveLength(3);
+  const html = renderToStaticMarkup(createElement(ResultTable, { screen: microScreen, rows: microRows, asOf: "2026-11-12", selected: "005930", sort: nextSort(DEFAULT_SORT, "programNetMillionWon"), onSort: () => {}, onSelect: () => {}, onOpenInCell: () => {} }));
   expect(html.match(/scope="col"/g)).toHaveLength(6);
   expect(html).toContain('aria-label="프로그램 순으로 정렬"');
   expect(html).toContain('aria-label="고래 순으로 정렬"');

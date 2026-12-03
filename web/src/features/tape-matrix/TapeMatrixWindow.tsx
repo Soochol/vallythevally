@@ -180,7 +180,7 @@ function TapeCard({
           {tapeRejectedMessage(feed.rejected)}
         </div>
       )}
-      {!feed.connected && (asks.length > 0 || bids.length > 0) && (
+      {feed.rejected === null && !feed.connected && (asks.length > 0 || bids.length > 0) && (
         <div className="tm-limit" data-testid={`tape-disconnected-${code}`}>{disconnectedText}</div>
       )}
       <div className="tm-book">
@@ -190,10 +190,10 @@ function TapeCard({
               <span>받지 못했습니다</span>
               <button type="button" className="btn btn-sm" onClick={feed.retry}>다시 시도</button>
             </div>
-          ) : !feed.connected ? (
-            <div className="tm-book-empty" data-testid={`tape-disconnected-${code}`}>{disconnectedText}</div>
           ) : feed.rejected !== null && feed.rejected !== "realtime_limit" ? (
             <div className="tm-book-empty">{tapeRejectedMessage(feed.rejected)}</div>
+          ) : feed.rejected === null && !feed.connected ? (
+            <div className="tm-book-empty" data-testid={`tape-disconnected-${code}`}>{disconnectedText}</div>
           ) : (
             <div className="tm-book-empty">호가 대기 중</div>
           )
