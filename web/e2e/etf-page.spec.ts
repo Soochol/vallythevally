@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { EtfAccumulation } from "../src/api/generated/EtfAccumulation";
 import { ETF_DETAILS, ETF_FUNDS, etfDetailOf, withEtfMa } from "./fixtures/etf-data";
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, test } from "./harness";
@@ -137,6 +138,71 @@ test("편입 변경 탭은 주소에 남고 구성 탭으로 돌아올 수 있�
 const withHoldingCount = (count: number) => {
   const extra = Array.from({ length: count - MEGA.holdings.length }, (_, index) => ({ code: `9${String(index).padStart(5, "0")}`, name: `보강종목${index + 1}`, weightBps: 90 - index, ma: { ma20: null, ma60: null, ma120: null } }));
   return { ...MEGA, holdings: [...MEGA.holdings, ...extra] };
+};
+
+const syntheticSellAccumulation = (rowCount: number): EtfAccumulation => {
+  const samyangContributors: EtfAccumulation["rows"][number]["contributors"] = [
+    { fundCode: "0091P0", fundName: "TIME K컬처액티브", style: "active", kind: "removed", realChange: null, beforeWeightBps: 412, afterWeightBps: null },
+    { fundCode: "495230", fundName: "TIME 코리아밸류업액티브", style: "active", kind: "decreased", realChange: -0.183, beforeWeightBps: 268, afterWeightBps: 219 },
+    { fundCode: "385720", fundName: "TIME 코스피액티브", style: "active", kind: "decreased", realChange: -0.121, beforeWeightBps: 305, afterWeightBps: 268 },
+    { fundCode: "495330", fundName: "KoAct 코리아밸류업액티브", style: "active", kind: "removed", realChange: null, beforeWeightBps: 190, afterWeightBps: null },
+    { fundCode: "441800", fundName: "TIME Korea플러스배당액티브", style: "active", kind: "decreased", realChange: -0.064, beforeWeightBps: 233, afterWeightBps: 218 },
+  ];
+  const rows: EtfAccumulation["rows"] = Array.from({ length: rowCount }, (_, index) => {
+    if (index === 0) {
+      return {
+        code: "222800",
+        name: "심텍",
+        buyingEtfCount: 0,
+        addedEtfCount: 0,
+        increasedEtfCount: 0,
+        sellingEtfCount: 7,
+        removedEtfCount: 3,
+        decreasedEtfCount: 4,
+        medianRealChange: -0.184,
+        ma: { ma20: "below", ma60: "below", ma120: "below" },
+        contributors: samyangContributors.slice(0, 3),
+      };
+    }
+    if (index === 1) {
+      return {
+        code: "003230",
+        name: "삼양식품",
+        buyingEtfCount: 0,
+        addedEtfCount: 0,
+        increasedEtfCount: 0,
+        sellingEtfCount: 5,
+        removedEtfCount: 2,
+        decreasedEtfCount: 3,
+        medianRealChange: -0.121,
+        ma: { ma20: "below", ma60: "above", ma120: "above" },
+        contributors: samyangContributors,
+      };
+    }
+    return {
+      code: String(100000 + index * 37).padStart(6, "0"),
+      name: index === 2 ? "파마리서치" : `매도종목${index + 1}`,
+      buyingEtfCount: 0,
+      addedEtfCount: 0,
+      increasedEtfCount: 0,
+      sellingEtfCount: Math.max(1, 5 - Math.floor(index / 8)),
+      removedEtfCount: index % 3 === 0 ? 1 : 0,
+      decreasedEtfCount: Math.max(1, 4 - Math.floor(index / 8)),
+      medianRealChange: -(0.04 + (index % 15) * 0.01),
+      ma: { ma20: "below", ma60: "below", ma120: "above" },
+      contributors: samyangContributors.slice(0, 2),
+    };
+  });
+  return {
+    window: 5,
+    style: "active",
+    direction: "sell",
+    fromDate: "2026-11-11",
+    toDate: "2026-11-18",
+    collectedDays: 6,
+    maAsOf: "2026-11-18",
+    rows,
+  };
 };
 
 test.describe("1440×900", () => {
@@ -568,6 +634,62 @@ test.describe("1440×900", () => {
     const box = await timeline.boundingBox();
     expect(box!.height).toBeLessThanOrEqual(84);
   });
+
+  test("동시 매도 순위표는 10행 고정 sticky 스크롤이고 1440×900에서 sel 선택 시 스크롤 없이 첫 ETF 카드가 보인다", async ({ page, scenario }) => {
+    scenario.reply("/api/etf/accumulation", { body: syntheticSellAccumulation(45) });
+    await page.goto("/etf?dir=sell&sel=003230");
+
+    const table = page.getByRole("table", { name: "동시 매도 종목 표" });
+    await expect(table.locator("tbody tr")).toHaveCount(45);
+    await expect(page.getByRole("button", { name: /모두 보기/ })).toHaveCount(0);
+
+    const detail = page.getByRole("region", { name: "삼양식품 매도 ETF 목록" });
+    const firstCard = detail.locator(".etf-acc-contrib-item").first();
+    await expect(firstCard).toBeVisible();
+
+    const scrollTop = await page.locator(".page-stage").evaluate((node) => node.scrollTop);
+    expect(scrollTop).toBe(0);
+
+    const [stageBox, cardBox] = await Promise.all([
+      page.locator(".page-stage").boundingBox(),
+      firstCard.boundingBox(),
+    ]);
+    const fold = stageBox!.y + stageBox!.height;
+    expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(fold + 1);
+
+    const scroller = page.getByRole("region", { name: "동시 매도 순위 45종목" });
+    const metrics = await scroller.evaluate((node) => {
+      const thead = node.querySelector("thead");
+      const firstRow = node.querySelector("tbody tr");
+      return {
+        scrollerHeight: node.getBoundingClientRect().height,
+        theadHeight: thead ? thead.getBoundingClientRect().height : 0,
+        rowHeight: firstRow ? firstRow.getBoundingClientRect().height : 0,
+        overflowX: node.scrollWidth - node.clientWidth,
+      };
+    });
+    expect(Math.abs(metrics.scrollerHeight - (metrics.theadHeight + 10 * metrics.rowHeight))).toBeLessThanOrEqual(1);
+    expect(metrics.overflowX).toBeLessThanOrEqual(1);
+
+    const sticky = await scroller.evaluate((node) => {
+      node.scrollTop = 200;
+      const th = node.querySelector("thead th");
+      const firstRow = node.querySelector("tbody tr");
+      const scrollerTop = node.getBoundingClientRect().top;
+      return {
+        scrollTop: node.scrollTop,
+        thOffset: th ? th.getBoundingClientRect().top - scrollerTop : 999,
+        firstRowOffset: firstRow ? firstRow.getBoundingClientRect().top - scrollerTop : 999,
+      };
+    });
+    expect(sticky.scrollTop).toBeGreaterThan(0);
+    expect(Math.abs(sticky.thOffset)).toBeLessThanOrEqual(1);
+    expect(sticky.firstRowOffset).toBeLessThan(0);
+
+    await scroller.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("region", { name: "파마리서치 매도 ETF 목록" })).toBeVisible();
+  });
 });
 
 test.describe("390px", () => {
@@ -621,5 +743,29 @@ test.describe("390px", () => {
     expect((await holdingsList.locator(".etf-holding-row").first().boundingBox())!.height).toBeGreaterThanOrEqual(56);
     await expectTouchTargets(page, { allow: [".etf-tile"] });
     await expectNoHorizontalScroll(page);
+  });
+
+  test("390px 동시 매집에서 표 → ETF 목록 → 레이더 순서로 배치되고 표 높이가 50dvh 이하이며 동작 버튼이 44px 이상이다", async ({ page, scenario }) => {
+    scenario.reply("/api/etf/accumulation", { body: syntheticSellAccumulation(20) });
+    await page.goto("/etf?tab=accumulation&dir=sell&sel=003230");
+
+    const tableSection = page.getByRole("region", { name: "동시 매도 종목" });
+    const detailSection = page.getByRole("region", { name: "삼양식품 매도 ETF 목록" });
+    const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
+    await expect(tableSection).toBeVisible();
+    await expect(detailSection).toBeVisible();
+    await expect(radarSection).toBeVisible();
+
+    const [tableBox, detailBox, radarBox, scrollerBox, actionBox] = await Promise.all([
+      tableSection.boundingBox(),
+      detailSection.boundingBox(),
+      radarSection.boundingBox(),
+      page.getByRole("region", { name: "동시 매도 순위 20종목" }).boundingBox(),
+      tableSection.locator(".etf-row-actions .btn").first().boundingBox(),
+    ]);
+    expect(tableBox!.y).toBeLessThan(detailBox!.y);
+    expect(detailBox!.y).toBeLessThan(radarBox!.y);
+    expect(scrollerBox!.height).toBeLessThanOrEqual(844 * 0.5 + 1);
+    expect(actionBox!.height).toBeGreaterThanOrEqual(43.5);
   });
 });
