@@ -632,6 +632,123 @@ async fn a_session_outage_reaches_the_quote_gaps() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn order_book_frames_over_synthetic_transport_emit_quote_cell_live_feed_and_current() {
+    use server::shared_data::{
+        CurrentQuoteCellEntry, QuoteCell, QuoteCellFeedLine, live_quote_cell_current_path, live_quote_cell_feed_path,
+        read_live_quote_cell_current, read_live_quote_cell_feed,
+    };
+
+    let peer = Peer::accepting();
+    let paths = Paths::new();
+    let shared = paths.data().join("shared");
+    let wall = FakeWall::new();
+    let (commands, command_source) = mpsc::unbounded_channel();
+    let (event_sink, events) = channel();
+    let (stop, shutdown) = watch::channel(false);
+    let parts = ChildParts {
+        key: KeyName::parse("k1").unwrap(),
+        data_dir: paths.data(),
+        connector: Arc::new(peer.clone()),
+        wall_clock: wall.clone(),
+        timings: Timings::default(),
+        commands: command_source,
+        events: Events::to(event_sink),
+        shutdown,
+        tap: LiveTapConfig { quotes: Some(shared.clone()), ..LiveTapConfig::none() },
+    };
+    let child = Child { paths, wall, commands, events, stop, task: tokio::spawn(run_session(parts)) };
+    child.send(token(CHILD_TOKEN, 1));
+    until("LOGIN을 보냈다", || peer.count_sent("LOGIN") >= 1).await;
+    child.send(Command::Register(stocks("r1", 2, &[RealType::OrderBook])));
+    until("첫 REG를 보냈다", || peer.count_sent("REG") >= 1).await;
+    settle().await;
+
+    let book_frame = |time: &str, asks: &[(i64, i64, i64)], bids: &[(i64, i64, i64)]| {
+        let mut values = serde_json::Map::new();
+        values.insert("21".to_owned(), json!(time));
+        for (price_fid, qty_fid, krx_fid, nxt_fid, levels, sign) in
+            [(41usize, 61usize, 6044usize, 6066usize, asks, "+"), (51, 71, 6054, 6076, bids, "-")]
+        {
+            for (index, &(price, krx, nxt)) in levels.iter().enumerate() {
+                values.insert((price_fid + index).to_string(), json!(format!("{sign}{price}")));
+                values.insert((qty_fid + index).to_string(), json!((krx + nxt).to_string()));
+                values.insert((krx_fid + index).to_string(), json!(krx.to_string()));
+                values.insert((nxt_fid + index).to_string(), json!(nxt.to_string()));
+            }
+        }
+        json!({"trnm": "REAL", "data": [{"type": "0D", "item": "005930_AL", "values": values}]}).to_string()
+    };
+
+    peer.text(
+        0,
+        &book_frame(
+            "090010",
+            &[(10_100, 120, 9_000), (10_200, 50, 0), (10_300, 10, 0), (10_400, 5, 0)],
+            &[(10_000, 40, 8_000), (9_900, 80, 0), (9_800, 10, 0), (9_700, 5, 0)],
+        ),
+    );
+    peer.text(
+        0,
+        &book_frame(
+            "090045",
+            &[(10_100, 30, 0), (10_200, 200, 0), (10_300, 10, 0), (10_400, 5, 0)],
+            &[(10_000, 60, 0), (9_900, 50, 0), (9_800, 10, 0), (9_700, 5, 0)],
+        ),
+    );
+    peer.text(
+        0,
+        &book_frame(
+            "090105",
+            &[(10_150, 75, 5_000), (10_250, 25, 0), (10_350, 5, 0), (10_450, 5, 0)],
+            &[(10_050, 95, 4_000), (9_950, 15, 0), (9_850, 5, 0), (9_750, 5, 0)],
+        ),
+    );
+    settle().await;
+
+    let (finish, _, _paths, date) = child.stop().await;
+    assert!(matches!(finish, Finish::Shutdown));
+
+    let date_text = date.to_string();
+    let feed_path = live_quote_cell_feed_path(&shared, &date_text, "k1");
+    let expected_closed = QuoteCell {
+        ask_price_won: 10_200,
+        ask_qty: 200,
+        bid_price_won: 9_900,
+        bid_qty: 80,
+        tot_ask: 245,
+        tot_bid: 125,
+    };
+    let lines = read_live_quote_cell_feed(&feed_path).unwrap();
+    assert_eq!(lines, vec![QuoteCellFeedLine::new("005930".to_owned(), 540, 9 * 3600 + 45, expected_closed)]);
+
+    let raw_lines: Vec<Value> = std::fs::read_to_string(&feed_path)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        raw_lines,
+        vec![json!({"s": "005930", "m": 540, "c": 9 * 3600 + 45, "k": [10_200, 200, 9_900, 80, 245, 125]})]
+    );
+
+    let current_path = live_quote_cell_current_path(&shared, &date_text, "k1");
+    let current = read_live_quote_cell_current(&current_path).unwrap().unwrap();
+    let expected_active = QuoteCell {
+        ask_price_won: 10_150,
+        ask_qty: 75,
+        bid_price_won: 10_050,
+        bid_qty: 95,
+        tot_ask: 110,
+        tot_bid: 120,
+    };
+    assert_eq!(
+        current.cells.get("005930").copied(),
+        Some(CurrentQuoteCellEntry::new(541, 9 * 3600 + 65, expected_active))
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn heartbeat_stops_emitting_once_loop_progress_reaches_stall_limit() {
     let (event_sink, events) = channel();
     let throughput = Arc::new(Throughput::default());
