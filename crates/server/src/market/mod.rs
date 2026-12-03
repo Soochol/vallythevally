@@ -7,6 +7,7 @@ pub mod subscriptions;
 pub mod vi;
 pub mod venue_volume;
 pub mod whale;
+pub mod whale_source;
 
 /// 브라우저 WebSocket 연결 하나. 서버가 연결마다 새로 붙인다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

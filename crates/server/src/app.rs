@@ -510,6 +510,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         tracing::info!(path = %shared.dir.display(), "공용 자료 폴더를 연결했습니다");
     }
     crate::market_overview::start(state.clone(), config.market_samples_dir.clone());
+    crate::market::whale_source::start(state.clone(), config.whales_dir.clone()).await;
     crate::etf::start_collection(state.clone(), config.etf_pdf_dir.clone(), config.naver_base_url.clone());
     crate::etf::start_shares_collection(
         state.clone(),
