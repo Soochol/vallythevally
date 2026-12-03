@@ -27,6 +27,7 @@ import { endsWithFinalConsonant } from "./josa";
 export const PERIOD_NAME: Record<ScreenPeriod, string> = { D: "일봉", W: "주봉", M: "월봉" };
 export const UNIT: Record<ScreenPeriod, string> = { D: "일", W: "주", M: "개월" };
 const CURRENT_BAR: Record<ScreenPeriod, string> = { D: "당일", W: "이번 주", M: "이번 달" };
+export const PREV_BAR_COMPARE: Record<ScreenPeriod, string> = { D: "전일대비", W: "전주대비", M: "전월대비" };
 export const FIELD_LABEL: Record<BarField, string> = { open: "시가", high: "고가", low: "저가", close: "종가", volume: "거래량", traded_value: "거래대금" };
 export const NEW_HIGH_NAME: Record<BarField, string> = { open: "신고가", high: "신고가", low: "신고가", close: "신고가", volume: "신고거래량", traded_value: "신고거래대금" };
 export const NEW_LOW_NAME: Record<BarField, string> = { open: "신저가", high: "신저가", low: "신저가", close: "신저가", volume: "신저거래량", traded_value: "신저거래대금" };
@@ -43,6 +44,7 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   change: "등락률",
   near_extreme: "고점·저점 거리",
   surge: "거래 급증",
+  volume_percent: "거래량 %",
   ma_position: "이평 위치",
   ma_alignment: "이평 배열",
   ma_cross: "이평 교차",
@@ -161,6 +163,8 @@ function claimOf(condition: BarCondition): Claim {
       return { state: `${subject("종가")} ${bars(condition.n)} ${EXTREME_LABEL[condition.extreme]}에서 ${decimal(condition.withinPct)}% 안` };
     case "surge":
       return { state: `${subject(FIELD_LABEL[condition.field])} 직전 ${bars(condition.n)} 평균의 ${decimal(condition.times)}배 이상` };
+    case "volume_percent":
+      return { state: `${PREV_BAR_COMPARE[condition.period]} 거래량 ${decimal(condition.minPct)}% 이상` };
     case "ma_position":
       return { state: `${subject(FIELD_LABEL[condition.field])} ${bars(condition.length)} ${maName(condition.method)} ${SIDE_LABEL[condition.side]}` };
     case "ma_alignment": {

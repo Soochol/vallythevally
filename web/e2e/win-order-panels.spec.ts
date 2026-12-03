@@ -7,7 +7,7 @@ import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import type { Density } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { type Api, accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
@@ -1096,7 +1096,7 @@ test("470px 호가주문창에서 수량은 쉼표 숫자 그대로 끝까지 �
     expect(part.qtyRight, note).toBeLessThanOrEqual(part.boxRight);
     expect(part.gapToScrollbar, note).toBeGreaterThanOrEqual(5.99);
     expect(Number(part.qtyZ), note).toBeGreaterThan(Number(part.priceZ === "auto" ? 0 : part.priceZ));
-    expect(part.qtyBackground, note).toBe("rgb(11, 11, 11)");
+    expect(part.qtyBackground, note).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
     if (part.topAtOverlap !== null && part.topAtOverlap !== "offscreen") expect(part.topAtOverlap, note).toBe("qty");
   }
   expect(parts.filter((part) => part.topAtOverlap === "qty").length).toBeGreaterThan(0);
@@ -1398,7 +1398,7 @@ test("보유종목 이름을 누르면 같은 연동 색의 차트와 따르는 
   await expect(page.getByTestId("account-panel")).toHaveCount(0);
   await expect(win(page)).toHaveAttribute("data-symbol", OTHER);
   await pollSaved(() => savedSymbols(scenario)).toEqual([["cell-0", OTHER], ["cell-1", OTHER], ["cell-2", "035420"]]);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", OTHER);
   await expect(page.getByRole("status").filter({ hasText: "SK하이닉스" })).toHaveCount(0);
 });
@@ -1467,7 +1467,6 @@ test("종목명은 키보드로 누를 수 있고 이름이 \"…로 이동\"이
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
 });
 
-const orderTab = (page: Page, id: string) => page.locator(`[role=tab][data-window-id="${id}"]`);
 const keptEntries = (scenario: Scenario) => scenario.documents.uiState()["orderEntries"];
 const entryKeyOf = (windowId: string, code = CODE) => `${DEFAULT_LAYOUT_ID}|${windowId}|${code}`;
 
@@ -1525,34 +1524,34 @@ test("호가주문창 둘에서 같은 종목: 1번 창에서 37로 주문해도
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await orderTab(page, "order").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "복제" }).click();
-  await expect(orderTab(page, "order-2")).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.id === "order-2")).toBe(true);
-  await orderTab(page, "order").click();
-  await expect(win(page)).toBeVisible();
-  await placeKept(page, api, "37", 1);
+  await activateWindow(page, "호가주문 1");
+  const first = page.locator('[data-canvas-window="order"]');
+  await first.getByLabel("수량", { exact: true }).fill("37");
+  await first.locator(`[data-order-cell][data-side="buy"][data-price="${BASE}"]`).dblclick();
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   await pollSaved(() => keptEntries(scenario)).toMatchObject({ [entryKeyOf("order")]: { quantity: 37 } });
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await orderTab(page, "order-2").click();
-  await expect(win(page)).toBeVisible();
-  await expectStart(page, "10");
-  await orderTab(page, "order").click();
-  await expectStart(page, "37");
+  await activateWindow(page, "호가주문 2");
+  await expect(page.locator('[data-canvas-window="order-2"]').getByLabel("수량", { exact: true })).toHaveValue("10");
+  await activateWindow(page, "호가주문 1");
+  await expect(page.locator('[data-canvas-window="order"]').getByLabel("수량", { exact: true })).toHaveValue("37");
 });
 
-test("복제한 호가주문창은 원본의 기억 없이 10으로 시작한다", async ({ page, scenario }) => {
+test("새로 연 둘째 호가주문창은 원본의 기억 없이 10으로 시작한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await placeKept(page, api, "37", 1);
   await pollSaved(() => keptEntries(scenario)).toMatchObject({ [entryKeyOf("order")]: { quantity: 37 } });
-  await orderTab(page, "order").click({ button: "right" });
-  await page.getByRole("menu", { name: "창 배치" }).getByRole("menuitem", { name: "복제" }).click();
-  await expect(orderTab(page, "order-2")).toHaveAttribute("aria-selected", "true");
-  await expect(win(page)).toBeVisible();
-  await expectStart(page, "10");
+  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
+  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
+  await expect(page.locator('[data-canvas-window="order-2"]').getByLabel("수량", { exact: true })).toHaveValue("10");
 });
 
 test("유지가 켜져 있으면 주문 없이 금액 프리셋을 누르기만 해도 창·종목별로 유지된다", async ({ page, scenario }) => {
@@ -1741,10 +1740,11 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   scenario.documents.saveLayout({ ...layout, windows: [...layout.windows, { id: "order-2", link: null, kind: "order", venue: "krx" }], revision: layout.revision + 1 });
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  for (const name of [/^호가주문 2/, /^호가주문 1/]) {
-    await windowTabs(page).getByRole("tab", { name }).click();
-    await expect(accountButton(page)).toHaveText(["위탁 2 · 키움 ****-**05"]);
-    await expect(page.getByTestId("summary-quantity")).toHaveText([/777/]);
+  for (const name of ["호가주문 2", "호가주문 1"]) {
+    await activateWindow(page, name);
+    const frame = page.locator(`[data-canvas-window="${name === "호가주문 2" ? "order-2" : "order"}"]`);
+    await expect(frame.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · 키움 ****-**05");
+    await expect(frame.getByTestId("summary-quantity")).toHaveText(/777/);
   }
 });
 

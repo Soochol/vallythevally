@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { VaultClient, type VaultWindow } from "./client";
 import { vaultLocation } from "./config";
 
@@ -25,4 +25,27 @@ test("금고 주소는 https이거나 loopback의 http만 받는다", () => {
   expect(vaultLocation("https://vault.tikk.trading/vault.html")).toEqual({ url: "https://vault.tikk.trading/vault.html", origin: "https://vault.tikk.trading" });
   expect(vaultLocation("http://127.0.0.1:9/vault.html")?.origin).toBe("http://127.0.0.1:9");
   for (const bad of [null, "", "x", "http://vault.tikk.trading/vault.html", "javascript:alert(1)"]) expect(vaultLocation(bad)).toBeNull();
+});
+
+describe("키 삭제 뒤 임대 끝내기", () => {
+  test("임대 끄기가 실패하면 몇 번 다시 시도하고, 끝내 실패하면 false를 돌려준다", async () => {
+    const { END_LEASE_ATTEMPTS, endActorAndLease } = await import("./KeyConnectPanel");
+    let calls = 0;
+    const pauses: number[] = [];
+    const ended = await endActorAndLease(async () => { calls++; throw new Error("503"); }, async (ms) => void pauses.push(ms));
+    expect(ended).toBe(false);
+    expect(calls).toBe(END_LEASE_ATTEMPTS);
+    expect(pauses).toEqual([1000, 2000]);
+    let second = 0;
+    expect(await endActorAndLease(async () => { second++; if (second === 1) throw new Error("503"); }, async () => {})).toBe(true);
+  });
+
+  test("게이트웨이 분리가 답하지 않아도 서버 임대는 바로 끝낸다", async () => {
+    const { endActorAndLease } = await import("./KeyConnectPanel");
+    let ended = false;
+    const hanging = () => new Promise<never>(() => {});
+    expect(await endActorAndLease(async () => void (ended = true), async () => {}, hanging)).toBe(true);
+    expect(ended).toBe(true);
+    expect(await endActorAndLease(async () => {}, async () => {}, () => Promise.reject(new Error("끊김")))).toBe(true);
+  });
 });

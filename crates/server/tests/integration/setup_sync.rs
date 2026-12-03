@@ -273,6 +273,8 @@ impl Connector {
             "heatmapThemes": self.get("/api/heatmap/themes").await.1,
             "strategies": self.get("/api/strategies").await.1,
             "strategy": self.get("/api/strategies/ST1").await.1,
+            "similarPatterns": self.get("/api/setup/similar-patterns").await.1,
+            "similarPattern": self.get("/api/setup/similar-patterns/SP1").await.1,
         })
     }
 
@@ -341,6 +343,20 @@ async fn fill(connector: &Connector) {
     connector.saved("/api/drawings/D3", &drawing("D3", "005930", json!({"kind": "cell", "layoutId": LAYOUT_TWO, "windowId": "cell-1"}), 1_794_152_040_008)).await;
     connector.saved("/api/heatmap/themes", &json!({"themes": [{"id": "T1", "name": "반도체 소부장", "symbols": ["042700", "000660"]}], "revision": 1_794_152_040_009_i64})).await;
     connector.saved("/api/strategies/ST1", &json!({"id": "ST1", "name": "60일 신고가", "source": "buy(when=close > shift(highest(high, 60), 1))\n", "lastRun": null, "revision": 1_794_152_040_010_i64})).await;
+    let feat = json!({"body": 0.5, "upperTail": 0.1, "lowerTail": 0.1, "gap": 0.0, "volRatio": 0.2, "ma5Dist": 0.3, "ma20Dist": 0.6, "dir": "up"});
+    let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
+    connector.saved("/api/setup/similar-patterns/SP1", &json!({
+        "id": "SP1",
+        "name": "정배열 눌림",
+        "memo": "",
+        "tags": ["정배열"],
+        "ref": {"code": "005930", "name": "삼성전자", "start": "2026-10-01", "end": "2026-10-05", "market": "kospi", "barCount": 3, "features": [feat, feat, feat], "frame": frame, "bars": [], "coreStartIndex": 0},
+        "filters": {"align": true, "pos": false, "dtw": false, "vol": "off", "slope": "off", "slope60": false, "barPosition": false, "dir": "all", "period": "all", "scope": "all"},
+        "bookmarks": [],
+        "snapshot": [],
+        "savedLastDay": "2026-10-05",
+        "revision": 1_794_152_040_011_i64
+    })).await;
 }
 
 struct Pair {
@@ -372,14 +388,14 @@ async fn what_one_pc_saves_the_other_pc_gets_with_the_same_revisions_and_a_setup
     let (a, b) = (&pair.a, &pair.b);
     let mut ws = b.websocket().await;
     fill(a).await;
-    assert_eq!(a.sync_status().await["pendingDocuments"], 10);
+    assert_eq!(a.sync_status().await["pendingDocuments"], 11);
     a.synced().await;
     assert_eq!(a.sync_status().await["pendingDocuments"], 0);
 
     b.synced().await;
     let changed = next_of_type(&mut ws, "setup_changed").await;
     let kinds: BTreeSet<String> = changed["kinds"].as_array().unwrap().iter().map(|kind| kind.as_str().unwrap().to_owned()).collect();
-    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "strategy", "ui_state", "watchlists"].map(String::from).into());
+    assert_eq!(kinds, ["drawing", "heatmap_themes", "layout", "screens", "similar_pattern", "strategy", "ui_state", "watchlists"].map(String::from).into());
     assert_eq!(b.snapshot().await, a.snapshot().await);
     assert_eq!(b.get("/api/drawings?symbol=005930").await.1[0]["panel"], json!({"indicator": "rsi", "scale": "bound_0_100", "indicatorId": "rsi-1"}));
     assert_eq!(b.export().await, a.export().await);
@@ -495,7 +511,7 @@ async fn the_first_login_uploads_a_local_setup_when_the_account_is_empty_and_tak
     assert_eq!(first.sync_status().await, Value::Null, "로그인 전에는 동기화 상태가 없다");
     first.login(&accounts).await;
     first.synced().await;
-    assert_eq!(accounts.summary(&first.token()).await["documents"], 11);
+    assert_eq!(accounts.summary(&first.token()).await["documents"], 12);
     assert_eq!(first.sync_status().await["state"], "running");
 
     let second = second_machine.run(&accounts.base).await;
@@ -621,7 +637,7 @@ async fn the_requests_to_the_account_server_carry_only_the_setup_document_kinds_
         if request.method == "POST" {
             let body: Value = serde_json::from_str(&request.body).unwrap();
             assert_eq!(body.as_object().unwrap().keys().collect::<Vec<_>>(), ["documents"]);
-            assert!(kinds_of(&body["documents"]).is_subset(&["drawing", "heatmap_themes", "layout", "screens", "strategy", "ui_state", "watchlists"].map(String::from).into()));
+            assert!(kinds_of(&body["documents"]).is_subset(&["drawing", "heatmap_themes", "layout", "screens", "similar_pattern", "strategy", "ui_state", "watchlists"].map(String::from).into()));
         }
     }
     let logs = connector.server.stop().await;

@@ -1,0 +1,185 @@
+import { useState } from "react";
+import type { SimilarDirectionFilter } from "../../api/generated/SimilarDirectionFilter";
+import type { SimilarPeriodFilter } from "../../api/generated/SimilarPeriodFilter";
+import type { SimilarScopeFilter } from "../../api/generated/SimilarScopeFilter";
+import type { SimilarSlopeFilter } from "../../api/generated/SimilarSlopeFilter";
+import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilter";
+import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
+import { countNonDefaultDetailFilters } from "./explain";
+
+interface SimilarFiltersProps {
+  filters: SimilarWindowFilters;
+  disabled?: boolean;
+  onChange: (patch: Partial<SimilarWindowFilters>) => void;
+}
+
+interface SegOption<T extends string> {
+  readonly value: T;
+  readonly label: string;
+}
+
+const VOL_OPTIONS: readonly SegOption<SimilarVolumeFilter>[] = [
+  { value: "off", label: "무시" },
+  { value: "similar", label: "비슷하게" },
+  { value: "spike", label: "급증 같게" },
+];
+
+const SLOPE_OPTIONS: readonly SegOption<SimilarSlopeFilter>[] = [
+  { value: "off", label: "무시" },
+  { value: "same", label: "같은 방향" },
+];
+
+const MATCH_TOGGLE_OPTIONS: readonly SegOption<"off" | "same">[] = [
+  { value: "off", label: "무시" },
+  { value: "same", label: "같게" },
+];
+
+const DIR_OPTIONS: readonly SegOption<SimilarDirectionFilter>[] = [
+  { value: "all", label: "모두 같게" },
+  { value: "most", label: "80% 이상" },
+  { value: "any", label: "상관없음" },
+];
+
+const PERIOD_OPTIONS: readonly SegOption<SimilarPeriodFilter>[] = [
+  { value: "all", label: "전체" },
+  { value: "3y", label: "3년" },
+  { value: "1y", label: "1년" },
+  { value: "6m", label: "6개월" },
+];
+
+const SCOPE_OPTIONS: readonly SegOption<SimilarScopeFilter>[] = [
+  { value: "all", label: "전 종목" },
+  { value: "market", label: "같은 시장" },
+  { value: "self", label: "이 종목만" },
+];
+
+function SegRow<T extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  testIdPrefix,
+  onSelect,
+}: {
+  label: string;
+  value: T;
+  options: readonly SegOption<T>[];
+  disabled?: boolean;
+  testIdPrefix: string;
+  onSelect: (next: T) => void;
+}) {
+  return (
+    <div className="sim-detail-row">
+      <span className="sim-detail-label">{label}</span>
+      <div className="sim-seg" role="group" aria-label={label}>
+        {options.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            className="sim-seg-btn"
+            data-testid={`${testIdPrefix}-${opt.value}`}
+            aria-pressed={value === opt.value}
+            disabled={disabled}
+            onClick={() => {
+              if (value !== opt.value) onSelect(opt.value);
+            }}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersProps) {
+  const [open, setOpen] = useState(false);
+  const changedCount = countNonDefaultDetailFilters(filters);
+
+  return (
+    <div className="sim-filters" data-testid="similar-filters">
+      <div className="sim-toggles">
+        <button
+          type="button"
+          className="sim-toggle"
+          data-testid="similar-toggle-align"
+          aria-pressed={filters.align}
+          disabled={disabled}
+          title="사례 끝 봉의 5·20·60 배열이 기준과 같아야 함"
+          onClick={() => onChange({ align: !filters.align })}
+        >
+          <span className="sim-toggle-dot" aria-hidden="true" />
+          <span>이평 배열 같게</span>
+        </button>
+        <button
+          type="button"
+          className="sim-toggle"
+          data-testid="similar-toggle-pos"
+          aria-pressed={filters.pos}
+          disabled={disabled}
+          title="봉마다 종가가 5·20선 위·아래인지 같아야 하고 거리도 점수에 넣음"
+          onClick={() => onChange({ pos: !filters.pos })}
+        >
+          <span className="sim-toggle-dot" aria-hidden="true" />
+          <span>이평선 위치 같게</span>
+        </button>
+        <button
+          type="button"
+          className="sim-toggle"
+          data-testid="similar-toggle-dtw"
+          aria-pressed={filters.dtw}
+          disabled={disabled}
+          title="한두 봉 늘어나거나 줄어든 같은 모양도 찾음"
+          onClick={() => onChange({ dtw: !filters.dtw })}
+        >
+          <span className="sim-toggle-dot" aria-hidden="true" />
+          <span>시간 신축</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        className="sim-detail-trigger"
+        data-testid="similar-detail-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="sim-detail-chevron" aria-hidden="true">
+          {open ? "▾" : "›"}
+        </span>
+        <span>상세 필터</span>
+        {changedCount > 0 && (
+          <span className="sim-detail-badge" data-testid="similar-detail-badge">
+            {changedCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="sim-detail-panel" data-testid="similar-detail-panel">
+          <SegRow label="거래량" value={filters.vol} options={VOL_OPTIONS} disabled={disabled} testIdPrefix="similar-vol" onSelect={(vol) => onChange({ vol })} />
+          <SegRow label="20선 기울기" value={filters.slope} options={SLOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-slope" onSelect={(slope) => onChange({ slope })} />
+          <SegRow
+            label="60선 기울기"
+            value={filters.slope60 ? "same" : "off"}
+            options={SLOPE_OPTIONS}
+            disabled={disabled}
+            testIdPrefix="similar-slope60"
+            onSelect={(next) => onChange({ slope60: next === "same" })}
+          />
+          <SegRow
+            label="끝 봉 위치"
+            value={filters.barPosition ? "same" : "off"}
+            options={MATCH_TOGGLE_OPTIONS}
+            disabled={disabled}
+            testIdPrefix="similar-barpos"
+            onSelect={(next) => onChange({ barPosition: next === "same" })}
+          />
+          <SegRow label="봉 방향" value={filters.dir} options={DIR_OPTIONS} disabled={disabled} testIdPrefix="similar-dir" onSelect={(dir) => onChange({ dir })} />
+          <SegRow label="기간" value={filters.period} options={PERIOD_OPTIONS} disabled={disabled} testIdPrefix="similar-period" onSelect={(period) => onChange({ period })} />
+          <SegRow label="범위" value={filters.scope} options={SCOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-scope" onSelect={(scope) => onChange({ scope })} />
+        </div>
+      )}
+    </div>
+  );
+}

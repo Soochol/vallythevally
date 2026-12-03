@@ -279,3 +279,11 @@ fn the_internal_token_setting_needs_32_plain_characters() {
     assert!(api::config::parse_internal_token("has space has space has space has space").is_err());
     assert!(api::config::parse_internal_token("synthetic-internal-token-0123456789abcdef").is_ok());
 }
+
+#[tokio::test]
+async fn the_health_route_needs_no_session_and_reports_only_the_wiring() {
+    let harness = Harness::start().await;
+    let mut stranger = harness.browser();
+    let health: serde_json::Value = stranger.get(&format!("{}/internal/v1/health", harness.base)).await.json().await.unwrap();
+    assert_eq!(health, serde_json::json!({ "gatewayScheduler": false, "cells": 2 }));
+}

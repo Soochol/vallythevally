@@ -86,6 +86,13 @@ async fn the_gateway_key_certificate_is_served_to_the_vault_origin() {
 }
 
 #[tokio::test]
+async fn the_health_route_reports_counts_only() {
+    let running = start().await;
+    let health: serde_json::Value = running.http.get(format!("http://{}/internal/v1/health", running.base)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(health, serde_json::json!({ "cell": CELL.0, "actors": 0, "capacity": broker_gw::DEFAULT_CAPACITY, "lease": false }));
+}
+
+#[tokio::test]
 async fn keys_from_the_vault_create_an_actor_and_new_tokens_come_back_sealed() {
     let running = start().await;
     let a = tenant(1, CELL);

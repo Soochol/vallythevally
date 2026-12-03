@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowTabs } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
@@ -64,7 +64,7 @@ async function start(page: Page) {
 }
 
 async function openBook(page: Page) {
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toBeVisible();
 }
 
@@ -118,7 +118,7 @@ test("네 시세 창 모두 창 안에 종목 이름을 보이고 기본 촘촘 
   await expectRows(trades.getByTestId("trade-row"), ".tr-qty", 21);
 
   await addWindow(page, "program");
-  const program = page.locator("[data-dock-group]").filter({ has: page.getByTestId("program-window") });
+  const program = page.locator("[data-canvas-window]").filter({ has: page.getByTestId("program-window") });
   await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
   await expect(program.getByTestId("program-row")).toHaveCount(3);
   await expectRows(program.getByTestId("program-row"), ".pg-change em", 21);
@@ -140,6 +140,7 @@ test("프로그램 체결 표의 숫자 열 머리와 값은 오른쪽 끝이 �
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, { body: { symbol: CODE, venue: "combined", price: 70_200, previousClose: 70_100, open: null, high: null, low: null, volume: null, tradeValueWon: null, t: null } });
   await start(page);
   await addWindow(page, "program");
+  await canvasWindow(page, "program").evaluate((el) => { el.style.width = "420px"; });
   const window = page.getByTestId("program-window");
   await expect(window.getByTestId("program-row")).toHaveCount(3);
   const headers = window.getByRole("columnheader");
@@ -172,20 +173,33 @@ test("매수 체결과 매도 체결의 체결량 글자색이 다르다", async
 });
 
 test("폭 280px 10호가 창에는 잘린 숫자가 없다", async ({ page, scenario }) => {
-  layoutWith(scenario, [{ id: "book", link: null, kind: "book" }]);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "book", link: null, kind: "book" },
+  ];
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0, y: 0, w: 0.72, h: 0.96 },
+          book: { x: 0.75, y: 0, w: 0.18, h: 0.96 },
+        },
+        order: ["cell-0", "book"],
+      },
+    },
+    revision: layout.revision + 1,
+  });
   serve(scenario);
   await start(page);
   await openBook(page);
-  const handle = (await page.getByRole("separator", { name: "좌우 창 경계" }).first().boundingBox())!;
-  const point = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
-  await page.keyboard.down("Alt");
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.down();
-  await page.mouse.move(1440, point.y, { steps: 10 });
-  await page.mouse.up();
-  await page.keyboard.up("Alt");
-  const group = page.locator("[data-dock-group]").filter({ has: page.getByTestId("book-window") });
-  await expect.poll(async () => (await group.boundingBox())!.width).toBe(280);
+  const group = canvasWindow(page, "book");
+  await group.evaluate((el) => { el.style.width = "280px"; });
+  await expect.poll(async () => Math.round((await group.boundingBox())!.width)).toBe(280);
   const sub = await subOf(scenario, "book");
   scenario.live.emit({ type: "feed_book", sub, book: { t: 1, asks: BOOK.asks.map((level) => ({ price: level.price, qty: level.quantity + 11_111 })), bids: BOOK.bids.map((level) => ({ price: level.price, qty: level.quantity - 11_111 })), totalAskQty: 12_345_679, totalBidQty: 23_456_788, expected: null } });
   await expect(page.locator(".mw-qty-value").first()).toHaveText("1,245,687");
@@ -264,7 +278,7 @@ test("키움 연결 전 시세 창에는 연결 버튼이 있고 누르면 키�
   serve(scenario);
   scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "키움에 연결하지 않았습니다" };
   await start(page);
-  await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+  await activateWindow(page, "10호가");
   const gate = page.getByTestId("market-window-gate");
   await expect(gate.getByText("키움 연결 전입니다")).toBeVisible();
   await gate.getByRole("button", { name: "연결" }).click();
@@ -287,7 +301,7 @@ test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창�
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await expect(program).toHaveAttribute("data-symbol", CODE);
   await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
-  await expect(windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="program"]) .link-dot')).toHaveAccessibleName("연동 색: 끔");
+  await expect(canvasWindow(page, "program").locator(".link-dot")).toHaveAccessibleName("연동 색: 끔");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "program")).toEqual([{ id: "program", link: null, kind: "program" }]);
 });
 
@@ -296,7 +310,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
   serve(scenario);
   await start(page);
 
-  await windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="cell-0"]) .link-dot').click();
+  await canvasWindow(page, "cell-0").locator(".link-dot").click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^끔/ }).click();
   await addWindow(page, "program");
 
@@ -328,9 +342,9 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   serve(scenario);
   await start(page);
 
-  await windowTabs(page).getByRole("tab", { name: /^관심종목/ }).click();
+  await activateWindow(page, "관심종목");
   await page.locator('aside[aria-label="관심종목"] [data-main]').filter({ hasText: NAME }).click();
-  await windowTabs(page).getByRole("tab", { name: /^프로그램 체결/ }).click();
+  await activateWindow(page, "프로그램 체결");
 
   const program = page.getByTestId("program-window");
   await expect(program).toBeVisible();
@@ -340,7 +354,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^프로그램 체결/ }).click();
+  await activateWindow(page, "프로그램 체결");
 
   const reloaded = page.getByTestId("program-window");
   await expect(reloaded).toBeVisible();
@@ -365,14 +379,14 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
     return Math.round((await locator.boundingBox())!.height);
   };
 
-  await windowTabs(page).getByRole("tab", { name: /^관심종목/ }).click();
+  await activateWindow(page, "관심종목");
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div').first())).toBe(32);
   expect(await heightOf(page.locator('aside[aria-label="관심종목"] > div[aria-hidden="true"]'))).toBe(24);
 
-  await windowTabs(page).getByRole("tab", { name: /^스크리너/ }).click();
+  await activateWindow(page, "스크리너");
   expect(await heightOf(page.locator('aside[aria-label="스크리너"] header, section[aria-label="조건식 편집"] > div:first-child').first())).toBe(32);
 
-  await windowTabs(page).getByRole("tab", { name: /^지표/ }).click();
+  await activateWindow(page, "지표");
   expect(await heightOf(page.locator(".ia-head"))).toBe(32);
 
   const headMetrics = async (win: Locator) => {
@@ -388,21 +402,24 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
   };
 
   await openBook(page);
+  await canvasWindow(page, "book").evaluate((el) => { el.style.width = "400px"; });
   const bookMetrics = await headMetrics(page.getByTestId("book-window"));
   expect(bookMetrics.height).toBe(32);
   expect(await heightOf(page.getByTestId("book-window").locator(".mw-lhead"))).toBe(24);
 
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
+  await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "400px"; });
   const tradesMetrics = await headMetrics(page.getByTestId("trades-window"));
   expect(tradesMetrics).toEqual(bookMetrics);
   expect(await heightOf(page.getByTestId("trades-window").locator(".tr-head"))).toBe(24);
 
-  await windowTabs(page).getByRole("tab", { name: /^프로그램 체결/ }).click();
+  await activateWindow(page, "프로그램 체결");
+  await canvasWindow(page, "program").evaluate((el) => { el.style.width = "400px"; });
   const programMetrics = await headMetrics(page.getByTestId("program-window"));
   expect(programMetrics).toEqual(bookMetrics);
   expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(24);
 
-  await windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ }).click();
+  await activateWindow(page, "거래원 입체분석");
   expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(32);
 });
 
@@ -410,7 +427,7 @@ test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 �
   layoutWith(scenario, [{ id: "trades", link: null, kind: "trades" }]);
   serve(scenario);
   await start(page);
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
   await expect(page.getByTestId("trade-row")).toHaveCount(2);
 
   scenario.live.emit({ type: "kiwoom_link", status: { ...CONNECTED_KIWOOM, state: "connecting", message: "키움 다시 연결 중" } });

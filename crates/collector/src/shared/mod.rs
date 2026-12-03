@@ -23,7 +23,7 @@ mod vi;
 mod wire;
 
 pub use assignment::{AssignedJob, Assignment, AssignmentError, AssignmentPath, AssignmentStore, KeyOptions, Reload, SharedJobsCheck, SharedJobsOff, SharedJobsState};
-pub use job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
+pub use job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, Market, SharedJob, Slice};
 pub use live_tap::{LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
 pub use runner::{JobLoop, LoopStats};
 pub use usage::{LimitEvidence, UsageLog, UsageMinute, UsagePoller, judge_limit, usage_path};

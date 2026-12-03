@@ -8,6 +8,9 @@ use super::child_slot::{ChildSlot, SlotTimer, shut_down_slot, sleep_until_option
 use super::process::{ChildMessage, Launcher};
 use super::settings::Settings;
 use crate::protocol::{Command, Event, LaneLine, QueryLane};
+use crate::shared::AssignedJob;
+
+pub(super) type PoolAssignment = (u32, Vec<AssignedJob>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,12 +48,20 @@ pub(super) struct QuerySlot {
     report: watch::Sender<QueryReport>,
     inbox: mpsc::UnboundedSender<(u64, ChildMessage)>,
     inbox_source: mpsc::UnboundedReceiver<(u64, ChildMessage)>,
+    assign: mpsc::UnboundedSender<PoolAssignment>,
+    assign_source: mpsc::UnboundedReceiver<PoolAssignment>,
+    assigned: Option<Command>,
 }
 
 impl QuerySlot {
     pub(super) fn new(lanes: Vec<QueryLane>, launcher: Arc<dyn Launcher>, settings: &Settings) -> QuerySlot {
         let (inbox, inbox_source) = mpsc::unbounded_channel();
-        QuerySlot { lanes, child: ChildSlot::new(Instant::now()), launcher, settings: settings.clone(), report: watch::channel(QueryReport::default()).0, inbox, inbox_source }
+        let (assign, assign_source) = mpsc::unbounded_channel();
+        QuerySlot { lanes, child: ChildSlot::new(Instant::now()), launcher, settings: settings.clone(), report: watch::channel(QueryReport::default()).0, inbox, inbox_source, assign, assign_source, assigned: None }
+    }
+
+    pub(super) fn assigner(&self) -> mpsc::UnboundedSender<PoolAssignment> {
+        self.assign.clone()
     }
 
     pub(super) fn report(&self) -> watch::Receiver<QueryReport> {
@@ -69,6 +80,11 @@ impl QuerySlot {
                 biased;
                 _ = shutdown.wait_for(|stop| *stop) => break,
                 Some((incarnation, message)) = self.inbox_source.recv() => self.on_message(incarnation, message),
+                Some((date, jobs)) = self.assign_source.recv() => {
+                    let assigned = Command::Assign { date, jobs };
+                    self.child.send_if_ready(&assigned);
+                    self.assigned = Some(assigned);
+                }
                 () = sleep_until_option(deadline) => self.on_timer(),
             }
         }
@@ -116,11 +132,22 @@ impl QuerySlot {
             ChildMessage::Event(Event::Hello { .. }) => {
                 self.child.mark_hello(now);
                 self.child.send_if_ready(&Command::Lanes { lanes: self.lanes.clone() });
+                if let Some(assigned) = &self.assigned {
+                    self.child.send_if_ready(assigned);
+                }
             }
             ChildMessage::Event(Event::Lanes { lanes }) => {
                 if self.child.is_ready() {
                     self.child.touch(now);
                     self.publish(QueryState::Serving, lanes);
+                }
+            }
+            ChildMessage::Event(Event::JobStats { jobs }) => {
+                for stat in jobs {
+                    match &stat.last_error {
+                        Some(error) => tracing::warn!(job = ?stat.job, runs = stat.runs, overruns = stat.overruns, %error, "조회 풀의 공용 일이 실패했습니다"),
+                        None => tracing::info!(job = ?stat.job, runs = stat.runs, overruns = stat.overruns, "조회 풀의 공용 일"),
+                    }
                 }
             }
             ChildMessage::Event(_) => {}
@@ -207,6 +234,7 @@ mod tests {
 
     struct Harness {
         launches: Arc<Mutex<Launches>>,
+        assign: mpsc::UnboundedSender<PoolAssignment>,
         report: watch::Receiver<QueryReport>,
         stop: watch::Sender<bool>,
         task: tokio::task::JoinHandle<()>,
@@ -217,9 +245,10 @@ mod tests {
             let launches = Arc::new(Mutex::new(Launches::default()));
             let slot = QuerySlot::new(vec![lane("collect-01"), lane("collect-02")], Arc::new(FakeLauncher(launches.clone())), &Settings::default());
             let report = slot.report();
+            let assign = slot.assigner();
             let (stop, shutdown) = watch::channel(false);
             let task = tokio::spawn(slot.run(shutdown));
-            Harness { launches, report, stop, task }
+            Harness { launches, assign, report, stop, task }
         }
 
         fn child(&self, index: usize) -> mpsc::UnboundedSender<ChildMessage> {
@@ -304,6 +333,30 @@ mod tests {
         child.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
         harness.settle().await;
         assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new() });
+    }
+
+    fn assigned(launches: &Arc<Mutex<Launches>>) -> Vec<u32> {
+        launches.lock().unwrap().sent.iter().filter_map(|command| if let Command::Assign { date, .. } = command { Some(*date) } else { None }).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_days_pool_jobs_reach_the_child_after_its_lanes_and_again_after_a_restart() {
+        let harness = Harness::start();
+        harness.settle().await;
+        let probe = AssignedJob { job: crate::shared::JobName::Probe, slice_index: 0, slice_count: 1, period_secs: 30, options: serde_json::Value::Null, peers: Vec::new() };
+        harness.assign.send((20261202, vec![probe])).unwrap();
+        harness.settle().await;
+        assert!(assigned(&harness.launches).is_empty(), "인사 전에는 보내지 않는다");
+        let first = harness.child(0);
+        first.send(ChildMessage::Event(Event::Hello { key: pool_name(), pid: 7 })).unwrap();
+        harness.settle().await;
+        let sent = harness.launches.lock().unwrap().sent.clone();
+        assert!(matches!(sent.as_slice(), [Command::Lanes { .. }, Command::Assign { date: 20261202, .. }]), "{sent:?}");
+        first.send(ChildMessage::Exited(Some(1))).unwrap();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        harness.child(1).send(ChildMessage::Event(Event::Hello { key: pool_name(), pid: 8 })).unwrap();
+        harness.settle().await;
+        assert_eq!(assigned(&harness.launches), [20261202, 20261202], "다시 띄운 자식도 그날 일을 받는다");
     }
 
     #[tokio::test(start_paused = true)]

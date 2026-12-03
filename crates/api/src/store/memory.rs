@@ -1,7 +1,8 @@
-use super::{audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
@@ -38,6 +39,7 @@ struct SessionRow {
     last_used_at: i64,
     device_key: Option<DevicePublicKey>,
     last_ticket_signed_at_ms: i64,
+    last_vault_signed_at_ms: i64,
     last_refusal_audit_ms: i64,
 }
 
@@ -50,6 +52,11 @@ struct Tables {
     cells: HashMap<AccountId, CellId>,
     documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
     audit: HashMap<AccountId, Vec<AuditRecord>>,
+    device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
+    leases: HashMap<AccountId, StoredLease>,
+    vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
+    runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
+    claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
 }
 
 #[derive(Clone)]
@@ -120,7 +127,7 @@ impl MemoryStore {
     }
 
     pub fn insert_session(&self, session: &str, account: AccountId, now: i64) {
-        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
+        let row = SessionRow { account, created_at: now, last_used_at: now, device_key: None, last_ticket_signed_at_ms: i64::MIN, last_vault_signed_at_ms: i64::MIN, last_refusal_audit_ms: i64::MIN };
         self.tables().sessions.insert(sha256(session), row);
     }
 
@@ -153,15 +160,124 @@ impl MemoryStore {
         }
     }
 
-    pub fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> bool {
+    pub fn register_device_key(&self, account: AccountId, key: DevicePublicKey, _at_ms: i64) {
         let mut tables = self.tables();
-        match tables.sessions.get_mut(&sha256(session)) {
-            Some(row) if row.last_ticket_signed_at_ms < signed_at_ms => {
-                row.last_ticket_signed_at_ms = signed_at_ms;
-                true
-            }
-            _ => false,
+        if tables.accounts.contains_key(&account) {
+            tables.device_keys.entry((account, key.fingerprint())).or_insert(key);
         }
+    }
+
+    pub fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Option<DevicePublicKey> {
+        self.tables().device_keys.get(&(account, fingerprint)).copied()
+    }
+
+    pub fn put_lease(&self, account: AccountId, lease: StoredLease) {
+        let mut tables = self.tables();
+        if tables.accounts.contains_key(&account) {
+            tables.leases.insert(account, lease);
+        }
+    }
+
+    pub fn vault_blob(&self, account: AccountId) -> Option<contract::vault_blob::VaultBlobView> {
+        self.tables().vault_blobs.get(&account).cloned()
+    }
+
+    pub fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: contract::vault_blob::VaultBlob, at_ms: i64) -> VaultBlobWrite {
+        let mut tables = self.tables();
+        let current = tables.vault_blobs.get(&account).cloned();
+        if !tables.accounts.contains_key(&account) || current.as_ref().map_or(0, |view| view.blob.version) != read_version {
+            return VaultBlobWrite::Conflict(current);
+        }
+        tables.vault_blobs.insert(account, contract::vault_blob::VaultBlobView { blob, updated_at_ms: at_ms });
+        VaultBlobWrite::Written
+    }
+
+    pub fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> VaultBlobWrite {
+        let mut tables = self.tables();
+        let current = tables.vault_blobs.get(&account).cloned();
+        match current {
+            Some(view) if view.blob.version == read_version => {
+                tables.vault_blobs.remove(&account);
+                VaultBlobWrite::Written
+            }
+            other => VaultBlobWrite::Conflict(other),
+        }
+    }
+
+    pub fn vault_blob_rows(&self) -> i64 {
+        i64::try_from(self.tables().vault_blobs.len()).unwrap_or(i64::MAX)
+    }
+
+    pub fn lease(&self, account: AccountId) -> Option<StoredLease> {
+        self.tables().leases.get(&account).cloned()
+    }
+
+    pub fn delete_lease(&self, account: AccountId) -> bool {
+        self.tables().leases.remove(&account).is_some()
+    }
+
+    pub fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> bool {
+        let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return false;
+        }
+        let key = (account, record.rule_id.as_str().to_owned(), record.run_date.clone());
+        if tables.runs.contains_key(&key) {
+            return false;
+        }
+        tables.runs.insert(key, record);
+        true
+    }
+
+    pub fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Option<contract::accumulate::AccumulatePlan> {
+        self.tables().claims.get(&(account, rule_id.to_owned(), run_date.to_owned())).copied()
+    }
+
+    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, _at_ms: i64) -> contract::accumulate::AccumulatePlan {
+        let mut tables = self.tables();
+        let claim = tables.claims.entry((account, rule_id.to_owned(), run_date.to_owned())).or_insert(plan);
+        if stale.is_some_and(|stale| *claim == stale) {
+            *claim = plan;
+        }
+        *claim
+    }
+
+    pub fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {
+        self.tables().runs.contains_key(&(account, rule_id.to_owned(), run_date.to_owned()))
+    }
+
+    pub fn accumulate_runs(&self, account: AccountId, limit: usize) -> Vec<AccumulateRunRecord> {
+        let tables = self.tables();
+        let mut runs: Vec<AccumulateRunRecord> = tables.runs.iter().filter(|((owner, _, _), _)| *owner == account).map(|(_, record)| record.clone()).collect();
+        runs.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| b.rule_id.as_str().cmp(a.rule_id.as_str())));
+        runs.truncate(limit);
+        runs
+    }
+
+    pub fn documents_of_kind(&self, kind: DocumentKind) -> Vec<(AccountId, StoredDocument)> {
+        let tables = self.tables();
+        let mut documents: Vec<(AccountId, StoredDocument)> = tables
+            .documents
+            .iter()
+            .filter(|((_, owner_kind, _), record)| *owner_kind == kind && !record.row.deleted)
+            .map(|((owner, _, id), record)| (*owner, stored(kind, id, &record.row, record.updated_at_ms)))
+            .collect();
+        documents.sort_by(|a, b| (a.0.as_bytes(), &a.1.id).cmp(&(b.0.as_bytes(), &b.1.id)));
+        documents
+    }
+
+    pub fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> bool {
+        let mut tables = self.tables();
+        let Some(row) = tables.sessions.get_mut(&sha256(session)) else { return false };
+        let last = match mark {
+            SignatureMark::Ticket => &mut row.last_ticket_signed_at_ms,
+            SignatureMark::Vault => &mut row.last_vault_signed_at_ms,
+        };
+        if *last >= signed_at_ms {
+            return false;
+        }
+        *last = signed_at_ms;
+        true
     }
 
     pub fn revoke_session(&self, session: &str) {
@@ -176,6 +292,15 @@ impl MemoryStore {
         tables.cells.remove(&account);
         tables.documents.retain(|(owner, _, _), _| *owner != account);
         tables.audit.remove(&account);
+        tables.device_keys.retain(|(owner, _), _| *owner != account);
+        tables.leases.remove(&account);
+        tables.vault_blobs.remove(&account);
+        tables.runs.retain(|(owner, _, _), _| *owner != account);
+        tables.claims.retain(|(owner, _, _), _| *owner != account);
+    }
+
+    pub fn assigned_cell(&self, account: AccountId) -> Option<CellId> {
+        self.tables().cells.get(&account).copied()
     }
 
     pub fn assign_cell(&self, account: AccountId, plan: CellPlan) -> CellSlot {

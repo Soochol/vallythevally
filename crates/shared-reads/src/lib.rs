@@ -25,6 +25,11 @@ pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
 pub const ETF_RELOAD: Duration = Duration::from_secs(30 * 60);
 pub const COPY_WATCH: Duration = Duration::from_secs(60);
 
+mod query;
+
+pub use query::{QUERY_PATHS, QuerySettings};
+use query::{ProgramSplit, QueryForward};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadsConfig {
     pub shared_dir: PathBuf,
@@ -35,6 +40,8 @@ pub struct ReadsConfig {
     pub etf: Option<EtfFolders>,
     pub hoga_dir: Option<PathBuf>,
     pub archive_dir: Option<PathBuf>,
+    pub query: Option<QuerySettings>,
+    pub latest_reuse: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +96,7 @@ pub struct Reads {
     clock: Clock,
     overview: MarketOverview,
     overview_snapshots: MemorySnapshots,
+    query: Option<Arc<QueryForward>>,
 }
 
 impl OverviewHost for Reads {
@@ -169,21 +177,23 @@ impl Reads {
             (Some(folders), Some(screener)) => Some(Arc::new(EtfReads { etf: EtfBook::default(), screener: screener.clone(), symbols: symbols.clone(), folders: folders.clone() })),
             _ => None,
         };
-        let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone())));
-        let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone())));
+        let market = market.map(|market| Arc::new(MarketReads::new(market, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
+        let query = config.query.clone().map(|settings| Arc::new(QueryForward::new(settings, clock.clone())));
+        let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
         let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default() }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query }))
     }
 
-    pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> tokio::task::JoinHandle<()> {
+    pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
+        let mut tasks = Vec::new();
         let settings = SharedDataSettings { dir: config.shared_dir.clone(), poll: config.poll };
         let reads = self.clone();
         if let (Some(screener), Some(path)) = (self.screener.clone(), config.screener_db.clone()) {
             screener.warm_memory();
-            tokio::spawn(async move {
+            tasks.push(tokio::spawn(async move {
                 let stamp = |path: &std::path::Path| std::fs::metadata(path).ok().map(|meta| (meta.len(), meta.modified().ok()));
                 let mut seen = stamp(&path);
                 let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + COPY_WATCH, COPY_WATCH);
@@ -205,34 +215,46 @@ impl Reads {
                         Err(error) => tracing::warn!(%error, "스크리너 저장소 사본을 다시 여는 작업이 멈췄다"),
                     }
                 }
-            });
+            }));
         }
         if let Some(market) = &self.market {
-            tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone()));
+            tasks.push(tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone())));
         }
         if let Some(etf) = self.etf.clone() {
-            tokio::spawn(async move {
+            tasks.push(tokio::spawn(async move {
                 let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + ETF_RELOAD, ETF_RELOAD);
                 tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 loop {
                     tick.tick().await;
                     etf.etf.read_folders(Some(&etf.folders.pdf_dir), Some(&etf.folders.shares_dir)).await;
                 }
-            });
+            }));
         }
-        tokio::spawn(async move {
+        tasks.push(tokio::spawn(async move {
             let mut tick = tokio::time::interval(settings.poll);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
                 reads.refresh(&settings.dir).await;
             }
-        })
+        }));
+        tasks
     }
 
     pub async fn refresh(&self, dir: &std::path::Path) {
         self.shared.poll_reads(dir).await;
         self.sync_symbols();
+    }
+
+    pub async fn latest_price(&self, symbol: &str) -> Option<u64> {
+        let query = HashMap::from([("symbols".to_owned(), symbol.to_owned())]);
+        let quotes = self.quotes.quotes(&query).await.ok()?;
+        let quote = quotes.into_iter().find(|quote| quote.symbol.0 == symbol)?;
+        (quote.price.is_finite() && quote.price >= 1.0).then(|| quote.price.round() as u64)
+    }
+
+    pub fn is_trading_day(&self, day: domain::KstDate) -> bool {
+        server::calendar::is_trading_day(&CollectorPaths::new(None, Some(self.shared_dir.clone())), day)
     }
 
     pub async fn reload_etf(&self) {
@@ -282,9 +304,23 @@ impl Reads {
             .route("/api/market-overview/derived", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_derived(r.as_ref(), &q).await }))
             .route("/api/market-overview/pro", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_pro(r.as_ref(), &q).await }))
             .route("/api/market-overview/flow/intraday", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_intraday_flow(r.as_ref(), &q).await }))
-            .with_state(self.clone())
-            .merge(self.collected.routes().with_state(self.collected.clone()))
-            .merge(Router::new().route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await })).with_state(self.quotes.clone()));
+            .with_state(self.clone());
+        match &self.query {
+            Some(query) => {
+                let beside = self.collected.routes_beside_the_query_pool();
+                let forwarded = QUERY_PATHS.iter().fold(Router::new(), |routes, path| routes.route(path, get(forward_query)));
+                let program = Arc::new(ProgramSplit { query: query.clone(), local: beside.program_series.with_state(self.collected.clone()) });
+                router = router
+                    .merge(beside.others.with_state(self.collected.clone()))
+                    .merge(forwarded.with_state(query.clone()))
+                    .merge(Router::new().route("/api/symbols/{code}/program-series", get(program_series_split)).with_state(program));
+            }
+            None => {
+                router = router
+                    .merge(self.collected.routes().with_state(self.collected.clone()))
+                    .merge(Router::new().route("/api/quotes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.quotes(&q)).await })).with_state(self.quotes.clone()));
+            }
+        }
         if let Some(screener) = &self.screener {
             router = router.merge(
                 Router::new()
@@ -293,7 +329,7 @@ impl Reads {
                     .with_state(screener.clone()),
             );
         }
-        if let Some(market) = &self.market {
+        if let Some(market) = self.market.as_ref().filter(|_| self.query.is_none()) {
             router = router.merge(
                 Router::new()
                     .route("/api/bars", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.bars_page(&q)).await }))
@@ -323,6 +359,14 @@ impl Reads {
         }
         router
     }
+}
+
+async fn forward_query(State(query): State<Arc<QueryForward>>, account: Option<Extension<ReadAccount>>, uri: axum::http::Uri) -> Response {
+    query.answer(account.map(|Extension(account)| account.0), &uri).await
+}
+
+async fn program_series_split(State(split): State<Arc<ProgramSplit>>, account: Option<Extension<ReadAccount>>, Query(q): Query<HashMap<String, String>>, request: axum::extract::Request) -> Response {
+    split.answer(account.map(|Extension(account)| account.0), &q, request).await
 }
 
 async fn search(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<server::api::SymbolInfo>>, ReadFailure> {

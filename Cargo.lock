@@ -145,6 +145,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "service-env",
  "sha2 0.10.9",
  "shared-reads",
  "sqlx",
@@ -596,6 +597,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "service-env",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -760,6 +762,7 @@ dependencies = [
  "serde",
  "serde_json",
  "server",
+ "shared-reads",
  "sqlx",
  "tempfile",
  "tokio",
@@ -1254,12 +1257,16 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "contract",
+ "feed-ingest",
  "futures-util",
  "serde",
  "serde_json",
+ "server",
+ "service-env",
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3280,6 +3287,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "service-env"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+ "tokio",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "servo_arc"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3359,6 +3376,9 @@ dependencies = [
  "domain",
  "duckdb",
  "futures",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "serde_json",
  "server",
  "tempfile",

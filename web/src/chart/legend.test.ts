@@ -63,6 +63,7 @@ class FakeEl {
   hidden = false;
   readonly style: Record<string, string> = {};
   readonly dataset: Record<string, string> = {};
+  readonly toggled = new Set<string>();
   readonly nodes: (FakeEl | FakeText)[] = [];
   parentElement: FakeEl | null = null;
   private text = "";
@@ -128,7 +129,12 @@ class FakeEl {
     this.parentElement = null;
   }
   setAttribute() {}
-  toggleAttribute() { return true; }
+  toggleAttribute(name: string, force?: boolean) {
+    const on = force ?? !this.toggled.has(name);
+    if (on) this.toggled.add(name);
+    else this.toggled.delete(name);
+    return on;
+  }
   closest() { return null; }
 }
 
@@ -226,7 +232,7 @@ test("범례 머리줄의 정규장 배지는 setHead의 regularHoursOnly에 따
   legend.dispose();
 });
 
-test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 걸고 해제한다", () => {
+test("setTopRowMaxRight는 showLegend 여부와 무관하게 머리줄에 maxWidth를 걸고 범례를 꺼도 종목명·주기는 유지한다", () => {
   vi.stubGlobal("document", {
     createElement: (tag: string) => new FakeEl(tag),
     createTextNode: (text: string) => new FakeText(text),
@@ -245,29 +251,38 @@ test("setTopRowMaxRight는 showLegend 여부에 따라 윗줄에만 maxWidth를 
     applyTier: () => {},
   });
   const head = (legend.root as unknown as FakeEl).children[0]!;
-  const ohlcLine = (legend.body as unknown as FakeEl).children[0]!;
+  const sub = head.children.find((child) => "legendSub" in child.dataset)!;
+  const period = head.children.find((child) => "legendPeriod" in child.dataset)!;
+  const priceRow = head.children.find((child) => "priceRow" in child.dataset)!;
+
+  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  legend.show({ bar: bar({}), prev: null, isCurrent: false, isIndex: false, period: "D", stalledAt: null });
 
   legend.setTopRowMaxRight(320.8);
   expect(head.style.maxWidth).toBe("300px");
-  expect(ohlcLine.style.maxWidth ?? "").toBe("");
 
   legend.setLeftAxisWidth(60);
   expect(head.style.maxWidth).toBe("244px");
 
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
-  expect(head.style.maxWidth).toBe("");
-  expect(ohlcLine.style.maxWidth).toBe("244px");
+  expect(head.hidden).toBe(false);
+  expect(period.hidden).toBe(false);
+  expect(sub.hidden).toBe(true);
+  expect(priceRow.hidden).toBe(true);
+  expect((legend.body as unknown as FakeEl).hidden).toBe(true);
+  expect(head.style.maxWidth).toBe("244px");
 
   legend.setDisplay({ showLegend: true, showOhlcChange: false });
+  expect(sub.hidden).toBe(false);
+  expect(priceRow.hidden).toBe(false);
+  expect((legend.body as unknown as FakeEl).hidden).toBe(false);
   expect(head.style.maxWidth).toBe("244px");
-  expect(ohlcLine.style.maxWidth).toBe("");
 
   legend.setTopRowMaxRight(40);
   expect(head.style.maxWidth).toBe("48px");
 
   legend.setTopRowMaxRight(null);
   expect(head.style.maxWidth).toBe("");
-  expect(ohlcLine.style.maxWidth).toBe("");
   legend.dispose();
 });
 
@@ -276,8 +291,26 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   class RectFakeEl extends FakeEl {
     inert = false;
     constructor(tag: string, private width = 0) { super(tag); }
-    cloneNode() { return new RectFakeEl(this.tagName, this.width); }
-    querySelector() { return null; }
+    cloneNode(deep?: boolean): RectFakeEl {
+      const copy = new RectFakeEl(this.tagName, this.width);
+      copy.className = this.className;
+      Object.assign(copy.dataset, this.dataset);
+      if (deep) {
+        for (const node of this.nodes) {
+          copy.append(node instanceof FakeText ? new FakeText(node.data) : (node as RectFakeEl).cloneNode(true));
+        }
+      }
+      return copy;
+    }
+    querySelector(selector: string): RectFakeEl | null {
+      const attr = /^\[data-([a-z-]+)\]$/.exec(selector);
+      if (!attr) return null;
+      const key = attr[1]!.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      for (const node of this.querySelectorAll()) {
+        if (key in node.dataset) return node;
+      }
+      return null;
+    }
     querySelectorAll(): RectFakeEl[] {
       const out: RectFakeEl[] = [];
       for (const child of this.children) {
@@ -320,5 +353,19 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
 
   expect(projectedTiers).toEqual(["compact", "minimal"]);
   expect(applied).toEqual(["minimal"]);
+  expect(legend.symbolAnchor.dataset.chartControl).toBe("");
+
+  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  const editWrap = new RectFakeEl("span", 140);
+  editWrap.dataset.inlineSymbolEditing = "";
+  editWrap.append(new RectFakeEl("input", 140));
+  (legend.symbolAnchor as unknown as RectFakeEl).append(editWrap);
+
+  legend.setDisplay({ showLegend: false, showOhlcChange: false });
+  const projection = (legend as unknown as { projection(): { root: RectFakeEl } }).projection();
+  expect(projection.root.toggled.has("data-bare")).toBe(true);
+  expect(projection.root.querySelector("[data-inline-symbol-editing]")).toBeNull();
+  expect(projection.root.querySelectorAll().some((node) => node.tagName === "input")).toBe(false);
+  expect(projection.root.textContent).toContain("삼성전자");
   legend.dispose();
 });

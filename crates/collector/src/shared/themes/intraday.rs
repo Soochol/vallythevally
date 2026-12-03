@@ -4,7 +4,7 @@ use server::kiwoom::rest::Priority;
 use server::kiwoom_themes::fetch_theme_list;
 use server::shared_data::{Broker, DataKind, Header, IntradayThemesBody, SourceKey, write_snapshot};
 
-use super::super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
     Some(time) => time,
@@ -41,14 +41,14 @@ impl SharedJob for IntradayThemesJob {
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else {
+            let Some(kiwoom) = call.market.kiwoom() else {
                 return Err(JobError("intraday_themes는 키움 키만 받습니다".to_owned()));
             };
             if !call.slice.owns(0) {
                 return Ok(());
             }
             let now = call.clock.now();
-            let list = fetch_theme_list(rest, 1, Priority::Background, now)
+            let list = fetch_theme_list(&kiwoom, 1, Priority::Background, now)
                 .await
                 .map_err(|reason| JobError(format!("장중 키움 테마 목록을 받지 못했습니다: {reason:?}")))?;
             let written_at = call.clock.now().unix();

@@ -5,10 +5,10 @@ use futures::future::BoxFuture;
 
 use crate::api::{self, Market};
 use crate::kiwoom::api::{AllIndices, IndexDailyChart, InstitutionForeignStreak, ListedMarket, MarketRequest, ProgramTrendByDay, ProgramTrendByMinute, SectorInvestorNet, StockForeignHoldings, StockInvestorNetShares, StockProgramDaily};
-use crate::kiwoom::rest::{Access, ContKey, KiwoomRest};
+use crate::kiwoom::market_source::KiwoomPages;
 use crate::kiwoom::wire::{DayPage, IndexBreadthRow, InstitutionForeignStreakRow, ProgramNetMillionWon, StreakColumns, index_trade_days};
 use crate::market_source::{
-    DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit,
+    Cursor, DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, KiwoomHandle, MarketIndexSnapshot, MergeScope, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, ProgramSplit,
     SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay, VolatilityLevel, protocol,
 };
 
@@ -38,21 +38,21 @@ fn count(n: u64) -> u32 {
 }
 
 #[derive(Clone)]
-pub struct KiwoomOverview {
-    handle: KiwoomHandle,
+pub struct KiwoomOverview<P = KiwoomHandle> {
+    pages: P,
 }
 
-impl KiwoomOverview {
-    pub fn new(handle: KiwoomHandle) -> Self {
-        KiwoomOverview { handle }
+impl<P: KiwoomPages> KiwoomOverview<P> {
+    pub fn new(pages: P) -> Self {
+        KiwoomOverview { pages }
     }
 
-    fn rest(&self) -> Result<KiwoomRest, SourceError> {
-        Ok(self.handle.rest()?)
-    }
-
-    async fn ask<R: MarketRequest>(&self, request: &R, priority: Priority) -> Result<R::Response, SourceError> {
-        Ok(self.rest()?.call(request, None, priority, MergeScope::default()).await?.body)
+    async fn ask<R>(&self, request: &R, priority: Priority) -> Result<R::Response, SourceError>
+    where
+        R: MarketRequest,
+        R::Response: Send,
+    {
+        Ok(self.pages.page(request, None, priority, MergeScope::default()).await.map_err(Into::into)?.body)
     }
 
     async fn whole_market_flow(&self, market: Market, day: KstDate, priority: Priority) -> Result<Option<crate::kiwoom::wire::SectorInvestorRow>, SourceError> {
@@ -94,7 +94,7 @@ fn streak_row(row: InstitutionForeignStreakRow) -> StreakRow {
     StreakRow { code: row.code, name: row.name, foreign: streak_column(row.foreign), institution: streak_column(row.institution), period_change_rate: row.period_change_rate }
 }
 
-impl OverviewSource for KiwoomOverview {
+impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
     fn broker(&self) -> crate::api::Broker {
         crate::api::Broker::Kiwoom
     }
@@ -104,7 +104,7 @@ impl OverviewSource for KiwoomOverview {
     }
 
     fn is_open(&self) -> bool {
-        self.handle.rest().is_ok_and(|rest| rest.access() == Access::Open)
+        self.pages.accepts_requests()
     }
 
     fn index(&self, market: Market, priority: Priority) -> BoxFuture<'_, Result<MarketIndexSnapshot, SourceError>> {
@@ -234,20 +234,19 @@ impl OverviewSource for KiwoomOverview {
     }
 }
 
-impl KiwoomOverview {
+impl<P: KiwoomPages> KiwoomOverview<P> {
     async fn walk<R>(&self, req: &R, code: StockCode, range: DayRange, priority: Priority) -> Result<api::DayHistory<<R::Response as DayPage>::Day>, SourceError>
     where
         R: MarketRequest,
-        R::Response: DayPage,
+        R::Response: DayPage + Send,
     {
-        let rest = self.rest()?;
         let (mut days, mut skipped, mut undated) = (Vec::new(), Vec::new(), Vec::new());
         let mut undated_pages = Vec::new();
         let mut seen_keys = HashSet::new();
         let mut reached: Option<KstDate> = None;
-        let mut cont: Option<ContKey> = None;
+        let mut cont: Option<Cursor> = None;
         loop {
-            let page = rest.call(req, cont.as_ref(), priority, MergeScope::default()).await?;
+            let page = self.pages.page(req, cont.clone(), priority, MergeScope::default()).await.map_err(Into::into)?;
             if undated_pages.contains(&page.body) {
                 tracing::warn!(api_id = R::API_ID.as_str(), code = code.as_str(), "키움 연속조회가 날짜 없는 페이지를 반복해 여기서 멈춥니다");
                 break;

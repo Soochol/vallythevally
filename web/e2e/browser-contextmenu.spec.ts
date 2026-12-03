@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { cell, expect, SEARCH_BUTTON_TITLE, test, windowTab } from "./harness";
+import { cell, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -166,15 +166,6 @@ test("기존 커스텀 컨텍스트 메뉴는 전역 차단 아래에서도 정�
   await watchMenu.getByRole("menuitem", { name: /^맨 위로/ }).click();
   await expect(watchMenu).toBeHidden();
   await expect.poll(() => watchPanel.locator("li[data-code]").evaluateAll((rows) => rows.map((el) => el.getAttribute("data-code")))).toEqual(["086520", "005930"]);
-
-  const dockGroups = page.locator("[data-dock-group]");
-  const initialGroupCount = await dockGroups.count();
-  await windowTab(page, "관심종목").click({ button: "right" });
-  const dockMenu = page.getByRole("menu", { name: "창 배치" });
-  await expect(dockMenu).toBeVisible();
-  await dockMenu.getByRole("menuitem", { name: "아래에 나눠 놓기", exact: true }).click();
-  await expect(dockMenu).toBeHidden();
-  await expect(dockGroups).toHaveCount(initialGroupCount + 1);
 
   const chartBox = await cell(page).boundingBox();
   if (!chartBox) throw new Error("차트 영역이 없습니다");

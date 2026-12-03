@@ -4,12 +4,14 @@ mod postgres;
 use crate::config::CellPlan;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
+use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
+use contract::vault_blob::{VaultBlob, VaultBlobView};
 
 pub use memory::MemoryStore;
 pub use postgres::PgStore;
@@ -51,6 +53,26 @@ pub struct SessionRecord {
     pub provider: LoginProvider,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignatureMark {
+    Ticket,
+    Vault,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultBlobWrite {
+    Written,
+    Conflict(Option<VaultBlobView>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredLease {
+    pub device_key: DeviceKeyFingerprint,
+    pub envelope: String,
+    pub expires_at_ms: i64,
+    pub granted_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,8 +190,68 @@ impl Store {
         dispatch!(self.bind_device_key(session, key))
     }
 
-    pub async fn advance_ticket_mark(&self, session: &str, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.advance_ticket_mark(session, signed_at_ms))
+    pub async fn register_device_key(&self, account: AccountId, key: DevicePublicKey, at_ms: i64) -> Result<(), sqlx::Error> {
+        dispatch!(self.register_device_key(account, key, at_ms))
+    }
+
+    pub async fn device_key(&self, account: AccountId, fingerprint: DeviceKeyFingerprint) -> Result<Option<DevicePublicKey>, sqlx::Error> {
+        dispatch!(self.device_key(account, fingerprint))
+    }
+
+    pub async fn put_lease(&self, account: AccountId, lease: StoredLease) -> Result<(), sqlx::Error> {
+        dispatch!(self.put_lease(account, lease))
+    }
+
+    pub async fn vault_blob(&self, account: AccountId) -> Result<Option<VaultBlobView>, sqlx::Error> {
+        dispatch!(self.vault_blob(account))
+    }
+
+    pub async fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: VaultBlob, at_ms: i64) -> Result<VaultBlobWrite, sqlx::Error> {
+        dispatch!(self.put_vault_blob(account, read_version, blob, at_ms))
+    }
+
+    pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
+        dispatch!(self.delete_vault_blob(account, read_version))
+    }
+
+    pub async fn vault_blob_rows(&self) -> Result<i64, sqlx::Error> {
+        dispatch!(self.vault_blob_rows())
+    }
+
+    pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
+        dispatch!(self.lease(account))
+    }
+
+    pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
+        dispatch!(self.delete_lease(account))
+    }
+
+    pub async fn record_accumulate_run(&self, account: AccountId, record: AccumulateRunRecord) -> Result<bool, sqlx::Error> {
+        dispatch!(self.record_accumulate_run(account, record))
+    }
+
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+        dispatch!(self.accumulate_claim(account, rule_id, run_date))
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
+        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, plan, stale, at_ms))
+    }
+
+    pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        dispatch!(self.accumulate_run_recorded(account, rule_id, run_date))
+    }
+
+    pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
+        dispatch!(self.accumulate_runs(account, limit))
+    }
+
+    pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
+        dispatch!(self.documents_of_kind(kind))
+    }
+
+    pub async fn advance_mark(&self, session: &str, mark: SignatureMark, signed_at_ms: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.advance_mark(session, mark, signed_at_ms))
     }
 
     pub async fn revoke_session(&self, session: &str) -> Result<(), sqlx::Error> {
@@ -178,6 +260,10 @@ impl Store {
 
     pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
         dispatch!(self.delete_account(account))
+    }
+
+    pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {
+        dispatch!(self.assigned_cell(account))
     }
 
     pub async fn assign_cell(&self, account: AccountId, plan: CellPlan) -> Result<CellSlot, sqlx::Error> {

@@ -2945,6 +2945,7 @@ pub enum Condition {
     Change { period: ScreenPeriod, recent_bars: RecentBars, back: u32, min_pct: Bound, max_pct: Bound },
     NearExtreme { period: ScreenPeriod, recent_bars: RecentBars, extreme: Extreme, n: u32, within_pct: f64 },
     Surge { period: ScreenPeriod, recent_bars: RecentBars, field: SurgeField, n: u32, times: f64 },
+    VolumePercent { period: ScreenPeriod, recent_bars: RecentBars, min_pct: f64 },
     MaPosition { period: ScreenPeriod, recent_bars: RecentBars, field: PriceField, method: indicators::MaMethod, length: u16, side: Side },
     MaAlignment { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, lengths: Vec<u16>, order: MaOrder },
     MaCross { period: ScreenPeriod, recent_bars: RecentBars, method: indicators::MaMethod, fast: Option<u16>, slow: u16, direction: Direction },
@@ -4274,7 +4275,8 @@ mod tests {
                                                        "test": {"kind": "cloud", "side": "above"}},
                                                       {"kind": "macd", "period": "D", "recentBars": 3, "fast": 12, "slow": 26, "signal": 9,
                                                        "test": {"kind": "zero_breakout", "direction": "down"}},
-                                                      {"kind": "market_cap", "min": 300_000_000_000.0, "max": null}]}],
+                                                      {"kind": "market_cap", "min": 300_000_000_000.0, "max": null},
+                                                      {"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}]}],
                           "revision": 1_794_152_040_123_i64});
         let screens: Screens = serde_json::from_value(sent.clone()).unwrap();
         let screen = &screens.screens[0];
@@ -4282,6 +4284,7 @@ mod tests {
         assert_eq!(screen.conditions[0], Condition::NewHigh { period: ScreenPeriod::Week, recent_bars: RecentBars::try_from(5).unwrap(), field: BarField::TradedValue, n: 200 });
         assert_eq!(screen.conditions[1], Condition::Change { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), back: 20, min_pct: Bound(Some(30.0)), max_pct: Bound(None) });
         assert_eq!(screen.conditions[4], Condition::MarketCap { min: Bound(Some(300_000_000_000.0)), max: Bound(None) });
+        assert_eq!(screen.conditions[5], Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars: RecentBars::try_from(1).unwrap(), min_pct: 200.0 });
         assert_eq!(serde_json::to_value(&screens).unwrap(), sent);
 
         let day = |y, m, d| KstDate(domain::KstDate::new(y, m, d).unwrap());

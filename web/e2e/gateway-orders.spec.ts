@@ -1,6 +1,6 @@
 import type { Request } from "@playwright/test";
 import { FakeGateway, GATEWAY_TARGET, showGatewayMeta, showVaultMeta } from "./fixtures/gateway";
-import { cell, expect, test as base, windowTabs } from "./harness";
+import { activateWindow, cell, chartOf, expect, test as base } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, status, win } from "./order-window";
 
 const test = base.extend<{ gateway: FakeGateway; legacyTrading: Request[] }>({
@@ -45,7 +45,7 @@ test("탭 두 개가 게이트웨이 계좌 WSS 하나와 입장권 하나를 �
   await second.setViewportSize({ width: 1440, height: 1500 });
   await second.goto("/");
   await expect(cell(second)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(second).getByRole("tab", { name: /^호가주문/ }).click();
+  await activateWindow(second, "호가주문");
   await expect(win(second)).toBeVisible();
   const before = gateway.calls("open_orders").length;
   await expect.poll(() => gateway.calls("open_orders").length).toBeGreaterThan(before);
@@ -103,4 +103,14 @@ test("게이트웨이 모드의 설정 화면에서 계좌 끝자리를 확인�
   await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
   expect(gateway.calls("order_switch").map((call) => call.switch.enabled)).toEqual([true]);
   expect(gateway.orderSwitch).toBe(true);
+});
+
+test("운영자 키로 봉을 받지 못하면 게이트웨이 내 키로 받아 차트를 그린다", async ({ page, scenario, gateway }) => {
+  const day = 86_400;
+  const start = Math.floor(Date.parse("2025-11-24T00:00:00+09:00") / 1000);
+  gateway.bars = [0, 1, 2].map((offset) => ({ t: start + offset * day, openCenti: 7_000_000, highCenti: 7_200_000, lowCenti: 6_900_000, closeCenti: 7_100_000, volume: 1000 }));
+  scenario.on((url) => url.pathname === "/api/bars", () => ({ status: 503, body: { error: { code: "kiwoom_unavailable", message: "운영자 키 없음", reason: null, retryAt: null, manualActionRequired: false } } }));
+  await page.goto("/?symbol=086520");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "3");
+  expect(gateway.calls("bars")[0]).toMatchObject({ type: "bars", symbol: "086520", venue: "combined", cursor: null });
 });

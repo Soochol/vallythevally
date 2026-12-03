@@ -4,6 +4,8 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
+import type { WindowId } from "../../layout/kinds";
+import { InlineSymbolInput } from "./InlineSymbolInput";
 import { SymbolHead } from "./SymbolHead";
 
 export function useDayQuote(code: SymbolCode, venue: Venue, enabled = true) {
@@ -22,6 +24,7 @@ export function useDayQuote(code: SymbolCode, venue: Venue, enabled = true) {
 }
 
 interface Props {
+  readonly windowId: WindowId;
   readonly code: SymbolCode;
   readonly venue: Venue;
   readonly lastPrice?: number | null;
@@ -30,17 +33,17 @@ interface Props {
   readonly trailing?: ReactNode;
 }
 
-export function MarketSymbolName({ code }: { readonly code: SymbolCode }) {
+export function MarketSymbolName({ windowId, code }: { readonly windowId: WindowId; readonly code: SymbolCode }) {
   const info = useSymbolInfo(code).data;
   const name = info?.name ?? null;
-  return <b className="mw-head-name" data-testid="market-symbol-name" title={name ?? undefined}>{name ?? code}</b>;
+  return <InlineSymbolInput windowId={windowId} code={code} name={name} className="mw-head-name" testId="market-symbol-name" />;
 }
 
-export function MarketHead({ code, venue, lastPrice, previousClose, nxtBadge = false, trailing }: Props) {
+export function MarketHead({ windowId, code, venue, lastPrice, previousClose, nxtBadge = false, trailing }: Props) {
   const info = useSymbolInfo(code).data;
   const quote = useDayQuote(code, venue);
   return (
-    <SymbolHead code={code} name={info?.name ?? null} lastPrice={lastPrice ?? quote.price} previousClose={previousClose ?? quote.previousClose}
+    <SymbolHead windowId={windowId} code={code} name={info?.name ?? null} lastPrice={lastPrice ?? quote.price} previousClose={previousClose ?? quote.previousClose}
       nxtTraded={nxtBadge && info?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
   );
 }

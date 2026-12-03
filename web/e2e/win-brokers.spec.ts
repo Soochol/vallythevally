@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, SEARCH_BUTTON_TITLE, test, windowTabs, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -97,7 +97,8 @@ async function openBrokersWindow(page: Page, scenario: Scenario) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
-  await expect(windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ })).toHaveCount(1);
+  await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
+  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
 }
 
 async function openBrokers(page: Page, scenario: Scenario) {
@@ -149,6 +150,7 @@ test("카드 모양 단추로 막대와 숫자를 바꾸고 창을 다시 열어
   await expect(window_(page).getByTestId("broker-numbers")).toHaveCount(4);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", cards: "numbers" });
   await page.reload();
+  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
   await expect(window_(page).getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "숫자", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -201,7 +203,7 @@ test("통합 표시와 스냅샷 안내 문구가 없다", async ({ page, scenar
   send(scenario, FIRST);
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(3);
   await pickDesktopVenue(page, "KRX");
-  const tab = windowTabs(page).getByRole("tab", { name: /^거래원 입체분석/ });
+  const tab = windowHeader(page, "거래원 입체분석");
   await expect(tab).toHaveCount(1);
   await expect(tab.locator(".mw-integrated")).toHaveCount(0);
   await expect(window_(page).locator(".mw-integrated")).toHaveCount(0);

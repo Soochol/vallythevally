@@ -5,10 +5,9 @@ use std::sync::{Arc, Mutex};
 use domain::{KstDate, KstTime, TimeOfDay, Venue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use server::kiwoom::rest::KiwoomRest;
 use server::shared_data::{Broker, DataKind, snapshot_kind};
 
-use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, SharedJob};
 use crate::universe::{ListedStock, listing_path, read_listing_upto};
 
 mod fetch;
@@ -136,13 +135,13 @@ impl SnapshotJob {
         Ok(stocks)
     }
 
-    async fn one_tick(&self, rest: &KiwoomRest, call: &JobCall<'_>) -> Result<(), JobError> {
+    async fn one_tick(&self, kiwoom: KiwoomLink<'_>, call: &JobCall<'_>) -> Result<(), JobError> {
         let options = options_of(call.options).map_err(JobError)?;
         let tick = tick_after(call.clock.now(), call.observation_date);
         call.clock.sleep_until(tick.at).await;
         let listed = self.listed_on(call.shared_dir, call.observation_date)?;
         let units = fetch::units_of(&listed, &options.venues);
-        let part = fetch::fetch_slice(rest, &units, &options.venues, call.slice, tick, call.key, call.clock).await.map_err(JobError)?;
+        let part = fetch::fetch_slice(kiwoom, &units, &options.venues, call.slice, tick, call.key, call.clock).await.map_err(JobError)?;
         parts::publish(call.shared_dir, call.observation_date, part, call.clock.now()).map_err(|error| JobError(format!("공용 자료를 쓰지 못했습니다: {error}")))
     }
 }
@@ -162,8 +161,8 @@ impl SharedJob for SnapshotJob {
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else { return Err(JobError("snapshot은 키움 키만 받습니다".to_owned())) };
-            let outcome = self.one_tick(rest, &call).await;
+            let Some(kiwoom) = call.market.kiwoom() else { return Err(JobError("snapshot은 키움 키만 받습니다".to_owned())) };
+            let outcome = self.one_tick(kiwoom, &call).await;
             if let Err(error) = &outcome {
                 self.failures.fetch_add(1, Ordering::SeqCst);
                 tracing::warn!(key = %call.key, %error, "오늘 시세 스냅샷 판을 만들지 못했습니다. 이전 판을 둡니다");

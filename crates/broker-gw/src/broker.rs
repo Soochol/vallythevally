@@ -36,6 +36,11 @@ pub trait AccountPort: Send + Sync {
         async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
     }
 
+    fn kiwoom_chart(&self, api: server::kiwoom::api::ApiId, token: &SecretText, body: &str, next: Option<&str>) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
+        let _ = (api, token, body, next);
+        async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }
+    }
+
     fn kis_call(&self, api: server::trading::KisTradingApiId, credentials: crate::live::KisCredentials<'_>, query: Vec<(&'static str, String)>, next_page: bool) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
         let _ = (api, credentials, query, next_page);
         async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }

@@ -213,6 +213,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_WATCHDOG_INTERVAL_SECS",
     "VALLY_WATCHDOG_DUMP_DIR",
     DUCKDB_THREADS_ENV,
+    "VALLY_HTTP_SLOW_MS",
 ];
 
 #[derive(Debug, Clone)]
@@ -264,6 +265,7 @@ pub struct Config {
     pub assist: crate::script_assist::AssistSettings,
     pub watchdog: Option<crate::watchdog::WatchdogConfig>,
     pub duckdb_threads: usize,
+    pub http_log: crate::http_log::HttpLogConfig,
 }
 
 fn hoga_data_dir(vars: &BTreeMap<String, String>) -> Result<Option<PathBuf>, ConfigError> {
@@ -376,6 +378,23 @@ fn watchdog_config(vars: &BTreeMap<String, String>, db_path: &Path) -> Result<Op
     timeout
         .map(|timeout| crate::watchdog::WatchdogConfig::new(interval, timeout, dump_dir).map_err(|err| ConfigError(err.to_string())))
         .transpose()
+}
+
+fn http_log_config(vars: &BTreeMap<String, String>) -> Result<crate::http_log::HttpLogConfig, ConfigError> {
+    match vars.get("VALLY_HTTP_SLOW_MS").filter(|v| !v.is_empty()) {
+        None => Ok(crate::http_log::HttpLogConfig::default()),
+        Some(s) => s
+            .parse::<u64>()
+            .ok()
+            .and_then(|ms| crate::http_log::HttpLogConfig::from_millis(ms).ok())
+            .ok_or_else(|| {
+                ConfigError(format!(
+                    "VALLY_HTTP_SLOW_MS는 {}~{} 정수입니다: {s}",
+                    crate::http_log::MIN_SLOW_THRESHOLD_MS,
+                    crate::http_log::MAX_SLOW_THRESHOLD_MS
+                ))
+            }),
+    }
 }
 
 const RETIRED_FINANCIAL_KEYS: &[&str] = &["OPENDART_API_KEY", "VALLY_FINANCIAL_AUTOMATIC", "VALLY_DART_BASE_URL", "VALLY_KIND_BASE_URL"];
@@ -517,6 +536,7 @@ impl Config {
         let hoga_data_dir = hoga_data_dir(&vars)?;
         let hoga_archive_dir = hoga_archive_dir(&vars)?;
         let watchdog = watchdog_config(&vars, &db_path)?;
+        let http_log = http_log_config(&vars)?;
         let public = crate::public::settings::PublicSettings::from_vars(crate::public::settings::Inputs { vars: &vars, operator_bind: bind.socket_addr(), mock, connector_mode: account_server_url.is_some(), default_account_db: db_path.with_file_name("public-accounts.db") })?;
         if public.is_some() && shared_data.is_none() {
             return Err(ConfigError("공개 리스너(VALLY_PUBLIC_BIND, VALLY_PUBLIC_ORIGIN)를 켜면 VALLY_SHARED_DATA_DIR도 적어야 합니다. 공개 요청은 공용 자료 폴더에서만 읽고 키움을 부르지 않습니다".into()));
@@ -592,6 +612,7 @@ impl Config {
             assist,
             watchdog,
             duckdb_threads: duckdb_threads(&vars)?,
+            http_log,
         };
         let mut config = config;
         config.kis_token_path = match vars.get("VALLY_KIS_TOKEN_PATH") {
@@ -1738,6 +1759,42 @@ mod tests {
             bad.insert("VALLY_DUCKDB_THREADS".into(), invalid.into());
             let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(invalid);
             assert!(err.0.contains("VALLY_DUCKDB_THREADS"), "{invalid}: {}", err.0);
+        }
+    }
+
+    #[test]
+    fn http_log_settings_default_override_and_validate_without_unknown_key_warnings() {
+        let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
+        let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.http_log, crate::http_log::HttpLogConfig::default());
+
+        let mut empty = vars(&REAL);
+        empty.insert("VALLY_HTTP_SLOW_MS".into(), String::new());
+        let (config, warnings) = Config::from_vars(file.clone(), empty, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.http_log, crate::http_log::HttpLogConfig::default());
+
+        let mut custom = vars(&REAL);
+        custom.insert("VALLY_HTTP_SLOW_MS".into(), "250".into());
+        let (config, warnings) = Config::from_vars(file.clone(), custom, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.http_log.slow_threshold(), Duration::from_millis(250));
+
+        let max_ms = crate::http_log::MAX_SLOW_THRESHOLD_MS.to_string();
+        let mut at_max = vars(&REAL);
+        at_max.insert("VALLY_HTTP_SLOW_MS".into(), max_ms);
+        let (config, warnings) = Config::from_vars(file.clone(), at_max, lock, token, key, account).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.http_log.slow_threshold(), Duration::from_millis(crate::http_log::MAX_SLOW_THRESHOLD_MS));
+
+        let over_max = (crate::http_log::MAX_SLOW_THRESHOLD_MS + 1).to_string();
+        let u64_max = u64::MAX.to_string();
+        for invalid in ["0", "-1", "abc", " 100 ", over_max.as_str(), u64_max.as_str()] {
+            let mut bad = vars(&REAL);
+            bad.insert("VALLY_HTTP_SLOW_MS".into(), invalid.into());
+            let err = Config::from_vars(file.clone(), bad, lock, token, key, account).expect_err(invalid);
+            assert!(err.0.contains("VALLY_HTTP_SLOW_MS"), "{invalid}: {}", err.0);
         }
     }
 }

@@ -1,4 +1,3 @@
-use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -16,7 +15,7 @@ use server::kiwoom::rest::{KiwoomError, KiwoomRest};
 use server::kiwoom::transport::{ReqwestTransport, Transport};
 use server::kiwoom::wire::TokenResponse;
 use server::shared_data::Broker;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
@@ -26,10 +25,10 @@ use super::runner::{JobLoop, LoopStats};
 use super::usage::UsagePoller;
 use super::JobName;
 use crate::args::{ArgSpec, Arguments};
-use crate::collect::child::{ParentWatch, die_with_parent, read_commands, write_events};
+use crate::collect::child::{Linked, guard_parent, run_linked};
 use crate::collect::config::process_variables;
-use crate::collect::link::{Commands, Events, Incoming};
-use crate::collect::start::{forward_termination_signals, init_logging};
+use crate::collect::link::{Commands, Events};
+use crate::collect::start::init_logging;
 use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, SessionState};
 use crate::supervise::{kis_base_url, rest_base_url};
 
@@ -250,16 +249,8 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     let data_dir = arguments.data_dir();
     let shared_dir = arguments.value("shared").map_or_else(|| data_dir.join("shared"), PathBuf::from);
     init_logging();
-    match die_with_parent() {
-        Ok(ParentWatch::Armed) => {}
-        Ok(ParentWatch::ParentGone) => {
-            eprintln!("shared: 데몬이 이미 끝났습니다. 시작하지 않고 끝납니다");
-            return ExitCode::SUCCESS;
-        }
-        Err(error) => {
-            eprintln!("shared: 부모 종료 신호를 걸지 못했습니다: {error}");
-            return ExitCode::FAILURE;
-        }
+    if let Some(code) = guard_parent("shared") {
+        return code;
     }
     let process = process_variables();
     let rest_url = match rest_base_url(&process) {
@@ -282,22 +273,8 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     } else {
         None
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
-        Ok(runtime) => runtime,
-        Err(error) => return fail(format_args!("실행 환경을 만들지 못했습니다: {error}")),
-    };
-    let (event_sink, event_source) = std::sync::mpsc::channel();
-    let writer = std::thread::spawn(move || write_events(event_source, io::stdout().lock()));
-    let events = Events::to(event_sink);
-    let (command_sink, commands): (mpsc::UnboundedSender<Incoming>, Commands) = mpsc::unbounded_channel();
-    std::thread::spawn(move || read_commands(io::stdin().lock(), &command_sink));
-    let (stop, shutdown) = watch::channel(false);
-    runtime.block_on(async {
-        tokio::spawn(forward_termination_signals(stop));
-        run_shared(SharedParts { key, broker, shared_dir, transport: Arc::new(transport), kis_transport, clock: Clock::system(), total_per_second, commands, events: events.clone(), shutdown }).await;
-    });
-    drop(events);
-    runtime.shutdown_background();
-    let _ = writer.join();
-    ExitCode::SUCCESS
+    run_linked("shared", |Linked { commands, events, shutdown }| async move {
+        run_shared(SharedParts { key, broker, shared_dir, transport: Arc::new(transport), kis_transport, clock: Clock::system(), total_per_second, commands, events, shutdown }).await;
+        ExitCode::SUCCESS
+    })
 }

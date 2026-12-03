@@ -5,6 +5,7 @@ use contract::Broker;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse};
 use serde::de::DeserializeOwned;
+use server::kiwoom::api::ApiId;
 use server::trading::{KisTradingApiId, TradingApiId};
 
 use crate::account::{self, KisBalancePage, KisOpenOrdersPage, KiwoomAccountNumber, KiwoomBalancePage, KiwoomOpenOrdersPage, Unreadable};
@@ -32,6 +33,112 @@ enum Query {
     OpenOrders,
     BuyingPower { symbol: contract::SymbolCode, price: u32 },
     Fills,
+    FillsRange { from: domain::KstDate, to: domain::KstDate },
+}
+
+fn chart_request(code: domain::StockCode, venue: domain::Venue, period: domain::Period, today: domain::KstDate) -> Option<(ApiId, String)> {
+    use server::kiwoom::api::{DailyChart, MinuteChart, MonthlyChart, WeeklyChart, YearlyChart};
+    let body = |value: Result<String, serde_json::Error>| value.ok();
+    Some(match period {
+        domain::Period::Day => (ApiId::Ka10081, body(serde_json::to_string(&DailyChart::new(code, venue, today)))?),
+        domain::Period::Week => (ApiId::Ka10082, body(serde_json::to_string(&WeeklyChart::new(code, venue, today)))?),
+        domain::Period::Month => (ApiId::Ka10083, body(serde_json::to_string(&MonthlyChart::new(code, venue, today)))?),
+        domain::Period::Year => (ApiId::Ka10094, body(serde_json::to_string(&YearlyChart::new(code, venue, today)))?),
+        domain::Period::Quarter => return None,
+        minute => (ApiId::Ka10080, body(serde_json::to_string(&MinuteChart::new(code, venue, minute, today)?))?),
+    })
+}
+
+fn chart_rows(tr: ApiId, body: &str, period: domain::Period) -> Result<server::kiwoom::wire::ChartRows, Unreadable> {
+    use server::kiwoom::wire::{DailyChartResponse, MinuteChartResponse, MonthlyChartResponse, WeeklyChartResponse, YearlyChartResponse, parse_chart};
+    let shape = |_| Unreadable("키움 봉 응답 형식");
+    match tr {
+        ApiId::Ka10081 => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10082 => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10083 => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(shape)?, period),
+        ApiId::Ka10094 => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(shape)?, period),
+        _ => parse_chart(serde_json::from_str::<MinuteChartResponse>(body).map_err(shape)?, period),
+    }
+    .map_err(|_| Unreadable("키움 봉 값"))
+}
+
+async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbol: &contract::SymbolCode, venue: contract::gateway::BarVenue, period: &str, cursor: Option<&str>) -> Result<GatewayReply, GatewayError> {
+    let code = domain::StockCode::parse(symbol.as_str()).map_err(|_| error(GatewayErrorCode::Unsupported))?;
+    let period = domain::Period::parse(period).map_err(|_| error(GatewayErrorCode::Unsupported))?;
+    let venue = match venue {
+        contract::gateway::BarVenue::Combined => domain::Venue::Combined,
+        contract::gateway::BarVenue::Krx => domain::Venue::Krx,
+        contract::gateway::BarVenue::Nxt => domain::Venue::Nxt,
+    };
+    let today = domain::KstTime::from_unix((call.now)().div_euclid(1000)).kst_date();
+    let (tr, body) = chart_request(code, venue, period, today).ok_or_else(|| error(GatewayErrorCode::Unsupported))?;
+    let route = {
+        let cell = call.cell.lock().expect("셀 잠금");
+        let actor = cell.actor(call.ctx).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
+        actor.key_routes().into_iter().find(|(broker, ..)| *broker == contract::Broker::Kiwoom).map(|(_, _, route, _)| route).ok_or_else(|| error(GatewayErrorCode::Unsupported))?
+    };
+    let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unsupported)) };
+    let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_chart(tr, access_token, &body, cursor)).await?;
+    let rows = chart_rows(tr, &page.body, period).map_err(unreadable)?;
+    let now = domain::KstTime::from_unix((call.now)().div_euclid(1000));
+    let gateway_bar = |bar: &server::kiwoom::wire::KiwoomBar| contract::gateway::GatewayBar { t: bar.bucket.start().unix(), open_centi: bar.ohlcv.open().centi(), high_centi: bar.ohlcv.high().centi(), low_centi: bar.ohlcv.low().centi(), close_centi: bar.ohlcv.close().centi(), volume: bar.ohlcv.volume().0 };
+    let (bars, current, unknown_symbol) = match rows {
+        server::kiwoom::wire::ChartRows::UnknownSymbol => (Vec::new(), None, true),
+        server::kiwoom::wire::ChartRows::Rows(rows) => {
+            let (confirmed, open): (Vec<_>, Vec<_>) = rows.iter().partition(|bar| bar.bucket.is_confirmed_at(now));
+            (confirmed.into_iter().map(gateway_bar).collect(), cursor.is_none().then(|| open.last().map(|bar| gateway_bar(bar))).flatten(), false)
+        }
+    };
+    Ok(GatewayReply::Bars { bars, current, next: page.next, unknown_symbol })
+}
+
+async fn buying_power<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, symbol: &contract::SymbolCode, price: u32) -> Result<contract::gateway::BuyingPower, GatewayError> {
+    match account_query(call, port, target, Query::BuyingPower { symbol: symbol.clone(), price }).await? {
+        GatewayReply::BuyingPower { power } => Ok(power),
+        _ => Err(error(GatewayErrorCode::Unknown)),
+    }
+}
+
+fn amend_extra_won(original: &contract::gateway::OpenOrder, price: u32, quantity: u32) -> u64 {
+    let reserved = match original.price {
+        contract::gateway::OrderPrice::Limit { price } => u64::from(price) * u64::from(original.remaining_quantity),
+        _ => 0,
+    };
+    (u64::from(price) * u64::from(quantity)).saturating_sub(reserved)
+}
+
+pub(crate) async fn within_cash<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, command: &contract::gateway::OrderCommand) -> Result<(), GatewayError> {
+    use contract::gateway::{OrderCommand, OrderPrice, OrderSide};
+    let over = || error(GatewayErrorCode::OverCashLimit);
+    match command {
+        OrderCommand::Place { target, symbol, side: OrderSide::Buy, price, quantity, .. } => {
+            let OrderPrice::Limit { price } = price else { return Err(over()) };
+            let power = buying_power(call, port, target, symbol, *price).await?;
+            if u64::from(*quantity) <= power.cash_quantity { Ok(()) } else { Err(over()) }
+        }
+        OrderCommand::Amend { target, symbol, original_order_no, price, quantity } => {
+            let GatewayReply::OpenOrders { items } = account_query(call, port, target, Query::OpenOrders).await? else { return Err(error(GatewayErrorCode::Unknown)) };
+            let Some(original) = items.iter().find(|open| open.order_no == *original_order_no) else { return Err(error(GatewayErrorCode::BusinessRejected)) };
+            if original.side != OrderSide::Buy {
+                return Ok(());
+            }
+            let OrderPrice::Limit { price } = price else { return Err(over()) };
+            let extra = amend_extra_won(original, *price, *quantity);
+            if extra == 0 {
+                return Ok(());
+            }
+            let power = buying_power(call, port, target, symbol, *price).await?;
+            if extra <= power.cash_won { Ok(()) } else { Err(over()) }
+        }
+        _ => Ok(()),
+    }
+}
+
+fn fill_range(from: &str, to: &str, now_ms: i64) -> Option<(domain::KstDate, domain::KstDate)> {
+    let (from, to) = (domain::KstDate::parse_yyyymmdd(from)?, domain::KstDate::parse_yyyymmdd(to)?);
+    let today = domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
+    let span = to.days_since_epoch() - from.days_since_epoch() + 1;
+    (from <= to && to <= today && span <= contract::gateway::MAX_FILL_RANGE_DAYS).then_some((from, to))
 }
 
 pub(crate) fn error(code: GatewayErrorCode) -> GatewayError {
@@ -77,14 +184,22 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    async fn send<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, mut send: F) -> Result<Page, GatewayError>
+    async fn send<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, send: F) -> Result<Page, GatewayError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<Page, CallFailure>>,
+    {
+        self.send_at(fingerprint, window, Priority::Screen, send).await
+    }
+
+    async fn send_at<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, priority: Priority, mut send: F) -> Result<Page, GatewayError>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Page, CallFailure>>,
     {
         let mut limited = 0u8;
         loop {
-            self.admit(fingerprint, window, Priority::Screen).await?;
+            self.admit(fingerprint, window, priority).await?;
             match send().await {
                 Ok(page) => return Ok(page),
                 Err(CallFailure::RateLimited { allowance }) => {
@@ -225,6 +340,29 @@ async fn kiwoom_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &
             GatewayReply::BuyingPower { power: account::kiwoom_buying_power(&page).map_err(unreadable)? }
         }
         Query::Fills => GatewayReply::Fills { items: account::kiwoom_fills(&kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&account::kst_day_text(now))).await?, now).map_err(unreadable)? },
+        Query::FillsRange { from, to } => {
+            let mut days = Vec::new();
+            let mut day = from;
+            while day <= to {
+                if !matches!(day.weekday(), domain::Weekday::Sat | domain::Weekday::Sun) {
+                    let pages = match kiwoom_pages::<L, P, account::KiwoomFillsPage>(call, port, route, TradingApiId::Kt00007, &account::kiwoom_fills_body(&day.yyyymmdd())).await {
+                        Ok(pages) => pages,
+                        Err(failure) if failure.code == GatewayErrorCode::BusinessRejected => {
+                            tracing::info!(day = %day.yyyymmdd(), "증권사가 이 날의 체결 조회를 거절해 그날을 건너뛴다");
+                            day = day.add_days(1);
+                            continue;
+                        }
+                        Err(failure) => return Err(failure),
+                    };
+                    let items = account::kiwoom_fills(&pages, account::kst_noon_ms(day)).map_err(unreadable)?;
+                    if !items.is_empty() {
+                        days.push(contract::gateway::FillDay { day: day.yyyymmdd(), items });
+                    }
+                }
+                day = day.add_days(1);
+            }
+            GatewayReply::FillsRange { days }
+        }
     };
     Ok(Some(reply))
 }
@@ -239,6 +377,12 @@ async fn kis_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
             let price = price.to_string();
             let fixed = [("PDNO", symbol.as_str()), ("ORD_UNPR", price.as_str()), ("ORD_DVSN", account::KIS_BUYABLE_ORDER_KIND), ("CMA_EVLU_AMT_ICLD_YN", "N"), ("OVRS_ICLD_YN", "N")];
             kis_first::<L, P, account::KisBuyingPage>(call, port, route, KisTradingApiId::Buyable, target, &fixed).await.and_then(|page| account::kis_buying_power(&page).map(|power| GatewayReply::BuyingPower { power }).map_err(unreadable))
+        }
+        Query::FillsRange { from, to } => {
+            let only_day = (from == to).then_some(from);
+            let (from, to) = (from.yyyymmdd(), to.yyyymmdd());
+            let fixed = [("INQR_STRT_DT", from.as_str()), ("INQR_END_DT", to.as_str()), ("SLL_BUY_DVSN_CD", "00"), ("PDNO", ""), ("CCLD_DVSN", "01"), ("INQR_DVSN", "00"), ("INQR_DVSN_3", "00"), ("ORD_GNO_BRNO", ""), ("ODNO", ""), ("INQR_DVSN_1", ""), ("EXCG_ID_DVSN_CD", "ALL")];
+            kis_pages::<L, P, account::KisFillsPage>(call, port, route, KisTradingApiId::DailyFills, target, &fixed).await.and_then(|pages| account::kis_fill_days(&pages, only_day).map(|days| GatewayReply::FillsRange { days }).map_err(unreadable))
         }
         Query::Fills => {
             let today = account::kst_day_text(now);
@@ -383,8 +527,9 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Err(error) => GatewayOutcome::Err { error },
     };
     match &request.call {
-        GatewayCall::Order { order } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order).await) },
+        GatewayCall::Order { order, cash_only } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order, *cash_only).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
+        GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },
         GatewayCall::OrderSwitch { switch } => return GatewayResponse { id, outcome: outcome(crate::order::switch(&call, audit, switch).await) },
         GatewayCall::WatchAccount { target } => {
             let outcome = match watch(&call, port, socket, target).await {
@@ -409,6 +554,10 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         GatewayCall::OpenOrders { target } => Some((target.clone(), Query::OpenOrders)),
         GatewayCall::BuyingPower { target, symbol, price } => Some((target.clone(), Query::BuyingPower { symbol: symbol.clone(), price: *price })),
         GatewayCall::Fills { target } => Some((target.clone(), Query::Fills)),
+        GatewayCall::FillsRange { target, from, to } => match fill_range(from, to, now()) {
+            Some((from, to)) => Some((target.clone(), Query::FillsRange { from, to })),
+            None => return GatewayResponse { id, outcome: GatewayOutcome::Err { error: error(GatewayErrorCode::Unsupported) } },
+        },
         _ => None,
     };
     let Some((target, query)) = query else { return cell.lock().expect("셀 잠금").handle(ctx, request) };

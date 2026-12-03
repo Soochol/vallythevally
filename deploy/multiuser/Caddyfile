@@ -1,0 +1,76 @@
+{
+	email {$TIKK_ACME_EMAIL}
+	admin off
+}
+
+(common) {
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+tikk.trading {
+	import common
+	handle /internal/* {
+		respond 404
+	}
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8790
+	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8790
+	}
+	handle /vault.html {
+		respond 404
+	}
+	handle {
+		root * /opt/tikk/web
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.tikk.trading"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+vault.tikk.trading {
+	import common
+	handle /vault-config.json {
+		root * /etc/tikk/vault
+		file_server
+	}
+	handle /assets/* {
+		root * /opt/tikk/web
+		file_server
+	}
+	handle /vault.html {
+		root * /opt/tikk/web
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+		header Origin-Agent-Cluster "?1"
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
+
+rt.tikk.trading {
+	import common
+	handle /v1/feed {
+		reverse_proxy 127.0.0.1:8792
+	}
+	handle {
+		respond 404
+	}
+}
+
+gw.tikk.trading {
+	import common
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8791
+	}
+}

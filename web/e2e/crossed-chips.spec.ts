@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowTabs } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { type Api, BASE, center, CODE, dragChip, FUNDAMENTAL_FIGURES, openOrder, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi, win, writesTo } from "./order-window";
 
 const rows = (page: Page) => win(page).getByTestId("price-ladder").locator(".mw-lr");
@@ -119,7 +119,8 @@ test.describe("낮은 10호가 창 동시호가", () => {
     await page.setViewportSize({ width: 1440, height: 508 });
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await windowTabs(page).getByRole("tab", { name: /^10호가/ }).click();
+    await activateWindow(page, "10호가");
+    await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.top = "0px"; el.style.height = "422px"; });
     const bookRows = page.getByTestId("book-window").getByTestId("price-ladder").locator(".mw-lr");
     await expect(bookRows).toHaveCount(10);
 

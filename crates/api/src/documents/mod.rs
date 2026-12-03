@@ -12,6 +12,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use contract::accumulate::{AccumulateRuleError, SignedAccumulateRule};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentConflict, DocumentDelete, DocumentKind, DocumentWrite, DrawingPatch, MAX_CHANGES_PAGE, StoredDocument};
 use contract::ticket::AccountId;
 use futures_util::Stream;
@@ -63,6 +64,9 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     let kind = key_of(kind, id)?;
     let (_, session) = state.session(headers).await?;
     let mutation = mutation()?;
+    if let (DocumentKind::AccumulateRules, Mutation::Put { body, .. }) = (kind, &mutation) {
+        verified_rule(state, session.account, id, body).await?;
+    }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
@@ -96,6 +100,16 @@ async fn patch(State(state): Shared, Path((kind, id)): Path<(String, String)>, h
     .await
 }
 
+async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &serde_json::Value) -> Result<(), ApiError> {
+    let signed: SignedAccumulateRule = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
+    let refuse = |error: AccumulateRuleError| ApiError::invalid_request(error.message());
+    if signed.rule.id.as_str() != id {
+        return Err(refuse(AccumulateRuleError::WrongId));
+    }
+    let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(ApiError::device_key_required)?;
+    signed.verify(&key).map_err(refuse)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ChangesQuery {
@@ -125,6 +139,13 @@ struct Feed {
     receiver: broadcast::Receiver<ChangeSignal>,
     pending: VecDeque<DocumentChange>,
     last: i64,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+}
+
+async fn stopping(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    if shutdown.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
 }
 
 impl Feed {
@@ -147,6 +168,9 @@ impl Feed {
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Feed)> {
         loop {
+            if *self.shutdown.borrow() {
+                return None;
+            }
             if let Some(change) = self.pending.pop_front() {
                 if change.seq <= self.last {
                     continue;
@@ -159,6 +183,7 @@ impl Feed {
                 return Some((Ok(event), self));
             }
             let signal = tokio::select! {
+                () = stopping(&mut self.shutdown) => return None,
                 signal = self.receiver.recv() => signal,
                 () = tokio::time::sleep(SESSION_RECHECK) => {
                     if !self.session_alive().await {
@@ -187,7 +212,7 @@ async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers:
     let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let receiver = state.store.subscribe_changes();
-    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0) };
+    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
 }

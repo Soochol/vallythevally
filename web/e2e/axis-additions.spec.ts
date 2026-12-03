@@ -215,7 +215,7 @@ async function openRegressionChart(page: Page) {
   await page.addInitScript(installChartProbe);
   await page.addInitScript(installAxisProbe);
   await page.goto("/");
-  await page.getByRole("tablist", { name: "창 묶음 2" }).hover();
+  await page.locator('[data-window-header="watchlist"]').hover();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
 }

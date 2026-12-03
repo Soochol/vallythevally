@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use domain::{KstDate, SeriesKey, StockCode, Venue};
+use domain::{KstDate, SeriesKey, StockCode, Symbol, Venue};
 use futures::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 
@@ -206,17 +206,19 @@ impl ActiveStream {
 
     pub async fn activate(&self, next: &AttachedStream) {
         {
-            let mut current = self.current.lock().expect("스트림 잠금");
-            if current.id == next.id {
-                return;
-            }
             let wanted = self.wanted.lock().expect("스트림 잠금");
-            current.stream.set_desired(DesiredFeeds::new());
+            let previous = {
+                let mut current = self.current.lock().expect("스트림 잠금");
+                if current.id == next.id {
+                    return;
+                }
+                std::mem::replace(&mut *current, next.clone())
+            };
+            previous.stream.set_desired(DesiredFeeds::new());
             if let Some(venue) = wanted.venue {
                 next.stream.set_venue(venue);
             }
             next.stream.set_desired(wanted.desired.clone());
-            *current = next.clone();
         }
         let mut gate = self.merged.gate.lock().await;
         gate.active = next.id;
@@ -236,18 +238,29 @@ impl ActiveStream {
     pub fn live_seat_rules(self: &Arc<Self>) -> Arc<dyn SeatRules> {
         Arc::new(ActiveSeats(self.clone()))
     }
+
+    fn current_stream(&self) -> Arc<dyn MarketStream> {
+        self.current.lock().expect("스트림 잠금").stream.clone()
+    }
 }
 
 impl MarketStream for ActiveStream {
     fn seat_rules(&self) -> Arc<dyn SeatRules> {
-        self.current.lock().expect("스트림 잠금").stream.seat_rules()
+        self.current_stream().seat_rules()
     }
 
     fn set_desired(&self, desired: DesiredFeeds) {
-        let current = self.current.lock().expect("스트림 잠금");
-        self.wanted.lock().expect("스트림 잠금").desired.clone_from(&desired);
-        current.stream.set_desired(desired.clone());
-        self.desired.send_replace(desired);
+        let mut wanted = self.wanted.lock().expect("스트림 잠금");
+        wanted.desired.clone_from(&desired);
+        let stream = self.current_stream();
+        stream.set_desired(desired.clone());
+        self.desired.send_if_modified(|cur| {
+            let changed = *cur != desired;
+            if changed {
+                *cur = desired;
+            }
+            changed
+        });
     }
 
     fn watch_desired(&self) -> watch::Receiver<DesiredFeeds> {
@@ -255,21 +268,22 @@ impl MarketStream for ActiveStream {
     }
 
     fn set_venue(&self, venue: Venue) {
-        let current = self.current.lock().expect("스트림 잠금");
-        self.wanted.lock().expect("스트림 잠금").venue = Some(venue);
-        current.stream.set_venue(venue);
+        let mut wanted = self.wanted.lock().expect("스트림 잠금");
+        wanted.venue = Some(venue);
+        let stream = self.current_stream();
+        stream.set_venue(venue);
     }
 
     fn vi_history(&self) -> Option<ViHistory> {
-        self.current.lock().expect("스트림 잠금").stream.vi_history()
+        self.current_stream().vi_history()
     }
 
     fn forget_vi_history(&self) {
-        self.current.lock().expect("스트림 잠금").stream.forget_vi_history();
+        self.current_stream().forget_vi_history();
     }
 
     fn restart(&self) {
-        self.current.lock().expect("스트림 잠금").stream.restart();
+        self.current_stream().restart();
     }
 }
 
@@ -286,6 +300,14 @@ impl SeatRules for ActiveSeats {
 
     fn companion(&self, kind: StreamKind) -> Option<StreamKind> {
         self.0.seat_rules().companion(kind)
+    }
+
+    fn own_seats(&self, symbol: Symbol, kind: StreamKind) -> BTreeSet<StreamKind> {
+        self.0.seat_rules().own_seats(symbol, kind)
+    }
+
+    fn seats(&self, desired: &DesiredFeeds) -> usize {
+        self.0.seat_rules().seats(desired)
     }
 }
 
@@ -375,5 +397,219 @@ mod tests {
         active.activate(&first).await;
         assert_eq!(kiwoom.last_desired(), Some(samsung()));
         assert_eq!(drained(&mut merged).await, [StreamEvent::SourceSwitched, StreamEvent::Down { at: clock.now() }, StreamEvent::Live { since: clock.now() }], "되돌아온 키움 스트림은 그사이 Live였다");
+    }
+
+    struct GatedStream {
+        calls: AtomicU64,
+        gate_on_call: u64,
+        seat_rule_reads: AtomicU64,
+        entered: std::sync::mpsc::SyncSender<()>,
+        proceed: Mutex<std::sync::mpsc::Receiver<()>>,
+        watched: watch::Sender<DesiredFeeds>,
+    }
+
+    impl MarketStream for GatedStream {
+        fn seat_rules(&self) -> Arc<dyn SeatRules> {
+            self.seat_rule_reads.fetch_add(1, Ordering::SeqCst);
+            Arc::new(crate::kiwoom::stream::KiwoomSeats)
+        }
+
+        fn set_desired(&self, desired: DesiredFeeds) {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == self.gate_on_call {
+                let _ = self.entered.send(());
+                let _ = self.proceed.lock().unwrap().recv();
+            }
+            self.watched.send_replace(desired);
+        }
+
+        fn watch_desired(&self) -> watch::Receiver<DesiredFeeds> {
+            self.watched.subscribe()
+        }
+    }
+
+    #[tokio::test]
+    async fn set_desired_and_reading_seat_count_from_watch_never_deadlock() {
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 3).unwrap(), 9, 41, 0));
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let (proceed_tx, proceed_rx) = std::sync::mpsc::sync_channel(1);
+        let stream = Arc::new(GatedStream {
+            calls: AtomicU64::new(0),
+            gate_on_call: 1,
+            seat_rule_reads: AtomicU64::new(0),
+            entered: entered_tx,
+            proceed: Mutex::new(proceed_rx),
+            watched: watch::channel(DesiredFeeds::new()).0,
+        });
+        let (_events_tx, events_rx) = mpsc::channel(8);
+        let (active, _merged, _first) = ActiveStream::new(stream, events_rx, clock);
+        let active = Arc::new(active);
+        let feeds = DesiredFeeds::from([(
+            Symbol::parse("005930").unwrap(),
+            BTreeSet::from([StreamKind::Trades, StreamKind::Book(Venue::Krx), StreamKind::AfterHours]),
+        )]);
+        active.set_desired(feeds.clone());
+        let mut registered = active.watch_desired();
+        registered.borrow_and_update();
+        let seat_rules = active.live_seat_rules();
+
+        let (done_writer_tx, done_writer_rx) = std::sync::mpsc::sync_channel(1);
+        let active_for_writer = active.clone();
+        let feeds_for_writer = feeds.clone();
+        std::thread::spawn(move || {
+            active_for_writer.set_desired(feeds_for_writer);
+            let _ = done_writer_tx.send(());
+        });
+
+        entered_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("writer must enter inner set_desired");
+
+        let (done_reader_tx, done_reader_rx) = std::sync::mpsc::sync_channel(1);
+        let registered_for_reader = registered.clone();
+        std::thread::spawn(move || {
+            let guard = registered_for_reader.borrow();
+            let _ = proceed_tx.send(());
+            let seats = seat_rules.seats(&guard);
+            drop(guard);
+            let _ = done_reader_tx.send(seats);
+        });
+
+        let seats = done_reader_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("reader deadlocked while reading seat count under registered watch");
+        done_writer_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("writer deadlocked in ActiveStream::set_desired");
+        assert_eq!(seats, 2);
+        assert!(!registered.has_changed().unwrap());
+    }
+
+    #[tokio::test]
+    async fn set_desired_and_reading_seats_under_inner_watch_never_deadlock_and_own_seats_locks_once() {
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 3).unwrap(), 9, 41, 0));
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let (proceed_tx, proceed_rx) = std::sync::mpsc::sync_channel(1);
+        let stream = Arc::new(GatedStream {
+            calls: AtomicU64::new(0),
+            gate_on_call: 0,
+            seat_rule_reads: AtomicU64::new(0),
+            entered: entered_tx,
+            proceed: Mutex::new(proceed_rx),
+            watched: watch::channel(DesiredFeeds::new()).0,
+        });
+        let inner_watch = stream.watch_desired();
+        let (_events_tx, events_rx) = mpsc::channel(8);
+        let (active, _merged, _first) = ActiveStream::new(stream.clone(), events_rx, clock);
+        let active = Arc::new(active);
+        let symbol = Symbol::parse("005930").unwrap();
+        let feeds = DesiredFeeds::from([(
+            symbol,
+            BTreeSet::from([StreamKind::Trades, StreamKind::Book(Venue::Krx)]),
+        )]);
+        let seat_rules = active.live_seat_rules();
+
+        let (done_writer_tx, done_writer_rx) = std::sync::mpsc::sync_channel(1);
+        let active_for_writer = active.clone();
+        let feeds_for_writer = feeds.clone();
+        std::thread::spawn(move || {
+            active_for_writer.set_desired(feeds_for_writer);
+            let _ = done_writer_tx.send(());
+        });
+
+        entered_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("writer must enter inner set_desired");
+
+        let (done_reader_tx, done_reader_rx) = std::sync::mpsc::sync_channel(1);
+        let seat_rules_for_reader = seat_rules.clone();
+        std::thread::spawn(move || {
+            let guard = inner_watch.borrow();
+            let _ = proceed_tx.send(());
+            let seats = seat_rules_for_reader.seats(&guard);
+            drop(guard);
+            let _ = done_reader_tx.send(seats);
+        });
+
+        done_reader_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("reader deadlocked while reading seat count under inner watch");
+        done_writer_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("writer deadlocked in ActiveStream::set_desired");
+
+        let reads_before = stream.seat_rule_reads.load(Ordering::SeqCst);
+        let own = seat_rules.own_seats(symbol, StreamKind::Book(Venue::Krx));
+        let reads_after = stream.seat_rule_reads.load(Ordering::SeqCst);
+        assert_eq!(own, BTreeSet::from([StreamKind::Book(Venue::Krx)]));
+        assert_eq!(reads_after - reads_before, 1);
+    }
+
+    #[tokio::test]
+    async fn concurrent_set_desired_keeps_active_watch_wanted_and_inner_stream_consistent() {
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 3).unwrap(), 9, 41, 0));
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
+        let (proceed_tx, proceed_rx) = std::sync::mpsc::sync_channel(1);
+        let stream = Arc::new(GatedStream {
+            calls: AtomicU64::new(0),
+            gate_on_call: 0,
+            seat_rule_reads: AtomicU64::new(0),
+            entered: entered_tx,
+            proceed: Mutex::new(proceed_rx),
+            watched: watch::channel(DesiredFeeds::new()).0,
+        });
+        let mut inner_watch = stream.watch_desired();
+        inner_watch.borrow_and_update();
+        let (_events_tx, events_rx) = mpsc::channel(8);
+        let (active, _merged, _first) = ActiveStream::new(stream.clone(), events_rx, clock);
+        let active = Arc::new(active);
+
+        let feeds_a = samsung();
+        let feeds_b = DesiredFeeds::from([
+            (Symbol::parse("005930").unwrap(), BTreeSet::from([StreamKind::Trades])),
+            (Symbol::parse("000660").unwrap(), BTreeSet::from([StreamKind::Trades])),
+        ]);
+
+        let active_first = active.clone();
+        let feeds_first = feeds_a.clone();
+        let first = std::thread::spawn(move || {
+            active_first.set_desired(feeds_first);
+        });
+        entered_rx.recv_timeout(std::time::Duration::from_secs(2)).expect("first writer must enter inner set_desired");
+
+        let active_watch = active.watch_desired();
+        let watch_guard = active_watch.borrow();
+        let _ = proceed_tx.send(());
+        tokio::time::timeout(std::time::Duration::from_secs(2), inner_watch.changed())
+            .await
+            .expect("inner watch must observe first update")
+            .unwrap();
+
+        let active_second = active.clone();
+        let feeds_second = feeds_b.clone();
+        let second = std::thread::spawn(move || {
+            active_second.set_desired(feeds_second);
+        });
+        drop(watch_guard);
+
+        first.join().unwrap();
+        second.join().unwrap();
+
+        assert_eq!(*active.watch_desired().borrow(), feeds_b);
+        assert_eq!(*stream.watch_desired().borrow(), feeds_b);
+        assert_eq!(active.wanted.lock().unwrap().desired, feeds_b);
+
+        for round in 0..32 {
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let b1 = barrier.clone();
+            let b2 = barrier.clone();
+            let a1 = active.clone();
+            let a2 = active.clone();
+            let left = if round % 2 == 0 { feeds_a.clone() } else { DesiredFeeds::new() };
+            let right = feeds_b.clone();
+            let t1 = std::thread::spawn(move || {
+                b1.wait();
+                a1.set_desired(left);
+            });
+            let t2 = std::thread::spawn(move || {
+                b2.wait();
+                a2.set_desired(right);
+            });
+            t1.join().unwrap();
+            t2.join().unwrap();
+
+            let watched = active.watch_desired().borrow().clone();
+            let inner = stream.watch_desired().borrow().clone();
+            let wanted = active.wanted.lock().unwrap().desired.clone();
+            assert_eq!(watched, wanted);
+            assert_eq!(watched, inner);
+        }
     }
 }

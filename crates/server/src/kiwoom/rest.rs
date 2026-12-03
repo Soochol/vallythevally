@@ -642,11 +642,24 @@ struct Inner {
 }
 
 #[derive(Clone)]
-pub struct KiwoomRest(Arc<Inner>);
+pub struct KiwoomRest {
+    inner: Arc<Inner>,
+    _workers: Arc<Workers>,
+}
+
+struct Workers(Vec<tokio::task::JoinHandle<()>>);
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        for worker in &self.0 {
+            worker.abort();
+        }
+    }
+}
 
 impl fmt::Debug for KiwoomRest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("KiwoomRest").field("auth", &self.0.auth).finish_non_exhaustive()
+        f.debug_struct("KiwoomRest").field("auth", &self.inner.auth).finish_non_exhaustive()
     }
 }
 
@@ -682,51 +695,50 @@ impl KiwoomRest {
 
     fn start(transport: Arc<dyn Transport>, auth: KiwoomAuth, clock: Clock, pacing: Pacing, environment: KiwoomEnvironment, order_resends: u8, total_limit: Option<u32>) -> Self {
         let inner = Arc::new(Inner { transport, auth, clock, pacing, environment, order_resends, total_limit, queue: Mutex::new(Queue { total: total_limit.map(SendWindow::new), ..Queue::default() }), wake: Notify::new(), path_stopped: Notify::new(), access: watch::channel(Access::Open).0 });
-        tokio::spawn(run(inner.clone()));
-        tokio::spawn(report_counters(inner.clone()));
-        KiwoomRest(inner)
+        let workers = Workers(vec![tokio::spawn(run(inner.clone())), tokio::spawn(report_counters(inner.clone()))]);
+        KiwoomRest { inner, _workers: Arc::new(workers) }
     }
 
     pub fn environment(&self) -> KiwoomEnvironment {
-        self.0.environment
+        self.inner.environment
     }
 
     pub fn same_lane(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     pub fn usage(&self) -> Usage {
-        self.0.usage()
+        self.inner.usage()
     }
 
     pub fn auth(&self) -> &KiwoomAuth {
-        &self.0.auth
+        &self.inner.auth
     }
 
     pub fn halted(&self) -> Option<KiwoomError> {
-        self.0.auth.halted().map(KiwoomError::from)
+        self.inner.auth.halted().map(KiwoomError::from)
     }
 
     pub async fn until_halted(&self) -> KiwoomError {
-        self.0.auth.until_halted().await.into()
+        self.inner.auth.until_halted().await.into()
     }
 
     pub fn access(&self) -> Access {
-        *self.0.access.borrow()
+        *self.inner.access.borrow()
     }
 
     pub fn watch_access(&self) -> watch::Receiver<Access> {
-        self.0.access.subscribe()
+        self.inner.access.subscribe()
     }
 
     pub fn set_access(&self, access: Access) {
-        self.0.access.send_replace(access);
-        self.0.wake.notify_one();
+        self.inner.access.send_replace(access);
+        self.inner.wake.notify_one();
     }
 
     pub fn blocked(&self) -> Option<KiwoomError> {
-        let auth = &self.0.auth;
-        let now = self.0.clock.now();
+        let auth = &self.inner.auth;
+        let now = self.inner.clock.now();
         if self.access() == Access::Closed {
             return Some(KiwoomError::NotConnected);
         }
@@ -740,30 +752,30 @@ impl KiwoomRest {
     }
 
     pub fn gate_until(&self) -> Option<KstTime> {
-        match &self.0.lock().gate {
+        match &self.inner.lock().gate {
             Gate::Closed { until, .. } => Some(*until),
             Gate::Open | Gate::Probing { .. } => None,
         }
     }
 
     pub fn stopped(&self, api_id: impl Into<Endpoint>) -> Option<KiwoomError> {
-        self.0.lock().stopped(api_id.into())
+        self.inner.lock().stopped(api_id.into())
     }
 
     pub fn clear_stopped_paths(&self) {
-        self.0.lock().clear_stopped_paths(false);
-        self.0.wake.notify_one();
+        self.inner.lock().clear_stopped_paths(false);
+        self.inner.wake.notify_one();
     }
 
     pub fn reset_stopped_paths_for_new_key(&self) {
-        self.0.lock().clear_stopped_paths(true);
-        self.0.wake.notify_one();
+        self.inner.lock().clear_stopped_paths(true);
+        self.inner.wake.notify_one();
     }
 
     pub async fn until_stopped(&self, api_id: impl Into<Endpoint>) -> KiwoomError {
         let api_id = api_id.into();
         loop {
-            let notified = self.0.path_stopped.notified();
+            let notified = self.inner.path_stopped.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if let Some(e) = self.stopped(api_id) {
@@ -780,11 +792,11 @@ impl KiwoomRest {
         }
         let (tx, rx) = oneshot::channel();
         {
-            let mut q = self.0.lock();
-            let rebind_gen = self.0.auth.rebind_gen();
+            let mut q = self.inner.lock();
+            let rebind_gen = self.inner.auth.rebind_gen();
             q.issue_waiters.push((rebind_gen, tx));
         }
-        self.0.wake.notify_one();
+        self.inner.wake.notify_one();
         rx.await.unwrap_or_else(|_| Err(queue_gone(Endpoint::ISSUE)))
     }
 
@@ -804,7 +816,7 @@ impl KiwoomRest {
         let Dispatch { endpoint, body, cont, priority, scope, admit, once } = call;
         let key = DedupeKey { scope, api_id: endpoint, body, cont: cont.cloned() };
         let once_requested = once.is_some();
-        let rx = self.0.enqueue(key, priority, admit, once);
+        let rx = self.inner.enqueue(key, priority, admit, once);
         let raw = rx.await.unwrap_or_else(|_| Err(queue_gone(endpoint)))?;
         let note = match serde_json::from_str::<T>(&raw.body) {
             Ok(body) if answers(&body) => return Ok(Page { body, next: raw.next, continues_without_key: raw.continues_without_key }),
@@ -816,9 +828,9 @@ impl KiwoomRest {
         if once_requested {
             return Err(KiwoomError::Failed(failure));
         }
-        let (err, pending_halt) = self.0.settle(&mut self.0.lock(), failure);
+        let (err, pending_halt) = self.inner.settle(&mut self.inner.lock(), failure);
         if let Some(pending) = pending_halt {
-            self.0.auth.persist_auth_block_async(pending).await;
+            self.inner.auth.persist_auth_block_async(pending).await;
         }
         Err(err)
     }
@@ -2067,7 +2079,7 @@ mod tests {
             tokens(s).unwrap_or_else(|| if s.token.as_deref() == Some("tok-1") { invalid_token() } else { list_ok() })
         }));
         let rest = rest(&fake);
-        let first_issue = rest.0.clock.now();
+        let first_issue = rest.inner.clock.now();
         let until = first_issue.plus_secs(MIN_ISSUE_INTERVAL_SECS);
         assert_eq!(call_k(&rest, 0, Priority::Screen).await.err(), Some(KiwoomError::Gated { until, cause: GateCause::IssueInterval }));
         assert_eq!(rest.blocked(), Some(KiwoomError::Gated { until, cause: GateCause::IssueInterval }));
@@ -2373,7 +2385,7 @@ mod tests {
     }
 
     fn gated_for(rest: &KiwoomRest, e: &KiwoomError) -> Option<i64> {
-        matches!(e, KiwoomError::Gated { .. }).then(|| e.retry_at().unwrap().unix() - rest.0.clock.now().unix())
+        matches!(e, KiwoomError::Gated { .. }).then(|| e.retry_at().unwrap().unix() - rest.inner.clock.now().unix())
     }
 
     #[tokio::test(start_paused = true)]
@@ -2411,7 +2423,7 @@ mod tests {
         call_k(&rest, 0, Priority::Screen).await.unwrap_err();
         let mut waits = Vec::new();
         for i in 1..=4 {
-            let wait = rest.gate_until().unwrap().unix() - rest.0.clock.now().unix();
+            let wait = rest.gate_until().unwrap().unix() - rest.inner.clock.now().unix();
             tokio::time::sleep(Duration::from_secs(wait as u64)).await;
             let (probe, held) = tokio::join!(call_k(&rest, i, Priority::Screen), call_k(&rest, 100 + i, Priority::Screen));
             waits.push(gated_for(&rest, &probe.unwrap_err()).unwrap());
@@ -3694,8 +3706,8 @@ mod tests {
         rest.set_access(Access::Closed);
 
         let (tx, rx) = oneshot::channel();
-        rest.0.lock().issue_waiters.push((expected_gen, tx));
-        rest.0.issue(expected_gen).await;
+        rest.inner.lock().issue_waiters.push((expected_gen, tx));
+        rest.inner.issue(expected_gen).await;
         assert!(matches!(rx.await.unwrap(), Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthBlocked));
     }
 

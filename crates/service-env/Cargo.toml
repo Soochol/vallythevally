@@ -1,0 +1,16 @@
+[package]
+name = "service-env"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { version = "1", features = ["signal", "macros", "rt"] }
+url = "2"
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

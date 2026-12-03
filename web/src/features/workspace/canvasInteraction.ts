@@ -11,6 +11,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
 import type { FrameBindings } from "./WindowFrame";
+import { useWindowVisible } from "./windowVisibility";
 import {
   applyArrowGeometry,
   ARROWS,
@@ -47,6 +48,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     : null;
   const activeResize = activeDrag?.operation.kind === "resize" ? { window: activeDrag.window, handle: activeDrag.operation.handle } : null;
   const maximized = maximization?.base === canvas ? maximization.window : null;
+  const visible = useWindowVisible();
   const session = useLayoutStore((s) => s.session);
   const topology = topologyOf(windows);
 
@@ -98,7 +100,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: pending.next });
       if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window);
     },
-    onIdleEscape: maximized ? () => setMaximization(null) : undefined,
+    onIdleEscape: visible && maximized ? () => setMaximization(null) : undefined,
   });
 
   useEffect(() => {

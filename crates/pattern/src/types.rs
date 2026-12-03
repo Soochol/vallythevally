@@ -298,7 +298,7 @@ impl Default for ScoringConfig {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(
     feature = "wire",
-    derive(serde::Serialize, ts_rs::TS),
+    derive(serde::Serialize, serde::Deserialize, ts_rs::TS),
     serde(rename_all = "camelCase"),
     ts(export, rename = "PatternComponentScores")
 )]

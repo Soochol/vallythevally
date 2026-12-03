@@ -127,6 +127,7 @@ struct Series {
     cont: Option<Cont>,
     /// 마지막 최신 페이지 조회가 준 진행 중 구간 봉. 캐시 구간에는 넣지 않는다.
     current: Option<PeriodBar>,
+    unconfirmed_from: Option<Bucket>,
 }
 
 #[derive(Clone)]
@@ -242,6 +243,7 @@ struct Slot {
     last_access: AtomicI64,
     /// 최신 페이지를 키움에서 받은 횟수. 잠금을 기다린 요청이 그사이 받은 결과를 다시 쓰는 데 쓴다.
     latest_fetches: AtomicU64,
+    latest_at: AtomicI64,
     series: tokio::sync::Mutex<Series>,
 }
 
@@ -254,6 +256,7 @@ pub struct BarService {
     /// 07:45 비우기마다 오른다. 키움 조회의 합치기 범위다.
     resets: AtomicU64,
     jumps: JumpTable,
+    latest_reuse_secs: i64,
 }
 
 pub(crate) struct Fetched {
@@ -263,7 +266,20 @@ pub(crate) struct Fetched {
 
 impl BarService {
     pub fn new(source: impl Into<Arc<dyn MarketSource>>, symbols: Arc<SymbolDirectory>, clock: Clock) -> Self {
-        BarService { source: source.into(), symbols, clock, slots: Mutex::new(HashMap::new()), next_id: AtomicU64::new(1), resets: AtomicU64::new(0), jumps: JumpTable::default() }
+        BarService { source: source.into(), symbols, clock, slots: Mutex::new(HashMap::new()), next_id: AtomicU64::new(1), resets: AtomicU64::new(0), jumps: JumpTable::default(), latest_reuse_secs: 0 }
+    }
+
+    pub fn reusing_latest_for(mut self, span: std::time::Duration) -> Self {
+        self.latest_reuse_secs = i64::try_from(span.as_secs()).unwrap_or(i64::MAX);
+        self
+    }
+
+    fn latest_is_fresh(&self, slot: &Slot, s: &Series) -> bool {
+        let now = self.clock.now();
+        self.latest_reuse_secs > 0
+            && !s.bars.is_empty()
+            && s.unconfirmed_from.is_none_or(|bucket| !bucket.is_confirmed_at(now))
+            && now.unix().saturating_sub(slot.latest_at.load(Ordering::SeqCst)) < self.latest_reuse_secs
     }
 
     pub fn source(&self) -> &Arc<dyn MarketSource> {
@@ -290,7 +306,9 @@ impl BarService {
         let mut s = slot.series.lock().await;
         match before {
             None => {
-                self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
+                if !self.latest_is_fresh(&slot, &s) {
+                    self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
+                }
                 let mut guard = ExtendGuard::new();
                 while s.bars.len() < limit && !s.reached_origin {
                     let before_oldest = s.bars.first().map(|b| b.bucket.start());
@@ -307,7 +325,7 @@ impl BarService {
                 }
             }
             Some(before) => {
-                if s.current.is_some_and(|c| c.bucket.start() < before && c.bucket.is_confirmed_at(self.clock.now())) {
+                if s.unconfirmed_from.is_some_and(|bucket| bucket.start() < before && bucket.is_confirmed_at(self.clock.now())) {
                     self.refresh_latest_unless_shared(&slot, seen_latest, key, &mut s, prio).await?;
                 }
                 let mut guard = ExtendGuard::new();
@@ -337,6 +355,7 @@ impl BarService {
         if slot.latest_fetches.load(Ordering::SeqCst) == seen_latest {
             self.refresh_latest(key, s, prio).await?;
             slot.latest_fetches.fetch_add(1, Ordering::SeqCst);
+            slot.latest_at.store(self.clock.now().unix(), Ordering::SeqCst);
         }
         Ok(())
     }
@@ -377,6 +396,9 @@ impl BarService {
         }
         if s.current.is_some_and(|c| c.bucket.start() <= bar.bucket.start()) {
             s.current = None;
+        }
+        if s.unconfirmed_from.is_some_and(|bucket| bucket.start() <= bar.bucket.start()) {
+            s.unconfirmed_from = s.current.map(|c| c.bucket);
         }
         s.bars.push(bar);
         Appended::Appended
@@ -437,12 +459,14 @@ impl BarService {
                 id: SeriesId(self.next_id.fetch_add(1, Ordering::SeqCst)),
                 last_access: AtomicI64::new(now.unix()),
                 latest_fetches: AtomicU64::new(0),
+                latest_at: AtomicI64::new(i64::MIN),
                 series: tokio::sync::Mutex::new(Series {
                     today: now.kst_date(),
                     bars: Vec::new(),
                     reached_origin: false,
                     cont: None,
                     current: None,
+                    unconfirmed_from: None,
                 }),
             })
         });
@@ -458,8 +482,10 @@ impl BarService {
     async fn refresh_latest(&self, key: SeriesKey, s: &mut Series, prio: Priority) -> Result<(), BarError> {
         let today = s.today;
         let page = self.fetch(key, today, None, prio).await?;
-        let (confirmed, current) = split_current(&page.rows, self.clock.now());
+        let now = self.clock.now();
+        let (confirmed, current) = split_current(&page.rows, now);
         s.current = current;
+        s.unconfirmed_from = page.rows.iter().filter(|row| !row.bucket.is_confirmed_at(now)).map(|row| row.bucket).min_by_key(|bucket| bucket.start());
         let connects = match (confirmed.first(), s.bars.last()) {
             (Some(oldest_new), Some(newest_old)) => oldest_new.bucket.start() <= newest_old.bucket.start(),
             _ => false,
@@ -820,6 +846,10 @@ mod tests {
     }
 
     fn harness(now: KstTime, latency: Duration, charts: Charts) -> Harness {
+        harness_reusing(now, latency, charts, Duration::ZERO)
+    }
+
+    fn harness_reusing(now: KstTime, latency: Duration, charts: Charts, reuse: Duration) -> Harness {
         let tokens = AtomicUsize::new(0);
         let rejected = std::sync::atomic::AtomicBool::new(false);
         let fake = Arc::new(FakeTransport::new(latency, move |s| {
@@ -845,7 +875,7 @@ mod tests {
         let symbols = Arc::new(SymbolDirectory::default());
         let stock = |code: &str, nxt_enabled| SymbolInfo { symbol: Symbol::parse(code).unwrap(), name: code.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled };
         symbols.replace(Directory::build(vec![stock(SAMSUNG, true), stock(NOT_ON_NXT, false), stock(EMPTY_ROW, true)]));
-        Harness { fake, bars: Arc::new(BarService::new(rest, symbols, clock.clone())), clock }
+        Harness { fake, bars: Arc::new(BarService::new(rest, symbols, clock.clone()).reusing_latest_for(reuse)), clock }
     }
 
     fn std_harness(latency: Duration) -> Harness {
@@ -934,6 +964,74 @@ mod tests {
         assert_eq!(older.bars.len(), 100);
         let conts: Vec<_> = h.chart_calls().iter().map(|s| s.cont.clone()).collect();
         assert_eq!(conts, [None, Some("P600".to_string()), None, Some("P600".to_string())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn latest_pages_asked_again_soon_are_answered_from_memory_only_when_reuse_is_on() {
+        let k = key(SAMSUNG, Period::Day);
+        let plain = std_harness(Duration::ZERO);
+        plain.bars.page(k, None, 10).await.unwrap();
+        plain.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(plain.chart_calls().len(), 2, "기본은 최신 쪽을 묻을 때마다 새로 받는다");
+
+        let reusing = harness_reusing(monday_night(), Duration::ZERO, Charts::default(), Duration::from_secs(3));
+        reusing.bars.page(k, None, 10).await.unwrap();
+        reusing.clock.jump(2);
+        let again = reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(again.bars.len(), 10);
+        assert_eq!(reusing.chart_calls().len(), 1, "3초 안의 최신 쪽은 메모리로 답한다");
+        reusing.clock.jump(1);
+        reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(reusing.chart_calls().len(), 2, "3초가 지나면 다시 받는다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_current_bar_that_closes_inside_the_reuse_window_is_fetched_again() {
+        let reusing = harness_reusing(kst(date(2026, 11, 6), 20, 0, 8), Duration::ZERO, Charts::default(), Duration::from_secs(3));
+        let k = key(SAMSUNG, Period::M1);
+        let first = reusing.bars.page(k, None, 10).await.unwrap();
+        assert!(first.current.is_some(), "장중 분봉은 진행 중 봉이 있다");
+        reusing.clock.jump(2);
+        reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(reusing.chart_calls().len(), 2, "그 사이 진행 중 봉이 끝났으면 메모리로 답하지 않는다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_bar_held_back_in_its_grace_window_is_fetched_once_it_confirms_inside_the_reuse_window() {
+        let reusing = harness_reusing(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default(), Duration::from_secs(3));
+        let k = key(SAMSUNG, Period::M1);
+        let first = reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(first.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 57, 0), "19:58 봉은 2초 유예 동안 확정 봉에서 빠진다");
+        assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
+        reusing.clock.jump(1);
+        let again = reusing.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(reusing.chart_calls().len(), 2, "진행 중 봉은 그대로여도 유예 중이던 봉이 확정되면 다시 받는다");
+        assert_eq!(again.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_older_page_refetches_the_latest_once_a_bar_held_back_in_its_grace_window_confirms() {
+        let h = harness(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default());
+        let k = key(SAMSUNG, Period::M1);
+        h.bars.page(k, None, 10).await.unwrap();
+        h.clock.jump(1);
+        let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 19, 59, 0)), 10).await.unwrap();
+        assert_eq!(h.chart_calls().len(), 2, "유예 중이던 봉이 확정되면 그 앞 쪽을 묻는 요청도 최신 쪽을 다시 받는다");
+        assert_eq!(older.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 58, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_realtime_bar_for_the_grace_bar_keeps_the_unconfirmed_current_bar_pending() {
+        let h = harness(kst(date(2026, 11, 6), 19, 59, 1), Duration::ZERO, Charts::default());
+        let k = key(SAMSUNG, Period::M1);
+        let first = h.bars.page(k, None, 10).await.unwrap();
+        assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
+        let grace = Period::M1.bucket(kst(date(2026, 11, 6), 19, 58, 0));
+        assert_eq!(h.bars.append_realtime(k, realtime(grace, 77_700)).await, Appended::Appended);
+        h.clock.jump(69);
+        let older = h.bars.page(k, Some(kst(date(2026, 11, 6), 20, 0, 0)), 10).await.unwrap();
+        assert_eq!(h.chart_calls().len(), 2, "실시간 봉이 유예 봉을 채워도 진행 중이던 봉이 확정되면 최신 쪽을 다시 받는다");
+        assert_eq!(older.bars.last().unwrap().bucket.start(), kst(date(2026, 11, 6), 19, 59, 0));
     }
 
     #[tokio::test(start_paused = true)]

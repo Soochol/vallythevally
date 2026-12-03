@@ -55,6 +55,7 @@ pub struct TokioLauncher {
     executable: PathBuf,
     data_dir: PathBuf,
     shared_dir: PathBuf,
+    query_socket: Option<PathBuf>,
     forwarded: Vec<(String, String)>,
 }
 
@@ -62,7 +63,12 @@ impl TokioLauncher {
     pub fn new(executable: PathBuf, data_dir: PathBuf, process: &Variables) -> TokioLauncher {
         let forwarded = FORWARDED_VARIABLES.iter().filter_map(|name| process.get(*name).map(|value| ((*name).to_owned(), value.clone()))).collect();
         let shared_dir = data_dir.join("shared");
-        TokioLauncher { executable, data_dir, shared_dir, forwarded }
+        TokioLauncher { executable, data_dir, shared_dir, query_socket: None, forwarded }
+    }
+
+    pub fn with_query_socket(mut self, socket: PathBuf) -> TokioLauncher {
+        self.query_socket = Some(socket);
+        self
     }
 
     pub fn with_shared_dir(mut self, shared_dir: PathBuf) -> TokioLauncher {
@@ -114,7 +120,10 @@ impl Launcher for TokioLauncher {
 
     fn launch_query(&self) -> io::Result<Spawned> {
         let mut command = OsCommand::new(&self.executable);
-        command.args(["query", "--child", "--data"]).arg(&self.data_dir);
+        command.args(["query", "--child", "--data"]).arg(&self.data_dir).arg("--shared").arg(&self.shared_dir);
+        if let Some(socket) = &self.query_socket {
+            command.arg("--socket").arg(socket);
+        }
         self.spawn(&crate::query::pool_name(), command)
     }
 }

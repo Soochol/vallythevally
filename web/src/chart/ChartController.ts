@@ -6,6 +6,7 @@ import {
   type IChartApi,
   type IRange,
   LineStyle,
+  type Logical,
   MismatchDirection,
   PriceScaleMode,
   type TickMarkType,
@@ -194,6 +195,24 @@ export interface ControllerDeps {
   onNotice?: (message: string) => void;
 }
 
+export interface ChartViewportSnapshot {
+  readonly bars: readonly Bar[];
+  readonly hasOlderBars: boolean;
+  readonly venue: ShownVenue | null;
+  readonly symbol: SymbolCode | null;
+  readonly period: Period | null;
+  readonly ready: boolean;
+  readonly plotRect: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly barSpacing: number;
+  readonly xToLogical: (plotX: number) => number | null;
+  readonly logicalToX: (index: number) => number | null;
+}
+
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
 export class ChartController {
   private readonly el: HTMLElement;
@@ -221,6 +240,7 @@ export class ChartController {
   private leftAxisVisible = false;
   private lastLeftAxisWidth = 0;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
+  get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   private readonly feed: JumpableFeed;
   private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   private readonly onNotice?: (message: string) => void;
@@ -244,6 +264,7 @@ export class ChartController {
   private hoverIndex: number | null = null;
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
+  private readonly viewportListeners = new Set<() => void>();
   private legendLeftT: UnixSeconds | null = null;
   private ready: ReadyStatus | null = null;
   private settingData = false;
@@ -252,6 +273,7 @@ export class ChartController {
   private disposed = false;
   private extensions = new Set<ChartExtension>();
   private readonly pendingDraw = new Map<UnixSeconds, Bar>();
+  private pendingViewportNotify = false;
   private frame: number | null = null;
   private legendFrame: number | null = null;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -463,9 +485,13 @@ export class ChartController {
       if (this.feed.activeDate !== null) this.renderBadge();
       this.compare.coverFrom(this.leftT());
       if (this.view?.settings.compare.length) this.renderLegend();
+      this.notifyViewport();
       this.scheduleFrame();
     });
-    this.chart.timeScale().subscribeSizeChange(() => this.scheduleFrame());
+    this.chart.timeScale().subscribeSizeChange(() => {
+      this.notifyViewport();
+      this.scheduleFrame();
+    });
     // 캔버스 글자는 글꼴을 다 받은 뒤 다시 그려야 Pretendard로 보인다.
     void document.fonts?.ready.then(() => {
       if (!this.disposed) {
@@ -759,6 +785,7 @@ export class ChartController {
       this.initialRange.release();
       this.ready = null;
       this.pendingDraw.clear();
+      this.pendingViewportNotify = false;
       this.onStatus({ kind: "loading" });
       this.feed.open({ symbol: view.symbol, venue: view.venue, period: view.period });
       this.fineBars.open({ symbol: view.symbol, venue: view.venue, period: view.period });
@@ -932,6 +959,7 @@ export class ChartController {
     this.extensions.forEach((ext) => ext.dispose());
     this.extensions.clear();
     this.drawingTargetListeners.clear();
+    this.viewportListeners.clear();
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     this.cancelLegendFrame();
     if (this.statusTimer !== null) clearTimeout(this.statusTimer);
@@ -973,6 +1001,60 @@ export class ChartController {
 
   private notifyDrawingTargets(): void {
     for (const listener of this.drawingTargetListeners) listener();
+  }
+
+  private notifyViewport(): void {
+    if (this.disposed) return;
+    for (const listener of this.viewportListeners) listener();
+  }
+
+  subscribeViewport(listener: () => void): () => void {
+    if (this.disposed) return () => {};
+    this.viewportListeners.add(listener);
+    return () => {
+      this.viewportListeners.delete(listener);
+    };
+  }
+
+  viewportSnapshot(): ChartViewportSnapshot | null {
+    if (this.disposed) return null;
+    const pane = this.lastNotifiedPaneBounds[0] ?? { top: 0, height: this.chart.panes()[0]?.getHeight() ?? 0 };
+    const timeScale = this.chart.timeScale();
+    const spacing = timeScale.options().barSpacing;
+    return {
+      bars: this.bars,
+      hasOlderBars: this.history?.nextBefore !== null && this.history?.nextBefore !== undefined,
+      venue: this.view?.venue ?? null,
+      symbol: this.view?.symbol ?? null,
+      period: this.view?.period ?? null,
+      ready: this.ready !== null,
+      plotRect: {
+        left: this.plotLeftOffset(),
+        top: pane.top,
+        width: Math.max(0, timeScale.width()),
+        height: pane.height,
+      },
+      barSpacing: Number.isFinite(spacing) && spacing > 0 ? spacing : 8,
+      xToLogical: (plotX) => {
+        const logical = timeScale.coordinateToLogical(plotX);
+        return logical !== null && Number.isFinite(logical) ? logical : null;
+      },
+      logicalToX: (index) => {
+        const coord = timeScale.logicalToCoordinate(index as Logical);
+        return coord !== null && Number.isFinite(coord) ? coord : null;
+      },
+    };
+  }
+
+  focusVisibleRange(from: number, to: number): void {
+    if (this.disposed) return;
+    this.jumpToken += 1;
+    this.pendingKeep = null;
+    this.settlingKeep = false;
+    this.extendingJump = false;
+    this.initialRange.release();
+    this.chart.timeScale().setVisibleLogicalRange({ from, to });
+    this.notifyViewport();
   }
 
   private priceDrawingTarget(bounds?: PaneBounds): DrawingTarget {
@@ -1205,9 +1287,11 @@ export class ChartController {
     this.bars = bars;
     this.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
+    this.pendingViewportNotify = false;
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
+    this.notifyViewport();
   }
 
   private exposeBarsToE2e(): void {
@@ -1286,8 +1370,10 @@ export class ChartController {
     if (this.realtimeLive) this.stalledAt = null;
     const tail = prev.length > 0 && isTailChange(prev, next, bar);
     if (tail) {
+      const appendedBar = next.length !== prev.length || prev[prev.length - 1]?.t !== next[next.length - 1]?.t;
       this.bars = next;
       this.pendingDraw.set(bar.t, bar);
+      if (appendedBar) this.pendingViewportNotify = true;
     } else {
       this.withDataGuard(() => {
         this.setBars(next);
@@ -1541,11 +1627,14 @@ export class ChartController {
 
   private flushPendingDraw(): void {
     if (this.pendingDraw.size === 0) return;
+    const notifyViewport = this.pendingViewportNotify;
+    this.pendingViewportNotify = false;
     this.withDataGuard(() => {
       for (const b of this.pendingDraw.values()) updateMainBar(this.main, b);
     });
     this.pendingDraw.clear();
     this.exposeBarsToE2e();
+    if (notifyViewport) this.notifyViewport();
   }
 
   private refreshReady(): void {
@@ -1864,6 +1953,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: "empty" | "failed"): void {
@@ -1997,6 +2087,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private async extendJumpToInterval(target: BarInterval, token: number): Promise<void> {
@@ -2232,6 +2323,7 @@ export class ChartController {
     this.compare.coverFrom(this.leftT());
     this.renderLegend();
     this.updateIntradayEnd();
+    this.notifyViewport();
   }
 
   private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd">>): void {
@@ -2380,6 +2472,7 @@ export class ChartController {
     if (this.paneBoundsChanged(panes)) {
       this.lastNotifiedPaneBounds = panes;
       this.notifyDrawingTargets();
+      this.notifyViewport();
     }
     return true;
   }

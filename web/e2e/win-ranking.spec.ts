@@ -7,7 +7,7 @@ import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { RANKING_CATEGORIES } from "../src/features/ranking/rankingChoices";
 import { RANKING_NAME } from "../src/features/ranking/rankingKinds";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, windowTab, windowTabs } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test } from "./harness";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
@@ -174,7 +174,7 @@ test("줄을 누르거나 방향키·Home·End를 누르면 같은 연동 색의
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await windowTabs(page).locator('.dock-tab-group:has([role=tab][data-window-id="ranking"]) .link-dot').click();
+  await canvasWindow(page, "ranking").locator(".link-dot").click();
   await page.getByRole("menuitemradio", { name: /^B/ }).click();
   await rowOf(page, "000270").click();
   await expect(rowOf(page, "000270")).toHaveAttribute("aria-current", "true");
@@ -328,23 +328,13 @@ test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 �
   expect(server.calls()[2]).toEqual({ ranking: TRADE_AMOUNT, pages: 2, trigger: "refresh" });
 });
 
-test("고르지 않은 탭에 숨은 순위 창은 갱신 요청을 보내지 않고 문서가 가려진 동안에도 보내지 않는다", async ({ page, scenario }) => {
+test("문서가 가려진 동안 순위 창은 갱신 요청을 보내지 않고 돌아오면 다시 보낸다", async ({ page, scenario }) => {
   const server = serveRankings(scenario);
   openLayout(scenario);
   const pause = await pauseClock(page);
   await open(page);
   await expect(rows(page)).toHaveCount(100);
   await pause();
-
-  await windowTab(page, "관심종목").click();
-  await expect(page.getByTestId("ranking-window")).toHaveCount(0);
-  await page.clock.runFor(30_000);
-  await fixedWait(page, 300, "숨은 탭의 순위 창이 갱신 요청을 보내지 않음을 보려면 그 시간이 지나야 한다");
-  expect(server.calls()).toHaveLength(1);
-
-  await windowTab(page, "순위").click();
-  await expect(rows(page)).toHaveCount(100);
-  expect(server.calls()).toHaveLength(2);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
@@ -353,15 +343,15 @@ test("고르지 않은 탭에 숨은 순위 창은 갱신 요청을 보내지 �
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "idle");
   await page.clock.runFor(30_000);
   await fixedWait(page, 300, "가려진 문서에서 갱신 요청이 나가지 않음을 보려면 그 시간이 지나야 한다");
-  expect(server.calls()).toHaveLength(2);
+  expect(server.calls()).toHaveLength(1);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await page.clock.runFor(100);
-  await expect.poll(() => server.calls().length).toBe(3);
-  expect(server.calls()[2]?.trigger).toBe("refresh");
+  await expect.poll(() => server.calls().length).toBe(2);
+  expect(server.calls()[1]?.trigger).toBe("refresh");
 });
 
 test("갱신 응답을 붙잡은 사이 더 보기를 누르면 늦게 온 갱신 응답이 더 보기 결과를 덮지 않는다", async ({ page, scenario }) => {
@@ -727,7 +717,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await page.goto("/?symbol=086520");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
-  await windowTab(page, "순위").click();
+  await activateWindow(page, "순위");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(rowOf(page, "005930")).toHaveAttribute("aria-current", "true");
@@ -735,7 +725,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await page.goto("/?symbol=086520");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
-  await windowTab(page, "순위").click();
+  await activateWindow(page, "순위");
   await page.keyboard.press("ArrowUp");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: LG화학 /);
   await expect(rowOf(page, "051910")).toHaveAttribute("aria-current", "true");
@@ -763,7 +753,7 @@ test("방향키로 아래위로 이동하면 화면 밖 줄이 스크롤되고 �
     };
   });
 
-  await windowTab(page, "순위").click();
+  await activateWindow(page, "순위");
   for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowDown");
   const down = await measureActive();
   expect(down.code).toBe("100010");
@@ -906,7 +896,7 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await windowTab(page, "순위").click();
+  await activateWindow(page, "순위");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
 
@@ -916,7 +906,7 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 에코프로 /);
 
-  await windowTab(page, "순위").click();
+  await activateWindow(page, "순위");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await page.keyboard.press("ArrowDown");
@@ -973,7 +963,7 @@ test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커
 
   const readBorderState = () =>
     scroller(page).evaluate((el) => {
-      const group = el.closest<HTMLElement>(".dock-group")!;
+      const group = el.closest<HTMLElement>("[data-canvas-window]")!;
       return {
         scrollShadow: getComputedStyle(el).boxShadow,
         scrollOutline: getComputedStyle(el).outlineStyle,

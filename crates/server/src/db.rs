@@ -22,7 +22,7 @@ const HOLDS_USER_DATA: &str = "SELECT
   + (SELECT COUNT(*) FROM ui_state WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlist_revision WHERE revision <> 0)
   + (SELECT COUNT(*) FROM screens WHERE revision <> 0) + (SELECT COUNT(*) FROM watchlists) - 1
   + (SELECT COUNT(*) FROM heatmap_themes) + (SELECT COUNT(*) FROM heatmap_theme_revision WHERE revision <> 0)
-  + (SELECT COUNT(*) FROM strategies)
+  + (SELECT COUNT(*) FROM strategies) + (SELECT COUNT(*) FROM similar_patterns)
   + (SELECT COUNT(*) FROM accumulate_rules) + (SELECT COUNT(*) FROM accumulate_runs)
   + (SELECT COUNT(*) FROM accumulate_settings WHERE paused <> 0 OR daily_limit_won <> 1000000 OR updated_at <> 0) > 0";
 
@@ -205,6 +205,7 @@ mod tests {
             "INSERT INTO heatmap_themes (id, name, position) VALUES ('t', '테마', 0)",
             "UPDATE heatmap_theme_revision SET revision = 1",
             "INSERT INTO strategies (id, name, source, updated_at, revision) VALUES ('s', '전략', 'buy(when=close > open)', 0, 1)",
+            "INSERT INTO similar_patterns (id, name, body, updated_at, revision) VALUES ('p', '패턴', '{}', 0, 1)",
             "UPDATE sync_documents SET deleted = 1 WHERE kind = 'layout'",
             "UPDATE sync_state SET initial_done = 1",
             "INSERT INTO watchlists (id, name, position) VALUES ('x', '둘째', 1)",

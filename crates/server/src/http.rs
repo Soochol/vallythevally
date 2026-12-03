@@ -111,7 +111,7 @@ impl AppState {
     }
 }
 
-pub fn router(state: Arc<AppState>) -> Router {
+pub(crate) fn base_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/server-mode", get(crate::public::server_mode_local))
         .route("/api/public-usage", get(crate::public::usage_page))
@@ -126,6 +126,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::user_routes::routes())
         .merge(crate::drawings::routes())
         .merge(crate::strategies::routes())
+        .merge(crate::similar_patterns::routes())
         .merge(crate::setup_bundle::routes(state.clone()))
         .merge(crate::screener::routes())
         .merge(crate::backtest_run::routes())
@@ -157,6 +158,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .fallback(static_file)
         .layer(crate::public::compression())
         .with_state(state)
+}
+
+pub fn router(state: Arc<AppState>) -> Router {
+    base_router(state).layer(axum::middleware::from_fn_with_state(crate::http_log::HttpLogConfig::default(), crate::http_log::observe))
 }
 
 /// 오류 응답. 코드마다 HTTP 상태가 하나다.

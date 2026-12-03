@@ -39,7 +39,7 @@ installBrowserContextMenuGuard();
 void start();
 startRealtime(serverMode);
 
-const registeredPages = serverMode === "public" ? ALL_PAGES.filter((page) => page.id !== "accumulate") : ALL_PAGES;
+const registeredPages = ALL_PAGES;
 
 const router = createBrowserRouter([
   {

@@ -39,6 +39,7 @@ import { Toast } from "./features/toast/Toast";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
+import { useSimilarHotkeys } from "./features/similar/useSimilarHotkeys";
 import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
 import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard";
 import { useOpenFromAddress } from "./features/useOpenFromAddress";
@@ -71,7 +72,7 @@ const isAnySoundEnabled = (): boolean => {
 export function ChartRoute() {
   const publicMode = usePublicMode();
   const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
-  const page: PageId = publicMode && rawPage === "accumulate" ? "workspace" : rawPage;
+  const page: PageId = rawPage;
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   const account = useAccountStore((s) => s.status);
   const wizardOpen = useWizardStore((s) => s.open);
@@ -102,6 +103,7 @@ function ChartScreen({ page }: { page: PageId }) {
 
   useHiddenWorkspaceKeys(!onWorkspace);
   useHotkeys(onWorkspace);
+  useSimilarHotkeys(onWorkspace);
   useArrangementKeys(onWorkspace);
   useWorkspaceTabGuard(onWorkspace && desktop);
   useEffect(() => {

@@ -6,8 +6,9 @@ import { chooseKind, expectKind, expectSentence, expectSentences, fillNumber, re
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { openPhoneMoreItem } from "./phone";
+import { activateWindow, windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
-import { editor, excludedLine, expectCellOn, expectRows, openScreener, panel, pickPeriod, pickVenue, rail, results, rows, runButton, savedTo, screenChooser, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { editor, excludedLine, expectCellOn, expectRows, openScreener, panel, pickPeriod, pickVenue, results, rows, runButton, savedTo, screenChooser, storeLine, updateBand, waitForUpdateToFinish } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
@@ -109,7 +110,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
       ["110040", "가상정지"],
       ["110050", "가상관리"],
     ]);
-    await expect(rail(page).getByRole("tab", { name: /^스크리너/ })).toContainText("결과 4종목");
+    await expect(windowHeader(page, "스크리너")).toContainText("결과 4종목");
   });
 
   await test.step("지수 칸에서 행을 누르면 그 종목을 통합으로 연다", async () => {
@@ -152,7 +153,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
     await menu.getByRole("menuitem", { name: `새 목록 "${SCREEN_NAME}"` }).click();
     await expect(page.getByText(`${SCREEN_NAME}에 4종목을 넣었습니다`)).toBeVisible();
     await saved;
-    await rail(page).getByRole("tab", { name: "관심종목" }).click();
+    await activateWindow(page, "관심종목");
     await expectWatchlistOfResults(page);
   });
 
@@ -539,6 +540,7 @@ for (const width of [320, 360]) {
         ["volume_high"],
         ["traded_value_high"],
         ["surge"],
+        ["volume_percent"],
         ["ma_position"],
         ["ma_alignment", [], 1],
         ["ma_cross", [["짧은 선", "ma"]]],

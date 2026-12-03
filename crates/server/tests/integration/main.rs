@@ -35,6 +35,7 @@ mod fundamentals;
 mod heatmap_board;
 mod heatmap_flow;
 mod heatmap_shared;
+mod http_log;
 mod info_flip_data;
 mod intraday_feed;
 mod investors;

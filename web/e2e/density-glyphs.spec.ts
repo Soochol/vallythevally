@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { densityStep, type Density } from "../src/persist/density";
-import { cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { BASE, CODE, snapshot } from "./order-window";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -41,7 +41,7 @@ test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글�
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.locator('[role=tab][data-window-id="tape_matrix"]').click();
+  await activateWindowById(page, "tape_matrix");
   const card = page.getByTestId(`tape-card-${CODE}`);
   const fonts = () => card.locator(".tm-lvl").first().evaluate((row) => [row.querySelector(".tm-px"), row.querySelector(".tm-qty")].map((el) => parseFloat(getComputedStyle(el!).fontSize)));
 

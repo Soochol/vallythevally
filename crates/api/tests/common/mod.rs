@@ -39,9 +39,10 @@ pub struct Harness {
     pub idp: FakeIdp,
     pub base: String,
     pub ticket_key: TicketPublicKey,
-    config: ApiConfig,
-    store: Store,
+    pub config: ApiConfig,
+    pub store: Store,
     pub store_url: Option<String>,
+    pub server: tokio::task::JoinHandle<()>,
 }
 
 pub const VAULT_ORIGIN: &str = "https://vault.tikk.test";
@@ -51,11 +52,13 @@ pub struct Options {
     pub cells: CellPlan,
     pub max_accounts: u32,
     pub reads: Option<std::sync::Arc<shared_reads::Reads>>,
+    pub gateway: Option<std::sync::Arc<dyn api::accumulate::AccumulateGateway>>,
+    pub shutdown: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None }
     }
 }
 
@@ -99,9 +102,19 @@ impl Harness {
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
         let ticket_key = signer.public_key();
         let (store, store_url) = fresh_store_with_url().await;
-        let app = api::router_with_reads(config.clone(), store.clone(), signer, clock.clone(), options.reads);
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        Harness { clock, idp, base, ticket_key, config, store, store_url }
+        let mut stop = options.shutdown.clone().unwrap_or_else(|| tokio::sync::watch::channel(false).1);
+        let app = api::router_with_shutdown(config.clone(), store.clone(), signer, clock.clone(), options.reads, options.gateway, options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    if stop.wait_for(|stop| *stop).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                })
+                .await
+                .unwrap()
+        });
+        Harness { clock, idp, base, ticket_key, config, store, store_url, server }
     }
 
     pub async fn second_instance_base(&self) -> String {
@@ -197,6 +210,17 @@ impl Browser {
             self.remember(&response);
         }
         response
+    }
+
+    pub async fn get_signed(&mut self, path: &str, headers: &[(&str, String)]) -> reqwest::Response {
+        let mut request = self.http.get(format!("{}{path}", self.base));
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        if !self.cookies.is_empty() {
+            request = request.header("cookie", self.cookie_line());
+        }
+        request.send().await.unwrap()
     }
 
     pub async fn send(&mut self, method: reqwest::Method, path: &str, body: &str) -> reqwest::Response {

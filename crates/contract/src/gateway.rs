@@ -87,6 +87,7 @@ pub enum OrderVenue {
 pub enum OrderPrice {
     Limit { price: u32 },
     Market,
+    BestLimit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -122,6 +123,7 @@ fn price_text(price: OrderPrice) -> String {
     match price {
         OrderPrice::Limit { price } => format!("limit:{price}"),
         OrderPrice::Market => "market".to_owned(),
+        OrderPrice::BestLimit => "best_limit".to_owned(),
     }
 }
 
@@ -217,12 +219,18 @@ pub enum GatewayCall {
     OpenOrders { target: BrokerAccountRef },
     WatchAccount { target: BrokerAccountRef },
     UnwatchAccount { target: BrokerAccountRef },
-    Order { order: SignedOrder },
+    Order {
+        order: SignedOrder,
+        #[serde(default)]
+        cash_only: bool,
+    },
     OrderSwitch { switch: SignedOrderSwitch },
     Lease { until: LeaseUntil },
     Accounts,
     BuyingPower { target: BrokerAccountRef, symbol: SymbolCode, price: u32 },
     Fills { target: BrokerAccountRef },
+    FillsRange { target: BrokerAccountRef, from: String, to: String },
+    Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
     Detach,
 }
 
@@ -253,6 +261,43 @@ pub struct BuyingPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub applied_rate_centi: Option<u32>,
+}
+
+pub const MAX_FILL_RANGE_DAYS: i64 = 31;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum BarVenue {
+    Combined,
+    Krx,
+    Nxt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct GatewayBar {
+    #[ts(type = "number")]
+    pub t: i64,
+    #[ts(type = "number")]
+    pub open_centi: u64,
+    #[ts(type = "number")]
+    pub high_centi: u64,
+    #[ts(type = "number")]
+    pub low_centi: u64,
+    #[ts(type = "number")]
+    pub close_centi: u64,
+    #[ts(type = "number")]
+    pub volume: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct FillDay {
+    pub day: String,
+    pub items: Vec<Fill>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -343,6 +388,8 @@ pub enum GatewayReply {
     Accounts { items: Vec<GatewayAccount>, order_switch: bool },
     BuyingPower { power: BuyingPower },
     Fills { items: Vec<Fill> },
+    FillsRange { days: Vec<FillDay> },
+    Bars { bars: Vec<GatewayBar>, current: Option<GatewayBar>, next: Option<String>, unknown_symbol: bool },
     Done,
 }
 
@@ -367,6 +414,7 @@ pub enum GatewayErrorCode {
     EnvelopeRejected,
     InvalidKeys,
     CellFull,
+    OverCashLimit,
     Unknown,
 }
 

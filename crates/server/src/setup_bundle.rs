@@ -18,6 +18,7 @@ use crate::db::AppDb;
 use crate::drawing_api::{Drawing, DrawingInput, DrawingScope};
 use crate::drawings::{self, DrawingError};
 use crate::http::{ApiFailure, AppState};
+use crate::similar_patterns::{self, SimilarPattern, check_similar_pattern};
 use crate::strategies::{self, Strategy, check_strategy};
 use crate::setup_documents::{check_drawing, check_heatmap_themes, check_layout_input, check_nxt_traded, check_screens, check_watchlists};
 use crate::user_routes::read_json;
@@ -40,6 +41,7 @@ struct Setup {
     drawings: Vec<Drawing>,
     heatmap_themes: HeatmapThemes,
     strategies: Vec<Strategy>,
+    similar_patterns: Vec<SimilarPattern>,
 }
 
 fn live(kind: DocumentKind, id: &str, revision: Revision, mut body: Value) -> Document {
@@ -71,7 +73,8 @@ impl Setup {
         let drawings = drawings::list_all_drawings_in(tx).await?;
         let heatmap_themes = userdata::get_heatmap_themes_in(tx).await?;
         let strategies = strategies::list_all_strategies_in(tx).await?;
-        Ok(Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies })
+        let similar_patterns = similar_patterns::list_all_similar_patterns_in(tx).await?;
+        Ok(Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns })
     }
 
     fn into_bundle(self) -> Bundle {
@@ -84,6 +87,10 @@ impl Setup {
         documents.extend(self.layouts.iter().map(|layout| live(DocumentKind::Layout, &layout.id, layout.revision, json_of(layout))));
         documents.extend(self.drawings.iter().map(|drawing| live(DocumentKind::Drawing, &drawing.id, drawing.revision, json_of(drawing))));
         documents.extend(self.strategies.iter().map(|strategy| live(DocumentKind::Strategy, &strategy.id, strategy.revision, json_of(strategy))));
+        documents.extend(self.similar_patterns.iter().map(|pattern| {
+            let body = similar_patterns::serialize_without_revision(pattern).expect("유사 패턴은 언제나 직렬화된다");
+            Document { kind: DocumentKind::SimilarPattern, id: pattern.id.clone(), revision: pattern.revision.0, deleted: false, body: Some(body) }
+        }));
         Bundle { version: FORMAT_VERSION, documents }
     }
 }
@@ -135,6 +142,7 @@ enum Parsed {
     Drawing(Drawing),
     HeatmapThemes(HeatmapThemes),
     Strategy(Strategy),
+    SimilarPattern(SimilarPattern),
 }
 
 fn parse_document(document: &Document) -> Result<Parsed, ApiFailure> {
@@ -176,6 +184,11 @@ fn parse_document(document: &Document) -> Result<Parsed, ApiFailure> {
             check_strategy(&document.id, &strategy.input()).map_err(|e| refused(document, e.reason()))?;
             Ok(Parsed::Strategy(strategy))
         }
+        DocumentKind::SimilarPattern => {
+            let pattern: SimilarPattern = typed(document)?;
+            check_similar_pattern(&document.id, &pattern.input()).map_err(|e| refused(document, e.reason()))?;
+            Ok(Parsed::SimilarPattern(pattern))
+        }
     }
 }
 
@@ -196,6 +209,7 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
     let mut drawings = Vec::new();
     let mut heatmap_themes = HeatmapThemes { themes: Vec::new(), revision: Revision(0) };
     let mut strategies = Vec::new();
+    let mut similar_patterns = Vec::new();
     for document in &bundle.documents {
         match parse_document(document)? {
             Parsed::Watchlists(parsed) => watchlists = Some(parsed),
@@ -208,6 +222,7 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
             Parsed::Drawing(drawing) => drawings.push(drawing),
             Parsed::HeatmapThemes(parsed) => heatmap_themes = parsed,
             Parsed::Strategy(strategy) => strategies.push(strategy),
+            Parsed::SimilarPattern(pattern) => similar_patterns.push(pattern),
         }
     }
     let watchlists = watchlists.ok_or_else(|| ApiFailure::bad_request(format!("묶음에 {} 문서가 없습니다", DocumentKind::Watchlists.wire_name())))?;
@@ -216,7 +231,7 @@ fn check_bundle(bundle: &Bundle) -> Result<Checked, ApiFailure> {
     if layouts.is_empty() {
         return Err(ApiFailure::bad_request("묶음에 layout 문서가 하나도 없습니다"));
     }
-    Ok(Checked { setup: Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies }, nxt })
+    Ok(Checked { setup: Setup { watchlists, screens, ui_state, ui_state_revision, layouts, drawings, heatmap_themes, strategies, similar_patterns }, nxt })
 }
 
 fn drawing_input(d: &Drawing) -> DrawingInput {
@@ -275,7 +290,7 @@ async fn replace_all(db: &AppDb, setup: &Setup, now: UnixSeconds) -> Result<(), 
     replace_all_in(&mut tx, setup, now).await?;
     let owned: Option<i64> = sqlx::query_scalar("SELECT 1 FROM local_owner WHERE singleton = 1").fetch_optional(&mut *tx).await.map_err(internal)?;
     if owned.is_some() {
-        sync_log::raise_revisions(&mut tx, now.millis().max(newest_known.map_or(0, |newest| newest + 1))).await.map_err(internal)?;
+        sync_log::raise_revisions(&mut tx, now.millis().max(newest_known.map_or(0, |newest| newest.saturating_add(1)))).await.map_err(internal)?;
     }
     tx.commit().await.map_err(internal)?;
     Ok(())
@@ -286,11 +301,17 @@ async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup
     let kept_drawings: HashSet<&str> = setup.drawings.iter().map(|d| d.id.as_str()).collect();
     let kept_layouts: HashSet<&str> = setup.layouts.iter().map(|l| l.id.as_str()).collect();
     let kept_strategies: HashSet<&str> = setup.strategies.iter().map(|s| s.id.as_str()).collect();
+    let kept_similar_patterns: HashSet<&str> = setup.similar_patterns.iter().map(|p| p.id.as_str()).collect();
     let removed_strategies: Vec<String> = sqlx::query_scalar("SELECT id FROM strategies").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_strategies.contains(id.as_str())).collect();
     for id in &removed_strategies {
         sync_log::deleted(tx, DocumentKind::Strategy, id, now.millis()).await.map_err(internal)?;
     }
     sqlx::query("DELETE FROM strategies").execute(&mut **tx).await.map_err(internal)?;
+    let removed_similar_patterns: Vec<String> = sqlx::query_scalar("SELECT id FROM similar_patterns").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_similar_patterns.contains(id.as_str())).collect();
+    for id in &removed_similar_patterns {
+        sync_log::deleted(tx, DocumentKind::SimilarPattern, id, now.millis()).await.map_err(internal)?;
+    }
+    sqlx::query("DELETE FROM similar_patterns").execute(&mut **tx).await.map_err(internal)?;
     let removed_drawings: Vec<String> = sqlx::query_scalar("SELECT id FROM drawings").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_drawings.contains(id.as_str())).collect();
     let removed_layouts: Vec<String> = sqlx::query_scalar("SELECT id FROM layouts").fetch_all(&mut **tx).await.map_err(internal)?.into_iter().filter(|id: &String| !kept_layouts.contains(id.as_str())).collect();
     for id in &removed_drawings {
@@ -313,6 +334,9 @@ async fn replace_all_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, setup
     }
     for strategy in &setup.strategies {
         strategies::store_strategy(tx, &strategy.input(), strategy.updated_at).await.map_err(|e| store_failure(DocumentKind::Strategy, &strategy.id, e))?;
+    }
+    for pattern in &setup.similar_patterns {
+        similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await.map_err(|e| store_failure(DocumentKind::SimilarPattern, &pattern.id, e))?;
     }
     Ok(())
 }
@@ -363,7 +387,7 @@ pub(crate) enum Received {
 
 fn application_order(document: &Document) -> u8 {
     match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) => 0,
+        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
         (DocumentKind::Layout, true) => 2,
         _ => 1,
     }
@@ -375,7 +399,7 @@ pub(crate) fn in_application_order(documents: &mut [Document]) {
 
 pub(crate) fn in_push_order(documents: &mut [Document]) {
     documents.sort_by_key(|document| match (document.kind, document.deleted) {
-        (DocumentKind::Layout, false) => 0,
+        (DocumentKind::Layout, false) | (DocumentKind::SimilarPattern, true) => 0,
         (DocumentKind::Drawing, true) => 2,
         (DocumentKind::Layout, true) => 3,
         _ => 1,
@@ -415,6 +439,9 @@ async fn apply_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, document: &
             DocumentKind::Strategy => {
                 sqlx::query("DELETE FROM strategies WHERE id = ?").bind(&document.id).execute(&mut **tx).await?;
             }
+            DocumentKind::SimilarPattern => {
+                sqlx::query("DELETE FROM similar_patterns WHERE id = ?").bind(&document.id).execute(&mut **tx).await?;
+            }
             kind => return refuse(format!("{} 문서는 지울 수 없습니다", kind.wire_name())),
         },
         Some(Parsed::Watchlists(watchlists)) => userdata::store_watchlists(tx, &watchlists).await?,
@@ -422,6 +449,9 @@ async fn apply_in(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, document: &
         Some(Parsed::UiState(state, revision)) => userdata::store_ui_state(tx, &state, revision).await?,
         Some(Parsed::HeatmapThemes(themes)) => userdata::store_heatmap_themes(tx, &themes).await?,
         Some(Parsed::Strategy(strategy)) => strategies::store_strategy(tx, &strategy.input(), strategy.updated_at).await?,
+        Some(Parsed::SimilarPattern(pattern)) => {
+            similar_patterns::store_similar_pattern(tx, &pattern.input(), pattern.updated_at).await?;
+        }
         Some(Parsed::Layout(layout, _)) => match userdata::store_layout(tx, &layout_input(&layout), layout.updated_at).await {
             Ok(()) => {}
             Err(StoreError::Conflict(why)) => return refuse(why),

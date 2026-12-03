@@ -8,23 +8,23 @@ use crate::kiwoom::api::{
     MarketRequest, MinimumTradeValue, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide, RankMarket, StockQuotes, StreakSide,
     SurgeBaseline, SurgeOrder, TradeValueRanking, TradingSession, TradingVolumeRanking, ViewWindow, VolumeOrder, VolumeSurgeRanking,
 };
-use crate::kiwoom::error::Category;
-use crate::kiwoom::rest::{ContKey, KiwoomError, KiwoomRest, MergeScope, Page};
+use crate::kiwoom::market_source::{KiwoomPages, Paged};
+use crate::kiwoom::rest::{KiwoomRest, MergeScope};
 use crate::kiwoom::wire::{CreditRatioColumns, ExpectedExecutionColumns, ForeignStreakColumns, InvestorNetColumns, MostViewedColumns, OrderBookBalanceColumns, ParsedRows, PriceChangeColumns, ProgramNetColumns, RankRow, TradeValueColumns, TradingVolumeColumns, VolumeSurgeColumns, parse_quotes};
 use crate::market_source::rankings::{Demand, RankedRow, RankingChoices, RankingError, RankingFetch, RankingKind, RankingSource};
 use crate::market_source::{Cursor, SourceError};
 
-pub struct KiwoomRankings {
-    rest: KiwoomRest,
+pub struct KiwoomRankings<P = KiwoomRest> {
+    pages: P,
 }
 
-impl KiwoomRankings {
-    pub fn new(rest: KiwoomRest) -> Self {
-        KiwoomRankings { rest }
+impl<P: KiwoomPages> KiwoomRankings<P> {
+    pub fn new(pages: P) -> Self {
+        KiwoomRankings { pages }
     }
 }
 
-impl RankingSource for KiwoomRankings {
+impl<P: KiwoomPages + 'static> RankingSource for KiwoomRankings<P> {
     fn name(&self) -> &'static str {
         "kiwoom"
     }
@@ -60,28 +60,27 @@ impl RankingSource for KiwoomRankings {
 
     fn page<'a>(&'a self, ranking: &'a api::Ranking, cursor: Option<&'a Cursor>, demand: &'a mut Demand) -> BoxFuture<'a, Result<RankingFetch, RankingError>> {
         Box::pin(async move {
-            let cont = cursor.map(|cursor| ContKey::new(cursor.as_str()));
-            let fetched = plan(*ranking).fetch(&self.rest, cont.as_ref(), demand).await;
+            let fetched = plan(*ranking).fetch(&self.pages, cursor.cloned(), demand).await;
             fetched.map_err(|error| match error {
-                KiwoomFailure::Call(e) if cont.is_some() && key_was_refused(&e) => RankingError::CursorRefused(e.into()),
-                KiwoomFailure::Call(e) => RankingError::Source(SourceError::from(e)),
+                KiwoomFailure::Call(e) if cursor.is_some() && key_was_refused(&e) => RankingError::CursorRefused(e),
+                KiwoomFailure::Call(e) => RankingError::Source(e),
                 KiwoomFailure::Unreadable => RankingError::Unreadable,
             })
         })
     }
 }
 
-fn key_was_refused(error: &KiwoomError) -> bool {
-    matches!(error, KiwoomError::Failed(failure) if matches!(failure.category(), Category::InvalidRequest | Category::Unknown))
+fn key_was_refused(error: &SourceError) -> bool {
+    matches!(error, SourceError::Failed(failure) if failure.retry_at.is_none() && !failure.manual_action_required && matches!(failure.reason, api::ApiErrorReason::InvalidRequest | api::ApiErrorReason::UnknownFailure))
 }
 
 enum KiwoomFailure {
-    Call(KiwoomError),
+    Call(SourceError),
     Unreadable,
 }
 
-impl From<KiwoomError> for KiwoomFailure {
-    fn from(error: KiwoomError) -> Self {
+impl From<SourceError> for KiwoomFailure {
+    fn from(error: SourceError) -> Self {
         KiwoomFailure::Call(error)
     }
 }
@@ -252,7 +251,7 @@ fn investor_group(investor: api::RankingInvestor) -> InvestorGroup {
 }
 
 impl Query {
-    async fn fetch(&self, rest: &KiwoomRest, cont: Option<&ContKey>, demand: &mut Demand) -> Result<RankingFetch, KiwoomFailure> {
+    async fn fetch<P: KiwoomPages>(&self, rest: &P, cont: Option<Cursor>, demand: &mut Demand) -> Result<RankingFetch, KiwoomFailure> {
         match self {
             Query::TradeAmount(r) => page(rest, r, cont, demand, |body| rows(body.rows(), trade_amount)).await,
             Query::TradeVolume(r) => page(rest, r, cont, demand, |body| rows(body.rows(), trade_volume)).await,
@@ -274,17 +273,28 @@ impl Query {
     }
 }
 
-async fn call<R: MarketRequest>(rest: &KiwoomRest, request: &R, cont: Option<&ContKey>, demand: &mut Demand) -> Result<Page<R::Response>, KiwoomError> {
-    demand.run(|priority| rest.call(request, cont, priority, MergeScope::default())).await
+async fn call<P: KiwoomPages, R: MarketRequest>(pages: &P, request: &R, cursor: Option<Cursor>, demand: &mut Demand) -> Result<Paged<R::Response>, SourceError>
+where
+    R::Response: Send,
+{
+    demand
+        .run(|priority| {
+            let cursor = cursor.clone();
+            async move { pages.page(request, cursor, priority, MergeScope::default()).await.map_err(Into::into) }
+        })
+        .await
 }
 
-async fn page<R: MarketRequest>(rest: &KiwoomRest, request: &R, cont: Option<&ContKey>, demand: &mut Demand, read: impl FnOnce(R::Response) -> ReadRows) -> Result<RankingFetch, KiwoomFailure> {
-    let page = call(rest, request, cont, demand).await?;
+async fn page<P: KiwoomPages, R: MarketRequest>(pages: &P, request: &R, cursor: Option<Cursor>, demand: &mut Demand, read: impl FnOnce(R::Response) -> ReadRows) -> Result<RankingFetch, KiwoomFailure>
+where
+    R::Response: Send,
+{
+    let page = call(pages, request, cursor, demand).await?;
     let read = read(page.body);
     if read.all_unreadable {
         return Err(KiwoomFailure::Unreadable);
     }
-    Ok(RankingFetch { rows: read.rows, next: page.next.map(|key| Cursor::new(key.as_str())), continues_without_cursor: page.continues_without_key })
+    Ok(RankingFetch { rows: read.rows, next: page.next, continues_without_cursor: page.continues_without_cursor })
 }
 
 struct ReadRows {
@@ -440,7 +450,7 @@ fn most_viewed(c: &MostViewedColumns) -> Fields {
     }
 }
 
-async fn fill_quotes(rest: &KiwoomRest, rows: &mut [RankedRow], demand: &mut Demand) {
+async fn fill_quotes<P: KiwoomPages>(rest: &P, rows: &mut [RankedRow], demand: &mut Demand) {
     let mut codes: Vec<StockCode> = Vec::new();
     for row in rows.iter() {
         if codes.len() < StockQuotes::MAX && !codes.contains(&row.code) {
@@ -469,5 +479,26 @@ async fn fill_quotes(rest: &KiwoomRest, rows: &mut [RankedRow], demand: &mut Dem
             row.price = Some(*price);
             row.change_rate = Some(*rate);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::KstTime;
+
+    use super::*;
+    use crate::market_source::SourceFailure;
+
+    fn failure(reason: api::ApiErrorReason, retry_at: Option<KstTime>, manual_action_required: bool) -> SourceError {
+        SourceError::Failed(SourceFailure { code: api::ApiErrorCode::KiwoomUnavailable, reason, message: String::new(), retry_at, manual_action_required })
+    }
+
+    #[test]
+    fn only_a_plain_refusal_counts_as_a_refused_cursor_and_not_a_closed_gate_or_a_stopped_path() {
+        assert!(key_was_refused(&failure(api::ApiErrorReason::InvalidRequest, None, false)));
+        assert!(key_was_refused(&failure(api::ApiErrorReason::UnknownFailure, None, false)));
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::UnknownFailure, Some(KstTime::from_unix(1_800_000_000)), false)), "관문이 닫혀 있으면 1쪽부터 다시 받아도 같은 답이다");
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::InvalidRequest, None, true)), "경로가 멈췄으면 사람이 고쳐야 한다");
+        assert!(!key_was_refused(&failure(api::ApiErrorReason::RateLimited, None, false)));
     }
 }

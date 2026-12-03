@@ -4,7 +4,7 @@ import type { FeedTrade } from "../src/api/generated/FeedTrade";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved, windowTabs } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved } from "./harness";
 import { pinQuote } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -172,7 +172,7 @@ test("첫 쪽을 받은 뒤 종목을 바꾸면 앞 종목의 전체 응답이 �
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(rows(page)).toHaveCount(2);
   await full.received;
@@ -305,7 +305,7 @@ test.describe("체결 창 띠 반응형", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+    await activateWindow(page, "체결");
     await expect(page.getByTestId("trade-row").first()).toBeVisible();
   }
 
@@ -332,17 +332,10 @@ test.describe("체결 창 띠 반응형", () => {
 
   test("체결 창 상단 헤더는 높이와 무관하게 32px 한 줄이다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
-    const group = page.locator("[data-dock-group]").filter({ has: page.getByTestId("trades-window") });
-    await expectStripsAt(page, (height) => group.evaluate((element, value) => {
-      element.dataset.originalStyle ??= element.getAttribute("style") ?? "";
-      element.setAttribute("style", `${element.dataset.originalStyle};flex:none;height:${value}px`);
-    }, height), "도킹");
-
-    await page.getByRole("tab", { name: /^체결/ }).press("Shift+F10");
-    await page.getByRole("menuitem", { name: "띄우기", exact: true }).click();
-    const floating = page.locator('[data-dock-float="trades"]');
-    await expect(floating).toBeVisible();
-    await expectStripsAt(page, (height) => floating.evaluate((element, value) => { element.style.height = `${value}px`; }, height), "떠 있는 창");
+    const frame = canvasWindow(page, "trades");
+    await expectStripsAt(page, (height) => frame.evaluate((element, value) => {
+      element.style.height = `${value}px`;
+    }, height), "캔버스");
   });
 
   const stripFit = (page: Page) =>
@@ -406,17 +399,17 @@ test.describe("체결 창 띠 반응형", () => {
 
   test("체결 창 한 줄 띠는 좁은 폭에서도 값과 통합 기준을 보인다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
-    const group = page.locator("[data-dock-group]").filter({ has: page.getByTestId("trades-window") });
-    const resize = (width: number) => group.evaluate((element, size) => {
-      element.dataset.originalStyle ??= element.getAttribute("style") ?? "";
-      element.setAttribute("style", `${element.dataset.originalStyle};flex:none;width:${size.width}px;height:${size.height}px`);
+    const frame = canvasWindow(page, "trades");
+    const resize = (width: number) => frame.evaluate((element, size) => {
+      element.style.width = `${size.width}px`;
+      element.style.height = `${size.height}px`;
     }, { width, height: SHORT_WINDOW_HEIGHT });
 
     await feedLongFigures(page, scenario);
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `도킹 ${width}px`, false);
+      await expectNarrowStrip(page, `캔버스 ${width}px`, false);
     }
 
     await pickDesktopVenue(page, "NXT");
@@ -425,16 +418,8 @@ test.describe("체결 창 띠 반응형", () => {
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `도킹 ${width}px 통합 기준`, true);
+      await expectNarrowStrip(page, `캔버스 ${width}px 통합 기준`, true);
     }
-
-    await page.getByRole("tab", { name: /^체결/ }).press("Shift+F10");
-    await page.getByRole("menuitem", { name: "띄우기", exact: true }).click();
-    const floating = page.locator('[data-dock-float="trades"]');
-    await expect(floating).toBeVisible();
-    await feedLongFigures(page, scenario);
-    await floating.evaluate((element, size) => { element.style.width = `${size.width}px`; element.style.height = `${size.height}px`; }, { width: NARROW_STRIP_WIDTHS[0]!, height: SHORT_WINDOW_HEIGHT });
-    await expectNarrowStrip(page, "떠 있는 창 220px 통합 기준", true);
   });
 });
 
@@ -589,7 +574,7 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(rows(page)).toHaveCount(2);
 
@@ -608,7 +593,7 @@ test("체결 최소 금액 1억을 고르면 종목을 바꾸고 새로고침한
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await windowTabs(page).getByRole("tab", { name: /^체결/ }).click();
+  await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(minGroup.getByRole("button", { name: "1억" })).toHaveAttribute("aria-pressed", "true");
   await expect(rows(page)).toHaveCount(1);
@@ -798,9 +783,10 @@ test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page).first()).toContainText("10:00:00");
 
-  const group = page.locator("[data-dock-group]").filter({ has: page.getByTestId("trades-window") });
-  await group.evaluate((element) => {
-    element.setAttribute("style", `${element.getAttribute("style") ?? ""};flex:none;width:390px;height:420px`);
+  const frame = canvasWindow(page, "trades");
+  await frame.evaluate((element) => {
+    element.style.width = "390px";
+    element.style.height = "420px";
   });
 
   const tape = page.getByTestId("trade-tape");

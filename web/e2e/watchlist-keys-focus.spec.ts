@@ -22,7 +22,7 @@ const SIGNED_IN: AccountStatus = {
   sync: SYNCED,
 };
 
-const watchPanel = (page: Page, id = "watchlist") => page.locator(`[role=tabpanel][data-window-id="${id}"]`);
+const watchPanel = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const row = (page: Page, code: string, id = "watchlist") => watchPanel(page, id).locator(`li[data-code="${code}"]`);
 const pressHead = (page: Page, count: number, id = "watchlist") => watchPanel(page, id).getByText(`${count}종목`, { exact: true }).first().click();
 const showsSymbol = (page: Page, name: string) => expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${name} `));
@@ -67,33 +67,26 @@ test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 �
   await showsSymbol(page, "삼성전자우");
 });
 
-test("다른 탭의 닫기를 눌러도 관심종목 방향키가 이어지고 탭 목록에서 고른 관심종목은 바로 활성이다", async ({ scenario, page }) => {
+test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관심종목 창을 고르면 바로 활성이다", async ({ scenario, page }) => {
   seedWatchlist(scenario, FOUR);
   const layout = scenario.documents.layout();
   const chart = layout.windows.find((w) => w.kind === "chart")!;
   const watch = layout.windows.find((w) => w.kind === "watchlist")!;
-  const extras: LayoutWindow[] = Array.from({ length: 7 }, (_, i) => ({
-    id: i === 0 ? "screener" : `screener-${i + 1}`,
-    link: null,
-    kind: "screener",
-  }));
-  const rightTabs = [watch.id, ...extras.map((w) => w.id)];
+  const screener: LayoutWindow = { id: "screener", link: null, kind: "screener" };
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,
-    windows: [chart, watch, ...extras],
+    windows: [chart, watch, screener],
     placement: {
       v: 1,
-      canvas: null,
-      dock: {
-        floats: [],
-        root: {
-          kind: "split",
-          dir: "row",
-          ratio: 0.65,
-          first: { kind: "group", id: "g1", tabs: [chart.id], active: chart.id },
-          second: { kind: "group", id: "g2", tabs: rightTabs, active: watch.id },
+      dock: null,
+      canvas: {
+        rects: {
+          [chart.id]: { x: 0, y: 0, w: 0.45, h: 0.95 },
+          [watch.id]: { x: 0.46, y: 0, w: 0.26, h: 0.95 },
+          screener: { x: 0.73, y: 0, w: 0.27, h: 0.95 },
         },
+        order: [chart.id, screener.id, watch.id],
       },
     },
   });
@@ -103,23 +96,16 @@ test("다른 탭의 닫기를 눌러도 관심종목 방향키가 이어지고 �
   await expect(row(page, "086520")).toContainText("에코프로");
   await expect(row(page, "005935")).toContainText("삼성전자우");
 
-  const rightGroup = page.locator('[data-dock-group="g2"]');
-  await expect(rightGroup.getByRole("button", { name: "탭 8개", exact: true })).toBeVisible();
+  await pressHead(page, 4);
+  await page.locator('[data-canvas-window="screener"]').getByRole("button", { name: "스크리너 닫기", exact: true }).click();
+  await expect(page.locator('[data-canvas-window="screener"]')).toHaveCount(0);
 
   await pressHead(page, 4);
-  const inactiveGroup = rightGroup.locator('.dock-tab-group:has([data-window-id="screener"])');
-  await inactiveGroup.hover();
-  await inactiveGroup.locator(".dock-tab-close").click();
-  await expect(rightGroup.locator('[role=tab][data-window-id="screener"]')).toHaveCount(0);
-
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await rightGroup.locator('[role=tab][data-window-id="screener-2"]').click();
-  await expect(watchPanel(page)).toHaveCount(0);
-
-  await rightGroup.getByRole("button", { name: "탭 7개", exact: true }).click();
-  await page.getByRole("menu", { name: "탭 목록" }).getByRole("menuitemradio", { name: "관심종목", exact: true }).click();
+  await cell(page).click();
+  await pressHead(page, 4);
   await expect(watchPanel(page)).toBeVisible();
 
   await page.keyboard.press("ArrowDown");

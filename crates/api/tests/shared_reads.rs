@@ -23,7 +23,7 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     let dir = tempfile::Builder::new().prefix("api-shared-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
-    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None };
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
     let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
@@ -53,7 +53,7 @@ async fn the_heatmap_board_reads_each_accounts_own_theme_document() {
     let dir = tempfile::Builder::new().prefix("api-heatmap").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
-    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None };
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
     let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
     reads.refresh(dir.path()).await;
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
@@ -68,4 +68,41 @@ async fn the_heatmap_board_reads_each_accounts_own_theme_document() {
     let mut bob = harness.login("naver", "bob").await;
     let board: serde_json::Value = bob.get(&format!("{}/api/heatmap/board", harness.base)).await.json().await.unwrap();
     assert_eq!(board["themes"], serde_json::json!([]), "다른 계정의 테마는 보이지 않는다: {board}");
+}
+
+#[tokio::test]
+async fn operator_key_reads_are_limited_per_account_and_say_when_to_ask_again() {
+    use api::clock::Clock;
+    use api::read_limit::{OPERATOR_READ_BURST, OPERATOR_READS_PER_SEC};
+    let dir = tempfile::Builder::new().prefix("api-read-limit").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(dir.path()).await;
+    let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
+    let quotes = format!("{}/api/quotes?symbols=005930", harness.base);
+
+    let mut alice = harness.login("google", "alice").await;
+    for _ in 0..OPERATOR_READ_BURST {
+        assert_ne!(alice.get(&quotes).await.status(), 429);
+    }
+    let limited = alice.get(&quotes).await;
+    assert_eq!(limited.status(), 429);
+    assert_eq!(limited.headers().get("retry-after").and_then(|value| value.to_str().ok()), Some("1"));
+    assert_eq!(limited.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
+    let body: serde_json::Value = limited.json().await.unwrap();
+    let now_secs = harness.clock.now_secs();
+    assert_eq!((body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (Some("kiwoom_unavailable"), Some("rate_limited")));
+    assert_eq!(body["error"]["retryAt"].as_i64(), Some(now_secs + 1));
+    assert_eq!(alice.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 200, "파일 읽기는 따로 센다");
+
+    let mut bob = harness.login("naver", "bob").await;
+    assert_ne!(bob.get(&quotes).await.status(), 429, "다른 계정의 몫은 그대로다");
+
+    harness.clock.advance_ms(1000);
+    for _ in 0..OPERATOR_READS_PER_SEC {
+        assert_ne!(alice.get(&quotes).await.status(), 429);
+    }
+    assert_eq!(alice.get(&quotes).await.status(), 429);
 }

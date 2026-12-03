@@ -32,6 +32,16 @@ pub(crate) struct AppState {
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
+    pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
+    read_limits: crate::read_limit::ReadLimits,
+    pub(crate) vault_reads: crate::vault_blob::VaultReads,
+    pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
+}
+
+impl AppState {
+    pub(crate) fn cells(&self) -> crate::config::CellPlan {
+        self.config.cells
+    }
 }
 
 pub(crate) type Shared = State<Arc<AppState>>;
@@ -52,6 +62,14 @@ impl shared_reads::AccountDocuments for StoreDocuments {
 }
 
 pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>) -> Router {
+    router_with_gateway(config, store, signer, clock, reads, None)
+}
+
+pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Router {
+    router_with_shutdown(config, store, signer, clock, reads, gateway, tokio::sync::watch::channel(false).1)
+}
+
+pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
     let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -62,6 +80,10 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
         signer,
         session_cookie_name: if secure { "__Host-tikk_session" } else { "tikk_session" },
         login_cookie_prefix: if secure { "__Host-tikk_login_" } else { "tikk_login_" },
+        gateway,
+        read_limits: crate::read_limit::ReadLimits::default(),
+        vault_reads: crate::vault_blob::VaultReads::default(),
+        shutdown,
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
@@ -73,10 +95,13 @@ pub fn router_with_reads(config: ApiConfig, store: Store, signer: TicketSigner, 
         .route("/v1/device-key", post(bind_device_key))
         .route("/v1/tickets", post(issue_ticket))
         .route("/v1/ticket-key", get(ticket_key))
+        .route("/internal/v1/health", get(health))
         .route("/v1/audit", get(audit))
         .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
+        .merge(crate::accumulate::routes())
+        .merge(crate::vault_blob::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
@@ -91,11 +116,43 @@ async fn signed_in(State(state): Shared, request: axum::extract::Request, next: 
     let mut request = request;
     match state.session(request.headers()).await {
         Ok((_, record)) => {
+            let class = crate::read_limit::ReadClass::of(request.uri().path());
+            let now_ms = state.clock.now_ms();
+            if let Err(retry_at_ms) = state.read_limits.admit(record.account, class, now_ms) {
+                return read_limited(class, now_ms, retry_at_ms);
+            }
             request.extensions_mut().insert(shared_reads::ReadAccount(record.account));
             next.run(request).await
         }
         Err(error) => error.into_response(),
     }
+}
+
+fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
+    let retry_at = (retry_at_ms + 999).div_euclid(1000);
+    let message = match class {
+        crate::read_limit::ReadClass::Operator => "시세 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
+        crate::read_limit::ReadClass::Shared => "공용 자료 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
+    };
+    let body = server::api::ApiError {
+        error: server::api::ApiErrorBody {
+            code: server::api::ApiErrorCode::KiwoomUnavailable,
+            message: message.to_owned(),
+            reason: Some(server::api::ApiErrorReason::RateLimited),
+            retry_at: Some(server::api::UnixSeconds(retry_at)),
+            manual_action_required: false,
+        },
+    };
+    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
+    if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
+        response.headers_mut().insert(RETRY_AFTER, value);
+    }
+    response
+}
+
+async fn health(State(state): Shared) -> Response {
+    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {
@@ -319,19 +376,15 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");
     Ok(clearing(&state))
 }
 
-fn same_secret(given: &[u8], expected: &[u8]) -> bool {
-    given.len() == expected.len() && given.iter().zip(expected).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
-}
-
 async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
     let Some(expected) = state.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
-    let given = headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
-    if !same_secret(given.as_bytes(), expected.expose().as_bytes()) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
         return Err(ApiError::unauthorized());
     }
     let record: contract::audit::GatewayAuditRecord = parse_body(&body)?;
@@ -352,7 +405,11 @@ async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) 
     let binding: DeviceKeyBinding = parse_body(&body)?;
     check_signed_at(binding.signed_at_ms, state.clock.now_ms()).map_err(|_| ApiError::stale_signature())?;
     let key = binding.verified_key().ok_or_else(ApiError::bad_signature)?;
-    match state.store.bind_device_key(&token, key).await? {
+    let bound = state.store.bind_device_key(&token, key).await?;
+    if matches!(bound, DeviceBind::Bound | DeviceBind::AlreadyBound) {
+        state.store.register_device_key(record.account, key, state.clock.now_ms()).await?;
+    }
+    match bound {
         DeviceBind::Bound => {
             state.store.append_audit(record.account, state.clock.now_ms(), Some(key.fingerprint()), AuditEvent::DeviceKeyBound).await?;
             Ok(Json(SessionView { device_key_bound: true, ..view(&record) }))
@@ -377,7 +434,7 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
         }
         return Err(ApiError::bad_signature());
     }
-    if !state.store.advance_ticket_mark(&token, request.signed_at_ms).await? {
+    if !state.store.advance_mark(&token, crate::store::SignatureMark::Ticket, request.signed_at_ms).await? {
         return Err(ApiError::replayed_signature());
     }
     let cell = match request.audience {

@@ -6,7 +6,7 @@ use server::kiwoom::rest::Priority;
 use server::shared_data::{Board, Broker, DataKind, Header, SNAPSHOT_EXTENSION, SourceKey, SymbolsBody, data_path, write_snapshot};
 use server::symbols::fetch_listing_rows;
 
-use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob};
+use super::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
 
 const RETRY_SECS: i64 = 300;
 const MAX_SHRINK_PERCENT: usize = 3;
@@ -62,7 +62,7 @@ impl SharedJob for SymbolsJob {
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
-            let Market::Kiwoom(rest) = call.market else { return Err(JobError("symbols는 키움 키만 받습니다".to_owned())) };
+            let Some(kiwoom) = call.market.kiwoom() else { return Err(JobError("symbols는 키움 키만 받습니다".to_owned())) };
             if !call.slice.owns(0) {
                 return Ok(());
             }
@@ -78,7 +78,7 @@ impl SharedJob for SymbolsJob {
                 self.retry_after(Some(KstTime::from_unix(now.unix() + RETRY_SECS)));
                 Err(JobError(reason))
             };
-            let pages = match fetch_listing_rows(rest, Priority::Background).await {
+            let pages = match fetch_listing_rows(&kiwoom, Priority::Background).await {
                 Ok(pages) if pages.rows.is_empty() => return refuse("키움 종목 목록이 비어 있습니다".to_owned()),
                 Ok(pages) if pages.stopped_at_page_limit_with_pages_left => return refuse(format!("키움 종목 목록이 쪽 한도에서 잘렸습니다({}행)", pages.rows.len())),
                 Ok(pages) => match previous_count(call.shared_dir) {

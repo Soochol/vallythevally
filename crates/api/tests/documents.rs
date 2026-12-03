@@ -1,6 +1,9 @@
 mod common;
 
-use common::{Browser, Harness};
+use common::{Browser, Device, Harness};
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId, SignedAccumulateRule};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
+use contract::{Broker, SymbolCode};
 use contract::documents::{MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
 use contract::session::ApiErrorBody;
 use reqwest::Method;
@@ -270,4 +273,67 @@ async fn an_account_holds_a_bounded_number_of_document_rows_including_tombstones
     assert_eq!(over, DocumentOutcome::AccountFull);
     let reused = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 2, body: json!({}) }, 0).await.unwrap();
     assert!(matches!(reused, DocumentOutcome::Written(_)));
+}
+
+fn rule(id: &str, won: u64, expires_at_ms: i64) -> AccumulateRule {
+    AccumulateRule {
+        id: AccumulateRuleId::parse(id).unwrap(),
+        target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("1234567890").unwrap() },
+        symbol: SymbolCode::parse("005930").unwrap(),
+        basis: AccumulateBasis::Amount { won },
+        cycle: AccumulateCycle::Daily,
+        at_minute: 9 * 60 + 30,
+        order_kind: AccumulateOrderKind::Market,
+        price_cap_won: None,
+        expires_at_ms,
+    }
+}
+
+fn signed(device: &Device, rule: AccumulateRule, signed_at_ms: i64) -> Value {
+    let signature = device.sign(&rule.signing_input(signed_at_ms));
+    serde_json::to_value(SignedAccumulateRule { rule, device_key: device.public_key().fingerprint(), signed_at_ms, signature }).unwrap()
+}
+
+#[tokio::test]
+async fn accumulate_rules_are_kept_only_when_signed_by_a_device_key_registered_to_the_account() {
+    let harness = Harness::start().await;
+    let now = harness.now_ms();
+    let expires = now + 30 * 24 * 60 * 60 * 1000;
+    let (device, stranger) = (Device::new(), Device::new());
+    let mut alice = harness.login("google", "alice").await;
+    let path = "/v1/documents/accumulate_rules/rule-0001";
+    assert_eq!(error_code(put(&mut alice, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()), "묶지 않은 기기 키는 묶고 다시 보내라고 알린다");
+    assert_eq!(alice.post("/v1/device-key", &device.binding(now)).await.status(), 200);
+    let stored = written(put(&mut alice, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await;
+    assert_eq!(stored.version, 1);
+
+    let mut raised = signed(&device, rule("rule-0001", 100_000, expires), now);
+    raised["rule"]["basis"]["won"] = json!(9_000_000);
+    let refusals = [
+        raised,
+        signed(&device, rule("rule-0002", 100_000, expires), now),
+        signed(&device, rule("rule-0001", 500, expires), now),
+        json!({"rule": "nope"}),
+    ];
+    for body in refusals {
+        assert_eq!(error_code(put(&mut alice, path, 1, body.clone()).await).await, (400, "invalid_request".to_owned()), "{body}");
+    }
+    assert_eq!(error_code(put(&mut alice, path, 1, signed(&stranger, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()));
+
+    let mut bob = harness.login("naver", "bob").await;
+    assert_eq!(bob.post("/v1/device-key", &stranger.binding(now)).await.status(), 200);
+    assert_eq!(error_code(put(&mut bob, path, 0, signed(&device, rule("rule-0001", 100_000, expires), now)).await).await, (409, "device_key_required".to_owned()));
+    written(put(&mut bob, path, 0, signed(&stranger, rule("rule-0001", 100_000, expires), now)).await).await;
+}
+
+#[tokio::test]
+async fn a_shutdown_ends_open_event_streams_so_the_server_can_stop() {
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let harness = Harness::start_with(common::Options { shutdown: Some(shutdown), ..common::Options::default() }).await;
+    let mut watcher = harness.login("google", "stopping").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+    stop.send(true).unwrap();
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(5), stream.chunk()).await.expect("종료 신호 뒤 5초 안에 스트림이 끝나야 한다") {}
+    tokio::time::timeout(Duration::from_secs(5), harness.server).await.expect("열린 스트림이 있어도 서버가 멈춰야 한다").unwrap();
 }

@@ -17,6 +17,7 @@ pub struct Settings {
     pub config: ApiConfig,
     pub shared_reads: Option<shared_reads::ReadsConfig>,
     pub operator_kiwoom: Option<OperatorKiwoomKey>,
+    pub gateway_internal_url: Option<String>,
 }
 
 pub struct OperatorKiwoomKey {
@@ -26,28 +27,15 @@ pub struct OperatorKiwoomKey {
 
 pub const DEFAULT_SHARED_POLL_MILLIS: u32 = 1000;
 pub const DEFAULT_SNAPSHOT_STALE_SECS: u32 = 120;
+pub const DEFAULT_QUERY_PER_SECOND: u32 = 5;
+pub const DEFAULT_QUERY_BURST: u32 = 20;
 
 fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> {
     let path = std::path::PathBuf::from(value);
     if path.is_absolute() { Ok(path) } else { Err(ConfigError(format!("{name}는 절대 경로여야 합니다"))) }
 }
 
-pub fn parse_env_file(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, value)| {
-            let value = value.trim();
-            let unquoted = value
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .or_else(|| value.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')))
-                .unwrap_or(value);
-            (key.trim().to_owned(), unquoted.to_owned())
-        })
-        .collect()
-}
+pub use service_env::parse_env_file;
 
 impl Settings {
     pub fn from_values(values: &HashMap<String, String>) -> Result<Self, ConfigError> {
@@ -107,12 +95,12 @@ impl Settings {
             cells,
             max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
             pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
-            internal_token: std::env::var("TIKK_API_INTERNAL_TOKEN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_internal_token(&value)).transpose()?,
-            vault_origin: std::env::var("TIKK_API_VAULT_ORIGIN").ok().filter(|value| !value.is_empty()).map(|value| crate::config::parse_vault_origin(&value)).transpose()?,
+            internal_token: get("TIKK_API_INTERNAL_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?,
+            vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
-                for dependent in ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET", "TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR", "TIKK_API_HOGA_DIR", "TIKK_API_HOGA_ARCHIVE_DIR"] {
+                for dependent in ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET", "TIKK_API_FINANCIAL_DB", "TIKK_API_SCREENER_DB", "TIKK_API_SCREENER_SNAPSHOT_STALE_SECS", "TIKK_API_SHARED_POLL_MILLIS", "TIKK_API_ETF_PDF_DIR", "TIKK_API_ETF_SHARES_DIR", "TIKK_API_HOGA_DIR", "TIKK_API_HOGA_ARCHIVE_DIR", "TIKK_API_QUERY_SOCKET", "TIKK_API_QUERY_PER_SECOND", "TIKK_API_QUERY_BURST"] {
                     if get(dependent).is_some() {
                         return Err(ConfigError(format!("{dependent}는 TIKK_API_SHARED_DIR와 함께 줍니다")));
                     }
@@ -145,10 +133,39 @@ impl Settings {
                     },
                     hoga_dir: get("TIKK_API_HOGA_DIR").map(|path| absolute("TIKK_API_HOGA_DIR", path)).transpose()?,
                     archive_dir: get("TIKK_API_HOGA_ARCHIVE_DIR").map(|path| absolute("TIKK_API_HOGA_ARCHIVE_DIR", path)).transpose()?,
+                    query: match get("TIKK_API_QUERY_SOCKET") {
+                        None => {
+                            for dependent in ["TIKK_API_QUERY_PER_SECOND", "TIKK_API_QUERY_BURST"] {
+                                if get(dependent).is_some() {
+                                    return Err(ConfigError(format!("{dependent}는 TIKK_API_QUERY_SOCKET와 함께 줍니다")));
+                                }
+                            }
+                            None
+                        }
+                        Some(socket) => {
+                            if let Some(operator) = ["TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET"].into_iter().find(|name| get(name).is_some()) {
+                                return Err(ConfigError(format!("TIKK_API_QUERY_SOCKET과 운영자 키({operator})는 함께 쓰지 않습니다. 시세는 조회 풀이 맡습니다")));
+                            }
+                            let per_second = number("TIKK_API_QUERY_PER_SECOND", DEFAULT_QUERY_PER_SECOND)?;
+                            let burst = number("TIKK_API_QUERY_BURST", DEFAULT_QUERY_BURST)?;
+                            if per_second == 0 || burst == 0 {
+                                return Err(ConfigError("TIKK_API_QUERY_PER_SECOND와 TIKK_API_QUERY_BURST는 1 이상이어야 합니다".into()));
+                            }
+                            Some(shared_reads::QuerySettings { socket: absolute("TIKK_API_QUERY_SOCKET", socket)?, per_second, burst })
+                        }
+                    },
+                    latest_reuse: std::time::Duration::ZERO,
                 })
             }
         };
         let operator_kiwoom = optional_pair("TIKK_API_KIWOOM_APP_KEY", "TIKK_API_KIWOOM_APP_SECRET")?.map(|(app_key, app_secret)| OperatorKiwoomKey { app_key: Secret::new(app_key), app_secret });
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom })
+        let gateway_internal_url = get("TIKK_API_GATEWAY_INTERNAL_URL").cloned();
+        if gateway_internal_url.is_some() && (config.internal_token.is_none() || shared_reads.is_none()) {
+            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 TIKK_API_INTERNAL_TOKEN·TIKK_API_SHARED_DIR와 함께 줍니다".into()));
+        }
+        if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
+            return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
+        }
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url })
     }
 }

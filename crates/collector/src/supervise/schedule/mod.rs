@@ -10,12 +10,12 @@ use server::kiwoom::token_file::credential_id;
 use server::kiwoom::transport::Transport;
 use server::shared_data::Broker;
 use server::kis::transport::Transport as KisTransport;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use super::api::{StatusApi, StatusSocket, serve};
 use super::journal::{Journal, journal_path};
 use super::process::Launcher;
-use super::query::QuerySlot;
+use super::query::{PoolAssignment, QuerySlot};
 use super::settings::{Settings, SocketSetting};
 use super::status::{AlertKind, DaemonStatus, DayPhase};
 use super::tokens::IssueLane;
@@ -99,6 +99,7 @@ pub struct Daemon {
     reporter: Reporter,
     socket: Option<StatusSocket>,
     query_pool: bool,
+    query_jobs: Option<mpsc::UnboundedSender<PoolAssignment>>,
 }
 
 enum Halt {
@@ -175,6 +176,7 @@ impl Daemon {
             clock: injected.clock,
             socket,
             query_pool: false,
+            query_jobs: None,
         })
     }
 
@@ -225,6 +227,7 @@ impl Daemon {
         }
         let query = (!lanes.is_empty()).then(|| QuerySlot::new(lanes, self.launcher.clone(), &self.supervisor));
         let query_status = query.as_ref().map(|query| self.reporter.follow_query_pool(query.report()));
+        self.query_jobs = query.as_ref().map(QuerySlot::assigner);
         let query_task = query.map(|query| tokio::spawn(query.run(query_shutdown)));
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.socket.take().map(|socket| {

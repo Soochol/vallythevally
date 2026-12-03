@@ -5,7 +5,7 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
-import { getJson } from "./http";
+import { ApiRequestError, getJson } from "./http";
 
 /** 칸 하나가 그리는 봉 열. 이것이 바뀌면 시리즈 세대를 올린다(D1). */
 export interface SeriesKey {
@@ -21,12 +21,27 @@ export interface BarsQuery extends SeriesKey {
   limit?: number;
 }
 
+type BarsFallback = (q: BarsQuery) => Promise<BarsPage> | null;
+
+let userKeyBars: BarsFallback | null = null;
+
+export function setUserKeyBars(fallback: BarsFallback | null): void {
+  userKeyBars = fallback;
+}
+
 /** `GET /api/bars`. 봉은 React Query가 아니라 칸의 컨트롤러가 갖는다(frontend.md §5.2). */
-export function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
+export async function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
-  return getJson<BarsPage>(`/api/bars?${params}`, signal);
+  try {
+    return await getJson<BarsPage>(`/api/bars?${params}`, signal);
+  } catch (error) {
+    const operatorDown = error instanceof ApiRequestError && error.code === "kiwoom_unavailable" && error.reason !== "rate_limited";
+    const fallback = operatorDown ? userKeyBars?.(q) : null;
+    if (!fallback) throw error;
+    return fallback;
+  }
 }
 
 export interface JumpQuery extends BarsQuery {

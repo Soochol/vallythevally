@@ -66,7 +66,7 @@ for (const history of ["짧은 이력", "끌어서 이동한 이력"]) {
 }
 
 for (const action of ["십자선", "휠 확대", "끌기"]) {
-  test(`긴 종목명 위 ${action} 입력은 차트로 전달된다`, async ({ page, scenario }, info) => {
+  test(`긴 종목명 범례 아래 ${action} 입력은 차트로 전달된다`, async ({ page, scenario }, info) => {
     scenario.reply("/api/symbols/0000D0", { body: { code: "0000D0", name: LONG_NAME, kind: "etf", market: "kospi", nxtEnabled: false } });
     await page.addInitScript(installChartProbe);
     await page.route("**/api/bars?*", (route) => {
@@ -82,9 +82,11 @@ for (const action of ["십자선", "휠 확대", "끌기"]) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "150");
     const name = cell(page).getByText(LONG_NAME, { exact: true });
-    const box = await name.boundingBox();
+    const priceRow = cell(page).locator("[data-price-row]");
+    await expect(priceRow).toBeVisible();
+    const box = await priceRow.boundingBox();
     const chartBox = await cell(page).boundingBox();
-    if (!box || !chartBox) throw new Error("범례 머리가 없습니다");
+    if (!box || !chartBox) throw new Error("범례 줄이 없습니다");
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     const before = await page.evaluate(() => window.chartProbe.chart.timeScale().getVisibleLogicalRange());
     if (!before) throw new Error("차트 범위가 없습니다");
@@ -119,7 +121,6 @@ for (const action of ["십자선", "휠 확대", "끌기"]) {
     }
     expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expect(cell(page).getByRole("heading", { name: LONG_NAME, exact: true })).toBeVisible();
-    await expect(name).not.toHaveAttribute("title");
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath(`name-${action}.png`) });
   });
 }

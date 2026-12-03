@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowTabs, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, windowHeader, pollSaved } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/features/order/orderSettings";
 import { ACCOUNT, accountData, BASE, CODE, HELD, cellAt, center, chipAt, commandOf, dragChip, feedSubscriptions, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, snapshot, status, tradingApi, venueScene, win, writesTo } from "./order-window";
 
@@ -489,7 +489,7 @@ test("창 더하기 메뉴에서 호가주문 창이 열리고 하나만 만들�
   const add = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
   await add.click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
-  await expect(windowTabs(page).getByRole("tab", { name: /^호가주문/ })).toHaveCount(1);
+  await expect(windowHeader(page, "호가주문")).toHaveCount(1);
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "order")).toEqual([{ id: "order", link: null, kind: "order", venue: "krx" }]);
   await add.click();
@@ -638,7 +638,7 @@ test("NXT에서 거래되지 않는 종목을 NXT로 보면 호가주문창은 �
   tradingApi(scenario);
   nxtTraded(scenario, false);
   await openOrderWindow(page, scenario);
-  const tab = windowTabs(page).getByRole("tab", { name: /^호가주문/ });
+  const tab = windowHeader(page, "호가주문");
   await expect(tab.locator(".mw-integrated")).toHaveCount(0);
   await pickDesktopVenue(page, "NXT");
   await expect(tab.locator(".mw-integrated")).toHaveText("통합");
@@ -653,7 +653,7 @@ test("NXT에서 거래되는 종목을 KRX로 보면 호가주문 도킹 탭에 
   tradingApi(scenario);
   nxtTraded(scenario, true);
   await openOrderWindow(page, scenario);
-  const tab = windowTabs(page).getByRole("tab", { name: /^호가주문/ });
+  const tab = windowHeader(page, "호가주문");
   await pickDesktopVenue(page, "KRX");
   await pollSaved(() => feedSubscriptions(scenario, "book", "krx").length).toBe(1);
   await expect(tab.locator(".mw-integrated")).toHaveCount(0);

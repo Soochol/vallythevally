@@ -24,10 +24,10 @@ test("관심종목 그룹을 접고 펴면서 없어진 그룹 id는 지운다",
 
 test("창 배치 방식을 바꾸면 한 번 저장하고 같은 값은 저장하지 않는다", () => {
   const revision = useUiStore.getState().revision;
-  useUiStore.getState().setLayoutMode("canvas");
-  expect(useUiStore.getState().prefs.layoutMode).toBe("canvas");
+  useUiStore.getState().setLayoutMode("dock");
+  expect(useUiStore.getState().prefs.layoutMode).toBe("dock");
   expect(useUiStore.getState().revision).toBe(revision + 1);
-  useUiStore.getState().setLayoutMode("canvas");
+  useUiStore.getState().setLayoutMode("dock");
   expect(useUiStore.getState().revision).toBe(revision + 1);
 });
 
@@ -107,4 +107,20 @@ test("주기 전환 날짜 유지를 바꾸면 revision이 오르고 같은 값�
   useUiStore.getState().setKeepDateOnPeriodChange(true);
   expect(useUiStore.getState().prefs).toBe(prefs);
   expect(useUiStore.getState().revision).toBe(before + 1);
+});
+
+test("전역 십자선 연동을 바꾸면 revision이 오르고 같은 값이면 prefs와 revision을 바꾸지 않는다", () => {
+  const before = useUiStore.getState().revision;
+  useUiStore.getState().setCrosshairSync({ enabled: true, scope: "symbol" });
+  expect(useUiStore.getState().prefs.crosshairSync).toEqual({ enabled: true, scope: "symbol" });
+  expect(useUiStore.getState().revision).toBe(before + 1);
+
+  const prefs = useUiStore.getState().prefs;
+  useUiStore.getState().setCrosshairSync({ enabled: true, scope: "symbol" });
+  expect(useUiStore.getState().prefs).toBe(prefs);
+  expect(useUiStore.getState().revision).toBe(before + 1);
+
+  useUiStore.getState().setCrosshairSync({ enabled: false, scope: "symbol" });
+  expect(useUiStore.getState().prefs.crosshairSync).toEqual({ enabled: false, scope: "symbol" });
+  expect(useUiStore.getState().revision).toBe(before + 2);
 });

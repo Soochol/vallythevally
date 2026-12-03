@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { DeviceSigner } from "../feed/ticket";
+import { deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput } from "./sync";
+
+const BLOB = { format: 1, version: 2, kdf: { kind: "pbkdf2_sha256" as const, iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA", iv: "AAAAAAAAAAAAAAAA", ciphertext: "eA" };
+const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
+
+describe("금고 동기화 요청", () => {
+  test("서명 입력이 서버(contract vault_blob 시험)와 같은 벡터다", async () => {
+    expect(await putSigningInput(1, BLOB, 7)).toBe("tikk-vault-blob-v1\nput\n1\n2\n1\npbkdf2-sha256:i=600000\nAAAAAAAAAAAAAAAAAAAAAA\nAAAAAAAAAAAAAAAA\ntu14E33USzgoR6LsqWvoz6XG1eoW2hCHXGU81diGeOE\n7");
+    expect(deleteSigningInput(3, 9)).toBe("tikk-vault-blob-v1\ndelete\n3\n9");
+    expect(readSigningInput(5)).toBe("tikk-vault-blob-v1\nget\n5");
+  });
+
+  test("판이 다르면 최신 묶음을 돌려주고, 묶음이 없으면 null이며, 재전송 거절은 서명 시각을 올려 다시 보낸다", async () => {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const replies = [
+      new Response(JSON.stringify({ code: "replayed_signature" }), { status: 409 }),
+      new Response(JSON.stringify({ code: "version_conflict", latest: { blob: BLOB, updatedAtMs: 1 } }), { status: 409 }),
+      new Response(null, { status: 404 }),
+    ];
+    const fetcher = (async (url: string, init: RequestInit) => (sent.push({ url, init }), replies.shift()!)) as unknown as typeof fetch;
+    expect(await putBlob(signer, 0, { ...BLOB, version: 1 }, fetcher, () => 100)).toEqual({ ok: false, latest: { blob: BLOB, updatedAtMs: 1 } });
+    expect(sent.map((call) => JSON.parse(String(call.init.body)).signedAtMs)).toEqual([100, 101]);
+    expect(await fetchBlob(signer, fetcher, () => 200)).toBeNull();
+    expect(sent[2]!.init.headers).toMatchObject({ "x-tikk-signed-at": "200" });
+    expect(JSON.stringify(sent.map((call) => call.init.body ?? ""))).not.toMatch(/password/i);
+  });
+});
+
+describe("동기화 판 번호와 다른 기기 알림", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("판 번호는 계정마다 따로 남고 예전 공용 키는 지운다", async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) });
+    const { rememberVersion, rememberedVersion } = await import("./sync");
+    localStorage.setItem("tikk.vault-sync.version", "9");
+    rememberVersion("account-a", 3);
+    expect(rememberedVersion("account-a")).toBe(3);
+    expect(rememberedVersion("account-b")).toBeNull();
+    expect(localStorage.getItem("tikk.vault-sync.version")).toBeNull();
+    rememberVersion("account-a", null);
+    expect(rememberedVersion("account-a")).toBeNull();
+  });
+
+  test("다른 기기 내려받기는 감사 기록의 마지막 쪽부터 거슬러 처음까지 찾는다", async () => {
+    const { otherDeviceDownload, MAX_AUDIT_PAGE } = await import("./VaultSyncControls");
+    const { deviceKeyFingerprint } = await import("../gateway/signing");
+    const own = await deviceKeyFingerprint(new Uint8Array(65));
+    const asked: (number | null)[] = [];
+    const entry = (seq: number, deviceKey: string) => ({ seq, prevHash: "", hash: "", entry: JSON.stringify({ seq, atMs: seq, deviceKey, event: { type: "vault_sync", action: "downloaded" } }) });
+    const page = async (after: number | null, limit: number) => {
+      asked.push(after);
+      if (limit === 1) return { records: [entry(1200, own)], cursor: 1200, more: false, headSeq: 1200, headHash: "" };
+      const from = after ?? 0;
+      const records = [entry(300, "other-device"), entry(1150, own)].filter((record) => record.seq > from && record.seq <= from + limit);
+      return { records, cursor: from + limit, more: from + limit < 1200, headSeq: 1200, headHash: "" };
+    };
+    const found = await otherDeviceDownload(signer, page);
+    expect(asked).toEqual([null, 1200 - MAX_AUDIT_PAGE, 1200 - 2 * MAX_AUDIT_PAGE]);
+    expect(found?.seq).toBe(300);
+    expect(await otherDeviceDownload(signer, async (after, limit) => (limit === 1 ? { records: [], cursor: 0, more: false, headSeq: 900, headHash: "" } : { records: [entry(Math.min(900, (after ?? 0) + limit), own)], cursor: 0, more: false, headSeq: 900, headHash: "" }))).toBeNull();
+  });
+});

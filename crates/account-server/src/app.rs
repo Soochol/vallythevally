@@ -140,6 +140,10 @@ impl Accounts {
         self.0.store.strategies(account_id).await
     }
 
+    pub async fn setup_similar_patterns(&self, account_id: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
+        self.0.store.similar_patterns(account_id).await
+    }
+
     pub async fn setup_drawings_of(&self, account_id: &str, symbol: &str) -> Result<Vec<SetupDocument>, sqlx::Error> {
         self.0.store.drawings_of(account_id, symbol).await
     }

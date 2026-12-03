@@ -16,6 +16,9 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
     const now = clockStart ? Date.parse(`${clockStart.slice(0,4)}-${clockStart.slice(4,6)}-${clockStart.slice(6,8)}T${clockStart.slice(8,10)}:${clockStart.slice(10,12)}:${clockStart.slice(12,14)}+09:00`) : undefined;
     const scenario = new Scenario(now);
     scenario.on("/api/book-replay/access", () => ({ body: { available: false } }));
+    scenario.on("/v1/accumulate/lease", () => ({ status: 404, body: { code: "not_found", message: "임대가 없습니다" } }));
+    scenario.on("/v1/accumulate/runs", () => ({ body: [] }));
+    scenario.on("/v1/device-key", () => ({ body: {} }));
     scenario.on("/api/book-replay/catalog", () => ({ body: { items: [] } }));
     scenario.on(
       (url) => /^\/api\/symbols\/[^/]+\/book-replay\/days$/.test(url.pathname),
@@ -225,9 +228,24 @@ export const SEARCH_BUTTON_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
 
 export const cell = (page: Page, n = 1): Locator => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });
 
-export const windowTabs = (page: Page): Locator => page.getByRole("tablist", { name: /^창 묶음 / });
+export const canvasWindow = (page: Page, id: string): Locator => page.locator(`[data-canvas-window="${id}"]`);
 
-export const windowTab = (page: Page, name: string): Locator => windowTabs(page).getByRole("tab", { name: new RegExp(`^${name}`) });
+export const windowHeader = (page: Page, name: string | RegExp): Locator =>
+  page.getByRole("group", { name: typeof name === "string" ? new RegExp(`^${name}( \\d+)? 창 머리$`) : name });
+
+export const windowHeaderById = (page: Page, id: string): Locator => page.locator(`[data-window-header="${id}"]`);
+
+export async function activateWindow(page: Page, name: string | RegExp): Promise<void> {
+  const frame = page.locator("[data-canvas-window]").filter({ has: windowHeader(page, name) }).first();
+  await frame.locator(".window-panel").dispatchEvent("pointerdown");
+  await expect(frame).toHaveAttribute("data-front", "");
+}
+
+export async function activateWindowById(page: Page, id: string): Promise<void> {
+  const frame = canvasWindow(page, id);
+  await frame.locator(".window-panel").dispatchEvent("pointerdown");
+  await expect(frame).toHaveAttribute("data-front", "");
+}
 
 export function saveChartShare(scenario: Scenario, ratio: number): void {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);

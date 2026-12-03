@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowTabs, expectDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById } from "./harness";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -20,8 +20,9 @@ function linkedCharts(scenario: Scenario, secondVenue: Venue = "combined") {
   scenario.documents.saveWatchlists({ lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: ["035420", "051910", "000270"] } : list)), revision: lists.revision + 1 });
 }
 
-const tabOf = (page: Page, id: string) => windowTabs(page).locator(`[role=tab][data-window-id="${id}"]`);
-const dotOf = (page: Page, id: string) => windowTabs(page).locator(`.dock-tab-group:has([role=tab][data-window-id="${id}"]) .link-dot`);
+const headOf = (page: Page, id: string) => windowHeaderById(page, id);
+const frameOf = (page: Page, id: string) => canvasWindow(page, id);
+const dotOf = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
 const row = (page: Page, code: string) => page.getByRole("complementary", { name: "관심종목" }).locator(`li[data-code="${code}"] [data-main]`);
 const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
 async function boxOf(locator: Locator) {
@@ -63,18 +64,13 @@ test("관심종목의 연동 색에 따라 종목을 그 색의 차트, 활성 �
   await page.getByRole("menuitemradio", { name: /^A/ }).click();
   await expect(watchDot).toHaveAccessibleName("연동 색: A");
   await expect(watchDot).toHaveText("A");
-  await expect(dotOf(page, "screener")).toHaveAttribute("tabindex", "-1");
 
   await row(page, "035420").click();
-  await expect(tabOf(page, "cell-0").locator(".dock-tab-flash")).toBeAttached();
-  await expect(tabOf(page, "cell-1").locator(".dock-tab-flash")).toBeAttached();
   await drawn(cell(page, 1), /^칸 1: NAVER .* 일$/);
   await drawn(cell(page, 2), /^칸 2: NAVER .* 주$/);
   await expect(toast(page, "연동")).toHaveCount(0);
   await expect(cell(page, 3)).toHaveAttribute("aria-label", /^칸 3: SK하이닉스 .* 일$/);
-  await expect(tabOf(page, "cell-2").locator(".dock-tab-flash")).toHaveCount(0);
   await expect(row(page, "035420")).toHaveAttribute("aria-current", "true");
-  await expect(tabOf(page, "cell-0").locator(".dock-tab-flash")).toHaveCount(0);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(SCREENS, { recursive: true }); await page.screenshot({ path: path.join(SCREENS, "win-link-1440x900.png") }); }
 
   await watchDot.press("Space");
@@ -91,7 +87,7 @@ test("관심종목의 연동 색에 따라 종목을 그 색의 차트, 활성 �
   await expect(watchDot).toHaveAccessibleName("연동 색: 끔");
   const third = await cell(page, 3).boundingBox();
   await page.mouse.click(third!.x + third!.width / 2, third!.y + third!.height / 2);
-  await expect(tabOf(page, "cell-2")).toHaveAttribute("data-active-cell", "");
+  await expect(frameOf(page, "cell-2")).toHaveAttribute("data-active-cell", "");
   await row(page, "051910").click();
   await expect(cell(page, 3)).toHaveAttribute("aria-label", /^칸 3: SK하이닉스 /);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
@@ -120,8 +116,9 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
   await page.getByRole("menuitemradio", { name: /^A/ }).click();
   await expect(thirdDot).toHaveAccessibleName("연동 색: A");
   await drawn(cell(page, 3), /^칸 3: 카카오 .* 일$/);
-  await expect(tabOf(page, "cell-2").locator(".dock-tab-flash")).toBeAttached();
 
+  await page.locator('[data-canvas-window="screener"] .window-panel').dispatchEvent("pointerdown");
+  await expect(frameOf(page, "screener")).toHaveAttribute("data-front", "");
   await chooseLink(page, dotOf(page, "screener"), "A");
   await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: A");
   await pollSaved(() => [savedWindow(scenario, "cell-2"), savedWindow(scenario, "screener")?.link]).toEqual([
@@ -135,7 +132,6 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
   await expect(dotOf(page, "cell-2")).toHaveAccessibleName("연동 색: A");
   await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: A");
   await expect(dotOf(page, "watchlist")).toHaveAccessibleName("연동 색: 끔");
-  await expect(tabOf(page, "cell-2").locator(".dock-tab-flash")).toHaveCount(0);
 });
 
 test("주소로 연 종목은 같은 색의 차트로 퍼지고, venue는 앱 전체 거래소를 바꾼다", async ({ page, scenario }) => {
@@ -270,11 +266,11 @@ test("가리킨 견본의 설명 줄이 바뀌고 팝오버 폭은 그대로다"
 });
 
 for (const id of ["watchlist", "cell-0"]) {
-  test(`도킹 탭 ${id}: 점에 포인터를 올리거나 견본이 열려 있거나 Esc로 닫아도 점과 닫기 버튼이 제자리에 있다`, async ({ page, scenario }) => {
+  test(`창 머리 ${id}: 점에 포인터를 올리거나 견본이 열려 있거나 Esc로 닫아도 점과 닫기 버튼이 제자리에 있다`, async ({ page, scenario }) => {
     linkedCharts(scenario);
     await ready(page);
     const dot = dotOf(page, id);
-    const close = windowTabs(page).locator(`.dock-tab-group:has([data-window-id="${id}"]) .dock-tab-close`);
+    const close = headOf(page, id).getByRole("button", { name: /닫기$/ });
     const placed = async () => ({ dot: await boxOf(dot), close: await boxOf(close) });
     const before = await placed();
     await dot.hover();
@@ -288,28 +284,33 @@ for (const id of ["watchlist", "cell-0"]) {
   });
 }
 
-for (const link of [null, "a"] as const) {
-  test(`도킹 탭 10호가·호가주문: 연동 ${link ?? "끔"}이어도 고정 점이 연동 색 점과 겹치지 않고 탭 단추 밖에 놓인다`, async ({ page, scenario }) => {
-    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    const windows: LayoutWindow[] = [
-      chart("cell-0", "a", "005930", "D"),
-      ...layout.windows.filter((w) => w.kind !== "chart"),
-      { id: "book", link, kind: "book", symbol: "005930" },
-      { id: "order", link, kind: "order", venue: "combined", symbol: "005930" },
-    ];
-    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { status: 503, body: { error: { code: "internal", message: "호가 없음", reason: null, retryAt: null, manualActionRequired: false } } });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
-    await page.goto("/");
-    for (const id of ["book", "order"]) {
-      await tabOf(page, id).click();
-      const dot = dotOf(page, id);
-      await expect(dot).toHaveAttribute("data-locked", "");
-      await expect(dot.locator(".link-dot-lock")).toBeVisible();
-    }
-  });
-}
+test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 고정 점이 표시되고 미연동 독립 종목 창은 잠금 없이 따로 본다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    chart("cell-0", "a", "005930", "D"),
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+    { id: "book", link: "a", kind: "book", symbol: "005930" },
+    { id: "order", link: null, kind: "order", venue: "combined", symbol: "005930" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { status: 503, body: { error: { code: "internal", message: "호가 없음", reason: null, retryAt: null, manualActionRequired: false } } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
+  await page.goto("/");
+
+  await headOf(page, "book").locator(".window-title").click();
+  const bookDot = dotOf(page, "book");
+  await expect(bookDot).toHaveAttribute("data-locked", "");
+  await expect(bookDot.locator(".link-dot-lock")).toBeVisible();
+
+  await headOf(page, "order").locator(".window-title").click();
+  const orderDot = dotOf(page, "order");
+  await expect(orderDot).not.toHaveAttribute("data-locked", "");
+  await expect(orderDot.locator(".link-dot-lock")).toHaveCount(0);
+  await orderDot.click();
+  await expect(swatchNote(page)).toHaveText("끔 · 이 창만 따로 봅니다");
+  await expect(page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" })).toHaveCount(0);
+});
 
 test("가장 좁은 데스크톱 폭 768px에서도 견본 팝오버가 화면 안에 든다", async ({ page, scenario }) => {
   linkedCharts(scenario);
@@ -355,7 +356,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 .* 일$/);
   await drawn(cell(page, 2), /^칸 2: 삼성전자 .* 일$/);
 
-  await tabOf(page, "order").click();
+  await headOf(page, "order").locator(".window-title").click();
   const order = page.getByTestId("order-window");
   await expect(order).toHaveAttribute("data-symbol", "000660");
 
@@ -376,7 +377,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
 
   await page.reload();
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 .* 일$/);
-  await tabOf(page, "order").click();
+  await headOf(page, "order").locator(".window-title").click();
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "000660");
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 
@@ -397,8 +398,8 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   await page.goto("/");
   await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
 
-  await tabOf(page, "order").click();
-  const emptyOrder = page.getByTestId("unlinked-empty-state");
+  await frameOf(page, "order").locator(".window-panel").dispatchEvent("pointerdown");
+  const emptyOrder = frameOf(page, "order").getByTestId("unlinked-empty-state");
   await expect(emptyOrder).toBeVisible();
   await expect(emptyOrder.getByText("D 색에 연결된 종목이 없습니다.")).toBeVisible();
 
@@ -409,8 +410,8 @@ test("연동 종목이 비어 있는 호가주문 창에서 활성 차트 종목
   await emptyOrder.getByRole("button", { name: "활성 차트 종목 가져오기 (삼성전자)" }).click();
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "005930");
 
-  await tabOf(page, "trades").click();
-  const emptyTrades = page.getByTestId("unlinked-empty-state");
+  await frameOf(page, "trades").locator(".window-panel").dispatchEvent("pointerdown");
+  const emptyTrades = frameOf(page, "trades").getByTestId("unlinked-empty-state");
   await expect(emptyTrades).toBeVisible();
   await emptyTrades.getByRole("button", { name: "종목 검색" }).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
@@ -431,7 +432,7 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await page.goto("/");
   await drawn(cell(page, 1), /^칸 1: 코스피 일$/);
 
-  await tabOf(page, "order").click();
+  await headOf(page, "order").locator(".window-title").click();
   await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
 
   const orderDot = dotOf(page, "order");
@@ -445,26 +446,11 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await expect(page.getByTestId("unlinked-empty-state").getByRole("button", { name: "종목 검색" })).toBeVisible();
 });
 
-test("연동 색 점은 도킹 탭과 창 머리(캔버스·띄운 창)에서 창 이름보다 왼쪽에 놓인다", async ({ page, scenario }) => {
+test("연동 색 점은 캔버스 창 머리에서 창 이름보다 왼쪽에 놓인다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
-  for (const id of ["cell-0", "watchlist"]) {
-    const dot = await boxOf(dotOf(page, id));
-    const tab = await boxOf(tabOf(page, id));
-    expect(dot.x + dot.width).toBeLessThanOrEqual(tab.x);
-  }
-  await tabOf(page, "screener").press("Shift+F10");
-  await page.getByRole("menuitem", { name: "띄우기", exact: true }).click();
-  const floatHead = page.locator('[data-dock-float="screener"] [data-window-header="screener"]');
-  const floatDot = await boxOf(floatHead.locator(".link-dot"));
-  const floatTitle = await boxOf(floatHead.locator(".window-title"));
-  expect(floatDot.x + floatDot.width).toBeLessThanOrEqual(floatTitle.x);
-
-  await page.getByRole("button", { name: "배치", exact: true }).click();
-  await page.getByRole("group", { name: "창 배치 방식" }).getByRole("button", { name: "캔버스", exact: true }).click();
-  await page.keyboard.press("Escape");
-  for (const id of ["cell-0", "watchlist"]) {
-    const canvasHead = page.locator(`[data-window-header="${id}"]`);
+  for (const id of ["cell-0", "watchlist", "screener"]) {
+    const canvasHead = headOf(page, id);
     const dot = await boxOf(canvasHead.locator(".link-dot"));
     const title = await boxOf(canvasHead.locator(".window-title"));
     expect(dot.x + dot.width).toBeLessThanOrEqual(title.x);

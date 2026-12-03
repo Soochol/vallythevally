@@ -27,7 +27,12 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 명령은 `connect`, `disconnect`, `lock`, `status` 넷이다. 답은 키 수, 증권사, 연결 여부뿐이고, 키나 토큰을 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 명령은 `connect`, `disconnect`, `lock`, `status`, `lease` 다섯이다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다)뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 키를 지우면 금고가 요청 없이 `changed`(`key_removed`)를 보낸다. 앱은 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
+
+## 모으기 임대
+
+[ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 여러 날 임대다. 앱 화면이 `lease` 명령(입장권, 만료 초, 주문 허용)을 보내면 금고는 연결 때와 같이 로그인 계정과 입장권 계정이 같은지 보고, `GET {gw}/v1/gateway-lease-key` 인증서를 루트 키로 검증한 뒤 `{keys, orderAllowed}`를 `lease_to_gateway` 봉투로 봉해 `leased` 답에 싣는다. 만료는 지금부터 90일 안이어야 한다(`bad_lease`). 앱은 봉투를 `PUT /v1/accumulate/lease`로 api에 맡긴다. api에는 임대 개인키가 없어 열 수 없고, 게이트웨이 셀만 매일 실행 때 연다.
 
 ## 배포 설정
 
@@ -37,7 +42,7 @@
   { "appOrigin": "https://tikk.trading", "gatewayUrl": "https://gw.tikk.trading", "rootPublicKey": "<65바이트 P-256 공개키 base64url>" }
   ```
 
-- 금고 응답 헤더(호스팅에서 건다, PR 15):
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`가 정하고, 운영 원본(`deploy/multiuser/Caddyfile`)과 e2e가 같은 값을 쓴다(`src/vault/headers.test.ts`가 대조한다):
 
   ```text
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
@@ -47,11 +52,28 @@
   e2e(`web/e2e/vault.spec.ts`)는 이 헤더를 그대로 건 채 금고를 띄운다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
 - 번들은 Vite의 둘째 입구(`vault.html`)다. 금고 청크는 앱 코드를 import하지 않는다(생성 타입은 타입 전용 import).
 
+## 금고 동기화(기본 꺼짐)
+
+[ADR 0066](adr/0066-vault-sync-stores-only-a-password-encrypted-blob-the-server-cannot-open.md). `api`의 `/v1/vault-blob`은 세션과 기기 서명이 필요하다.
+
+| 요청 | 서명 입력 | 답 |
+|---|---|---|
+| `GET` | `tikk-vault-blob-v1\nget\n{서명 시각}`을 `x-tikk-signed-at`·`x-tikk-signature` 헤더로 | `VaultBlobView`, 없으면 `404`, 한 시간 20번을 넘으면 `429` |
+| `PUT` `VaultBlobPut` | `…\nput\n{읽은 판}\n{판}\n{형식}\n{KDF}\n{salt}\n{iv}\n{암호문 SHA-256 base64url}\n{서명 시각}` | `VaultBlobView`, 판이 다르면 `409 VaultBlobConflict` |
+| `DELETE` `VaultBlobDelete` | `…\ndelete\n{읽은 판}\n{서명 시각}` | `204`, 판이 다르면 `409` |
+
+서명 시각은 30초 안이고 세션마다 늘어나야 한다(입장권 요청과 같은 표시를 쓴다). 본문은 16KB까지다.
+
+- 금고 명령 `sync_seal { version }`·`sync_open { blob }`. 금고가 자기 창에서 비밀번호를 받는다(켤 때 경고 세 줄, 10자 이상·흔한 비밀번호·계정 ID 거절, 다섯 단어 문장 권하기). 봉하면 `sync_sealed { blob }`로 암호문만 앱에 준다. 풀 때 틀린 비밀번호는 GCM 인증 실패로 금고 안에서 끝나고 앱은 서버에 다시 묻지 않는다.
+- 암호화: 지금은 PBKDF2-SHA256 600,000회(WebCrypto)로 AES-256-GCM 키를 만든다. AAD는 `tikk-vault-sync-v1`, 계정 ID, 형식, KDF, 판 번호다. Argon2id는 아직 번들에 없다(`src/vault/sync.ts`의 `derive`가 `argon2id` 묶음은 풀지 않는다).
+- 앱 화면 `VaultSyncControls`가 서명해 올리고 받는다(`src/vault-client/sync.ts`). 판 번호는 기기 localStorage에 둔다. 감사 기록에서 이 기기가 아닌 지문의 `downloaded`가 보이면 "다른 기기가 내려받았다"고 알린다.
+
 ## 시험
 
 | 단정 | 시험 |
 |---|---|
 | 앱 출처 스크립트가 금고 입력 값·IndexedDB를 읽지 못함 | `e2e/vault.spec.ts` "앱 화면의 스크립트는…"(`SecurityError`, 앱 출처 DB 목록에 `tikk-vault` 없음) |
+| 금고 동기화: 평문 키·비밀번호가 요청에 0회, 틀린 비밀번호는 서버 요청 0회 | `e2e/vault.spec.ts` "금고 동기화는…", `src/vault/sync.test.ts`, `crates/api/tests/vault_blob.rs` |
 | 금고 명령에 키·토큰 반환 없음 | 같은 e2e와 `src/vault/connect.test.ts` "금고 메시지" |
 | 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts` |
 | 재전송·만료·다른 계정 AAD 거절 | `crates/broker-gw/tests/envelope.rs`, `tests/server.rs` |

@@ -53,7 +53,7 @@ test("금고에 넣은 키는 봉투로만 게이트웨이에 가고, 새 토큰
   expect(gateway.received).toHaveLength(1);
   const [first] = gateway.received;
   expect(first!.origin).toBe(VAULT_ORIGIN);
-  expect(gateway.sessionOrigins).toEqual([VAULT_ORIGIN]);
+  expect(gateway.sessionOrigins.filter((origin) => origin !== undefined)).toEqual([VAULT_ORIGIN]);
   expect(first!.bundle.keys).toEqual([{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }]);
   expect(first!.bundle.tokens).toEqual([]);
   expect(first!.body.length).toBeGreaterThan(105);
@@ -131,4 +131,95 @@ test("앱 화면이 다른 계정의 입장권을 넘기면 금고는 키를 보
   await expect(page.getByRole("alert")).toHaveText("로그인한 계정과 다른 계정으로 온 요청이라 금고가 키를 보내지 않았습니다.");
   expect(gateway.received).toEqual([]);
   expect(gateway.bodies).toEqual([]);
+});
+
+test("모으기 임대를 켜면 금고가 키와 주문 허용을 임대 키 봉투로 봉해 api에 맡기고, 끄면 지운다", async ({ page, gateway, sentBodies }) => {
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const lease = page.getByTestId("accumulate-lease");
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+  await lease.getByLabel("임대 기간").selectOption("7");
+  await lease.getByRole("button", { name: "임대 켜기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  expect(gateway.leases).toHaveLength(1);
+  expect(gateway.leases[0]!.bundle).toEqual({ keys: [{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }], orderAllowed: true });
+  expect(gateway.received).toHaveLength(0);
+  for (const body of sentBodies) for (const secret of [SECRET, APP_KEY]) expect(body.toString("latin1")).not.toContain(secret);
+  await lease.getByRole("button", { name: "임대 끄기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+});
+
+test("금고에서 키를 지우면 앱이 모으기 임대를 끈다", async ({ page, gateway }) => {
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const lease = page.getByTestId("accumulate-lease");
+  await lease.getByRole("button", { name: "임대 켜기" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  await vault(page).getByRole("button", { name: "삭제" }).click();
+  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
+  expect(gateway.leases).toHaveLength(1);
+});
+
+test("금고 동기화는 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }) => {
+  const password = "합성-동기화-비밀번호-하늘";
+  gateway.otherDeviceDownloadAtMs = Date.parse("2026-12-01T09:00:00+09:00");
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const sync = page.getByTestId("vault-sync");
+  await expect(sync.getByTestId("vault-sync-status")).toHaveText("꺼짐");
+  await sync.getByRole("button", { name: "동기화 켜기" }).click();
+  const frame = vault(page);
+  await expect(frame.getByText("비밀번호를 잊으면 되살릴 수 없습니다.")).toBeVisible();
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill("짧은비번");
+  await frame.getByLabel("동기화 비밀번호 확인").fill("짧은비번");
+  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await expect(frame.getByRole("alert")).toContainText("10자");
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
+  await frame.getByLabel("동기화 비밀번호 확인").fill(password);
+  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await expect(sync.getByTestId("vault-sync-status")).toHaveText("켜짐 · 1판");
+  await expect(sync.getByTestId("vault-sync-other-device")).toContainText("다른 기기가");
+  const puts = gateway.blobRequests.filter((request) => request.method === "PUT");
+  expect(puts).toHaveLength(1);
+  expect(JSON.parse(puts[0]!.body)).toMatchObject({ readVersion: 0, blob: { format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600000 } } });
+  const everything = Buffer.concat(sentBodies).toString("utf8");
+  expect(everything).not.toContain(password);
+  expect(gateway.blobRequests.map((request) => request.body).join("")).not.toMatch(/SYNTH-SECRET|SYNTH-APPKEY/);
+
+  await frame.getByRole("button", { name: "삭제" }).click();
+  await expect(connectStatus(page)).toHaveText("저장된 키 없음");
+  await sync.getByRole("button", { name: "이 기기로 되살리기" }).click();
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(`${password}-틀림`);
+  await frame.getByRole("button", { name: "풀어서 되살리기" }).click();
+  await expect(sync.getByRole("alert")).toContainText("비밀번호가 맞지 않습니다");
+  const afterWrong = gateway.blobRequests.length;
+  expect(gateway.blobRequests.at(-1)!.method).toBe("GET");
+
+  await sync.getByRole("button", { name: "이 기기로 되살리기" }).click();
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
+  await frame.getByRole("button", { name: "풀어서 되살리기" }).click();
+  await expect(frame.getByText("키움 · 주계좌")).toBeVisible();
+  await expect(connectStatus(page)).toHaveText("저장된 키 1개 · 연결 안 됨");
+  expect(gateway.blobRequests.slice(afterWrong).map((request) => request.method)).toEqual(["GET"]);
+
+  await sync.getByRole("button", { name: "동기화 끄기" }).click();
+  await expect(sync.getByTestId("vault-sync-status")).toHaveText("꺼짐");
+  expect(gateway.blob).toBeNull();
+});
+
+test("비밀번호 창이 열린 동안 지운 키는 암호화해 올리지 않는다", async ({ page, gateway }) => {
+  const password = "합성-동기화-비밀번호-바다";
+  await openKeyConnect(page);
+  await saveKey(page, "주계좌");
+  const sync = page.getByTestId("vault-sync");
+  await sync.getByRole("button", { name: "동기화 켜기" }).click();
+  const frame = vault(page);
+  await expect(frame.getByLabel("동기화 비밀번호", { exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "삭제" }).click();
+  await expect(connectStatus(page)).toHaveText("저장된 키 없음");
+  await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
+  await frame.getByLabel("동기화 비밀번호 확인").fill(password);
+  await frame.getByRole("button", { name: "암호화해 올리기" }).click();
+  await expect(sync.getByRole("alert")).toContainText("금고에 저장된 키가 없습니다");
+  expect(gateway.blobRequests.filter((request) => request.method === "PUT")).toHaveLength(0);
 });

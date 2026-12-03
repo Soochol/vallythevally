@@ -1,17 +1,10 @@
-import { useSymbolInfo } from "../../api/queries";
-import { PERIOD_LABEL } from "../../lib/symbol";
-import { chartWindows, type ChartWindowState, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
+import { chartWindows, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, DockIcon, ExpandIcon } from "../icons";
 import { IntegratedBadge } from "../market-window/parts";
 import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
-
-function ChartTitle({ window }: { window: ChartWindowState }) {
-  const name = useSymbolInfo(window.symbol).data?.name ?? window.symbol;
-  return <><span className="window-title">{name}</span><span className="dock-tab-sub">{PERIOD_LABEL[window.period]}</span></>;
-}
 
 type HeaderProps = { window: WindowState } & ({ action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never } | { action?: never; maximized: boolean; onMaximize(): void });
 
@@ -22,7 +15,7 @@ export function WindowHeader({ window, maximized, onMaximize, action }: HeaderPr
   return (
     <>
       <LinkDot window={window} selected />
-      {window.kind === "chart" ? <ChartTitle window={window} /> : <span className="window-title">{name}</span>}
+      <span className="window-title">{name}</span>
       {window.kind === "screener" && <ScreenerBadge id={window.id} />}
       <IntegratedBadge id={window.id} kind={window.kind} />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}

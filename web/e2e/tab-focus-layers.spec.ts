@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
-import { cell, expect, pollSaved, test, windowTab } from "./harness";
+import { cell, expect, pollSaved, test, windowHeader } from "./harness";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -41,7 +41,7 @@ test("드로잉 스타일 막대와 알림에서도 Tab은 초점을 옮기지 �
     await expect(widthButton).toBeFocused();
   }
 
-  await windowTab(page, "관심종목").locator("..").getByRole("button", { name: "관심종목 닫기", exact: true }).click();
+  await windowHeader(page, "관심종목").getByRole("button", { name: "관심종목 닫기", exact: true }).click();
   const undoButton = page.getByRole("status").filter({ hasText: "관심종목 창을 닫았습니다" }).getByRole("button", { name: "되돌리기", exact: true });
   await expect(undoButton).toBeVisible();
   await keepsFocus(page, undoButton);

@@ -3,6 +3,7 @@ import type { EntryContexts } from "./generated/EntryContexts";
 import type { ExecutionForensics } from "./generated/ExecutionForensics";
 import type { TradingExecutionHistory } from "./generated/TradingExecutionHistory";
 import type { TradingExecutions } from "./generated/TradingExecutions";
+import { gatewayRuntime } from "../gateway/start";
 import { getJson } from "./http";
 
 const STALE_MS = 15_000;
@@ -48,7 +49,7 @@ export function fetchTradingExecutionHistory(
   }
   if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
   const query = params.toString();
-  return getJson<TradingExecutionHistory>(`/api/trading/executions/history${query === "" ? "" : `?${query}`}`, signal);
+  return gatewayRuntime()?.orders.executionHistory(accountRef, range) ?? getJson<TradingExecutionHistory>(`/api/trading/executions/history${query === "" ? "" : `?${query}`}`, signal);
 }
 
 export function tradingExecutionHistoryQuery(

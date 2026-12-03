@@ -1,3 +1,8 @@
+import type { FillDay } from "../api/generated/contract/FillDay";
+import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
+import type { MarginPolicy } from "../api/generated/MarginPolicy";
+import type { OrdersMargin } from "../api/generated/OrdersMargin";
+import { marginLocked } from "../features/order/funds";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -72,15 +77,51 @@ export function browserCommands(): CommandStore {
   };
 }
 
+export interface MarginStore {
+  load(accountRef: string): MarginPolicy;
+  save(accountRef: string, policy: MarginPolicy): void;
+}
+
+export function memoryMargins(): MarginStore {
+  const policies = new Map<string, MarginPolicy>();
+  return { load: (ref) => policies.get(ref) ?? "cash_only", save: (ref, policy) => void policies.set(ref, policy) };
+}
+
+const MARGIN_KEY = "tikk-gw-margin:";
+
+export function browserMargins(): MarginStore {
+  const fallback = memoryMargins();
+  return {
+    load: (ref) => {
+      try {
+        return localStorage.getItem(MARGIN_KEY + ref) === "allow_margin" ? "allow_margin" : fallback.load(ref);
+      } catch {
+        return fallback.load(ref);
+      }
+    },
+    save: (ref, policy) => {
+      fallback.save(ref, policy);
+      try {
+        localStorage.setItem(MARGIN_KEY + ref, policy);
+      } catch {
+        return;
+      }
+    },
+  };
+}
+
 export interface GatewayOrderDeps {
   readonly gateway: GatewayCaller;
   readonly commands: CommandStore;
+  readonly margins?: MarginStore;
   readonly signer: DeviceSigner;
   readonly now: () => number;
   readonly nameOf: (code: string) => Promise<string>;
 }
 
 const MAX_COMMANDS = 200;
+const MAX_FILL_RANGE_DAYS = 31;
+const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export const NOT_CONNECTED_TEXT = "게이트웨이에 연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
@@ -124,6 +165,8 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
       return "kiwoom_rejected";
     case "broker_unavailable":
       return "kiwoom_unavailable";
+    case "over_cash_limit":
+      return "buy_over_buying_power";
     default:
       return "not_sent";
   }
@@ -132,6 +175,7 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
 const venueOf = (venue: Venue | null): OrderVenue => (venue === "nxt" ? "nxt" : venue === "combined" ? "sor" : "krx");
 
 const limitPrice = (price: OrderPrice): number => (price.kind === "limit" ? price.price : 0);
+const validPrice = (price: number | undefined): price is number => price !== undefined && Number.isSafeInteger(price) && price > 0;
 
 function kstClock(atMs: number): string {
   const kst = new Date(atMs + KST_OFFSET_MS);
@@ -140,6 +184,8 @@ function kstClock(atMs: number): string {
 }
 
 const kstDay = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10);
+
+const addDays = (day: string, count: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
 
 function profitRateCenti(holding: Holding): number | null {
   const cost = holding.averagePrice * holding.quantity;
@@ -155,6 +201,7 @@ export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
   private readonly openCache = new Map<string, OpenOrder[]>();
   private accounts: GatewayAccount[] = [];
+  private readonly fallbackMargins = memoryMargins();
 
   constructor(private readonly deps: GatewayOrderDeps) {}
 
@@ -284,6 +331,31 @@ export class GatewayOrders {
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
   }
 
+  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> {
+    const target = await this.target(account);
+    const today = kstDay(this.deps.now());
+    const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
+    const compact = (day: string) => day.replaceAll("-", "");
+    const last = to < today ? to : today;
+    const fills: FillDay[] = [];
+    for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
+      const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
+      const end = chunkEnd < last ? chunkEnd : last;
+      const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(start), to: compact(end) });
+      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "게이트웨이 답이 기간 체결 내역이 아니다");
+      fills.push(...reply.days);
+    }
+    const days = await Promise.all(
+      fills.map(async (day) => ({
+        day: `${day.day.slice(0, 4)}-${day.day.slice(4, 6)}-${day.day.slice(6, 8)}`,
+        executions: await Promise.all(
+          day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
+        ),
+      })),
+    );
+    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 };
+  }
+
   async executions(account: string | null): Promise<TradingExecutions> {
     const target = await this.target(account);
     const reply = await this.askOrNetwork({ type: "fills", target });
@@ -310,14 +382,16 @@ export class GatewayOrders {
     if (reply.type !== "buying_power") throw new ApiRequestError("internal", "게이트웨이 답이 주문 가능 금액이 아니다");
     const power = reply.power;
     const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
+    const policy = this.margins().load(accountRefOf(target));
+    const margin = policy === "allow_margin" && power.marginWon !== undefined && power.marginQuantity !== undefined && !marginLocked(rate(power.accountRateCenti));
     return {
       accountRef: accountRefOf(target),
       code,
       side,
       price,
-      amount: power.cashWon,
-      quantity: power.cashQuantity,
-      policy: "cash_only",
+      amount: margin ? power.marginWon! : power.cashWon,
+      quantity: margin ? power.marginQuantity! : power.cashQuantity,
+      policy,
       cashAmount: power.cashWon,
       cashQuantity: power.cashQuantity,
       marginAmount: power.marginWon ?? null,
@@ -328,6 +402,16 @@ export class GatewayOrders {
       accountRate: rate(power.accountRateCenti),
       appliedRate: rate(power.appliedRateCenti),
     };
+  }
+
+  async setMarginPolicy(policy: MarginPolicy, account: string | null): Promise<OrdersMargin> {
+    const target = await this.target(account);
+    this.margins().save(accountRefOf(target), policy);
+    return { policy };
+  }
+
+  private margins(): MarginStore {
+    return this.deps.margins ?? this.fallbackMargins;
   }
 
   async commands(account: string | null): Promise<OrderCommands> {
@@ -355,7 +439,8 @@ export class GatewayOrders {
     this.signed.set(commandId, first);
     let outcome;
     try {
-      outcome = await this.deps.gateway.call({ type: "order", order: await signOrder(this.deps.signer, first, commandId, this.deps.now()) });
+      const cashOnly = this.margins().load(accountRefOf(target)) === "cash_only";
+      outcome = await this.deps.gateway.call({ type: "order", order: await signOrder(this.deps.signer, first, commandId, this.deps.now()), cashOnly });
     } catch (error) {
       if (error instanceof GatewayUnanswered) {
         if (error.sent) record("unknown", null, null);
@@ -378,7 +463,7 @@ export class GatewayOrders {
     const market = input.orderType === "market";
     const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: market ? null : input.price ?? null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
-    if (input.orderType === "best_limit" || (!market && (input.price === undefined || input.price <= 0))) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (input.orderType === "best_limit" || (!market && !validPrice(input.price))) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price: OrderPrice = market ? { kind: "market" } : { kind: "limit", price: input.price! };
     return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base);
   }
@@ -395,6 +480,7 @@ export class GatewayOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
+    if (!validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 

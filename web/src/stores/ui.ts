@@ -15,7 +15,7 @@ import { resolveLadderDensity, type OrderSettings } from "../features/order/orde
 import { activeThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
 import type { MinAmountKey } from "../features/trades/tape";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
-import { DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
+import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { registerWindowReclaim } from "./windowReclaim";
 
 interface UiStore {
@@ -48,6 +48,7 @@ interface UiStore {
   setTradeHighlight(highlight: TradeHighlight): void;
   setTradesMinAmount(key: MinAmountKey): void;
   setKeepDateOnPeriodChange(enabled: boolean): void;
+  setCrosshairSync(sync: CrosshairSyncPref): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -129,6 +130,8 @@ export const useUiStore = create<UiStore>()((set, get) => {
       edit((p) => (p.tradesMinAmount === tradesMinAmount ? p : { ...p, tradesMinAmount })),
     setKeepDateOnPeriodChange: (keepDateOnPeriodChange) =>
       edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
+    setCrosshairSync: (crosshairSync) =>
+      edit((p) => (p.crosshairSync.enabled === crosshairSync.enabled && p.crosshairSync.scope === crosshairSync.scope ? p : { ...p, crosshairSync })),
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     setWatchGroupCollapsed: (id, collapsed, known) =>
@@ -202,3 +205,5 @@ export const useLastCustomHighlightWon = (): number | null => useUiStore((s) => 
 export const useTradesMinAmount = (): MinAmountKey => useUiStore((s) => s.prefs.tradesMinAmount);
 
 export const useKeepDateOnPeriodChange = (): boolean => useUiStore((s) => s.prefs.keepDateOnPeriodChange);
+
+export const useCrosshairSync = (): CrosshairSyncPref => useUiStore((s) => s.prefs.crosshairSync);
