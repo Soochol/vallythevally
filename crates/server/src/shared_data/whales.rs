@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::format::{FEED_EXTENSION, file_identity};
-use super::symbol_flow::complete_jsonl_prefix;
+use super::symbol_flow::{complete_jsonl_prefix, head_matches};
 
 pub const WHALES_FOLDER: &str = "whales";
 pub const WHALE_MIN_AMOUNT_WON: i64 = 10_000_000;
@@ -140,6 +140,18 @@ impl WhaleLogWriter {
         Ok(())
     }
 
+    pub fn append_next_batch(&mut self, records: &mut [WhaleLogRecord]) -> io::Result<()> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let mut next_seq = self.last_seq;
+        for record in records.iter_mut() {
+            next_seq = next_seq.saturating_add(1);
+            record.seq = next_seq;
+        }
+        self.append_batch(records)
+    }
+
     pub fn append_one(&mut self, record: &WhaleLogRecord) -> io::Result<()> {
         self.append_batch(std::slice::from_ref(record))
     }
@@ -255,6 +267,8 @@ pub struct WhaleDayPoll {
     pub files_present: usize,
     pub records: Vec<KeyedWhaleRecord>,
     pub skipped_lines: u64,
+    pub any_reset: bool,
+    pub advanced: bool,
 }
 
 pub struct WhaleDayTailer {
@@ -278,14 +292,25 @@ impl WhaleDayTailer {
 
     pub fn poll(&mut self) -> WhaleDayPoll {
         let files = list_whale_key_files(&self.day_dir);
-        let active_keys: std::collections::HashSet<&str> = files.iter().map(|(k, _)| k.as_str()).collect();
-        self.cursors.retain(|key, _| active_keys.contains(key.as_str()));
-        let mut out = WhaleDayPoll { files_present: files.len(), records: Vec::new(), skipped_lines: 0 };
+        let mut out = WhaleDayPoll {
+            files_present: files.len(),
+            records: Vec::new(),
+            skipped_lines: 0,
+            any_reset: false,
+            advanced: false,
+        };
         for (key, path) in files {
             let cursor = self.cursors.entry(key.clone()).or_default();
+            let prev_offset = cursor.offset();
             match cursor.poll(&path) {
                 Ok(poll) => {
                     out.skipped_lines += poll.skipped_lines;
+                    if poll.reset {
+                        out.any_reset = true;
+                    }
+                    if cursor.offset() != prev_offset || !poll.records.is_empty() {
+                        out.advanced = true;
+                    }
                     for record in poll.records {
                         out.records.push(KeyedWhaleRecord { key: key.clone(), generation: poll.generation, record });
                     }
@@ -308,6 +333,54 @@ impl WhaleDayTailer {
 }
 
 pub fn prune_old_whale_dirs(root: &Path, current_date: u32, keep_days: usize) -> io::Result<usize> {
+    prune_old_whale_entries(
+        root,
+        current_date,
+        keep_days,
+        |name, file_type| file_type.is_dir().then(|| parse_eight_digit_date(name)).flatten(),
+        |path| {
+            if let Ok(meta) = fs::symlink_metadata(path)
+                && meta.file_type().is_dir()
+            {
+                fs::remove_dir_all(path)?;
+                return Ok(true);
+            }
+            Ok(false)
+        },
+    )
+}
+
+pub fn prune_old_whale_files(root: &Path, current_date: u32, keep_days: usize) -> io::Result<usize> {
+    let suffix = format!(".{FEED_EXTENSION}");
+    prune_old_whale_entries(
+        root,
+        current_date,
+        keep_days,
+        |name, file_type| {
+            file_type
+                .is_file()
+                .then(|| name.strip_suffix(&suffix).and_then(parse_eight_digit_date))
+                .flatten()
+        },
+        |path| {
+            if let Ok(meta) = fs::symlink_metadata(path)
+                && meta.file_type().is_file()
+            {
+                fs::remove_file(path)?;
+                return Ok(true);
+            }
+            Ok(false)
+        },
+    )
+}
+
+fn prune_old_whale_entries(
+    root: &Path,
+    current_date: u32,
+    keep_days: usize,
+    parse_entry: impl Fn(&str, fs::FileType) -> Option<u32>,
+    remove_entry: impl Fn(&Path) -> io::Result<bool>,
+) -> io::Result<usize> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
@@ -317,12 +390,13 @@ pub fn prune_old_whale_dirs(root: &Path, current_date: u32, keep_days: usize) ->
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(parsed) = name.to_str().and_then(parse_eight_digit_date) else {
+        let Some(name_str) = name.to_str() else {
             continue;
         };
-        if entry.file_type()?.is_dir() {
-            dates.push((parsed, entry.path()));
-        }
+        let Some(parsed) = parse_entry(name_str, entry.file_type()?) else {
+            continue;
+        };
+        dates.push((parsed, entry.path()));
     }
     if !dates.iter().any(|(d, _)| *d == current_date) {
         dates.push((current_date, root.join(current_date.to_string())));
@@ -333,47 +407,7 @@ pub fn prune_old_whale_dirs(root: &Path, current_date: u32, keep_days: usize) ->
         if date == current_date {
             continue;
         }
-        if let Ok(meta) = fs::symlink_metadata(&path)
-            && meta.file_type().is_dir()
-        {
-            fs::remove_dir_all(&path)?;
-            removed += 1;
-        }
-    }
-    Ok(removed)
-}
-
-pub fn prune_old_whale_files(root: &Path, current_date: u32, keep_days: usize) -> io::Result<usize> {
-    let entries = match fs::read_dir(root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error),
-    };
-    let suffix = format!(".{FEED_EXTENSION}");
-    let mut dates = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(parsed) = name.to_str().and_then(|s| s.strip_suffix(&suffix)).and_then(parse_eight_digit_date) else {
-            continue;
-        };
-        if entry.file_type()?.is_file() {
-            dates.push((parsed, entry.path()));
-        }
-    }
-    if !dates.iter().any(|(d, _)| *d == current_date) {
-        dates.push((current_date, root.join(format!("{current_date}.{FEED_EXTENSION}"))));
-    }
-    dates.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.0));
-    let mut removed = 0usize;
-    for (date, path) in dates.into_iter().skip(keep_days) {
-        if date == current_date {
-            continue;
-        }
-        if let Ok(meta) = fs::symlink_metadata(&path)
-            && meta.file_type().is_file()
-        {
-            fs::remove_file(&path)?;
+        if remove_entry(&path)? {
             removed += 1;
         }
     }
@@ -385,14 +419,6 @@ fn parse_eight_digit_date(text: &str) -> Option<u32> {
         return None;
     }
     text.parse::<u32>().ok()
-}
-
-fn head_matches(file: &mut File, head: &[u8]) -> bool {
-    if head.is_empty() {
-        return true;
-    }
-    let mut seen = vec![0u8; head.len()];
-    file.seek(SeekFrom::Start(0)).and_then(|_| file.read_exact(&mut seen)).is_ok() && seen == head
 }
 
 #[cfg(test)]
@@ -585,5 +611,63 @@ mod tests {
                 "readme.txt",
             ]
         );
+    }
+
+    #[test]
+    fn append_next_batch_assigns_strictly_monotonic_seqs_even_when_input_overlaps_base_seq() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = local_whale_log_path(tmp.path(), "20261203");
+        let mut writer = WhaleLogWriter::open(&path).unwrap();
+        let mut first = vec![sample_record(1, 1_796_259_612_000, "005930", WhaleLogSide::Buy)];
+        writer.append_next_batch(&mut first).unwrap();
+
+        let mut second = vec![
+            sample_record(1, 1_796_259_613_000, "000660", WhaleLogSide::Sell),
+            sample_record(2, 1_796_259_614_000, "035420", WhaleLogSide::Buy),
+        ];
+        writer.append_next_batch(&mut second).unwrap();
+        let all = read_whale_log_file(&path).unwrap();
+        let seqs: Vec<u64> = all.iter().map(|r| r.seq).collect();
+        assert_eq!(seqs, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn day_tailer_keeps_cursor_across_transient_file_absence_and_bumps_generation_on_replacement() {
+        let tmp = tempfile::tempdir().unwrap();
+        let day_dir = whales_day_dir(tmp.path(), "20261203");
+        let k1_path = whale_log_path(tmp.path(), "20261203", "collect-01");
+        let hidden_path = day_dir.join(".collect-01.tmp");
+        let r1 = sample_record(1, 1_796_259_612_000, "005930", WhaleLogSide::Buy);
+        let r2 = sample_record(2, 1_796_259_613_000, "000660", WhaleLogSide::Sell);
+        {
+            let mut w1 = WhaleLogWriter::open(&k1_path).unwrap();
+            w1.append_one(&r1).unwrap();
+        }
+        let mut tailer = WhaleDayTailer::new(day_dir);
+        let first = tailer.poll();
+        assert_eq!(first.records.len(), 1);
+        assert!(first.advanced);
+
+        fs::rename(&k1_path, &hidden_path).unwrap();
+        let absent = tailer.poll();
+        assert_eq!(absent.files_present, 0);
+        assert!(absent.records.is_empty());
+
+        fs::rename(&hidden_path, &k1_path).unwrap();
+        let restored = tailer.poll();
+        assert_eq!(restored.files_present, 1);
+        assert!(restored.records.is_empty());
+        assert!(!restored.any_reset);
+
+        fs::remove_file(&k1_path).unwrap();
+        {
+            let mut replaced = WhaleLogWriter::open(&k1_path).unwrap();
+            replaced.append_one(&r2).unwrap();
+        }
+        let after_replace = tailer.poll();
+        assert!(after_replace.any_reset);
+        assert_eq!(after_replace.records.len(), 1);
+        assert_eq!(after_replace.records[0].generation, 1);
+        assert_eq!(after_replace.records[0].record, r2);
     }
 }

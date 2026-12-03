@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
-use super::read::{RawWhaleTrade, mentions_whale_trade_type, read_whales};
+use super::read::{RawWhaleTrade, Reading, mentions_whale_trade_type, read_whales};
 use super::store::{PendingWhale, WhaleStore};
 use crate::kst::KstTime;
 use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
@@ -97,7 +97,7 @@ pub fn spawn(store: Box<dyn WhaleStore>) -> (WhaleFeed, WhaleWorker) {
     (WhaleFeed { input, stats: stats.clone() }, WhaleWorker { task, stats })
 }
 
-struct Aggregator {
+pub(crate) struct Aggregator {
     store: BlockingStore<Box<dyn WhaleStore>>,
     pending: BTreeMap<u32, Vec<PendingWhale>>,
     stats: Arc<WhaleStats>,
@@ -125,8 +125,33 @@ async fn run(mut frames: mpsc::Receiver<Frame>, store: Box<dyn WhaleStore>, stat
 }
 
 impl Aggregator {
-    fn new(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>) -> Aggregator {
+    pub(crate) fn new(store: Box<dyn WhaleStore>, stats: Arc<WhaleStats>) -> Aggregator {
         Aggregator { store: BlockingStore::new(store), pending: BTreeMap::new(), stats }
+    }
+
+    pub(crate) fn record_dropped(&self, count: u64) {
+        WhaleStats::add(&self.stats.dropped, count);
+    }
+
+    pub(crate) fn record_reading(&self, reading: Reading) {
+        WhaleStats::add(&self.stats.whales, reading.whales);
+        WhaleStats::add(&self.stats.below_threshold, reading.below_threshold);
+        WhaleStats::add(&self.stats.unsigned, reading.unsigned);
+        WhaleStats::add(&self.stats.skipped, reading.skipped);
+    }
+
+    pub(crate) fn record_unreadable(&self) {
+        WhaleStats::add(&self.stats.unreadable, 1);
+    }
+
+    pub(crate) fn push_whale(&mut self, recv_ms: i64, trade: RawWhaleTrade<'_>) {
+        let date = KstTime::from_unix_ms(recv_ms).date;
+        let bucket = self.pending.entry(date).or_default();
+        if bucket.len() >= MAX_PENDING_PER_DATE {
+            WhaleStats::add(&self.stats.dropped, 1);
+            return;
+        }
+        bucket.push(to_pending(recv_ms, trade));
     }
 
     async fn with_store<T: Send + 'static>(&mut self, work: impl FnOnce(&mut dyn WhaleStore) -> T + Send + 'static) -> Option<T> {
@@ -136,16 +161,14 @@ impl Aggregator {
     }
 
     fn take(&mut self, frame: Frame) {
-        let date = KstTime::from_unix_ms(frame.recv_ms).date;
+        let recv_ms = frame.recv_ms;
         let mut pushed = Vec::new();
-        let read = read_whales(frame.text.as_str(), |trade| pushed.push(to_pending(frame.recv_ms, trade)));
+        let read = read_whales(frame.text.as_str(), |trade| pushed.push(to_pending(recv_ms, trade)));
         match read {
             Ok(reading) => {
-                WhaleStats::add(&self.stats.whales, reading.whales);
-                WhaleStats::add(&self.stats.below_threshold, reading.below_threshold);
-                WhaleStats::add(&self.stats.unsigned, reading.unsigned);
-                WhaleStats::add(&self.stats.skipped, reading.skipped);
+                self.record_reading(reading);
                 if !pushed.is_empty() {
+                    let date = KstTime::from_unix_ms(recv_ms).date;
                     let bucket = self.pending.entry(date).or_default();
                     let available = MAX_PENDING_PER_DATE.saturating_sub(bucket.len());
                     if pushed.len() > available {
@@ -156,7 +179,7 @@ impl Aggregator {
                     bucket.extend(pushed);
                 }
             }
-            Err(_) => WhaleStats::add(&self.stats.unreadable, 1),
+            Err(_) => self.record_unreadable(),
         }
     }
 
@@ -169,7 +192,7 @@ impl Aggregator {
         }
     }
 
-    async fn flush(&mut self) {
+    pub(crate) async fn flush(&mut self) {
         if self.pending.is_empty() {
             return;
         }
@@ -197,13 +220,13 @@ impl Aggregator {
         }
     }
 
-    async fn finish(&mut self) {
+    pub(crate) async fn finish(&mut self) {
         if let Some(Err(error)) = self.with_store(|store| store.finish()).await {
             tracing::warn!(%error, "공용 고래 로그 파일을 마무리하지 못했습니다");
         }
     }
 
-    fn report(&self) {
+    pub(crate) fn report(&self) {
         let stats = &self.stats;
         tracing::info!(
             whales = stats.whales.load(Ordering::Relaxed),

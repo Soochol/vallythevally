@@ -66,12 +66,10 @@ impl WhaleStore for FileWhaleStore {
         }
         self.prune_if_new_date(date);
         let result = self.writer_for(date).and_then(|writer| {
-            let base_seq = writer.last_seq();
-            let records: Vec<WhaleLogRecord> = entries
+            let mut records: Vec<WhaleLogRecord> = entries
                 .iter()
-                .enumerate()
-                .map(|(index, entry)| WhaleLogRecord {
-                    seq: base_seq + 1 + index as u64,
+                .map(|entry| WhaleLogRecord {
+                    seq: 0,
                     at_ms: entry.at_ms,
                     sec: entry.sec,
                     symbol: entry.symbol.clone(),
@@ -82,7 +80,7 @@ impl WhaleStore for FileWhaleStore {
                     venue: entry.venue,
                 })
                 .collect();
-            writer.append_batch(&records)
+            writer.append_next_batch(&mut records)
         });
         if result.is_err() {
             self.open = None;

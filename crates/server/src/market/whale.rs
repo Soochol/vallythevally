@@ -4,9 +4,9 @@ use domain::{KstTime, StockCode, Symbol};
 
 use crate::api::{ServerMessage, SymbolCode, UnixSeconds, WhaleEvent, WhaleSide, WhaleStockSummary};
 use crate::market_source::stream::{Exchange, RealTick, TradeSide};
-use crate::shared_data::{KeyedWhaleRecord, WhaleLogRecord, WhaleLogSide, WhaleLogVenue};
+use crate::shared_data::{KeyedWhaleRecord, WHALE_MIN_AMOUNT_WON, WhaleLogRecord, WhaleLogSide, WhaleLogVenue};
 
-pub const WHALE_RECORD_MIN_WON: i64 = 10_000_000;
+pub const WHALE_RECORD_MIN_WON: i64 = WHALE_MIN_AMOUNT_WON;
 pub const WHALE_MAX_EVENTS: usize = 2_000;
 pub const WHALE_BOARD_MAX_EVENTS: usize = 250_000;
 pub const WHALE_SNAPSHOT_RECENT_CAP: usize = 1_000;
@@ -88,13 +88,16 @@ impl WhaleDeduper {
             self.max_at_ms = at_ms;
         }
         self.evict_expired();
-        if let Some(existing) = self.by_fingerprint.get(&fingerprint) {
-            let duplicate = existing
-                .iter()
-                .any(|(other_origin, other_ms)| *other_origin != origin && at_ms.abs_diff(*other_ms) <= WHALE_DEDUP_WINDOW_MS as u64);
-            if duplicate {
-                return true;
+        if let Some(existing) = self.by_fingerprint.get_mut(&fingerprint)
+            && let Some(pos) = existing.iter().position(|(other_origin, other_ms)| {
+                *other_origin != origin && at_ms.abs_diff(*other_ms) <= WHALE_DEDUP_WINDOW_MS as u64
+            })
+        {
+            existing.swap_remove(pos);
+            if existing.is_empty() {
+                self.by_fingerprint.remove(&fingerprint);
             }
+            return true;
         }
         self.by_fingerprint.entry(fingerprint).or_default().push((origin.clone(), at_ms));
         self.queue.push_back(DedupEntry { fingerprint, origin, at_ms });
@@ -107,15 +110,28 @@ pub struct WhaleBoard {
     next_id: u64,
     next_local_seq: u64,
     collector_active: bool,
+    has_collector_events: bool,
     events: VecDeque<WhaleEvent>,
     summaries: HashMap<StockCode, WhaleStockSummary>,
     deduper: WhaleDeduper,
     local_records: Vec<WhaleLogRecord>,
+    fallback_local: HashMap<WhaleFingerprint, Vec<i64>>,
 }
 
 impl WhaleBoard {
     pub fn is_collector_active(&self) -> bool {
         self.collector_active
+    }
+
+    pub fn set_collector_active(&mut self, active: bool) -> bool {
+        if self.collector_active == active {
+            return false;
+        }
+        self.collector_active = active;
+        if active {
+            self.has_collector_events = true;
+        }
+        true
     }
 
     pub fn stock_count(&self) -> usize {
@@ -160,6 +176,9 @@ impl WhaleBoard {
         };
         let fingerprint = WhaleFingerprint { code, sec, side, price_won, qty: tick.qty.0 };
         let _ = self.deduper.is_duplicate_and_record(fingerprint, SourceOrigin::Local, at_ms);
+        if self.has_collector_events {
+            self.fallback_local.entry(fingerprint).or_default().push(at_ms);
+        }
         self.next_local_seq = self.next_local_seq.saturating_add(1);
         let record = WhaleLogRecord {
             seq: self.next_local_seq,
@@ -179,13 +198,41 @@ impl WhaleBoard {
         Some(LocalWhaleApplied { event, summary, record })
     }
 
-    pub fn restore_local(&mut self, records: Vec<WhaleLogRecord>) -> bool {
-        if self.collector_active || records.is_empty() {
+    pub fn restore_initial(&mut self, disk_local: Vec<WhaleLogRecord>, collector: Vec<KeyedWhaleRecord>, collector_active: bool) -> bool {
+        let mut all_local = disk_local;
+        let live_local = std::mem::take(&mut self.local_records);
+        let mut max_seq = self.next_local_seq;
+        for record in &all_local {
+            max_seq = max_seq.max(record.seq);
+        }
+        all_local.extend(live_local);
+        if collector_active || !collector.is_empty() {
+            self.local_records = all_local;
+            self.rebuild_merged(collector, collector_active);
+            self.next_local_seq = max_seq;
+            return !self.events.is_empty() || collector_active;
+        }
+        if all_local.is_empty() {
+            self.next_local_seq = max_seq;
             return false;
         }
+        self.events.clear();
+        self.summaries.clear();
+        self.deduper.clear();
+        self.fallback_local.clear();
+        self.collector_active = false;
+        self.has_collector_events = false;
+
+        let mut ordered: Vec<(i64, u32, usize, WhaleLogRecord)> = all_local
+            .into_iter()
+            .enumerate()
+            .map(|(idx, record)| (record.at_ms, record.sec, idx, record))
+            .collect();
+        ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+
         let mut applied_any = false;
-        for record in records {
-            self.next_local_seq = self.next_local_seq.max(record.seq);
+        for (_, _, _, record) in ordered {
+            max_seq = max_seq.max(record.seq);
             let Some(parsed) = parse_record(&record) else {
                 continue;
             };
@@ -196,19 +243,32 @@ impl WhaleBoard {
             self.push_event(parsed.code, parsed.side, parsed.price_won, parsed.qty, parsed.amount_won, parsed.at);
             applied_any = true;
         }
+        self.next_local_seq = max_seq;
         applied_any
     }
 
+    pub fn restore_local(&mut self, records: Vec<WhaleLogRecord>) -> bool {
+        if self.collector_active {
+            return false;
+        }
+        self.restore_initial(records, Vec::new(), false)
+    }
+
     pub fn apply_collector_batch(&mut self, records: Vec<KeyedWhaleRecord>) -> CollectorApply {
-        if !self.collector_active {
-            self.promote_to_collector(records);
+        if !self.has_collector_events {
+            self.rebuild_merged(records, true);
             return CollectorApply::Snapshot;
         }
+        let repromoted = !self.collector_active;
+        self.collector_active = true;
         let mut ticks = Vec::new();
         for keyed in records {
             let Some(parsed) = parse_record(&keyed.record) else {
                 continue;
             };
+            if self.consume_fallback_local(parsed.fingerprint, keyed.record.at_ms) {
+                continue;
+            }
             let origin = SourceOrigin::Collector { key: keyed.key, generation: keyed.generation };
             if self.deduper.is_duplicate_and_record(parsed.fingerprint, origin, keyed.record.at_ms) {
                 continue;
@@ -216,19 +276,35 @@ impl WhaleBoard {
             let pair = self.push_event(parsed.code, parsed.side, parsed.price_won, parsed.qty, parsed.amount_won, parsed.at);
             ticks.push(pair);
         }
-        if ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
+        if repromoted || ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
             CollectorApply::Snapshot
         } else {
             CollectorApply::Ticks(ticks)
         }
     }
 
-    fn promote_to_collector(&mut self, records: Vec<KeyedWhaleRecord>) {
+    fn consume_fallback_local(&mut self, fingerprint: WhaleFingerprint, at_ms: i64) -> bool {
+        let Some(timestamps) = self.fallback_local.get_mut(&fingerprint) else {
+            return false;
+        };
+        let Some(pos) = timestamps.iter().position(|ts| at_ms.abs_diff(*ts) <= WHALE_DEDUP_WINDOW_MS as u64) else {
+            return false;
+        };
+        timestamps.swap_remove(pos);
+        if timestamps.is_empty() {
+            self.fallback_local.remove(&fingerprint);
+        }
+        true
+    }
+
+    fn rebuild_merged(&mut self, records: Vec<KeyedWhaleRecord>, collector_active: bool) {
         let local_records = std::mem::take(&mut self.local_records);
         self.events.clear();
         self.summaries.clear();
         self.deduper.clear();
-        self.collector_active = true;
+        self.fallback_local.clear();
+        self.collector_active = collector_active;
+        self.has_collector_events = collector_active || !records.is_empty();
 
         let mut collector_dedup = WhaleDeduper::default();
         let mut accepted_collector: Vec<(WhaleFingerprint, WhaleLogRecord, SourceOrigin)> = Vec::with_capacity(records.len());
@@ -390,7 +466,9 @@ impl WhaleBoard {
         self.summaries.clear();
         self.deduper.clear();
         self.local_records.clear();
+        self.fallback_local.clear();
         self.collector_active = false;
+        self.has_collector_events = false;
         self.next_local_seq = 0;
     }
 }
@@ -582,5 +660,79 @@ mod tests {
         assert_eq!(hynix.sell_won, 40_000_000);
 
         assert!(board.on_local_trade(&t1, kst(30)).is_none());
+    }
+
+    #[test]
+    fn handover_dedup_consumes_one_to_one_and_keeps_legitimate_second_split_fill() {
+        let mut board = WhaleBoard::default();
+        let initial = vec![keyed_record("k1", 1, 1_764_205_200_000, 36_000, "005930", WhaleLogSide::Buy, (70_000, 1_000))];
+        assert_eq!(board.apply_collector_batch(initial), CollectorApply::Snapshot);
+        assert_eq!(board.event_count(), 1);
+
+        let handover = vec![
+            keyed_record("k2", 1, 1_764_205_201_000, 36_000, "005930", WhaleLogSide::Buy, (70_000, 1_000)),
+            keyed_record("k2", 2, 1_764_205_202_000, 36_000, "005930", WhaleLogSide::Buy, (70_000, 1_000)),
+        ];
+        let CollectorApply::Ticks(ticks) = board.apply_collector_batch(handover) else {
+            panic!("expected Ticks");
+        };
+        assert_eq!(ticks.len(), 1);
+        assert_eq!(ticks[0].0.at, UnixSeconds(1_764_205_202));
+        assert_eq!(board.event_count(), 2);
+    }
+
+    #[test]
+    fn restore_initial_preserves_chronological_order_when_live_local_tick_arrived_before_restore() {
+        let mut board = WhaleBoard::default();
+        let live_tick = sample_tick("005930", 80_000, 1_000, Some(TradeSide::Buy));
+        board.on_local_trade(&live_tick, kst(100)).unwrap();
+
+        let disk_record = WhaleLogRecord {
+            seq: 1,
+            at_ms: kst(10).unix() * 1_000,
+            sec: 32_410,
+            symbol: "005930".to_owned(),
+            side: WhaleLogSide::Sell,
+            price_won: 75_000,
+            qty: 1_000,
+            amount_won: 75_000_000,
+            venue: WhaleLogVenue::Krx,
+        };
+        assert!(board.restore_initial(vec![disk_record], Vec::new(), false));
+        let ServerMessage::WhaleSnapshot { events, summaries, .. } = board.snapshot(1) else {
+            panic!("expected WhaleSnapshot");
+        };
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].at, UnixSeconds(kst(100).unix()));
+        assert_eq!(events[1].at, UnixSeconds(kst(10).unix()));
+        assert_eq!(summaries[0].last_price, 80_000.0);
+        assert_eq!(summaries[0].last_at, UnixSeconds(kst(100).unix()));
+    }
+
+    #[test]
+    fn collector_demotion_accepts_local_fallback_and_repromotion_keeps_earlier_collector_events() {
+        let mut board = WhaleBoard::default();
+        let morning = vec![keyed_record("k1", 1, kst(10).unix() * 1_000, 32_410, "005930", WhaleLogSide::Buy, (75_000, 1_000))];
+        assert_eq!(board.apply_collector_batch(morning), CollectorApply::Snapshot);
+        assert!(board.is_collector_active());
+
+        assert!(board.set_collector_active(false));
+        let fallback_tick = sample_tick("000660", 200_000, 200, Some(TradeSide::Sell));
+        assert!(board.on_local_trade(&fallback_tick, kst(50)).is_some());
+        assert_eq!(board.event_count(), 2);
+
+        let resumed = vec![
+            keyed_record("k1", 2, kst(50).unix() * 1_000 + 300, 36_000, "000660", WhaleLogSide::Sell, (200_000, 200)),
+            keyed_record("k1", 3, kst(60).unix() * 1_000, 36_010, "035420", WhaleLogSide::Buy, (250_000, 100)),
+        ];
+        assert_eq!(board.apply_collector_batch(resumed), CollectorApply::Snapshot);
+        assert!(board.is_collector_active());
+        assert_eq!(board.event_count(), 3);
+        let ServerMessage::WhaleSnapshot { summaries, .. } = board.snapshot(100) else {
+            panic!("expected WhaleSnapshot");
+        };
+        assert_eq!(summaries.len(), 3);
+        let hynix = summaries.iter().find(|s| s.symbol.0 == "000660").unwrap();
+        assert_eq!(hynix.sell_count, 1);
     }
 }

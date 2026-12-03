@@ -24,7 +24,11 @@ use super::trade_minute::{
     read::{RawTrade, trade_from_fields},
     task::{Aggregator as TradeAggregator, TICK_EVERY as TRADE_TICK_EVERY},
 };
-use super::whales::{self, FileWhaleStore, WhaleFeed, WhaleStore, WhaleWorker};
+use super::whales::{
+    self, FLUSH_EVERY as WHALE_FLUSH_EVERY, FileWhaleStore, WhaleFeed, WhaleStats, WhaleStore, WhaleWorker,
+    read::{ParseOutcome as WhaleParseOutcome, RawWhaleTrade, Reading as WhaleReading, whale_from_fields},
+    task::Aggregator as WhaleAggregator,
+};
 use crate::collect::session::WallClock;
 use crate::kst::KstTime;
 use crate::protocol::KeyName;
@@ -136,12 +140,14 @@ pub(crate) struct CombinedReading {
     pub(crate) minute_skipped: u64,
     pub(crate) trades: u64,
     pub(crate) trade_skipped: u64,
+    pub(crate) whales: WhaleReading,
 }
 
 pub(crate) fn read_trade_and_minute_frame(
     text: &str,
     mut on_tick: impl FnMut(RawTick<'_>),
     mut on_trade: impl FnMut(RawTrade<'_>),
+    mut on_whale: impl FnMut(RawWhaleTrade<'_>),
 ) -> Result<CombinedReading, serde_json::Error> {
     let frame: TradeFrame<'_> = serde_json::from_str(text)?;
     let mut reading = CombinedReading::default();
@@ -159,6 +165,15 @@ pub(crate) fn read_trade_and_minute_frame(
                         on_trade(trade);
                     }
                     None => reading.trade_skipped += 1,
+                }
+                match whale_from_fields(entry.item.as_ref(), time, price, quantity, exchange) {
+                    WhaleParseOutcome::Whale(whale) => {
+                        reading.whales.whales += 1;
+                        on_whale(whale);
+                    }
+                    WhaleParseOutcome::BelowThreshold => reading.whales.below_threshold += 1,
+                    WhaleParseOutcome::Unsigned => reading.whales.unsigned += 1,
+                    WhaleParseOutcome::Skipped => reading.whales.skipped += 1,
                 }
                 MinuteInstrument::Stock
             }
@@ -361,20 +376,20 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
         return None;
     }
     let now_ms = wall_clock.now_ms();
-    let (trade_feed, trade_worker) = match (config.minutes, config.trades) {
-        (Some(minutes), Some(trades)) => {
-            let (feed, task) = spawn_combined_trade(minutes, trades, wall_clock, now_ms);
-            (Some(TradeLaneFeed::Combined(feed)), Some(TradeLaneWorker::Combined(task)))
+    let (trade_feed, trade_worker, standalone_whales) = match (config.minutes, config.trades, config.whales) {
+        (Some(minutes), Some(trades), whales) => {
+            let (feed, task) = spawn_combined_trade(minutes, trades, whales, wall_clock, now_ms);
+            (Some(TradeLaneFeed::Combined(feed)), Some(TradeLaneWorker::Combined(task)), None)
         }
-        (Some(minutes), None) => {
+        (Some(minutes), None, whales) => {
             let (feed, worker) = minute::spawn(minutes, now_ms);
-            (Some(TradeLaneFeed::Minutes(feed)), Some(TradeLaneWorker::Minutes(worker)))
+            (Some(TradeLaneFeed::Minutes(feed)), Some(TradeLaneWorker::Minutes(worker)), whales)
         }
-        (None, Some(trades)) => {
+        (None, Some(trades), whales) => {
             let (feed, worker) = trade_minute::spawn(trades, wall_clock);
-            (Some(TradeLaneFeed::Trades(feed)), Some(TradeLaneWorker::Trades(worker)))
+            (Some(TradeLaneFeed::Trades(feed)), Some(TradeLaneWorker::Trades(worker)), whales)
         }
-        (None, None) => (None, None),
+        (None, None, whales) => (None, None, whales),
     };
     let (flow_feed, flow_worker) = match config.flow {
         Some(store) => {
@@ -397,7 +412,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
         }
         None => (None, None),
     };
-    let (whale_feed, whale_worker) = match config.whales {
+    let (whale_feed, whale_worker) = match standalone_whales {
         Some(store) => {
             let (feed, worker) = whales::spawn(store);
             (Some(feed), Some(worker))
@@ -413,12 +428,13 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
 fn spawn_combined_trade(
     minutes: Box<dyn MinuteStore>,
     trades: Box<dyn TradeMinuteStore>,
+    whales: Option<Box<dyn WhaleStore>>,
     wall: Arc<dyn WallClock>,
     now_ms: i64,
 ) -> (CombinedTradeFeed, JoinHandle<()>) {
     let (input, frames) = mpsc::channel(INPUT_CAPACITY);
     let dropped = Arc::new(AtomicU64::new(0));
-    let task = tokio::spawn(run_combined_trade(frames, minutes, trades, wall, dropped.clone(), now_ms));
+    let task = tokio::spawn(run_combined_trade(frames, minutes, trades, whales, wall, dropped.clone(), now_ms));
     (CombinedTradeFeed { input, dropped }, task)
 }
 
@@ -426,17 +442,20 @@ async fn run_combined_trade(
     mut frames: mpsc::Receiver<CombinedFrame>,
     minutes: Box<dyn MinuteStore>,
     trades: Box<dyn TradeMinuteStore>,
+    whales: Option<Box<dyn WhaleStore>>,
     wall: Arc<dyn WallClock>,
     dropped: Arc<AtomicU64>,
     now_ms: i64,
 ) {
     let mut minute_flush = delayed_interval(MINUTE_FLUSH_EVERY);
     let mut trade_tick = delayed_interval(TRADE_TICK_EVERY);
+    let mut whale_flush = delayed_interval(WHALE_FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
     let minute_stats = Arc::new(MinuteStats::default());
     let trade_stats = Arc::new(TradeMinuteStats::default());
     let mut minute_agg = MinuteAggregator::new(minutes, now_ms, minute_stats);
     let mut trade_agg = TradeAggregator::new(trades, wall, trade_stats);
+    let mut whale_agg = whales.map(|store| WhaleAggregator::new(store, Arc::new(WhaleStats::default())));
     minute_agg.open_day(KstTime::from_unix_ms(now_ms).date).await;
 
     let drain_queued = |frames: &mut mpsc::Receiver<CombinedFrame>| -> Vec<CombinedFrame> {
@@ -453,18 +472,26 @@ async fn run_combined_trade(
     loop {
         tokio::select! {
             received = frames.recv() => match received {
-                Some(frame) => apply_combined_frame(&mut minute_agg, &mut trade_agg, frame).await,
+                Some(frame) => apply_combined_frame(&mut minute_agg, &mut trade_agg, whale_agg.as_mut(), frame).await,
                 None => break,
             },
             _ = trade_tick.tick() => {
                 for frame in drain_queued(&mut frames) {
-                    apply_combined_frame(&mut minute_agg, &mut trade_agg, frame).await;
+                    apply_combined_frame(&mut minute_agg, &mut trade_agg, whale_agg.as_mut(), frame).await;
                 }
                 trade_agg.close_if_elapsed().await;
             }
+            _ = whale_flush.tick(), if whale_agg.is_some() => {
+                for frame in drain_queued(&mut frames) {
+                    apply_combined_frame(&mut minute_agg, &mut trade_agg, whale_agg.as_mut(), frame).await;
+                }
+                if let Some(whales) = whale_agg.as_mut() {
+                    whales.flush().await;
+                }
+            }
             _ = minute_flush.tick() => {
                 for frame in drain_queued(&mut frames) {
-                    apply_combined_frame(&mut minute_agg, &mut trade_agg, frame).await;
+                    apply_combined_frame(&mut minute_agg, &mut trade_agg, whale_agg.as_mut(), frame).await;
                 }
                 minute_agg.flush().await;
             }
@@ -473,9 +500,15 @@ async fn run_combined_trade(
                 if dropped_count > 0 {
                     minute_agg.record_dropped(dropped_count);
                     trade_agg.record_dropped(dropped_count);
+                    if let Some(whales) = whale_agg.as_ref() {
+                        whales.record_dropped(dropped_count);
+                    }
                 }
                 minute_agg.report();
                 trade_agg.report();
+                if let Some(whales) = whale_agg.as_ref() {
+                    whales.report();
+                }
             }
         }
     }
@@ -483,17 +516,32 @@ async fn run_combined_trade(
     minute_agg.finish().await;
     trade_agg.flush_for_finish().await;
     trade_agg.finish().await;
+    if let Some(mut whales) = whale_agg {
+        whales.flush().await;
+        whales.finish().await;
+    }
 }
 
-async fn apply_combined_frame(minute_agg: &mut MinuteAggregator, trade_agg: &mut TradeAggregator, frame: CombinedFrame) {
+async fn apply_combined_frame(
+    minute_agg: &mut MinuteAggregator,
+    trade_agg: &mut TradeAggregator,
+    mut whale_agg: Option<&mut WhaleAggregator>,
+    frame: CombinedFrame,
+) {
     minute_agg.prepare_day(frame.recv_ms).await;
     let accept_trades = trade_agg.prepare_frame(frame.recv_ms).await;
+    let recv_ms = frame.recv_ms;
     let parsed = read_trade_and_minute_frame(
         frame.text.as_str(),
         |tick| minute_agg.apply_tick(&tick),
         |trade| {
             if accept_trades {
                 trade_agg.apply_trade(trade);
+            }
+        },
+        |whale| {
+            if let Some(whales) = whale_agg.as_deref_mut() {
+                whales.push_whale(recv_ms, whale);
             }
         },
     );
@@ -503,11 +551,17 @@ async fn apply_combined_frame(minute_agg: &mut MinuteAggregator, trade_agg: &mut
             if accept_trades {
                 trade_agg.record_read(reading.trades, reading.trade_skipped);
             }
+            if let Some(whales) = whale_agg.as_deref() {
+                whales.record_reading(reading.whales);
+            }
         }
         Err(_) => {
             minute_agg.record_unreadable();
             if accept_trades {
                 trade_agg.record_unreadable();
+            }
+            if let Some(whales) = whale_agg.as_deref() {
+                whales.record_unreadable();
             }
         }
     }
@@ -584,32 +638,46 @@ mod tests {
         ]}"#;
         let mut ticks = Vec::new();
         let mut trades = Vec::new();
+        let mut whales = Vec::new();
         let reading = read_trade_and_minute_frame(
             frame,
             |tick| ticks.push((tick.symbol.to_owned(), tick.instrument, tick.volume)),
             |trade| trades.push((trade.code.to_owned(), trade.price, trade.quantity)),
+            |whale| whales.push((whale.symbol.to_owned(), whale.amount_won)),
         )
         .unwrap();
-        assert_eq!(reading, CombinedReading { minute_ticks: 2, minute_skipped: 0, trades: 1, trade_skipped: 0 });
+        assert_eq!(
+            reading,
+            CombinedReading {
+                minute_ticks: 2,
+                minute_skipped: 0,
+                trades: 1,
+                trade_skipped: 0,
+                whales: WhaleReading { whales: 0, below_threshold: 1, unsigned: 0, skipped: 0 },
+            }
+        );
         assert_eq!(ticks, [("005930".into(), MinuteInstrument::Stock, 12), ("001".into(), MinuteInstrument::Index, 0)]);
         assert_eq!(trades, [("005930".into(), 71000, -12)]);
+        assert!(whales.is_empty());
     }
 
     #[tokio::test]
-    async fn combined_live_tap_feeds_both_minute_and_trade_stores_from_one_offer() {
+    async fn combined_live_tap_feeds_minute_trade_and_whale_stores_from_one_offer() {
+        let tmp = tempfile::tempdir().unwrap();
         let base_ms = 1_795_359_600_000 + 9 * 3_600_000;
         let minute_out = Arc::new(Mutex::new(Vec::new()));
         let trade_out = Arc::new(Mutex::new(Vec::new()));
+        let key = KeyName::parse("k1").unwrap();
         let config = LiveTapConfig {
             minutes: Some(Box::new(MemMinuteStore(minute_out.clone()))),
             flow: None,
             quotes: None,
             trades: Some(Box::new(MemTradeStore(trade_out.clone()))),
             micro: None,
-            whales: None,
+            whales: Some(Box::new(FileWhaleStore::new(tmp.path().to_owned(), key.clone()))),
         };
-        let (feed, worker) = spawn_live_tap(config, KeyName::parse("k1").unwrap(), Arc::new(FixedWall(base_ms))).unwrap();
-        let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"-5","9081":"KRX"}}]}"#);
+        let (feed, worker) = spawn_live_tap(config, key, Arc::new(FixedWall(base_ms))).unwrap();
+        let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"-200","9081":"KRX"}}]}"#);
         feed.offer_frame(base_ms + 1_000, &frame);
         drop(feed);
         worker.finish().await;
@@ -618,6 +686,10 @@ mod tests {
         let trade_lines = trade_out.lock().unwrap();
         assert_eq!(trade_lines.len(), 1);
         assert_eq!(trade_lines[0].0, "005930");
+        let date = KstTime::from_unix_ms(base_ms + 1_000).date.to_string();
+        let whales = server::shared_data::read_whale_log_file(&server::shared_data::whale_log_path(tmp.path(), &date, "k1")).unwrap();
+        assert_eq!(whales.len(), 1);
+        assert_eq!(whales[0].amount_won, 14_200_000);
     }
 
     #[tokio::test]

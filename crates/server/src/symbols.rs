@@ -34,6 +34,7 @@ struct Entry {
 pub struct Directory {
     entries: Vec<Entry>,
     by_symbol: HashMap<Symbol, usize>,
+    stock_count: usize,
     screener_listing: Vec<ScreenerListing>,
 }
 
@@ -48,10 +49,13 @@ impl Directory {
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSPI), name: "코스피".into(), kind: SymbolKind::Index, market: Market::Kospi, nxt_enabled: false },
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSDAQ), name: "코스닥".into(), kind: SymbolKind::Index, market: Market::Kosdaq, nxt_enabled: false },
         ];
-        let mut dir = Directory { entries: Vec::new(), by_symbol: HashMap::new(), screener_listing: Vec::new() };
+        let mut dir = Directory { entries: Vec::new(), by_symbol: HashMap::new(), stock_count: 0, screener_listing: Vec::new() };
         for info in fixed.into_iter().chain(stocks) {
             if dir.by_symbol.contains_key(&info.symbol) {
                 continue;
+            }
+            if matches!(info.symbol, Symbol::Stock(_)) {
+                dir.stock_count += 1;
             }
             let name = normalize(&info.name);
             dir.by_symbol.insert(info.symbol, dir.entries.len());
@@ -68,6 +72,10 @@ impl Directory {
 
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    pub fn stock_count(&self) -> usize {
+        self.stock_count
     }
 
     pub fn is_empty(&self) -> bool {

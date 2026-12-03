@@ -480,7 +480,7 @@ impl FlowCursor {
     }
 }
 
-fn head_matches(file: &mut File, head: &[u8]) -> bool {
+pub(super) fn head_matches(file: &mut File, head: &[u8]) -> bool {
     let mut seen = vec![0; head.len()];
     file.seek(SeekFrom::Start(0)).and_then(|_| file.read_exact(&mut seen)).is_ok() && seen == head
 }

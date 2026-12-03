@@ -324,6 +324,7 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     };
     let (operator, public) = tokio::join!(operator, public);
     started.state.wait_for_ws_drain(crate::ws::WS_DRAIN_TIMEOUT).await;
+    started.state.wait_for_shutdown_tasks(crate::ws::WS_DRAIN_TIMEOUT).await;
     if let Some(guard) = watchdog {
         guard.stop();
     }

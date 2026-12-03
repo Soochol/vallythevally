@@ -10,18 +10,15 @@ use tokio::task::JoinHandle;
 use crate::clock::Clock;
 use crate::http::AppState;
 use crate::market::hub::HubHandle;
+pub use crate::market_overview::observation_day as whale_observation_day;
 use crate::shared_data::{
     CollectorPathsSlot, KeyedWhaleRecord, WHALE_RETENTION_DAYS, WhaleDayPoll, WhaleDayTailer, WhaleLogRecord, WhaleLogWriter, local_whale_log_path, prune_old_whale_files, read_whale_log_file,
     whales_day_dir,
 };
 
 pub const WHALE_POLL_INTERVAL: Duration = Duration::from_millis(250);
-const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
+pub const COLLECTOR_STALE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_LOCAL_PENDING: usize = 65_536;
-
-pub fn whale_observation_day(now: KstTime) -> KstDate {
-    now.plus_secs(-OBSERVATION_DAY_STARTS_SECS).kst_date()
-}
 
 #[derive(Clone)]
 pub struct WhaleSink {
@@ -40,9 +37,16 @@ impl WhaleSink {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum InitialWhaleRestore {
-    Collector(Vec<KeyedWhaleRecord>),
-    Local(Vec<WhaleLogRecord>),
+pub struct InitialWhaleRestore {
+    pub local: Vec<WhaleLogRecord>,
+    pub collector: Vec<KeyedWhaleRecord>,
+    pub collector_active: bool,
+}
+
+pub enum CollectorPollOutcome {
+    Idle,
+    Batch(WhaleDayPoll),
+    Demoted,
 }
 
 pub struct WhaleSourceState {
@@ -50,6 +54,8 @@ pub struct WhaleSourceState {
     local_dir: PathBuf,
     active_day: KstDate,
     collector_active: bool,
+    last_collector_progress: Option<KstTime>,
+    stale_timeout: Duration,
     tailer: Option<WhaleDayTailer>,
     local_writer: Option<(KstDate, WhaleLogWriter)>,
     local_pruned_day: Option<KstDate>,
@@ -57,12 +63,18 @@ pub struct WhaleSourceState {
 
 impl WhaleSourceState {
     pub fn new(shared_dir: Option<PathBuf>, local_dir: PathBuf, active_day: KstDate) -> WhaleSourceState {
+        Self::with_stale_timeout(shared_dir, local_dir, active_day, COLLECTOR_STALE_TIMEOUT)
+    }
+
+    pub fn with_stale_timeout(shared_dir: Option<PathBuf>, local_dir: PathBuf, active_day: KstDate, stale_timeout: Duration) -> WhaleSourceState {
         let tailer = shared_dir.as_ref().map(|dir| WhaleDayTailer::new(whales_day_dir(dir, &active_day.yyyymmdd())));
         WhaleSourceState {
             shared_dir,
             local_dir,
             active_day,
             collector_active: false,
+            last_collector_progress: None,
+            stale_timeout,
             tailer,
             local_writer: None,
             local_pruned_day: None,
@@ -77,44 +89,80 @@ impl WhaleSourceState {
         self.collector_active
     }
 
-    pub fn initial_restore(&mut self) -> InitialWhaleRestore {
+    pub fn initial_restore(&mut self, now: KstTime) -> InitialWhaleRestore {
         self.prune_local_if_needed(self.active_day);
-        if let Some(tailer) = &mut self.tailer {
-            let poll = tailer.poll();
-            if poll.files_present > 0 {
-                self.collector_active = true;
-                return InitialWhaleRestore::Collector(poll.records);
-            }
-        }
         let path = local_whale_log_path(&self.local_dir, &self.active_day.yyyymmdd());
-        let records = match read_whale_log_file(&path) {
+        let local = match read_whale_log_file(&path) {
             Ok(records) => records,
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "로컬 고래 로그를 읽지 못했습니다");
                 Vec::new()
             }
         };
-        InitialWhaleRestore::Local(records)
+        let mut collector = Vec::new();
+        let mut collector_active = false;
+        if let Some(tailer) = &mut self.tailer {
+            let poll = tailer.poll();
+            if poll.files_present > 0 {
+                collector_active = true;
+                self.collector_active = true;
+                self.last_collector_progress = Some(now);
+                collector = poll.records;
+            }
+        }
+        InitialWhaleRestore { local, collector, collector_active }
     }
 
-    pub fn poll_collector(&mut self, shared_dir_now: Option<&Path>) -> Option<WhaleDayPoll> {
-        if self.tailer.is_none()
-            && let Some(dir) = shared_dir_now
-        {
-            self.shared_dir = Some(dir.to_path_buf());
-            self.tailer = Some(WhaleDayTailer::new(whales_day_dir(dir, &self.active_day.yyyymmdd())));
+    pub fn poll_collector(&mut self, shared_dir_now: Option<&Path>, now: KstTime) -> CollectorPollOutcome {
+        match shared_dir_now {
+            Some(dir) if self.shared_dir.as_deref() != Some(dir) => {
+                self.shared_dir = Some(dir.to_path_buf());
+                self.tailer = Some(WhaleDayTailer::new(whales_day_dir(dir, &self.active_day.yyyymmdd())));
+            }
+            None if self.shared_dir.is_some() => {
+                self.shared_dir = None;
+                self.tailer = None;
+            }
+            _ => {}
         }
-        let tailer = self.tailer.as_mut()?;
+        let Some(tailer) = self.tailer.as_mut() else {
+            if self.collector_active {
+                self.collector_active = false;
+                self.last_collector_progress = None;
+                return CollectorPollOutcome::Demoted;
+            }
+            return CollectorPollOutcome::Idle;
+        };
         let poll = tailer.poll();
         if poll.files_present == 0 {
-            return None;
+            if self.collector_active {
+                self.collector_active = false;
+                self.last_collector_progress = None;
+                return CollectorPollOutcome::Demoted;
+            }
+            return CollectorPollOutcome::Idle;
         }
-        let promoted = !self.collector_active;
-        self.collector_active = true;
-        if let Some((_, writer)) = self.local_writer.take() {
-            let _ = writer.sync();
+        if poll.advanced || !poll.records.is_empty() {
+            let promoted = !self.collector_active;
+            self.collector_active = true;
+            self.last_collector_progress = Some(now);
+            if let Some((_, writer)) = self.local_writer.take() {
+                let _ = writer.sync();
+            }
+            if promoted || !poll.records.is_empty() {
+                return CollectorPollOutcome::Batch(poll);
+            }
+            return CollectorPollOutcome::Idle;
         }
-        (promoted || !poll.records.is_empty()).then_some(poll)
+        if self.collector_active
+            && self
+                .last_collector_progress
+                .is_some_and(|last| now.unix().saturating_sub(last.unix()) >= self.stale_timeout.as_secs() as i64)
+        {
+            self.collector_active = false;
+            return CollectorPollOutcome::Demoted;
+        }
+        CollectorPollOutcome::Idle
     }
 
     pub fn append_local(&mut self, entries: Vec<(KstDate, WhaleLogRecord)>) {
@@ -123,19 +171,13 @@ impl WhaleSourceState {
         }
         let mut by_day: BTreeMap<KstDate, Vec<WhaleLogRecord>> = BTreeMap::new();
         for (day, record) in entries {
-            by_day.entry(day).or_default().push(record);
+            if day == self.active_day {
+                by_day.entry(day).or_default().push(record);
+            }
         }
         for (day, mut batch) in by_day {
             self.prune_local_if_needed(day);
-            let result = self.local_writer_for(day).and_then(|writer| {
-                let base_seq = writer.last_seq();
-                for (index, record) in batch.iter_mut().enumerate() {
-                    if record.seq <= base_seq {
-                        record.seq = base_seq + 1 + index as u64;
-                    }
-                }
-                writer.append_batch(&batch)
-            });
+            let result = self.local_writer_for(day).and_then(|writer| writer.append_next_batch(&mut batch));
             if let Err(error) = result {
                 tracing::warn!(%error, day = %day.yyyymmdd(), "로컬 고래 로그를 쓰지 못했습니다");
                 self.local_writer = None;
@@ -143,9 +185,13 @@ impl WhaleSourceState {
         }
     }
 
-    pub fn rollover(&mut self, new_day: KstDate, shared_dir_now: Option<&Path>) {
+    pub fn rollover(&mut self, new_day: KstDate, shared_dir_now: Option<&Path>) -> bool {
+        if self.active_day == new_day {
+            return false;
+        }
         self.active_day = new_day;
         self.collector_active = false;
+        self.last_collector_progress = None;
         if let Some((_, writer)) = self.local_writer.take() {
             let _ = writer.sync();
         }
@@ -155,6 +201,7 @@ impl WhaleSourceState {
         let day_str = new_day.yyyymmdd();
         self.tailer = self.shared_dir.as_ref().map(|dir| WhaleDayTailer::new(whales_day_dir(dir, &day_str)));
         self.prune_local_if_needed(new_day);
+        true
     }
 
     pub fn finish(&mut self) {
@@ -193,13 +240,17 @@ pub struct WhaleSourceHandle {
 }
 
 impl WhaleSourceHandle {
+    pub fn into_task(self) -> JoinHandle<()> {
+        self.task
+    }
+
     pub async fn finish(self) {
         let _ = self.task.await;
     }
 }
 
-pub async fn start(state: Arc<AppState>, local_dir: PathBuf) -> WhaleSourceHandle {
-    start_with_parts(
+pub async fn start(state: Arc<AppState>, local_dir: PathBuf) {
+    let handle = start_with_parts(
         state.collector_paths.clone(),
         local_dir,
         state.clock.clone(),
@@ -207,7 +258,8 @@ pub async fn start(state: Arc<AppState>, local_dir: PathBuf) -> WhaleSourceHandl
         state.subscribe_shutdown(),
         WHALE_POLL_INTERVAL,
     )
-    .await
+    .await;
+    state.register_shutdown_task(handle.into_task());
 }
 
 pub async fn start_with_parts(
@@ -218,15 +270,29 @@ pub async fn start_with_parts(
     shutdown: watch::Receiver<bool>,
     poll_interval: Duration,
 ) -> WhaleSourceHandle {
+    start_with_options(collector_paths, local_dir, clock, hub, shutdown, poll_interval, COLLECTOR_STALE_TIMEOUT).await
+}
+
+pub async fn start_with_options(
+    collector_paths: Arc<CollectorPathsSlot>,
+    local_dir: PathBuf,
+    clock: Clock,
+    hub: HubHandle,
+    shutdown: watch::Receiver<bool>,
+    poll_interval: Duration,
+    stale_timeout: Duration,
+) -> WhaleSourceHandle {
     let (local_tx, local_rx) = mpsc::unbounded_channel();
     let (reset_tx, reset_rx) = mpsc::unbounded_channel();
     hub.install_whale_sink(WhaleSink { local_tx, reset_tx });
 
-    let initial_day = whale_observation_day(clock.now());
+    let now = clock.now();
+    let initial_day = whale_observation_day(now);
     let shared_dir = collector_paths.shared_dir().map(Path::to_path_buf);
-    let mut source_state = WhaleSourceState::new(shared_dir, local_dir, initial_day);
+    let collector_configured = shared_dir.is_some();
+    let mut source_state = WhaleSourceState::with_stale_timeout(shared_dir, local_dir, initial_day, stale_timeout);
     let (source_state, restored) = match tokio::task::spawn_blocking(move || {
-        let restored = source_state.initial_restore();
+        let restored = source_state.initial_restore(now);
         (source_state, restored)
     })
     .await
@@ -238,18 +304,17 @@ pub async fn start_with_parts(
         }
     };
 
-    match restored {
-        InitialWhaleRestore::Collector(records) => {
-            tracing::info!(day = %initial_day.yyyymmdd(), count = records.len(), "공용 고래 로그를 복원했습니다");
-            hub.apply_collector_whales(records, true);
-        }
-        InitialWhaleRestore::Local(records) => {
-            if !records.is_empty() {
-                tracing::info!(day = %initial_day.yyyymmdd(), count = records.len(), "로컬 고래 로그를 복원했습니다");
-            }
-            hub.restore_local_whales(records);
-        }
+    if restored.collector_active {
+        tracing::info!(
+            day = %initial_day.yyyymmdd(),
+            collector = restored.collector.len(),
+            local = restored.local.len(),
+            "공용 고래 로그를 복원했습니다"
+        );
+    } else if !restored.local.is_empty() {
+        tracing::info!(day = %initial_day.yyyymmdd(), count = restored.local.len(), "로컬 고래 로그를 복원했습니다");
     }
+    hub.restore_whales(initial_day, restored.local, restored.collector, restored.collector_active, collector_configured);
     let _ = hub.ping().await;
 
     let task = tokio::spawn(run_loop(WhaleLoopParts {
@@ -261,6 +326,7 @@ pub async fn start_with_parts(
         reset_rx,
         shutdown,
         poll_interval,
+        collector_configured,
     }));
     WhaleSourceHandle { task }
 }
@@ -274,10 +340,23 @@ struct WhaleLoopParts {
     reset_rx: mpsc::UnboundedReceiver<KstDate>,
     shutdown: watch::Receiver<bool>,
     poll_interval: Duration,
+    collector_configured: bool,
 }
 
 async fn run_loop(parts: WhaleLoopParts) {
-    let WhaleLoopParts { source_state, collector_paths, clock, hub, mut local_rx, mut reset_rx, mut shutdown, poll_interval } = parts;
+    let WhaleLoopParts {
+        source_state,
+        collector_paths,
+        clock,
+        hub,
+        mut local_rx,
+        mut reset_rx,
+        mut shutdown,
+        poll_interval,
+        mut collector_configured,
+    } = parts;
+    let mut active_day = source_state.active_day();
+    let mut collector_active = source_state.is_collector_active();
     let mut state_slot = Some(source_state);
     let mut pending_local: Vec<(KstDate, WhaleLogRecord)> = Vec::new();
     let mut tick = tokio::time::interval(poll_interval);
@@ -296,16 +375,29 @@ async fn run_loop(parts: WhaleLoopParts) {
             },
             reset_day = reset_rx.recv() => match reset_day {
                 Some(day) => {
-                    pending_local.clear();
+                    if day == active_day {
+                        continue;
+                    }
+                    pending_local.retain(|(entry_day, _)| *entry_day >= day);
                     let shared_dir = collector_paths.shared_dir().map(Path::to_path_buf);
                     if let Some(state) = state_slot.take() {
-                        state_slot = tokio::task::spawn_blocking(move || {
+                        match tokio::task::spawn_blocking(move || {
                             let mut state = state;
                             state.rollover(day, shared_dir.as_deref());
                             state
                         })
                         .await
-                        .ok();
+                        {
+                            Ok(state) => {
+                                active_day = state.active_day();
+                                collector_active = state.is_collector_active();
+                                state_slot = Some(state);
+                            }
+                            Err(error) => {
+                                tracing::error!(%error, "고래 로그 롤오버 작업이 멈췄습니다");
+                                break;
+                            }
+                        }
                     }
                 }
                 None => break,
@@ -316,32 +408,54 @@ async fn run_loop(parts: WhaleLoopParts) {
                         pending_local.push(entry);
                     }
                 }
-                let now_day = whale_observation_day(clock.now());
+                let now = clock.now();
+                let now_day = whale_observation_day(now);
                 let shared_dir = collector_paths.shared_dir().map(Path::to_path_buf);
+                let configured_now = shared_dir.is_some();
+                if now_day == active_day && pending_local.is_empty() && !configured_now && !collector_active {
+                    if collector_configured != configured_now {
+                        collector_configured = configured_now;
+                        hub.set_collector_whales_state(active_day, false, false);
+                    }
+                    continue;
+                }
                 let to_write = std::mem::take(&mut pending_local);
                 let Some(state) = state_slot.take() else {
                     break;
                 };
                 let step = tokio::task::spawn_blocking(move || {
                     let mut state = state;
-                    let rolled_over = now_day != state.active_day();
-                    if rolled_over {
-                        state.rollover(now_day, shared_dir.as_deref());
-                    } else {
+                    let rolled_over = state.rollover(now_day, shared_dir.as_deref());
+                    if !rolled_over {
                         state.append_local(to_write);
                     }
-                    let poll = state.poll_collector(shared_dir.as_deref());
-                    (state, rolled_over, poll)
+                    let outcome = state.poll_collector(shared_dir.as_deref(), now);
+                    (state, rolled_over, outcome)
                 })
                 .await;
                 match step {
-                    Ok((state, rolled_over, poll)) => {
+                    Ok((state, rolled_over, outcome)) => {
+                        active_day = state.active_day();
+                        collector_active = state.is_collector_active();
                         state_slot = Some(state);
                         if rolled_over {
-                            hub.rollover_whales();
+                            hub.rollover_whales(active_day);
                         }
-                        if let Some(poll) = poll {
-                            hub.apply_collector_whales(poll.records, poll.files_present > 0);
+                        match outcome {
+                            CollectorPollOutcome::Batch(poll) => {
+                                collector_configured = configured_now;
+                                hub.apply_collector_whales(active_day, poll.records, poll.files_present > 0, configured_now);
+                            }
+                            CollectorPollOutcome::Demoted => {
+                                collector_configured = configured_now;
+                                hub.set_collector_whales_state(active_day, false, configured_now);
+                            }
+                            CollectorPollOutcome::Idle => {
+                                if collector_configured != configured_now {
+                                    collector_configured = configured_now;
+                                    hub.set_collector_whales_state(active_day, collector_active, configured_now);
+                                }
+                            }
                         }
                     }
                     Err(error) => {
@@ -378,7 +492,7 @@ mod tests {
     use std::fs;
     use std::sync::Arc;
 
-    use domain::{Price, StockCode, Symbol, TimeOfDay, Volume};
+    use domain::{Market, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Volume};
     use tokio::sync::{mpsc, watch};
 
     use super::*;
@@ -390,10 +504,10 @@ mod tests {
     use crate::kiwoom::stream::KiwoomStream;
     use crate::kiwoom::transport::TransportError;
     use crate::market::hub::MarketHub;
-    use crate::market::outbox::Outbox;
+    use crate::market::outbox::{Outbox, WHALE_PENDING_CAPACITY};
     use crate::market_source::stream::{Exchange, RealTick, StreamEvent, TradeSide};
     use crate::shared_data::{CollectorPaths, WhaleLogSide, WhaleLogVenue, whale_log_path};
-    use crate::symbols::SymbolDirectory;
+    use crate::symbols::{Directory, SymbolDirectory};
 
     fn kst(year: i32, month: u8, day: u8, h: u32, m: u32, s: u32) -> KstTime {
         KstTime::from_kst_civil(KstDate::new(year, month, day).unwrap(), TimeOfDay::hms(h, m, s).unwrap())
@@ -413,15 +527,32 @@ mod tests {
         }
     }
 
-    fn spawn_test_hub(clock: Clock) -> (HubHandle, mpsc::Sender<StreamEvent>) {
+    fn spawn_test_hub_with_symbols(clock: Clock, symbols: Arc<SymbolDirectory>) -> (HubHandle, mpsc::Sender<StreamEvent>) {
         let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| Err(TransportError::refused())));
         let rest = KiwoomRest::new(Arc::new(fake), KiwoomAuth::keyless(None), clock.clone());
-        let symbols = Arc::new(SymbolDirectory::default());
         let bars = Arc::new(BarService::new(rest, symbols, clock.clone()));
         let (stream, _desired) = KiwoomStream::detached();
         let (event_tx, event_rx) = mpsc::channel(64);
         let hub = MarketHub::spawn(bars, Arc::new(stream), event_rx, clock);
         (hub, event_tx)
+    }
+
+    fn spawn_test_hub(clock: Clock) -> (HubHandle, mpsc::Sender<StreamEvent>) {
+        spawn_test_hub_with_symbols(clock, Arc::new(SymbolDirectory::default()))
+    }
+
+    fn stock_tick(code: &str, h: u32, m: u32, s: u32, price_won: u64, qty: u64, side: Option<TradeSide>) -> RealTick {
+        RealTick {
+            symbol: Symbol::Stock(StockCode::parse(code).unwrap()),
+            hhmmss: TimeOfDay::hms(h, m, s).unwrap(),
+            price: Price::from_centi(price_won * 100).unwrap(),
+            qty: Volume(qty),
+            exchange: Some(Exchange::Krx),
+            day: None,
+            strength_centi: None,
+            same_time_ratio_centi: None,
+            side,
+        }
     }
 
     fn next_whale_snapshot(outbox: &Outbox) -> Option<(Vec<crate::api::WhaleEvent>, Vec<crate::api::WhaleStockSummary>, u32)> {
@@ -511,40 +642,8 @@ mod tests {
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = start_with_parts(paths, local_dir.clone(), clock.clone(), hub.clone(), stop_rx, Duration::from_millis(20)).await;
 
-            event_tx
-                .send(StreamEvent::Tick {
-                    tick: RealTick {
-                        symbol: Symbol::Stock(StockCode::parse("005930").unwrap()),
-                        hhmmss: TimeOfDay::hms(9, 10, 0).unwrap(),
-                        price: Price::from_centi(75_000 * 100).unwrap(),
-                        qty: Volume(1_000),
-                        exchange: Some(Exchange::Krx),
-                        day: None,
-                        strength_centi: None,
-                        same_time_ratio_centi: None,
-                        side: None,
-                    },
-                    received_at: t0,
-                })
-                .await
-                .unwrap();
-            event_tx
-                .send(StreamEvent::Tick {
-                    tick: RealTick {
-                        symbol: Symbol::Stock(StockCode::parse("005930").unwrap()),
-                        hhmmss: TimeOfDay::hms(9, 10, 0).unwrap(),
-                        price: Price::from_centi(75_000 * 100).unwrap(),
-                        qty: Volume(1_000),
-                        exchange: Some(Exchange::Krx),
-                        day: None,
-                        strength_centi: None,
-                        same_time_ratio_centi: None,
-                        side: Some(TradeSide::Buy),
-                    },
-                    received_at: t0,
-                })
-                .await
-                .unwrap();
+            event_tx.send(StreamEvent::Tick { tick: stock_tick("005930", 9, 10, 0, 75_000, 1_000, None), received_at: t0 }).await.unwrap();
+            event_tx.send(StreamEvent::Tick { tick: stock_tick("005930", 9, 10, 0, 75_000, 1_000, Some(TradeSide::Buy)), received_at: t0 }).await.unwrap();
             hub.ping().await;
 
             let _ = stop_tx.send(true);
@@ -596,6 +695,245 @@ mod tests {
 
         let _ = stop_tx2.send(true);
         handle2.finish().await;
+    }
+
+    #[tokio::test]
+    async fn restart_after_midday_promotion_merges_pre_promotion_local_and_collector_logs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared_dir = tmp.path().join("shared");
+        let local_dir = tmp.path().join("local");
+        let day = "20261203";
+
+        let mut local_writer = WhaleLogWriter::open(&local_whale_log_path(&local_dir, day)).unwrap();
+        local_writer
+            .append_batch(&[
+                log_record(1, kst(2026, 12, 3, 9, 5, 0).unix() * 1_000, 32_700, "005930", WhaleLogSide::Buy, 75_000, 1_000),
+                log_record(2, kst(2026, 12, 3, 9, 15, 0).unix() * 1_000, 33_300, "000660", WhaleLogSide::Sell, 200_000, 200),
+            ])
+            .unwrap();
+        let mut collector_writer = WhaleLogWriter::open(&whale_log_path(&shared_dir, day, "k1")).unwrap();
+        collector_writer
+            .append_batch(&[
+                log_record(1, kst(2026, 12, 3, 9, 15, 1).unix() * 1_000, 33_300, "000660", WhaleLogSide::Sell, 200_000, 200),
+                log_record(2, kst(2026, 12, 3, 9, 20, 0).unix() * 1_000, 33_600, "035420", WhaleLogSide::Buy, 250_000, 100),
+            ])
+            .unwrap();
+
+        let clock = Clock::frozen(kst(2026, 12, 3, 9, 30, 0));
+        let (hub, _event_tx) = spawn_test_hub(clock.clone());
+        let paths = Arc::new(CollectorPathsSlot::new());
+        paths.configure(CollectorPaths::shared_only(shared_dir));
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let handle = start_with_parts(paths, local_dir, clock, hub.clone(), stop_rx, Duration::from_millis(20)).await;
+
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        hub.subscribe_whales(conn);
+        hub.ping().await;
+
+        let (events, summaries, _) = next_whale_snapshot(&outbox).expect("merged restart snapshot");
+        assert_eq!(events.len(), 3);
+        let symbols: Vec<&str> = events.iter().map(|e| e.symbol.0.as_str()).collect();
+        assert_eq!(symbols, vec!["035420", "000660", "005930"]);
+        assert_eq!(summaries.len(), 3);
+        let hynix = summaries.iter().find(|s| s.symbol.0 == "000660").unwrap();
+        assert_eq!(hynix.sell_count, 1);
+
+        let _ = stop_tx.send(true);
+        handle.finish().await;
+    }
+
+    #[tokio::test]
+    async fn collector_staleness_and_file_absence_demote_to_local_fallback_and_repromote_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared_dir = tmp.path().join("shared");
+        let local_dir = tmp.path().join("local");
+        let t0 = kst(2026, 12, 3, 9, 10, 0);
+        let k1_path = whale_log_path(&shared_dir, "20261203", "k1");
+        let mut w1 = WhaleLogWriter::open(&k1_path).unwrap();
+        w1.append_one(&log_record(1, t0.unix() * 1_000, 33_000, "005930", WhaleLogSide::Buy, 75_000, 1_000)).unwrap();
+
+        let clock = Clock::frozen(t0);
+        let (hub, event_tx) = spawn_test_hub(clock.clone());
+        let paths = Arc::new(CollectorPathsSlot::new());
+        paths.configure(CollectorPaths::shared_only(shared_dir));
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let handle = start_with_options(paths, local_dir.clone(), clock.clone(), hub.clone(), stop_rx, Duration::from_millis(15), Duration::from_secs(10)).await;
+
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        hub.subscribe_whales(conn);
+        hub.ping().await;
+        let _ = outbox.take(false);
+
+        clock.jump(12);
+        let mut demoted = false;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            hub.ping().await;
+            if next_whale_snapshot(&outbox).is_some() {
+                demoted = true;
+                break;
+            }
+        }
+        assert!(demoted);
+
+        let t1 = clock.now();
+        event_tx
+            .send(StreamEvent::Tick { tick: stock_tick("000660", 9, 10, 12, 200_000, 200, Some(TradeSide::Sell)), received_at: t1 })
+            .await
+            .unwrap();
+        hub.ping().await;
+        let msgs = outbox.take(false).messages;
+        assert!(msgs.iter().any(|m| matches!(m, ServerMessage::WhaleTick { event, .. } if event.symbol.0 == "000660")));
+
+        w1.append_one(&log_record(2, t1.unix() * 1_000 + 2_000, 33_014, "035420", WhaleLogSide::Buy, 250_000, 100)).unwrap();
+        let mut repromoted = None;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            hub.ping().await;
+            if let Some(snap) = next_whale_snapshot(&outbox) {
+                repromoted = Some(snap);
+                break;
+            }
+        }
+        let (events, summaries, _) = repromoted.expect("repromoted snapshot");
+        assert_eq!(events.len(), 3);
+        assert_eq!(summaries.len(), 3);
+
+        let _ = stop_tx.send(true);
+        handle.finish().await;
+    }
+
+    #[tokio::test]
+    async fn double_rollover_and_stale_day_batch_do_not_duplicate_or_pollute_new_day() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared_dir = tmp.path().join("shared");
+        let local_dir = tmp.path().join("local");
+        let mut day2_writer = WhaleLogWriter::open(&whale_log_path(&shared_dir, "20261203", "k1")).unwrap();
+        day2_writer
+            .append_one(&log_record(1, kst(2026, 12, 3, 9, 0, 5).unix() * 1_000, 32_405, "000660", WhaleLogSide::Sell, 200_000, 200))
+            .unwrap();
+
+        let clock = Clock::frozen(kst(2026, 12, 3, 7, 44, 59));
+        let (hub, _event_tx) = spawn_test_hub(clock.clone());
+        let paths = Arc::new(CollectorPathsSlot::new());
+        paths.configure(CollectorPaths::shared_only(shared_dir));
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let handle = start_with_parts(paths, local_dir, clock.clone(), hub.clone(), stop_rx, Duration::from_millis(15)).await;
+
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        hub.subscribe_whales(conn);
+        hub.ping().await;
+        let _ = outbox.take(false);
+
+        clock.jump(1);
+        let mut rolled_day2 = None;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            hub.ping().await;
+            if let Some(snap) = next_whale_snapshot(&outbox)
+                && !snap.0.is_empty()
+            {
+                rolled_day2 = Some(snap);
+                break;
+            }
+        }
+        assert_eq!(rolled_day2.expect("tick rollover loaded day2").0.len(), 1);
+
+        hub.daily_reset();
+        hub.apply_collector_whales(
+            KstDate::new(2026, 12, 2).unwrap(),
+            vec![KeyedWhaleRecord {
+                key: "k1".to_owned(),
+                generation: 0,
+                record: log_record(99, kst(2026, 12, 2, 15, 0, 0).unix() * 1_000, 54_000, "005930", WhaleLogSide::Buy, 75_000, 1_000),
+            }],
+            true,
+            true,
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        hub.ping().await;
+
+        let check_outbox = Outbox::new();
+        let check_conn = hub.connect(check_outbox.clone());
+        hub.subscribe_whales(check_conn);
+        hub.ping().await;
+        let (events, summaries, _) = next_whale_snapshot(&check_outbox).expect("day2 snapshot");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].symbol.0, "000660");
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].sell_count, 1);
+
+        let _ = stop_tx.send(true);
+        handle.finish().await;
+    }
+
+    #[tokio::test]
+    async fn watched_count_excludes_indices_reports_premarket_collector_and_updates_on_directory_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared_dir = tmp.path().join("shared");
+        let local_dir = tmp.path().join("local");
+        let clock = Clock::frozen(kst(2026, 12, 3, 8, 30, 0));
+        let symbols = Arc::new(SymbolDirectory::default());
+        let (hub, _event_tx) = spawn_test_hub_with_symbols(clock.clone(), symbols.clone());
+        let paths = Arc::new(CollectorPathsSlot::new());
+        paths.configure(CollectorPaths::shared_only(shared_dir));
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let handle = start_with_parts(paths, local_dir, clock, hub.clone(), stop_rx, Duration::from_millis(20)).await;
+
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        hub.subscribe_whales(conn);
+        hub.ping().await;
+        let (_, _, before_count) = next_whale_snapshot(&outbox).expect("initial snapshot");
+        assert_eq!(before_count, 0);
+
+        symbols.replace(Directory::build(vec![
+            SymbolInfo { symbol: Symbol::Stock(StockCode::parse("005930").unwrap()), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true },
+            SymbolInfo { symbol: Symbol::Stock(StockCode::parse("000660").unwrap()), name: "SK하이닉스".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true },
+        ]));
+
+        let mut after_count = None;
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            hub.ping().await;
+            if let Some((_, _, count)) = next_whale_snapshot(&outbox) {
+                after_count = Some(count);
+                break;
+            }
+        }
+        assert_eq!(after_count, Some(2));
+
+        let _ = stop_tx.send(true);
+        handle.finish().await;
+    }
+
+    #[tokio::test]
+    async fn whale_burst_overflows_to_snapshot_without_closing_slow_client_connection() {
+        let clock = Clock::frozen(kst(2026, 12, 3, 9, 10, 0));
+        let (hub, event_tx) = spawn_test_hub(clock.clone());
+        let outbox = Outbox::new();
+        let conn = hub.connect(outbox.clone());
+        hub.subscribe_whales(conn);
+        hub.ping().await;
+        let _ = outbox.take(false);
+
+        for i in 0..(WHALE_PENDING_CAPACITY + 25) {
+            let at = clock.now().plus_secs(i as i64 % 30);
+            event_tx
+                .send(StreamEvent::Tick {
+                    tick: stock_tick("005930", 9, 10, (i % 30) as u32, 75_000, 1_000 + i as u64, Some(TradeSide::Buy)),
+                    received_at: at,
+                })
+                .await
+                .unwrap();
+        }
+        hub.ping().await;
+        let batch = outbox.take(false);
+        assert!(!batch.closed);
+        assert!(batch.messages.iter().any(|m| matches!(m, ServerMessage::WhaleSnapshot { .. })));
     }
 
     #[tokio::test]
