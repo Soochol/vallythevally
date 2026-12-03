@@ -631,19 +631,6 @@ impl MarketHub {
             let msg = ServerMessage::FeedProgram { sub: sub.0.clone(), row: feed_program(row, *received_at) };
             push(&self.conns, &mut self.closing, conn, msg);
         }
-        if feed.kind == FeedKind::Book
-            && let Symbol::Stock(code) = feed.symbol
-        {
-            for (market, triggered_at, points) in self.expected_history.active_vi_snapshots(code, feed.venue) {
-                let msg = ServerMessage::ViExpectedSnapshot {
-                    symbol: api::SymbolCode(feed.symbol.as_wire()),
-                    market: api::ViMarket::from(market),
-                    triggered_at,
-                    points,
-                };
-                push(&self.conns, &mut self.closing, conn, msg);
-            }
-        }
     }
 
     /// 구독 하나를 놓는다. 종목은 30초 더 받는다.
@@ -4739,17 +4726,19 @@ mod tests {
 
         let (conn1, out1) = connect(&h).await;
         subscribe_feed(&h, conn1, "b1", FeedKind::Book, Venue::Combined);
-        let msgs1 = take(&out1).await;
-        let expected_points = vec![
-            api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 5).unix()), price: 881_000.0, qty: 200 },
-            api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 12).unix()), price: 883_000.0, qty: 350 },
-        ];
-        assert!(msgs1.contains(&ServerMessage::ViExpectedSnapshot {
-            symbol: api::SymbolCode(SAMSUNG.into()),
-            market: api::ViMarket::Krx,
-            triggered_at: Some(UnixSeconds(at(9, 30, 0).unix())),
-            points: expected_points.clone(),
-        }));
+        take(&out1).await;
+        let samsung_code = StockCode::parse(SAMSUNG).unwrap();
+        let day = at(9, 30, 0).kst_date();
+        let sessions1 = h.hub.expected_history(samsung_code, Venue::Combined, day).await;
+        assert_eq!(sessions1.len(), 1);
+        assert_eq!(sessions1[0].started_at, at(9, 30, 0));
+        assert_eq!(
+            sessions1[0].points.iter().map(|p| (p.t, p.price, p.qty)).collect::<Vec<_>>(),
+            vec![
+                (at(9, 30, 5), won(881_000), Volume(200)),
+                (at(9, 30, 12), won(883_000), Volume(350)),
+            ]
+        );
 
         let StreamEvent::Book { mut book, .. } = book_event_on(&h, Venue::Combined, 881_000, 10) else { unreachable!() };
         book.hhmmss = TimeOfDay::hms(9, 30, 15).unwrap();
@@ -4770,15 +4759,17 @@ mod tests {
 
         let (conn2, out2) = connect(&h).await;
         subscribe_feed(&h, conn2, "b2", FeedKind::Book, Venue::Combined);
-        let msgs2 = take(&out2).await;
-        let mut all_points = expected_points;
-        all_points.push(api::ViExpectedPoint { t: UnixSeconds(at(9, 30, 20).unix()), price: 885_000.0, qty: 420 });
-        assert!(msgs2.contains(&ServerMessage::ViExpectedSnapshot {
-            symbol: api::SymbolCode(SAMSUNG.into()),
-            market: api::ViMarket::Krx,
-            triggered_at: Some(UnixSeconds(at(9, 30, 0).unix())),
-            points: all_points,
-        }));
+        take(&out2).await;
+        let sessions2 = h.hub.expected_history(samsung_code, Venue::Combined, day).await;
+        assert_eq!(sessions2.len(), 1);
+        assert_eq!(
+            sessions2[0].points.iter().map(|p| (p.t, p.price, p.qty)).collect::<Vec<_>>(),
+            vec![
+                (at(9, 30, 5), won(881_000), Volume(200)),
+                (at(9, 30, 12), won(883_000), Volume(350)),
+                (at(9, 30, 20), won(885_000), Volume(420)),
+            ]
+        );
 
         h.hub.unsubscribe(conn1, sub("b1"));
         h.hub.unsubscribe(conn2, sub("b2"));

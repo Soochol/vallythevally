@@ -278,12 +278,6 @@ pub enum ServerMessage {
     },
     ViSnapshot { states: Vec<ViState> },
     ViUpdate { state: ViState },
-    ViExpectedSnapshot {
-        symbol: SymbolCode,
-        market: ViMarket,
-        triggered_at: Option<UnixSeconds>,
-        points: Vec<ViExpectedPoint>,
-    },
     WhaleSnapshot {
         events: Vec<WhaleEvent>,
         summaries: Vec<WhaleStockSummary>,

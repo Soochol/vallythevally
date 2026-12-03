@@ -119,25 +119,36 @@ test("호가주문창에서 종목을 전환했다 돌아와도 VI 예상체결 
   await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
 
   const beforeReturn = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book" && m.symbol === SAMSUNG).length;
+  scenario.reply((url) => url.pathname === `/api/symbols/${SAMSUNG}/expected-history`, {
+    body: {
+      symbol: SAMSUNG,
+      day: "2026-11-09",
+      asOf: triggeredAt + 18,
+      sessions: [
+        {
+          id: `${SAMSUNG}:krx:2026-11-09:vi:${triggeredAt}`,
+          symbol: SAMSUNG,
+          market: "krx",
+          kind: "vi",
+          vi: { direction: "up", staticOrDynamic: "static", triggerPrice: 77_000, base: 70_000 },
+          startedAt: triggeredAt,
+          endedAt: null,
+          outcome: null,
+          points: [
+            { t: triggeredAt + 5, price: 77_200, qty: 300 },
+            { t: triggeredAt + 10, price: 77_500, qty: 450 },
+            { t: triggeredAt + 18, price: 77_900, qty: 620 },
+          ],
+        },
+      ],
+    },
+  });
   await switchSymbol(page, SAMSUNG);
   await activateWindow(page, "호가주문");
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
   await latestBookSub(scenario, SAMSUNG, beforeReturn);
 
   await expect(page.getByTestId("order-vi-top")).toBeVisible();
-  await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(2);
-
-  scenario.live.emit({
-    type: "vi_expected_snapshot",
-    symbol: SAMSUNG,
-    market: "krx",
-    triggeredAt,
-    points: [
-      { t: triggeredAt + 5, price: 77_200, qty: 300 },
-      { t: triggeredAt + 10, price: 77_500, qty: 450 },
-      { t: triggeredAt + 18, price: 77_900, qty: 620 },
-    ],
-  });
   await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
   await expect(page.getByTestId("order-vi-expected-latest")).toContainText("77,900");
 

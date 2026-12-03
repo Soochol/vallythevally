@@ -2,7 +2,6 @@ use std::collections::{HashMap, VecDeque};
 
 use domain::{KstDate, KstTime, Price, StockCode, TimeOfDay, Venue, Volume};
 
-use crate::api::{self, UnixSeconds};
 use crate::market::vi::{ACTIVE_LIMIT_SECS, ViSessionInfo, markets_for_venue};
 use crate::market_source::stream::Exchange;
 use crate::market_source::vi::{ViDirection, ViMarket};
@@ -349,27 +348,6 @@ impl ExpectedHistoryBoard {
         sessions
     }
 
-    pub fn active_vi_snapshots(&self, code: StockCode, venue: Venue) -> Vec<(ViMarket, Option<UnixSeconds>, Vec<api::ViExpectedPoint>)> {
-        let mut out = Vec::new();
-        for &market in markets_for_venue(venue) {
-            let best = self
-                .sessions
-                .values()
-                .filter(|session| matches!(session.key, ExpectedSessionKey::Vi { code: c, market: m, .. } if c == code && m == market) && session.active && !session.points.is_empty())
-                .max_by_key(|session| session.started_at);
-            let Some(session) = best else {
-                continue;
-            };
-            let points = session
-                .points
-                .iter()
-                .map(|point| api::ViExpectedPoint { t: UnixSeconds(point.t.unix()), price: won(point.price), qty: point.qty.0 })
-                .collect();
-            out.push((market, Some(UnixSeconds(session.started_at.unix())), points));
-        }
-        out
-    }
-
     pub fn clear(&mut self) {
         self.sessions.clear();
         self.touch_seq = 0;
@@ -424,10 +402,6 @@ pub fn push_second_bucket(points: &mut VecDeque<BoardPoint>, point: BoardPoint, 
         points.pop_front();
     }
     true
-}
-
-fn won(price: Price) -> f64 {
-    price.centi() as f64 / 100.0
 }
 
 fn session_order(key: ExpectedSessionKey) -> u8 {
@@ -517,12 +491,11 @@ mod tests {
         assert!(!board.record_vi_expected(code(SAMSUNG), ViMarket::Krx, first, price(88_200), Volume(150), at(9, 30, 4)));
         assert!(board.record_vi_expected(code(SAMSUNG), ViMarket::Krx, first, price(88_200), Volume(150), at(9, 30, 10)));
 
-        let snaps = board.active_vi_snapshots(code(SAMSUNG), Venue::Combined);
-        assert_eq!(snaps.len(), 1);
-        assert_eq!(snaps[0].2.len(), 2);
+        let active_sessions = board.sessions_for(code(SAMSUNG), Venue::Combined, day(), at(9, 30, 11));
+        assert_eq!(active_sessions.len(), 1);
+        assert_eq!(active_sessions[0].points.len(), 2);
 
         board.sync_vi(code(SAMSUNG), ViMarket::Krx, vi_info(false, first, Some(at(9, 32, 14))));
-        assert!(board.active_vi_snapshots(code(SAMSUNG), Venue::Krx).is_empty());
         assert!(!board.record_vi_expected(code(SAMSUNG), ViMarket::Krx, first, price(88_500), Volume(300), at(9, 32, 20)));
         board.record_trade_outcome(code(SAMSUNG), Exchange::Krx, price(88_400), Volume(500), at(9, 32, 15));
 

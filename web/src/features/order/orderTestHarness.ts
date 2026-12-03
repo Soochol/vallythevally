@@ -1,5 +1,6 @@
 import type { SymbolDaySummary } from "../../api/generated/SymbolDaySummary";
 import type { ExecutionForensics } from "../../api/generated/ExecutionForensics";
+import type { ExpectedHistoryDay } from "../../api/generated/ExpectedHistoryDay";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
@@ -113,6 +114,7 @@ export interface OrderTestEnv {
   customBalanceHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customOpenOrdersHandler: (() => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
   customPlaceHandler: ((req: Record<string, unknown>) => Promise<Response | { status?: number; body?: unknown }> | { status?: number; body?: unknown }) | null;
+  expectedHistory: ExpectedHistoryDay | null;
   balanceCalls: () => number;
   forensicsCalls: () => number;
   daySummaryCalls: (venue?: string) => number;
@@ -195,6 +197,7 @@ export function setupOrderEnv(opts: {
     customBalanceHandler: null,
     customOpenOrdersHandler: null,
     customPlaceHandler: null,
+    expectedHistory: null,
   };
 
   const keys: KiwoomKeyList = {
@@ -327,6 +330,12 @@ export function setupOrderEnv(opts: {
         ...state.orderable,
       };
       return { body };
+    }
+    if (pathname.endsWith("/expected-history")) {
+      const symbol = decodeURIComponent(pathname.split("/")[3] ?? CODE);
+      return {
+        body: state.expectedHistory ?? { symbol, day: "2026-11-09", asOf: 1_794_186_000, sessions: [] },
+      };
     }
     if (pathname.endsWith("/order-book")) return { body: ORDER_BOOK };
     if (pathname.endsWith("/trades")) return { body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } };
