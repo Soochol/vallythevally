@@ -222,6 +222,7 @@ impl KiwoomHarness {
                 PrivateFile::new(dir.path().join("state").join(ORDER_SWITCH_FILE_NAME)),
                 KiwoomEnvironment::Real,
             )),
+            duckdb_threads: server::config::default_duckdb_threads(),
         };
         let state = application_with_system(
             ApplicationInputs {

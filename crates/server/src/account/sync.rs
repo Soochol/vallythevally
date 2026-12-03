@@ -232,7 +232,7 @@ impl AccountState {
         if !still_current {
             return;
         }
-        if let Err(e) = linked.file.remove() {
+        if let Err(e) = linked.file.remove_async().await {
             tracing::error!(error = %e, "계정 상태 파일을 지우지 못했습니다");
             return;
         }

@@ -41,7 +41,7 @@ impl PrivateFile {
         FileError(format!("{}: {what}", self.path.display()))
     }
 
-    fn dir(&self) -> &Path {
+    pub fn dir(&self) -> &Path {
         self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
     }
 

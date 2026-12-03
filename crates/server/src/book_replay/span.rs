@@ -664,7 +664,7 @@ mod tests {
     fn write_sample_parquet(day_dir: &Path, day_start_ms: i64) {
         std::fs::create_dir_all(day_dir.join("0D")).unwrap();
         std::fs::create_dir_all(day_dir.join("0B")).unwrap();
-        let conn = crate::collected_store::open_connection().unwrap();
+        let conn = CollectedStore::new().connect().unwrap();
         let m540 = day_start_ms + 540 * 60_000;
         let m545 = day_start_ms + 545 * 60_000;
         let mut book_rows = Vec::new();

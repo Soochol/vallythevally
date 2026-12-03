@@ -252,9 +252,6 @@ impl KisLink {
                 return self.fail_with(failure, epoch);
             }
         }
-        if auth.halted().is_none() && !self.0.engine.aborted(epoch) {
-            auth.clear_disconnected_if_seq_async(disconnect_seq).await;
-        }
         let mut outcome = LinkState::Connected;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
@@ -262,6 +259,10 @@ impl KisLink {
             }
             self.0.engine.set(outcome.clone());
         })?;
+        if outcome == LinkState::Connected {
+            let inner = Arc::clone(&self.0);
+            auth.clear_disconnected_if_unchanged_async(disconnect_seq, move || !inner.engine.aborted(epoch)).await;
+        }
         Ok(outcome)
     }
 
@@ -402,5 +403,30 @@ mod tests {
             }
             assert_eq!(transport.0.load(Ordering::SeqCst), if connected { 2 } else { 1 }, "연결된 키만 20:05에 다시 받는다(연결됨={connected})");
         }
+    }
+
+    #[tokio::test]
+    async fn failed_or_aborted_kis_connect_preserves_kept_disconnected_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let token_path = dir.path().join("state/vallythevally/kis-token.json");
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport = Arc::new(CountingIssue::default());
+        let credentials = KisCredentials { app_key: Secret::new("FAKE-KIS-APPKEY-disc".into()), app_secret: Secret::new("FAKE-KIS-SECRET-disc".into()) };
+        let auth = KisAuth::new(credentials.clone(), token_path.clone(), transport.clone(), clock.clone());
+        let link = KisLink::new(KisRest::new(transport.clone(), auth.clone()), clock.clone());
+        assert_eq!(link.connect().await, LinkState::Connected);
+        link.disconnect_by_user_async().await;
+        assert!(link.kept_disconnected());
+
+        let seq = auth.disconnect_seq();
+        let failure = crate::kis::error::judge_market(200, r#"{"rt_cd":"1","msg_cd":"EGW00103","msg1":"유효하지 않은 AppKey입니다."}"#).unwrap();
+        auth.halt(failure);
+        auth.clear_disconnected_if_unchanged_async(seq, || true).await;
+        assert!(auth.kept_disconnected());
+        drop(link);
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, token_path, transport, clock);
+        assert!(reopened.kept_disconnected());
     }
 }

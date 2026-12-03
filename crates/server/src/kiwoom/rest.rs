@@ -19,7 +19,7 @@ use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
 
 use super::api::{Endpoint, MarketRequest};
-use super::auth::{AuthError, BeginIssueError, Halt, KiwoomAuth, MIN_ISSUE_INTERVAL_SECS, TokenGen};
+use super::auth::{AuthError, BeginIssueError, Halt, KiwoomAuth, MIN_ISSUE_INTERVAL_SECS, PendingAuthBlock, TokenGen};
 use super::error::{self, Category, Failure, Note, Retry, Stop, Surface};
 use super::token_file::FileError;
 use super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
@@ -623,7 +623,7 @@ impl fmt::Debug for KiwoomRest {
 enum Step {
     Idle,
     Wait(Instant),
-    Issue,
+    Issue { expected_rebind_gen: u64 },
     Send { id: u64, req: HttpRequest, generation: TokenGen, priority: Priority },
     Again,
 }
@@ -782,9 +782,9 @@ impl KiwoomRest {
         if once_requested {
             return Err(KiwoomError::Failed(failure));
         }
-        let (err, persist_halt) = self.0.settle(&mut self.0.lock(), failure);
-        if persist_halt {
-            self.0.auth.persist_auth_block_async().await;
+        let (err, pending_halt) = self.0.settle(&mut self.0.lock(), failure);
+        if let Some(pending) = pending_halt {
+            self.0.auth.persist_auth_block_async(pending).await;
         }
         Err(err)
     }
@@ -836,7 +836,7 @@ async fn run(inner: Arc<Inner>) {
                     _ = inner.wake.notified() => {}
                 }
             }
-            Step::Issue => inner.issue().await,
+            Step::Issue { expected_rebind_gen } => inner.issue(expected_rebind_gen).await,
             Step::Send { id, req, generation, priority } => {
                 tokio::spawn(inner.clone().send_market(id, req, generation, priority));
             }
@@ -992,7 +992,7 @@ impl Inner {
             }
             q.last_send = Some(now);
             self.record_send(&mut q, Endpoint::ISSUE, false, now, (None, None), false);
-            return Step::Issue;
+            return Step::Issue { expected_rebind_gen: self.auth.rebind_gen() };
         }
         let blocked: Vec<(u64, bool)> = q
             .lanes
@@ -1181,36 +1181,43 @@ impl Inner {
         window.hold_until_oldest_leaves(oldest_at_send, Instant::now());
     }
 
-    async fn issue(&self) {
-        let (outcome, persist_halt) = match self.auth.begin_issue_async(self.clock.now()).await {
+    async fn issue(&self, expected_rebind_gen: u64) {
+        let access = self.access.subscribe();
+        let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || *access.borrow() != Access::Closed).await {
             Ok(body) => {
-                let started = Instant::now();
-                let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
-                let judged = self.judge_issue(res, started).await;
-                let mut q = self.lock();
-                match judged {
-                    Ok(generation) => {
-                        q.failed_once.remove(&Endpoint::ISSUE);
-                        (Ok(generation), false)
-                    }
-                    Err(_) if !self.auth.issue_is_for_current_key() => (Err(queue_gone(Endpoint::ISSUE)), false),
-                    Err(failure) => {
-                        if failure.category() == Category::RateLimit {
-                            self.note_rate_limited(&mut q, &failure, None);
+                if self.auth.rebind_gen() != expected_rebind_gen || *self.access.borrow() == Access::Closed || self.auth.halted().is_some() {
+                    (Err(KiwoomError::NotConnected), None)
+                } else {
+                    let started = Instant::now();
+                    let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
+                    let judged = self.judge_issue(res, started).await;
+                    let mut q = self.lock();
+                    match judged {
+                        Ok(generation) => {
+                            q.failed_once.remove(&Endpoint::ISSUE);
+                            (Ok(generation), None)
                         }
-                        let (err, persist_halt) = self.settle(&mut q, failure);
-                        (Err(err), persist_halt)
+                        Err(_) if !self.auth.issue_is_for_current_key() => (Err(queue_gone(Endpoint::ISSUE)), None),
+                        Err(failure) => {
+                            if failure.category() == Category::RateLimit {
+                                self.note_rate_limited(&mut q, &failure, None);
+                            }
+                            let (err, pending_halt) = self.settle(&mut q, failure);
+                            (Err(err), pending_halt)
+                        }
                     }
                 }
             }
-            Err(BeginIssueError::NoKey) => (Err(KiwoomError::NotConnected), false),
+            Err(BeginIssueError::NoKey | BeginIssueError::Aborted) => (Err(KiwoomError::NotConnected), None),
+            Err(BeginIssueError::Halted(halt)) => (Err(KiwoomError::from(halt)), None),
+            Err(BeginIssueError::IssueInterval(until)) => (Err(KiwoomError::Gated { until, cause: GateCause::IssueInterval }), None),
             Err(BeginIssueError::File(e)) => {
                 tracing::error!(error = %e, "토큰 파일에 발급 요청 시각을 쓰지 못해 발급 요청을 보내지 않습니다");
-                (Err(KiwoomError::TokenFile(e)), false)
+                (Err(KiwoomError::TokenFile(e)), None)
             }
         };
-        if persist_halt {
-            self.auth.persist_auth_block_async().await;
+        if let Some(pending) = pending_halt {
+            self.auth.persist_auth_block_async(pending).await;
         }
         let mut q = self.lock();
         if let Err(e) = &outcome {
@@ -1221,27 +1228,27 @@ impl Inner {
         }
     }
 
-    fn settle(&self, q: &mut Queue, failure: Failure) -> (KiwoomError, bool) {
+    fn settle(&self, q: &mut Queue, failure: Failure) -> (KiwoomError, Option<PendingAuthBlock>) {
         let api_id = failure.api_id();
         match failure.policy().stop {
-            Stop::Nothing => (KiwoomError::Failed(failure), false),
-            Stop::Gate | Stop::AuthGate => (self.close_gate(q, failure, 0), false),
-            Stop::PathGate => (self.close_path_gate(q, failure, 0), false),
-            Stop::IssueInterval => (self.wait_issue_interval(failure), false),
+            Stop::Nothing => (KiwoomError::Failed(failure), None),
+            Stop::Gate | Stop::AuthGate => (self.close_gate(q, failure, 0), None),
+            Stop::PathGate => (self.close_path_gate(q, failure, 0), None),
+            Stop::IssueInterval => (self.wait_issue_interval(failure), None),
             Stop::PathOnRepeat if q.failed_once.insert(api_id) => {
                 tracing::warn!(api_id = api_id.as_str(), "{failure}. 다음 발급도 같은 범주로 실패하면 발급을 멈춥니다");
-                (self.wait_issue_interval(failure), false)
+                (self.wait_issue_interval(failure), None)
             }
             Stop::Path | Stop::PathOnRepeat => {
                 tracing::error!(api_id = api_id.as_str(), "{failure}");
                 q.stop_path(&failure);
                 self.path_stopped.notify_waiters();
-                (KiwoomError::Stopped(failure), false)
+                (KiwoomError::Stopped(failure), None)
             }
             Stop::Everything => {
                 tracing::error!(api_id = api_id.as_str(), "{failure}");
-                let persist_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
-                (KiwoomError::Stopped(failure), persist_halt)
+                let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
+                (KiwoomError::Stopped(failure), pending_halt)
             }
         }
     }
@@ -1351,8 +1358,8 @@ impl Inner {
                 Err(failure) => self.market_failed(&mut q, id, generation, failure),
             }
         };
-        if let Some((waiters, err)) = deferred_halt {
-            self.auth.persist_auth_block_async().await;
+        if let Some((waiters, err, pending)) = deferred_halt {
+            self.auth.persist_auth_block_async(pending).await;
             for w in waiters {
                 let _ = w.send(Err(err.clone()));
             }
@@ -1364,16 +1371,28 @@ impl Inner {
         job.once.is_some() && failure.category() == Category::RateLimit && failure.http_status() == Some(429) && job.rate_limited < self.order_resends
     }
 
-    fn finish_or_defer_halt(q: &mut Queue, id: u64, err: KiwoomError, persist_halt: bool) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError)> {
-        if persist_halt {
-            Some((q.take_job_waiters(id), err))
-        } else {
-            q.finish(id, Err(err));
-            None
+    fn finish_or_defer_halt(
+        q: &mut Queue,
+        id: u64,
+        err: KiwoomError,
+        pending_halt: Option<PendingAuthBlock>,
+    ) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError, PendingAuthBlock)> {
+        match pending_halt {
+            Some(pending) => Some((q.take_job_waiters(id), err, pending)),
+            None => {
+                q.finish(id, Err(err));
+                None
+            }
         }
     }
 
-    fn path_probe_failed(self: &Arc<Self>, q: &mut Queue, id: u64, generation: TokenGen, failure: Failure) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError)> {
+    fn path_probe_failed(
+        self: &Arc<Self>,
+        q: &mut Queue,
+        id: u64,
+        generation: TokenGen,
+        failure: Failure,
+    ) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError, PendingAuthBlock)> {
         let api_id = failure.api_id();
         let Some(Gate::Probing { misses, .. }) = q.path_gates.remove(&api_id) else {
             unreachable!("send_market이 경로 확인 요청임을 확인했다")
@@ -1387,7 +1406,13 @@ impl Inner {
         self.market_failed(q, id, generation, failure)
     }
 
-    fn probe_failed(self: &Arc<Self>, q: &mut Queue, id: u64, generation: TokenGen, failure: Failure) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError)> {
+    fn probe_failed(
+        self: &Arc<Self>,
+        q: &mut Queue,
+        id: u64,
+        generation: TokenGen,
+        failure: Failure,
+    ) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError, PendingAuthBlock)> {
         let Gate::Probing { cause, misses, .. } = std::mem::take(&mut q.gate) else {
             unreachable!("send_market이 확인 요청임을 확인했다")
         };
@@ -1396,19 +1421,25 @@ impl Inner {
         if is_order_write && (order_write_resends || failure.policy().stop == Stop::Gate) {
             return self.market_failed(q, id, generation, failure);
         }
-        let (err, persist_halt) = match (cause.policy().stop, failure.policy().stop) {
-            (Stop::Gate, Stop::Gate) => (self.close_gate(q, failure, misses.saturating_add(1)), false),
+        let (err, pending_halt) = match (cause.policy().stop, failure.policy().stop) {
+            (Stop::Gate, Stop::Gate) => (self.close_gate(q, failure, misses.saturating_add(1)), None),
             (Stop::AuthGate, Stop::AuthGate) => {
                 tracing::error!(api_id = failure.api_id().as_str(), "{failure}. 10분 뒤 확인도 실패해 조회와 토큰 발급을 멈춥니다");
-                let persist_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
-                (KiwoomError::Stopped(failure), persist_halt)
+                let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
+                (KiwoomError::Stopped(failure), pending_halt)
             }
             _ => return self.market_failed(q, id, generation, failure),
         };
-        Self::finish_or_defer_halt(q, id, err, persist_halt)
+        Self::finish_or_defer_halt(q, id, err, pending_halt)
     }
 
-    fn market_failed(self: &Arc<Self>, q: &mut Queue, id: u64, generation: TokenGen, failure: Failure) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError)> {
+    fn market_failed(
+        self: &Arc<Self>,
+        q: &mut Queue,
+        id: u64,
+        generation: TokenGen,
+        failure: Failure,
+    ) -> Option<(Vec<oneshot::Sender<JobResult>>, KiwoomError, PendingAuthBlock)> {
         let api_id = failure.api_id().as_str();
         match failure.category() {
             Category::RateLimit => tracing::warn!(api_id, "요청 개수 초과 응답을 받았습니다. 이 TR만 창이 비는 시각까지 붙잡고 대기열 전체는 멈추지 않습니다"),
@@ -1429,14 +1460,14 @@ impl Inner {
             if failure.category() == Category::TokenInvalid {
                 let _ = self.auth.invalidate(generation);
             }
-            let (err, persist_halt) = match failure.policy().stop {
+            let (err, pending_halt) = match failure.policy().stop {
                 Stop::Path | Stop::PathOnRepeat | Stop::Gate | Stop::PathGate => {
                     tracing::warn!(api_id, "주문 쓰기가 실패했습니다. 다시 보내지 않고 경로나 관문도 닫지 않습니다: {failure}");
-                    (KiwoomError::Failed(failure), false)
+                    (KiwoomError::Failed(failure), None)
                 }
                 _ => self.settle(q, failure),
             };
-            return Self::finish_or_defer_halt(q, id, err, persist_halt);
+            return Self::finish_or_defer_halt(q, id, err, pending_halt);
         }
         let resend = match failure.policy().retry {
             _ if job.sends >= job.priority.send_budget() => {
@@ -1454,8 +1485,8 @@ impl Inner {
             }
             Retry::RefreshTokenOnce if job.resent_after_invalid_token => {
                 tracing::error!(api_id, "새 토큰으로도 토큰 무효 응답을 받았습니다. 조회와 토큰 발급을 멈춥니다");
-                let persist_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
-                return Self::finish_or_defer_halt(q, id, KiwoomError::Stopped(failure), persist_halt);
+                let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
+                return Self::finish_or_defer_halt(q, id, KiwoomError::Stopped(failure), pending_halt);
             }
             Retry::RefreshTokenOnce => {
                 job.resent_after_invalid_token = true;
@@ -1487,8 +1518,8 @@ impl Inner {
             q.requeue_front(id);
             None
         } else {
-            let (err, persist_halt) = self.settle(q, failure);
-            Self::finish_or_defer_halt(q, id, err, persist_halt)
+            let (err, pending_halt) = self.settle(q, failure);
+            Self::finish_or_defer_halt(q, id, err, pending_halt)
         }
     }
 }

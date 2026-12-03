@@ -728,6 +728,10 @@ impl KeyRing {
         }
         let owns_base = old_paths.token == factory.bases.token;
         let new_paths = if owns_base { old_paths.clone() } else { derived_paths(&factory.bases, &credentials) };
+        if let Some(lane) = self.lock().entries[at].kiwoom_lane().cloned() {
+            lane.link.disconnect();
+            lane.rest.auth().flush_records_blocking();
+        }
         if old_paths.token != new_paths.token && old_paths.token.exists() {
             Self::move_token_file(factory, &old_paths, &new_paths);
         }
@@ -742,7 +746,7 @@ impl KeyRing {
             entry.paths = new_paths;
             let lane = entry.kiwoom_lane().cloned();
             if let Some(lane) = &lane {
-                lane.link.apply_rebind(prepared, true);
+                let _ = lane.link.apply_rebind(prepared, true);
             }
             lane
         };
@@ -889,23 +893,26 @@ impl KeyRing {
         let from = inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().position(|entry| entry.id == *holder));
         match (from, to) {
             (Some(from), Some(to)) if from != to => {
-                if inner.entries[from].kiwoom_lane().is_none() || inner.entries[to].kiwoom_lane().is_none() {
+                let (Some(from_lane), Some(to_lane)) = (inner.entries[from].kiwoom_lane().cloned(), inner.entries[to].kiwoom_lane().cloned()) else {
                     return HandoverPlan::None;
-                }
-                HandoverPlan::Swap {
+                };
+                HandoverPlan::Swap(Box::new(SwapPlan {
                     from,
                     to,
+                    from_lane,
+                    to_lane,
                     from_credentials: inner.entries[from].credentials.clone(),
                     from_paths: inner.entries[from].paths.clone(),
                     to_credentials: inner.entries[to].credentials.clone(),
                     to_paths: inner.entries[to].paths.clone(),
-                }
+                }))
             }
-            (None, Some(to)) => HandoverPlan::Take {
+            (None, Some(to)) => HandoverPlan::Take(Box::new(TakePlan {
                 to,
+                to_lane: inner.entries[to].kiwoom_lane().cloned(),
                 to_credentials: inner.entries[to].credentials.clone(),
                 to_paths: inner.entries[to].paths.clone(),
-            },
+            })),
             (Some(_), None) => HandoverPlan::Clear,
             _ => HandoverPlan::None,
         }
@@ -915,36 +922,56 @@ impl KeyRing {
         let Some(factory) = self.factory.as_ref() else { return PreparedHandover::None };
         match plan {
             HandoverPlan::None => PreparedHandover::None,
-            HandoverPlan::Swap { from, to, from_credentials, from_paths, to_credentials, to_paths } => PreparedHandover::Swap {
-                from,
-                to,
-                for_from_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
-                for_to_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &from_credentials, &from_paths))),
-            },
-            HandoverPlan::Take { to, to_credentials, to_paths } => PreparedHandover::Take {
-                to,
-                prepared: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
-            },
-            HandoverPlan::Clear => PreparedHandover::Clear,
+            HandoverPlan::Swap(swap) => {
+                let SwapPlan { from, to, from_lane, to_lane, from_credentials, from_paths, to_credentials, to_paths } = *swap;
+                from_lane.link.disconnect();
+                to_lane.link.disconnect();
+                from_lane.rest.auth().flush_records_blocking();
+                to_lane.rest.auth().flush_records_blocking();
+                PreparedHandover::Swap {
+                    from,
+                    to,
+                    for_from_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
+                    for_to_lane: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &from_credentials, &from_paths))),
+                }
+            }
+            HandoverPlan::Take(take) => {
+                let TakePlan { to, to_lane, to_credentials, to_paths } = *take;
+                if let Some(lane) = to_lane {
+                    lane.link.disconnect();
+                    lane.rest.auth().flush_records_blocking();
+                }
+                PreparedHandover::Take {
+                    to,
+                    prepared: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
+                }
+            }
+            HandoverPlan::Clear => {
+                self.market_lane.link.disconnect();
+                self.market_lane.rest.auth().flush_records_blocking();
+                PreparedHandover::Clear
+            }
         }
     }
 
     fn apply_handover(&self, inner: &mut Inner, prepared: PreparedHandover) -> (bool, Option<PendingClearCredentials>) {
         match prepared {
             PreparedHandover::None => (false, None),
-            PreparedHandover::Swap { from, to, for_from_lane, for_to_lane } => {
+            PreparedHandover::Swap { from, to, for_from_lane, mut for_to_lane } => {
                 let (EntryLane::Kiwoom(from_lane), EntryLane::Kiwoom(to_lane)) = (inner.entries[from].lane.clone(), inner.entries[to].lane.clone()) else { return (false, None) };
                 from_lane.link.disconnect();
                 to_lane.link.disconnect();
-                from_lane.link.apply_rebind(*for_from_lane, false);
-                to_lane.link.apply_rebind(*for_to_lane, false);
+                let displaced_from = from_lane.link.apply_rebind(*for_from_lane, false);
+                for_to_lane.merge_displaced(&displaced_from);
+                let displaced_to = to_lane.link.apply_rebind(*for_to_lane, false);
+                from_lane.rest.auth().merge_displaced(&displaced_to);
                 inner.entries[from].lane = EntryLane::Kiwoom(to_lane);
                 inner.entries[to].lane = EntryLane::Kiwoom(from_lane);
                 inner.market_lane_holder = Some(inner.entries[to].id.clone());
                 (true, None)
             }
             PreparedHandover::Take { to, prepared } => {
-                self.market_lane.link.apply_rebind(*prepared, false);
+                let _ = self.market_lane.link.apply_rebind(*prepared, false);
                 inner.entries[to].lane = EntryLane::Kiwoom(self.market_lane.clone());
                 inner.market_lane_holder = Some(inner.entries[to].id.clone());
                 inner.idle_registered_ip = None;
@@ -959,9 +986,27 @@ impl KeyRing {
     }
 }
 
+struct SwapPlan {
+    from: usize,
+    to: usize,
+    from_lane: Lane,
+    to_lane: Lane,
+    from_credentials: KiwoomCredentials,
+    from_paths: KeyPaths,
+    to_credentials: KiwoomCredentials,
+    to_paths: KeyPaths,
+}
+
+struct TakePlan {
+    to: usize,
+    to_lane: Option<Lane>,
+    to_credentials: KiwoomCredentials,
+    to_paths: KeyPaths,
+}
+
 enum HandoverPlan {
     None,
-    Swap { from: usize, to: usize, from_credentials: KiwoomCredentials, from_paths: KeyPaths, to_credentials: KiwoomCredentials, to_paths: KeyPaths },
-    Take { to: usize, to_credentials: KiwoomCredentials, to_paths: KeyPaths },
+    Swap(Box<SwapPlan>),
+    Take(Box<TakePlan>),
     Clear,
 }

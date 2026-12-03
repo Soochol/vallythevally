@@ -26,6 +26,7 @@ pub struct SystemStartup {
     pub key_setup: Option<KeySetup>,
     pub kis_factory: Option<KisFactory>,
     pub order_switch: Option<crate::trading::SwitchStore>,
+    pub duckdb_threads: usize,
 }
 
 impl SystemStartup {
@@ -47,7 +48,13 @@ impl SystemStartup {
             key_setup: Some(key_setup),
             kis_factory: None,
             order_switch,
+            duckdb_threads: crate::config::default_duckdb_threads(),
         }
+    }
+
+    pub fn with_duckdb_threads(mut self, threads: usize) -> Self {
+        self.duckdb_threads = threads;
+        self
     }
 
     pub fn with_kis(mut self, factory: KisFactory) -> Self {
@@ -78,7 +85,7 @@ impl SystemStartup {
 
 impl From<SystemState> for SystemStartup {
     fn from(state: SystemState) -> Self {
-        Self { state, key_setup: None, kis_factory: None, order_switch: None }
+        Self { state, key_setup: None, kis_factory: None, order_switch: None, duckdb_threads: crate::config::default_duckdb_threads() }
     }
 }
 

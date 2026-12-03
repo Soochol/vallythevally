@@ -826,7 +826,7 @@ mod tests {
     fn write_hogaplay_fixture(dir: &Path) {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("meta.json"), r#"{"code":"005930","date":"20240827","prev_close":76000}"#).unwrap();
-        let conn = crate::collected_store::open_connection().unwrap();
+        let conn = CollectedStore::new().connect().unwrap();
         let mut book_rows = Vec::new();
         for (ts_ms, seq, ask1, bid1, qty) in [
             (90050100i64, 1i32, 76100i32, 76000i32, 100i64),
@@ -937,7 +937,7 @@ mod tests {
 
     fn write_snapshots_parquet(dir: &Path, rows: &[String]) {
         std::fs::create_dir_all(dir).unwrap();
-        let conn = crate::collected_store::open_connection().unwrap();
+        let conn = CollectedStore::new().connect().unwrap();
         conn.execute_batch(&format!(
             "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
             rows.join(" UNION ALL "),

@@ -11,7 +11,7 @@ use domain::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, FreshWall
 use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
-use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, open_connection, read_stamp};
+use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, read_stamp};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::micro_events::{StoredBook, StoredTrade, crossed_gap, normalize_gaps, query_books, query_trades};
@@ -114,18 +114,7 @@ pub fn change_from_fields(recv_ms: i64, field: impl Fn(u32) -> Option<String>) -
 }
 
 pub fn store_day_spans(
-    day_dir: &Path,
-    date: KstDate,
-    stock_code: &str,
-    buckets: u64,
-    gaps_ms: &[(i64, i64)],
-    config: FreshWallConfig,
-) -> Result<Vec<FreshWallSpan>, String> {
-    store_day_spans_with(open_connection, day_dir, date, stock_code, buckets, gaps_ms, config)
-}
-
-fn store_day_spans_with(
-    connect: impl FnOnce() -> Result<duckdb::Connection, String>,
+    store: &CollectedStore,
     day_dir: &Path,
     date: KstDate,
     stock_code: &str,
@@ -140,7 +129,7 @@ fn store_day_spans_with(
     if !file_exists(&book_path)? {
         return Ok(Vec::new());
     }
-    let conn = connect()?;
+    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let books = query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
@@ -334,7 +323,7 @@ impl FreshWallService {
         };
         let day_dir = dir.join("store").join(date_str);
         let config = FreshWallConfig::default().with_window_ms(window_ms);
-        let spans = Arc::new(store_day_spans_with(|| self.store.connect(), &day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
+        let spans = Arc::new(store_day_spans(&self.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
         self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));
         Ok(Some(spans))
     }

@@ -212,7 +212,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_WATCHDOG_TIMEOUT_SECS",
     "VALLY_WATCHDOG_INTERVAL_SECS",
     "VALLY_WATCHDOG_DUMP_DIR",
-    crate::collected_store::DUCKDB_THREADS_ENV,
+    DUCKDB_THREADS_ENV,
 ];
 
 #[derive(Debug, Clone)]
@@ -323,15 +323,31 @@ fn screener_snapshot_stale_limit(vars: &BTreeMap<String, String>) -> Result<Dura
     }
 }
 
+pub const DUCKDB_THREADS_ENV: &str = "VALLY_DUCKDB_THREADS";
+pub const DEFAULT_DUCKDB_THREADS: usize = 4;
+pub const MAX_DUCKDB_THREADS: usize = 64;
+
+pub fn parse_duckdb_threads(raw: &str) -> Option<usize> {
+    raw.trim().parse::<usize>().ok().filter(|&n| (1..=MAX_DUCKDB_THREADS).contains(&n))
+}
+
+pub fn default_duckdb_threads() -> usize {
+    std::env::var(DUCKDB_THREADS_ENV)
+        .ok()
+        .as_deref()
+        .and_then(parse_duckdb_threads)
+        .unwrap_or(DEFAULT_DUCKDB_THREADS)
+}
+
+pub fn normalize_duckdb_threads(threads: usize) -> usize {
+    threads.clamp(1, MAX_DUCKDB_THREADS)
+}
+
 fn duckdb_threads(vars: &BTreeMap<String, String>) -> Result<usize, ConfigError> {
-    match vars.get(crate::collected_store::DUCKDB_THREADS_ENV).filter(|v| !v.is_empty()) {
-        None => Ok(crate::collected_store::DEFAULT_DUCKDB_THREADS),
-        Some(raw) => crate::collected_store::parse_duckdb_threads(raw).ok_or_else(|| {
-            ConfigError(format!(
-                "{}는 1~{} 정수입니다: {raw}",
-                crate::collected_store::DUCKDB_THREADS_ENV,
-                crate::collected_store::MAX_DUCKDB_THREADS,
-            ))
+    match vars.get(DUCKDB_THREADS_ENV).filter(|v| !v.is_empty()) {
+        None => Ok(DEFAULT_DUCKDB_THREADS),
+        Some(raw) => parse_duckdb_threads(raw).ok_or_else(|| {
+            ConfigError(format!("{DUCKDB_THREADS_ENV}는 1~{MAX_DUCKDB_THREADS} 정수입니다: {raw}"))
         }),
     }
 }
@@ -1709,7 +1725,7 @@ mod tests {
         let file = vars(&[("VALLY_DB_PATH", "/srv/vally/vally.db")]);
         let (config, warnings) = Config::from_vars(file.clone(), vars(&REAL), lock, token, key, account).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(config.duckdb_threads, crate::collected_store::DEFAULT_DUCKDB_THREADS);
+        assert_eq!(config.duckdb_threads, DEFAULT_DUCKDB_THREADS);
 
         let mut custom = vars(&REAL);
         custom.insert("VALLY_DUCKDB_THREADS".into(), "2".into());

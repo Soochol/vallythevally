@@ -4,6 +4,7 @@ use domain::{FreshWall, FreshWallChange, FreshWallConfig, KstDate, MicroSide};
 use duckdb::Connection;
 use server::clock::kst;
 use serde_json::json;
+use server::collected_store::CollectedStore;
 use server::fresh_walls::{FRESH_WALL_FIDS, FRESH_WALL_TYPE_CODE, FreshWallPoint, change_to_flow_row, store_day_spans};
 use server::shared_data::{FlowDescription, FlowWriter, flow_path};
 
@@ -81,7 +82,8 @@ fn a_wall_added_later_is_found_in_the_stored_day_and_ends_when_pulled() {
     let day_dir = tmp.path().join("store").join("20261125");
     write_day(&day_dir, 60..120, 150);
 
-    let spans = store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
+    let store = CollectedStore::new();
+    let spans = store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
 
     assert_eq!(spans.len(), 1);
     let span = &spans[0];
@@ -100,15 +102,16 @@ fn the_window_setting_decides_what_counts_as_fresh() {
     let tmp = tempfile::tempdir().unwrap();
     let day_dir = tmp.path().join("store").join("20261125");
     write_day(&day_dir, 60..62, 150);
-    let one_frame_then_gone = store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
+    let store = CollectedStore::new();
+    let one_frame_then_gone = store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
     assert!(one_frame_then_gone.is_empty());
 
     let tmp = tempfile::tempdir().unwrap();
     let day_dir = tmp.path().join("store").join("20261125");
     write_day(&day_dir, 60..150, 150);
     let short_window = FreshWallConfig::default().with_window_ms(2_000);
-    assert!(store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], short_window).unwrap().is_empty());
-    assert_eq!(store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap().len(), 1);
+    assert!(store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[], short_window).unwrap().is_empty());
+    assert_eq!(store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap().len(), 1);
 }
 
 #[test]
@@ -117,8 +120,9 @@ fn a_collection_gap_ends_live_walls_and_restarts_without_history() {
     let day_dir = tmp.path().join("store").join("20261125");
     write_day(&day_dir, 60..150, 150);
 
+    let store = CollectedStore::new();
     let gap = (at_sec(100) + 200, at_sec(101) + 500);
-    let spans = store_day_spans(&day_dir, day(), "005930", BUCKETS, &[gap], FreshWallConfig::default()).unwrap();
+    let spans = store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[gap], FreshWallConfig::default()).unwrap();
 
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].wall.born_ms, at_sec(63));
@@ -129,7 +133,8 @@ fn a_collection_gap_ends_live_walls_and_restarts_without_history() {
 fn a_symbol_without_stored_books_has_no_walls() {
     let tmp = tempfile::tempdir().unwrap();
     let day_dir = tmp.path().join("store").join("20261125");
-    let spans = store_day_spans(&day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
+    let store = CollectedStore::new();
+    let spans = store_day_spans(&store, &day_dir, day(), "005930", BUCKETS, &[], FreshWallConfig::default()).unwrap();
     assert!(spans.is_empty());
 }
 

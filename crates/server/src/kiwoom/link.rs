@@ -229,19 +229,30 @@ impl Link {
     }
 
     async fn run_connect(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
+        let record_epoch = self.0.rest.auth().record_epoch();
         let outcome = self.connect_steps(acknowledged, epoch).await;
-        self.0.engine.with_epoch_lock(epoch, |same_epoch| {
+        let (outcome, should_clear_records) = self.0.engine.with_epoch_lock(epoch, |same_epoch| {
             if same_epoch {
                 if matches!(outcome, Ok(LinkState::Connected)) {
                     self.0.released_8050.lock().expect("8050 잠금").take();
+                    return (outcome, true);
                 } else if self.restore_unsent_8050() {
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
-                    return Ok(blocked);
+                    return (Ok(blocked), false);
                 }
             }
-            outcome
-        })
+            (outcome, false)
+        });
+        if should_clear_records {
+            let inner = Arc::clone(&self.0);
+            self.0
+                .rest
+                .auth()
+                .clear_connect_records_if_unchanged_async(record_epoch, move || !inner.engine.aborted(epoch))
+                .await;
+        }
+        outcome
     }
 
     async fn connect_steps(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
@@ -254,7 +265,6 @@ impl Link {
                 Decision::Proceed { has_token } => break has_token,
             }
         };
-        let disconnect_seq = auth.disconnect_seq();
         self.open_access(epoch, Access::Connecting)?;
         if has_token {
             tracing::info!("파일의 토큰을 다시 씁니다. 발급하지 않습니다");
@@ -271,9 +281,6 @@ impl Link {
             }
         }
         self.0.engine.step(epoch, LinkState::Connecting(ConnectStep::Realtime))?;
-        if auth.halted().is_none() && !self.0.engine.aborted(epoch) {
-            auth.clear_connect_records_if_seq_async(disconnect_seq).await;
-        }
         let mut outcome = LinkState::Connected;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
@@ -463,22 +470,25 @@ impl Link {
 
     pub fn rebind(&self, identity: Option<(Secret<String>, Secret<String>, Option<super::token_file::TokenFile>)>) -> LinkState {
         let prepared = super::auth::KiwoomAuth::prepare_rebind(identity);
-        self.apply_rebind(prepared, false)
+        let _ = self.apply_rebind(prepared, false);
+        self.state()
     }
 
     pub fn rebind_replacing(&self, identity: Option<(Secret<String>, Secret<String>, Option<super::token_file::TokenFile>)>) -> LinkState {
         let prepared = super::auth::KiwoomAuth::prepare_rebind(identity);
-        self.apply_rebind(prepared, true)
+        let _ = self.apply_rebind(prepared, true);
+        self.state()
     }
 
-    pub(crate) fn apply_rebind(&self, prepared: super::auth::PreparedRebind, carry_records: bool) -> LinkState {
+    pub(crate) fn apply_rebind(&self, prepared: super::auth::PreparedRebind, carry_records: bool) -> super::auth::DisplacedRecords {
+        let mut displaced = None;
         self.abandon_connect(|| {
             self.0.rest.set_access(Access::Closed);
             self.0.rest.reset_stopped_paths_for_new_key();
-            self.0.rest.auth().apply_rebind(prepared, carry_records);
+            displaced = Some(self.0.rest.auth().apply_rebind(prepared, carry_records));
             self.set(self.resting_state());
         });
-        self.state()
+        displaced.expect("abandon_connect이 한 번 실행한다")
     }
 
     pub fn record_key_in_token_file(&self) {

@@ -199,6 +199,7 @@ impl KisAuth {
 
     pub fn halt(&self, failure: Failure) {
         let mut st = self.lock();
+        st.disconnect_seq = st.disconnect_seq.wrapping_add(1);
         let halt = st.halt.get_or_insert(Halt::Rejected(failure)).clone();
         self.0.halted.send_replace(Some(halt));
     }
@@ -260,9 +261,9 @@ impl KisAuth {
         let _ = tokio::task::spawn_blocking(move || auth.persist_disconnected_blocking(expected_seq, previous)).await;
     }
 
-    pub async fn clear_disconnected_if_seq_async(&self, expected_seq: u64) {
+    pub async fn clear_disconnected_if_unchanged_async(&self, expected_seq: u64, still_current: impl Fn() -> bool + Send + 'static) {
         let auth = self.clone();
-        let _ = tokio::task::spawn_blocking(move || auth.clear_disconnected_if_seq_blocking(expected_seq)).await;
+        let _ = tokio::task::spawn_blocking(move || auth.clear_disconnected_if_unchanged_blocking(expected_seq, still_current)).await;
     }
 
     fn persist_disconnected_blocking(&self, expected_seq: u64, previous: bool) {
@@ -283,11 +284,11 @@ impl KisAuth {
         }
     }
 
-    fn clear_disconnected_if_seq_blocking(&self, expected_seq: u64) {
+    fn clear_disconnected_if_unchanged_blocking(&self, expected_seq: u64, still_current: impl Fn() -> bool) {
         let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
         let payload = {
             let mut st = self.lock();
-            if st.disconnect_seq != expected_seq || !st.disconnected || matches!(st.halt, Some(Halt::TokenFileUnreadable(_))) {
+            if !still_current() || st.halt.is_some() || st.disconnect_seq != expected_seq || !st.disconnected {
                 return;
             }
             st.disconnected = false;

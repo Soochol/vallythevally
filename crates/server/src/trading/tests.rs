@@ -1284,3 +1284,25 @@ async fn general_business_rejected_does_not_finalize_past_days_and_recovers_on_r
     let days: Vec<&str> = recovered["days"].as_array().unwrap().iter().map(|d| d["day"].as_str().unwrap()).collect();
     assert_eq!(days, vec!["2026-11-03", "2026-11-05"]);
 }
+
+#[tokio::test]
+async fn cancelling_disable_before_switch_write_keeps_open_and_feed_wanted_aligned() {
+    use std::task::{Context, Poll};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state").join(super::switch::ORDER_SWITCH_FILE_NAME);
+    let store = super::SwitchStore::file(crate::kiwoom::private_file::PrivateFile::new(path), crate::api::KiwoomEnvironment::Real);
+    let (trading, _fake, feed, _clock, _dir) = direct_trading_with_example(store).await;
+    trading.set_enabled(OrdersSwitchInput { enabled: true, confirm_account_tail: Some("78".into()), key_id: None }).await.unwrap();
+    assert!(trading.open.load(std::sync::atomic::Ordering::Acquire));
+    assert!(feed.wanted());
+
+    let waker = futures::task::noop_waker();
+    let mut cx = Context::from_waker(&waker);
+    let mut disable = Box::pin(trading.set_enabled(OrdersSwitchInput { enabled: false, confirm_account_tail: None, key_id: None }));
+    assert!(matches!(disable.as_mut().poll(&mut cx), Poll::Pending));
+    drop(disable);
+    assert!(trading.open.load(std::sync::atomic::Ordering::Acquire));
+    assert!(feed.wanted());
+    assert_eq!(trading.status().await.state, crate::api::OrdersState::On);
+}

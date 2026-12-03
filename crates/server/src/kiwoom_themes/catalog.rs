@@ -145,16 +145,6 @@ impl CatalogStore {
         std::fs::rename(&partial, &path)
     }
 
-    #[cfg(test)]
-    fn keep(&self, catalog: StoredCatalog) -> std::io::Result<()> {
-        let dir = self.inner.lock().expect("키움 테마 구성종목 잠금").dir.clone();
-        if let Some(dir) = dir {
-            Self::write_catalog_file(&dir, &catalog)?;
-        }
-        self.inner.lock().expect("키움 테마 구성종목 잠금").latest = Some(Arc::new(catalog));
-        Ok(())
-    }
-
     async fn keep_async(&self, catalog: StoredCatalog) -> std::io::Result<()> {
         let dir = self.inner.lock().expect("키움 테마 구성종목 잠금").dir.clone();
         let catalog = Arc::new(catalog);
@@ -274,15 +264,15 @@ mod tests {
         assert_eq!((info.date.map(|d| d.0.yyyymmdd()), info.themes, info.state), (Some("20261121".to_owned()), 2, KiwoomCatalogState::Ready));
     }
 
-    #[test]
-    fn an_empty_store_is_empty_or_collecting_and_keeping_writes_the_days_file() {
+    #[tokio::test]
+    async fn an_empty_store_is_empty_or_collecting_and_keeping_writes_the_days_file() {
         let tmp = tempfile::tempdir().unwrap();
         let store = CatalogStore::default();
         store.open(tmp.path().join("kiwoom-themes"));
         assert_eq!(store.info().state, KiwoomCatalogState::Empty);
         store.collecting(true);
         assert_eq!(store.info().state, KiwoomCatalogState::Collecting);
-        store.keep(catalog("20261123", &["319"])).unwrap();
+        store.keep_async(catalog("20261123", &["319"])).await.unwrap();
         store.collecting(false);
         assert_eq!(store.info().state, KiwoomCatalogState::Ready);
         let reopened = CatalogStore::default();
@@ -291,13 +281,13 @@ mod tests {
         assert!(!tmp.path().join("kiwoom-themes/.20261123.json.partial").exists());
     }
 
-    #[test]
-    fn collection_is_due_after_half_past_eight_until_the_days_file_exists() {
+    #[tokio::test]
+    async fn collection_is_due_after_half_past_eight_until_the_days_file_exists() {
         let store = CatalogStore::default();
         let day = KstDate::new(2026, 11, 23).unwrap();
         assert!(!due(kst(day, 8, 29, 59), &store));
         assert!(due(kst(day, 8, 30, 0), &store));
-        store.keep(catalog("20261123", &["1"])).unwrap();
+        store.keep_async(catalog("20261123", &["1"])).await.unwrap();
         assert!(!due(kst(day, 15, 0, 0), &store));
         assert!(due(kst(day.add_days(1), 9, 0, 0), &store));
     }

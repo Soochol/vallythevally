@@ -184,7 +184,7 @@ mod tests {
     fn reads_long_format_brokers_parquet_into_snapshots() {
         let tmp = tempfile::tempdir().unwrap();
         let store = CollectedStore::new();
-        let conn = crate::collected_store::open_connection().unwrap();
+        let conn = CollectedStore::new().connect().unwrap();
         let path = tmp.path().join("brokers.parquet");
         conn.execute_batch(&format!(
             "SET threads = 1; COPY (

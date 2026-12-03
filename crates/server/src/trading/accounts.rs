@@ -29,6 +29,7 @@ pub struct Accounts {
     shared: Shared,
     fixed_feed: AccountFeed,
     services: Mutex<HashMap<String, (u64, Arc<Trading>)>>,
+    services_write: tokio::sync::Mutex<()>,
     enabling: tokio::sync::Mutex<()>,
 }
 
@@ -39,7 +40,15 @@ fn fixed_id() -> KeyId {
 impl Accounts {
     pub fn new(ring: Arc<KeyRing>, rest: KiwoomRest, feed: AccountFeed, clock: Clock, store: SwitchStore, db: crate::db::AppDb, symbols: Arc<SymbolDirectory>) -> Arc<Accounts> {
         store.claim_legacy(&ring.market().map_or_else(fixed_id, |market| market.id));
-        let accounts = Arc::new(Accounts { ring, store: Arc::new(store), shared: Shared::new(clock, db, symbols, rest), fixed_feed: feed, services: Mutex::new(HashMap::new()), enabling: tokio::sync::Mutex::new(()) });
+        let accounts = Arc::new(Accounts {
+            ring,
+            store: Arc::new(store),
+            shared: Shared::new(clock, db, symbols, rest),
+            fixed_feed: feed,
+            services: Mutex::new(HashMap::new()),
+            services_write: tokio::sync::Mutex::new(()),
+            enabling: tokio::sync::Mutex::new(()),
+        });
         accounts.sync_startup();
         tokio::spawn(follow_ring(Arc::downgrade(&accounts), accounts.ring.subscribe_changes()));
         accounts
@@ -82,18 +91,38 @@ impl Accounts {
         out
     }
 
+    fn insert_service(
+        &self,
+        id: &KeyId,
+        serial: u64,
+        lanes: Lanes,
+        initial: Result<Option<super::switch::SwitchRecord>, crate::kiwoom::private_file::FileError>,
+    ) -> Arc<Trading> {
+        let service = Trading::assemble(lanes, id.clone(), self.store.clone(), self.shared.clone_parts(), initial);
+        self.services.lock().expect("계좌 서비스 잠금").insert(id.as_str().to_owned(), (serial, service.clone()));
+        service
+    }
+
+    fn fixed_lanes(&self) -> Lanes {
+        Lanes::Fixed { rest: self.shared.quote_rest.clone(), feed: self.fixed_feed.clone() }
+    }
+
     async fn fixed(&self) -> Arc<Trading> {
         let key = fixed_id();
         if let Some((_, service)) = self.services.lock().expect("계좌 서비스 잠금").get(key.as_str()) {
             return service.clone();
         }
+        let _write = self.services_write.lock().await;
+        self.fixed_locked().await
+    }
+
+    async fn fixed_locked(&self) -> Arc<Trading> {
+        let key = fixed_id();
+        if let Some((_, service)) = self.services.lock().expect("계좌 서비스 잠금").get(key.as_str()) {
+            return service.clone();
+        }
         let initial = self.store.load_async(&key).await;
-        let mut services = self.services.lock().expect("계좌 서비스 잠금");
-        services
-            .entry(key.as_str().to_owned())
-            .or_insert_with(|| (0, Trading::assemble_with_initial(Lanes::Fixed { rest: self.shared.quote_rest.clone(), feed: self.fixed_feed.clone() }, key, self.store.clone(), self.shared.clone_parts(), initial)))
-            .1
-            .clone()
+        self.insert_service(&key, 0, self.fixed_lanes(), initial)
     }
 
     async fn service_of(&self, view: &KeyView) -> Arc<Trading> {
@@ -105,6 +134,16 @@ impl Accounts {
     }
 
     async fn service_for(&self, id: &KeyId, serial: u64, lanes: impl FnOnce() -> Lanes) -> Arc<Trading> {
+        if let Some((kept, service)) = self.services.lock().expect("계좌 서비스 잠금").get(id.as_str())
+            && *kept == serial
+        {
+            return service.clone();
+        }
+        let _write = self.services_write.lock().await;
+        self.service_for_locked(id, serial, lanes).await
+    }
+
+    async fn service_for_locked(&self, id: &KeyId, serial: u64, lanes: impl FnOnce() -> Lanes) -> Arc<Trading> {
         let stale = {
             let services = self.services.lock().expect("계좌 서비스 잠금");
             match services.get(id.as_str()) {
@@ -117,27 +156,7 @@ impl Accounts {
             tracing::warn!(error = %e, "지운 키와 같은 번호를 쓰는 새 키의 주문 사용 칸을 비우지 못했습니다");
         }
         let initial = self.store.load_async(id).await;
-        let mut services = self.services.lock().expect("계좌 서비스 잠금");
-        if let Some((kept, service)) = services.get(id.as_str())
-            && *kept == serial
-        {
-            return service.clone();
-        }
-        let service = Trading::assemble_with_initial(lanes(), id.clone(), self.store.clone(), self.shared.clone_parts(), initial);
-        services.insert(id.as_str().to_owned(), (serial, service.clone()));
-        service
-    }
-
-    fn fixed_sync(&self) -> Arc<Trading> {
-        let key = fixed_id();
-        let mut services = self.services.lock().expect("계좌 서비스 잠금");
-        services.entry(key.as_str().to_owned()).or_insert_with(|| (0, Trading::assemble(Lanes::Fixed { rest: self.shared.quote_rest.clone(), feed: self.fixed_feed.clone() }, key, self.store.clone(), self.shared.clone_parts()))).1.clone()
-    }
-
-    fn service_for_sync(&self, id: &KeyId, serial: u64, lanes: impl FnOnce() -> Lanes) -> Arc<Trading> {
-        let service = Trading::assemble(lanes(), id.clone(), self.store.clone(), self.shared.clone_parts());
-        self.services.lock().expect("계좌 서비스 잠금").insert(id.as_str().to_owned(), (serial, service.clone()));
-        service
+        self.insert_service(id, serial, lanes(), initial)
     }
 
     pub async fn market(&self) -> Arc<Trading> {
@@ -218,17 +237,23 @@ impl Accounts {
             view.lane.account.set_wanted(false);
         }
         if views.is_empty() && kis_views.is_empty() {
-            drop(self.fixed_sync());
+            let key = fixed_id();
+            let initial = self.store.load(&key);
+            drop(self.insert_service(&key, 0, self.fixed_lanes(), initial));
         }
         for view in &views {
-            drop(self.service_for_sync(&view.id, view.serial, || Lanes::Keyed { ring: self.ring.clone(), key: view.id.clone() }));
+            let initial = self.store.load(&view.id);
+            drop(self.insert_service(&view.id, view.serial, Lanes::Keyed { ring: self.ring.clone(), key: view.id.clone() }, initial));
         }
         for view in &kis_views {
-            drop(self.service_for_sync(&view.id, view.serial, || Lanes::Kis { ring: self.ring.clone(), key: view.id.clone() }));
+            let initial = self.store.load(&view.id);
+            drop(self.insert_service(&view.id, view.serial, Lanes::Kis { ring: self.ring.clone(), key: view.id.clone() }, initial));
         }
     }
 
     async fn sync(&self) {
+        let _one_at_a_time = self.enabling.lock().await;
+        let _write = self.services_write.lock().await;
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
         let present: Vec<KeyId> = if views.is_empty() && kis_views.is_empty() { vec![fixed_id()] } else { views.iter().map(|view| view.id.clone()).chain(kis_views.iter().map(|view| view.id.clone())).collect() };
         if let Err(e) = self.store.clear_except_async(&present).await {
@@ -248,13 +273,13 @@ impl Accounts {
             service.republish().await;
         }
         if views.is_empty() && kis_views.is_empty() {
-            drop(self.fixed().await);
+            drop(self.fixed_locked().await);
         }
         for view in &views {
-            drop(self.service_of(view).await);
+            drop(self.service_for_locked(&view.id, view.serial, || Lanes::Keyed { ring: self.ring.clone(), key: view.id.clone() }).await);
         }
         for view in &kis_views {
-            drop(self.kis_service_of(view).await);
+            drop(self.service_for_locked(&view.id, view.serial, || Lanes::Kis { ring: self.ring.clone(), key: view.id.clone() }).await);
         }
     }
 
@@ -289,8 +314,8 @@ impl Accounts {
     }
 
     pub async fn set_enabled(&self, input: api::OrdersSwitchInput) -> Result<api::OrdersStatus, TradingError> {
-        let service = self.by_key(input.key_id.as_deref()).await?;
         let _one_at_a_time = self.enabling.lock().await;
+        let service = self.by_key(input.key_id.as_deref()).await?;
         let target_key = service.key.clone();
         let mut status = service
             .set_enabled_unless_taken(input, |account_ref| async move {

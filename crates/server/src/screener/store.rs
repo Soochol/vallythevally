@@ -206,7 +206,7 @@ fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, S
     if !path.is_file() {
         return Err(StoreError(format!("{}에 스크리너 저장소 사본이 없습니다", path.display())));
     }
-    let threads = crate::collected_store::normalize_duckdb_threads(duckdb_threads);
+    let threads = crate::config::normalize_duckdb_threads(duckdb_threads);
     let config = Config::default().access_mode(AccessMode::ReadOnly)?.enable_autoload_extension(false)?.threads(threads as i64)?;
     let conn = Connection::open_with_flags(path, config).map_err(|e| StoreError(format!("{}를 읽기 전용 DuckDB로 열 수 없습니다: {e}", path.display())))?;
     match stored_version(&conn)? {
@@ -217,11 +217,11 @@ fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, S
 
 impl Store {
     pub fn open(path: &Path) -> Result<Store, StoreError> {
-        Self::open_with_threads(path, crate::collected_store::default_duckdb_threads())
+        Self::open_with_threads(path, crate::config::default_duckdb_threads())
     }
 
     pub fn open_with_threads(path: &Path, duckdb_threads: usize) -> Result<Store, StoreError> {
-        let duckdb_threads = crate::collected_store::normalize_duckdb_threads(duckdb_threads);
+        let duckdb_threads = crate::config::normalize_duckdb_threads(duckdb_threads);
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| StoreError(format!("{}를 만들 수 없습니다: {e}", dir.display())))?;
         }
@@ -261,11 +261,11 @@ impl Store {
     }
 
     pub fn open_read_only(path: &Path) -> Result<Store, StoreError> {
-        Self::open_read_only_with_threads(path, crate::collected_store::default_duckdb_threads())
+        Self::open_read_only_with_threads(path, crate::config::default_duckdb_threads())
     }
 
     pub fn open_read_only_with_threads(path: &Path, duckdb_threads: usize) -> Result<Store, StoreError> {
-        let duckdb_threads = crate::collected_store::normalize_duckdb_threads(duckdb_threads);
+        let duckdb_threads = crate::config::normalize_duckdb_threads(duckdb_threads);
         Ok(Store { conn: Mutex::new(connect_read_only(path, duckdb_threads)?), generation: AtomicU64::new(0), read_only: true, duckdb_threads })
     }
 
@@ -998,7 +998,7 @@ fn anchored_latest_day(conn: &Connection) -> Result<Option<KstDate>, StoreError>
 }
 
 fn connect(path: &Path, duckdb_threads: usize) -> Result<Connection, StoreError> {
-    let threads = crate::collected_store::normalize_duckdb_threads(duckdb_threads);
+    let threads = crate::config::normalize_duckdb_threads(duckdb_threads);
     let config = Config::default().enable_autoload_extension(false)?.threads(threads as i64)?;
     Connection::open_with_flags(path, config).map_err(|e| StoreError(format!("{}를 DuckDB로 열 수 없습니다: {e}", path.display())))
 }

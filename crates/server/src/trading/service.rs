@@ -264,15 +264,11 @@ impl Trading {
         let shared = Shared::new(clock, db, symbols, rest.clone());
         let key = KeyId::parse(FIXED_KEY_ID).expect("고정 키 ID는 올바른 키 ID다");
         store.claim_legacy(&key);
-        Trading::assemble(Lanes::Fixed { rest, feed }, key, Arc::new(store), shared)
-    }
-
-    pub(super) fn assemble(lanes: Lanes, key: KeyId, store: Arc<SwitchStore>, shared: Shared) -> Arc<Trading> {
         let initial = store.load(&key);
-        Trading::assemble_with_initial(lanes, key, store, shared, initial)
+        Trading::assemble(Lanes::Fixed { rest, feed }, key, Arc::new(store), shared, initial)
     }
 
-    pub(super) fn assemble_with_initial(
+    pub(super) fn assemble(
         lanes: Lanes,
         key: KeyId,
         store: Arc<SwitchStore>,
@@ -536,14 +532,19 @@ impl Trading {
         let _write = self.write.lock().await;
         self.recent_open.forget();
         if !input.enabled {
-            *self.lock() = State::default();
             let switch = self.switch_lock.lock().await;
-            self.publish(false);
-            let saved = self.record().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
-            if let Some(record) = saved.filter(|r| r.enabled) {
-                self.save_record(&SwitchRecord { enabled: false, ..record }).await?;
+            let write_result = async {
+                let saved = self.record().await.map_err(|e| TradingError::FileUnusable(e.to_string()))?;
+                if let Some(record) = saved.filter(|r| r.enabled) {
+                    self.save_record(&SwitchRecord { enabled: false, ..record }).await?;
+                }
+                Ok::<(), TradingError>(())
             }
+            .await;
+            *self.lock() = State::default();
+            self.publish(false);
             drop(switch);
+            write_result?;
             tracing::info!("주문 사용을 껐습니다");
             return Ok(self.status().await);
         }

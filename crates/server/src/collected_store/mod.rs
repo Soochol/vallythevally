@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use duckdb::{Config, Connection};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::config::{default_duckdb_threads, normalize_duckdb_threads};
 use crate::hoga_archive::HogaArchive;
 
 pub(crate) use cache::StampLru;
@@ -15,26 +16,7 @@ pub(crate) use day_index::{DayIndexCache, DayIndexState, FileStamp, StockCoverag
 
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
-pub const DUCKDB_THREADS_ENV: &str = "VALLY_DUCKDB_THREADS";
-pub const DEFAULT_DUCKDB_THREADS: usize = 4;
-pub const MAX_DUCKDB_THREADS: usize = 64;
 const MAX_CONCURRENT_QUERIES: usize = 2;
-
-pub fn parse_duckdb_threads(raw: &str) -> Option<usize> {
-    raw.trim().parse::<usize>().ok().filter(|&n| (1..=MAX_DUCKDB_THREADS).contains(&n))
-}
-
-pub fn default_duckdb_threads() -> usize {
-    std::env::var(DUCKDB_THREADS_ENV)
-        .ok()
-        .as_deref()
-        .and_then(parse_duckdb_threads)
-        .unwrap_or(DEFAULT_DUCKDB_THREADS)
-}
-
-pub fn normalize_duckdb_threads(threads: usize) -> usize {
-    threads.clamp(1, MAX_DUCKDB_THREADS)
-}
 
 pub struct CollectedStore {
     day_index: DayIndexCache,
@@ -105,17 +87,13 @@ pub(crate) fn bucket_file_name(symbol: &str, buckets: u64) -> String {
     format!("{:03}.parquet", fnv1a_bucket(symbol, buckets))
 }
 
-pub(crate) fn open_in_memory(threads: usize) -> Result<Connection, String> {
+fn open_in_memory(threads: usize) -> Result<Connection, String> {
     let threads = normalize_duckdb_threads(threads);
     let config = Config::default()
         .enable_autoload_extension(false)
         .and_then(|cfg| cfg.threads(threads as i64))
         .map_err(|e| format!("DuckDB 설정 실패: {e}"))?;
     Connection::open_in_memory_with_flags(config).map_err(|e| format!("DuckDB 연결 실패: {e}"))
-}
-
-pub(crate) fn open_connection() -> Result<Connection, String> {
-    open_in_memory(default_duckdb_threads())
 }
 
 pub(crate) fn file_exists(path: &Path) -> Result<bool, String> {
@@ -184,12 +162,12 @@ mod tests {
 
     #[test]
     fn parse_duckdb_threads_bounds_values() {
-        assert_eq!(parse_duckdb_threads("1"), Some(1));
-        assert_eq!(parse_duckdb_threads(" 4 "), Some(4));
-        assert_eq!(parse_duckdb_threads("64"), Some(64));
-        assert_eq!(parse_duckdb_threads("0"), None);
-        assert_eq!(parse_duckdb_threads("65"), None);
-        assert_eq!(parse_duckdb_threads("-1"), None);
-        assert_eq!(parse_duckdb_threads("abc"), None);
+        assert_eq!(crate::config::parse_duckdb_threads("1"), Some(1));
+        assert_eq!(crate::config::parse_duckdb_threads(" 4 "), Some(4));
+        assert_eq!(crate::config::parse_duckdb_threads("64"), Some(64));
+        assert_eq!(crate::config::parse_duckdb_threads("0"), None);
+        assert_eq!(crate::config::parse_duckdb_threads("65"), None);
+        assert_eq!(crate::config::parse_duckdb_threads("-1"), None);
+        assert_eq!(crate::config::parse_duckdb_threads("abc"), None);
     }
 }
