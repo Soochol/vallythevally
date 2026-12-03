@@ -718,6 +718,12 @@ pub struct WhaleStockSummary {
     pub sell_won: i64,
     #[ts(type = "number")]
     pub net_won: i64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub max_buy_won: i64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub max_sell_won: i64,
     pub last_price: f64,
     pub last_at: UnixSeconds,
 }

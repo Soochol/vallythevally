@@ -224,12 +224,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const trimmedQuery = query.trim();
   const searchResult = useSymbolSearch(trimmedQuery);
   const matchedQueryCodes = useMemo(() => {
-    const rows = searchResult?.data?.rows;
-    if (!rows || rows.length === 0) return undefined;
+    const data = searchResult?.data;
+    if (!trimmedQuery || !data || data.q !== trimmedQuery || data.rows.length === 0) return undefined;
     const set = new Set<SymbolCode>();
-    for (const item of rows) set.add(item.code);
+    for (const item of data.rows) set.add(item.code);
     return set;
-  }, [searchResult?.data?.rows]);
+  }, [trimmedQuery, searchResult?.data]);
 
   const visibleEvents = useMemo(
     () => (clearedCutoff === null
@@ -271,14 +271,13 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     return fitWhaleTableColumns(sampleWidth);
   }, [widthTier]);
 
+  const rowsEmpty = rows.length === 0;
   useLayoutEffect(() => {
     const scroller = windowed.scroller.current;
     if (!scroller) return;
-    if (scroller.scrollTop !== 0) {
-      scroller.scrollTop = 0;
-      windowed.onScroll();
-    }
-  }, [sort, side, minWon, query, focusedSymbol, clearedCutoff, windowed.scroller, windowed.onScroll]);
+    if (scroller.scrollTop !== 0) scroller.scrollTop = 0;
+    windowed.onScroll();
+  }, [sort, side, minWon, query, focusedSymbol, clearedCutoff, rowsEmpty, windowed.scroller, windowed.onScroll]);
 
   const visibleSlice = rows.slice(windowed.range.start, windowed.range.end);
 

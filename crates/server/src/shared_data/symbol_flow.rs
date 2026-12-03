@@ -159,8 +159,12 @@ pub fn flow_path(shared_dir: &Path, date: &str, type_code: &str, symbol: &str, k
     flow_folder(shared_dir, date, type_code, symbol).join(format!("{key}.{FLOW_EXTENSION}"))
 }
 
+pub fn flow_links_dir(shared_dir: &Path, date: &str) -> PathBuf {
+    shared_dir.join(SYMBOL_FLOW_FOLDER).join(date).join(LINKS_FOLDER)
+}
+
 pub fn flow_links_path(shared_dir: &Path, date: &str, key: &str) -> PathBuf {
-    shared_dir.join(SYMBOL_FLOW_FOLDER).join(date).join(LINKS_FOLDER).join(format!("{key}.{LINKS_EXTENSION}"))
+    flow_links_dir(shared_dir, date).join(format!("{key}.{LINKS_EXTENSION}"))
 }
 
 #[derive(Debug, Clone, Copy)]

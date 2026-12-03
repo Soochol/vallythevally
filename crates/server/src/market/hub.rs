@@ -376,6 +376,7 @@ pub struct MarketHub {
     whales: WhaleBoard,
     whale_day: KstDate,
     collector_whales_configured: bool,
+    last_whale_watched_count: u32,
     whale_sink: Option<WhaleSink>,
     last_fill: HashMap<(StockCode, Exchange), KstTime>,
     last_row_volume: HashMap<(StockCode, Venue), (KstDate, u64)>,
@@ -423,6 +424,7 @@ impl MarketHub {
             whales: WhaleBoard::default(),
             whale_day: observation_day(now),
             collector_whales_configured: false,
+            last_whale_watched_count: 0,
             whale_sink: None,
             last_fill: HashMap::new(),
             last_row_volume: HashMap::new(),
@@ -490,6 +492,7 @@ impl MarketHub {
             HubInput::Watch { conn, symbols, venue } => self.watch(conn, symbols, venue, now),
             HubInput::SubscribeWhales(conn) => {
                 let watched_count = self.whale_watched_count();
+                self.last_whale_watched_count = watched_count;
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.whales = true;
                     c.outbox.set_whale_snapshot(self.whales.snapshot(watched_count));
@@ -1471,9 +1474,7 @@ impl MarketHub {
         }
         if !changed.is_empty() {
             self.sync_vi_holders(now);
-            if self.whales.is_collector_active() || self.collector_whales_configured {
-                self.broadcast_whale_snapshot();
-            }
+            self.broadcast_whale_snapshot_if_watched_changed();
         }
     }
 
@@ -1484,9 +1485,6 @@ impl MarketHub {
         }
         if !expired.is_empty() {
             self.sync_vi_holders(now);
-            if self.whales.is_collector_active() || self.collector_whales_configured {
-                self.broadcast_whale_snapshot();
-            }
         }
     }
 
@@ -1502,7 +1500,7 @@ impl MarketHub {
     }
 
     fn whale_watched_count(&self) -> u32 {
-        let admitted = self.manager.admitted_count();
+        let admitted = self.manager.admitted_stock_count();
         let count = if self.whales.is_collector_active() || self.collector_whales_configured {
             let listed = self.directory.borrow().as_ref().map_or(0, |dir| dir.stock_count());
             listed.max(self.whales.stock_count()).max(admitted)
@@ -1512,11 +1510,18 @@ impl MarketHub {
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
+    fn broadcast_whale_snapshot_if_watched_changed(&mut self) {
+        if self.whale_watched_count() != self.last_whale_watched_count {
+            self.broadcast_whale_snapshot();
+        }
+    }
+
     fn broadcast_whale_snapshot(&mut self) {
+        let watched_count = self.whale_watched_count();
+        self.last_whale_watched_count = watched_count;
         if !self.conns.values().any(|c| c.whales) {
             return;
         }
-        let watched_count = self.whale_watched_count();
         let snap = self.whales.snapshot(watched_count);
         for c in self.conns.values() {
             if c.whales {
@@ -1530,6 +1535,7 @@ impl MarketHub {
             return;
         }
         let watched_count = self.whale_watched_count();
+        self.last_whale_watched_count = watched_count;
         let mut overflowed: Vec<ConnId> = Vec::new();
         for (event, summary) in ticks {
             let msg = ServerMessage::WhaleTick { event, summary, watched_count };
@@ -1741,13 +1747,11 @@ impl MarketHub {
                 self.hold_listed_watch_rows(conn, now);
             }
             self.sync_vi_holders(now);
-            if self.whales.is_collector_active() || self.collector_whales_configured {
-                self.broadcast_whale_snapshot();
-            }
         }
         self.replan(now);
         self.sync_day_volumes(now);
         self.settle_vi(now);
+        self.broadcast_whale_snapshot_if_watched_changed();
         let manager = &self.manager;
         self.keys.retain(|key, ks| {
             !ks.subs.is_empty()
@@ -4937,5 +4941,26 @@ mod tests {
     async fn ping_responds_while_hub_loop_is_running() {
         let h = std_harness();
         assert!(h.hub.ping().await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn vi_expiry_does_not_broadcast_whale_snapshot_when_watched_count_is_unchanged() {
+        let h = harness(at(9, 30, 0), morning_chart(), Duration::ZERO);
+        let (conn, out) = connect(&h).await;
+        h.hub.set_collector_whales_state(observation_day(h.clock.now()), true, true);
+        h.hub.subscribe_whales(conn);
+        h.hub.ping().await;
+        let _ = out.take(false);
+
+        vi_event(&h, vi_alert(SAMSUNG, None)).await;
+        until_desired(&h, "VI 홀더 등록", |desired| desired.contains_key(&samsung_symbol())).await;
+        h.hub.ping().await;
+        let _ = out.take(false);
+
+        h.clock.jump(300);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        h.hub.ping().await;
+        let msgs = out.take(false).messages;
+        assert!(!msgs.iter().any(|m| matches!(m, ServerMessage::WhaleSnapshot { .. })));
     }
 }

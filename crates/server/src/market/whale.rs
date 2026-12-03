@@ -13,7 +13,7 @@ pub const WHALE_SNAPSHOT_RECENT_CAP: usize = 1_000;
 pub const WHALE_SNAPSHOT_LARGE_MIN_WON: i64 = 100_000_000;
 pub const WHALE_SNAPSHOT_LARGE_CAP: usize = 1_000;
 pub const WHALE_DEDUP_WINDOW_MS: i64 = 5_000;
-
+const WHALE_DEDUP_MAX_SLOTS: usize = 65_536;
 const COLLECTOR_TICK_BROADCAST_LIMIT: usize = 64;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -45,62 +45,62 @@ enum SourceOrigin {
 }
 
 #[derive(Debug, Clone)]
-struct DedupEntry {
-    fingerprint: WhaleFingerprint,
-    origin: SourceOrigin,
+struct TradeSlot {
+    id: u64,
     at_ms: i64,
+    origins: Vec<SourceOrigin>,
 }
 
 #[derive(Debug, Default)]
 struct WhaleDeduper {
-    max_at_ms: i64,
-    queue: VecDeque<DedupEntry>,
-    by_fingerprint: HashMap<WhaleFingerprint, Vec<(SourceOrigin, i64)>>,
+    next_slot_id: u64,
+    queue: VecDeque<(u64, WhaleFingerprint)>,
+    by_fingerprint: HashMap<WhaleFingerprint, Vec<TradeSlot>>,
 }
 
 impl WhaleDeduper {
     fn clear(&mut self) {
-        self.max_at_ms = 0;
+        self.next_slot_id = 0;
         self.queue.clear();
         self.by_fingerprint.clear();
     }
 
-    fn evict_expired(&mut self) {
-        let cutoff = self.max_at_ms.saturating_sub(WHALE_DEDUP_WINDOW_MS);
-        while let Some(front) = self.queue.front() {
-            if front.at_ms >= cutoff {
+    fn evict_if_full(&mut self) {
+        while self.queue.len() >= WHALE_DEDUP_MAX_SLOTS {
+            let Some((slot_id, fingerprint)) = self.queue.pop_front() else {
                 break;
-            }
-            let expired = self.queue.pop_front().expect("front was Some");
-            if let Some(entries) = self.by_fingerprint.get_mut(&expired.fingerprint) {
-                if let Some(pos) = entries.iter().position(|(origin, ts)| *ts == expired.at_ms && *origin == expired.origin) {
-                    entries.swap_remove(pos);
+            };
+            if let Some(slots) = self.by_fingerprint.get_mut(&fingerprint) {
+                if let Some(pos) = slots.iter().position(|slot| slot.id == slot_id) {
+                    slots.swap_remove(pos);
                 }
-                if entries.is_empty() {
-                    self.by_fingerprint.remove(&expired.fingerprint);
+                if slots.is_empty() {
+                    self.by_fingerprint.remove(&fingerprint);
                 }
             }
         }
     }
 
     fn is_duplicate_and_record(&mut self, fingerprint: WhaleFingerprint, origin: SourceOrigin, at_ms: i64) -> bool {
-        if at_ms > self.max_at_ms {
-            self.max_at_ms = at_ms;
-        }
-        self.evict_expired();
-        if let Some(existing) = self.by_fingerprint.get_mut(&fingerprint)
-            && let Some(pos) = existing.iter().position(|(other_origin, other_ms)| {
-                *other_origin != origin && at_ms.abs_diff(*other_ms) <= WHALE_DEDUP_WINDOW_MS as u64
-            })
+        if let Some(slots) = self.by_fingerprint.get_mut(&fingerprint)
+            && let Some((pos, _)) = slots
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| at_ms.abs_diff(slot.at_ms) <= WHALE_DEDUP_WINDOW_MS as u64 && !slot.origins.contains(&origin))
+                .min_by_key(|(_, slot)| at_ms.abs_diff(slot.at_ms))
         {
-            existing.swap_remove(pos);
-            if existing.is_empty() {
-                self.by_fingerprint.remove(&fingerprint);
-            }
+            slots[pos].origins.push(origin);
             return true;
         }
-        self.by_fingerprint.entry(fingerprint).or_default().push((origin.clone(), at_ms));
-        self.queue.push_back(DedupEntry { fingerprint, origin, at_ms });
+        self.evict_if_full();
+        self.next_slot_id = self.next_slot_id.wrapping_add(1);
+        let id = self.next_slot_id;
+        self.by_fingerprint.entry(fingerprint).or_default().push(TradeSlot {
+            id,
+            at_ms,
+            origins: vec![origin],
+        });
+        self.queue.push_back((id, fingerprint));
         false
     }
 }
@@ -115,7 +115,6 @@ pub struct WhaleBoard {
     summaries: HashMap<StockCode, WhaleStockSummary>,
     deduper: WhaleDeduper,
     local_records: Vec<WhaleLogRecord>,
-    fallback_local: HashMap<WhaleFingerprint, Vec<i64>>,
 }
 
 impl WhaleBoard {
@@ -128,9 +127,6 @@ impl WhaleBoard {
             return false;
         }
         self.collector_active = active;
-        if active {
-            self.has_collector_events = true;
-        }
         true
     }
 
@@ -176,9 +172,6 @@ impl WhaleBoard {
         };
         let fingerprint = WhaleFingerprint { code, sec, side, price_won, qty: tick.qty.0 };
         let _ = self.deduper.is_duplicate_and_record(fingerprint, SourceOrigin::Local, at_ms);
-        if self.has_collector_events {
-            self.fallback_local.entry(fingerprint).or_default().push(at_ms);
-        }
         self.next_local_seq = self.next_local_seq.saturating_add(1);
         let record = WhaleLogRecord {
             seq: self.next_local_seq,
@@ -219,7 +212,6 @@ impl WhaleBoard {
         self.events.clear();
         self.summaries.clear();
         self.deduper.clear();
-        self.fallback_local.clear();
         self.collector_active = false;
         self.has_collector_events = false;
 
@@ -247,13 +239,6 @@ impl WhaleBoard {
         applied_any
     }
 
-    pub fn restore_local(&mut self, records: Vec<WhaleLogRecord>) -> bool {
-        if self.collector_active {
-            return false;
-        }
-        self.restore_initial(records, Vec::new(), false)
-    }
-
     pub fn apply_collector_batch(&mut self, records: Vec<KeyedWhaleRecord>) -> CollectorApply {
         if !self.has_collector_events {
             self.rebuild_merged(records, true);
@@ -266,9 +251,6 @@ impl WhaleBoard {
             let Some(parsed) = parse_record(&keyed.record) else {
                 continue;
             };
-            if self.consume_fallback_local(parsed.fingerprint, keyed.record.at_ms) {
-                continue;
-            }
             let origin = SourceOrigin::Collector { key: keyed.key, generation: keyed.generation };
             if self.deduper.is_duplicate_and_record(parsed.fingerprint, origin, keyed.record.at_ms) {
                 continue;
@@ -283,71 +265,43 @@ impl WhaleBoard {
         }
     }
 
-    fn consume_fallback_local(&mut self, fingerprint: WhaleFingerprint, at_ms: i64) -> bool {
-        let Some(timestamps) = self.fallback_local.get_mut(&fingerprint) else {
-            return false;
-        };
-        let Some(pos) = timestamps.iter().position(|ts| at_ms.abs_diff(*ts) <= WHALE_DEDUP_WINDOW_MS as u64) else {
-            return false;
-        };
-        timestamps.swap_remove(pos);
-        if timestamps.is_empty() {
-            self.fallback_local.remove(&fingerprint);
-        }
-        true
-    }
-
     fn rebuild_merged(&mut self, records: Vec<KeyedWhaleRecord>, collector_active: bool) {
         let local_records = std::mem::take(&mut self.local_records);
         self.events.clear();
         self.summaries.clear();
         self.deduper.clear();
-        self.fallback_local.clear();
         self.collector_active = collector_active;
         self.has_collector_events = collector_active || !records.is_empty();
 
-        let mut collector_dedup = WhaleDeduper::default();
-        let mut accepted_collector: Vec<(WhaleFingerprint, WhaleLogRecord, SourceOrigin)> = Vec::with_capacity(records.len());
-        let mut collector_by_fp: HashMap<WhaleFingerprint, Vec<i64>> = HashMap::new();
+        let mut merged_dedup = WhaleDeduper::default();
+        let mut merged: Vec<(i64, u32, u8, WhaleLogRecord)> = Vec::with_capacity(records.len() + local_records.len());
         for keyed in records {
             let Some(parsed) = parse_record(&keyed.record) else {
                 continue;
             };
             let origin = SourceOrigin::Collector { key: keyed.key, generation: keyed.generation };
-            if collector_dedup.is_duplicate_and_record(parsed.fingerprint, origin.clone(), keyed.record.at_ms) {
+            if merged_dedup.is_duplicate_and_record(parsed.fingerprint, origin, keyed.record.at_ms) {
                 continue;
             }
-            collector_by_fp.entry(parsed.fingerprint).or_default().push(keyed.record.at_ms);
-            accepted_collector.push((parsed.fingerprint, keyed.record, origin));
+            merged.push((keyed.record.at_ms, keyed.record.sec, 1, keyed.record));
         }
 
-        let mut merged: Vec<(i64, u32, u8, WhaleFingerprint, WhaleLogRecord, SourceOrigin)> = Vec::with_capacity(accepted_collector.len() + local_records.len());
         for local in local_records {
             let Some(parsed) = parse_record(&local) else {
                 continue;
             };
-            let matched = collector_by_fp.get_mut(&parsed.fingerprint).is_some_and(|timestamps| {
-                if let Some(pos) = timestamps.iter().position(|ts| local.at_ms.abs_diff(*ts) <= WHALE_DEDUP_WINDOW_MS as u64) {
-                    timestamps.swap_remove(pos);
-                    true
-                } else {
-                    false
-                }
-            });
-            if !matched {
-                merged.push((local.at_ms, local.sec, 0, parsed.fingerprint, local, SourceOrigin::Local));
+            if merged_dedup.is_duplicate_and_record(parsed.fingerprint, SourceOrigin::Local, local.at_ms) {
+                continue;
             }
-        }
-        for (fingerprint, record, origin) in accepted_collector {
-            merged.push((record.at_ms, record.sec, 1, fingerprint, record, origin));
+            merged.push((local.at_ms, local.sec, 0, local));
         }
         merged.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
 
-        for (_, _, _, fingerprint, record, origin) in merged {
+        self.deduper = merged_dedup;
+        for (_, _, _, record) in merged {
             let Some(parsed) = parse_record(&record) else {
                 continue;
             };
-            let _ = self.deduper.is_duplicate_and_record(fingerprint, origin, record.at_ms);
             self.push_event(parsed.code, parsed.side, parsed.price_won, parsed.qty, parsed.amount_won, parsed.at);
         }
     }
@@ -384,6 +338,8 @@ impl WhaleBoard {
             buy_won: 0,
             sell_won: 0,
             net_won: 0,
+            max_buy_won: 0,
+            max_sell_won: 0,
             last_price: price,
             last_at: at,
         });
@@ -391,10 +347,12 @@ impl WhaleBoard {
             WhaleSide::Buy => {
                 summary.buy_count += 1;
                 summary.buy_won = summary.buy_won.saturating_add(amount_won);
+                summary.max_buy_won = summary.max_buy_won.max(amount_won);
             }
             WhaleSide::Sell => {
                 summary.sell_count += 1;
                 summary.sell_won = summary.sell_won.saturating_add(amount_won);
+                summary.max_sell_won = summary.max_sell_won.max(amount_won);
             }
         }
         summary.net_won = summary.buy_won.saturating_sub(summary.sell_won);
@@ -466,7 +424,6 @@ impl WhaleBoard {
         self.summaries.clear();
         self.deduper.clear();
         self.local_records.clear();
-        self.fallback_local.clear();
         self.collector_active = false;
         self.has_collector_events = false;
         self.next_local_seq = 0;
@@ -734,5 +691,52 @@ mod tests {
         assert_eq!(summaries.len(), 3);
         let hynix = summaries.iter().find(|s| s.symbol.0 == "000660").unwrap();
         assert_eq!(hynix.sell_count, 1);
+    }
+
+    #[test]
+    fn tracks_single_trade_max_amounts_separately_from_cumulative_totals() {
+        let mut board = WhaleBoard::default();
+        for i in 0..10 {
+            board.on_trade(&sample_tick("005930", 15_000, 1_000, Some(TradeSide::Buy)), kst(i)).unwrap();
+        }
+        board.on_trade(&sample_tick("005930", 120_000, 1_000, Some(TradeSide::Sell)), kst(20)).unwrap();
+        let ServerMessage::WhaleSnapshot { summaries, .. } = board.snapshot(1) else {
+            panic!("expected WhaleSnapshot");
+        };
+        let samsung = summaries.iter().find(|s| s.symbol.0 == "005930").unwrap();
+        assert_eq!(samsung.buy_won, 150_000_000);
+        assert_eq!(samsung.max_buy_won, 15_000_000);
+        assert_eq!(samsung.sell_won, 120_000_000);
+        assert_eq!(samsung.max_sell_won, 120_000_000);
+    }
+
+    #[test]
+    fn recovery_preserves_second_split_fill_and_deduplicates_multi_key_duplicates_of_fallback_trade() {
+        let mut board = WhaleBoard::default();
+        let morning = vec![keyed_record("k1", 1, kst(10).unix() * 1_000, 32_410, "005930", WhaleLogSide::Buy, (75_000, 1_000))];
+        assert_eq!(board.apply_collector_batch(morning), CollectorApply::Snapshot);
+
+        assert!(board.set_collector_active(false));
+        let fallback_tick = sample_tick("000660", 200_000, 200, Some(TradeSide::Sell));
+        assert!(board.on_local_trade(&fallback_tick, kst(50)).is_some());
+        let later_local = sample_tick("035420", 250_000, 100, Some(TradeSide::Buy));
+        assert!(board.on_local_trade(&later_local, kst(90)).is_some());
+        assert_eq!(board.event_count(), 3);
+
+        let resumed = vec![
+            keyed_record("k1", 2, kst(50).unix() * 1_000 + 100, 36_000, "000660", WhaleLogSide::Sell, (200_000, 200)),
+            keyed_record("k2", 1, kst(50).unix() * 1_000 + 200, 36_000, "000660", WhaleLogSide::Sell, (200_000, 200)),
+            keyed_record("k1", 3, kst(50).unix() * 1_000 + 300, 36_000, "000660", WhaleLogSide::Sell, (200_000, 200)),
+            keyed_record("k2", 2, kst(50).unix() * 1_000 + 400, 36_000, "000660", WhaleLogSide::Sell, (200_000, 200)),
+        ];
+        assert_eq!(board.apply_collector_batch(resumed), CollectorApply::Snapshot);
+        assert_eq!(board.event_count(), 4);
+        let ServerMessage::WhaleSnapshot { summaries, .. } = board.snapshot(100) else {
+            panic!("expected WhaleSnapshot");
+        };
+        let hynix = summaries.iter().find(|s| s.symbol.0 == "000660").unwrap();
+        assert_eq!(hynix.sell_count, 2);
+        assert_eq!(hynix.sell_won, 80_000_000);
+        assert_eq!(hynix.max_sell_won, 40_000_000);
     }
 }

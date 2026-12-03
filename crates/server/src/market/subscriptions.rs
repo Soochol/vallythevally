@@ -68,8 +68,8 @@ impl SubscriptionManager {
         }
     }
 
-    pub fn admitted_count(&self) -> usize {
-        self.admitted.len()
+    pub fn admitted_stock_count(&self) -> usize {
+        self.admitted.iter().filter(|symbol| matches!(symbol, Symbol::Stock(_))).count()
     }
 
     pub fn reseat(&mut self, rules: Arc<dyn SeatRules>) {
