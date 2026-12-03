@@ -63,6 +63,7 @@ const periodOf = (id: typeof CELL_1) => chartWindow(useLayoutStore.getState().la
 test("호버 차트가 상단 바 봉 주기와 단축키 대상이 되고 비차트 창 터치 시 활성 차트로 돌아온다", () => {
   renderHarness();
   const periodGroup = screen.getByRole("group", { name: "봉 주기" });
+  expect(screen.queryByRole("group", { name: "차트 개별 설정" })).toBeNull();
   const minuteBtn = within(periodGroup).getByRole("button", { name: "분봉" });
   const dayBtn = within(periodGroup).getByRole("button", { name: "일" });
   const weekBtn = within(periodGroup).getByRole("button", { name: "주" });

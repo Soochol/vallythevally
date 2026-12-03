@@ -8,8 +8,7 @@ import { hoverTopbarEnter } from "../../stores/chartHover";
 import { useCell, useLayoutStore } from "../../stores/layout";
 import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
-import { toggleChartSettings, toggleIndicatorAdd } from "../indicator-command/open";
-import { PlusIcon, SearchIcon, SlidersIcon } from "../icons";
+import { SearchIcon } from "../icons";
 import { ArrangeMenu } from "../layouts/ArrangeMenu";
 import { LayoutMenu } from "../layouts/LayoutMenu";
 import { VenuePicker } from "../venue/VenuePicker";
@@ -21,7 +20,6 @@ export function Topbar() {
   const cellId = useSelectionStore((s) => s.activeCell);
   const periodCellId = usePeriodTargetCellId();
   const openSearch = useSelectionStore((s) => s.openSearch);
-  const chartPop = useSelectionStore((s) => s.chartPop);
   const cell = useCell(cellId);
   const periodCell = useCell(periodCellId);
   const info = useSymbolInfo(cell.symbol).data;
@@ -29,8 +27,6 @@ export function Topbar() {
   const { setPeriod } = useLayoutStore.getState();
   const keys = useActionKeys();
 
-  const openHere = chartPop?.cellId === cellId ? chartPop.kind : null;
-  const addedCount = cell.chartSettings.indicators.length + cell.chartSettings.compare.length;
   const replayMode = useReplayToolbarMode();
   const replayExpanded = replayMode === "explore" || replayMode === "tick";
 
@@ -54,18 +50,6 @@ export function Topbar() {
             <button key={p} type="button" className="ui-seg-item" aria-pressed={periodCell.period === p}
               title={keyTitle(PERIOD_LABEL[p], keys, periodActionId(p))} onClick={() => setPeriod(periodCellId, p)}>{PERIOD_LABEL[p]}</button>
           ))}
-        </div>
-        <div role="group" aria-label="차트 개별 설정" className="topbar-settings-pill" data-open={openHere === "add" || openHere === "settings" || undefined}>
-          <button type="button" className="topbar-pill-btn" data-chart-pop-opener="add" aria-label="지표" aria-haspopup="dialog" aria-expanded={openHere === "add"} title={keyTitle("지표", keys, "indicators")} onClick={(event) => toggleIndicatorAdd(cellId, event.currentTarget)}>
-            <PlusIcon size={14} />
-            <span className="topbar-label-lg">지표</span>
-            {addedCount > 0 && <span className="topbar-pill-count">{addedCount}</span>}
-          </button>
-          <span className="topbar-pill-div" aria-hidden="true" />
-          <button type="button" className="topbar-pill-btn" data-chart-pop-opener="settings" aria-label="차트 설정" aria-haspopup="dialog" aria-expanded={openHere === "settings"} title="차트 설정" onClick={(event) => toggleChartSettings(cellId, event.currentTarget)}>
-            <SlidersIcon />
-            <span className="topbar-label-lg">차트</span>
-          </button>
         </div>
       </div>
       <div className="topbar-search-slot" data-replay={replayMode ?? undefined}>

@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
+import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { cell, expect, test, pollSaved } from "./harness";
 import { expandDock } from "./drawing-probe";
 
@@ -60,17 +61,19 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await expect(page.getByRole("menu", { name: "자석 세기", exact: true })).toBeVisible();
   await page.mouse.up(); await page.keyboard.press("Escape");
   await expect(page.locator("select")).toHaveCount(0);
-  await page.getByRole("button", { name: "지표", exact: true }).click();
+  await cell(page).focus();
+  await page.keyboard.press("i");
   const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "지표", exact: true })).toBeFocused();
+  await expect(cell(page)).toBeFocused();
 });
 
 test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인한다", async ({ page }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "지표", exact: true }).click();
+  await cell(page).focus();
+  await page.keyboard.press("i");
   const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await dialog.getByRole("option", { name: "이동평균", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -86,13 +89,19 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
   for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size);
     if (size.width > 768) {
-      await page.getByRole("button", { name: "차트 설정", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "차트 설정", exact: true })).toBeVisible();
+      await openChartSettings(page, "봉 · 선");
+      await expect(settingsPanel(page)).toBeVisible();
     }
     await expect.poll(() => page.evaluate(() => ({ width: document.documentElement.scrollWidth - innerWidth, height: document.documentElement.scrollHeight - innerHeight }))).toEqual({ width: 0, height: 0 });
     const panels = page.locator("[popover]:popover-open");
     for (const panel of await panels.all()) {
       const box = await panel.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(size.width); expect(box!.y + box!.height).toBeLessThanOrEqual(size.height);
+    }
+    if (size.width > 768) {
+      const box = await settingsPanel(page).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(size.width); expect(box!.y + box!.height).toBeLessThanOrEqual(size.height);

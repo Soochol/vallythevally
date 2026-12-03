@@ -7,7 +7,7 @@ import { KINDS } from "../src/chart/indicators/kinds";
 import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
-import { openChartSettings } from "./chart-settings-menu";
+import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
 
 const kstAt = (day: string, hh: number, mm: number): number =>
@@ -41,7 +41,7 @@ const SMA5_INDICATOR: IndicatorConfig = {
 };
 
 const saved = (scenario: Scenario) => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings as ChartSettings;
-const popover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const popover = settingsPanel;
 const regularSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^정규장만 보기/ });
 const regularBadge = (page: Page) => cell(page).locator("[data-regular-hours-badge]");
 
@@ -140,7 +140,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
-  await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
+  await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover(page)).toBeHidden();
 
   await page.reload();

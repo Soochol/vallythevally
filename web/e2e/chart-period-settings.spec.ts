@@ -7,7 +7,8 @@ import {
   parseChartSettingsBundle,
 } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { chooseSettingsMenu, openChartSettings } from "./chart-settings-menu";
+import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
+import { openAdd } from "./indicator-ui";
 import {
   type Scenario,
   cell,
@@ -21,26 +22,20 @@ import {
 import { selectMinute } from "./select-option";
 
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const popover = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const popover = settingsPanel;
 const periodGroup = (page: Page) => toolbar(page).getByRole("group", { name: "봉 주기" });
 const minuteTrigger = (page: Page) => periodGroup(page).getByRole("button", { name: "분봉", exact: true });
+const closeSettings = closeChartSettings;
 
-async function closeSettings(page: Page) {
-  if (await popover(page).isVisible()) {
-    await popover(page).getByRole("button", { name: "닫기", exact: true }).click();
-  }
-  await expect(popover(page)).toBeHidden();
-}
-
-async function pickPeriod(page: Page, label: string) {
-  await closeSettings(page);
+async function pickPeriod(page: Page, label: string, closeFirst = true) {
+  if (closeFirst) await closeSettings(page);
   await periodGroup(page).getByRole("button", { name: label, exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-async function pickMinute(page: Page, label: string) {
-  await closeSettings(page);
+async function pickMinute(page: Page, label: string, closeFirst = true) {
+  if (closeFirst) await closeSettings(page);
   await selectMinute(minuteTrigger(page), { label });
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -85,7 +80,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await popover(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "240", exact: true }).click();
   await closeSettings(page);
 
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
@@ -104,7 +99,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
   await closeSettings(page);
 
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("RSI");
   await addDialog.getByRole("option", { name: "RSI", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -212,7 +207,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
 
   await cell(page, 1).click();
-  await toolbar(page).getByRole("button", { name: "지표", exact: true }).click();
+  await openAdd(page);
   const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
@@ -502,10 +497,10 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
     ["연", "연봉에 모두 적용"],
   ];
   for (const [periodBtn, applyLabel] of cases) {
-    await pickPeriod(page, periodBtn);
+    await pickPeriod(page, periodBtn, false);
     await expect(rightPanel.getByRole("button", { name: applyLabel, exact: true })).toBeVisible();
   }
-  await pickMinute(page, "5분");
+  await pickMinute(page, "5분", false);
   await expect(rightPanel.getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
 });
 

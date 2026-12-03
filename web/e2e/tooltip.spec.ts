@@ -19,43 +19,43 @@ function descriptionReader(cdp: CDPSession) {
   };
 }
 
-const indicatorsButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "지표", exact: true });
+const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
 
 test("마우스를 올린 단추는 툴팁이 뜨기 전 지연 동안에도 접근 가능한 설명을 유지한다", async ({ page }) => {
   await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
-  const indicators = indicatorsButton(page);
+  const search = searchButton(page);
   const tip = page.getByRole("tooltip");
-  expect(await description("button", "지표")).toBe("지표 (I)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
 
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-  await indicators.hover();
-  await expect(indicators).not.toHaveAttribute("title");
+  await search.hover();
+  await expect(search).not.toHaveAttribute("title");
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "지표")).toBe("지표 (I)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
 
   await page.clock.runFor(400);
-  await expect(tip).toHaveText("지표I");
-  expect(await description("button", "지표")).toBe("지표 I");
+  await expect(tip).toHaveText("종목 검색/ 또는 Ctrl+K");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 / 또는 Ctrl+K");
 });
 
 test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근 가능한 설명은 포인터가 떠날 때까지 남는다", async ({ page }) => {
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
-  const indicators = indicatorsButton(page);
+  const search = searchButton(page);
   const tip = page.getByRole("tooltip");
 
-  await indicators.hover();
-  await expect(tip).toHaveText("지표I");
+  await search.hover();
+  await expect(tip).toHaveText("종목 검색/ 또는 Ctrl+K");
   await page.keyboard.press("Shift");
   await expect(tip).toHaveCount(0);
-  await expect(indicators).not.toHaveAttribute("title");
-  expect(await description("button", "지표")).toBe("지표 (I)");
+  await expect(search).not.toHaveAttribute("title");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
 
   await page.mouse.move(AWAY.x, AWAY.y);
-  await expect(indicators).toHaveAttribute("title", "지표 (I)");
-  expect(await description("button", "지표")).toBe("지표 (I)");
+  await expect(search).toHaveAttribute("title", "종목 검색 (/ 또는 Ctrl+K)");
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/ 또는 Ctrl+K)");
 });
 
 test("글자와 같은 title은 마우스를 올린 동안에도 접근 가능한 설명으로 덧붙지 않는다", async ({ page }) => {

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
-import { chooseSettingsMenu, openChartSettings } from "./chart-settings-menu";
+import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { addTyped, closeAdd } from "./indicator-ui";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
 
@@ -10,7 +10,7 @@ const DAY = 86_400;
 const START = Date.parse("2024-01-01T00:00:00+09:00") / 1000;
 
 const saved = (scenario: Scenario) => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings as ChartSettings;
-const dialog = (page: Page) => page.getByRole("dialog", { name: "차트 설정", exact: true });
+const dialog = settingsPanel;
 const candlesOnTopSwitch = (page: Page) => dialog(page).getByRole("switch", { name: /^캔들을 지표 위에/ });
 const scalePriceOnlySwitch = (page: Page) => dialog(page).getByRole("switch", { name: /^가격만 축에 맞춤/ });
 
@@ -50,12 +50,7 @@ async function openChart(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-async function closeSettings(page: Page) {
-  if (await dialog(page).isVisible()) {
-    await dialog(page).getByRole("button", { name: "닫기", exact: true }).click();
-  }
-  await expect(dialog(page)).toBeHidden();
-}
+const closeSettings = closeChartSettings;
 
 const pane0Orders = (page: Page) => page.evaluate(() => {
   const pane = window.chartProbe?.chart.panes()[0];
@@ -213,6 +208,7 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => saved(scenario).scalePriceOnly).toBe(true);
 
+  await closeSettings(page);
   await expect.poll(async () => {
     const r0 = await visiblePriceRange(page, 0);
     return r0 !== null && r0.to < 53_000 && r0.from > 47_000;
@@ -222,7 +218,6 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
   expect(Math.abs(rsiAfter.from - rsiBefore.from)).toBeLessThan(1);
   expect(Math.abs(rsiAfter.to - rsiBefore.to)).toBeLessThan(1);
 
-  await closeSettings(page);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => {

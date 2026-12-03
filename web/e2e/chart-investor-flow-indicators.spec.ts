@@ -8,6 +8,7 @@ import { kstDateOf } from "../src/chart/barJump";
 import { extractPeriodSettings, parseChartSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart } from "./harness";
+import { openAdd } from "./indicator-ui";
 import { selectMinute } from "./select-option";
 
 function investorRow(day: KstDate, foreign: number, institution: number): InvestorNetSharesDay {
@@ -141,8 +142,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await page.goto("/?symbol=005930&period=D");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "외국인 순매수", exact: true }).click();
   await dialog.getByRole("option", { name: "기관 순매수", exact: true }).click();
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
@@ -188,8 +188,7 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await periods.getByRole("button", { name: "주", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const weeklyDialog = page.getByRole("dialog");
+  const weeklyDialog = await openAdd(page);
   await weeklyDialog.getByRole("option", { name: "외국인 순매수", exact: true }).click();
   await weeklyDialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
   await page.keyboard.press("Escape");

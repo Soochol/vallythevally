@@ -11,19 +11,42 @@ const MENU_ALIAS: Record<SettingsMenu, "봉 · 선" | "축 · 눈금" | "시간"
   "축·눈금": "축 · 눈금",
 };
 
+export const settingsPanel = (page: Page) => page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
+
+export async function openChartSettingsButton(page: Page) {
+  const activeToggle = page.locator("[data-active-cell] [data-chart-panel-toggle]").first();
+  if (await activeToggle.isVisible()) return activeToggle;
+  const activeMore = page.locator("[data-active-cell] [data-testid='chart-head-more']").first();
+  if (await activeMore.isVisible()) {
+    await activeMore.click();
+    return page.getByTestId("chart-head-tools").getByRole("button", { name: "차트 설정 패널", exact: true });
+  }
+  return page.locator("[data-chart-panel-toggle]").first();
+}
+
 export async function chooseSettingsMenu(page: Page, menu: SettingsMenu) {
   const target = MENU_ALIAS[menu];
-  const dialog = page.getByRole("dialog", { name: "차트 설정", exact: true });
-  await dialog.getByRole("tab", { name: target, exact: true }).click();
-  await expect(dialog.getByRole("region", { name: target, exact: true })).toBeVisible();
+  const panel = settingsPanel(page);
+  await panel.getByRole("tab", { name: target, exact: true }).click();
+  await expect(panel.getByRole("region", { name: target, exact: true })).toBeVisible();
 }
 
 export async function openChartSettings(page: Page, menu: SettingsMenu = "봉 · 선") {
-  const dialog = page.getByRole("dialog", { name: "차트 설정", exact: true });
-  if (!(await dialog.isVisible())) {
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "차트 설정", exact: true }).click();
-    await expect(dialog).toBeVisible();
+  const panel = settingsPanel(page);
+  if (!(await panel.isVisible())) {
+    const button = await openChartSettingsButton(page);
+    await button.click();
+    await expect(panel).toBeVisible();
   }
+  await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
   await chooseSettingsMenu(page, menu);
-  return dialog;
+  return panel;
+}
+
+export async function closeChartSettings(page: Page) {
+  const panel = settingsPanel(page);
+  if (await panel.isVisible()) {
+    await panel.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  }
+  await expect(panel).toBeHidden();
 }

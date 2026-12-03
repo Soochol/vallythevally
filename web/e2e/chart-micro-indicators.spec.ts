@@ -6,6 +6,7 @@ import { MAX_RANGE_DAYS } from "../src/chart/quotes/coverage";
 import { formatBarTime, toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
+import { openAdd } from "./indicator-ui";
 import { selectMinute } from "./select-option";
 
 function rangeSpanDays(url: URL): number {
@@ -72,8 +73,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 1분");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -156,8 +156,7 @@ test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 �
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
@@ -169,8 +168,8 @@ test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 �
   const periods = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("group", { name: "봉 주기" });
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  await page.getByRole("dialog").getByRole("option", { name: "계층별 CVD", exact: true }).click();
+  await openAdd(page);
+  await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
   await expect(cvdRow).toContainText("주식·ETF 분봉 전용");
@@ -245,8 +244,7 @@ test("60분봉에서 31일 초과 구간을 31일 이하 청크로 분할 조회
   await page.goto("/?symbol=005930&period=60m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -291,8 +289,7 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
   await page.keyboard.press("Escape");
   await page.mouse.move(2, 2);
@@ -366,8 +363,7 @@ test("계층별 CVD 마지막 활성 계층은 끌 수 없고 아래 프로그�
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await openAdd(page);
   await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
   await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
   await page.keyboard.press("Escape");

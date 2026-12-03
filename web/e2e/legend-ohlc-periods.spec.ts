@@ -106,7 +106,7 @@ test("일봉에서 켠 봉 값 등락률이 분봉과 주봉 전환 후에도 �
 
   const popover = await openChartSettings(page, "봉 · 선");
   await popover.getByRole("switch", { name: /^봉 값 등락률/ }).click();
-  await popover.getByRole("button", { name: "닫기", exact: true }).click();
+  await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover).toBeHidden();
   await expectOhlcMatches(page, dailyBars.at(-1)!, dailyBars.at(-2)!);
 
@@ -197,7 +197,7 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
 
   const popover = await openChartSettings(page, "봉 · 선");
   await popover.getByRole("switch", { name: /^범례/ }).click();
-  await popover.getByRole("button", { name: "닫기", exact: true }).click();
+  await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(ohlc(page)).toBeVisible();
   await expectOhlcMatches(page, min5Bars.at(-1)!, min5Bars.at(-2)!);

@@ -7,6 +7,7 @@ import type { Scenario } from "./fixtures/scenario";
 import { extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { openAdd } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
 const LABELS = ["매출액", "영업이익", "지배주주 ROE", "투자활동 현금흐름", "DPS", "부채비율"];
@@ -48,8 +49,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await page.addInitScript(installFrameProbe);
     await page.goto("/?symbol=005930&period=Q");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await page.getByRole("button", { name: /^지표/ }).first().click();
-    const dialog = page.getByRole("dialog");
+    const dialog = await openAdd(page);
     for (const label of LABELS) {
       await dialog.getByRole("option", { name: `${label}`, exact: true }).click();
     }
@@ -62,8 +62,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await choosePeriod(page, phone, "분기");
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
     await choosePeriod(page, phone, "연");
-    await page.getByRole("button", { name: /^지표/ }).first().click();
-    const annualDialog = page.getByRole("dialog");
+    const annualDialog = await openAdd(page);
     for (const label of LABELS) {
       await annualDialog.getByRole("option", { name: `${label}`, exact: true }).click();
     }
@@ -275,8 +274,7 @@ test("재무지표를 켜면 재무 수집 상태가 보이고 끄면 함께 사
   const revenueRow = page.locator("[data-indicator-row]").filter({ hasText: "매출액" });
   const kinds = () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.map((i) => i.spec.kind);
   await expect(status).toHaveCount(0);
-  await page.getByRole("button", { name: /^지표/ }).first().click();
-  const dialog = page.getByRole("dialog", { name: "지표 더하기" });
+  const dialog = await openAdd(page);
   const revenue = dialog.getByRole("option", { name: "매출액", exact: true });
   await revenue.click();
   await expect(revenueRow).toHaveCount(1);
