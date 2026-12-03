@@ -8,7 +8,7 @@ import type { BacktestSpan } from "../src/api/generated/BacktestSpan";
 import type { BacktestTrace } from "../src/api/generated/BacktestTrace";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
 import type { BacktestTrade } from "../src/api/generated/BacktestTrade";
-import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
+import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 
@@ -24,8 +24,31 @@ function tradesOf(count: number): BacktestTrade[] {
     const entry = 300 - i * 2;
     const closed = i > 0;
     const ret = closed ? Math.round(Math.sin(i) * 800) / 100 : null;
-    return { code, name: NAMES[code]!, entryDate: dayOf(entry), entryPrice: 70_000 + i * 10, quantity: 100, exitDate: closed ? dayOf(entry + 1) : null, exitPrice: closed ? 70_000 * (1 + ret! / 100) : null, profit: closed ? 7_000 * ret! : null, returnPct: ret, reason: closed ? (i % 3 === 0 ? "stop_loss" : "signal") : null, label: closed && i % 3 !== 0 ? "5일선 이탈" : null, barsHeld: 1 };
+    return { code, name: NAMES[code]!, entryDate: dayOf(entry), entryPrice: 70_000 + i * 10, quantity: 100, exitDate: closed ? dayOf(entry + 1) : null, exitPrice: closed ? 70_000 * (1 + ret! / 100) : null, profit: closed ? 7_000 * ret! : null, returnPct: ret, reason: closed ? (i % 3 === 0 ? "stop_loss" : "signal") : null, label: closed && i % 3 !== 0 ? "5일선 이탈" : null, barsHeld: 1 + (i % 7), mfePct: closed ? Math.max(0, ret!) + 2 : 0, maePct: closed ? Math.min(0, ret!) - 1 : 0 };
   });
+}
+
+const REASON_CODES: Record<string, number> = { signal: 0, stop_loss: 1 };
+
+function columnsOf(trades: BacktestTrade[]): BacktestResult["columns"] {
+  const closed = trades.filter((t) => t.exitDate !== null).reverse();
+  const codes = [...new Set(closed.map((t) => t.code))];
+  return {
+    reasons: ["signal", "stop_loss", "take_profit", "trailing_stop", "time_stop", "rebalance"],
+    returnPct: closed.map((t) => t.returnPct!),
+    profit: closed.map((t) => t.profit!),
+    barsHeld: closed.map((t) => t.barsHeld),
+    mfePct: closed.map((t) => t.mfePct),
+    maePct: closed.map((t) => t.maePct),
+    reason: closed.map((t) => REASON_CODES[t.reason!]!),
+    regime: closed.map((_, i) => (i % 3 === 0 ? -1 : 1)),
+    codes,
+    code: closed.map((t) => codes.indexOf(t.code)),
+    entryDay: closed.map((t) => Number(t.entryDate.replaceAll("-", ""))),
+    entryMinute: closed.map(() => 0),
+    stopLossPct: 8,
+    closed: closed.length,
+  };
 }
 
 function traceOf(code: string): BacktestTrace {
@@ -86,6 +109,7 @@ function answer(source: string): BacktestResponse {
     ghost: equity.map((p, i) => ({ date: p.date, equity: p.equity * (1 + 0.0005 * i), drawdown: 0 })),
     monthly: Array.from({ length: 14 }, (_, i) => ({ year: 2025 + Math.floor(i / 12), month: (i % 12) + 1, value: Math.round(Math.sin(i + total * 10) * 600) / 10_000 })),
     trades: tradesOf(120),
+    columns: columnsOf(tradesOf(120)),
     tradeCount: 324,
     elapsedMs: 412,
     benchmark: { index: "kospi", name: "코스피", fromDay: equity[0]!.date, equity: equity.map((p, i) => ({ date: p.date, equity: 1e8 * (1 + (0.05 * i) / 119), drawdown: 0 })), totalReturn: 0.05, cagr: 0.025, excessReturn: total - 0.05, alpha: 0.031, beta: 0.82, correlation: 0.6, trackingError: 0.14, informationRatio: 0.35, upCapture: 0.9, downCapture: 0.7 },
@@ -1285,4 +1309,445 @@ test("오류를 고친 직후 갤러리를 열어도 고친 코드의 계산이 
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
   expect(seen[runs]).toContain("fixed = 1");
+});
+
+test("실행 알약은 대기·계산·완료를 보이고, 1초 넘게 걸리면 진행 막대와 취소를 낸다", async ({ page, scenario }) => {
+  let release: (() => void) | null = null;
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => (release = resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const pill = page.getByRole("group", { name: "실행" }).getByRole("status");
+  await expect(pill).toHaveText("완료 · 412ms");
+  await code(page).fill(`${await code(page).inputValue()}\nslow = 1\n`);
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await expect(page.locator(".bt-run-bar")).toBeVisible({ timeout: 3_000 });
+  await page.getByRole("group", { name: "실행" }).getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  (release as (() => void) | null)?.();
+  await page.getByRole("group", { name: "실행" }).getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+});
+
+test("수동 실행에서는 고쳐도 계산하지 않고 Ctrl+Enter나 계산 단추로만 돌리며, 방식을 기억한다", async ({ page, scenario }) => {
+  const seen = serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  await expect(run.getByRole("status")).toHaveText("완료 · 412ms");
+  await run.getByRole("button", { name: "수동" }).click();
+  const runs = seen.length;
+  await code(page).fill(`${await code(page).inputValue()}\nmanual = 1\n`);
+  await expect(run.getByRole("status")).toHaveText("고친 코드 계산 전");
+  await fixedWait(page, 600, "수동 실행에서 고친 뒤 디바운스(350ms)가 지나도 요청이 나가지 않는지 본다");
+  expect(seen.length).toBe(runs);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect.poll(() => seen.at(-1)).toContain("manual = 1");
+  await expect(run.getByRole("status")).toHaveText("완료 · 412ms");
+  await page.reload();
+  await expect(page.getByRole("group", { name: "실행" }).getByRole("button", { name: "수동" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("기간 고르기는 strategy의 start를 고치고 전체는 지우며, 직접을 고르면 시작일을 넣을 수 있다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const span = page.getByRole("group", { name: "기간" });
+  const select = span.getByRole("combobox", { name: "기간 고르기" });
+  await expect(select).toHaveValue("전체");
+  await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
+  await select.selectOption("5년");
+  await expect(code(page)).toHaveValue(/^strategy\("60일 신고가 돌파", period="1D", capital=100_000_000, start="\d{4}-\d{2}-\d{2}"\)/);
+  await expect(select).toHaveValue("5년");
+  await select.selectOption("custom");
+  await span.getByLabel("시작일 직접").fill("2021-03-02");
+  await expect(code(page)).toHaveValue(/start="2021-03-02"\)/);
+  await expect(select).toHaveValue("custom");
+  await select.selectOption("전체");
+  await expect(code(page)).toHaveValue(/^strategy\("60일 신고가 돌파", period="1D", capital=100_000_000\)\n/);
+  await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
+});
+
+test("조절기는 값을 직접 쳐서 넣고 두 번 누르면 처음 값으로 돌아가며, 조절 뒤 KPI에 바뀐 양을 띄운다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const field = page.getByRole("spinbutton", { name: "신고가 봉 수 값" });
+  await field.fill("95");
+  await field.press("Enter");
+  await expect(code(page)).toHaveValue(/n = param\(95, 10, 180/);
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveText(/^[▲▼] /);
+  await page.getByRole("slider", { name: "신고가 봉 수" }).dblclick();
+  await expect(code(page)).toHaveValue(/n = param\(60, 10, 180/);
+  await field.fill("999");
+  await field.press("Enter");
+  await expect(code(page)).toHaveValue(/n = param\(180, 10, 180/);
+  await code(page).fill(`${await code(page).inputValue()}\ntyped = 1\n`);
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(0);
+});
+
+test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수동에서 계산 중에 고치면 알약이 풀리며, 자동으로 돌리면 고친 코드를 한 번만 계산한다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  const seen: string[] = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    seen.push(body.source);
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await expect(pill).toHaveText("완료 · 412ms");
+  await code(page).fill(`${await code(page).inputValue()}\nslow = 1\n`);
+  await expect(pill).toHaveAttribute("data-state", "running");
+  const runs = seen.length;
+  await run.getByRole("button", { name: "수동" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  held.shift()!();
+  await expect(pill).toHaveText("완료 · 412ms");
+  expect(seen.length).toBe(runs);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await code(page).press("End");
+  await code(page).type("x");
+  await expect(pill).toHaveText("고친 코드 계산 전");
+  await expect(run.getByRole("button", { name: "계산" })).toBeVisible();
+  const before = seen.length;
+  await code(page).fill((await code(page).inputValue()).replace("slow = 1", "fast = 1"));
+  await run.getByRole("button", { name: "자동" }).click();
+  await expect(pill).toHaveText("완료 · 412ms");
+  expect(seen.slice(before)).toHaveLength(1);
+  for (const release of held) release();
+});
+
+test("수동 실행에서 오류를 고치면 오류 알약과 이전 결과 안내가 풀리고, 취소 뒤 고치면 취소함이 풀리며, 갤러리 미리 보기는 멈추지 않는다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("vally.backtest.guide", "done");
+    window.localStorage.setItem("vally.backtest.run", "manual");
+  });
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveText("완료 · 412ms");
+  const good = await code(page).inputValue();
+  await code(page).fill(`import os\n${good}`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveText("코드 오류");
+  await expect(page.getByRole("note").filter({ hasText: "마지막으로 통과한 결과" })).toBeVisible();
+  await code(page).fill(good);
+  await expect(pill).toHaveText("고친 코드 계산 전");
+  await expect(page.getByRole("note").filter({ hasText: "마지막으로 통과한 결과" })).toHaveCount(0);
+  await code(page).fill(`${good}slow = 1\n`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await expect(run.getByRole("button", { name: "취소" })).toBeVisible({ timeout: 3_000 });
+  await run.getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  await code(page).fill(`${good}edited = 1\n`);
+  await expect(pill).toHaveText("고친 코드 계산 전");
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  for (const release of held) release();
+});
+
+test("값 칸은 바꾸지 않고 떠나거나 Esc를 누르면 코드를 고치지 않고, 템플릿을 바꾸면 두 번 누르기가 새 처음 값으로, 기간 직접 고르기가 풀린다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const source = await code(page).inputValue();
+  const multiplier = page.getByRole("spinbutton", { name: "거래대금 배수 값" });
+  await multiplier.focus();
+  await multiplier.blur();
+  await expect(code(page)).toHaveValue(source);
+  await multiplier.fill("3");
+  await multiplier.press("Escape");
+  await expect(code(page)).toHaveValue(source);
+  const span = page.getByRole("group", { name: "기간" });
+  await span.getByRole("combobox", { name: "기간 고르기" }).selectOption("custom");
+  await expect(span.getByLabel("시작일 직접")).toBeVisible();
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  await page.getByRole("dialog", { name: "템플릿" }).getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
+  await expect(span.getByLabel("시작일 직접")).toHaveCount(0);
+  await expect(span.getByRole("combobox", { name: "기간 고르기" })).toHaveValue("전체");
+  const fast = page.getByRole("spinbutton", { name: "짧은 선 값" });
+  await fast.fill("9");
+  await fast.press("Enter");
+  await expect(code(page)).toHaveValue(/fast = param\(9, 3, 20/);
+  await page.getByRole("slider", { name: "짧은 선" }).dblclick();
+  await expect(code(page)).toHaveValue(/fast = param\(5, 3, 20/);
+});
+
+test("값 칸에 범위 밖 값을 넣고 Enter를 누르면 칸도 잘린 값을 보이고, 되돌리기는 KPI 변화 표시를 지운다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).fill(`${await code(page).inputValue()}zz=1\n`);
+  await code(page).press("Control+Shift+KeyF");
+  await expect(code(page)).toHaveValue(/zz = 1\n$/);
+  const field = page.getByRole("spinbutton", { name: "신고가 봉 수 값" });
+  await field.fill("999");
+  await field.press("Enter");
+  await expect(field).toHaveValue("180");
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(1);
+  await page.getByRole("button", { name: "되돌리기" }).click();
+  await expect(kpi(page, "total").locator(".bt-kpi-change")).toHaveCount(0);
+});
+
+test("분석 탭의 거래 진단은 MFE/MAE 산점도·문장·수익률 분포·2D 기여도를 보이고, 점을 누르면 거래 탭에서 그 거래의 타점을 연다", async ({ page, scenario }) => {
+  const traced: string[] = [];
+  serveBacktest(scenario, traced);
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await resultTab(page, "분석").click();
+  const diag = page.getByRole("region", { name: "거래 진단" });
+  const scatter = diag.getByRole("img", { name: /MFE\/MAE 산점도/ });
+  const columns = columnsOf(tradesOf(120));
+  await expect(scatter).toHaveAttribute("data-points", String(columns.closed));
+  await expect(diag.locator('[data-finding="stop"]')).toContainText("손절선(−8.0%)의 80% 넘게 밀렸다가 수익으로 끝난 거래");
+  await expect(diag.locator('[data-finding="giveback"]')).toContainText("절반 넘게 돌려준 거래");
+  await expect(diag.getByRole("img", { name: "수익률 분포" })).toBeVisible();
+  await expect(diag.locator('[data-say="top"]')).toContainText("수익 상위 5%(5건)를 빼면 총손익");
+  await expect(diag.getByRole("table", { name: "보유 기간 × 청산 사유" }).locator("thead th")).toHaveText(["보유", "신호", "손절"]);
+  await expect(diag.getByRole("table", { name: "연도 × 장세" }).locator("thead th")).toHaveText(["연도", "지수 120일선 위", "지수 120일선 아래"]);
+
+  const index = columns.returnPct.indexOf(Math.max(...columns.returnPct));
+  const xLo = Math.min(-1, ...columns.maePct, -8 * 1.1);
+  const yLo = Math.min(-1, ...columns.returnPct);
+  const yHi = Math.max(1, ...columns.returnPct);
+  const box = (await scatter.boundingBox())!;
+  const px = 36 + ((columns.maePct[index]! - xLo) / (0 - xLo)) * (640 - 54);
+  const py = 320 - 36 - ((columns.returnPct[index]! - yLo) / (yHi - yLo)) * (320 - 54);
+  await page.mouse.click(box.x + (px / 640) * box.width, box.y + (py / 320) * box.height);
+  await expect(resultTab(page, "거래")).toHaveAttribute("aria-selected", "true");
+  const selected = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[aria-selected="true"]');
+  await expect(selected).toHaveAttribute("data-code", columns.codes[columns.code[index]!]!);
+  await expect(page.getByRole("region", { name: "타점 차트" }).locator(".bt-trace-summary")).toContainText(`${columns.returnPct[index]!.toFixed(2)}%`);
+});
+
+const withOutsider = (columns: BacktestResult["columns"]): BacktestResult["columns"] => ({
+  ...columns,
+  codes: [...columns.codes, "035720"],
+  code: columns.code.map((c, i) => (i === 0 ? columns.codes.length : c)),
+  returnPct: columns.returnPct.map((r, i) => (i === 0 ? 30 : r)),
+  maePct: columns.maePct.map((m, i) => (i === 0 ? -20 : m)),
+});
+
+test("거래 탭에 사유 거르기나 달 거르기가 켜져 있어도 산점도 점을 누르면 그 거래를 보이고, 표 밖 거래 안내는 새 결과에서 사라진다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/trace", (request: Request) => ({ body: traceOf((request.postDataJSON() as BacktestTraceRequest).code) }));
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    if (done.kind !== "done" || !body.source.includes("outside = 1")) return { body: done };
+    return { body: { ...done, result: { ...done.result, columns: withOutsider(done.result.columns) } } };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await resultTab(page, "거래").click();
+  await page.getByRole("group", { name: "청산 사유로 거르기" }).getByRole("button", { name: /^손절/ }).click();
+  await resultTab(page, "분석").click();
+  const diag = page.getByRole("region", { name: "거래 진단" });
+  const scatter = diag.getByRole("img", { name: /MFE\/MAE 산점도/ });
+  const columns = columnsOf(tradesOf(120));
+  const clickDot = async (columns: BacktestResult["columns"], index: number) => {
+    const xLo = Math.min(-1, ...columns.maePct, -8 * 1.1);
+    const yLo = Math.min(-1, ...columns.returnPct);
+    const yHi = Math.max(1, ...columns.returnPct);
+    const box = (await scatter.boundingBox())!;
+    const px = 36 + ((columns.maePct[index]! - xLo) / (0 - xLo)) * (640 - 54);
+    const py = 320 - 36 - ((columns.returnPct[index]! - yLo) / (yHi - yLo)) * (320 - 54);
+    await page.mouse.click(box.x + (px / 640) * box.width, box.y + (py / 320) * box.height);
+  };
+  const best = columns.returnPct.indexOf(Math.max(...columns.returnPct));
+  await clickDot(columns, best);
+  await expect(resultTab(page, "거래")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[aria-selected="true"]')).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "타점 차트" })).toBeVisible();
+
+  const before = await kpi(page, "total").getAttribute("data-value");
+  await code(page).fill(`${await code(page).inputValue()}\noutside = 1\n`);
+  await expect.poll(() => kpi(page, "total").getAttribute("data-value")).not.toBe(before);
+  await resultTab(page, "분석").click();
+  await clickDot(withOutsider(columns), 0);
+  const note = page.getByRole("tabpanel", { name: "분석" }).getByRole("status").filter({ hasText: "최근 120건 밖" });
+  await expect(note).toContainText("035720");
+  await code(page).fill((await code(page).inputValue()).replace("\noutside = 1\n", "\nother = 1\n"));
+  await expect(note).toHaveCount(0);
+});
+
+test("코드·진입일만 같고 수익률·사유·보유가 다른 점을 누르면 엉뚱한 거래를 열지 않고 표 밖이라고 알린다", async ({ page, scenario }) => {
+  const shifted = (columns: BacktestResult["columns"]): BacktestResult["columns"] => ({ ...columns, returnPct: columns.returnPct.map((r, i) => (i === 0 ? 30 : r)), maePct: columns.maePct.map((m, i) => (i === 0 ? -20 : m)) });
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    return { body: done.kind === "done" ? { ...done, result: { ...done.result, columns: shifted(done.result.columns) } } : done };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/backtest");
+  await resultTab(page, "분석").click();
+  const scatter = page.getByRole("region", { name: "거래 진단" }).getByRole("img", { name: /MFE\/MAE 산점도/ });
+  const columns = shifted(columnsOf(tradesOf(120)));
+  const xLo = Math.min(-1, ...columns.maePct, -8 * 1.1);
+  const yLo = Math.min(-1, ...columns.returnPct);
+  const yHi = Math.max(1, ...columns.returnPct);
+  const box = (await scatter.boundingBox())!;
+  const px = 36 + ((columns.maePct[0]! - xLo) / (0 - xLo)) * (640 - 54);
+  const py = 320 - 36 - ((columns.returnPct[0]! - yLo) / (yHi - yLo)) * (320 - 54);
+  await page.mouse.click(box.x + (px / 640) * box.width, box.y + (py / 320) * box.height);
+  await expect(page.getByRole("tabpanel", { name: "분석" }).getByRole("status").filter({ hasText: "최근 120건 밖" })).toBeVisible();
+  await expect(resultTab(page, "분석")).toHaveAttribute("aria-selected", "true");
+});
+
+test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 열면 미리 보기가 멈추지 않는다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await expect(pill).toHaveText("완료 · 412ms");
+  await code(page).fill(`${await code(page).inputValue()}\nslow = 1\n`);
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await run.getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  await page.getByRole("button", { name: "템플릿", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  for (const release of held) release();
+});
+
+test("수동 실행이 서버 오류로 실패한 뒤 코드를 고치면 빨간 오류 안내가 사라진다", async ({ page, scenario }) => {
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("boom = 1")) return { status: 500, body: { error: { code: "internal", message: "계산 서버 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("vally.backtest.guide", "done");
+    window.localStorage.setItem("vally.backtest.run", "manual");
+  });
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const good = await code(page).inputValue();
+  await code(page).fill(`${good}boom = 1\n`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(page.locator(".bt-banner-danger")).toBeVisible();
+  await code(page).fill(`${good}calm = 1\n`);
+  await expect(run.getByRole("status")).toHaveText("고친 코드 계산 전");
+  await expect(page.locator(".bt-banner-danger")).toHaveCount(0);
+});
+
+test("응답 전에 코드에서 param 기본값을 고쳐도 두 번 누르기는 고친 값으로 돌아가고, 펼친 조절기는 타자 중에 접히지 않는다", async ({ page, scenario }) => {
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("param(120, 10, 180") && !holding) {
+      holding = true;
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    return { body: answer(body.source) };
+  });
+  let holding = false;
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  const slider = page.getByRole("slider", { name: "신고가 봉 수" });
+  await expect(slider).toHaveValue("60");
+  await code(page).fill((await code(page).inputValue()).replace("param(60, 10, 180", "param(120, 10, 180"));
+  await expect.poll(() => held.length).toBe(1);
+  held.shift()!();
+  await expect(slider).toHaveValue("120");
+  await expect(slider).toBeEnabled();
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(125, 10, 180/);
+  await expect(slider).toBeEnabled();
+  await slider.dblclick();
+  await expect(code(page)).toHaveValue(/param\(120, 10, 180/);
+  const extra = ["a", "b", "c", "d"].map((name, i) => `${name} = param(${i + 1}, 0, 10, label="추가 ${name}")`).join("\n");
+  await code(page).fill(`${await code(page).inputValue()}\n${extra}\n`);
+  const more = page.getByRole("group", { name: "파라미터" }).getByRole("button", { name: /개 더/ });
+  await more.click();
+  const fold = page.getByRole("group", { name: "파라미터" }).getByRole("button", { name: "접기" });
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await code(page).press("End");
+  await code(page).type("# x");
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+});
+
+test("분봉을 받기 전에 조절기를 건드려도, 받은 뒤 조절하면 KPI 변화 표시가 나온다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  scenario.on((url) => url.pathname === "/api/bars" && (url.searchParams.get("period") ?? "").endsWith("m"), (request: Request) => {
+    const symbol = new URL(request.url()).searchParams.get("symbol")!;
+    return { body: minuteBars(symbol, request) };
+  });
+  scenario.on("/api/backtest/vi", (request: Request) => ({ body: { code: new URL(request.url()).searchParams.get("code")!, covered: [], days: [] } }));
+  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await code(page).fill('strategy("분 돌파", period="60m", capital=10000000)\nn = param(5, 2, 15, label="짧은 선")\nbuy(when=cross_up(sma(close, n), sma(close, 20)), max_positions=2)\nsell(when=cross_down(sma(close, n), sma(close, 20)))\nfills(volume_share=100, price_limits=False)\n');
+  const slider = page.getByRole("slider", { name: "짧은 선" });
+  await expect(slider).toBeEnabled();
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(6, 2, 15/);
+  await resultTab(page, "자료").click();
+  const panel = page.getByRole("region", { name: "분봉 받기" });
+  await panel.getByRole("textbox", { name: "종목코드(쉼표나 빈칸으로 구분)" }).fill("005930, 000660");
+  await panel.getByRole("button", { name: "분봉 받기" }).click();
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const before = await kpi(page, "total").getAttribute("data-value");
+  await slider.focus();
+  for (const _ of [1, 2, 3, 4, 5, 6]) await page.keyboard.press("ArrowRight");
+  await expect(code(page)).toHaveValue(/param\(12, 2, 15/);
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", before!);
+  await expect(page.locator(".bt-kpi-change").first()).toBeVisible();
+});
+
+test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약이 취소함을 보인다", async ({ page, scenario }) => {
+  let calls = 0;
+  const held: Array<() => void> = [];
+  scenario.on("/api/backtest/run", async (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (body.source.includes("boom = 1")) {
+      calls += 1;
+      if (calls === 1) return { status: 500, body: { error: { code: "internal", message: "계산 서버 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+      await new Promise<void>((resolve) => held.push(resolve));
+    }
+    return { body: answer(body.source) };
+  });
+  await page.addInitScript(() => {
+    window.localStorage.setItem("vally.backtest.guide", "done");
+    window.localStorage.setItem("vally.backtest.run", "manual");
+  });
+  await page.goto("/backtest");
+  const run = page.getByRole("group", { name: "실행" });
+  const pill = run.getByRole("status");
+  await code(page).fill(`${await code(page).inputValue()}boom = 1\n`);
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "failed");
+  await run.getByRole("button", { name: "계산" }).click();
+  await expect(pill).toHaveAttribute("data-state", "running");
+  await run.getByRole("button", { name: "취소" }).click();
+  await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
+  for (const release of held) release();
 });

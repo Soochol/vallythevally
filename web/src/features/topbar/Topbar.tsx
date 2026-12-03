@@ -75,8 +75,6 @@ export function Topbar() {
           className="shell-search"
           aria-haspopup="dialog"
           aria-label="종목·지표·명령 찾기"
-          aria-hidden={replayExpanded || undefined}
-          tabIndex={replayExpanded ? -1 : undefined}
           title={searchTitle(keys)}
           onClick={() => openSearch()}
         >

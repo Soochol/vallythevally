@@ -108,6 +108,7 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     change: { kind: "change", period: "W", recentBars: 3, back: 1, minPct: 5, maxPct: null },
     near_extreme: { kind: "near_extreme", period: "W", recentBars: 3, extreme: "high", n: 200, withinPct: 5 },
     surge: { kind: "surge", period: "W", recentBars: 3, field: "volume", n: 20, times: 3 },
+    volume_percent: { kind: "volume_percent", period: "W", recentBars: 3, minPct: 200 },
     ma_position: { kind: "ma_position", period: "W", recentBars: 3, field: "close", method: "sma", length: 20, side: "above" },
     ma_alignment: { kind: "ma_alignment", period: "W", recentBars: 3, method: "sma", lengths: [5, 20, 60, 120], order: "bullish" },
     ma_cross: { kind: "ma_cross", period: "W", recentBars: 3, method: "sma", fast: 5, slow: 20, direction: "up" },
@@ -159,7 +160,7 @@ test("신고가 값으로 거래량·거래대금을 골라 저장한 줄은 신
 test("종류 메뉴는 가격, 거래, 이동평균, 보조지표, 수급·미시, 종목 묶음에 모든 조건을 한 번씩 담는다", () => {
   expect(KIND_GROUPS.map((g) => [g.label, g.kinds])).toEqual([
     ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme"]],
-    ["거래", ["volume_high", "traded_value_high", "surge"]],
+    ["거래", ["volume_high", "traded_value_high", "surge", "volume_percent"]],
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
     ["보조지표", ["rsi", "macd", "stochastic", "bollinger", "ichimoku"]],
     ["수급·미시", ["program_net_buy", "whale_net_buy", "vi_triggered"]],
@@ -284,6 +285,10 @@ test("거리, RSI·%K 범위, 돌파 값은 0~100이고, 배수와 볼린저 표
   expect(errorsIn({ ...asKind("rsi"), test: "breakout", value: "120" })).toEqual({ value: "0~100 사이의 수를 넣으세요" });
   expect(errorsIn({ ...asKind("stochastic"), test: "range", min: "", max: "100.1" })).toEqual({ max: "0~100 사이의 수를 넣으세요" });
   expect(errorsIn({ ...asKind("surge"), times: "0" })).toEqual({ times: "0보다 큰 수를 넣으세요" });
+  expect(errorsIn({ ...asKind("volume_percent"), minPct: "" })).toEqual({ minPct: "숫자를 넣으세요" });
+  expect(errorsIn({ ...asKind("volume_percent"), minPct: "0" })).toEqual({ minPct: "0보다 큰 수를 넣으세요" });
+  expect(errorsIn({ ...asKind("volume_percent"), minPct: "-10" })).toEqual({ minPct: "0보다 큰 수를 넣으세요" });
+  expect(conditionOf({ ...asKind("volume_percent"), minPct: "0.5" })).toMatchObject({ minPct: 0.5 });
   expect(errorsIn({ ...asKind("bollinger"), k: "" })).toEqual({ k: "숫자를 넣으세요" });
   expect(errorsIn({ ...asKind("bollinger"), k: "-2" })).toEqual({ k: "0보다 큰 수를 넣으세요" });
   expect(conditionOf({ ...asKind("bollinger"), k: "0.5" })).toMatchObject({ k: 0.5 });
@@ -347,21 +352,31 @@ const everyIndicator: Screen = {
     { kind: "new_high", period: "W", recentBars: 1, field: "close", n: 520 },
   ],
 };
+const volumePercentScreen: Screen = {
+  id: "volume-percent",
+  name: "거래량 %",
+  markets: ["kospi"],
+  exclude: ["etf"],
+  conditions: [
+    { kind: "volume_percent", period: "D", recentBars: 1, minPct: 200 },
+    { kind: "volume_percent", period: "W", recentBars: 3, minPct: 150.5 },
+  ],
+};
 
 test("저장한 조건식을 고치지 않고 다시 저장하면 줄 종류·순서·봉 주기·값과 필드 순서까지 같은 조건식이다", () => {
-  for (const screen of [weekly, everyKind, everyIndicator]) {
+  for (const screen of [weekly, everyKind, everyIndicator, volumePercentScreen]) {
     const check = checkDraft(draftOf(screen), screen.id, [screen]);
     expect(check).toEqual({ ok: true, screen });
     expect(check.ok && JSON.stringify(check.screen)).toBe(JSON.stringify(screen));
   }
 });
 
-test("15가지 종류와 줄마다 다른 봉 주기가 섞인 조건식도 이름만 바꿔 저장할 수 있다", () => {
-  for (const screen of [everyKind, everyIndicator]) {
-    const check = checkDraft({ ...draftOf(screen), name: "이름만 바꿈" }, screen.id, [weekly, everyKind, everyIndicator]);
+test("16가지 종류와 줄마다 다른 봉 주기가 섞인 조건식도 이름만 바꿔 저장할 수 있다", () => {
+  for (const screen of [everyKind, everyIndicator, volumePercentScreen]) {
+    const check = checkDraft({ ...draftOf(screen), name: "이름만 바꿈" }, screen.id, [weekly, everyKind, everyIndicator, volumePercentScreen]);
     expect(check).toEqual({ ok: true, screen: { ...screen, name: "이름만 바꿈" } });
   }
-  expect(new Set([...everyKind.conditions, ...everyIndicator.conditions].map((c) => c.kind)).size).toBe(15);
+  expect(new Set([...everyKind.conditions, ...everyIndicator.conditions, ...volumePercentScreen.conditions].map((c) => c.kind)).size).toBe(16);
 });
 
 test("검사를 통과하면 서버가 돌려주는 필드 순서의 조건식이 된다", () => {
@@ -432,7 +447,7 @@ test("저장할 목록에서 고친 조건식은 제자리에서 바뀌고 새 �
 });
 
 test("모든 봉 조건의 최근 기간은 양의 정수이며 끝+1 상한까지 보존한다", () => {
-  for (const kind of ["new_high", "new_low", "value_range", "change", "near_extreme", "surge", "ma_position", "ma_alignment", "ma_cross", "rsi", "macd", "stochastic", "bollinger", "ichimoku"] as const) {
+  for (const kind of ["new_high", "new_low", "value_range", "change", "near_extreme", "surge", "volume_percent", "ma_position", "ma_alignment", "ma_cross", "rsi", "macd", "stochastic", "bollinger", "ichimoku"] as const) {
     for (const recentBars of [1, 100, 260, 4_294_967_296]) {
       const checked = conditionOf({ ...asKind(kind), recentBars: String(recentBars) });
       expect(checked).toMatchObject({ recentBars });

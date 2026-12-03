@@ -87,6 +87,10 @@ fn surge(period: &str, m: u32, field: &str, n: u32, times: f64) -> Value {
     json!({"kind": "surge", "period": period, "recentBars": m, "field": field, "n": n, "times": times})
 }
 
+fn volume_percent(period: &str, m: u32, min_pct: f64) -> Value {
+    json!({"kind": "volume_percent", "period": period, "recentBars": m, "minPct": min_pct})
+}
+
 fn market_cap(min: Option<f64>, max: Option<f64>) -> Value {
     json!({"kind": "market_cap", "min": min, "max": max})
 }
@@ -950,6 +954,42 @@ async fn a_surge_compares_with_the_average_of_the_n_bars_before_skipping_halted_
     assert_eq!(hits(&api.result(&surging("traded_value", 9.01)).await), Vec::<String>::new());
 }
 
+#[tokio::test]
+async fn volume_percent_compares_with_the_previous_bar_across_periods_and_recent_bars() {
+    let days = open_days(day(2026, 10, 19), day(2026, 11, 6), &[]);
+    let stocks = vec![
+        stock("200010", days.iter().enumerate().map(|(i, &d)| bar(d, 100, if i == 14 { 200 } else { 100 })).collect()),
+        stock("200020", days.iter().enumerate().map(|(i, &d)| bar(d, 100, match i { 12 => 300, 13 => 0, 14 => 150, _ => 100 })).collect()),
+        stock("200030", days.iter().enumerate().map(|(i, &d)| bar(d, 100, match i { 11 => 250, 12 => 100, 13 => 150, 14 => 140, _ => 100 })).collect()),
+        stock("200040", vec![bar(days[14], 100, 500)]),
+    ];
+    let session = loaded(KrxMarket { days: days.clone(), stocks }).await;
+    let api = &session.api;
+    let run = |period: &str, m: u32, min_pct: f64| every(vec![volume_percent(period, m, min_pct)]);
+
+    let exact = api.result(&run("D", 1, 200.0)).await;
+    assert_eq!(exact["excluded"], excluded(1, 0), "1봉 종목은 상장 기간 부족이다");
+    assert_eq!(hits(&exact), [hit("200010", days[14])], "전일 100 대비 오늘 200은 정확히 200%다");
+    assert_eq!(hits(&api.result(&run("D", 1, 200.01)).await), Vec::<String>::new());
+
+    let recent = api.result(&run("D", 3, 200.0)).await;
+    assert_eq!(recent["excluded"], excluded(1, 0));
+    assert_eq!(hits(&recent), [hit("200010", days[14]), hit("200020", days[12])], "200020은 13일 거래정지를 건너뛰어 12일 300이 최근 2봉째로 맞는다");
+    assert_eq!(hits(&api.result(&run("D", 4, 200.0)).await), [hit("200010", days[14]), hit("200020", days[12]), hit("200030", days[11])]);
+    assert_eq!(hits(&api.result(&run("D", 3, 150.0)).await), [hit("200010", days[14]), hit("200030", days[13]), hit("200020", days[12])], "200030은 11일(250%)보다 최신인 13일(150%)이 매칭일이다");
+
+    let weekly = api.result(&run("W", 1, 120.0)).await;
+    assert_eq!(weekly["excluded"], excluded(1, 0));
+    assert_eq!(hits(&weekly), [hit("200010", day(2026, 11, 2)), hit("200020", day(2026, 11, 2)), hit("200030", day(2026, 11, 2))]);
+    assert_eq!(hits(&api.result(&run("W", 1, 130.0)).await), [hit("200020", day(2026, 11, 2)), hit("200030", day(2026, 11, 2))], "200020은 이번 주 650 / 지난주 500 = 130%다");
+    assert_eq!(hits(&api.result(&run("W", 1, 130.01)).await), [hit("200030", day(2026, 11, 2))], "200030은 이번 주 740 / 지난주 500 = 148%다");
+
+    let monthly = api.result(&run("M", 1, 70.0)).await;
+    assert_eq!(monthly["excluded"], excluded(1, 0));
+    assert_eq!(hits(&monthly), [hit("200030", day(2026, 11, 1))], "200030은 11월 740 / 10월 1,000 = 74%다");
+    assert_eq!(hits(&api.result(&run("M", 1, 75.0)).await), Vec::<String>::new());
+}
+
 fn picks(result: &Value, code: &str) -> bool {
     result["rows"].as_array().unwrap().iter().any(|r| r["symbol"] == code)
 }
@@ -976,6 +1016,9 @@ async fn decimal_parameters_meet_their_exact_boundary_and_the_floats_beside_it_f
         ("거래량 50 → 55는 직전 1봉의 정확히 1.1배다", surge("D", 1, "volume", 1, 1.1), "200010", true),
         ("1.1 바로 위의 배수", surge("D", 1, "volume", 1, 1.1f64.next_up()), "200010", false),
         ("1.1 바로 아래의 배수", surge("D", 1, "volume", 1, 1.1f64.next_down()), "200010", true),
+        ("거래량 50 → 55는 직전 1봉의 정확히 110%다", volume_percent("D", 1, 110.0), "200010", true),
+        ("110% 바로 위", volume_percent("D", 1, 110.0f64.next_up()), "200010", false),
+        ("110% 바로 아래", volume_percent("D", 1, 110.0f64.next_down()), "200010", true),
         ("종가 106,200은 고가 112,500에서 정확히 5.6% 안이다", near_extreme("D", 1, "high", 1, 5.6), "200020", true),
         ("5.6% 바로 아래", near_extreme("D", 1, "high", 1, 5.6f64.next_down()), "200020", false),
         ("5.6% 바로 위", near_extreme("D", 1, "high", 1, 5.6f64.next_up()), "200020", true),
@@ -1058,6 +1101,7 @@ async fn needed_bars_of_each_line_decide_listed_too_short_once_even_across_perio
         ("등락률 back=5는 6칸", vec![change("D", 1, 5, Some(-100.0), None)], 2),
         ("거래 급증 n=4는 5칸", vec![surge("D", 1, "volume", 4, 1.0)], 1),
         ("거래 급증 n=5는 6칸", vec![surge("D", 1, "volume", 5, 1.0)], 2),
+        ("거래량 %는 2칸", vec![volume_percent("D", 1, 100.0)], 1),
         ("고점 거리 n=5는 5칸", vec![near_extreme("D", 1, "high", 5, 5.0)], 1),
         ("고점 거리 n=6은 6칸", vec![near_extreme("D", 1, "high", 6, 5.0)], 2),
         ("신저가 n=11은 11칸", vec![new_low("D", "low", 11, 1)], 3),

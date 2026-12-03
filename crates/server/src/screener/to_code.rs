@@ -79,6 +79,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::Change { .. } => "등락률",
         Condition::NearExtreme { .. } => "고가·저가 근접",
         Condition::Surge { .. } => "급증",
+        Condition::VolumePercent { .. } => "거래량 %",
         Condition::MaPosition { .. } => "이평 위치",
         Condition::MaAlignment { .. } => "이평 정배열·역배열",
         Condition::MaCross { .. } => "이평 교차",
@@ -102,6 +103,7 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::Change { period, .. }
         | Condition::NearExtreme { period, .. }
         | Condition::Surge { period, .. }
+        | Condition::VolumePercent { period, .. }
         | Condition::MaPosition { period, .. }
         | Condition::MaAlignment { period, .. }
         | Condition::MaCross { period, .. }
@@ -122,6 +124,7 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::Change { recent_bars, .. }
         | Condition::NearExtreme { recent_bars, .. }
         | Condition::Surge { recent_bars, .. }
+        | Condition::VolumePercent { recent_bars, .. }
         | Condition::MaPosition { recent_bars, .. }
         | Condition::MaAlignment { recent_bars, .. }
         | Condition::MaCross { recent_bars, .. }
@@ -157,6 +160,7 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
             };
             format!("{f} > 0 and {f} * {n} >= {} * shift(sum({f}, {n}), 1)", number(*times))
         }
+        Condition::VolumePercent { min_pct, .. } => format!("shift(volume, 1) > 0 and volume * 100 >= {} * shift(volume, 1)", number(*min_pct)),
         Condition::MaPosition { field, method, length, side, .. } => compare(price_field(*field), *side, &ma(*method, "close", *length)),
         Condition::MaAlignment { method, lengths, order, .. } => {
             let side = match order {
@@ -343,6 +347,7 @@ mod tests {
             ("저가 근접", vec![d("near_extreme", 2, json!({"extreme": "low", "n": 10, "withinPct": 5.0}))]),
             ("거래량 급증", vec![d("surge", 2, json!({"field": "volume", "n": 3, "times": 1.2}))]),
             ("거래대금 급증", vec![d("surge", 1, json!({"field": "traded_value", "n": 5, "times": 1.5}))]),
+            ("거래량 %", vec![d("volume_percent", 2, json!({"minPct": 150.0}))]),
             ("이평 위", vec![d("ma_position", 3, json!({"field": "close", "method": "sma", "length": 20, "side": "above"}))]),
             ("이평 아래", vec![d("ma_position", 1, json!({"field": "low", "method": "ema", "length": 10, "side": "below"}))]),
             ("정배열", vec![d("ma_alignment", 1, json!({"method": "ema", "lengths": [5, 20], "order": "bullish"}))]),
@@ -408,7 +413,7 @@ mod tests {
             }
         }
         assert!(differing.is_empty(), "{}", differing.join("\n\n"));
-        assert_eq!(kinds.len(), 14, "일봉으로 옮길 수 있는 조건 종류 14개를 모두 대조한다: {kinds:?}");
+        assert_eq!(kinds.len(), 15, "일봉으로 옮길 수 있는 조건 종류 15개를 모두 대조한다: {kinds:?}");
         assert!(nonempty >= cases().len() * 2 / 3, "고정 입력이 대부분의 조건에서 종목을 골라야 대조가 의미 있다: {nonempty}");
     }
 

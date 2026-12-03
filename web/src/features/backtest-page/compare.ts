@@ -122,6 +122,15 @@ function shown(key: MetricKey, m: BacktestMetrics, digits = 1): string {
   return v.toLocaleString("ko-KR");
 }
 
+function atShownPrecision(kind: Kind, v: number, digits = 1): number {
+  const at = (places: number, scale = 1) => Number((v * scale).toFixed(places)) / scale;
+  if (kind === "percent") return at(digits, 100);
+  if (kind === "ratio") return at(2);
+  if (kind === "won") return Math.round(v);
+  if (kind === "times" || kind === "bars") return at(1);
+  return v;
+}
+
 function difference(kind: Kind, key: MetricKey, a: number | null, b: number | null): string {
   if (!finite(a) || !finite(b)) return "—";
   const d = key === "mdd" ? a - b : b - a;
@@ -152,6 +161,28 @@ export function kpis(m: BacktestMetrics): Kpi[] {
     const value = metric.read(m);
     return { key, label: metric.kpiLabel ?? metric.label, text: shown(key, m, metric.digits), value, dir: directionOf(key, value) };
   });
+}
+
+export interface KpiChange {
+  text: string;
+  verdict: "better" | "worse" | null;
+}
+
+export function kpiChanges(before: BacktestMetrics, after: BacktestMetrics): Map<MetricKey, KpiChange> {
+  const changes = new Map<MetricKey, KpiChange>();
+  for (const key of KPI_KEYS) {
+    const metric = metricOf(key);
+    const x = metric.read(before);
+    const y = metric.read(after);
+    if (!finite(x) || !finite(y)) continue;
+    const from = atShownPrecision(metric.kind, x, metric.digits);
+    const to = atShownPrecision(metric.kind, y, metric.digits);
+    if (from === to) continue;
+    const verdict = metric.better === null ? null : (metric.better === "higher") === to > from ? "better" : "worse";
+    const shownRise = key === "mdd" ? to < from : to > from;
+    changes.set(key, { text: `${shownRise ? "▲" : "▼"} ${difference(metric.kind, key, from, to)}`, verdict });
+  }
+  return changes;
 }
 
 export function metricRows(a: BacktestMetrics, b: BacktestMetrics): Row[] {

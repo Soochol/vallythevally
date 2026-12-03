@@ -63,6 +63,7 @@ fn example(kind: &str) -> Value {
         "change" => json!({"kind": "change", "period": "D", "recentBars": 1, "back": 20, "minPct": 30.0, "maxPct": null}),
         "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
         "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
+        "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
         "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
         "ma_alignment" => json!({"kind": "ma_alignment", "period": "D", "recentBars": 1, "method": "ema", "lengths": [5, 20, 60, 120], "order": "bullish"}),
         "ma_cross" => json!({"kind": "ma_cross", "period": "D", "recentBars": 5, "method": "sma", "fast": 5, "slow": 20, "direction": "up"}),
@@ -81,8 +82,8 @@ fn with(mut condition: Value, key: &str, value: Value) -> Value {
     condition
 }
 
-const KINDS: [&str; 15] = [
-    "new_high", "new_low", "value_range", "change", "near_extreme", "surge", "ma_position", "ma_alignment", "ma_cross",
+const KINDS: [&str; 16] = [
+    "new_high", "new_low", "value_range", "change", "near_extreme", "surge", "volume_percent", "ma_position", "ma_alignment", "ma_cross",
     "rsi", "macd", "stochastic", "bollinger", "ichimoku", "market_cap",
 ];
 
@@ -218,6 +219,8 @@ async fn each_screen_rule_and_a_stale_revision_rejects_the_save() {
         ("유한하지 않은 수", changed("value_range", "max", json!(12_345.25)).replace("12345.25", "1e999"), 400, "bad_request"),
         ("모르는 극값", changed("near_extreme", "extreme", json!("close")), 400, "bad_request"),
         ("거래 급증의 가격 값", changed("surge", "field", json!("close")), 400, "bad_request"),
+        ("거래량 %의 minPct가 0", changed("volume_percent", "minPct", json!(0.0)), 400, "bad_request"),
+        ("거래량 %의 minPct가 음수", changed("volume_percent", "minPct", json!(-5.0)), 400, "bad_request"),
         ("이평 위치의 거래량 값", changed("ma_position", "field", json!("volume")), 400, "bad_request"),
         ("모르는 이평 방법", changed("ma_position", "method", json!("wma")), 400, "bad_request"),
         ("모르는 위치", changed("ma_position", "side", json!("on")), 400, "bad_request"),

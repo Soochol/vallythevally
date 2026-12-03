@@ -135,6 +135,10 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             let times = Allowed::Positive.decimal("times", times)?;
             line(period, recent_bars, Kind::Surge { field: surged(field), n, times })
         }
+        Condition::VolumePercent { period, recent_bars, min_pct } => {
+            let min_pct = Allowed::Positive.decimal("minPct", min_pct)?;
+            line(period, recent_bars, Kind::VolumePercent { min_pct })
+        }
         Condition::MaPosition { period, recent_bars, field, method, length, side } => {
             indicator_length("length", length)?;
             indicator(period, recent_bars, Indicator::ma_position(field, method, length, side))
@@ -236,6 +240,7 @@ mod tests {
             "change" => json!({"kind": "change", "period": "D", "recentBars": 1, "back": 20, "minPct": 30.0, "maxPct": null}),
             "near_extreme" => json!({"kind": "near_extreme", "period": "D", "recentBars": 1, "extreme": "high", "n": 200, "withinPct": 5.0}),
             "surge" => json!({"kind": "surge", "period": "D", "recentBars": 1, "field": "volume", "n": 20, "times": 3.0}),
+            "volume_percent" => json!({"kind": "volume_percent", "period": "D", "recentBars": 1, "minPct": 200.0}),
             "ma_position" => json!({"kind": "ma_position", "period": "D", "recentBars": 1, "field": "close", "method": "sma", "length": 20, "side": "above"}),
             "ma_alignment" => json!({"kind": "ma_alignment", "period": "D", "recentBars": 1, "method": "ema", "lengths": [5, 20, 60, 120], "order": "bullish"}),
             "ma_cross" => json!({"kind": "ma_cross", "period": "D", "recentBars": 5, "method": "sma", "fast": 5, "slow": 20, "direction": "up"}),
@@ -328,6 +333,10 @@ mod tests {
             (with("surge", "times", json!(0.5)), Ok(())),
             (with("surge", "times", json!(0.0)), refused("times는 0보다 큰 유한한 수여야 합니다: 0")),
             (with("surge", "times", json!(-3.0)), refused("times는 0보다 큰 유한한 수여야 합니다: -3")),
+            (example("volume_percent"), Ok(())),
+            (with("volume_percent", "minPct", json!(0.5)), Ok(())),
+            (with("volume_percent", "minPct", json!(0.0)), refused("minPct는 0보다 큰 유한한 수여야 합니다: 0")),
+            (with("volume_percent", "minPct", json!(-10.0)), refused("minPct는 0보다 큰 유한한 수여야 합니다: -10")),
         ];
         for (condition, expected) in cases {
             assert_eq!(judged(condition.clone()), expected, "{condition}");
@@ -423,12 +432,15 @@ mod tests {
         let recent_bars = RecentBars::try_from(1).unwrap();
         let screen_with = |condition| Screen { id: "S1".to_owned(), name: "기본".to_owned(), markets: vec![], exclude: vec![], conditions: vec![condition] };
         let surge = |times| Condition::Surge { period: ScreenPeriod::Day, recent_bars, field: SurgeField::Volume, n: 20, times };
+        let volume_percent = |min_pct| Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars, min_pct };
         let bollinger = |k| Condition::Bollinger { period: ScreenPeriod::Day, recent_bars, length: 20, k, test: crate::api::BollingerTest::Outside { side: Side::Above } };
         let near_extreme = |within_pct| Condition::NearExtreme { period: ScreenPeriod::Day, recent_bars, extreme: Extreme::High, n: 5, within_pct };
         let range = |min| Condition::MarketCap { min: Bound(Some(min)), max: Bound(None) };
         let cases = [
             (surge(f64::NAN), "times는 0보다 큰 유한한 수여야 합니다: NaN"),
             (surge(f64::INFINITY), "times는 0보다 큰 유한한 수여야 합니다: inf"),
+            (volume_percent(f64::NAN), "minPct는 0보다 큰 유한한 수여야 합니다: NaN"),
+            (volume_percent(f64::INFINITY), "minPct는 0보다 큰 유한한 수여야 합니다: inf"),
             (bollinger(f64::INFINITY), "k는 0보다 큰 유한한 수여야 합니다: inf"),
             (near_extreme(f64::NAN), "withinPct는 0~100인 수여야 합니다: NaN"),
             (range(f64::INFINITY), "min는 0 이상의 유한한 수여야 합니다: inf"),

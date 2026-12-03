@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type UIEvent } from "react";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
+import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
 import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
-import { highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, type Located, type PeriodCode } from "./codeText";
+import { formatNumber, highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, type Located, type PeriodCode } from "./codeText";
 import { accept, caretPosition, nameAt, prefixAt } from "./completion";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
@@ -12,21 +13,23 @@ import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves
 import { DEFAULT_VIEW, reasonCounts, tradeKey, viewTrades, type TradeView } from "./trades";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
+import { TradeDiagnostics } from "./TradeDiagnostics";
+import { tradeAt } from "./diagnostics";
 import { claimIncoming } from "./fromScreen";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { kpis, metricRows, type Pinned } from "./compare";
+import { kpiChanges, kpis, metricRows, type Pinned } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf } from "./drawer";
-import { useBacktestRun } from "./useBacktestRun";
+import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
-import { BADGE_LABEL, checksOf, GUIDE_STEPS, PARAMS_IN_STRIP, WIDE_MIN, readGuideDone, readLayout, writeGuideDone, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { BADGE_LABEL, checksOf, GUIDE_STEPS, PARAMS_IN_STRIP, readAutoRun, RUN_LIMIT_MS, WIDE_MIN, writeAutoRun, readGuideDone, readLayout, writeGuideDone, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
 import { FirstGuide, KeySheet, TemplateGallery, TrustButton, TrustDialog } from "./Guides";
@@ -227,8 +230,45 @@ function Diagnostics({ diagnostics }: { diagnostics: ReadonlyArray<Pick<Backtest
   );
 }
 
-function ParamStrip({ located, current, onSet }: { located: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
+function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { name: string; value: number; low: number; high: number; step: number; disabled: boolean; onCommit: (value: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (text: string | null) => {
+    const typed = Number(text);
+    if (text === null || text.trim() === "" || !Number.isFinite(typed)) return;
+    const next = Math.min(high, Math.max(low, typed));
+    if (next !== value) onCommit(next);
+  };
+  return (
+    <input
+      type="number"
+      className="bt-param-input bt-num"
+      aria-label={`${name} 값`}
+      min={low}
+      max={high}
+      step={step}
+      value={draft ?? formatNumber(value)}
+      disabled={disabled}
+      onFocus={() => setDraft(formatNumber(value))}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        commit(draft);
+        setDraft(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit(draft);
+          setDraft(null);
+        } else if (event.key === "Escape") setDraft(null);
+      }}
+    />
+  );
+}
+
+function ParamStrip({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
   const [open, setOpen] = useState(false);
+  const keyOf = (param: Located["params"][number]) => `${param.id}|${param.name ?? ""}|${param.low}|${param.high}`;
+  const defaults = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
   if (!located || located.params.length === 0) return <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
   const hidden = located.params.length - PARAMS_IN_STRIP;
   const shown = open ? located.params : located.params.slice(0, PARAMS_IN_STRIP);
@@ -242,21 +282,24 @@ function ParamStrip({ located, current, onSet }: { located: Located | null; curr
       {shown.map((param) => {
         const name = param.label ?? param.name ?? `param ${param.id + 1}`;
         const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
+        const initial = defaults.get(keyOf(param)) ?? param.value;
         return (
-          <label key={param.id} className="bt-param">
+          <div key={param.id} className="bt-param">
             <span className="bt-param-name">{name}</span>
             <input
               type="range"
               aria-label={name}
+              title={`두 번 누르면 처음 값 ${formatNumber(initial)}으로`}
               min={param.low}
               max={param.high}
               step={step}
               value={param.value}
               disabled={!current}
               onChange={(event) => onSet(param.id, Number(event.target.value))}
+              onDoubleClick={() => onSet(param.id, initial)}
             />
-            <output className="bt-num">{param.value}</output>
-          </label>
+            <ParamNumber name={name} value={param.value} low={param.low} high={param.high} step={step} disabled={!current} onCommit={(value) => onSet(param.id, value)} />
+          </div>
         );
       })}
     </div>
@@ -276,8 +319,9 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
   );
 }
 
-function Kpis({ result }: { result: BacktestResult }) {
+function Kpis({ result, base }: { result: BacktestResult; base: BacktestMetrics | null }) {
   const items = kpis(result.metrics);
+  const changes = base ? kpiChanges(base, result.metrics) : null;
   return (
     <dl className="bt-kpis">
       {items.map((item) => (
@@ -286,6 +330,11 @@ function Kpis({ result }: { result: BacktestResult }) {
           <dd className="bt-num" data-dir={item.dir}>
             {item.text}
           </dd>
+          {changes?.get(item.key) && (
+            <span className="bt-kpi-change bt-num" data-verdict={changes.get(item.key)!.verdict ?? undefined} aria-label={`조절 전보다 ${changes.get(item.key)!.text}`}>
+              {changes.get(item.key)!.text}
+            </span>
+          )}
         </div>
       ))}
     </dl>
@@ -346,14 +395,13 @@ function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: Bac
 }
 
 
-function Status({ phase, result, cached, failure }: { phase: string; result: BacktestResult | null; cached: boolean; failure: string | null }) {
+function Status({ phase, result, failure }: { phase: string; result: BacktestResult | null; failure: string | null }) {
   if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
-  if (!result) return <p className="bt-muted" role="status">{phase === "running" ? "계산 중…" : "코드를 고치면 바로 다시 계산합니다."}</p>;
+  if (!result) return <p className="bt-muted" role="status">코드를 고치면 바로 다시 계산합니다.</p>;
   return (
     <>
     <p className="bt-muted bt-num" role="status" data-phase={phase}>
-      {phase === "running" ? "다시 계산 중… · " : ""}
-      {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"} · {cached ? "캐시" : `${result.elapsedMs}ms`}
+      {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"}
       {result.survivorsOnly && (
         <span className="bt-survivors" title="상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.">
           {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
@@ -370,6 +418,94 @@ function Status({ phase, result, cached, failure }: { phase: string; result: Bac
       </ul>
     )}
     </>
+  );
+}
+
+interface RunView {
+  phase: RunPhase;
+  result: BacktestResult | null;
+  cached: boolean;
+  pending: boolean;
+  cancelled: boolean;
+  startedAt: number | null;
+}
+
+function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView; auto: boolean; minute: boolean; onAuto: (auto: boolean) => void; onRun: () => void; onCancel: () => void }) {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (run.phase !== "running") return;
+    const timer = window.setInterval(() => setNow(performance.now()), 200);
+    return () => window.clearInterval(timer);
+  }, [run.phase]);
+  const elapsed = run.phase === "running" && run.startedAt !== null ? Math.max(0, now - run.startedAt) : 0;
+  const state = run.phase === "running" ? "running" : run.cancelled ? "cancelled" : run.pending ? (auto ? "waiting" : "manual") : run.phase === "invalid" ? "invalid" : run.phase === "failed" ? "failed" : run.result ? (run.cached ? "cached" : "done") : "idle";
+  const text = {
+    running: "계산 중",
+    invalid: "코드 오류",
+    failed: "실패",
+    waiting: "곧 계산",
+    manual: "고친 코드 계산 전",
+    cancelled: "취소함 · Ctrl+Enter로 다시",
+    cached: "캐시",
+    done: `완료 · ${run.result?.elapsedMs.toLocaleString("ko-KR") ?? 0}ms`,
+    idle: "대기",
+  }[state];
+  return (
+    <div className="bt-run" role="group" aria-label="실행">
+      {!minute && (
+        <div className="bt-segment bt-run-mode" role="group" aria-label="실행 방식" title="수동이면 Ctrl+Enter나 계산 단추로만 계산합니다">
+          <button type="button" aria-pressed={auto} onClick={() => onAuto(true)}>
+            자동
+          </button>
+          <button type="button" aria-pressed={!auto} onClick={() => onAuto(false)}>
+            수동
+          </button>
+        </div>
+      )}
+      <span className="bt-run-pill bt-num" role="status" data-state={state}>
+        {text}
+        {elapsed > 1000 && <span className="bt-run-bar" aria-hidden="true" style={{ width: `${Math.min(100, (elapsed / RUN_LIMIT_MS) * 100).toFixed(1)}%` }} />}
+      </span>
+      {state === "running" && elapsed > 1000 && (
+        <button type="button" className="bt-tool" onClick={onCancel}>
+          취소
+        </button>
+      )}
+      {!minute && (!auto || state === "cancelled") && state !== "running" && (
+        <button type="button" className="bt-tool" onClick={onRun} title="Ctrl+Enter">
+          계산
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SpanPicker({ located, current, today, onSet }: { located: Located | null; current: boolean; today: string; onSet: (start: string | null) => void }) {
+  const start = startIn(located);
+  const preset = SPANS.find(({ years }) => startFor(years, today) === start);
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const custom = (located !== null && pickingFor === located.source) || preset === undefined;
+  return (
+    <div className="bt-span" role="group" aria-label="기간">
+      <select
+        aria-label="기간 고르기"
+        value={custom ? "custom" : preset.label}
+        disabled={!current}
+        onChange={(event) => {
+          const chosen = SPANS.find(({ label }) => label === event.target.value);
+          setPickingFor(chosen === undefined ? (located?.source ?? null) : null);
+          if (chosen) onSet(startFor(chosen.years, today));
+        }}
+      >
+        {SPANS.map(({ label }) => (
+          <option key={label} value={label}>
+            {label}
+          </option>
+        ))}
+        <option value="custom">직접</option>
+      </select>
+      {custom && <input type="date" className="bt-span-date" aria-label="시작일 직접" value={start ?? ""} max={today} disabled={!current} onChange={(event) => onSet(event.target.value || null)} />}
+    </div>
   );
 }
 
@@ -404,6 +540,7 @@ export function BacktestPage() {
   const [history, setHistory] = useState<string[]>(() => (fresh ? [claim.previous] : []));
   const replace = (next: string) => {
     if (next === source) return;
+    forgetTuning();
     setHistory((h) => [...h, source].slice(-HISTORY));
     setSource(next);
   };
@@ -411,13 +548,16 @@ export function BacktestPage() {
     const previous = history.at(-1);
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, -1));
+    forgetTuning();
     setSource(previous);
   };
   const service = useLanguageService();
   const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
   const strategyInfo = analysis?.ok ? analysis.strategy : null;
   const minute = strategyInfo?.minute ?? false;
-  const server = useBacktestRun(source, !minute);
+  const [auto, setAuto] = useState(readAutoRun);
+  useEffect(() => writeAutoRun(auto), [auto]);
+  const server = useBacktestRun(source, !minute, auto);
   const [codesText, setCodesText] = useState(readMinuteCodes);
   useEffect(() => writeMinuteCodes(codesText), [codesText]);
   const plan = useMemo(() => (minute && strategyInfo ? planMinute(strategyInfo.period, parseCodes(codesText), strategyInfo.start, strategyInfo.end, kstToday(Date.now())) : null), [minute, strategyInfo, codesText]);
@@ -436,12 +576,37 @@ export function BacktestPage() {
     return name && service ? service.describe(source, name) : null;
   }, [completion, source, caret, service]);
   const current = run.located !== null && run.located.source === source;
+  const [tunedFrom, setTunedFrom] = useState<{ metrics: BacktestMetrics | null; located: Located } | null>(null);
+  const kpiBase = tunedFrom?.metrics ?? null;
+  const forgetTuning = () => setTunedFrom(null);
+  const [pickNote, setPickNote] = useState<{ result: BacktestResult; text: string } | null>(null);
+  const pickFromChart = (shown: BacktestResult, index: number) => {
+    const { code, entryDate } = tradeAt(shown.columns, index);
+    const reason = shown.columns.reasons[shown.columns.reason[index]!];
+    const trade = shown.trades.find((t) => t.code === code && t.entryDate === entryDate && t.reason === reason && t.barsHeld === shown.columns.barsHeld[index] && t.returnPct !== null && Math.abs(t.returnPct - shown.columns.returnPct[index]!) <= 0.006);
+    if (!trade) {
+      setPickNote({ result: shown, text: `${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.` });
+      return;
+    }
+    setPickNote(null);
+    if (!inMonth(trade, monthOf(focus))) setFocus(ALL);
+    setTradeView((view) => (view.reason === null ? view : { ...view, reason: null }));
+    select(trade);
+    setResultTab("trades");
+  };
   const edit = (next: Located) => {
+    forgetTuning();
+    run.adopt(next);
+    setSource(next.source);
+  };
+  const tune = (next: Located) => {
+    const settled = run.result !== null && run.resultSource === source && run.located?.source === source;
+    if (!tunedFrom && settled) setTunedFrom({ metrics: run.result!.metrics, located: run.located! });
     run.adopt(next);
     setSource(next.source);
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
-  const stale = run.phase === "invalid" && run.result !== null;
+  const stale = run.phase === "invalid" && run.result !== null && (minute || !server.pending);
   const { selected, select } = useTradeSelection(run.result);
   const [pinned, setPinned] = useState<Pinned | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
@@ -480,6 +645,7 @@ export function BacktestPage() {
   const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
   const saver = useRef<(() => void) | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
+  const [tradeView, setTradeView] = useState<TradeView>(DEFAULT_VIEW);
   const goGuide = (step: number) => {
     setGuideStep(step);
     if (GUIDE_STEPS[step]?.target === "code") {
@@ -565,8 +731,13 @@ export function BacktestPage() {
             </button>
             <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} onRunning={setDrawerRunning} saver={saver} />
             <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
+            <SpanPicker located={run.located} current={current} today={kstToday(Date.now())} onSet={(start) => run.located && edit(setStart(run.located, start))} />
             <div className="bt-command-status">
-              <Status phase={run.phase} result={run.result} cached={run.cached} failure={run.failure} />
+              <RunPill run={minute ? { phase: run.phase, result: run.result, cached: false, pending: false, cancelled: false, startedAt: null } : server} auto={auto} minute={minute} onAuto={(next) => {
+                  setAuto(next);
+                  if (next && server.pending && server.phase !== "running") server.runNow();
+                }} onRun={server.runNow} onCancel={server.cancel} />
+              <Status phase={run.phase} result={run.result} failure={minute || !server.pending ? run.failure : null} />
             </div>
             {checks && <TrustButton checks={checks} onOpen={() => setDialog("trust")} />}
             <button type="button" className="bt-tool" aria-label="단축키" title="단축키 (?)" onClick={() => setDialog("keys")}>
@@ -586,7 +757,10 @@ export function BacktestPage() {
               <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
               <CodeEditor
                 source={source}
-                onChange={setSource}
+                onChange={(text) => {
+                  forgetTuning();
+                  setSource(text);
+                }}
                 diagnostics={diagnostics}
                 service={service}
                 onCaret={setCaret}
@@ -617,7 +791,7 @@ export function BacktestPage() {
               <div className="bt-result-head" ref={head}>
                 {result && (
                   <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
-                    <Kpis result={result} />
+                    <Kpis result={result} base={kpiBase} />
                     <div className="bt-pin-actions">
                       <button type="button" className="bt-tool" aria-controls="bt-result-panel-analysis" onClick={() => setResultTab("analysis")}>
                         지표 더 보기
@@ -629,7 +803,7 @@ export function BacktestPage() {
                   </div>
                 )}
                 {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
-                <ParamStrip located={run.located} current={current} onSet={(id, value) => run.located && edit(setParamValue(run.located, id, value))} />
+                <ParamStrip located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
               </div>
               <div className="bt-result-body">
                 {stale && (
@@ -651,10 +825,22 @@ export function BacktestPage() {
                     )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} /> : <Waiting minute={minute} />}
+                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} view={tradeView} onView={setTradeView} /> : <Waiting minute={minute} />}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? <MetricSheet metrics={result.metrics} benchmark={result.benchmark} /> : <Waiting minute={minute} />}
+                    {result ? (
+                      <>
+                        <TradeDiagnostics columns={result.columns} onPick={(index) => pickFromChart(result, index)} />
+                        {pickNote?.result === result && (
+                          <p className="bt-banner bt-banner-info" role="status">
+                            {pickNote.text}
+                          </p>
+                        )}
+                        <MetricSheet metrics={result.metrics} benchmark={result.benchmark} />
+                      </>
+                    ) : (
+                      <Waiting minute={minute} />
+                    )}
                   </TabPanel>
                   <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
                     {plan && (
@@ -694,7 +880,7 @@ export function BacktestPage() {
       </div>
       {dialog === "templates" && (
         <TemplateGallery
-          busy={drawerRunning || (!minute && server.pending)}
+          busy={drawerRunning || (!minute && (server.phase === "running" || (auto && server.pending && !server.cancelled)))}
           generation={minute ? null : (run.result?.generation ?? null)}
           onPick={(template) => {
             replace(template.source);
@@ -725,16 +911,15 @@ function Waiting({ minute }: { minute: boolean }) {
   return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
-function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null> }) {
+function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, view: chosen, onView }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; view: TradeView; onView: (view: TradeView) => void }) {
   const noParams = useMemo(() => [], []);
-  const [view, setView] = useState<TradeView>(DEFAULT_VIEW);
   const counts = useMemo(() => reasonCounts(result.trades.filter((t) => inMonth(t, month))), [result.trades, month]);
-  if (view.reason !== null && !counts.some((c) => c.key === view.reason)) setView({ ...view, reason: null });
+  const view = useMemo(() => (chosen.reason !== null && !counts.some((c) => c.key === chosen.reason) ? { ...chosen, reason: null } : chosen), [chosen, counts]);
   const listed = useMemo(() => viewTrades(result.trades, month, view), [result.trades, month, view]);
   const shown = selected && listed.some((t) => tradeKey(t) === tradeKey(selected)) ? selected : null;
   return (
     <>
-      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={setView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} stepper={stepper} />
+      <TradesTable result={result} listed={listed} counts={counts} view={view} onView={onView} selected={shown} onSelect={onSelect} month={month} onClearMonth={onClearMonth} stepper={stepper} />
       {!minute && (shown && source !== null ? <TracePanel source={source} params={noParams} trade={shown} trades={result.trades} /> : <p className="bt-muted bt-trace-empty">거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.</p>)}
     </>
   );

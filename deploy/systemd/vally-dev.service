@@ -24,6 +24,7 @@ ExecStart=%h/apps/vallythevally-dev/target/release/vally-server
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=60
+LimitNOFILE=65536
 
 [Install]
 WantedBy=default.target

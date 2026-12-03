@@ -49,6 +49,26 @@ export function readLayout(): Layout {
   }
 }
 
+const RUN_KEY = "vally.backtest.run";
+
+export function readAutoRun(): boolean {
+  try {
+    return window.localStorage.getItem(RUN_KEY) !== "manual";
+  } catch {
+    return true;
+  }
+}
+
+export function writeAutoRun(auto: boolean) {
+  try {
+    window.localStorage.setItem(RUN_KEY, auto ? "auto" : "manual");
+  } catch {
+    return;
+  }
+}
+
+export const RUN_LIMIT_MS = 10_000;
+
 const GUIDE_KEY = "vally.backtest.guide";
 
 export type GuideTarget = "code" | "params" | "tabs";
