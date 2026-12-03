@@ -398,6 +398,38 @@ test("상한가에 매도 호가가 정말 없으면 매도 쪽이 비고 매수
   await expect(ladderRows(page).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveCount(10);
 });
 
+test("정규장 마감처럼 매도·매수가 모두 빈 실시간 호가가 와도 직전 10호가를 증감 0으로 유지하고 이후 새 호가가 오면 교체한다", async ({ page, scenario }) => {
+  await open(page, scenario, 70_000);
+  const bookSub = await subOf(scenario, "book");
+  const asks = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 + 100 * i, 10 + i]);
+  const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
+  const updatedAsks: [number, number][] = asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]);
+  const updatedBids: [number, number][] = bids.map(([price, qty], i) => [price, i === 0 ? qty - 10 : qty]);
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: 2 } });
+  await expect(page.locator(".mw-qty-change")).toHaveCount(2);
+  const shown = await ladderRows(page).locator(".mw-qty-value").allTextContents();
+
+  scenario.live.emit({
+    type: "feed_book",
+    sub: bookSub,
+    book: { t: 3, asks: Array<null>(10).fill(null), bids: Array<null>(10).fill(null), totalAskQty: 0, totalBidQty: 0, expected: null },
+  });
+  await expect(page.locator(".mw-qty-change")).toHaveCount(0);
+  await expect(ladderRows(page).locator(".mw-qty-value")).toHaveText(shown);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("1,020");
+  await expect(page.getByTestId("book-total-bid")).toHaveText("2,990");
+
+  const nxtAsks = Array.from({ length: 10 }, (_, i): [number, number] => [70_200 + 100 * i, 50 + i]);
+  const nxtBids = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 - 100 * i, 60 + i]);
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(nxtAsks, nxtBids, [545, 645]), t: 4 } });
+  await expect(page.getByTestId("book-total-ask")).toHaveText("545");
+  await expect(page.getByTestId("book-total-bid")).toHaveText("645");
+  await expect(ladderRows(page).nth(9).locator(".mw-px-num")).toHaveText("70,200");
+  await expect(ladderRows(page).nth(9).locator(".mw-qty[data-side=ask] .mw-qty-value")).toHaveText("50");
+  await expect(ladderRows(page).nth(10).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("60");
+});
+
 test("사다리 스무 행의 높이가 같고 가격 칸의 왼쪽 x가 현재가 행을 포함해 모두 같다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   await expect(page.locator(".mw-lr[data-current]")).toHaveCount(1);
@@ -1102,6 +1134,27 @@ test.describe("동시호가 예상체결", () => {
       await expect(info(page, "예상체결가").locator("b")).toHaveText("70,000");
       await expect(info(page, "예상체결량").locator("b")).toHaveText("510");
     });
+
+    test("NXT 동시호가 전환 구간에 양쪽 빈 실시간 호가와 새 예상체결이 오면 직전 호가를 유지하고 예상체결을 갱신한다", async ({ page, scenario }) => {
+      nxtTraded(scenario, true);
+      await open(page, scenario, 70000);
+      const bookSub = await subOf(scenario, "book");
+      const asks: [number, number][] = [[70_100, 50], [70_200, 60], [70_300, 70]];
+      const bids: [number, number][] = [[70_000, 80], [69_900, 90], [69_800, 100]];
+      scenario.live.emit({ type: "feed_book", sub: bookSub, book: frame(scenario, asks, bids, EXPECTED) });
+      await expect(info(page, "예상체결가").locator("b")).toHaveText("70,000");
+      await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(6);
+
+      scenario.live.emit({
+        type: "feed_book",
+        sub: bookSub,
+        book: { t: scenario.now / 1000 + 1, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 70_100, qty: 420 } },
+      });
+      await expect(info(page, "예상체결가").locator("b")).toHaveText("70,100");
+      await expect(info(page, "예상체결량").locator("b")).toHaveText("420");
+      await expect(ladderRows(page).locator(".mw-px-num")).toHaveText(["70,300", "70,200", "70,100", "70,000", "69,900", "69,800"]);
+      await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(6);
+    });
   });
 });
 
@@ -1460,6 +1513,33 @@ test("작업 영역으로 돌아오면 호가 스냅샷을 다시 받는 동안 
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(book(page).getByRole("status", { name: "호가 불러오는 중" })).toHaveCount(0);
   expect(await ladderRows(page).count()).toBe(20);
+});
+
+test("작업 영역으로 돌아와 재조회한 스냅샷이 양쪽 모두 비어 있어도 직전 호가와 총잔량을 유지한다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  const asks = Array.from({ length: 10 }, (_, i): [number, number] => [70_100 + 100 * i, 10 + i]);
+  const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
+  const updatedAsks: [number, number][] = asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]);
+  const updatedBids: [number, number][] = bids.map(([price, qty], i) => [price, i === 0 ? qty - 10 : qty]);
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf(updatedAsks, updatedBids, [1_020, 2_990]), t: 2 } });
+  await expect(page.locator(".mw-qty-change")).toHaveCount(2);
+  const shown = await ladderRows(page).locator(".mw-qty-value").allTextContents();
+
+  await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
+  await expect(book(page)).toBeHidden();
+  const refetch = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
+  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await refetch.received;
+  refetch.reply({
+    body: { ...snapshotOf(70000), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 },
+  });
+  await expect(book(page)).toBeVisible();
+  await expect(page.locator(".mw-qty-change")).toHaveCount(0);
+  await expect(ladderRows(page).locator(".mw-qty-value")).toHaveText(shown);
+  await expect(page.getByTestId("book-total-ask")).toHaveText("1,020");
+  await expect(page.getByTestId("book-total-bid")).toHaveText("2,990");
 });
 
 test("거래소를 바꿨다 돌아오면 스냅샷 응답 전까지 앞 거래소 화면을 다시 보이지 않는다", async ({ page, scenario }) => {

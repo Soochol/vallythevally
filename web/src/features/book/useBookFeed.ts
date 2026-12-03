@@ -10,7 +10,7 @@ import { useFrameFold } from "../../lib/useFrameFold";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../trades/tape";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, type AfterHoursState, type BookState } from "./bookModel";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, retainBookLevels, type AfterHoursState, type BookState } from "./bookModel";
 
 export interface BookFeed {
   readonly book: BookState;
@@ -95,7 +95,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
   if (lastShown.current !== null && (lastShown.current.code !== code || lastShown.current.venue !== venue)) lastShown.current = null;
   const previous = lastShown.current;
   const keepPrevious = freshBook.phase === "empty" && !snapshot.isError && previous !== null;
-  const book = keepPrevious ? previous.book : freshBook;
+  const book = keepPrevious ? previous.book : retainBookLevels(previous?.book ?? EMPTY_BOOK, freshBook);
   const afterHours = keepPrevious ? previous.afterHours : freshAfterHours;
   if (book.phase !== "empty") lastShown.current = { code, venue, book, afterHours };
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;

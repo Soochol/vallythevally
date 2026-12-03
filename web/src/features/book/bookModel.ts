@@ -49,19 +49,42 @@ function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): U
   return kstMidnight + hours * 3600 + minutes * 60 + seconds - KST_OFFSET_SECONDS;
 }
 
+function hasLevels(view: BookView): boolean {
+  return view.asks.length > 0 || view.bids.length > 0;
+}
+
+function retainPreviousLevels(previous: BookView, next: BookView): BookView {
+  if (hasLevels(next) || !hasLevels(previous)) return next;
+  return {
+    t: next.t,
+    asks: withChange(null, previous.asks),
+    bids: withChange(null, previous.bids),
+    totalAsk: previous.totalAsk,
+    totalBid: previous.totalBid,
+    expected: next.expected,
+  };
+}
+
+export function retainBookLevels(previous: BookState, next: BookState): BookState {
+  if (previous.phase === "empty" || next.phase === "empty") return next;
+  const view = retainPreviousLevels(previous.view, next.view);
+  return view === next.view ? next : { phase: next.phase, view };
+}
+
 export function acceptSnapshot(state: BookState, book: OrderBook, fetchedAt: UnixSeconds | null = null): BookState {
   if (state.phase === "live") return state;
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
+  const next: BookView = {
+    asks: withChange(null, book.asks),
+    bids: withChange(null, book.bids),
+    totalAsk: book.totalAskQuantity,
+    totalBid: book.totalBidQuantity,
+    expected,
+    t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
+  };
   return {
     phase: "snapshot",
-    view: {
-      asks: withChange(null, book.asks),
-      bids: withChange(null, book.bids),
-      totalAsk: book.totalAskQuantity,
-      totalBid: book.totalBidQuantity,
-      expected,
-      t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
-    },
+    view: state.phase === "snapshot" ? retainPreviousLevels(state.view, next) : next,
   };
 }
 
@@ -79,17 +102,18 @@ function keepingBlankedDepths(previous: readonly RawLevel[] | null, frame: FeedB
 }
 
 export function acceptLive(state: BookState, book: FeedBook): BookState {
-  const previous = state.phase === "live" ? state.view : null;
+  const previousLive = state.phase === "live" ? state.view : null;
+  const next: BookView = {
+    t: book.t,
+    asks: withChange(previousLive?.asks ?? null, keepingBlankedDepths(previousLive?.asks ?? null, book.asks, 1)),
+    bids: withChange(previousLive?.bids ?? null, keepingBlankedDepths(previousLive?.bids ?? null, book.bids, -1)),
+    totalAsk: book.totalAskQty,
+    totalBid: book.totalBidQty,
+    expected: book.expected,
+  };
   return {
     phase: "live",
-    view: {
-      t: book.t,
-      asks: withChange(previous?.asks ?? null, keepingBlankedDepths(previous?.asks ?? null, book.asks, 1)),
-      bids: withChange(previous?.bids ?? null, keepingBlankedDepths(previous?.bids ?? null, book.bids, -1)),
-      totalAsk: book.totalAskQty,
-      totalBid: book.totalBidQty,
-      expected: book.expected,
-    },
+    view: state.phase === "empty" ? next : retainPreviousLevels(state.view, next),
   };
 }
 
