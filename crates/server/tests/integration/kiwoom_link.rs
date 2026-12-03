@@ -1240,3 +1240,32 @@ async fn reconnecting_or_replacing_a_key_clears_a_stopped_path_without_restart()
     assert_eq!(server.connect(false).await, LinkState::Connected, "키 교체 뒤 연결하면 멈춘 경로가 풀린다");
     server.stop().await;
 }
+
+#[tokio::test]
+async fn a_connect_waiting_in_issue_interval_wakes_immediately_when_an_in_flight_issue_succeeds() {
+    let fake = ScriptedTransport::new();
+    let held = fake.hold("발급 중 토큰", |call| call.api_id == "au10001");
+    let env = env();
+    let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", AT_TEN)]);
+    server.addr().await;
+    let first = tokio::spawn({
+        let link = server.link();
+        async move { link.connect(false).await }
+    });
+    held.arrived().await;
+    server.link().disconnect();
+
+    let second = tokio::spawn({
+        let link = server.link();
+        async move { link.connect(false).await }
+    });
+    assert!(is_issue_interval_wait(&server.wait_for_state(is_issue_interval_wait).await));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    held.release();
+    first.await.unwrap();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), second).await.expect("토큰이 발급되면 10분 대기 없이 바로 깨어난다").unwrap();
+    assert_eq!(outcome, LinkState::Connected);
+    assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
+    server.stop().await;
+}

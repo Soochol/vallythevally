@@ -114,7 +114,7 @@ impl AuthInner {
             (same, (!same).then(|| st.file.clone()).flatten())
         };
         let loaded = file.and_then(|f| read_state(&f, Some(&next.id)).ok());
-        let records = {
+        let (has_token, records) = {
             let mut st = self.lock();
             let same_key = same_key && st.credentials.as_ref().is_some_and(|c| c.id == next.id);
             if !same_key {
@@ -136,13 +136,18 @@ impl AuthInner {
             if released_block {
                 st.auth_block = None;
             }
-            if !same_key || released_block || st.disconnected {
+            let has_token = st.issued.is_some();
+            let records = if !same_key || released_block || st.disconnected {
                 st.disconnected = false;
                 st.records()
             } else {
                 None
-            }
+            };
+            (has_token, records)
         };
+        if has_token {
+            self.notify_token_update();
+        }
         if let Err(e) = Self::save_records_payload(records) {
             tracing::warn!(error = %e, "키를 저장하면서 새 앱키의 기록을 파일에 쓰지 못했습니다");
         }
@@ -201,8 +206,9 @@ impl AuthInner {
         };
         match read_state(&file, credential.as_deref()) {
             Ok(restored) => {
-                let halt = {
+                let (has_token, halt) = {
                     let mut st = self.lock();
+                    let has_token = restored.issued.is_some();
                     st.issued = restored.issued;
                     st.issued_count = restored.issued_count;
                     st.last_request_at = restored.last_request_at;
@@ -210,9 +216,12 @@ impl AuthInner {
                     st.disconnected = restored.disconnected;
                     st.auth_block = restored.auth_block;
                     st.record_epoch = st.record_epoch.wrapping_add(1);
-                    restored_halt(&st)
+                    (has_token, restored_halt(&st))
                 };
                 self.halted.send_replace(halt);
+                if has_token {
+                    self.notify_token_update();
+                }
                 Ok(())
             }
             Err(e) => {
@@ -304,6 +313,7 @@ impl AuthInner {
         if let Err(e) = Self::save_token_payload(token) {
             tracing::error!(error = %e, "받은 토큰을 파일에 쓰지 못했습니다. 다시 켜면 발급 간격이 지난 뒤 새로 받습니다");
         }
+        self.notify_token_update();
         Ok(generation)
     }
 }

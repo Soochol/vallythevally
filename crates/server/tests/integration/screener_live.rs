@@ -14,7 +14,6 @@ use server::app::{Adapters, StreamSource};
 use server::clock::kst;
 use server::config::Config;
 use server::http::AppState;
-use server::kiwoom::rest::Access;
 use server::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider};
 use server::screener::period::MinutePeriod;
 use server::shared_data::{DataKind, Header, MICRO_LIVE_FORMAT_VERSION, MicroLiveRow, MicroLiveSnapshot, MinuteBar, MinuteInstrument, MinuteVenue, SnapshotBody, SnapshotRow, write_micro_live, write_snapshot};
@@ -171,7 +170,6 @@ impl LiveSite {
             .await
             .unwrap_or_else(|_| panic!("서버가 시작하지 못했다"));
         let server::app::Started { state, router, listener, public } = started;
-        state.rest.set_access(Access::Open);
         let public = public.expect("공개 설정이 있다");
         let operator_host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
         let mut tasks = Vec::new();
@@ -623,7 +621,6 @@ async fn local_live_reuses_summary_batch_within_60s_and_all_day_when_closed() {
         .await
         .unwrap();
     let server::app::Started { state, router, listener, .. } = started;
-    state.rest.set_access(Access::Open);
     let host = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
     state.link.connect(false).await;
 

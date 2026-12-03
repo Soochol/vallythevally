@@ -326,3 +326,78 @@ async fn disconnect_by_user_persists_even_when_non_auth_blocked_or_8050_halt_rac
     assert!(reopened2.kept_disconnected());
     assert!(reopened2.halted().is_some_and(|halt| halt.is_8050()));
 }
+
+#[tokio::test]
+async fn wait_until_usable_wakes_on_issue_rebind_replace_and_recheck() {
+    let t0 = kst(d(9), 9, 0, 0);
+    let clock = crate::clock::Clock::frozen(t0);
+    let auth = auth();
+    {
+        let waiter = auth.wait_until_usable(&clock);
+        tokio::pin!(waiter);
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        auth.record_issued_async(resp(TOKEN, "20261110090000"), t0).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiter).await.unwrap();
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(2), auth.wait_until_usable(&clock)).await.unwrap();
+
+    let (_dir, lock, file) = crate::kiwoom::token_file::testing::temp_token_file();
+    let path = file.path().to_owned();
+    file.save(&Saved {
+        credential: Some(credential_id(KEY)),
+        token: Some(SavedToken { value: "FAKE-SAVED".into(), expires_dt: "20261110090000".into(), issued_at: t0.unix() }),
+        last_request_at: t0.unix(),
+        ..Saved::default()
+    })
+    .unwrap();
+    let auth_rebind = KiwoomAuth::new(Secret::new("FAKE-APPKEY-other".into()), Secret::new("other".into()), None);
+    {
+        let waiter = auth_rebind.wait_until_usable(&clock);
+        tokio::pin!(waiter);
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        auth_rebind.rebind(Some((Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(TokenFile::new(path, &lock)))));
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiter).await.unwrap();
+    }
+
+    let (_dir_rep, _lock_rep, file_rep) = crate::kiwoom::token_file::testing::temp_token_file();
+    file_rep
+        .save(&Saved {
+            credential: Some(credential_id("FAKE-APPKEY-other")),
+            token: Some(SavedToken { value: "FAKE-REPLACED".into(), expires_dt: "20261110090000".into(), issued_at: t0.unix() }),
+            last_request_at: t0.unix(),
+            ..Saved::default()
+        })
+        .unwrap();
+    let auth_replace = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(file_rep));
+    {
+        let waiter = auth_replace.wait_until_usable(&clock);
+        tokio::pin!(waiter);
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        auth_replace.replace_credentials(Secret::new("FAKE-APPKEY-other".into()), Secret::new("other".into()));
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiter).await.unwrap();
+    }
+
+    let (_dir_rec, lock_rec, file_rec) = crate::kiwoom::token_file::testing::temp_token_file();
+    let path_rec = file_rec.path().to_owned();
+    let unreadable = TokenFile::new(path_rec.clone(), &lock_rec);
+    unreadable
+        .save(&Saved {
+            credential: Some(credential_id(KEY)),
+            token: Some(SavedToken { value: "FAKE-RECHECK".into(), expires_dt: "20261110090000".into(), issued_at: t0.unix() }),
+            last_request_at: t0.unix(),
+            ..Saved::default()
+        })
+        .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path_rec, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let auth_recheck = KiwoomAuth::new(Secret::new(KEY.into()), Secret::new(SECRET.into()), Some(unreadable));
+        let waiter = auth_recheck.wait_until_usable(&clock);
+        tokio::pin!(waiter);
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+        std::fs::set_permissions(&path_rec, std::fs::Permissions::from_mode(0o600)).unwrap();
+        auth_recheck.recheck_token_file().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), waiter).await.unwrap();
+    }
+}

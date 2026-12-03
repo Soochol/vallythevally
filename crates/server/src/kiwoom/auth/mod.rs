@@ -179,6 +179,7 @@ pub(super) struct AuthInner {
     pub(super) state: Mutex<State>,
     pub(super) file_lock: Mutex<()>,
     pub(super) halted: watch::Sender<Option<Halt>>,
+    pub(super) token_updates: watch::Sender<u64>,
 }
 
 impl AuthInner {
@@ -196,6 +197,10 @@ impl AuthInner {
 
     pub(super) fn halted(&self) -> Option<Halt> {
         self.halted.borrow().clone()
+    }
+
+    pub(super) fn notify_token_update(&self) {
+        self.token_updates.send_modify(|seq| *seq = seq.wrapping_add(1));
     }
 }
 
@@ -243,6 +248,7 @@ impl KiwoomAuth {
                 state: Mutex::new(state),
                 file_lock: Mutex::new(()),
                 halted: watch::channel(halt).0,
+                token_updates: watch::channel(0).0,
             }),
         }
     }
@@ -280,9 +286,13 @@ impl KiwoomAuth {
         state.issuing_for = current.issuing_for.take();
         state.record_epoch = current.record_epoch.wrapping_add(1);
         state.rebind_gen = current.rebind_gen.wrapping_add(1);
+        let has_token = state.issued.is_some();
         *current = state;
         drop(current);
         self.inner.halted.send_replace(halt);
+        if has_token {
+            self.inner.notify_token_update();
+        }
         displaced
     }
 
@@ -554,6 +564,13 @@ impl KiwoomAuth {
         let mut rx = self.inner.halted.subscribe();
         let halt = rx.wait_for(Option::is_some).await.expect("보내는 쪽은 self가 쥐고 있다");
         halt.clone().expect("Some을 기다렸다")
+    }
+
+    pub async fn wait_until_usable(&self, clock: &crate::clock::Clock) {
+        let mut rx = self.inner.token_updates.subscribe();
+        while self.current(clock.now()).is_none() {
+            rx.changed().await.expect("보내는 쪽은 self가 쥐고 있다");
+        }
     }
 
     pub fn record_issued(&self, resp: TokenResponse, now: KstTime) -> Result<TokenGen, AuthError> {
