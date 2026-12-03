@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 
 use super::dump::{DUMP_FILE_PREFIX, DUMP_FILE_SUFFIX, MAX_RETAINED_DUMPS, prune_old_dumps};
 use super::report::{
-    DiagnosticReport, EXTERNAL_CAPTURE_MAX_BYTES, ExternalBacktrace, FdSummary, RuntimeSummary,
+    DiagnosticReport, EXTERNAL_CAPTURE_MAX_BYTES, ExternalBacktrace, FdSummary, HangTarget, RuntimeSummary,
     classify_external_backtrace, classify_fd_target, external_backtrace_command, render_report,
     run_command_with_output,
 };
 use super::{
-    MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, abort_on_hang, spawn_with_handler,
+    HubProbe, MAX_INTERVAL_SECS, MAX_TIMEOUT_SECS, WatchdogConfig, abort_on_hang, spawn_with_handler,
 };
 
 const STDERR_LOCK_CHILD_DUMP_DIR_ENV: &str = "VALLY_WATCHDOG_TEST_STDERR_LOCK_DUMP_DIR";
@@ -61,6 +61,7 @@ fn healthy_runtime_probes_succeed_and_stop_exits_cleanly() {
     let guard = spawn_with_handler(
         runtime.handle().clone(),
         config,
+        None,
         false,
         move |_, _, _| {
             triggered_flag.store(true, Ordering::SeqCst);
@@ -102,6 +103,7 @@ fn wedged_single_worker_runtime_triggers_handler_and_writes_diagnostic_dump() {
     let guard = spawn_with_handler(
         runtime.handle().clone(),
         config,
+        None,
         false,
         move |report, rendered, dump_path| {
             let _ = tx.send((report, rendered, dump_path));
@@ -115,6 +117,7 @@ fn wedged_single_worker_runtime_triggers_handler_and_writes_diagnostic_dump() {
     runtime.block_on(blocker).unwrap();
 
     assert_eq!(report.runtime.workers, 1);
+    assert_eq!(report.hang_target, HangTarget::Runtime);
     assert!(report.fd_summary.total > 0);
     assert!(!report.threads.is_empty());
     assert!(
@@ -130,6 +133,7 @@ fn wedged_single_worker_runtime_triggers_handler_and_writes_diagnostic_dump() {
     assert_eq!(rendered, rendered_from_handler);
     for section in [
         "=== VALLY SERVER WATCHDOG HANG REPORT ===",
+        "hang_target: runtime",
         "[runtime]",
         "[process_status]",
         "[limits]",
@@ -162,6 +166,7 @@ fn runtime_drop_exits_watchdog_cleanly_without_firing_hang_handler() {
     let guard = spawn_with_handler(
         runtime.handle().clone(),
         config,
+        None,
         false,
         move |_, _, _| {
             triggered_flag.store(true, Ordering::SeqCst);
@@ -263,6 +268,7 @@ fn classify_external_backtrace_handles_timeout_attach_failure_and_valid_stack() 
         pid: 42,
         probe_seq: 1,
         timeout: Duration::from_secs(20),
+        hang_target: HangTarget::Runtime,
         runtime: RuntimeSummary { workers: 1, alive_tasks: 0, global_queue_depth: 0 },
         process_status: Vec::new(),
         limits: Vec::new(),
@@ -336,7 +342,7 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
             PathBuf::from(dump_dir),
         )
         .unwrap();
-        let _guard = spawn_with_handler(runtime.handle().clone(), config, false, abort_on_hang).unwrap();
+        let _guard = spawn_with_handler(runtime.handle().clone(), config, None, false, abort_on_hang).unwrap();
         std::thread::sleep(Duration::from_secs(10));
         std::process::exit(0);
     }
@@ -386,4 +392,156 @@ fn wedged_runtime_holding_stderr_lock_still_writes_dump_and_aborts() {
     assert!(contents.contains("=== VALLY SERVER WATCHDOG HANG REPORT ==="), "{contents}");
     assert!(contents.contains("vally-stderr-w"), "{contents}");
     assert!(!contents.contains("[watchdog_backtrace]"), "{contents}");
+}
+
+#[test]
+fn wedged_market_hub_on_healthy_multi_worker_runtime_triggers_dump_with_hub_target() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("vally-hub-w")
+        .enable_all()
+        .build()
+        .unwrap();
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let entered_hub = entered.clone();
+    let release_hub = release.clone();
+    let (ping_tx, mut ping_rx) = tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<()>>();
+    let hub_task = runtime.spawn(async move {
+        if let Some(reply) = ping_rx.recv().await {
+            entered_hub.wait();
+            release_hub.wait();
+            let _ = reply.send(());
+        }
+    });
+
+    let probe: HubProbe = Arc::new(move || {
+        let ping_tx = ping_tx.clone();
+        Box::pin(async move {
+            let (reply, rx) = tokio::sync::oneshot::channel();
+            if ping_tx.send(reply).is_err() {
+                return false;
+            }
+            rx.await.is_ok()
+        })
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let config = WatchdogConfig::new(
+        Duration::from_millis(10),
+        Duration::from_millis(80),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let guard = spawn_with_handler(
+        runtime.handle().clone(),
+        config,
+        Some(probe),
+        false,
+        move |report, rendered, dump_path| {
+            let _ = tx.send((report, rendered, dump_path));
+        },
+    )
+    .unwrap();
+
+    entered.wait();
+    let runtime_still_responsive = runtime.block_on(async {
+        tokio::time::timeout(Duration::from_millis(200), tokio::spawn(async { 42 })).await
+    });
+    assert_eq!(runtime_still_responsive.unwrap().unwrap(), 42);
+
+    let (report, rendered_from_handler, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("hub hang handler must fire");
+    release.wait();
+    guard.stop();
+    runtime.block_on(hub_task).unwrap();
+
+    assert_eq!(report.runtime.workers, 2);
+    assert_eq!(report.hang_target, HangTarget::MarketHub);
+    assert!(report.threads.iter().any(|thread| thread.comm == "vally-hub-w"));
+    let dump_path = dump_path.expect("dump file path");
+    let rendered = fs::read_to_string(&dump_path).unwrap();
+    assert_eq!(rendered, rendered_from_handler);
+    assert!(rendered.contains("hang_target: market_hub\n"), "{rendered}");
+}
+
+#[test]
+fn closed_market_hub_triggers_hub_closed_target_while_runtime_drop_exits_cleanly() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let config = WatchdogConfig::new(
+        Duration::from_millis(10),
+        Duration::from_millis(80),
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let closed_probe: HubProbe = Arc::new(|| Box::pin(async { false }));
+    let guard = spawn_with_handler(
+        runtime.handle().clone(),
+        config,
+        Some(closed_probe),
+        false,
+        move |report, rendered, dump_path| {
+            let _ = tx.send((report, rendered, dump_path));
+        },
+    )
+    .unwrap();
+
+    let (report, rendered, dump_path) = rx.recv_timeout(Duration::from_secs(3)).expect("closed hub handler must fire");
+    guard.stop();
+    assert_eq!(report.hang_target, HangTarget::MarketHubClosed);
+    assert!(rendered.contains("hang_target: market_hub_closed\n"), "{rendered}");
+    assert!(dump_path.is_some());
+
+    let drop_runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let drop_dir = tempfile::tempdir().unwrap();
+    let triggered = Arc::new(AtomicBool::new(false));
+    let triggered_flag = triggered.clone();
+    let (drop_tx, mut drop_rx) = tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<()>>();
+    drop_runtime.spawn(async move {
+        while let Some(reply) = drop_rx.recv().await {
+            let _ = reply.send(());
+        }
+    });
+    let live_probe: HubProbe = Arc::new(move || {
+        let drop_tx = drop_tx.clone();
+        Box::pin(async move {
+            let (reply, rx) = tokio::sync::oneshot::channel();
+            if drop_tx.send(reply).is_err() {
+                return false;
+            }
+            rx.await.is_ok()
+        })
+    });
+    let drop_config = WatchdogConfig::new(
+        Duration::from_millis(10),
+        Duration::from_millis(200),
+        drop_dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let drop_guard = spawn_with_handler(
+        drop_runtime.handle().clone(),
+        drop_config,
+        Some(live_probe),
+        false,
+        move |_, _, _| {
+            triggered_flag.store(true, Ordering::SeqCst);
+        },
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    drop(drop_runtime);
+    std::thread::sleep(Duration::from_millis(60));
+    drop_guard.stop();
+    assert!(!triggered.load(Ordering::SeqCst));
+    assert_eq!(fs::read_dir(drop_dir.path()).unwrap().count(), 0);
 }
