@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { bringToFront, rectsForArea } from "../../layout/canvas/arrange";
+import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop } from "../../layout/canvas/arrange";
 import { minWindowSize, toRatio, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId, WindowRef } from "../../layout/kinds";
@@ -115,6 +115,16 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     touchWindow(window.id);
     if (window.kind === "chart") useSelectionStore.getState().setActiveCell(window.id);
   };
+  const toggleAlwaysOnTop = (window: WindowState) => {
+    gesture.cancel();
+    const state = useLayoutStore.getState();
+    const expected = state.layout.placement.canvas;
+    if (!expected) return;
+    const next = toggleCanvasAlwaysOnTop(expected, window.id);
+    if (!state.commitCanvas({ session: state.session, expected, next })) return;
+    setMaximization((current) => (current?.base === expected ? { ...current, base: next } : current));
+    choose(window);
+  };
   const toggleMaximize = (window: WindowState) => {
     gesture.cancel();
     const state = useLayoutStore.getState();
@@ -183,5 +193,5 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     },
     resize: (handle) => (event) => press(event, window, { kind: "resize", handle }),
   });
-  return { shown: draft ?? canvas, guides, dragging, dragCursor, activeResize, maximized, toggleMaximize, bindings };
+  return { shown: draft ?? canvas, guides, dragging, dragCursor, activeResize, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
 }

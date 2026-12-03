@@ -1,7 +1,7 @@
 import { assert, expect } from "vitest";
 import { WINDOW_HEAD_HEIGHT, windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { rectsForArea } from "./arrange";
+import { rectsForArea, windowLayers } from "./arrange";
 import { HEAD_GRIP, workArea, type Area } from "./geometry";
 
 export function area(w: number, h: number): Area {
@@ -35,6 +35,18 @@ export function expectPlacementInvariants(placement: CanvasPlacement, windows: r
   expect(Object.keys(placement.rects).sort()).toEqual([...ids].sort());
   ids.forEach((id) => expect(Object.hasOwn(placement.rects, id)).toBe(true));
   expect([...placement.order].sort()).toEqual([...ids].sort());
+  if (placement.alwaysOnTop !== undefined) {
+    expect(placement.alwaysOnTop.length).toBeGreaterThan(0);
+    expect(new Set(placement.alwaysOnTop).size).toBe(placement.alwaysOnTop.length);
+    expect(placement.order.slice(-placement.alwaysOnTop.length)).toEqual(placement.alwaysOnTop);
+    const layers = windowLayers(placement);
+    const pinnedSet = new Set(placement.alwaysOnTop);
+    for (const pinnedId of placement.alwaysOnTop) {
+      for (const normalId of placement.order) {
+        if (!pinnedSet.has(normalId)) expect(layers.get(pinnedId)!).toBeGreaterThan(layers.get(normalId)!);
+      }
+    }
+  }
   for (const rect of Object.values(placement.rects)) {
     for (const value of [rect.x, rect.y, rect.w, rect.h]) expect(Number.isFinite(value)).toBe(true);
     expect(rect.w).toBeGreaterThan(0);

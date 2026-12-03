@@ -3,7 +3,7 @@ import { tidyWindows } from "../../layout/canvas/arrange";
 import { toRatio, workArea } from "../../layout/canvas/geometry";
 import { shiftForLadderRate, type DockMemory } from "../../layout/ladderRate";
 import { placementForMode, type LayoutMode, type PlacementRoom } from "../../layout/modes";
-import type { DockPlacement } from "../../layout/placement";
+import type { CanvasPlacement, DockPlacement } from "../../layout/placement";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
@@ -47,7 +47,13 @@ export function tidyCanvas() {
   const area = state.canvasArea;
   if (!area) return;
   const { rects, undersized } = tidyWindows(windowRefs(state.layout.windows), area);
-  state.arrange({ windows: state.layout.windows, placement: { ...state.layout.placement, canvas: { rects: Object.fromEntries(Object.entries(rects).map(([id, rect]) => [id, toRatio(rect, area)])), order: state.layout.placement.canvas?.order ?? state.layout.windows.map((window) => window.id) } } });
+  const current = state.layout.placement.canvas;
+  const canvas: CanvasPlacement = {
+    rects: Object.fromEntries(Object.entries(rects).map(([id, rect]) => [id, toRatio(rect, area)])),
+    order: current?.order ?? state.layout.windows.map((window) => window.id),
+    ...(current?.alwaysOnTop?.length ? { alwaysOnTop: current.alwaysOnTop } : {}),
+  };
+  state.arrange({ windows: state.layout.windows, placement: { ...state.layout.placement, canvas } });
   if (undersized) useSelectionStore.getState().showToast(`자리가 작아 창 ${undersized}개의 최소 크기를 지킬 수 없습니다`);
 }
 

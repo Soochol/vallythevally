@@ -7,7 +7,7 @@ export type DockNode =
   | { kind: "group"; id: string; tabs: WindowId[]; active: WindowId };
 
 export type DockPlacement = { root: DockNode; floats: { window: WindowId; rect: Rect }[] };
-export type CanvasPlacement = { rects: Record<WindowId, Rect>; order: WindowId[] };
+export type CanvasPlacement = { rects: Record<WindowId, Rect>; order: WindowId[]; alwaysOnTop?: WindowId[] };
 export type Placement = { v: 1; dock: DockPlacement | null; canvas: CanvasPlacement | null };
 
 export const MAX_DOCK_DEPTH = 32;
@@ -63,13 +63,16 @@ function readCanvas(raw: unknown): CanvasPlacement | null {
   if (!isFields(raw) || !isFields(raw.rects)) return null;
   const order = readWindowIds(raw.order);
   if (!order) return null;
+  const alwaysOnTop = raw.alwaysOnTop === undefined ? undefined : readWindowIds(raw.alwaysOnTop);
+  if (raw.alwaysOnTop !== undefined && !alwaysOnTop) return null;
   const rects: [WindowId, Rect][] = [];
   for (const [id, value] of Object.entries(raw.rects)) {
     const rect = readRect(value);
     if (!rect) return null;
     rects.push([windowId(id), rect]);
   }
-  return { rects: Object.fromEntries(rects) as Record<WindowId, Rect>, order };
+  const base: CanvasPlacement = { rects: Object.fromEntries(rects) as Record<WindowId, Rect>, order };
+  return alwaysOnTop && alwaysOnTop.length > 0 ? { ...base, alwaysOnTop } : base;
 }
 
 export function parsePlacement(raw: unknown): Placement {
