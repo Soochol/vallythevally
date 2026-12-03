@@ -7,6 +7,7 @@ import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import type { ApiErrorBody } from "../../api/generated/ApiErrorBody";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { RefetchMismatch } from "../../api/generated/RefetchMismatch";
 import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
@@ -28,7 +29,16 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
   dayLabel,
   excludedText,
+  firstMinutePeriod,
+  formatKstHm,
+  hasCalendarConditions,
+  hasMinuteConditions,
   isUpdating,
+  kstDateFromUnix,
+  MINUTE_SESSION_LABEL,
+  minutePeriodBadge,
+  nextMinuteConfirm,
+  PERIOD_NAME,
   PHASE_LABEL,
   type RunBlock,
   runBlock,
@@ -43,7 +53,7 @@ import {
   type UpdateRetry,
   updateRetry,
 } from "../../lib/screener";
-import { draftOf } from "../screen-dialog/screenForm";
+import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { listNameFrom, MAX_WATCHLISTS } from "../../lib/watchlist";
 import { useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { activeListWindow } from "../../stores/activeWindow";
@@ -62,7 +72,7 @@ import { DataAgeNote } from "../data-age/DataAgeNote";
 import { type KeyboardFocusRequest, RESULT_KEYS_HINT, ResultTable } from "./ResultTable";
 import { activeScreenerColumns, fitScreenerColumns, ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useFitted } from "../list/useFitted";
-import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
+import { dropPendingOpen, type MinuteOpenSync, openResult, openResultInCell, pendingResultCode } from "./resultActions";
 import { sendSymbolsToNewWatchlist } from "../watch/membershipActions";
 import { WatchBulkGroupMenu } from "../watch/WatchGroupPickerMenu";
 import { nextResult, resultKeyAction } from "./results";
@@ -202,19 +212,29 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   const watched = useWatchedSymbol(id);
   const active = unlinked ? localSelected : watched;
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
+  const minuteSyncFor = useCallback((code: SymbolCode): MinuteOpenSync | undefined => {
+    const period = screen ? firstMinutePeriod(screen) : null;
+    if (!period) return undefined;
+    const matched = result?.rows.find((row) => row.symbol === code);
+    if (matched?.matchedAt !== undefined && result) {
+      const matchedDay = kstDateFromUnix(matched.matchedAt);
+      if (matchedDay < result.asOf) return { period, jumpDate: matchedDay };
+    }
+    return { period };
+  }, [screen, result]);
   const select = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
-    void openResult(queryClient, code, id);
-  }, [queryClient, id, unlinked]);
+    void openResult(queryClient, code, id, minuteSyncFor(code));
+  }, [queryClient, id, unlinked, minuteSyncFor]);
   const selectByKey = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
-    void openResult(queryClient, code, id);
-  }, [queryClient, id, unlinked]);
+    void openResult(queryClient, code, id, minuteSyncFor(code));
+  }, [queryClient, id, unlinked, minuteSyncFor]);
   const openInCell = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
-    void openResultInCell(queryClient, code, id);
-  }, [queryClient, id, unlinked]);
+    void openResultInCell(queryClient, code, id, minuteSyncFor(code));
+  }, [queryClient, id, unlinked, minuteSyncFor]);
   const execute = () => {
     void screenEditing.run().then((outcome) => {
       if (outcome.kind === "invalid" && desktop) setEditing(true);
@@ -247,6 +267,10 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     onToggleBothBuy: () => setOnlyBothBuy((v) => !v),
     onReset: () => { setFilterText(""); setOnlyRising(false); setOnlyBothBuy(false); },
   };
+  const draftMinuteMode = chosen ? draftMinuteBars(chosen.draft) : "confirmed";
+  const toggleMinuteMode = useCallback((mode: MinuteBarMode) => {
+    screenEditing.edit((draft) => setMinuteBars(draft, mode));
+  }, [screenEditing]);
   return (
     <aside aria-label="스크리너" data-chart-control className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; }}>
       {offline && status?.lastDay && <p className="flex-none border-b border-line px-3 py-1.5 text-xs text-text-2">저장된 일봉 {status.lastDay.slice(5).replace("-", "/")}까지 · 오늘 시세는 연결 뒤에 합칩니다</p>}
@@ -267,7 +291,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
-            <Results windowId={id} screen={screen} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
+            <Results windowId={id} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={toggleMinuteMode} run={run} rows={rows} filteredRows={filteredRows} filter={resultFilter} status={status} block={block} onRun={execute} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
@@ -412,6 +436,8 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
     if (restoreFocus) button.current?.focus();
   }, []);
   const lists = useWatchlistStore((s) => s.lists);
+  const followMinutePeriod = useScreenerStore((s) => s.followMinutePeriod);
+  const setFollowMinutePeriod = useScreenerStore((s) => s.setFollowMinutePeriod);
   const { start } = useUpdateCommands();
   const retry = useUpdateRetry(status?.update?.error ?? null);
   const waiting = retry?.kind === "waiting" ? retry : null;
@@ -422,6 +448,10 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
     fresh === null
       ? []
       : [{ kind: "action", label: `새 목록 "${fresh}"`, disabled: nothing || lists.length >= MAX_WATCHLISTS, onSelect: () => sendSymbolsToNewWatchlist(fresh, codes) }];
+  const minuteItems: MenuItem[] =
+    screen && hasMinuteConditions(screen)
+      ? [{ kind: "check", label: "주기 따라가기", checked: followMinutePeriod, onSelect: () => setFollowMinutePeriod(!followMinutePeriod) }, { kind: "separator" }]
+      : [];
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const reload = async () => {
@@ -429,6 +459,7 @@ function PanelMenu({ screen, rows, status, lead = [] }: { screen: Screen | null;
   };
   const items: MenuItem[] = [
     ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
+    ...minuteItems,
     { kind: "heading", label: nothing ? "결과를 관심종목으로 보내기" : `결과 ${count(codes.length)}종목을 관심종목으로 보내기` },
     { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
     ...newList,
@@ -565,6 +596,8 @@ interface ResultFilterState {
 interface ResultsProps {
   windowId: WindowId | null;
   screen: Screen;
+  draftMinuteMode: MinuteBarMode;
+  onMinuteModeChange(mode: MinuteBarMode): void;
   run: ScreenRun | null;
   rows: readonly ScreenerRow[];
   filteredRows: readonly ScreenerRow[];
@@ -579,7 +612,22 @@ interface ResultsProps {
   onOpenInCell(code: SymbolCode): void;
 }
 
-function Results({ windowId, screen, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+function useMinuteConfirmRerun(result: ScreenerResult | null, mode: MinuteBarMode): Rerun | null {
+  const origin = useServerClock((s) => s.serverTimeOrigin);
+  const [wakes, wake] = useReducer((n: number) => n + 1, 0);
+  const next = result?.minuteBasis ? nextMinuteConfirm(result.minuteBasis, result.asOf, mode) : null;
+  const now = serverNow(origin);
+  const due = next !== null && now >= next.confirmAtMs;
+  useEffect(() => {
+    if (next === null || due) return;
+    const delay = Math.max(0, next.confirmAtMs - serverNow(origin));
+    const id = setTimeout(wake, delay);
+    return () => clearTimeout(id);
+  }, [next, due, origin, wakes]);
+  return next !== null && due ? { kind: "minute_confirmed", period: next.period, barStart: next.barStart } : null;
+}
+
+function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, rows, filteredRows, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -587,7 +635,8 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
   const publicMode = usePublicMode();
   const result = shownResult(run);
   const storeVersion = useScreenerStore((s) => s.storeVersion);
-  const rerun = block === null ? rerunReason(run, storeVersion, status) : null;
+  const minuteRerun = useMinuteConfirmRerun(result, screen.minuteBars ?? "confirmed");
+  const rerun = block === null ? (rerunReason(run, storeVersion, status) ?? minuteRerun) : null;
   const failure = run?.kind === "failed" ? run : null;
   const reason = failure?.error.reason ?? null;
   const message = reason === "data_changed"
@@ -598,6 +647,27 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
   const startManualUpdate = () => void start(false).catch(showCommandError);
   const renderFailureBanner = () => {
     if (!failure) return null;
+    if (reason === "minute_unavailable") {
+      return (
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+          <span className="min-w-0 flex-1 text-s">
+            <span className="block font-[600] text-warning">분봉 조건을 실행할 수 없습니다</span>
+            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+          </span>
+        </div>
+      );
+    }
+    if (reason === "stale_data" && hasMinuteConditions(screen)) {
+      return (
+        <div role="alert" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2">
+          <span className="min-w-0 flex-1 text-s">
+            <span className="block font-[600] text-warning">분봉 수집이 지연되고 있습니다</span>
+            <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
+          </span>
+          <RetryButton disabled={block !== null} onClick={onRun} />
+        </div>
+      );
+    }
     if (reason === "refetch_started") {
       return (
         <div role="status" className="flex max-h-[40%] flex-none items-start gap-2 overflow-y-auto border-b border-line bg-accent-soft px-3 py-2">
@@ -653,10 +723,28 @@ function Results({ windowId, screen, run, rows, filteredRows, filter, status, bl
   if (result) return (
     <>
       {renderFailureBanner()}
-      <ResultList windowId={windowId} screen={screen} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList windowId={windowId} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={onMinuteModeChange} result={result} rows={rows} filteredRows={filteredRows} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
   if (failure) {
+    if (reason === "minute_unavailable") {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel title="분봉 조건을 실행할 수 없습니다" tone="warning">
+            {message}
+          </StatePanel>
+        </div>
+      );
+    }
+    if (reason === "stale_data" && hasMinuteConditions(screen)) {
+      return (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <StatePanel title="분봉 수집이 지연되고 있습니다" tone="warning" action={<RetryButton disabled={block !== null} onClick={onRun} />}>
+            {message}
+          </StatePanel>
+        </div>
+      );
+    }
     if (reason === "refetch_started") {
       return (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -741,7 +829,7 @@ const collectionTime = (seconds: number) => new Intl.DateTimeFormat("sv-SE", {
 
 const RESULT_INFO = "수집 시각과 제외 내역";
 
-function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: RefetchStatus | undefined }) {
+function ResultInfo({ screen, result, refetch }: { screen: Screen; result: ScreenerResult; refetch: RefetchStatus | undefined }) {
   const button = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -756,6 +844,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
     node.style.left = `${Math.max(OVERLAY_GAP, Math.min(anchor.right - node.offsetWidth, place.left))}px`;
     node.style.top = `${place.top}px`;
   };
+  const mixedShortCircuit = result.minuteBasis !== undefined && hasCalendarConditions(screen) && result.excluded.historyShort > 0;
   return (
     <>
       <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-xs)] w-[var(--ctl-xs)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
@@ -769,6 +858,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
           <p>잠정은 이번 수집의 당일 요약입니다</p>
           <p>자료 누락 {count(result.missingSummary)}종목{result.missingSummary > 0 && " · 자료를 확인하지 못해 판정에서 빠졌습니다"}</p>
           <p>대상 {count(result.universe)}종목 · 빠짐: {excludedText(result.excluded)}</p>
+          {mixedShortCircuit && <p>분봉 이력 부족은 일봉 조건을 통과한 종목 가운데 집계합니다</p>}
           {refetch && refetch.persistentMismatchCount > 0 && (
             <p className="text-warning">
               수정 이력 불일치 지속 {count(refetch.persistentMismatchCount)}종목 ({formatMismatchSample(refetch.persistentMismatches, refetch.persistentMismatchCount)})
@@ -780,7 +870,7 @@ function ResultInfo({ result, refetch }: { result: ScreenerResult; refetch: Refe
   );
 }
 
-function ResultList({ windowId, screen, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, result, rows, filteredRows, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
@@ -797,6 +887,9 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
   );
   const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
+  const minuteUncovered = result.excluded.minuteUncovered ?? 0;
+  const minuteBasis = result.minuteBasis;
+  const hasCalendar = hasCalendarConditions(screen);
   const hasFilter = filter.query.trim() !== "" || filter.onlyRising || filter.onlyBothBuy;
   const hasBothMicro = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   const refetch = status?.refetch;
@@ -812,9 +905,29 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
         <span className="min-w-0 flex-1 truncate text-right">
           <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" />
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} />}
-        <ResultInfo result={result} refetch={refetch} />
+        {rows.length > 0 && <ScreenerColumnPicker rows={rows} hidden={hiddenExtra} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
+        <ResultInfo screen={screen} result={result} refetch={refetch} />
       </div>
+      {minuteBasis && (
+        <div data-minute-basis className="flex flex-none flex-wrap items-center gap-1 border-t border-line-subtle px-3 py-1 text-xs">
+          <span className="rounded-s bg-raised px-1.5 py-0.5 font-[500] text-text-2">{MINUTE_SESSION_LABEL[minuteBasis.session]}</span>
+          {hasCalendar && (
+            <span className="text-text-3">일봉 {result.asOf.slice(5).replace("-", "/")} 현재 봉</span>
+          )}
+          {minuteBasis.periods.map((item) => (
+            <span key={item.period} className="rounded-s bg-accent-soft px-1.5 py-0.5 font-[500] text-accent">
+              {minutePeriodBadge(item, minuteBasis.session, result.asOf)}
+            </span>
+          ))}
+          {minuteUncovered > 0 && (
+            <span className="text-text-3">분봉 미수집 {count(minuteUncovered)}종목</span>
+          )}
+          <div role="group" aria-label="결과 분봉 기준" className="ml-auto flex items-center gap-1">
+            <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip">확정 봉</button>
+            <button type="button" aria-pressed={draftMinuteMode === "current"} onClick={() => onMinuteModeChange("current")} className="ui-chip">현재 봉 포함</button>
+          </div>
+        </div>
+      )}
       {hasPersistentMismatch && (
         <div
           role="status"
@@ -894,10 +1007,14 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
       )}
       {rerun && (
         <p className="mx-3 mb-2 flex flex-none items-center gap-2 rounded-s bg-accent-soft px-2 py-1.5 text-xs text-accent">
-          {rerun.kind === "new_day" ? `${dayLabel(rerun.day, result.asOf)} 자료가 들어왔습니다` : "저장소 자료가 바뀌었습니다"}
+          {rerun.kind === "new_day"
+            ? `${dayLabel(rerun.day, result.asOf)} 자료가 들어왔습니다`
+            : rerun.kind === "minute_confirmed"
+              ? `${PERIOD_NAME[rerun.period]} ${formatKstHm(rerun.barStart)} 봉이 확정됐습니다`
+              : "저장소 자료가 바뀌었습니다"}
           <span className="flex-1" />
           <button type="button" className="font-[600] underline underline-offset-2 phone:min-h-11" disabled={running} onClick={onRun}>
-            새 자료로 다시 실행
+            {rerun.kind === "minute_confirmed" ? "다시 실행" : "새 자료로 다시 실행"}
           </button>
         </p>
       )}
@@ -911,6 +1028,7 @@ function ResultList({ windowId, screen, result, rows, filteredRows, filter, stat
               ? `확인한 자료에서는 조건을 모두 만족하는 종목이 없습니다. 자료 누락 ${count(result.missingSummary)}종목은 판정할 수 없습니다.`
               : `대상 ${count(result.universe)}종목 가운데 조건을 모두 만족하는 종목이 없습니다.`}
             {left > 0 && ` 상장 기간이나 이력이 짧아 ${count(left)}종목이 빠졌습니다.`}
+            {minuteUncovered > 0 && ` 분봉 미수집 ${count(minuteUncovered)}종목은 판정에서 빠졌습니다.`}
           </StatePanel>
         </div>
       ) : filteredRows.length === 0 ? (

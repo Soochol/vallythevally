@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { DEFAULT_WATCHLISTS } from "../../lib/watchlist";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { dropPendingOpen, openResult, openResultInCell, pendingResultCode } from "./resultActions";
@@ -18,6 +19,7 @@ beforeEach(() => {
   useLayoutStore.getState().setSymbol(CELL, { code: "005930" });
   useLayoutStore.getState().setPeriod(CELL, "W");
   useSelectionStore.setState({ activeCell: CELL, phoneTab: "screener", toast: null });
+  useScreenerStore.setState({ followMinutePeriod: true });
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -101,4 +103,18 @@ test("차트 없는 연동 색에서 종목 정보를 기다리는 동안 다른
   resolve(Response.json(symbol("000660")));
   await opened;
   expect(useLayoutStore.getState().groupSymbols.c).toBe("035420");
+});
+
+test("분봉 조건 결과 열기는 주기 따라가기가 켜졌을 때 대상 차트 주기를 첫 분봉 주기로 바꾸고, 끄면 기존 주기를 유지한다", async () => {
+  const query = client();
+  query.setQueryData(["symbol", "000660"], symbol("000660"));
+  query.setQueryData(["symbol", "035420"], symbol("035420"));
+
+  await openResult(query, "000660", null, { period: "5m" });
+  expect(cell()).toMatchObject({ symbol: "000660", period: "5m" });
+
+  useLayoutStore.getState().setPeriod(CELL, "D");
+  useScreenerStore.getState().setFollowMinutePeriod(false);
+  await openResult(query, "035420", null, { period: "15m" });
+  expect(cell()).toMatchObject({ symbol: "035420", period: "D" });
 });

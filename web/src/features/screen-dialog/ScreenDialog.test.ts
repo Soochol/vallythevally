@@ -10,6 +10,7 @@ import { addCondition, changeKind, draftOf, editCondition, removeCondition, KIND
 
 const twoLines = addCondition(addCondition({ ...draftOf(null), name: "고가와 거래량" }));
 const NAME = 1;
+const DEFAULT_PERIOD = 1;
 const PER_NEW_HIGH_LINE = 7;
 const ADD_LINE = 1;
 const MARKETS = 2;
@@ -35,13 +36,13 @@ const tokenOf = (markup: string, label: string) => markup.match(new RegExp(`<but
 
 test("저장 중에는 이름·조건 줄의 종류·봉 주기·값·N·M·끌기·메뉴·조건 추가·시장과 제외 칩을 하나도 고치거나 누를 수 없다", () => {
   const controls = controlsOf(true);
-  expect(controls).toHaveLength(NAME + 2 * PER_NEW_HIGH_LINE + ADD_LINE + MARKETS + CHIPS);
+  expect(controls).toHaveLength(NAME + DEFAULT_PERIOD + 2 * PER_NEW_HIGH_LINE + ADD_LINE + MARKETS + CHIPS);
   expect(controls.filter((c) => !c.disabled).map((c) => c.tag)).toEqual([]);
 });
 
 test("저장 중이 아니면 모든 칸과 버튼을 쓸 수 있고 옮기기·복제·지우기는 줄 메뉴에 있다", () => {
   const controls = controlsOf(false);
-  expect(controls).toHaveLength(NAME + 2 * PER_NEW_HIGH_LINE + ADD_LINE + MARKETS + CHIPS);
+  expect(controls).toHaveLength(NAME + DEFAULT_PERIOD + 2 * PER_NEW_HIGH_LINE + ADD_LINE + MARKETS + CHIPS);
   expect(controls.filter((c) => c.disabled).map((c) => c.tag)).toEqual([]);
   expect(labelsIn(markupOf(twoLines)).filter((l) => l.endsWith(" 메뉴"))).toEqual(["조건 1 메뉴", "조건 2 메뉴"]);
 });
@@ -155,6 +156,24 @@ test("거래대금 신고가 줄은 종류 낱말이 신고거래대금이고 �
   expect(labelsIn(markup).filter((l) => l.startsWith("조건 1 "))).toEqual(["조건 1 순서 끌어서 바꾸기", "조건 1 종류", "조건 1 봉 주기", "조건 1 최근 기간", "조건 1 신고거래대금 기간", "조건 1 메뉴"]);
   expect(tokenOf(markup, "조건 1 신고거래대금 기간")).toBe("60");
   expect(markup).toMatch(/<span>거래대금이<\/span>[^]*?>60<\/button>일<\/span><span>최고인<\/span>/);
+});
+
+test("분봉 조건 줄은 최근 기간에 분봉 단위와 보관 봉 안내, 분봉 기준 토글을 보이고 잠금 시 모두 비활성화한다", () => {
+  const minuteDraft = draftOf({
+    id: "m",
+    name: "5분봉",
+    markets: [],
+    exclude: [],
+    conditions: [{ kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 }],
+  });
+  const markup = markupOf(minuteDraft);
+  expect(markup).toContain('aria-label="기본 주기"');
+  expect(markup).toContain('aria-label="분봉 기준"');
+  expect(markup).toContain(">3</button>봉(5분)</span>");
+  expect(markup).toContain("필요 62 / 보관 770봉");
+  expect(markup).toContain("분봉 미수집 종목(ETF·ETN 등)");
+  const lockedMarkup = markupOf(minuteDraft, true);
+  expect(lockedMarkup).toContain('<fieldset disabled=""');
 });
 
 test("모든 봉 조건과 거래 신고 항목은 최근 기간을 세부 값 앞에 두고 D/W/M 단위를 붙이며 도움말은 맨 아래 한 번이다", () => {

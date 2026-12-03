@@ -33,6 +33,7 @@ export function autoScreenerColumns(rows: readonly ScreenerRow[]): ReadonlySet<S
   if (rows.some((row) => row.programNetMillionWon !== undefined)) auto.add("programNetMillionWon");
   if (rows.some((row) => row.whaleNetMillionWon !== undefined)) auto.add("whaleNetMillionWon");
   if (rows.some((row) => row.viCount !== undefined)) auto.add("viCount");
+  if (rows.some((row) => row.matchedAt !== undefined)) auto.add("matchedDate");
   return auto;
 }
 
@@ -49,7 +50,7 @@ export function activeScreenerColumns(
 
 const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
 
-export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: readonly ScreenerRow[]; hidden?: readonly ScreenerExtraColumn[] }) {
+export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN, minute = false }: { rows: readonly ScreenerRow[]; hidden?: readonly ScreenerExtraColumn[]; minute?: boolean }) {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
@@ -57,6 +58,7 @@ export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: reado
   const trigger = useRef<HTMLButtonElement>(null);
 
   const auto = autoScreenerColumns(rows);
+  const hasMinuteMatch = minute || rows.some((row) => row.matchedAt !== undefined);
   const active = activeScreenerColumns(rows, extraColumns, hiddenAutoColumns);
   const customized = extraColumns.length > 0 || hiddenAutoColumns.length > 0 || !showBars;
   const store = useScreenerStore.getState();
@@ -126,7 +128,7 @@ export function ScreenerColumnPicker({ rows, hidden = NO_HIDDEN }: { rows: reado
                       <CheckIcon size={11} />
                     </span>
                     <span className={checked ? "font-[500] text-text" : "text-text-2"}>
-                      {SCREENER_COLUMN_LABEL[column]}
+                      {column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
                     </span>
                     {hidden.includes(column) ? (
                       <NarrowHiddenTag />

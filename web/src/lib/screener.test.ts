@@ -5,15 +5,23 @@ import type { ScreenPeriod } from "../api/generated/ScreenPeriod";
 import type { ScreenerRow } from "../api/generated/ScreenerRow";
 import type { ScreenerStatus } from "../api/generated/ScreenerStatus";
 import {
+  conditionNeededBars,
   conditionSentence,
   dayLabel,
   DEFAULT_SORT,
   EMPTY_REFETCH_STATUS,
   excludedInOrder,
   excludedText,
+  firstMinutePeriod,
+  hasMinuteConditions,
+  isMinutePeriod,
   marketsInOrder,
   matchedDateText,
+  MINUTE_PERIODS,
+  MINUTE_RETENTION,
+  minutePeriodBadge,
   msUntilStatusTurns,
+  nextMinuteConfirm,
   nextSort,
   PHASE_LABEL,
   runBlock,
@@ -368,4 +376,43 @@ test("최근 기간 문장은 마지막 봉을 포함하고 D/W/M 단위를 사�
   for (const [period, label, unit] of [["D", "일봉", "일"], ["W", "주봉", "주"], ["M", "월봉", "개월"]] as const) {
     for (const recentBars of [1, 100, 260]) expect(conditionSentence({ ...newHigh(period, "high", 2, 1), recentBars })).toBe(`${label} 최근 ${recentBars}${unit} 이내 고가가 2${unit} 신고가인 봉이 있다`);
   }
+});
+
+test("분봉 주기와 조건 문장·필요 봉 수·미수집 집계를 계산한다", () => {
+  expect(MINUTE_PERIODS).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+  expect(isMinutePeriod("5m")).toBe(true);
+  expect(isMinutePeriod("D")).toBe(false);
+  expect(MINUTE_RETENTION["5m"]).toEqual({ bars: 770, days: 10 });
+  expect(conditionSentence(newHigh("5m", "high", 60, 3))).toBe("5분봉 최근 3봉 이내 고가가 60봉 신고가인 봉이 있다");
+  expect(conditionSentence({ kind: "volume_percent", period: "15m", recentBars: 2, minPct: 200 })).toBe("15분봉 최근 2봉 이내 직전 봉 대비 거래량 200% 이상인 봉이 있다");
+  expect(conditionNeededBars({ kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 })).toBe(62);
+  expect(conditionNeededBars({ kind: "surge", period: "5m", recentBars: 1, field: "volume", n: 20, times: 3 })).toBe(21);
+  expect(conditionNeededBars({ kind: "ichimoku", period: "5m", recentBars: 2, conversion: 9, base: 26, spanB: 52, displacement: 26, test: { kind: "cloud", side: "above" } })).toBe(78);
+  expect(excludedText({ listedTooShort: 1, historyShort: 2, unconfirmed: 0, minuteUncovered: 1360 })).toBe("상장 기간 부족 1 · 이력 덜 참 2 · 분봉 미수집 1,360");
+  const mixed = screenOf([newHigh("D", "high", 60, 1), newHigh("15m", "close", 20, 2)]);
+  expect(hasMinuteConditions(mixed)).toBe(true);
+  expect(firstMinutePeriod(mixed)).toBe("15m");
+});
+
+test("분봉 matchedAt은 오늘이면 HH:MM, 지난 날이면 MM/DD HH:MM으로 보이고 정렬에도 쓰인다", () => {
+  const minuteScreen = screenOf([newHigh("5m", "high", 20, 1)]);
+  const today1005 = Date.parse("2026-12-03T10:05:00+09:00") / 1000;
+  const prev1530 = Date.parse("2026-12-02T15:30:00+09:00") / 1000;
+  expect(matchedDateText(minuteScreen, "2026-12-03", "2026-12-03", today1005)).toEqual({ text: "10:05", current: true });
+  expect(matchedDateText(minuteScreen, "2026-12-02", "2026-12-03", prev1530)).toEqual({ text: "12/02 15:30", current: false });
+  expect(minutePeriodBadge({ period: "5m", barStart: today1005, confirmed: true }, "open", "2026-12-03")).toBe("5분봉 10:05 확정");
+  expect(minutePeriodBadge({ period: "5m", barStart: today1005, confirmed: false }, "open", "2026-12-03")).toBe("5분봉 10:05 진행 중");
+  expect(minutePeriodBadge({ period: "5m", barStart: prev1530, confirmed: true }, "pre_open", "2026-12-03")).toBe("5분봉 12/02 15:30 기준");
+  const next = nextMinuteConfirm({ session: "open", periods: [{ period: "5m", barStart: today1005, confirmed: true }] }, "2026-12-03", "confirmed");
+  expect(next).toEqual({
+    period: "5m",
+    barStart: Date.parse("2026-12-03T10:10:00+09:00") / 1000,
+    confirmAtMs: Date.parse("2026-12-03T10:15:10+09:00"),
+  });
+  expect(nextMinuteConfirm({ session: "open", periods: [{ period: "5m", barStart: today1005, confirmed: false }] }, "2026-12-03", "current")).toBeNull();
+  const minuteRows: ScreenerRow[] = [
+    { ...row("000100", "가", 5000, 1, "2026-12-03"), matchedAt: Date.parse("2026-12-03T10:00:00+09:00") / 1000 },
+    { ...row("000200", "나", 5000, 1, "2026-12-03"), matchedAt: today1005 },
+  ];
+  expect(order(sortRows(minuteRows, DEFAULT_SORT))).toEqual(["000200", "000100"]);
 });
