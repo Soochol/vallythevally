@@ -14,6 +14,7 @@ const DAY_MS = 86_400_000;
 const MARKET_OPEN_HOUR_KST = 8;
 const MAX_BACKOFF_SECS = 60;
 const MIN_WAIT_MS = 250;
+const MIN_POLL_INTERVAL_MS = 2_000;
 const MAX_TIMER_CHUNK_MS = 60_000;
 const JITTER_RANGE_MS = 400;
 
@@ -276,7 +277,7 @@ export function useScreenerLive({ screen, dirty, status, onStatusRefresh, jitter
           return;
         }
 
-        const nextMs = reply.nextCheckAt * 1_000;
+        const nextMs = Math.max(doneMs + MIN_POLL_INTERVAL_MS, reply.nextCheckAt * 1_000);
         commitPhase({ kind: "waiting", token: reply.token, cadence: reply.cadence, lastCheckedAt: doneMs, nextCheckAt: nextMs });
         scheduleAt(nextMs + jitterRef.current(), () => {
           if (seqRef.current !== mySeq) return;

@@ -211,7 +211,7 @@ test.describe("장중 자동 갱신", () => {
         body: {
           token: `000000000000000${requests.length}.000000000000000a`,
           cadence: "snapshot",
-          nextCheckAt: kstSec("2026-11-09T10:00:31"),
+          nextCheckAt: requests.length === 1 ? kstSec("2026-11-09T10:00:31") : kstSec("2026-11-09T10:01:31"),
           result: baseResult,
         } satisfies ScreenerLive,
       };
