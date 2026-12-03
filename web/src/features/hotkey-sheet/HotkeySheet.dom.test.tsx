@@ -13,7 +13,7 @@ import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { useHotkeys } from "../useHotkeys";
 import { HotkeySheet } from "./HotkeySheet";
 
-const SEARCH_TITLE = "종목 검색 (/ 또는 Ctrl+K)";
+const SEARCH_TITLE = "종목 검색 (/)";
 
 function Harness() {
   useHotkeys(true);

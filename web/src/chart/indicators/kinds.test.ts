@@ -20,7 +20,7 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "quoteTotals", unit: "density" },
-    { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true },
+    { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true },
     { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
     ...["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"].map((kind) => ({ kind })),
   ]);
@@ -85,7 +85,7 @@ test("히트맵은 가격 패널의 호가지표이고 매도·매수 부품 색
   const spec = KINDS.quoteDepth.defaults;
   expect(KINDS.quoteDepth.label).toBe("호가 잔량 히트맵");
   expect(specName(spec)).toBe("호가 잔량 히트맵");
-  expect(spec).toEqual({ kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true });
+  expect(spec).toEqual({ kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true });
   expect(specLines(spec)).toEqual([]);
   expect(colorLine(spec)).toBeNull();
   expect(placementsOf("quoteDepth")).toEqual(["price"]);
@@ -97,9 +97,6 @@ test("히트맵은 가격 패널의 호가지표이고 매도·매수 부품 색
     ["maxOpacity", "최대 불투명도", "percent"],
     ["dynamicContrast", "동적 대비 (Log + p95)", "flag"],
     ["aboveBars", "봉 앞에 그리기", "flag"],
-    ["showSpoof", "허수 취소 표시", "flag"],
-    ["showIceberg", "아이스버그 흡수 표시", "flag"],
-    ["microLabelMode", "미시 표기 방식", "choice"],
   ]);
   expect(editablePartsOf(spec).map((part) => [part.id, part.label, part.defaultColor])).toEqual([
     ["ask", "매도 색", "down"],

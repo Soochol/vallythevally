@@ -72,15 +72,15 @@ test("모의투자 환경 배지·탭 제목 접두·KRX 강제·설정 비활�
   expect(document.title).toBe("vally");
 });
 
-test("미시 지표 설정(허수 취소·아이스버그 흡수·표기 방식)과 총잔량 띠 비율 막대 비노출을 검증한다", async () => {
+test("호가 잔량 히트맵 설정에서 허수 취소·아이스버그 흡수 UI가 제거되고 총잔량 띠 비율 막대 비노출을 검증한다", async () => {
   setupOrderEnv();
 
   function Probe() {
     const [draft, setDraft] = useState<Draft>({
       form: {
         kind: "quoteDepth",
-        text: { source: "priceMax", topLevels: "", maxOpacity: "70", microLabelMode: "clean" },
-        enabled: { aboveBars: false, showSpoof: false, showIceberg: false },
+        text: { source: "priceMax", topLevels: "", maxOpacity: "70", dynamicContrast: "true", aboveBars: "false" },
+        enabled: { topLevels: false },
       },
       colors: ["down", "up"],
       width: 2,
@@ -101,19 +101,14 @@ test("미시 지표 설정(허수 취소·아이스버그 흡수·표기 방식)
   expect(container.querySelectorAll(".mw-ratio")).toHaveLength(0);
   expect(screen.queryByTestId("order-ofi-bar")).toBeNull();
 
-  const spoof = screen.getByRole("switch", { name: "허수 취소 표시" });
-  const iceberg = screen.getByRole("switch", { name: "아이스버그 흡수 표시" });
-  const modeGroup = screen.getByRole("group", { name: "미시 표기 방식" });
-  expect(spoof.getAttribute("aria-checked")).toBe("false");
-  expect(iceberg.getAttribute("aria-checked")).toBe("false");
-  expect(within(modeGroup).getByRole("button", { name: "점 표기" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("switch", { name: "허수 취소 표시" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "아이스버그 흡수 표시" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "미시 표기 방식" })).toBeNull();
 
-  fireEvent.click(spoof);
-  fireEvent.click(iceberg);
-  fireEvent.click(within(modeGroup).getByRole("button", { name: "배지 표기" }));
-  expect(spoof.getAttribute("aria-checked")).toBe("true");
-  expect(iceberg.getAttribute("aria-checked")).toBe("true");
-  expect(within(modeGroup).getByRole("button", { name: "배지 표기" }).getAttribute("aria-pressed")).toBe("true");
+  const aboveBars = screen.getByRole("switch", { name: "봉 앞에 그리기" });
+  expect(aboveBars.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(aboveBars);
+  expect(aboveBars.getAttribute("aria-checked")).toBe("true");
   client.clear();
 });
 

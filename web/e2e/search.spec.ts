@@ -94,7 +94,7 @@ test("초성 결과의 현재가·등락률·강조와 고른 한 종목의 추�
   await expect(dialog.getByRole("img", { name: "삼성전자 60일 추세" })).toBeVisible();
   await input.press("Enter");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   await expect(dialog.getByRole("listbox")).toContainText("최근 본 종목");
   await expect(dialog.getByRole("option").filter({ hasText: "005930" })).toHaveCount(1);
 });
@@ -105,7 +105,7 @@ test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추�
   const before = await cell(page).getAttribute("aria-label");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   for (const expected of ["기본에 넣었습니다", "기본에서 뺐습니다"]) {
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("/");
     await dialog.getByRole("combobox").fill("005930");
     await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
     await dialog.getByRole("combobox").press("Control+Enter");
@@ -113,7 +113,7 @@ test("Ctrl+Enter로 관심종목을 넣고 빼며 Shift+Enter는 비교에 추�
     await expect(page.getByRole("status").filter({ hasText: expected })).toBeVisible();
     await expect(cell(page)).toHaveAttribute("aria-label", before!);
   }
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   await dialog.getByRole("combobox").fill("005930");
   await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
   await dialog.getByRole("combobox").press("Shift+Enter");
@@ -280,12 +280,12 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
     await input.fill("005930");
     await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
     await input.press("Control+Enter");
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("/");
     await input.fill("005930");
     await expect(dialog.getByRole("option")).toHaveAttribute("aria-disabled", "false");
     await input.press("Enter");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press("/");
     await input.fill("ㅅㅅ");
     await expect(dialog.getByRole("option").filter({ hasText: "005930" }).getByLabel("현재가")).not.toHaveText("—");
     if (width >= 768) {
@@ -414,7 +414,7 @@ test("검색 별을 누르면 창을 닫지 않고 지금 목록에 넣고 빼�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("005930");
   const option = dialog.getByRole("option").filter({ hasText: "005930" });

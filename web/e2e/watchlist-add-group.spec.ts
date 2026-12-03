@@ -184,12 +184,12 @@ test("Tab으로 알약에 가서 키보드로 고르고 Esc는 메뉴만 닫는�
   await expect(input(page)).toHaveValue("0");
 });
 
-test("Ctrl+K 검색에는 알약이 없고 별은 그룹 없음에 넣는다", async ({ scenario, page }) => {
+test("/ 검색에는 알약이 없고 별은 그룹 없음에 넣는다", async ({ scenario, page }) => {
   await seed(scenario);
   await page.goto("/?symbol=005930");
   await panel(page).getByRole("button", { name: "반도체에 종목 넣기" }).click();
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+k");
+  await page.keyboard.press("/");
   const open = page.getByRole("dialog", { name: "종목 검색" });
   await expect(open.getByRole("button", { name: /^넣을 곳/ })).toHaveCount(0);
   await open.getByRole("combobox").fill("000660");

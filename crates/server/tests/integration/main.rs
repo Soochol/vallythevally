@@ -73,6 +73,7 @@ mod rankings_overview_shared;
 mod screener_kis;
 mod screener_memory;
 mod screener_micro;
+mod screener_minute;
 mod screener_refetch;
 mod screener_run;
 mod screener_shared;

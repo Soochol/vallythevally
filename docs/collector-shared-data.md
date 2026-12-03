@@ -114,6 +114,7 @@ TR 줄:
 | `snapshotCombined` | `snapshot-combined/` | `snapshot-combined/<YYYYMMDD>.json` | | `SnapshotBody` |
 | `snapshotNxt` | `snapshot-nxt/` | `snapshot-nxt/<YYYYMMDD>.json` | | `SnapshotBody` |
 | `minute` (1분봉) | `minute/<YYYYMMDD>/` | | `minute/<YYYYMMDD>/<키 이름>.jsonl` | `MinuteBar` |
+| `minuteClosed` (닫힌 분봉) | `minute-closed/<YYYYMMDD>/` | `minute-closed/<YYYYMMDD>/<주기>.bin` | | `ClosedDayBars` |
 | `quoteMinutes` (분 호가) | `quote-minutes/<YYYYMMDD>/`, `quote-minutes-live/<YYYYMMDD>/` | `quote-minutes/<YYYYMMDD>/<종목>.json.gz`, `quote-minutes-live/<YYYYMMDD>/<키 이름>/_current.json` | `quote-minutes-live/<YYYYMMDD>/<키 이름>/<종목>.jsonl`, `_gaps.jsonl` | `ClosedQuotes`, `CurrentQuotes`, `QuoteMinute` |
 | `tradeMinute` (1분 체결) | `trade-minute/<YYYYMMDD>/` | | `trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl` | `TradeMinuteLine` |
 | 고래 체결 (`whales`) | `whales/<YYYYMMDD>/` | | `whales/<YYYYMMDD>/<키 이름>.jsonl` | `WhaleLogRecord` |
@@ -146,6 +147,39 @@ TR 줄:
 - 인계로 종목이 다른 키로 옮겨 가면 새 키의 파일에 그때부터 쌓인다. 두 파일에 나뉜 같은 분은 `MinuteBar::merged_with`로 합친다. 받는 쪽을 이른 쪽으로 보고, 시가는 `firstSec`가 더 이른 쪽, 종가는 `lastSec`가 더 늦은(같으면 인수로 받은 뒤쪽) 쪽, 고가·저가는 극값, 양·대금·체결 수는 합이다. 키가 다른 봉은 합치지 않는다(`None`).
 - 집계는 원문 쓰기와 다른 작업에서 돈다. 세션은 `0B`·`0J`를 담은 프레임을 가득 차지 않은 큐(16,384개)에 `try_send`로만 넘기고, 큐가 차면 그 프레임을 집계 쪽이 버리고 `dropped`로 센다. 원문 쓰기는 늦어지지 않는다. 누계(`ticks`, `lines`, `dropped`, `skipped`, `unreadable`, `too_late`, `store_errors`)는 1분마다 로그 `분봉 집계 누계`로 남는다. 파일에 쓰지 못하면 바뀐 봉을 그대로 두고 다음 5초에 다시 쓴다. 집계의 오류는 세션을 멈추지 않는다.
 - 하루 파일 크기는 진행 중인 봉이 5초마다 한 줄씩 다시 쓰이므로 체결이 잦은 종목일수록 크다. 읽는 쪽은 지난번 위치부터 읽고 같은 키의 뒤 줄을 앞 줄 대신 쓴다.
+
+## 닫힌 분봉 (`minuteClosed`)
+
+장 마감 뒤 그날의 `minute/<YYYYMMDD>/*.jsonl`을 주기별 이진 판으로 접어 `<공용 자료 폴더>/minute-closed/<YYYYMMDD>/<주기>.bin`에 쓴다. 형식·집계·읽기는 `crates/server/src/shared_data/minute_closed.rs`, 마감·보충·정리는 `crates/collector/src/shared/minute/archive.rs`에 있다. 요청 때만 읽으므로 `SharedData::poll_once`에는 넣지 않는다.
+
+- **대상과 집계**: `instrument == "stock"`이고 `venue == "krx"`인 KRX 종목 1분봉만 모은다(NXT·통합·지수는 제외). 파일마다 `(종목, 분)`의 마지막 줄만 취하고, 여러 키 파일에 나뉜 같은 분은 `MinuteBar::merged_with`로 합친다. `minute >= 1440`, `volume <= 0`, 유한하지 않거나 양수가 아니거나 `u32` 범위를 넘는 가격은 건너뛴다. 가격은 반올림해 `u32`로 맞추고, 음수 거래대금은 0으로 자른다. 주기 `N`분(1·3·5·10·15·30·60)은 `minute - (minute % N)` 구간으로 오름차순 집계하며, 유효 봉이 없는 종목은 뺀다.
+- **이진 형식(`VMB1`, 리틀엔디언)**:
+  - 32바이트 고정 머리: 매직 `VMB1`(4B), `format_version`(u32, 지금 1), `date`(u32 `YYYYMMDD`), `period_minutes`(u16), `volume_width`(u8, `4`=u32 또는 `8`=u64), `reserved`(u8, 0), `stock_count`(u32), `bar_count`(u32), `written_at`(i64 Unix 초). 모든 봉 거래량이 `u32::MAX` 이하면 4바이트, 하나라도 넘으면 8바이트 거래량 열을 쓴다.
+  - 종목 표: `stock_count`개의 `(code_len: u8, UTF-8 코드)`(오름차순·중복 없음·비지 않음).
+  - 오프셋: `[u32; stock_count + 1]`(`offsets[0] == 0`, 단조 증가, 끝값 `bar_count`).
+  - 열 데이터(각 `bar_count`개): `minutes: [u16]`, `open: [u32]`, `high: [u32]`, `low: [u32]`, `close: [u32]`, `volume: [u32 | u64]`, `value: [u64]`.
+  - 읽는 쪽(`decode_day`)은 할당 전에 길이를 먼저 검사해 잘림·꼬리 바이트·범위 넘침·시각 정렬/주기 어긋남·잘못된 OHLC를 거절한다.
+- **마감·원자적 게시·잠금**:
+  - 모든 마감·보충·정리는 `minute-closed/.lock`에 배타 `flock`을 잡아 여러 `collect` 자식이 경합하지 않게 한다.
+  - 유효한 KRX 종목 1분봉이 하나도 없는 날은 빈 `minute-closed/<YYYYMMDD>` 폴더를 만들지 않는다(휴장일이나 지수 전용 자료가 1분봉 2일 보관 창을 차지하지 않게 한다).
+  - 7개 주기 파일을 `minute-closed/.<YYYYMMDD>.tmp-<pid>`에 모두 쓰고 `fsync`한 뒤 `swap_directory`(교체 접미사 `.old-`)로 `minute-closed/<YYYYMMDD>`에 원자적으로 게시한다.
+  - `Aggregator`는 KST 20:00 이후(`CLOSE_AFTER_MS_OF_DAY`) 첫 flush 또는 종료 때 그날을 닫고, 20:00 뒤에 늦은 체결이 오면 다시 닫아 덮어쓴다. 날짜가 넘어갈 때도 이전 날을 먼저 닫은 뒤 새 날을 연다.
+  - 새 날을 열 때(`open_day`) 중단된 교체 폴더와 낡은 `.tmp-*`를 정리하고, `minute/`와 `minute-closed/` 합집합의 최근 111일 창 안에서 아직 닫히지 않은 지난 날(`day < today`)을 오름차순으로 보충 마감한다.
+- **보관과 정리**:
+  - 주기별 보관 일수(각 주기에서 최근 N거래일만 유지하고 오래된 `<주기>.bin` 삭제, `.bin`이 하나도 남지 않은 날짜 폴더 삭제):
+
+| 주기 | 파일 | 보관 일수 | 대략 봉 수 |
+|---|---|---|---|
+| 1분 | `1m.bin` | 2일 | 762 |
+| 3분 | `3m.bin` | 6일 | 768 |
+| 5분 | `5m.bin` | 10일 | 770 |
+| 10분 | `10m.bin` | 20일 | 780 |
+| 15분 | `15m.bin` | 29일 | 783 |
+| 30분 | `30m.bin` | 56일 | 784 |
+| 60분 | `60m.bin` | 111일 | 777 |
+
+  - `minute/<YYYYMMDD>` JSONL 폴더는 오늘과 최근 6개 지난 날(합계 7일)을 유지한다. 그보다 오래된 지난 날(`day < today`)은 이미 `minute-closed/<YYYYMMDD>`가 있거나, 닫힌 날이 111일 이상이고 가장 오래된 닫힌 날보다 앞선 날일 때만 지운다. 닫히지 않은 최근 날과 비날짜 항목은 지우지 않는다.
+- **서버 읽기(`minute_closed.rs`)**: `available_days`, `read_day`, `read_period`, `read_period_before`를 제공한다. `read_period`와 `read_period_before`는 주기별 보관 일수 안에서 오름차순으로 읽으며, 깨진 파일이나 경로와 날짜·주기가 다른 파일은 경고 로그를 남기고 건너뛴 뒤 `skipped_corrupt`에 센다.
 
 ## 분 호가 (`quoteMinutes`)
 

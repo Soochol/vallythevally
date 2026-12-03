@@ -65,6 +65,7 @@ export class WhaleBook {
   private watchedCount = 0;
   private initialized = false;
   private epoch = 0;
+  private maxEventId = 0;
   private pendingEvents: WhaleEvent[] = [];
   private pendingSummaries = new Map<SymbolCode, WhaleStockSummary>();
   private pendingWatchedCount: number | null = null;
@@ -121,6 +122,7 @@ export class WhaleBook {
     this.watchedCount = 0;
     this.initialized = false;
     this.epoch += 1;
+    this.maxEventId = 0;
     this.publish();
   }
 
@@ -138,8 +140,19 @@ export class WhaleBook {
       for (const s of event.summaries) nextSummaries.set(s.symbol, s);
       this.summaries = nextSummaries;
       this.watchedCount = event.watchedCount;
+      let snapMaxId = 0;
+      for (const ev of event.events) {
+        if (ev.id > snapMaxId) snapMaxId = ev.id;
+      }
+      const isEmptyReset = this.initialized && event.events.length === 0 && event.summaries.length === 0;
+      const isIdReset = this.initialized && snapMaxId > 0 && snapMaxId < this.maxEventId;
+      if (isEmptyReset || isIdReset) {
+        this.epoch += 1;
+        this.maxEventId = snapMaxId;
+      } else if (snapMaxId > this.maxEventId) {
+        this.maxEventId = snapMaxId;
+      }
       this.initialized = true;
-      this.epoch += 1;
       this.publish();
       return;
     }
@@ -162,6 +175,9 @@ export class WhaleBook {
     if (this.pendingEvents.length === 0 && this.pendingSummaries.size === 0) return;
     const incoming = this.pendingEvents.reverse();
     this.pendingEvents = [];
+    for (const ev of incoming) {
+      if (ev.id > this.maxEventId) this.maxEventId = ev.id;
+    }
     this.events = capTieredWhaleEvents([...incoming, ...this.events]);
     const nextSummaries = new Map(this.summaries);
     for (const [symbol, summary] of this.pendingSummaries) nextSummaries.set(symbol, summary);

@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use super::exact::{Decimal, Exact};
 use super::indicator::Indicator;
+use super::period::is_minute;
 use crate::api::{BarField, RecentBars, Extreme, ScreenPeriod};
 
 pub(super) type Cell = i64;
@@ -68,7 +69,7 @@ impl Line {
             }
             Kind::ValueRange { field, min, max } => {
                 let values = &series.column(field)[..end];
-                (recent..cells.len()).rev().find(|&i| within(Exact::new(false, values[i], stored_exponent(field)), min, max, 1))
+                (recent..cells.len()).rev().find(|&i| within(Exact::new(false, values[i], stored_exponent(self.period, field)), min, max, 1))
             }
             Kind::Change { back, min_pct, max_pct } => {
                 let close = &series.column(BarField::Close)[..end];
@@ -101,12 +102,18 @@ impl Line {
 pub(super) struct Series {
     cells: Vec<Cell>,
     columns: [Vec<u128>; 6],
+    traded_in_won: bool,
 }
 
 impl Series {
     pub(super) fn clear(&mut self) {
         self.cells.clear();
         self.columns.iter_mut().for_each(Vec::clear);
+        self.traded_in_won = false;
+    }
+
+    pub(super) fn set_traded_in_won(&mut self, in_won: bool) {
+        self.traded_in_won = in_won;
     }
 
     pub(super) fn len(&self) -> usize {
@@ -118,11 +125,11 @@ impl Series {
     }
 
     pub(super) fn natural_at(&self, field: BarField, bar: usize) -> f64 {
-        natural_value(field, self.column(field)[bar])
+        natural_value(field, self.column(field)[bar], self.traded_in_won)
     }
 
     pub(super) fn natural_range(&self, field: BarField, from: usize, end: usize) -> Vec<f64> {
-        self.column(field)[from..end].iter().map(|&stored| natural_value(field, stored)).collect()
+        self.column(field)[from..end].iter().map(|&stored| natural_value(field, stored, self.traded_in_won)).collect()
     }
 
     pub(super) fn extend_cells(&mut self, cells: impl Iterator<Item = Cell>) {
@@ -192,19 +199,19 @@ fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Optio
     last
 }
 
-fn natural_value(field: BarField, stored: u128) -> f64 {
+fn natural_value(field: BarField, stored: u128, traded_in_won: bool) -> f64 {
     match field {
         BarField::Open | BarField::High | BarField::Low | BarField::Close => stored as f64 / 100.0,
         BarField::Volume => stored as f64,
-        BarField::TradedValue => stored as f64 * 1e6,
+        BarField::TradedValue => if traded_in_won { stored as f64 } else { stored as f64 * 1e6 },
     }
 }
 
-fn stored_exponent(field: BarField) -> i32 {
+fn stored_exponent(period: ScreenPeriod, field: BarField) -> i32 {
     match field {
         BarField::Open | BarField::High | BarField::Low | BarField::Close => CENTI_EXPONENT,
         BarField::Volume => 0,
-        BarField::TradedValue => MILLION_EXPONENT,
+        BarField::TradedValue => if is_minute(period) { 0 } else { MILLION_EXPONENT },
     }
 }
 
@@ -286,5 +293,28 @@ mod tests {
         let earlier_only = volume_series(&[100, 300, 100, 100, 100]);
         assert_eq!(volume_percent_line(3, 200.0).last_candidate(&earlier_only), None);
         assert_eq!(volume_percent_line(4, 200.0).last_candidate(&earlier_only), Some(10));
+    }
+
+    #[test]
+    fn minute_traded_value_compares_in_won_while_daily_uses_million_won() {
+        let mut minute_series = Series::default();
+        minute_series.extend_cells([100, 200].into_iter());
+        minute_series.column_mut(BarField::TradedValue).extend([500_000_u128, 1_500_000]);
+        let minute_line = Line {
+            period: ScreenPeriod::M1,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::ValueRange { field: BarField::TradedValue, min: Decimal::of(1_000_000.0), max: None },
+        };
+        assert_eq!(minute_line.last_candidate(&minute_series), Some(200));
+
+        let mut daily_series = Series::default();
+        daily_series.extend_cells([1, 2].into_iter());
+        daily_series.column_mut(BarField::TradedValue).extend([1_u128, 2]);
+        let daily_line = Line {
+            period: ScreenPeriod::Day,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::ValueRange { field: BarField::TradedValue, min: Decimal::of(1_500_000.0), max: None },
+        };
+        assert_eq!(daily_line.last_candidate(&daily_series), Some(2));
     }
 }

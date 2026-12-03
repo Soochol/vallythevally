@@ -2,7 +2,7 @@ import type { FlowAggregation, FlowDisplayMode, FlowUnit, FreshWallDisplay, Indi
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type MicroLabelMode, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
+import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -314,13 +314,11 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 const isNumOrNull = (x: unknown): x is number | null => x === null || isNum(x);
 const QUOTE_TOTALS_UNITS = ["shares", "won", "density", "turnover"] as const satisfies readonly QuoteTotalsUnit[];
 const QUOTE_DEPTH_SOURCES = ["priceMax", "peak", "close"] as const satisfies readonly QuoteDepthSource[];
-const MICRO_LABEL_MODES = ["clean", "verbose"] as const satisfies readonly MicroLabelMode[];
 const FRESH_WALL_DISPLAYS = ["number", "line", "both"] as const satisfies readonly FreshWallDisplay[];
 const FLOW_DISPLAY_MODES = ["histogram", "line", "both"] as const satisfies readonly FlowDisplayMode[];
 const FLOW_AGGREGATIONS = ["bar", "cumulative"] as const satisfies readonly FlowAggregation[];
 const FLOW_UNITS = ["eok", "shares"] as const satisfies readonly FlowUnit[];
 const isOptionalBool = (x: unknown): x is boolean | undefined => x === undefined || typeof x === "boolean";
-const isOptionalMicroMode = (x: unknown): x is MicroLabelMode | undefined => x === undefined || isOneOf(MICRO_LABEL_MODES, x);
 const isOptionalFreshWallDisplay = (x: unknown): x is FreshWallDisplay | undefined => x === undefined || isOneOf(FRESH_WALL_DISPLAYS, x);
 const isTopLevels = (x: unknown): x is number | null => x === null || (typeof x === "number" && Number.isInteger(x) && x >= 1 && x <= 5);
 const isDepthOpacity = (x: unknown): x is number => isNum(x) && x >= 0.2 && x <= 1;
@@ -539,9 +537,6 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
         && isTopLevels(r.topLevels)
         && isDepthOpacity(r.maxOpacity)
         && typeof r.aboveBars === "boolean"
-        && isOptionalBool(r.showSpoof)
-        && isOptionalBool(r.showIceberg)
-        && isOptionalMicroMode(r.microLabelMode)
         && isOptionalBool(r.dynamicContrast)
         ? {
             kind: "quoteDepth",
@@ -549,9 +544,6 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
             topLevels: r.topLevels,
             maxOpacity: r.maxOpacity,
             aboveBars: r.aboveBars,
-            ...(r.showSpoof !== undefined ? { showSpoof: r.showSpoof } : {}),
-            ...(r.showIceberg !== undefined ? { showIceberg: r.showIceberg } : {}),
-            ...(r.microLabelMode !== undefined ? { microLabelMode: r.microLabelMode } : {}),
             ...(r.dynamicContrast !== undefined ? { dynamicContrast: r.dynamicContrast } : {}),
           }
         : null;

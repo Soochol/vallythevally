@@ -55,6 +55,24 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
       <button ref={trigger} type="button" className="btn btn-sm" aria-haspopup="dialog" aria-expanded={custom} onClick={() => setCustom((open) => !open)}>직접 고르기</button>
     </div>
     </>}
-    {custom && !folded && <ColorDialog label={label} initial={hex} width={width} trigger={trigger} startCustom onCancel={() => setCustom(false)} onApply={(color) => { onChange(color); setCustom(false); }} />}
+    {custom && !folded && (
+      <ColorDialog
+        label={label}
+        initial={hex}
+        initialRaw={value}
+        width={width}
+        trigger={trigger}
+        startCustom
+        onChange={onChange}
+        onRevert={(raw) => {
+          if (isHexColor(raw)) onChange(raw);
+          else {
+            const match = theme.find((swatch) => swatch.value === raw);
+            if (match) onChange(match.value);
+          }
+        }}
+        onClose={() => setCustom(false)}
+      />
+    )}
   </div>;
 }

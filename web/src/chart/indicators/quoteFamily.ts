@@ -1,8 +1,6 @@
 import type { ISeriesApi, SeriesType, Time } from "lightweight-charts";
 import type { Bar } from "../../api/generated/Bar";
 import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
-import type { MicroEvent } from "../../api/generated/MicroEvent";
-import type { MicroEventsPage } from "../../api/generated/MicroEventsPage";
 import type { Period } from "../../api/generated/Period";
 import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
@@ -11,7 +9,7 @@ import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { fetchFreshWalls } from "../../api/freshWalls";
-import { fetchMicroEvents, kstYyyymmdd } from "../../api/microEvents";
+import { kstYyyymmdd } from "../../api/microEvents";
 import { fetchQuoteDepth, fetchQuoteTotals } from "../../api/quoteMinutes";
 import type { FeedEvent, FeedRequest } from "../../api/socket";
 import { formatPrice, formatVolume } from "../../lib/format";
@@ -20,7 +18,7 @@ import type { ShownVenue } from "../../lib/venue";
 import { marketSocket } from "../../stores/realtime";
 import { TrackedValues } from "../legendShapes";
 import { QuoteFeed, type QuoteKey, type QuoteRange, type QuoteState, type QuoteView } from "../quotes/feed";
-import { barDates, FreshWallFeed, type FreshWallFeedState } from "../quotes/freshWallFeed";
+import { FreshWallFeed, type FreshWallFeedState } from "../quotes/freshWallFeed";
 import { absorbMinutes, barIndexAtOrBefore, FreshWallOverlay, type FreshWallBand, type FreshWallLayer, formatWallSummary } from "../quotes/freshWalls";
 import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
@@ -39,7 +37,6 @@ export interface QuoteTarget {
 export interface QuoteFamilyDeps {
   readonly fetchQuoteTotals?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteTotalsPage>;
   readonly fetchQuoteDepth?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
-  readonly fetchMicroEvents?: (symbol: SymbolCode, date: string, signal: AbortSignal) => Promise<MicroEventsPage>;
   readonly fetchFreshWalls?: (symbol: SymbolCode, date: string, windowMin: number, signal: AbortSignal) => Promise<FreshWallsPage>;
   readonly subscribeFeed?: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
   readonly now?: () => UnixSeconds;
@@ -97,15 +94,6 @@ function formatDepthLevel(level: readonly [number, number] | null): string {
   return level ? `${formatPrice(level[0], false)} ${formatVolume(level[1])}` : "—";
 }
 
-function formatMicroHoverDetail(event: MicroEvent): string {
-  if (event.kind === "spoof_cancel") {
-    const pct = Math.round(event.ratioBps / 100);
-    return `허수 취소 ${pct}% (${formatVolume(event.cancelledOrAbsorbedQty)})`;
-  }
-  const multiple = (event.ratioBps / 10_000).toFixed(1);
-  return `아이스버그 ${multiple}x (${formatVolume(event.executedQty)})`;
-}
-
 function periodSeconds(period: Period): number {
   switch (period) {
     case "1m": return 60;
@@ -119,48 +107,12 @@ function periodSeconds(period: Period): number {
   }
 }
 
-const MAX_MICRO_EVENTS_PER_DAY = 2_000;
-const MAX_MICRO_EVENTS_TOTAL = 4_000;
-const MICRO_TRIM_SLACK = 200;
-
-function microEventKey(event: MicroEvent): string {
-  return `${event.recvMs}:${event.kind}:${event.side}:${event.priceWon}:${event.cancelledOrAbsorbedQty}`;
-}
-
-function mergeMicroLists(existing: readonly MicroEvent[], incoming: readonly MicroEvent[]): MicroEvent[] {
-  const seen = new Map<string, MicroEvent>();
-  for (const event of existing) seen.set(microEventKey(event), event);
-  for (const event of incoming) seen.set(microEventKey(event), event);
-  const sorted = [...seen.values()].sort((a, b) => a.recvMs - b.recvMs);
-  return sorted.length > MAX_MICRO_EVENTS_PER_DAY ? sorted.slice(sorted.length - MAX_MICRO_EVENTS_PER_DAY) : sorted;
-}
-
-function lowerBoundRecvMs(events: readonly MicroEvent[], targetMs: number): number {
-  let lo = 0;
-  let hi = events.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (events[mid]!.recvMs < targetMs) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-function insertSortedMicroEvent(list: MicroEvent[], event: MicroEvent): void {
-  if (list.length === 0 || event.recvMs >= list[list.length - 1]!.recvMs) {
-    list.push(event);
-    return;
-  }
-  list.splice(lowerBoundRecvMs(list, event.recvMs), 0, event);
-}
-
 const defaultNowSeconds = (): UnixSeconds => Math.floor(Date.now() / 1000);
 
 export class QuoteIndicatorController {
   private readonly totalsFeed: QuoteFeed<QuoteTotalPoint>;
   private readonly depthFeeds = new Map<string, QuoteFeed<QuoteDepthPoint>>();
   private readonly fetchDepth: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
-  private readonly loadMicroEvents: (symbol: SymbolCode, date: string, signal: AbortSignal) => Promise<MicroEventsPage>;
   private readonly subscribeMicroFeed: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
   private readonly now: () => UnixSeconds;
   private readonly heatmap: QuoteDepthHeatmap;
@@ -173,14 +125,6 @@ export class QuoteIndicatorController {
   private totalsOverride: QuoteView<QuoteTotalPoint> | null | undefined = undefined;
   private depthOverrides: ReadonlyMap<string, QuoteView<QuoteDepthPoint>> | null = null;
   private totalsActive = false;
-  private microSymbol: SymbolCode | null = null;
-  private microVenue: ShownVenue | null = null;
-  private readonly microByDate = new Map<string, MicroEvent[]>();
-  private readonly microKeysByDate = new Map<string, Set<string>>();
-  private readonly microFetched = new Set<string>();
-  private readonly microInFlight = new Map<string, AbortController>();
-  private microLiveStop: (() => void) | null = null;
-  private microEvents: MicroEvent[] = [];
   private active = true;
   private disposed = false;
 
@@ -190,19 +134,13 @@ export class QuoteIndicatorController {
     this.totalsFeed.setPaused(!active);
     for (const feed of this.depthFeeds.values()) feed.setPaused(!active);
     for (const feed of this.wallFeeds.values()) feed.setActive(active);
-    if (!active) {
-      this.microLiveStop?.();
-      this.microLiveStop = null;
-      return;
-    }
-    this.coverMicroEvents(this.host.bars());
+    if (!active) return;
     for (const feed of this.wallFeeds.values()) feed.cover(this.host.bars());
   }
 
   constructor(private readonly host: QuoteFamilyHost, deps: QuoteFamilyDeps = {}) {
     this.now = deps.now ?? defaultNowSeconds;
     this.fetchDepth = deps.fetchQuoteDepth ?? fetchQuoteDepth;
-    this.loadMicroEvents = deps.fetchMicroEvents ?? fetchMicroEvents;
     this.loadFreshWalls = deps.fetchFreshWalls ?? fetchFreshWalls;
     this.subscribeMicroFeed = deps.subscribeFeed ?? ((request, handler) => marketSocket.subscribeFeed(request, handler));
     this.totalsFeed = new QuoteFeed<QuoteTotalPoint>({
@@ -218,7 +156,6 @@ export class QuoteIndicatorController {
       bars: () => this.host.bars(),
       tokens: () => this.host.tokens(),
       layers: () => this.depthLayers(),
-      periodSec: () => (this.target ? periodSeconds(this.target.period) : 60),
     });
     this.wallOverlay = new FreshWallOverlay({
       bars: () => this.host.bars(),
@@ -294,8 +231,6 @@ export class QuoteIndicatorController {
       this.depthOverrides = null;
       feed.open({ symbol: target!.symbol, venue: target!.venue!, period: target!.period, variant: config.spec.source });
     }
-    const microWanted = activeDepth.some((c) => isQuoteDepth(c.spec) && (c.spec.showSpoof === true || c.spec.showIceberg === true));
-    this.syncMicroEvents(microWanted && target !== null && target.venue !== null ? { symbol: target.symbol, venue: target.venue } : null);
     this.syncWallFeeds(eligible ? configs.filter((c) => isFreshWall(c.spec) && c.visible) : []);
     this.cover(this.host.bars());
     this.heatmap.redraw();
@@ -391,7 +326,6 @@ export class QuoteIndicatorController {
     if (!first || !last) return;
     if (this.totalsActive) this.totalsFeed.cover(first.t, last.t);
     for (const feed of this.depthFeeds.values()) feed.cover(first.t, last.t);
-    this.coverMicroEvents(bars);
     if (this.active) for (const feed of this.wallFeeds.values()) feed.cover(bars);
   }
 
@@ -470,28 +404,6 @@ export class QuoteIndicatorController {
       : pt
         ? [{ text: formatDepthLevel(thickestLevel(pt.asks)), color: askColor }, { text: formatDepthLevel(thickestLevel(pt.bids)), color: bidColor }]
         : [{ text: "—", color: askColor }, { text: "—", color: bidColor }];
-    const showSpoof = config.spec.showSpoof === true;
-    const showIceberg = config.spec.showIceberg === true;
-    if (time !== null && (showSpoof || showIceberg)) {
-      const span = this.target ? periodSeconds(this.target.period) : 60;
-      const startMs = time * 1000;
-      const endMs = (time + span) * 1000;
-      let hit: MicroEvent | undefined;
-      for (let i = lowerBoundRecvMs(this.microEvents, startMs); i < this.microEvents.length; i++) {
-        const event = this.microEvents[i]!;
-        if (event.recvMs >= endMs) break;
-        if (event.kind === "spoof_cancel" && !showSpoof) continue;
-        if (event.kind === "iceberg_absorb" && !showIceberg) continue;
-        hit = event;
-        break;
-      }
-      if (hit) {
-        values.push({
-          text: formatMicroHoverDetail(hit),
-          color: hit.kind === "spoof_cancel" ? tokens.ind?.["ind-1"] ?? askColor : tokens.accent ?? bidColor,
-        });
-      }
-    }
     return { id: config.id, name: specName(config.spec), color: askColor, values, state: "ok", panel: null };
   }
 
@@ -549,7 +461,6 @@ export class QuoteIndicatorController {
 
   dispose(): void {
     this.disposed = true;
-    this.clearMicroState();
     for (const feed of this.wallFeeds.values()) feed.dispose();
     this.wallFeeds.clear();
     if (this.mainSeries !== null) {
@@ -563,145 +474,13 @@ export class QuoteIndicatorController {
     this.depthLegends.clear();
   }
 
-  private clearMicroState(): void {
-    for (const abort of this.microInFlight.values()) abort.abort();
-    this.microInFlight.clear();
-    this.microLiveStop?.();
-    this.microLiveStop = null;
-    this.microSymbol = null;
-    this.microVenue = null;
-    this.microByDate.clear();
-    this.microKeysByDate.clear();
-    this.microFetched.clear();
-    this.microEvents = [];
-  }
-
-  private syncMicroEvents(next: { readonly symbol: SymbolCode; readonly venue: ShownVenue } | null): void {
-    if (next === null) {
-      this.clearMicroState();
-      return;
-    }
-    if (this.microSymbol !== next.symbol) {
-      this.clearMicroState();
-      this.microSymbol = next.symbol;
-      this.microVenue = next.venue;
-      return;
-    }
-    if (this.microVenue !== next.venue) {
-      this.microVenue = next.venue;
-      this.microLiveStop?.();
-      this.microLiveStop = null;
-    }
-  }
-
-  private coverMicroEvents(bars: readonly Bar[]): void {
-    const symbol = this.microSymbol;
-    if (this.disposed || symbol === null) return;
-    const dates = barDates(bars);
-    const today = kstYyyymmdd(this.now() * 1000);
-    for (const date of dates) {
-      if (!this.microFetched.has(date) && !this.microInFlight.has(date)) {
-        this.fetchMicroDate(symbol, date);
-      }
-    }
-    if (this.active && dates.includes(today)) {
-      if (this.microLiveStop === null) {
-        const venue = this.microVenue ?? undefined;
-        this.microLiveStop = this.subscribeMicroFeed({ symbol, kind: "micro", venue }, (message) => {
-          if (this.disposed || this.microSymbol !== symbol) return;
-          if (message.type === "feed_micro") {
-            this.appendLiveMicroEvent(message.event);
-          } else if (message.type === "resync") {
-            this.refreshMicroDate(symbol, kstYyyymmdd(this.now() * 1000));
-          }
-        });
-      }
-    } else if (this.microLiveStop !== null) {
-      this.microLiveStop();
-      this.microLiveStop = null;
-    }
-  }
-
-  private fetchMicroDate(symbol: SymbolCode, date: string): void {
-    const abort = new AbortController();
-    this.microInFlight.set(date, abort);
-    this.loadMicroEvents(symbol, date, abort.signal).then(
-      (page) => {
-        if (this.microInFlight.get(date) === abort) this.microInFlight.delete(date);
-        if (this.disposed || abort.signal.aborted || this.microSymbol !== symbol) return;
-        this.microFetched.add(date);
-        const merged = mergeMicroLists(this.microByDate.get(date) ?? [], page.events);
-        this.microByDate.set(date, merged);
-        this.microKeysByDate.set(date, new Set(merged.map(microEventKey)));
-        this.rebuildMicroEvents();
-        this.heatmap.redraw();
-        this.host.onDepthChanged();
-      },
-      () => {
-        if (this.microInFlight.get(date) === abort) this.microInFlight.delete(date);
-      },
-    );
-  }
-
-  private refreshMicroDate(symbol: SymbolCode, date: string): void {
-    const existing = this.microInFlight.get(date);
-    if (existing) {
-      existing.abort();
-      this.microInFlight.delete(date);
-    }
-    this.microFetched.delete(date);
-    this.fetchMicroDate(symbol, date);
-  }
-
-  private appendLiveMicroEvent(event: MicroEvent): void {
-    const date = kstYyyymmdd(event.recvMs);
-    let current = this.microByDate.get(date);
-    if (!current) {
-      current = [];
-      this.microByDate.set(date, current);
-    }
-    let keys = this.microKeysByDate.get(date);
-    if (!keys) {
-      keys = new Set(current.map(microEventKey));
-      this.microKeysByDate.set(date, keys);
-    }
-    const key = microEventKey(event);
-    if (keys.has(key)) return;
-    keys.add(key);
-    insertSortedMicroEvent(current, event);
-    if (current.length > MAX_MICRO_EVENTS_PER_DAY + MICRO_TRIM_SLACK) {
-      const removed = current.splice(0, current.length - MAX_MICRO_EVENTS_PER_DAY);
-      for (const old of removed) keys.delete(microEventKey(old));
-      this.rebuildMicroEvents();
-    } else {
-      insertSortedMicroEvent(this.microEvents, event);
-      if (this.microEvents.length > MAX_MICRO_EVENTS_TOTAL + MICRO_TRIM_SLACK) {
-        this.microEvents.splice(0, this.microEvents.length - MAX_MICRO_EVENTS_TOTAL);
-      }
-    }
-    this.heatmap.redraw();
-    this.host.onDepthChanged();
-  }
-
-  private rebuildMicroEvents(): void {
-    const combined: MicroEvent[] = [];
-    for (const events of this.microByDate.values()) {
-      for (const event of events) combined.push(event);
-    }
-    combined.sort((a, b) => a.recvMs - b.recvMs);
-    this.microEvents = combined.length > MAX_MICRO_EVENTS_TOTAL
-      ? combined.slice(combined.length - MAX_MICRO_EVENTS_TOTAL)
-      : combined;
-  }
-
   private depthLayers(): QuoteDepthLayer[] {
     const out: QuoteDepthLayer[] = [];
     for (const config of this.host.configs()) {
       if (!config.visible || !isQuoteDepth(config.spec)) continue;
       const view = this.depthView(config.id);
       if (view) {
-        const showMicro = config.spec.showSpoof === true || config.spec.showIceberg === true;
-        out.push({ spec: config.spec, style: config.style, view, microEvents: showMicro ? this.microEvents : undefined });
+        out.push({ spec: config.spec, style: config.style, view });
       }
     }
     return out;

@@ -32,7 +32,7 @@ test("WhaleBook은 한 프레임에 여러 체결이 들어와도 구독자 알�
       type: "whale_tick",
       watchedCount: 10,
       event: { id: i, at: 1_764_205_200 + i, symbol: "005930", side: "buy", price: 78_000, quantity: 1_500, amountWon: 117_000_000 },
-      summary: { symbol: "005930", buyCount: i, sellCount: 0, buyWon: i * 117_000_000, sellWon: 0, netWon: i * 117_000_000, lastPrice: 78_000, lastAt: 1_764_205_200 + i },
+      summary: { symbol: "005930", buyCount: i, sellCount: 0, buyWon: i * 117_000_000, sellWon: 0, netWon: i * 117_000_000, maxBuyWon: 117_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 + i },
     });
   }
 
@@ -74,7 +74,7 @@ test("WhaleBook은 rAF 전까지 노출된 snapshot.summaries를 변이하지 �
     watchedCount: 5,
     events: [],
     summaries: [
-      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 100_000_000, sellWon: 0, netWon: 100_000_000, lastPrice: 78_000, lastAt: 1_764_205_100 },
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 100_000_000, sellWon: 0, netWon: 100_000_000, maxBuyWon: 100_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_100 },
     ],
   });
 
@@ -86,13 +86,13 @@ test("WhaleBook은 rAF 전까지 노출된 snapshot.summaries를 변이하지 �
     type: "whale_tick",
     watchedCount: 6,
     event: { id: 2, at: 1_764_205_201, symbol: "005930", side: "buy", price: 78_100, quantity: 2_000, amountWon: 156_200_000 },
-    summary: { symbol: "005930", buyCount: 2, sellCount: 0, buyWon: 256_200_000, sellWon: 0, netWon: 256_200_000, lastPrice: 78_100, lastAt: 1_764_205_201 },
+    summary: { symbol: "005930", buyCount: 2, sellCount: 0, buyWon: 256_200_000, sellWon: 0, netWon: 256_200_000, maxBuyWon: 156_200_000, maxSellWon: 0, lastPrice: 78_100, lastAt: 1_764_205_201 },
   });
   stream.emit?.({
     type: "whale_tick",
     watchedCount: 7,
     event: { id: 3, at: 1_764_205_202, symbol: "000660", side: "sell", price: 200_000, quantity: 600, amountWon: 120_000_000 },
-    summary: { symbol: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 120_000_000, netWon: -120_000_000, lastPrice: 200_000, lastAt: 1_764_205_202 },
+    summary: { symbol: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 120_000_000, netWon: -120_000_000, maxBuyWon: 0, maxSellWon: 120_000_000, lastPrice: 200_000, lastAt: 1_764_205_202 },
   });
 
   expect(beforeTick.summaries.get("005930")?.buyCount).toBe(1);
@@ -113,7 +113,7 @@ test("WhaleBook은 rAF 전까지 노출된 snapshot.summaries를 변이하지 �
   unsub();
 });
 
-test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1억+ 체결을 계층 보존하고 스냅샷마다 epoch을 올린다", () => {
+test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1억+ 체결을 계층 보존하고 세션 내 스냅샷에서는 epoch을 유지한다", () => {
   const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
   const book = new WhaleBook({
     subscribeWhales: (cb) => {
@@ -133,17 +133,29 @@ test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1�
       { id: 1, at: 1_764_205_000, symbol: "005930", side: "buy", price: 78_000, quantity: 3_000, amountWon: 234_000_000 },
     ],
     summaries: [
-      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 234_000_000, sellWon: 0, netWon: 234_000_000, lastPrice: 78_000, lastAt: 1_764_205_000 },
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 234_000_000, sellWon: 0, netWon: 234_000_000, maxBuyWon: 234_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_000 },
     ],
   });
-  expect(book.getSnapshot().epoch).toBe(initialEpoch + 1);
+  expect(book.getSnapshot().epoch).toBe(initialEpoch);
+
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 150,
+    events: [
+      { id: 1, at: 1_764_205_000, symbol: "005930", side: "buy", price: 78_000, quantity: 3_000, amountWon: 234_000_000 },
+    ],
+    summaries: [
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 234_000_000, sellWon: 0, netWon: 234_000_000, maxBuyWon: 234_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_000 },
+    ],
+  });
+  expect(book.getSnapshot().epoch).toBe(initialEpoch);
 
   for (let i = 2; i <= 2_101; i++) {
     stream.emit?.({
       type: "whale_tick",
       watchedCount: 100,
       event: { id: i, at: 1_764_205_000 + i, symbol: "000660", side: "buy", price: 100_000, quantity: 150, amountWon: 15_000_000 },
-      summary: { symbol: "000660", buyCount: i - 1, sellCount: 0, buyWon: (i - 1) * 15_000_000, sellWon: 0, netWon: (i - 1) * 15_000_000, lastPrice: 100_000, lastAt: 1_764_205_000 + i },
+      summary: { symbol: "000660", buyCount: i - 1, sellCount: 0, buyWon: (i - 1) * 15_000_000, sellWon: 0, netWon: (i - 1) * 15_000_000, maxBuyWon: 15_000_000, maxSellWon: 0, lastPrice: 100_000, lastAt: 1_764_205_000 + i },
     });
   }
 
@@ -151,6 +163,26 @@ test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1�
   expect(snap.events).toHaveLength(2_000);
   expect(snap.events.some((ev) => ev.id === 1 && ev.amountWon === 234_000_000)).toBe(true);
   expect(snap.events[0]!.id).toBe(2_101);
+
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 100,
+    events: [
+      { id: 1, at: 1_764_208_000, symbol: "005930", side: "buy", price: 79_000, quantity: 2_000, amountWon: 158_000_000 },
+    ],
+    summaries: [
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 158_000_000, sellWon: 0, netWon: 158_000_000, maxBuyWon: 158_000_000, maxSellWon: 0, lastPrice: 79_000, lastAt: 1_764_208_000 },
+    ],
+  });
+  expect(book.getSnapshot().epoch).toBe(initialEpoch + 1);
+
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 100,
+    events: [],
+    summaries: [],
+  });
+  expect(book.getSnapshot().epoch).toBe(initialEpoch + 2);
 
   unsub();
 });

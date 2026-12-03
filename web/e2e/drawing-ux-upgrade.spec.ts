@@ -51,8 +51,13 @@ test("즐겨찾기 퀵 바, 1클릭 연장·템플릿 프리셋, 개체 트리�
   const bar = page.getByRole("toolbar", { name: "드로잉 스타일", exact: true });
   await bar.getByRole("button", { name: "선 색 선택", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "선 색", exact: true });
+  await expect(picker.getByRole("button", { name: "취소", exact: true })).toHaveCount(0);
+  await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
   await picker.getByRole("group", { name: "기본 색상", exact: true }).getByRole("button").first().click();
-  await picker.getByRole("button", { name: "취소", exact: true }).click();
+  await expect(picker).toBeVisible();
+  await pollSaved(async () => ((await drawings(scenario))[0]?.style as { line?: { color?: string } } | undefined)?.line?.color).not.toBe("$draw");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
   await pollSaved(async () => ((await drawings(scenario))[0]?.style as { line?: { color?: string } } | undefined)?.line?.color).toBe("$draw");
 
   await bar.getByRole("button", { name: "오른쪽 연장", exact: true }).click();

@@ -29,8 +29,12 @@ async function open(page: Page) {
 test("아무것도 바꾸지 않으면 검색 칸 제목과 일 버튼 제목이 지금 단축키를 보인다", async ({ page, scenario }) => {
   seed(scenario, {});
   await open(page);
-  await expect(page.getByTitle(SEARCH_BUTTON_TITLE)).toHaveAttribute("title", "종목 검색 (/ 또는 Ctrl+K)");
+  const search = page.getByTitle(SEARCH_BUTTON_TITLE);
+  await expect(search).toHaveAttribute("title", "종목 검색 (/)");
+  await expect(search.locator("kbd")).toHaveText(["/"]);
   await expect(periodButton(page, "일")).toHaveAttribute("title", "일 (D)");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
 });
 
 test("일을 Q로 바꿔 심으면 Q가 활성 칸을 일로 바꾸고 D는 아무 일도 하지 않는다", async ({ page, scenario }) => {

@@ -7,11 +7,12 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
+use super::minute::MinuteCacheKey;
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
 use crate::api::{ApiErrorReason, Broker, Screen, ScreenerResult};
 use crate::http::ApiFailure;
 use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
-use crate::shared_data::{Loaded, MicroLiveVersion, SharedData, SnapshotBody, SnapshotRow};
+use crate::shared_data::{Loaded, MicroLiveVersion, MinuteBook, SharedData, SnapshotBody, SnapshotRow};
 
 const KEPT_RESULTS: usize = 64;
 
@@ -33,29 +34,22 @@ pub(super) struct Snapshot {
     loaded: Arc<Loaded<SnapshotBody>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct ResultKey {
-    screen: String,
-    snapshot: SnapshotId,
-    basis: CollectionBasis,
-    today: KstDate,
-    observation: Observation,
-    micro_live: Option<MicroLiveVersion>,
-    daily_micro_stamp: u64,
+impl Snapshot {
+    pub(super) fn id(&self) -> SnapshotId {
+        self.id
+    }
 }
 
-impl ResultKey {
-    pub(super) fn new(
-        screen: String,
-        snapshot: &Snapshot,
-        basis: CollectionBasis,
-        today: KstDate,
-        observation: Observation,
-        micro_live: Option<MicroLiveVersion>,
-        daily_micro_stamp: u64,
-    ) -> Self {
-        ResultKey { screen, snapshot: snapshot.id, basis, today, observation, micro_live, daily_micro_stamp }
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ResultKey {
+    pub(super) screen: String,
+    pub(super) snapshot: SnapshotId,
+    pub(super) basis: CollectionBasis,
+    pub(super) today: KstDate,
+    pub(super) observation: Observation,
+    pub(super) minute_basis: Option<MinuteCacheKey>,
+    pub(super) micro_live: Option<MicroLiveVersion>,
+    pub(super) daily_micro_stamp: u64,
 }
 
 pub(super) type Slot = Arc<OnceCell<Arc<ScreenerResult>>>;
@@ -85,12 +79,16 @@ pub(super) fn screen_key(screen: &Screen) -> String {
         texts.dedup();
         texts.join(",")
     }
-    format!("{}|{}|{}", json(&screen.conditions), unordered(&screen.markets), unordered(&screen.exclude))
+    format!("{}|{}|{}|{}", json(&screen.conditions), unordered(&screen.markets), unordered(&screen.exclude), json(&screen.minute_bars))
 }
 
 impl SharedQuotes {
     pub(super) fn new(data: Arc<SharedData>, stale_limit: Duration) -> Self {
         SharedQuotes { data, stale_limit, state: Mutex::new(State::default()), hits: AtomicU64::new(0), misses: AtomicU64::new(0) }
+    }
+
+    pub(super) fn minutes(&self) -> &MinuteBook {
+        &self.data.minutes
     }
 
     pub(super) fn counts(&self) -> ReuseCounts {

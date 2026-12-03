@@ -87,7 +87,7 @@ const action = (id: string, name: string, group: HotkeyGroup, defaults: readonly
   ({ id, name, group, defaults, desktopOnly, effect });
 
 export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
-  action("search", "종목 검색", "general", ["Slash", "Ctrl+KeyK"], { kind: "search" }),
+  action("search", "종목 검색", "general", ["Slash"], { kind: "search" }),
   ...PERIODS.map((period) => action(periodActionId(period), PERIOD_LABEL[period], "period", PERIOD_DEFAULT_KEYS[period] ?? [], { kind: "period", period })),
   action("periodPrev", "이전 봉 주기", "period", ["BracketLeft"], { kind: "periodStep", step: -1 }),
   action("periodNext", "다음 봉 주기", "period", ["BracketRight"], { kind: "periodStep", step: 1 }),

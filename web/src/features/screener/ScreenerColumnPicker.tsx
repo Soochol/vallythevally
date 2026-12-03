@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Condition } from "../../api/generated/Condition";
 import {
+  isMinutePeriod,
   SCREENER_COLUMN_LABEL,
   SCREENER_EXTRA_COLUMNS,
   type ScreenerExtraColumn,
@@ -34,6 +35,7 @@ export function autoScreenerColumns(conditions: readonly Condition[]): ReadonlyS
     if (condition.kind === "program_net_buy") auto.add("programNetMillionWon");
     else if (condition.kind === "whale_net_buy") auto.add("whaleNetMillionWon");
     else if (condition.kind === "vi_triggered") auto.add("viCount");
+    if ("period" in condition && isMinutePeriod(condition.period)) auto.add("matchedDate");
   }
   return auto;
 }
@@ -51,7 +53,7 @@ export function activeScreenerColumns(
 
 const NO_HIDDEN: readonly ScreenerExtraColumn[] = [];
 
-export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN }: { conditions: readonly Condition[]; hidden?: readonly ScreenerExtraColumn[] }) {
+export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = false }: { conditions: readonly Condition[]; hidden?: readonly ScreenerExtraColumn[]; minute?: boolean }) {
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
   const showBars = useScreenerStore((s) => s.showBars);
@@ -59,6 +61,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN }: { condi
   const trigger = useRef<HTMLButtonElement>(null);
 
   const auto = autoScreenerColumns(conditions);
+  const hasMinuteMatch = minute || conditions.some((condition) => "period" in condition && isMinutePeriod(condition.period));
   const active = activeScreenerColumns(conditions, extraColumns, hiddenAutoColumns);
   const customized = extraColumns.length > 0 || hiddenAutoColumns.length > 0 || !showBars;
   const store = useScreenerStore.getState();
@@ -128,7 +131,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN }: { condi
                       <CheckIcon size={11} />
                     </span>
                     <span className={checked ? "font-[500] text-text" : "text-text-2"}>
-                      {SCREENER_COLUMN_LABEL[column]}
+                      {column === "matchedDate" && hasMinuteMatch ? "기준 봉" : SCREENER_COLUMN_LABEL[column]}
                     </span>
                     {hidden.includes(column) ? (
                       <NarrowHiddenTag />

@@ -212,7 +212,7 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   scenario.live.emit({
     type: "whale_snapshot",
     events: [{ id: 1, at: 1_764_200_000, symbol: "005930", side: "buy", price: 70_000, quantity: 3_000, amountWon: 210_000_000 }],
-    summaries: [{ symbol: "005930", buyCount: 3, sellCount: 1, buyWon: 630_000_000, sellWon: 120_000_000, netWon: 510_000_000, lastPrice: 70_000, lastAt: 1_764_200_000 }],
+    summaries: [{ symbol: "005930", buyCount: 3, sellCount: 1, buyWon: 630_000_000, sellWon: 120_000_000, netWon: 510_000_000, maxBuyWon: 210_000_000, maxSellWon: 120_000_000, lastPrice: 70_000, lastAt: 1_764_200_000 }],
     watchedCount: 1,
   });
   const whaleWin = page.getByTestId("whale-window");

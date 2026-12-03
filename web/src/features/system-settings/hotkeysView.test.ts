@@ -15,7 +15,7 @@ describe("단축키 찾기", () => {
 
   test("동작 이름 일부와 공백·대소문자를 가리지 않는다", () => {
     expect(names(" 종목 검 ")).toEqual(["종목 검색"]);
-    expect(names("ctrl + k")).toEqual(["종목 검색"]);
+    expect(names("alt + w")).toEqual(["관심종목 창 보이기"]);
   });
 
   test("맞는 줄이 없으면 묶음도 나오지 않는다", () => {

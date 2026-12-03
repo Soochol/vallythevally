@@ -483,11 +483,16 @@ test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은
     { aboveBars: "true" },
   ];
   for (const patch of wrong) expect(readSpecShape({ ...spec, ...patch }), JSON.stringify(patch)).toBeNull();
-  const withMicro = { ...spec, showSpoof: true, showIceberg: true, microLabelMode: "verbose" as const, dynamicContrast: false };
-  expect(readSpecShape(withMicro)).toEqual(withMicro);
-  expect(readSpecShape({ ...spec, showSpoof: "true" })).toBeNull();
-  expect(readSpecShape({ ...spec, showIceberg: 1 })).toBeNull();
-  expect(readSpecShape({ ...spec, microLabelMode: "full" })).toBeNull();
+  const withContrast = { ...spec, dynamicContrast: false };
+  expect(readSpecShape(withContrast)).toEqual(withContrast);
+  expect(readSpecShape({ ...spec, showSpoof: true, showIceberg: true, microLabelMode: "verbose", dynamicContrast: false })).toEqual(withContrast);
+  expect(readSpecShape({ ...spec, showSpoof: "true", showIceberg: 1, microLabelMode: "full" })).toEqual(spec);
+  expect(
+    parseChartSettings({
+      ...raw,
+      indicators: [{ id: "heat", spec: { ...spec, showSpoof: true, showIceberg: false, microLabelMode: "verbose" }, panel: "price", visible: true, style: { colors: ["#4FC7B8", "ind-3"], width: 1 } }],
+    }).indicators[0]!.spec,
+  ).toEqual(spec);
   expect(readSpecShape({ ...spec, dynamicContrast: "false" })).toBeNull();
 });
 

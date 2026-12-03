@@ -129,18 +129,35 @@ export function isWhaleEventAfterCutoff(
   if (cutoff === null) return true;
   if (ev.at > cutoff.at) return true;
   if (ev.at < cutoff.at) return false;
-  return epoch !== cutoff.epoch || !cutoff.idsAtCutoff.has(ev.id);
+  return epoch === cutoff.epoch && !cutoff.idsAtCutoff.has(ev.id);
 }
+
+const serverSummaryCache = new WeakMap<WhaleStockSummary, WhaleDaySummary>();
+const fallbackSummaryCache = new WeakMap<WhaleEvent, WhaleDaySummary>();
+const EMPTY_DAY_SUMMARY: WhaleDaySummary = Object.freeze({
+  buyCount: 0,
+  sellCount: 0,
+  totalCount: 0,
+  buyWon: 0,
+  sellWon: 0,
+  totalWon: 0,
+  netWon: 0,
+  buyPct: 50,
+  lastPrice: 0,
+  lastAt: 0,
+});
 
 export function toWhaleDaySummary(
   summary: WhaleStockSummary | undefined,
   fallbackEvent?: WhaleEvent,
 ): WhaleDaySummary {
   if (summary) {
+    const cached = serverSummaryCache.get(summary);
+    if (cached) return cached;
     const totalCount = summary.buyCount + summary.sellCount;
     const totalWon = summary.buyWon + summary.sellWon;
     const buyPct = totalWon > 0 ? Math.round((summary.buyWon / totalWon) * 100) : 50;
-    return {
+    const computed: WhaleDaySummary = {
       buyCount: summary.buyCount,
       sellCount: summary.sellCount,
       totalCount,
@@ -152,10 +169,14 @@ export function toWhaleDaySummary(
       lastPrice: summary.lastPrice,
       lastAt: summary.lastAt,
     };
+    serverSummaryCache.set(summary, computed);
+    return computed;
   }
   if (fallbackEvent) {
+    const cached = fallbackSummaryCache.get(fallbackEvent);
+    if (cached) return cached;
     const isBuy = fallbackEvent.side === "buy";
-    return {
+    const computed: WhaleDaySummary = {
       buyCount: isBuy ? 1 : 0,
       sellCount: isBuy ? 0 : 1,
       totalCount: 1,
@@ -167,19 +188,10 @@ export function toWhaleDaySummary(
       lastPrice: fallbackEvent.price,
       lastAt: fallbackEvent.at,
     };
+    fallbackSummaryCache.set(fallbackEvent, computed);
+    return computed;
   }
-  return {
-    buyCount: 0,
-    sellCount: 0,
-    totalCount: 0,
-    buyWon: 0,
-    sellWon: 0,
-    totalWon: 0,
-    netWon: 0,
-    buyPct: 50,
-    lastPrice: 0,
-    lastAt: 0,
-  };
+  return EMPTY_DAY_SUMMARY;
 }
 
 export function buildWhaleDaySummaries(
@@ -213,6 +225,15 @@ export function filterWhaleEvents(
   });
 }
 
+function resolveSyntheticSide(summary: WhaleStockSummary, side: WhaleSideFilter, minWon: number): WhaleSide {
+  if (side !== "all") return side;
+  const buyQualifies = summary.maxBuyWon >= minWon;
+  const sellQualifies = summary.maxSellWon >= minWon;
+  if (buyQualifies && !sellQualifies) return "buy";
+  if (sellQualifies && !buyQualifies) return "sell";
+  return summary.netWon >= 0 && summary.buyCount > 0 ? "buy" : "sell";
+}
+
 export function selectWhaleRows(
   filtered: readonly WhaleEvent[],
   sort: WhaleSort,
@@ -236,31 +257,36 @@ export function selectWhaleRows(
   const matchedQueryCodes = rankOptions?.matchedQueryCodes;
   const clearedAfterAt = rankOptions?.clearedAfterAt ?? null;
 
-  for (const summary of summaries.values()) {
-    if (latestBySymbol.has(summary.symbol)) continue;
-    if (summary.buyCount + summary.sellCount === 0) continue;
-    if (clearedAfterAt !== null && summary.lastAt <= clearedAfterAt) continue;
-    if (side === "buy" && summary.buyCount === 0) continue;
-    if (side === "sell" && summary.sellCount === 0) continue;
-    const relevantWon = side === "buy" ? summary.buyWon : side === "sell" ? summary.sellWon : summary.buyWon + summary.sellWon;
-    if (relevantWon < minWon) continue;
-    if (
-      query
-      && !matchedQueryCodes?.has(summary.symbol)
-      && !summary.symbol.toLowerCase().includes(query)
-      && !nameOf(summary.symbol).toLowerCase().includes(query)
-    ) {
-      continue;
+  if (clearedAfterAt === null) {
+    for (const summary of summaries.values()) {
+      if (latestBySymbol.has(summary.symbol)) continue;
+      if (summary.buyCount + summary.sellCount === 0) continue;
+      if (side === "buy" && summary.buyCount === 0) continue;
+      if (side === "sell" && summary.sellCount === 0) continue;
+      const maxSingleWon = side === "buy"
+        ? summary.maxBuyWon
+        : side === "sell"
+          ? summary.maxSellWon
+          : Math.max(summary.maxBuyWon, summary.maxSellWon);
+      if (maxSingleWon < minWon) continue;
+      if (
+        query
+        && !matchedQueryCodes?.has(summary.symbol)
+        && !summary.symbol.toLowerCase().includes(query)
+        && !nameOf(summary.symbol).toLowerCase().includes(query)
+      ) {
+        continue;
+      }
+      latestBySymbol.set(summary.symbol, {
+        id: 0,
+        at: summary.lastAt,
+        symbol: summary.symbol,
+        side: resolveSyntheticSide(summary, side, minWon),
+        price: summary.lastPrice,
+        quantity: 0,
+        amountWon: 0,
+      });
     }
-    latestBySymbol.set(summary.symbol, {
-      id: 0,
-      at: summary.lastAt,
-      symbol: summary.symbol,
-      side: summary.netWon >= 0 && summary.buyCount > 0 ? "buy" : "sell",
-      price: summary.lastPrice,
-      quantity: 0,
-      amountWon: 0,
-    });
   }
 
   const rows = Array.from(latestBySymbol.values());

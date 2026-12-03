@@ -62,7 +62,7 @@ test("단축키 탭은 일반 다음에 있고 기본 키, 없음, 바꿀 수 �
   const p = panelWithContainer();
   expect(p.row("period:D").el.textContent).toContain("D");
   expect(p.row("search").el.textContent).toContain("/");
-  expect(p.row("search").el.textContent).toContain("Ctrl+K");
+  expect(p.row("search").el.textContent).not.toContain("Ctrl+K");
   expect(p.row("period:10m").el.textContent).toContain("없음");
   expect(p.getByRole("region", { name: "바꿀 수 없는 키" })).toBeTruthy();
   client.clear();

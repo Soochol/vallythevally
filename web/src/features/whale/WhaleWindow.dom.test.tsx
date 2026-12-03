@@ -12,6 +12,7 @@ const hoisted = vi.hoisted(() => ({
   openResult: vi.fn(),
   requestedInfoBatches: [] as (readonly string[])[],
   feedLink: null as KiwoomLinkStatus | null,
+  searchData: undefined as { q: string; rows: { code: string; name: string }[] } | undefined,
 }));
 
 vi.mock("../../stores/realtime", async () => {
@@ -48,7 +49,7 @@ vi.mock("../../api/queries", () => ({
       .filter((code) => code in names)
       .map((code) => ({ code, name: names[code]! }));
   },
-  useSymbolSearch: () => ({ data: undefined }),
+  useSymbolSearch: () => ({ data: hoisted.searchData }),
 }));
 
 import { whaleBook } from "../../stores/realtime";
@@ -60,6 +61,7 @@ beforeEach(() => {
   hoisted.openResult.mockReset();
   hoisted.requestedInfoBatches = [];
   hoisted.feedLink = null;
+  hoisted.searchData = undefined;
 });
 
 resetDomAfterEach();
@@ -81,7 +83,7 @@ test("고래 창 하나를 비워도 다른 고래 창의 목록은 유지된다
         { id: 10, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
       ],
       summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, lastPrice: 78_000, lastAt: 1_764_205_210 },
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
       ],
     });
   });
@@ -124,7 +126,7 @@ test("초기 로딩·감시 종목 없음·필터 결과 없음 세 상태를 �
         { id: 1, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
       ],
       summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, lastPrice: 78_000, lastAt: 1_764_205_210 },
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
       ],
     });
   });
@@ -156,9 +158,9 @@ test("단일 표는 종목명만 표시하고 미로딩 종목은 6자리 코드
         { id: 1, at: 1_764_205_210, symbol: "999001", side: "buy", price: 12_000, quantity: 1_200, amountWon: 14_400_000 },
       ],
       summaries: [
-        { symbol: "005930", buyCount: 12, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
-        { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, lastPrice: 198_500, lastAt: 1_764_205_230 },
-        { symbol: "999001", buyCount: 1, sellCount: 0, buyWon: 14_400_000, sellWon: 0, netWon: 14_400_000, lastPrice: 12_000, lastAt: 1_764_205_210 },
+        { symbol: "005930", buyCount: 12, sellCount: 5, buyWon: 2_450_000_000, sellWon: 910_000_000, netWon: 1_540_000_000, maxBuyWon: 250_000_000, maxSellWon: 180_000_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
+        { symbol: "000660", buyCount: 15, sellCount: 3, buyWon: 3_620_000_000, sellWon: 520_000_000, netWon: 3_100_000_000, maxBuyWon: 300_000_000, maxSellWon: 200_000_000, lastPrice: 198_500, lastAt: 1_764_205_230 },
+        { symbol: "999001", buyCount: 1, sellCount: 0, buyWon: 14_400_000, sellWon: 0, netWon: 14_400_000, maxBuyWon: 14_400_000, maxSellWon: 0, lastPrice: 12_000, lastAt: 1_764_205_210 },
       ],
     });
   });
@@ -252,7 +254,7 @@ test("수집기·복원 데이터가 있으면 개인 키움 미연결 상태에
         { id: 1, at: 1_764_205_240, symbol: "005930", side: "buy", price: 78_400, quantity: 2_000, amountWon: 156_800_000 },
       ],
       summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_800_000, sellWon: 0, netWon: 156_800_000, lastPrice: 78_400, lastAt: 1_764_205_240 },
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_800_000, sellWon: 0, netWon: 156_800_000, maxBuyWon: 156_800_000, maxSellWon: 0, lastPrice: 78_400, lastAt: 1_764_205_240 },
       ],
     });
   });
@@ -325,7 +327,7 @@ test("비우기 뒤 서버 재시작으로 event id가 1부터 다시 시작해�
         { id: 500, at: 1_764_205_200, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
       ],
       summaries: [
-        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, lastPrice: 78_000, lastAt: 1_764_205_200 },
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 },
       ],
     });
   });
@@ -348,4 +350,75 @@ test("비우기 뒤 서버 재시작으로 event id가 1부터 다시 시작해�
   const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
   expect(rows).toHaveLength(1);
   expect(rows[0]!.getAttribute("data-symbol")).toBe("000660");
+});
+
+test("비우기 직전 동시각 체결은 세션 내 후속 whale_snapshot으로 부활하지 않는다", () => {
+  vi.useFakeTimers();
+  try {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <WhaleWindow id={"whale-clear-same-session" as WindowId} />
+      </QueryClientProvider>,
+    );
+
+    const eventAtCutoff = { id: 500, at: 1_764_205_200, symbol: "005930", side: "buy" as const, price: 78_000, quantity: 2_000, amountWon: 156_000_000 };
+    const summary = { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 };
+
+    act(() => {
+      hoisted.emitWhale?.({ type: "whale_snapshot", watchedCount: 100, events: [eventAtCutoff], summaries: [summary] });
+    });
+    fireEvent.click(screen.getByTestId("whale-clear"));
+    expect(screen.queryByTestId("whale-stream-table")).toBeNull();
+
+    act(() => {
+      hoisted.emitWhale?.({ type: "whale_snapshot", watchedCount: 120, events: [eventAtCutoff], summaries: [summary] });
+    });
+    expect(screen.queryByTestId("whale-stream-table")).toBeNull();
+
+    act(() => {
+      hoisted.emitWhale?.({
+        type: "whale_tick",
+        watchedCount: 120,
+        event: { id: 501, at: 1_764_205_200, symbol: "000660", side: "sell", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
+        summary: { symbol: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 200_000_000, netWon: -200_000_000, maxBuyWon: 0, maxSellWon: 200_000_000, lastPrice: 200_000, lastAt: 1_764_205_200 },
+      });
+      vi.advanceTimersByTime(32);
+    });
+    const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.getAttribute("data-symbol")).toBe("000660");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("useSymbolSearch가 이전 검색어 결과를 유지하는 동안 새 검색어 필터에 구 결과가 섞이지 않는다", () => {
+  hoisted.searchData = { q: "삼성", rows: [{ code: "005930", name: "삼성전자" }] };
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <WhaleWindow id={"whale-stale-search" as WindowId} />
+    </QueryClientProvider>,
+  );
+
+  act(() => {
+    hoisted.emitWhale?.({
+      type: "whale_snapshot",
+      watchedCount: 100,
+      events: [
+        { id: 2, at: 1_764_205_220, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+        { id: 1, at: 1_764_205_210, symbol: "000660", side: "buy", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
+      ],
+      summaries: [
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_220 },
+        { symbol: "000660", buyCount: 1, sellCount: 0, buyWon: 200_000_000, sellWon: 0, netWon: 200_000_000, maxBuyWon: 200_000_000, maxSellWon: 0, lastPrice: 200_000, lastAt: 1_764_205_210 },
+      ],
+    });
+  });
+
+  const searchInput = screen.getByTestId("whale-search");
+  fireEvent.change(searchInput, { target: { value: "하이닉스" } });
+  const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
+  expect(Array.from(rows, (r) => r.getAttribute("data-symbol"))).toEqual(["000660"]);
 });

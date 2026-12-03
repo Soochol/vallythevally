@@ -182,9 +182,9 @@ test("테마 색은 토큰 그대로, 표에서 고른 색은 HEX 그대로 초�
 });
 
 test("히트맵 설정 양식은 값을 그대로 오간다", () => {
-  const spec = { kind: "quoteDepth", source: "close", topLevels: 5, maxOpacity: 0.35, aboveBars: true, showSpoof: false, showIceberg: false, microLabelMode: "clean", dynamicContrast: true } as const;
+  const spec = { kind: "quoteDepth", source: "close", topLevels: 5, maxOpacity: 0.35, aboveBars: true, dynamicContrast: true } as const;
   const form = formFromSpec(spec);
-  expect(form.text).toMatchObject({ source: "close", topLevels: "5", maxOpacity: "35", dynamicContrast: "true", aboveBars: "true", showSpoof: "false", showIceberg: "false", microLabelMode: "clean" });
+  expect(form.text).toMatchObject({ source: "close", topLevels: "5", maxOpacity: "35", dynamicContrast: "true", aboveBars: "true" });
   expect(form.enabled).toEqual({ topLevels: true });
   expect(checkForm(form, null).spec).toEqual(spec);
   const off = { ...form, enabled: { topLevels: false } };
