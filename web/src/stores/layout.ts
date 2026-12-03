@@ -475,7 +475,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
     load: (rawLayout) => set((s) => {
       const layout = hydrateBrokerBoardScopes(rawLayout);
-      const lockedWindows = layout.windows.filter((w) => isPinnableWindow(w) && w.symbol !== undefined).map((w) => w.id);
+      const lockedWindows = layout.windows.filter((w) => w.link !== null && isPinnableWindow(w) && w.symbol !== undefined).map((w) => w.id);
       return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
     }),
     rename: (name) => set((s) => s.layout.name === name ? s : { layout: { ...s.layout, name }, revision: s.revision + 1 }),
@@ -610,6 +610,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const dock = closeDockWindow(fittedDock(layout), id, windowRefs(windows));
         arrangeDock(windows, replacement ? selectTab(dock, replacement) : dock);
       }
+      set((s) => (s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s));
       return true;
     },
     setSymbol: (cellId, target) => {
@@ -710,7 +711,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     toggleWindowLock: (id, activeCell) => {
       const { layout, lockedWindows, groupSymbols } = get();
       const win = layout.windows.find((w) => w.id === id);
-      if (!win || !isFollowsWindow(win)) return;
+      if (!win || !isFollowsWindow(win) || win.link === null) return;
       if (isWindowLocked(win, lockedWindows)) {
         set((s) => ({ lockedWindows: s.lockedWindows.filter((w) => w !== id) }));
         if (isPinnableWindow(win) && win.symbol !== undefined) {
@@ -743,7 +744,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           if (isChartWindow(w) && targetGroupSymbol !== null) return chartWithSymbol({ ...w, link }, targetGroupSymbol);
           return { ...w, link };
         });
-        const unlockOnRelink = link !== null && s.lockedWindows.includes(id);
+        const unlockOnLinkChange = s.lockedWindows.includes(id);
         let groupSymbols = pruneGroupSymbols(windows, s.groupSymbols);
         if (link !== null && isFollowsWindow(target)) {
           const resolved = targetGroupSymbol ?? prevSymbol;
@@ -753,7 +754,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         }
         return {
           ...(nextLastUsedLink === s.lastUsedLink ? {} : { lastUsedLink: nextLastUsedLink }),
-          ...(unlockOnRelink ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : {}),
+          ...(unlockOnLinkChange ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : {}),
           groupSymbols,
           layout: { ...s.layout, windows },
           revision: s.revision + 1,
@@ -771,7 +772,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!win || !isPinnableWindow(win) || (code !== null && isIndexCode(code))) return;
       setPinnableSymbol(id, code);
       set((s) => {
-        if (code === null) return s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s;
+        const shouldLock = code !== null && win.link !== null;
+        if (!shouldLock) return s.lockedWindows.includes(id) ? { lockedWindows: s.lockedWindows.filter((w) => w !== id) } : s;
         return s.lockedWindows.includes(id) ? s : { lockedWindows: [...s.lockedWindows, id] };
       });
     },

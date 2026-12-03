@@ -73,17 +73,41 @@ export function UnlinkedEmptyState({ id }: { id: WindowId }) {
   );
 }
 
-export function GateSymbolHead({ id, testId = "market-symbol-name" }: { id: WindowId; testId?: string }) {
+function GateSymbolHead({ id, code, testId }: { id: WindowId; code: SymbolCode | null; testId: string }) {
+  const name = useSymbolInfo(code).data?.name ?? null;
   return (
     <div className="mw-head">
       <InlineSymbolInput
         windowId={id}
-        code={null}
-        name={null}
+        code={code}
+        name={name}
         placeholder="종목 미선택"
         className="mw-head-name"
         testId={testId}
       />
+    </div>
+  );
+}
+
+export function StockSymbolGate({
+  id,
+  code,
+  testId = "market-symbol-name",
+}: {
+  id: WindowId;
+  code: SymbolCode | null;
+  testId?: string;
+}) {
+  return (
+    <div className="mw-frame">
+      <GateSymbolHead id={id} code={code} testId={testId} />
+      {code === null ? (
+        <UnlinkedEmptyState id={id} />
+      ) : (
+        <div className="mw-gate">
+          <EmptyState title="이 창은 주식만 보입니다" />
+        </div>
+      )}
     </div>
   );
 }
@@ -94,24 +118,7 @@ export function MarketWindowGate({ id, children }: { id: WindowId; children(code
   const pastReplay = usePastReplayActive(code, id);
   const everConnected = useRef(false);
   if (link?.state === "connected") everConnected.current = true;
-  if (code === null) {
-    return (
-      <div className="mw-frame">
-        <GateSymbolHead id={id} />
-        <UnlinkedEmptyState id={id} />
-      </div>
-    );
-  }
-  if (isIndexCode(code)) {
-    return (
-      <div className="mw-frame">
-        <GateSymbolHead id={id} />
-        <div className="mw-gate">
-          <EmptyState title="이 창은 주식만 보입니다" />
-        </div>
-      </div>
-    );
-  }
+  if (code === null || isIndexCode(code)) return <StockSymbolGate id={id} code={code} />;
   const blocked =
     link !== null
     && !pastReplay

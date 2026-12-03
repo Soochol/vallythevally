@@ -53,7 +53,10 @@ function mockSymbolFetch(override?: (url: URL) => Promise<Response> | Response |
         if (info) {
           return new Response(JSON.stringify(info), { status: 200, headers: { "Content-Type": "application/json" } });
         }
-        return new Response(JSON.stringify({ message: "not found" }), { status: 404, headers: { "Content-Type": "application/json" } });
+        return new Response(
+          JSON.stringify({ error: { code: "unknown_symbol", message: "not found" } }),
+          { status: 404, headers: { "Content-Type": "application/json" } },
+        );
       }
       return new Response("not found", { status: 404 });
     }),
@@ -227,6 +230,66 @@ describe("InlineSymbolInput", () => {
     fireEvent.change(input, { target: { value: "실패" } });
     await waitFor(() => {
       expect(screen.getByText("종목 검색에 실패했습니다")).toBeTruthy();
+    });
+
+    fireEvent.change(input, { target: { value: "삼성" } });
+    expect(screen.queryByText("종목 검색에 실패했습니다")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "실패" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.getByTestId("inline-symbol-error").textContent).toBe("종목을 찾지 못했습니다");
+    });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("500 오류 시 검색 폴백을 시도하지 않고, 조회 중 중복 Enter와 Tab 동기 언마운트를 막는다", async () => {
+    const requested: string[] = [];
+    let resolveSlow: ((response: Response) => void) | null = null;
+    mockSymbolFetch((url) => {
+      requested.push(`${url.pathname}${url.search}`);
+      if (url.pathname === "/api/symbols/999999") {
+        return new Response(
+          JSON.stringify({ error: { code: "internal", message: "server error" } }),
+          { status: 500, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.pathname === "/api/symbols/000660") {
+        return new Promise<Response>((resolve) => {
+          resolveSlow = resolve;
+        });
+      }
+      return null;
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <InlineSymbolInput windowId={windowId("cell-0")} code="005930" name="삼성전자" allowIndex testId="chart-sym" />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("chart-sym"));
+    const input = screen.getByTestId("chart-sym-input");
+    fireEvent.change(input, { target: { value: "999999" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.getByTestId("inline-symbol-error").textContent).toBe("종목을 찾지 못했습니다");
+    });
+    expect(requested.filter((path) => path.startsWith("/api/symbols?q=999999"))).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "000660" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(resolveSlow).not.toBeNull());
+    expect(requested.filter((path) => path === "/api/symbols/000660")).toHaveLength(1);
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(screen.getByTestId("chart-sym-input")).toBeTruthy();
+    await act(async () => {
+      resolveSlow!(new Response(JSON.stringify(HYNIX), { status: 200, headers: { "Content-Type": "application/json" } }));
+      await Promise.resolve();
     });
   });
 

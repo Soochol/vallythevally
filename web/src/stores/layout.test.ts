@@ -1451,25 +1451,33 @@ test("링크된 차트를 unlock: true로 변경하면 잠금이 해제되고 �
   expect(isWindowLocked(chartWindow(state().layout, windowId("a2")), state().lockedWindows)).toBe(true);
 });
 
-test("isWindowLocked는 연동 끔 고정 가능 창의 symbol 고정도 잠금으로 판정하고 toggleWindowLock으로 일관되게 고정·해제한다", () => {
+test("잠금은 연동된 창에서만 허용되고 미연동 창의 독립 종목은 잠금 없이 드롭·새로고침·창 닫기 후 재오픈을 일관되게 처리한다", () => {
   linked();
   state().openWindow("book", undefined, { link: null });
   const findBook = () => state().layout.windows.find((w) => w.id === "book")!;
 
   expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
-  state().pinSymbol(windowId("book"), "035420");
+  state().commitInlineSymbol(windowId("book"), { code: "035420", name: "NAVER" });
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+
+  state().load(structuredClone(state().layout));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
+  expect(state().dropSymbolOnWindow(windowId("book"), SK).notice).toBeNull();
+  const dropped = findBook();
+  expect(dropped.kind === "book" ? dropped.symbol : undefined).toBe("000660");
+
+  state().setLink(windowId("book"), "a", windowId("a1"));
+  state().toggleWindowLock(windowId("book"), windowId("a1"));
   expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
-  expect(state().dropSymbolOnWindow(windowId("book"), SK).notice).toContain("고정");
+  state().load(structuredClone(state().layout));
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(true);
 
-  state().toggleWindowLock(windowId("book"), windowId("a1"));
-  const unpinnedBook = findBook();
-  expect(isWindowLocked(unpinnedBook, state().lockedWindows)).toBe(false);
-  expect(unpinnedBook.kind === "book" ? unpinnedBook.symbol : "wrong").toBeUndefined();
-
-  state().toggleWindowLock(windowId("book"), windowId("a1"));
-  const repinnedBook = findBook();
-  expect(isWindowLocked(repinnedBook, state().lockedWindows)).toBe(true);
-  expect(repinnedBook.kind === "book" ? repinnedBook.symbol : undefined).toBe("005930");
+  state().closeWindow(windowId("book"));
+  expect(state().lockedWindows).not.toContain(windowId("book"));
+  state().openWindow("book", undefined, { link: "a" });
+  expect(isWindowLocked(findBook(), state().lockedWindows)).toBe(false);
 });
 
 test("commitInlineSymbol은 연동·고정·미연동과 지수 차단 규칙을 모두 지킨다", () => {

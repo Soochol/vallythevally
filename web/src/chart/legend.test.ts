@@ -291,8 +291,26 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   class RectFakeEl extends FakeEl {
     inert = false;
     constructor(tag: string, private width = 0) { super(tag); }
-    cloneNode() { return new RectFakeEl(this.tagName, this.width); }
-    querySelector() { return null; }
+    cloneNode(deep?: boolean): RectFakeEl {
+      const copy = new RectFakeEl(this.tagName, this.width);
+      copy.className = this.className;
+      Object.assign(copy.dataset, this.dataset);
+      if (deep) {
+        for (const node of this.nodes) {
+          copy.append(node instanceof FakeText ? new FakeText(node.data) : (node as RectFakeEl).cloneNode(true));
+        }
+      }
+      return copy;
+    }
+    querySelector(selector: string): RectFakeEl | null {
+      const attr = /^\[data-([a-z-]+)\]$/.exec(selector);
+      if (!attr) return null;
+      const key = attr[1]!.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      for (const node of this.querySelectorAll()) {
+        if (key in node.dataset) return node;
+      }
+      return null;
+    }
     querySelectorAll(): RectFakeEl[] {
       const out: RectFakeEl[] = [];
       for (const child of this.children) {
@@ -337,8 +355,17 @@ test("refreshPresentation은 압축 단계가 넘쳐 최소 단계로 내려갈 
   expect(applied).toEqual(["minimal"]);
   expect(legend.symbolAnchor.dataset.chartControl).toBe("");
 
+  legend.setHead({ name: "삼성전자", sub: "005930", period: "일" });
+  const editWrap = new RectFakeEl("span", 140);
+  editWrap.dataset.inlineSymbolEditing = "";
+  editWrap.append(new RectFakeEl("input", 140));
+  (legend.symbolAnchor as unknown as RectFakeEl).append(editWrap);
+
   legend.setDisplay({ showLegend: false, showOhlcChange: false });
   const projection = (legend as unknown as { projection(): { root: RectFakeEl } }).projection();
   expect(projection.root.toggled.has("data-bare")).toBe(true);
+  expect(projection.root.querySelector("[data-inline-symbol-editing]")).toBeNull();
+  expect(projection.root.querySelectorAll().some((node) => node.tagName === "input")).toBe(false);
+  expect(projection.root.textContent).toContain("삼성전자");
   legend.dispose();
 });

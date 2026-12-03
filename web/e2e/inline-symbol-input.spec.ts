@@ -281,6 +281,9 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
   await page.goto("/");
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
+  await expect(canvasWindow(page, "book").getByTestId("market-symbol-name")).toHaveText("코스피");
+  await expect(canvasWindow(page, "book")).toContainText("이 창은 주식만 보입니다");
+
   await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true }).click();
   const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
   await chartTrigger.click();
@@ -305,4 +308,75 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
   await page.getByTestId("order-symbol-name-input").fill("000660");
   await page.getByTestId("order-symbol-name-input").press("Enter");
   await expect(canvasWindow(page, "order").getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+});
+
+test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서도 트리거 노출과 편집 입력 잘림·넘침이 없다", async ({ page, scenario }) => {
+  seedWindows(
+    scenario,
+    [
+      {
+        id: "cell-0",
+        link: "a",
+        kind: "chart",
+        symbol: "005930",
+        venue: "combined",
+        period: "D",
+        chartSettings: {
+          ...SETTINGS,
+          indicators: [{ id: "ma-left", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, axis: "left", style: { colors: ["ind-2"], width: 1 } }],
+        },
+      },
+      { id: "trades", link: "a", kind: "trades" },
+      { id: "book", link: "a", kind: "book" },
+      { id: "program", link: "a", kind: "program" },
+      { id: "brokers", link: "a", kind: "brokers" },
+    ],
+    {
+      "cell-0": { x: 0.0, y: 0.0, w: 0.19, h: 0.48 },
+      trades: { x: 0.21, y: 0.0, w: 0.21, h: 0.48 },
+      book: { x: 0.43, y: 0.0, w: 0.16, h: 0.48 },
+      program: { x: 0.60, y: 0.0, w: 0.19, h: 0.48 },
+      brokers: { x: 0.0, y: 0.50, w: 0.26, h: 0.48 },
+    },
+  );
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+
+  await canvasWindow(page, "cell-0").evaluate((el) => { el.style.width = "280px"; });
+  await canvasWindow(page, "trades").evaluate((el) => { el.style.width = "300px"; });
+  await canvasWindow(page, "book").evaluate((el) => { el.style.width = "220px"; });
+  await canvasWindow(page, "program").evaluate((el) => { el.style.width = "260px"; });
+  await canvasWindow(page, "brokers").evaluate((el) => { el.style.width = "360px"; });
+
+  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  await expect(chartTrigger).toBeVisible();
+  expect((await chartTrigger.boundingBox())!.width).toBeGreaterThanOrEqual(40);
+  await chartTrigger.click();
+  const chartInput = page.getByTestId("inline-symbol-input");
+  const chartBox = (await canvasWindow(page, "cell-0").boundingBox())!;
+  const chartInputBox = (await chartInput.boundingBox())!;
+  expect(chartInputBox.width).toBeGreaterThanOrEqual(115);
+  expect(chartInputBox.x + chartInputBox.width).toBeLessThanOrEqual(chartBox.x + chartBox.width + 1);
+  await page.keyboard.press("Escape");
+
+  const tradesTrigger = canvasWindow(page, "trades").getByTestId("market-symbol-name");
+  await expect(tradesTrigger).toBeVisible();
+  expect((await tradesTrigger.boundingBox())!.width).toBeGreaterThan(20);
+
+  for (const id of ["book", "program", "brokers"] as const) {
+    const win = canvasWindow(page, id);
+    const trigger = win.getByTestId("market-symbol-name");
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    const input = win.getByTestId("market-symbol-name-input");
+    await expect(input).toBeVisible();
+    const winBox = (await win.boundingBox())!;
+    const headBox = (await win.locator(".mw-head").boundingBox())!;
+    const inputBox = (await input.boundingBox())!;
+    expect(headBox.x + headBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
+    expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
+    await page.keyboard.press("Escape");
+  }
 });

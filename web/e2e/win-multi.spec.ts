@@ -208,15 +208,15 @@ test("고정 안 된 10호가 창은 캔버스 창 머리에 종목 이름과 �
 });
 
 test("저장된 고정이 있는 창은 캔버스 창 머리 배지에 고정 표시가 보이고 종목 이름 글자는 없다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }], "canvas");
+  saveWindows(scenario, [{ id: "book", link: "a", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   await expect(headDot(page, "book")).toHaveAttribute("data-locked", "");
   await expect(headDot(page, "book")).toHaveAttribute("title", /종목 고정됨 \(NAVER\)/);
   await expect(headOf(page, "book").getByText("NAVER")).toHaveCount(0);
 });
 
-test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 고정 안 된 창은 따라가며, 팝오버에서 고정 풀기를 누르면 활성 칸 종목으로 돌아간다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "book-2", link: null, kind: "book", symbol: "035420" }], "canvas");
+test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 고정 안 된 창은 따라가며, 팝오버에서 고정 풀기를 누르면 연동 그룹 종목으로 돌아간다", async ({ page, scenario }) => {
+  saveWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "book-2", link: "b", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   const books = page.getByTestId("book-window");
   await expect(books.nth(1)).toHaveAttribute("data-symbol", "035420");
@@ -235,7 +235,7 @@ test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 
 });
 
 test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의 차트 종목을 따른다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }], "canvas");
+  saveWindows(scenario, [{ id: "book", link: "b", kind: "book", symbol: "035420" }], "canvas");
   await open(page);
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
   await chooseLink(page, "book", "A");
@@ -245,7 +245,7 @@ test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의
 });
 
 test("고정은 새로 고침해도 그대로이고 창 머리 배지에 고정 표시가 남으며 창 이름은 그대로다", async ({ page, scenario }) => {
-  saveWindows(scenario, [{ id: "book", link: null, kind: "book", symbol: "035420" }, { id: "trades", link: "a", kind: "trades" }], "canvas");
+  saveWindows(scenario, [{ id: "book", link: "a", kind: "book", symbol: "035420" }, { id: "trades", link: "a", kind: "trades" }], "canvas");
   await open(page);
   await expect(headOf(page, "book").locator(".window-title")).toHaveText("10호가");
   await expect(headDot(page, "book")).toHaveAttribute("data-locked", "");

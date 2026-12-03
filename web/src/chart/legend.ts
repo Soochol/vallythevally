@@ -225,7 +225,7 @@ export class Legend {
   readonly body = el("div", "relative z-[4] flex min-w-0 flex-col gap-2");
   private readonly name = el("span", "pointer-events-none inline-flex min-w-0 items-center truncate text-l font-semibold");
   private readonly nameFallback = el("span", "pointer-events-none truncate");
-  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 items-center");
+  readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center");
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   private readonly period = el("span", "flex-none text-s text-text-3");
@@ -661,8 +661,16 @@ export class Legend {
     root.inert = true;
     root.style.visibility = "hidden";
     root.style.pointerEvents = "none";
-    const head = this.head.cloneNode(true) as HTMLElement;
-    head.querySelector("[data-price-row]")?.remove();
+    const head = this.head.cloneNode(false) as HTMLElement;
+    const editingSymbol = this.symbolAnchor.querySelector("[data-inline-symbol-editing]") !== null;
+    for (const child of this.head.children) {
+      if (child === this.price.row) continue;
+      if (child === this.name && editingSymbol) {
+        head.append(el("span", this.name.className, this.lastHeadName));
+        continue;
+      }
+      head.append(child.cloneNode(true));
+    }
     const body = el("div", this.body.className);
     body.hidden = !this.display.showLegend;
     const price = priceFields();

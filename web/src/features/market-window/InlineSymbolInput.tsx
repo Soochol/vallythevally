@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { LinkColor } from "../../api/generated/LinkColor";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { ApiRequestError } from "../../api/http";
 import { type SearchResult, symbolInfoQuery, symbolSearchQuery, useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isEtfOrEtn, isIndexCode, isStockCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
@@ -97,6 +98,7 @@ export function InlineSymbolInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
+  const resolvingRef = useRef(false);
 
   const queryClient = useQueryClient();
   const ids = useId();
@@ -113,7 +115,7 @@ export function InlineSymbolInput({
 
   const query = untouched ? "" : normalizeQuery(input);
   const search = useSymbolSearch(editing ? query : "");
-  const searchFailed = search.isError && query !== "" && !resolving;
+  const searchFailed = search.isError && query !== "" && search.query === query && !resolving;
 
   const scope = useMemo(
     () => resolveScopeBanner(windows, lockedWindows, windowId),
@@ -138,6 +140,7 @@ export function InlineSymbolInput({
 
   useEffect(() => () => {
     requestId.current += 1;
+    resolvingRef.current = false;
   }, []);
 
   useLayoutEffect(() => {
@@ -170,6 +173,7 @@ export function InlineSymbolInput({
   const startEdit = () => {
     touchWindow(windowId);
     requestId.current += 1;
+    resolvingRef.current = false;
     setInput(code !== null ? (name ?? code) : "");
     setUntouched(true);
     setNavigated(false);
@@ -181,6 +185,7 @@ export function InlineSymbolInput({
 
   const closeEdit = (restoreTriggerFocus = false) => {
     requestId.current += 1;
+    resolvingRef.current = false;
     setEditing(false);
     setResolving(false);
     setErrorText(null);
@@ -201,6 +206,7 @@ export function InlineSymbolInput({
   };
 
   const handleEnter = async () => {
+    if (resolvingRef.current) return;
     if ((untouched || query === "") && !navigated) {
       closeEdit(true);
       return;
@@ -214,6 +220,7 @@ export function InlineSymbolInput({
       return;
     }
     const token = ++requestId.current;
+    resolvingRef.current = true;
     setResolving(true);
     setErrorText(null);
     try {
@@ -221,14 +228,18 @@ export function InlineSymbolInput({
         try {
           const info = await queryClient.fetchQuery(symbolInfoQuery(query));
           if (requestId.current !== token) return;
+          resolvingRef.current = false;
           commit(info);
           return;
-        } catch {
+        } catch (err) {
           if (requestId.current !== token) return;
+          const missing = err instanceof ApiRequestError && (err.code === "unknown_symbol" || err.code === "not_found");
+          if (!missing) throw err;
         }
       }
       const fetched = await queryClient.fetchQuery(symbolSearchQuery(query));
       if (requestId.current !== token) return;
+      resolvingRef.current = false;
       const eligible = fetched.rows.find((info) => isEligibleSymbol(info, allowIndex));
       if (eligible) {
         commit(eligible);
@@ -238,6 +249,7 @@ export function InlineSymbolInput({
       setErrorText(fetched.rows.length > 0 && !allowIndex ? "이 창은 주식만 볼 수 있습니다" : "일치하는 종목이 없습니다");
     } catch {
       if (requestId.current !== token) return;
+      resolvingRef.current = false;
       setResolving(false);
       setErrorText("종목을 찾지 못했습니다");
     }
@@ -263,10 +275,6 @@ export function InlineSymbolInput({
     if (event.key === "Enter") {
       event.preventDefault();
       void handleEnter();
-      return;
-    }
-    if (event.key === "Tab") {
-      closeEdit(false);
     }
   };
 
@@ -336,7 +344,7 @@ export function InlineSymbolInput({
       )}
       <div id={listboxId} role="listbox" aria-label="종목 목록" className="inline-sym-list">
         {searchFailed ? (
-          <div className="inline-sym-empty" role="alert">종목 검색에 실패했습니다</div>
+          errorText === null ? <div className="inline-sym-empty" role="alert">종목 검색에 실패했습니다</div> : null
         ) : resolving || (!list.selectable && list.rows.length === 0) ? (
           <div className="inline-sym-empty">종목 찾는 중…</div>
         ) : list.rows.length === 0 ? (
@@ -411,6 +419,7 @@ export function InlineSymbolInput({
         placeholder="종목명·코드"
         onChange={(event) => {
           requestId.current += 1;
+          resolvingRef.current = false;
           setResolving(false);
           setInput(event.target.value);
           setUntouched(false);

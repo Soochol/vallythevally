@@ -284,28 +284,33 @@ for (const id of ["watchlist", "cell-0"]) {
   });
 }
 
-for (const link of [null, "a"] as const) {
-  test(`창 머리 10호가·호가주문: 연동 ${link ?? "끔"}이어도 고정 점이 연동 색 점에 표시된다`, async ({ page, scenario }) => {
-    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    const windows: LayoutWindow[] = [
-      chart("cell-0", "a", "005930", "D"),
-      ...layout.windows.filter((w) => w.kind !== "chart"),
-      { id: "book", link, kind: "book", symbol: "005930" },
-      { id: "order", link, kind: "order", venue: "combined", symbol: "005930" },
-    ];
-    scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { status: 503, body: { error: { code: "internal", message: "호가 없음", reason: null, retryAt: null, manualActionRequired: false } } });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
-    await page.goto("/");
-    for (const id of ["book", "order"]) {
-      await headOf(page, id).locator(".window-title").click();
-      const dot = dotOf(page, id);
-      await expect(dot).toHaveAttribute("data-locked", "");
-      await expect(dot.locator(".link-dot-lock")).toBeVisible();
-    }
-  });
-}
+test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 고정 점이 표시되고 미연동 독립 종목 창은 잠금 없이 따로 본다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    chart("cell-0", "a", "005930", "D"),
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+    { id: "book", link: "a", kind: "book", symbol: "005930" },
+    { id: "order", link: null, kind: "order", venue: "combined", symbol: "005930" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { status: 503, body: { error: { code: "internal", message: "호가 없음", reason: null, retryAt: null, manualActionRequired: false } } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
+  await page.goto("/");
+
+  await headOf(page, "book").locator(".window-title").click();
+  const bookDot = dotOf(page, "book");
+  await expect(bookDot).toHaveAttribute("data-locked", "");
+  await expect(bookDot.locator(".link-dot-lock")).toBeVisible();
+
+  await headOf(page, "order").locator(".window-title").click();
+  const orderDot = dotOf(page, "order");
+  await expect(orderDot).not.toHaveAttribute("data-locked", "");
+  await expect(orderDot.locator(".link-dot-lock")).toHaveCount(0);
+  await orderDot.click();
+  await expect(swatchNote(page)).toHaveText("끔 · 이 창만 따로 봅니다");
+  await expect(page.getByRole("menuitemcheckbox", { name: "이 창 종목 고정" })).toHaveCount(0);
+});
 
 test("가장 좁은 데스크톱 폭 768px에서도 견본 팝오버가 화면 안에 든다", async ({ page, scenario }) => {
   linkedCharts(scenario);

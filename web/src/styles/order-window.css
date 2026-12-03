@@ -168,7 +168,11 @@
 
 .od-account { container:od-account / inline-size; box-sizing:border-box; flex:none; height:var(--mw-head-h, var(--win-head-h)); border-bottom:var(--size-1) solid var(--line); }
 .od-account[data-mock] { background:var(--warning-soft); }
-.od-account-bar { box-sizing:border-box; height:100%; display:flex; align-items:center; gap:var(--size-5); padding:0 var(--s3); font-size:var(--fs-xs); min-width:0; }
+.od-account-bar { box-sizing:border-box; height:100%; display:flex; align-items:center; gap:var(--size-5); padding:0 var(--s3); font-size:var(--fs-xs); min-width:0; overflow:hidden; }
+.od-account-bar:has([data-inline-symbol-editing]) > :not(.od-head-inline) { display:none; }
+.od-account-bar:has([data-inline-symbol-editing]) > .od-head-inline { flex:1 1 auto; min-width:0; max-width:100%; }
+.od-account-bar:has([data-inline-symbol-editing]) > .od-head-inline > :not([data-inline-symbol-editing]) { display:none; }
+.od-account-bar:has([data-inline-symbol-editing]) [data-inline-symbol-editing] { width:var(--size-180); min-width:0; max-width:100%; }
 .od-head-inline { display:inline-flex; align-items:center; gap:var(--size-4); flex:0 1 auto; min-width:0; }
 .od-account-label { margin-right:auto; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-2); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }
 .od-env, .od-route, .od-policy { flex:none; white-space:nowrap; }
