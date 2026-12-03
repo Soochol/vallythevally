@@ -892,6 +892,7 @@ export class ChartController {
 
     this.el.dataset.tickReplay = "active";
     this.stopMicroFeeds();
+    this.indicators.setReplayCursor(config.session.dayStartUnix * 1000 + config.engine.getFrame().cursorMs);
     let initialApplied = false;
     const active: ActiveChartTickReplay = {
       ...config,
@@ -923,6 +924,7 @@ export class ChartController {
     if (this.tickReplay === null) return;
     this.tickReplay.unsub();
     this.tickReplay = null;
+    this.indicators.setReplayCursor(null);
     delete this.el.dataset.tickReplay;
   }
 
@@ -943,6 +945,8 @@ export class ChartController {
     const view = this.view;
     const tr = this.tickReplay;
     if (this.disposed || !view || !tr || !isMinutePeriod(view.period)) return;
+
+    this.indicators.setReplayCursor(tr.session.dayStartUnix * 1000 + frame.cursorMs);
 
     const { bars, current } = projectTickReplayBars({
       session: tr.session,

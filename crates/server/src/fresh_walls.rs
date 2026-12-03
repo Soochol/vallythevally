@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -11,8 +11,9 @@ use domain::{FRESH_WALL_DEFAULT_WINDOW_MS, FreshWall, FreshWallChange, FreshWall
 use crate::api;
 use crate::clock::kst;
 use crate::collected::Collected;
-use crate::collected_store::{CollectedStore, DayIndexState, StampLru, bucket_file_name, file_exists, read_stamp};
+use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, bucket_file_name, file_exists, read_stamp};
 use crate::collected_host::CollectedHost;
+use crate::hoga_archive::{ArchiveDayLookup, SNAPSHOTS_FILE, query::read_stored_books_and_trades};
 use crate::http::{ApiFailure, AppState};
 use crate::micro_events::{StoredBook, StoredTrade, crossed_gap, normalize_gaps, query_books, query_trades};
 use crate::shared_data::{CollectorPaths, FlowRow};
@@ -225,6 +226,12 @@ enum CacheLookup {
     NotCollected,
 }
 
+enum ArchiveCacheLookup {
+    Hit(Arc<Vec<FreshWallSpan>>),
+    Miss { hogaplay_dir: PathBuf, stamp: FileStamp },
+    NotCollected,
+}
+
 impl FreshWallService {
     pub fn new(store: Arc<CollectedStore>) -> Arc<Self> {
         Arc::new(Self { store, cache: Mutex::new(StampLru::new()) })
@@ -241,7 +248,7 @@ impl FreshWallService {
     ) -> Result<FreshWallDay, String> {
         let date_str = format_yyyymmdd(date);
         if let Some(dir) = paths.hoga_dir().map(Path::to_path_buf) {
-            let cache_key = (stock.as_str().to_owned(), format!("{date_str}:{window_ms}"));
+            let cache_key = (stock.as_str().to_owned(), format!("store:{date_str}:{window_ms}"));
             let cached = {
                 let service = Arc::clone(self);
                 let dir_check = dir.clone();
@@ -271,13 +278,82 @@ impl FreshWallService {
                 return Ok(FreshWallDay { source: api::BrokerDaySource::Store, window_ms, spans: (*spans).clone() });
             }
         }
-        if date == now.kst_date() {
+        if let Some(archive_dir) = paths.archive_dir().map(Path::to_path_buf) {
+            let cache_key = (stock.as_str().to_owned(), format!("archive:{date_str}:{window_ms}"));
+            let cached = {
+                let service = Arc::clone(self);
+                let dir_check = archive_dir.clone();
+                let date_check = date_str.clone();
+                let stock_str = stock.as_str().to_owned();
+                let key_check = cache_key.clone();
+                tokio::task::spawn_blocking(move || service.lookup_archive(&dir_check, &date_check, &stock_str, &key_check))
+                    .await
+                    .map_err(|e| format!("아카이브 호가 벽 캐시 확인 작업이 멈췄습니다: {e}"))??
+            };
+            let found = match cached {
+                ArchiveCacheLookup::Hit(spans) => Some(spans),
+                ArchiveCacheLookup::Miss { hogaplay_dir, stamp } => {
+                    let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 호가 벽 조회 허가를 얻지 못했습니다: {e}"))?;
+                    let service = Arc::clone(self);
+                    tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        service.compute_archive(&hogaplay_dir, stamp, date, window_ms, &cache_key)
+                    })
+                    .await
+                    .map_err(|e| format!("아카이브 호가 벽 계산 작업이 멈췄습니다: {e}"))??
+                }
+                ArchiveCacheLookup::NotCollected => None,
+            };
+            if let Some(spans) = found {
+                return Ok(FreshWallDay { source: api::BrokerDaySource::Store, window_ms, spans: (*spans).clone() });
+            }
+        }
+        if date <= now.kst_date() {
             let slice = collected.fresh_wall_day(paths, stock, date, &date_str, None, now).await?;
             if slice.source != api::BrokerDaySource::None {
                 return Ok(FreshWallDay { source: slice.source, window_ms: FRESH_WALL_DEFAULT_WINDOW_MS, spans: spans_from_rows(&slice.snapshots) });
             }
         }
         Ok(FreshWallDay { source: api::BrokerDaySource::None, window_ms, spans: Vec::new() })
+    }
+
+    fn lookup_archive(
+        &self,
+        archive_dir: &Path,
+        date_str: &str,
+        stock_str: &str,
+        cache_key: &(String, String),
+    ) -> Result<ArchiveCacheLookup, String> {
+        let ArchiveDayLookup::Found { hogaplay_dir, stamp } = self.store.archive().lookup_day(archive_dir, date_str, stock_str)? else {
+            return Ok(ArchiveCacheLookup::NotCollected);
+        };
+        if let Some(spans) = self.cache.lock().expect("fresh walls cache").get(cache_key, &stamp) {
+            return Ok(ArchiveCacheLookup::Hit(spans));
+        }
+        if !file_exists(&hogaplay_dir.join(SNAPSHOTS_FILE))? {
+            return Ok(ArchiveCacheLookup::NotCollected);
+        }
+        Ok(ArchiveCacheLookup::Miss { hogaplay_dir, stamp })
+    }
+
+    fn compute_archive(
+        &self,
+        hogaplay_dir: &Path,
+        stamp: FileStamp,
+        date: KstDate,
+        window_ms: i64,
+        cache_key: &(String, String),
+    ) -> Result<Option<Arc<Vec<FreshWallSpan>>>, String> {
+        if let Some(spans) = self.cache.lock().expect("fresh walls cache").get(cache_key, &stamp) {
+            return Ok(Some(spans));
+        }
+        let Some(stream) = read_stored_books_and_trades(&self.store, hogaplay_dir, date)? else {
+            return Ok(None);
+        };
+        let config = FreshWallConfig::default().with_window_ms(window_ms);
+        let spans = Arc::new(replay(&stream.books, &stream.trades, &[], config));
+        self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));
+        Ok(Some(spans))
     }
 
     fn lookup(&self, dir: &Path, date_str: &str, cache_key: &(String, String)) -> Result<CacheLookup, String> {

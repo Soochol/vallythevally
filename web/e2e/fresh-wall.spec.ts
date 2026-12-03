@@ -1,6 +1,6 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickDesktopVenue, pollSaved, test, type Scenario } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 const savedFreshWall = (scenario: Scenario) =>
@@ -116,4 +116,103 @@ test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘�
   await displayGroup.getByRole("button", { name: "둘다", exact: true }).click();
   await expect(displayGroup.getByRole("button", { name: "둘다", exact: true })).toHaveAttribute("aria-pressed", "true");
   await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "both" });
+});
+
+test.describe("과거 보기 새 호가 벽", () => {
+  test.use({ clockStart: "20261109100000" });
+
+  test("과거 보기 날짜 이동 시 수집된 과거 벽·미수집 안내·조회 실패와 단일 거래소 통합호가 기준 안내를 정확히 표시한다", async ({ page, scenario }) => {
+    const pastWithWalls = "2026-11-05";
+    const pastWithWallsKey = "20261105";
+    const pastEmpty = "2026-11-04";
+    const pastEmptyKey = "20261104";
+    const pastFailedKey = "20261103";
+
+    const pastJump = scenario.market.jumpPage({ symbol: "005930", period: "5m", date: pastWithWalls });
+    const pastLast = pastJump.bars[pastJump.bars.length - 1]!;
+    const low = Math.round(pastLast.c) + 100;
+    const high = low + 300;
+    const bornMs = pastJump.bars[Math.max(0, pastJump.bars.length - 4)]!.t * 1000;
+
+    const requestedDates: string[] = [];
+    scenario.on(
+      (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/fresh-walls$/.test(url.pathname),
+      (request) => {
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const date = url.searchParams.get("date") ?? "";
+        requestedDates.push(date);
+        if (date === pastFailedKey) {
+          return { status: 500, body: { error: { code: "internal", message: "boom" } } };
+        }
+        if (date === pastEmptyKey) {
+          const body: FreshWallsPage = { symbol, date, source: "none", windowMs: 600_000, walls: [] };
+          return { body };
+        }
+        if (date === pastWithWallsKey) {
+          const body: FreshWallsPage = {
+            symbol,
+            date,
+            source: "store",
+            windowMs: 600_000,
+            walls: [
+              {
+                wall: { id: 1, side: "ask", lowWon: low, highWon: high, bornMs, addedFromMs: bornMs, addedToMs: bornMs, qty: 8_500, peakQty: 8_500, levelMedianQty: 400 },
+                endedMs: null,
+                points: [{ recvMs: bornMs, qty: 8_500 }],
+              },
+            ],
+          };
+          return { body };
+        }
+        const body: FreshWallsPage = {
+          symbol,
+          date,
+          source: "flow",
+          windowMs: 600_000,
+          walls: [],
+        };
+        return { body };
+      },
+    );
+
+    await page.clock.setFixedTime(new Date(scenario.now));
+    await page.goto("/?symbol=005930&period=5m");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const dialog = await openAdd(page);
+    await dialog.getByRole("option", { name: "새 호가 벽", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.mouse.move(2, 2);
+
+    const wallRow = page.locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" });
+    await expect(wallRow).toHaveCount(1);
+
+    const calTrigger = page.locator(".dock-group, .window-frame").filter({ has: cell(page) }).locator("[data-jump-cal-trigger]");
+    const jumpCalendar = page.getByRole("dialog", { name: "과거 날짜 선택", exact: true });
+    const prices = `${low.toLocaleString("ko-KR")}~${high.toLocaleString("ko-KR")}`;
+
+    await calTrigger.click();
+    await jumpCalendar.locator(`[data-date="${pastWithWalls}"]`).click();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.mouse.move(2, 2);
+    await expect(wallRow).toContainText(`매도벽 ${prices} +8,500`);
+    expect(requestedDates).toContain(pastWithWallsKey);
+
+    await pickDesktopVenue(page, "KRX");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.mouse.move(2, 2);
+    await expect(wallRow).toContainText("통합호가 기준");
+
+    await calTrigger.click();
+    await jumpCalendar.locator(`[data-date="${pastEmpty}"]`).click();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.mouse.move(2, 2);
+    await expect(wallRow).toContainText("수집 자료 없음");
+
+    await page.locator(".dock-group, .window-frame").filter({ has: cell(page) }).locator("[data-jump-prev]").click();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.mouse.move(2, 2);
+    await expect(wallRow).toContainText("호가 벽 조회 실패");
+  });
 });

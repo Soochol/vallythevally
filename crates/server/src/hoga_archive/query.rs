@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use domain::{KstDate, StockCode, TimeOfDay};
+use domain::{BookSideLevel, KstDate, StockCode, TimeOfDay};
 use duckdb::{Connection, params};
 use hoga_format::{Span, Stream, StreamKind};
 
@@ -11,6 +11,7 @@ use crate::clock::kst;
 use crate::collected::kind::CollectedTradeTick;
 use crate::collected_store::{CollectedStore, file_exists, path_str};
 use crate::market_source::stream::{Exchange, TradeSide};
+use crate::micro_events::{StoredBook, StoredTrade};
 use crate::shared_data::{Ladder, LevelQty, QuoteDay, QuoteMinute, VenueQuote};
 
 use super::{
@@ -189,6 +190,21 @@ FROM read_parquet($1)
 WHERE ts_ms >= 0
   AND price IS NOT NULL AND price > 0
   AND qty IS NOT NULL AND qty > 0
+ORDER BY ts_ms ASC, seq ASC
+";
+
+const ALL_STORED_BOOKS_QUERY: &str = "
+SELECT
+    CAST(ts_ms AS BIGINT),
+    ask_p1, ask_q1, ask_p2, ask_q2, ask_p3, ask_q3, ask_p4, ask_q4, ask_p5, ask_q5,
+    ask_p6, ask_q6, ask_p7, ask_q7, ask_p8, ask_q8, ask_p9, ask_q9, ask_p10, ask_q10,
+    bid_p1, bid_q1, bid_p2, bid_q2, bid_p3, bid_q3, bid_p4, bid_q4, bid_p5, bid_q5,
+    bid_p6, bid_q6, bid_p7, bid_q7, bid_p8, bid_q8, bid_p9, bid_q9, bid_p10, bid_q10
+FROM read_parquet($1)
+WHERE ts_ms >= 0
+  AND (ts_ms // 10000000) < 24
+  AND ((ts_ms // 100000) % 100) < 60
+  AND ((ts_ms // 1000) % 100) < 60
 ORDER BY ts_ms ASC, seq ASC
 ";
 
@@ -421,6 +437,82 @@ pub fn read_trade_ticks(store: &CollectedStore, hogaplay_dir: &Path, date: KstDa
         });
     }
     Ok(ticks)
+}
+
+pub(crate) struct StoredDayStream {
+    pub books: Vec<StoredBook>,
+    pub trades: Vec<StoredTrade>,
+}
+
+pub(crate) fn read_stored_books_and_trades(
+    store: &CollectedStore,
+    hogaplay_dir: &Path,
+    date: KstDate,
+) -> Result<Option<StoredDayStream>, String> {
+    let book_path = hogaplay_dir.join(SNAPSHOTS_FILE);
+    if !file_exists(&book_path)? {
+        return Ok(None);
+    }
+    let trade_path = hogaplay_dir.join(TRADES_FILE);
+    let has_trades = file_exists(&trade_path)?;
+    let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
+    let conn = store.connect()?;
+    let books = query_stored_books(&conn, &book_path, day_start_ms)?;
+    let trades = if has_trades {
+        query_stored_trades(&conn, &trade_path, day_start_ms)?
+    } else {
+        Vec::new()
+    };
+    Ok(Some(StoredDayStream { books, trades }))
+}
+
+fn query_stored_books(conn: &Connection, path: &Path, day_start_ms: i64) -> Result<Vec<StoredBook>, String> {
+    let path_text = path_str(path)?;
+    let mut stmt = conn.prepare(ALL_STORED_BOOKS_QUERY).map_err(|e| format!("아카이브 호가 스냅샷 조회 준비 실패({path_text}): {e}"))?;
+    let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 호가 스냅샷 조회 실행 실패({path_text}): {e}"))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().map_err(|e| format!("아카이브 호가 스냅샷 행 읽기 실패({path_text}): {e}"))? {
+        let ts_ms = row.get::<_, i64>(0).map_err(|e| format!("ts_ms 읽기 실패({path_text}): {e}"))?;
+        let Some(day_ms) = hhmmss_mmm_to_day_ms(ts_ms) else {
+            continue;
+        };
+        let mut asks = [BookSideLevel::default(); 10];
+        for (level, slot) in asks.iter_mut().enumerate() {
+            let price_won = row.get::<_, Option<i64>>(1 + level * 2).map_err(|e| format!("ask_p 읽기 실패({path_text}): {e}"))?.unwrap_or(0).unsigned_abs();
+            let qty = row.get::<_, Option<i64>>(2 + level * 2).map_err(|e| format!("ask_q 읽기 실패({path_text}): {e}"))?.unwrap_or(0).max(0) as u64;
+            *slot = BookSideLevel { price_won, qty };
+        }
+        let mut bids = [BookSideLevel::default(); 10];
+        for (level, slot) in bids.iter_mut().enumerate() {
+            let price_won = row.get::<_, Option<i64>>(21 + level * 2).map_err(|e| format!("bid_p 읽기 실패({path_text}): {e}"))?.unwrap_or(0).unsigned_abs();
+            let qty = row.get::<_, Option<i64>>(22 + level * 2).map_err(|e| format!("bid_q 읽기 실패({path_text}): {e}"))?.unwrap_or(0).max(0) as u64;
+            *slot = BookSideLevel { price_won, qty };
+        }
+        out.push(StoredBook { recv_ms: day_start_ms + day_ms, asks, bids });
+    }
+    Ok(out)
+}
+
+fn query_stored_trades(conn: &Connection, path: &Path, day_start_ms: i64) -> Result<Vec<StoredTrade>, String> {
+    let path_text = path_str(path)?;
+    let mut stmt = conn.prepare(ALL_TRADE_TICKS_QUERY).map_err(|e| format!("아카이브 체결 스냅샷 조회 준비 실패({path_text}): {e}"))?;
+    let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 체결 스냅샷 조회 실행 실패({path_text}): {e}"))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next().map_err(|e| format!("아카이브 체결 스냅샷 행 읽기 실패({path_text}): {e}"))? {
+        let ts_ms = row.get::<_, i64>(0).map_err(|e| format!("ts_ms 읽기 실패({path_text}): {e}"))?;
+        let Some(day_ms) = hhmmss_mmm_to_day_ms(ts_ms) else {
+            continue;
+        };
+        let price = row.get::<_, i64>(1).map_err(|e| format!("price 읽기 실패({path_text}): {e}"))?;
+        let qty = row.get::<_, i64>(2).map_err(|e| format!("qty 읽기 실패({path_text}): {e}"))?;
+        let raw_side = row.get::<_, Option<i64>>(3).map_err(|e| format!("side 읽기 실패({path_text}): {e}"))?.unwrap_or(0);
+        if price <= 0 || qty <= 0 {
+            continue;
+        }
+        let signed_qty = if raw_side < 0 { -qty } else { qty };
+        out.push(StoredTrade { recv_ms: day_start_ms + day_ms, price_won: price as u64, signed_qty });
+    }
+    Ok(out)
 }
 
 fn query_day_books(conn: &Connection, path: &Path) -> Result<Vec<api::BookReplayBook>, String> {
@@ -1036,5 +1128,32 @@ mod tests {
         let minutes: Vec<(u16, bool)> = quote_day.minutes.iter().map(|m| (m.minute, m.single_price)).collect();
         assert_eq!(minutes, vec![(930, false), (979, false), (985, true)]);
         assert_eq!(quote_day.gaps, vec![(986 * 60, 20 * 3600)]);
+    }
+
+    #[test]
+    fn reads_stored_books_and_trades_chronologically_and_returns_none_without_snapshots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("20240827").join("005930").join("hogaplay");
+        write_hogaplay_fixture(&hp);
+        let date = KstDate::new(2024, 8, 27).unwrap();
+        let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
+        let store = CollectedStore::new();
+
+        let stream = read_stored_books_and_trades(&store, &hp, date).unwrap().unwrap();
+        let (books, trades) = (stream.books, stream.trades);
+        assert_eq!(books.len(), 3);
+        assert_eq!(books[0].recv_ms, day_start_ms + hhmmss_mmm_to_day_ms(90050100).unwrap());
+        assert_eq!(books[0].asks[0], BookSideLevel { price_won: 76_100, qty: 100 });
+        assert_eq!(books[0].bids[0], BookSideLevel { price_won: 76_000, qty: 100 });
+        assert_eq!(books[2].asks[0], BookSideLevel { price_won: 76_300, qty: 180 });
+        assert_eq!(trades.len(), 3);
+        assert_eq!(trades[0].recv_ms, day_start_ms + hhmmss_mmm_to_day_ms(90030000).unwrap());
+        assert_eq!((trades[0].price_won, trades[0].signed_qty), (76_100, 100));
+        assert_eq!((trades[2].price_won, trades[2].signed_qty), (76_100, -30));
+
+        let brokers_only = tmp.path().join("20240827").join("000660").join("hogaplay");
+        std::fs::create_dir_all(&brokers_only).unwrap();
+        std::fs::write(brokers_only.join("brokers.parquet"), b"stub").unwrap();
+        assert!(read_stored_books_and_trades(&store, &brokers_only, date).unwrap().is_none());
     }
 }
