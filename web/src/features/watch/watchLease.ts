@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { quoteBook } from "../../stores/realtime";
 import { watchMicroBook } from "../../stores/watchMicro";
@@ -147,9 +147,7 @@ export class WatchLeaseCoordinator {
 export const watchLeaseCoordinator = new WatchLeaseCoordinator(quoteBook, watchMicroBook);
 
 export function useWatchWindowLease(active: boolean, symbols: readonly SymbolCode[], needsMicro: boolean): void {
-  const tokenRef = useRef<symbol | null>(null);
-  if (tokenRef.current === null) tokenRef.current = Symbol("watch-lease");
-  const token = tokenRef.current;
+  const [token] = useState(() => Symbol("watch-lease"));
 
   useEffect(() => {
     if (!active) {
