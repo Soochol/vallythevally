@@ -1,24 +1,228 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use axum::body::Bytes;
-use contract::feed::{BookState, FeedBody, FeedChannel, FeedFrame, FrameKind, MAX_MINUTE_BARS, MAX_TRADES_PER_FRAME, MinuteBar, MinuteBars, QuoteState, Sequence, StreamKey, TradePrint};
+use contract::feed::{
+    AfterHoursState, BookState, BrokersState, FeedBody, FeedChannel, FeedFrame, FrameKind, IndexState, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME,
+    MinuteBar, MinuteBars, ProgramRow, QuoteState, Sequence, StreamKey, TradePrint, ViFrame, ViMarket, ViRow,
+};
 use contract::ingest::MarketData;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    Ring,
+    Latest,
+}
+
+#[derive(Debug)]
+struct AppendBuffer<T> {
+    pending: Vec<T>,
+    recent: VecDeque<T>,
+}
+
+impl<T> Default for AppendBuffer<T> {
+    fn default() -> Self {
+        AppendBuffer { pending: Vec::new(), recent: VecDeque::new() }
+    }
+}
+
+impl<T: Copy> AppendBuffer<T> {
+    fn push(&mut self, items: Vec<T>) {
+        self.pending.extend(items);
+    }
+
+    fn seal(&mut self, max_per_frame: usize, recent_limit: usize) -> Vec<Vec<T>> {
+        if self.pending.is_empty() {
+            return Vec::new();
+        }
+        let items = std::mem::take(&mut self.pending);
+        let chunks = items.chunks(max_per_frame).map(<[T]>::to_vec).collect();
+        self.recent.extend(items);
+        while self.recent.len() > recent_limit {
+            self.recent.pop_front();
+        }
+        chunks
+    }
+
+    fn snapshot(&self, max_per_frame: usize) -> Vec<T> {
+        self.recent.iter().rev().take(max_per_frame).rev().copied().collect()
+    }
+}
+
+#[derive(Debug)]
+enum AppendState {
+    Trades(AppendBuffer<TradePrint>),
+    Program(AppendBuffer<ProgramRow>),
+}
+
+#[derive(Debug, Clone)]
+enum LatestValue {
+    Book(BookState),
+    Quote(QuoteState),
+    Index(IndexState),
+    Brokers(BrokersState),
+    AfterHours(AfterHoursState),
+}
+
+impl LatestValue {
+    fn into_body(self) -> FeedBody {
+        match self {
+            LatestValue::Book(state) => FeedBody::Book(state),
+            LatestValue::Quote(state) => FeedBody::Quote(state),
+            LatestValue::Index(state) => FeedBody::Index(state),
+            LatestValue::Brokers(state) => FeedBody::Brokers(state),
+            LatestValue::AfterHours(state) => FeedBody::AfterHours(state),
+        }
+    }
+}
+
+#[derive(Debug)]
+enum StreamState {
+    Append(AppendState),
+    Latest {
+        value: Option<LatestValue>,
+        pending: bool,
+    },
+    Bars {
+        bars: BTreeMap<i64, MinuteBar>,
+        covered_from_ms: Option<i64>,
+        pending: BTreeMap<i64, MinuteBar>,
+    },
+    RowSet {
+        rows: BTreeMap<(String, ViMarket), ViRow>,
+        pending: BTreeMap<(String, ViMarket), ViRow>,
+        reset: bool,
+    },
+}
+
+impl StreamState {
+    fn for_channel(channel: FeedChannel) -> StreamState {
+        match channel {
+            FeedChannel::Trades => StreamState::Append(AppendState::Trades(AppendBuffer::default())),
+            FeedChannel::Program => StreamState::Append(AppendState::Program(AppendBuffer::default())),
+            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours => StreamState::Latest { value: None, pending: false },
+            FeedChannel::Bars => StreamState::Bars { bars: BTreeMap::new(), covered_from_ms: None, pending: BTreeMap::new() },
+            FeedChannel::Vi => StreamState::RowSet { rows: BTreeMap::new(), pending: BTreeMap::new(), reset: false },
+        }
+    }
+
+    fn delivery(&self) -> Delivery {
+        match self {
+            StreamState::Append(_) | StreamState::Bars { .. } | StreamState::RowSet { .. } => Delivery::Ring,
+            StreamState::Latest { .. } => Delivery::Latest,
+        }
+    }
+
+    fn absorb(&mut self, data: MarketData) {
+        match (self, data) {
+            (StreamState::Append(AppendState::Trades(buffer)), MarketData::Trades { prints, .. }) => buffer.push(prints),
+            (StreamState::Append(AppendState::Program(buffer)), MarketData::Program { rows, .. }) => buffer.push(rows),
+            (StreamState::Latest { value, pending }, MarketData::Book { state, .. }) => {
+                *value = Some(LatestValue::Book(state));
+                *pending = true;
+            }
+            (StreamState::Latest { value, pending }, MarketData::Quote { state, .. }) => {
+                *value = Some(LatestValue::Quote(state));
+                *pending = true;
+            }
+            (StreamState::Latest { value, pending }, MarketData::Index { state, .. }) => {
+                *value = Some(LatestValue::Index(state));
+                *pending = true;
+            }
+            (StreamState::Latest { value, pending }, MarketData::Brokers { state, .. }) => {
+                *value = Some(LatestValue::Brokers(state));
+                *pending = true;
+            }
+            (StreamState::Latest { value, pending }, MarketData::AfterHours { state, .. }) => {
+                *value = Some(LatestValue::AfterHours(state));
+                *pending = true;
+            }
+            (StreamState::Bars { bars: stored, covered_from_ms, pending }, MarketData::Bars { bars, .. }) => {
+                if *covered_from_ms != Some(bars.covered_from_ms) {
+                    *covered_from_ms = Some(bars.covered_from_ms);
+                    stored.retain(|start, _| *start >= bars.covered_from_ms);
+                    pending.clear();
+                }
+                for bar in bars.bars {
+                    stored.insert(bar.start_ms, bar);
+                    pending.insert(bar.start_ms, bar);
+                }
+                while stored.len() > MAX_MINUTE_BARS {
+                    stored.pop_first();
+                }
+            }
+            (StreamState::RowSet { rows: stored, pending, reset: pending_reset }, MarketData::Vi { reset, rows }) => {
+                if reset {
+                    stored.clear();
+                    pending.clear();
+                    *pending_reset = true;
+                }
+                for row in rows {
+                    let row_key = (row.code.clone(), row.market);
+                    stored.insert(row_key.clone(), row.clone());
+                    pending.insert(row_key, row);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn seal(&mut self, recent_prints: usize) -> Vec<FeedBody> {
+        match self {
+            StreamState::Append(AppendState::Trades(buffer)) => buffer.seal(MAX_TRADES_PER_FRAME, recent_prints).into_iter().map(FeedBody::Trades).collect(),
+            StreamState::Append(AppendState::Program(buffer)) => buffer.seal(MAX_PROGRAM_ROWS_PER_FRAME, recent_prints).into_iter().map(FeedBody::Program).collect(),
+            StreamState::Latest { value, pending } => {
+                if !std::mem::take(pending) {
+                    return Vec::new();
+                }
+                value.clone().map(|latest| vec![latest.into_body()]).unwrap_or_default()
+            }
+            StreamState::Bars { covered_from_ms, pending, .. } => {
+                if pending.is_empty() {
+                    return Vec::new();
+                }
+                let changed: Vec<MinuteBar> = std::mem::take(pending).into_values().collect();
+                let covered_from_ms = covered_from_ms.unwrap_or_default();
+                changed.chunks(MAX_MINUTE_BARS).map(|chunk| FeedBody::Bars(MinuteBars { covered_from_ms, bars: chunk.to_vec() })).collect()
+            }
+            StreamState::RowSet { pending, reset, .. } => {
+                let reset = std::mem::take(reset);
+                if pending.is_empty() {
+                    return if reset { vec![FeedBody::Vi(ViFrame { reset: true, rows: Vec::new() })] } else { Vec::new() };
+                }
+                let changed: Vec<ViRow> = std::mem::take(pending).into_values().collect();
+                changed.chunks(MAX_VI_ROWS_PER_FRAME).enumerate().map(|(index, chunk)| FeedBody::Vi(ViFrame { reset: reset && index == 0, rows: chunk.to_vec() })).collect()
+            }
+        }
+    }
+
+    fn snapshot_bodies(&self) -> Vec<FeedBody> {
+        match self {
+            StreamState::Append(AppendState::Trades(buffer)) => vec![FeedBody::Trades(buffer.snapshot(MAX_TRADES_PER_FRAME))],
+            StreamState::Append(AppendState::Program(buffer)) => vec![FeedBody::Program(buffer.snapshot(MAX_PROGRAM_ROWS_PER_FRAME))],
+            StreamState::Latest { value, .. } => value.clone().map(|latest| vec![latest.into_body()]).unwrap_or_default(),
+            StreamState::Bars { bars, covered_from_ms, .. } => {
+                let Some(covered_from_ms) = *covered_from_ms else { return Vec::new() };
+                vec![FeedBody::Bars(MinuteBars { covered_from_ms, bars: bars.values().copied().collect() })]
+            }
+            StreamState::RowSet { rows, .. } => {
+                if rows.is_empty() {
+                    return vec![FeedBody::Vi(ViFrame { reset: true, rows: Vec::new() })];
+                }
+                let all: Vec<ViRow> = rows.values().cloned().collect();
+                all.chunks(MAX_VI_ROWS_PER_FRAME).enumerate().map(|(index, chunk)| FeedBody::Vi(ViFrame { reset: index == 0, rows: chunk.to_vec() })).collect()
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct Stream {
     epoch: u64,
     watchers: u32,
     idle_flushes: u32,
     seq: Sequence,
     ring: VecDeque<(Sequence, Bytes)>,
-    recent: VecDeque<TradePrint>,
-    book: Option<BookState>,
-    quote: Option<QuoteState>,
-    pending_trades: Vec<TradePrint>,
-    pending_state: bool,
-    bars: BTreeMap<i64, MinuteBar>,
-    covered_from_ms: Option<i64>,
-    pending_bars: BTreeMap<i64, MinuteBar>,
+    state: StreamState,
 }
 
 fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -> Bytes {
@@ -27,12 +231,16 @@ fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -
 }
 
 impl Stream {
-    pub fn new(epoch: u64) -> Stream {
-        Stream { epoch, ..Stream::default() }
+    pub fn new(channel: FeedChannel, epoch: u64) -> Stream {
+        Stream { epoch, watchers: 0, idle_flushes: 0, seq: Sequence::default(), ring: VecDeque::new(), state: StreamState::for_channel(channel) }
     }
 
     pub fn epoch(&self) -> u64 {
         self.epoch
+    }
+
+    pub fn delivery(&self) -> Delivery {
+        self.state.delivery()
     }
 
     pub fn watch(&mut self) {
@@ -57,31 +265,7 @@ impl Stream {
     }
 
     pub fn absorb(&mut self, data: MarketData) {
-        match data {
-            MarketData::Trades { prints, .. } => self.pending_trades.extend(prints),
-            MarketData::Book { state, .. } => {
-                self.book = Some(state);
-                self.pending_state = true;
-            }
-            MarketData::Quote { state, .. } => {
-                self.quote = Some(state);
-                self.pending_state = true;
-            }
-            MarketData::Bars { bars, .. } => {
-                if self.covered_from_ms != Some(bars.covered_from_ms) {
-                    self.covered_from_ms = Some(bars.covered_from_ms);
-                    self.bars.retain(|start, _| *start >= bars.covered_from_ms);
-                    self.pending_bars.clear();
-                }
-                for bar in bars.bars {
-                    self.bars.insert(bar.start_ms, bar);
-                    self.pending_bars.insert(bar.start_ms, bar);
-                }
-                while self.bars.len() > MAX_MINUTE_BARS {
-                    self.bars.pop_first();
-                }
-            }
-        }
+        self.state.absorb(data);
     }
 
     fn push_frame(&mut self, key: StreamKey, body: FeedBody, ring_frames: usize) {
@@ -94,46 +278,19 @@ impl Stream {
     }
 
     pub fn seal(&mut self, key: StreamKey, ring_frames: usize, recent_prints: usize) -> bool {
-        let before = self.seq;
-        if !self.pending_trades.is_empty() {
-            let prints = std::mem::take(&mut self.pending_trades);
-            for chunk in prints.chunks(MAX_TRADES_PER_FRAME) {
-                self.push_frame(key, FeedBody::Trades(chunk.to_vec()), ring_frames);
-            }
-            self.recent.extend(prints);
-            while self.recent.len() > recent_prints {
-                self.recent.pop_front();
-            }
-        }
-        if !self.pending_bars.is_empty() {
-            let changed: Vec<MinuteBar> = std::mem::take(&mut self.pending_bars).into_values().collect();
-            let covered_from_ms = self.covered_from_ms.unwrap_or_default();
-            for chunk in changed.chunks(MAX_MINUTE_BARS) {
-                self.push_frame(key, FeedBody::Bars(MinuteBars { covered_from_ms, bars: chunk.to_vec() }), ring_frames);
-            }
-        }
-        if std::mem::take(&mut self.pending_state) {
-            let body = match (self.book.clone(), self.quote) {
-                (Some(book), _) => FeedBody::Book(book),
-                (None, Some(quote)) => FeedBody::Quote(quote),
-                (None, None) => return self.seq != before,
-            };
+        let bodies = self.state.seal(recent_prints);
+        let changed = !bodies.is_empty();
+        for body in bodies {
             self.push_frame(key, body, ring_frames);
         }
-        self.seq != before
+        changed
     }
 
-    pub fn snapshot(&self, key: StreamKey) -> Option<Bytes> {
+    pub fn snapshot(&self, key: StreamKey) -> Vec<Bytes> {
         if !self.has_data() {
-            return None;
+            return Vec::new();
         }
-        let body = match key.channel {
-            FeedChannel::Book => FeedBody::Book(self.book.clone()?),
-            FeedChannel::Quote => FeedBody::Quote(self.quote?),
-            FeedChannel::Bars => FeedBody::Bars(MinuteBars { covered_from_ms: self.covered_from_ms?, bars: self.bars.values().copied().collect() }),
-            FeedChannel::Trades => FeedBody::Trades(self.recent.iter().rev().take(MAX_TRADES_PER_FRAME).rev().copied().collect()),
-        };
-        Some(encode(key, FrameKind::Snapshot, self.seq, body))
+        self.state.snapshot_bodies().into_iter().map(|body| encode(key, FrameKind::Snapshot, self.seq, body)).collect()
     }
 
     pub fn latest(&self) -> Option<Bytes> {
