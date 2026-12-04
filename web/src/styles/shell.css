@@ -13,8 +13,7 @@
 .desktop-topbar .topbar-zone>.ui-seg>.ui-seg-item { height:var(--ctl-m); min-width:var(--topbar-seg-min-w); padding-inline:var(--topbar-seg-px); border-radius:0; margin-bottom:0; }
 .desktop-topbar .tb-sep { margin-inline:0; }
 .desktop-topbar .topbar-more { display:none; }
-.app-brand { --brand-weight:800; display:flex; align-items:center; gap:var(--size-4); padding-right:var(--size-4); font-size:var(--fs-m); font-weight:var(--brand-weight); letter-spacing:-0.01em; }
-.app-brand svg { color:var(--accent); }
+.app-brand { display:flex; align-items:center; padding-right:var(--size-4); color:var(--text); }
 .brand-wordmark { --brand-weight:800; font-weight:var(--brand-weight); letter-spacing:-0.01em; }
 .brand-idot { position:relative; display:inline-block; line-height:1; }
 .brand-idot::after { content:""; position:absolute; left:50%; top:0; width:0.2em; height:0.2em; margin-left:-0.1em; border-radius:var(--r-round); background:var(--accent); }
@@ -154,14 +153,12 @@
   .desktop-topbar .topbar-search-slot[data-replay="explore"] .shell-search-symbol, .desktop-topbar .topbar-search-slot[data-replay="tick"] .shell-search-symbol { display:none; }
   .desktop-topbar .topbar-search-slot[data-replay="explore"] .shell-search, .desktop-topbar .topbar-search-slot[data-replay="tick"] .shell-search { flex:0 0 var(--size-32); width:var(--size-32); min-width:var(--size-32); max-width:var(--size-32); padding-inline:0; justify-content:center; }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) { gap:var(--size-4); padding-inline:var(--size-6); }
-  .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .app-brand > span { display:none; }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .venue-picker { padding-inline:var(--size-2); gap:var(--size-2); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-zone > .ui-seg { gap:var(--size-2); }
   .desktop-topbar:has(.topbar-search-slot[data-replay="explore"], .topbar-search-slot[data-replay="tick"]) .topbar-zone > .ui-seg > .ui-seg-item { --topbar-seg-px:var(--size-4); --topbar-seg-min-w:var(--size-20); }
 }
 @media (width < 52rem) {
   .desktop-topbar { gap:var(--size-4); padding-inline:var(--size-6); }
-  .app-brand > span { display:none; }
   .desktop-topbar .topbar-fold { display:none; }
   .desktop-topbar .topbar-more { display:block; }
   .desktop-topbar .tb-btn { padding-inline:var(--size-5); }
