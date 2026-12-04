@@ -506,9 +506,40 @@ export function computeRadarLayout(rows: readonly EtfAccumulationRow[], options:
     else byBand.set(item.count, [item]);
   }
   const dotStep = dotR * 2 + 1.2;
+  const maxBubbleR = bubbles.reduce((max, bubble) => Math.max(max, bubble.r), 0);
+  const bubbleCell = Math.max(1, maxBubbleR + dotR + 1);
+  const bubbleGrid = new Map<number, MutableRadarItem[]>();
+  for (const bubble of bubbles) {
+    const key = Math.floor(bubble.cx / bubbleCell);
+    const bucket = bubbleGrid.get(key);
+    if (bucket !== undefined) bucket.push(bubble);
+    else bubbleGrid.set(key, [bubble]);
+  }
+  const hitsBubbleAt = (x: number, y: number): boolean => {
+    const key = Math.floor(x / bubbleCell);
+    for (let k = key - 1; k <= key + 1; k += 1) {
+      const bucket = bubbleGrid.get(k);
+      if (bucket === undefined) continue;
+      for (const other of bucket) {
+        if (Math.hypot(other.cx - x, other.cy - y) < other.r + dotR + 1) return true;
+      }
+    }
+    return false;
+  };
   for (const band of byBand.values()) {
     band.sort((a, b) => a.tx - b.tx);
-    const placed: MutableRadarItem[] = [];
+    const placedGrid = new Map<number, MutableRadarItem[]>();
+    const hitsDotAt = (x: number, y: number): boolean => {
+      const key = Math.floor(x / dotStep);
+      for (let k = key - 1; k <= key + 1; k += 1) {
+        const bucket = placedGrid.get(k);
+        if (bucket === undefined) continue;
+        for (const other of bucket) {
+          if (Math.abs(other.cx - x) < dotStep && Math.hypot(other.cx - x, other.cy - y) < dotStep) return true;
+        }
+      }
+      return false;
+    };
     for (const item of band) {
       clampX(item);
       const half = Math.max(0, (item.bot - item.top) / 2 - dotR - 1);
@@ -518,11 +549,7 @@ export function computeRadarLayout(rows: readonly EtfAccumulationRow[], options:
       for (let j = 0; j * dotStep <= half + 0.01 && !ok; j += 1) {
         for (const sign of j === 0 ? [1] : [1, -1]) {
           const y = mid + sign * j * dotStep;
-          const hitsDot = placed.some(
-            (other) => Math.abs(other.cx - item.cx) < dotStep && Math.hypot(other.cx - item.cx, other.cy - y) < dotStep,
-          );
-          const hitsBubble = bubbles.some((other) => Math.hypot(other.cx - item.cx, other.cy - y) < other.r + dotR + 1);
-          if (!hitsDot && !hitsBubble) {
+          if (!hitsDotAt(item.cx, y) && !hitsBubbleAt(item.cx, y)) {
             bestY = y;
             ok = true;
             break;
@@ -538,11 +565,7 @@ export function computeRadarLayout(rows: readonly EtfAccumulationRow[], options:
           for (let j = 0; j * dotStep <= half + 0.01 && !ok; j += 1) {
             for (const sign of j === 0 ? [1] : [1, -1]) {
               const y = mid + sign * j * dotStep;
-              const hitsDot = placed.some(
-                (other) => Math.abs(other.cx - x) < dotStep && Math.hypot(other.cx - x, other.cy - y) < dotStep,
-              );
-              const hitsBubble = bubbles.some((other) => Math.hypot(other.cx - x, other.cy - y) < other.r + dotR + 1);
-              if (!hitsDot && !hitsBubble) {
+              if (!hitsDotAt(x, y) && !hitsBubbleAt(x, y)) {
                 bestY = y;
                 item.cx = x;
                 ok = true;
@@ -557,7 +580,10 @@ export function computeRadarLayout(rows: readonly EtfAccumulationRow[], options:
         bestY = mid + (hashCodeUnit(item.row.code) * 2 - 1) * half;
       }
       item.cy = bestY;
-      placed.push(item);
+      const cellKey = Math.floor(item.cx / dotStep);
+      const cell = placedGrid.get(cellKey);
+      if (cell !== undefined) cell.push(item);
+      else placedGrid.set(cellKey, [item]);
     }
   }
 

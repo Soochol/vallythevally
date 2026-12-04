@@ -8,30 +8,12 @@ import { PlusIcon, StarIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";
-import { TapeCard, priceToneClass, tapeRejectedMessage } from "./TapeCard";
+import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
-import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
-import {
-  type GridCols,
-  MAX_TAPE_MATRIX_SYMBOLS,
-  type TapeDepth,
-  type TapeMatrixAddResult,
-  type TapeMatrixConfig,
-  type TapeMatrixShow,
-  hasStoredTapeMatrixFields,
-  readLegacyTapeMatrixConfig,
-  resolveTapeMatrixConfig,
-} from "./tapeMatrixConfig";
+import { tapeGridLayout } from "./tapeGridLayout";
+import { MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
-
-export {
-  MAX_TAPE_MATRIX_SYMBOLS,
-  maxFitColumns,
-  priceToneClass,
-  tapeRejectedMessage,
-};
-export type { GridCols, TapeDepth, TapeMatrixAddResult, TapeMatrixConfig, TapeMatrixShow };
 
 interface ReplaceState {
   readonly code: SymbolCode;
@@ -42,7 +24,6 @@ interface ReplaceState {
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
-  const layoutId = useLayoutStore((s) => s.layout.id);
   const rawWindow = useLayoutStore((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
     return win && win.kind === "tape_matrix" ? win : undefined;
@@ -52,7 +33,6 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const config = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
   const symbolsRef = useRef(config.symbols);
   symbolsRef.current = config.symbols;
-  const migratedKeyRef = useRef<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const groupButtonRef = useRef<HTMLButtonElement>(null);
@@ -64,17 +44,6 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const [replaceState, setReplaceState] = useState<ReplaceState | null>(null);
   const [draggingCode, setDraggingCode] = useState<SymbolCode | null>(null);
   const [dragOverCode, setDragOverCode] = useState<SymbolCode | null>(null);
-
-  useEffect(() => {
-    if (rawWindow === undefined) return;
-    const key = `${layoutId}:${id}`;
-    if (migratedKeyRef.current === key) return;
-    migratedKeyRef.current = key;
-    if (hasStoredTapeMatrixFields(rawWindow)) return;
-    const legacy = readLegacyTapeMatrixConfig(id);
-    if (legacy === null) return;
-    useLayoutStore.getState().setWindowTapeMatrix(id, legacy);
-  }, [id, layoutId, rawWindow]);
 
   useEffect(() => dropPendingOpen, []);
 

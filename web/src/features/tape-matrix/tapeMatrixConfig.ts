@@ -239,3 +239,14 @@ export function readLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | nul
     return null;
   }
 }
+
+export function takeLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | null {
+  const config = readLegacyTapeMatrixConfig(id);
+  if (config === null) return null;
+  try {
+    localStorage.removeItem(`${STORAGE_PREFIX}${id}`);
+  } catch {
+    return config;
+  }
+  return config;
+}

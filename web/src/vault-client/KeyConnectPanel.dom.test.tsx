@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import { act, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
-import { KeyConnectPanel } from "./KeyConnectPanel";
+import { KeyConnectPanel, VAULT_READY_TIMEOUT_MS } from "./KeyConnectPanel";
 
 resetDomAfterEach();
 
@@ -80,4 +80,45 @@ test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 �
   expect(screen.getByRole("button", { name: "키 등록 마법사 열기" })).toBeTruthy();
 
   client.clear();
+});
+
+function renderPanel() {
+  const view = renderWithProviders(<KeyConnectPanel vault={{ url: `${VAULT_ORIGIN}/vault.html`, origin: VAULT_ORIGIN }} />);
+  const iframe = screen.getByTitle("증권사 키 금고") as HTMLIFrameElement;
+  const fakeWindow = { postMessage: () => {} };
+  Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
+  return { ...view, fakeWindow };
+}
+
+test("금고가 unavailable을 보내면 iframe을 펼치고 오류 문구를 보인다", () => {
+  const { client, fakeWindow } = renderPanel();
+  expect(screen.getByTestId("key-connect-status").textContent).toBe("금고를 여는 중");
+
+  deliver(fakeWindow, { type: "unavailable" });
+
+  expect(screen.getByTestId("vault-frame-wrap").className).toBe("");
+  expect(screen.getByRole("alert").textContent).toContain("금고를 열지 못했습니다");
+  expect(screen.getByTestId("key-connect-status").textContent).toBe("금고를 열지 못했습니다");
+  client.clear();
+});
+
+test("ready가 끝내 오지 않으면 시간 제한 뒤 오류 문구를 보이고, 늦은 ready는 오류를 거둔다", () => {
+  vi.useFakeTimers();
+  try {
+    const { client, fakeWindow } = renderPanel();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(VAULT_READY_TIMEOUT_MS + 1);
+    });
+    expect(screen.getByRole("alert").textContent).toContain("금고를 열지 못했습니다");
+    expect(screen.getByTestId("vault-frame-wrap").className).toBe("");
+
+    deliver(fakeWindow, { type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByTestId("vault-frame-wrap").className).toContain("h-0");
+    client.clear();
+  } finally {
+    vi.useRealTimers();
+  }
 });

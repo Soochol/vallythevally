@@ -518,6 +518,9 @@ test("레이더 v2는 단일 탭 정지·화살표+Enter 선택·표시수/스�
   expect(radarSvg.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
 
   fireEvent.keyDown(radarSvg, { key: "ArrowRight" });
+  const live = within(radarRegion).getByTestId("etf-radar-live");
+  expect(live.getAttribute("aria-live")).toBe("polite");
+  expect(live.textContent).not.toBe("");
   fireEvent.keyDown(radarSvg, { key: "Enter" });
   const table = screen.getByRole("table", { name: "동시 매집 종목 표" });
   expect(table.querySelector('tr[data-code="000660"]')?.getAttribute("aria-expanded")).toBe("true");

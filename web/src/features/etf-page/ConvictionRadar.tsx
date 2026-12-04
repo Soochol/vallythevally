@@ -23,6 +23,8 @@ const SCALE_CHOICES: readonly SegmentedOption<RadarScaleOption>[] = [
   { value: "lin", label: "선형" },
 ];
 
+const RADAR_WIDTH_STEP = 16;
+
 const ZOOM_PRESETS: readonly RadarZoomPreset[] = ["all", "hi", "dense", "surge", "new"];
 
 interface DragState {
@@ -94,7 +96,7 @@ export function ConvictionRadar({
   const [drag, setDrag] = useState<DragState | null>(null);
   const [radarHover, setRadarHover] = useState(false);
 
-  const svgW = Math.max(300, measuredW > 0 ? Math.round(measuredW) : 640);
+  const svgW = Math.max(300, measuredW > 0 ? Math.round(measuredW / RADAR_WIDTH_STEP) * RADAR_WIDTH_STEP : 640);
 
   const layout = useMemo(
     () =>
@@ -242,6 +244,13 @@ export function ConvictionRadar({
   const sortedBubbles = useMemo(() => layout.bubbles.toSorted((a, b) => b.r - a.r), [layout.bubbles]);
   const inViewCount = layout.inViewRows.length;
   const shownCount = layout.items.length;
+
+  const liveSummary =
+    hoveredRow === null
+      ? ""
+      : `${hoveredRow.name}, ${countHeader} ${rowEtfCount(hoveredRow, direction)}개, 중앙 실질 증감 ${
+          hoveredRow.medianRealChange === null ? nullLabel : formatMedianRealChange(hoveredRow.medianRealChange)
+        }`;
 
   const tooltipRow = radarHover && hoveredItem !== null && layout.width >= 420 ? hoveredItem.row : null;
   const tooltipPos = useMemo(() => {
@@ -528,6 +537,9 @@ export function ConvictionRadar({
             onDoubleClick={handleDoubleClick}
           />
         </svg>
+        <div className="sr-only" role="status" aria-live="polite" data-testid="etf-radar-live">
+          {liveSummary}
+        </div>
         {tooltipRow !== null && tooltipPos !== null && (
           <div
             role="tooltip"

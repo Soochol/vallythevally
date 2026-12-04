@@ -123,11 +123,11 @@ export function defaultPutGroup(list: Watchlist, remembered: string | null = nul
   return list.groups[0]?.id ?? null;
 }
 
-export function groupLooseSymbols(list: Watchlist, newId: () => string = () => crypto.randomUUID()): Watchlist {
+export function groupLooseSymbols(list: Watchlist, newId: (list: Watchlist) => string = () => crypto.randomUUID()): Watchlist {
   if (list.groups.length === 0) {
     return {
       ...list,
-      groups: [{ id: newId(), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
+      groups: [{ id: newId(list), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
     };
   }
   const loose = looseSymbols(list);
@@ -142,7 +142,7 @@ export function groupLooseSymbols(list: Watchlist, newId: () => string = () => c
   const name = listNameFrom(list.groups, LOOSE_WATCH_GROUP_NAME);
   return {
     ...list,
-    groups: [...list.groups, { id: newId(), name, symbols: [...loose] }],
+    groups: [...list.groups, { id: newId(list), name, symbols: [...loose] }],
   };
 }
 
@@ -160,7 +160,7 @@ export interface NormalizedWatchlists {
 
 export function normalizeWatchlists(
   lists: readonly Watchlist[],
-  newId: () => string = () => crypto.randomUUID(),
+  newId: (list: Watchlist) => string = () => crypto.randomUUID(),
 ): NormalizedWatchlists {
   let changed = false;
   const cappedMerges: WatchlistNormalizationNotice[] = [];
@@ -204,9 +204,8 @@ export function assertGrouped(list: Watchlist): void {
   }
 }
 
-export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | null, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
-  const targetId = groupId === null ? defaultPutGroup(list) : groupId;
-  const group = targetId === null ? undefined : list.groups.find((g) => g.id === targetId);
+export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
+  const group = list.groups.find((g) => g.id === groupId);
   if (group === undefined) return { list, outcome: "missing" };
   const member = list.symbols.includes(code);
   if (group.symbols.includes(code)) return { list, outcome: "already" };
@@ -216,9 +215,8 @@ export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | n
   };
 }
 
-export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string | null): { list: Watchlist; added: number } {
-  const targetId = groupId === null ? defaultPutGroup(list) : groupId;
-  const group = targetId === null ? undefined : list.groups.find((g) => g.id === targetId);
+export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string): { list: Watchlist; added: number } {
+  const group = list.groups.find((g) => g.id === groupId);
   if (!group) return { list, added: 0 };
   const nextGroupSymbols = addSymbols(group.symbols, codes);
   const added = nextGroupSymbols.length - group.symbols.length;

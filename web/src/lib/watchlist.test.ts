@@ -371,15 +371,15 @@ test("다른 목록으로 행을 옮겨도 원래 목록의 다른 그룹 소속
 
 const withGroups = (): Watchlist => ({ id: "L", name: "기본", symbols: ["1", "2"], groups: [{ id: "g", name: "반도체", symbols: ["1"] }, { id: "h", name: "2차전지", symbols: ["2"] }] });
 
-test("넣을 곳이 null이면 첫 그룹(defaultPutGroup)에 넣고 이미 그 그룹에 있으면 바꾸지 않는다", () => {
-  const added = putSymbol(withGroups(), "3", null);
+test("첫 그룹(defaultPutGroup)에 넣고 이미 그 그룹에 있으면 바꾸지 않는다", () => {
+  const added = putSymbol(withGroups(), "3", "g");
   expect(added).toMatchObject({ outcome: "added", list: { symbols: ["1", "2", "3"], groups: [{ id: "g", symbols: ["1", "3"] }, { id: "h", symbols: ["2"] }] } });
   assertGrouped(added.list);
-  const joined = putSymbol(withGroups(), "2", null);
+  const joined = putSymbol(withGroups(), "2", "g");
   expect(joined).toMatchObject({ outcome: "joined", list: { symbols: ["1", "2"], groups: [{ id: "g", symbols: ["1", "2"] }, { id: "h", symbols: ["2"] }] } });
   assertGrouped(joined.list);
   const before = withGroups();
-  expect(putSymbol(before, "1", null)).toEqual({ list: before, outcome: "already" });
+  expect(putSymbol(before, "1", "g")).toEqual({ list: before, outcome: "already" });
 });
 
 test("새 종목을 그룹에 넣으면 목록과 그 그룹에만 들어간다", () => {
@@ -418,7 +418,7 @@ test("putSymbol은 before 위치 앞에 삽입하고 이미 다른 그룹에 있
   expect(joined.list.groups.map((g) => g.symbols)).toEqual([["2", "1", "3"], ["2"]]);
   assertGrouped(joined.list);
 
-  const defaultInsert = putSymbol({ id: "L", name: "기본", symbols: ["1", "2"], groups: [{ id: "g0", name: "기본", symbols: ["1", "2"] }] }, "3", null, "1");
+  const defaultInsert = putSymbol({ id: "L", name: "기본", symbols: ["1", "2"], groups: [{ id: "g0", name: "기본", symbols: ["1", "2"] }] }, "3", "g0", "1");
   expect(defaultInsert.outcome).toBe("added");
   expect(defaultInsert.list.groups[0]!.symbols).toEqual(["3", "1", "2"]);
   assertGrouped(defaultInsert.list);
@@ -549,7 +549,7 @@ test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
   let l = createWatchlist("L", "기본", "g0");
   assertGrouped(l);
   expect(defaultPutGroup(l)).toBe("g0");
-  l = putSymbol(l, "1", null).list;
+  l = putSymbol(l, "1", "g0").list;
   assertGrouped(l);
   l = putSymbols(l, ["2", "3", "1"], "g0").list;
   assertGrouped(l);

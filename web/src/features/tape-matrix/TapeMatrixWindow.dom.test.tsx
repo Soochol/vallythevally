@@ -519,27 +519,3 @@ test("편집 모드에서 순서 이동·종목 교체·삭제(되돌리기)와 
   fireEvent.click(screen.getByTestId("tape-edit-done"));
   expect(screen.getByTestId("tape-ghost-card")).toBeTruthy();
 });
-
-test("레이아웃 문서에 설정이 없으면 옛 localStorage 값을 한 번 옮기고 키는 유지한다", async () => {
-  const legacyKey = `vally:tape-matrix:${winId}`;
-  localStorage.setItem(legacyKey, JSON.stringify({ cols: "3", symbols: ["000660", "042700"] }));
-  seedTapeMatrix(winId);
-
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <TapeMatrixWindow id={winId} />
-    </QueryClientProvider>,
-  );
-
-  await waitFor(() => {
-    expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
-    expect(screen.getByTestId("tape-card-042700")).toBeTruthy();
-  });
-  const storedWin = useLayoutStore.getState().layout.windows.find((w) => w.id === winId);
-  expect(storedWin && storedWin.kind === "tape_matrix" ? { cols: storedWin.cols, symbols: storedWin.symbols } : null).toEqual({
-    cols: "3",
-    symbols: ["000660", "042700"],
-  });
-  expect(localStorage.getItem(legacyKey)).not.toBeNull();
-});

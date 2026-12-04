@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { barInterval, type BarInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
 import { type PointedReplay, useBookReplayStore } from "../../stores/bookReplay";
-import { createReplayPointScheduler, type PointSchedulerTimers, replayPointScheduler } from "./pointScheduler";
+import { createReplayPointScheduler, type PointSchedulerTimers, clearBookReplayPointing, replayPointScheduler } from "./pointScheduler";
 
 const NINE = Date.UTC(2026, 10, 23, 0, 0, 0) / 1000;
 const barAt = (minuteOffset: number): BarInterval => barInterval(NINE + minuteOffset * 60, "1m");
@@ -166,6 +166,17 @@ describe("replayPointScheduler store subscription", () => {
     replayPointScheduler.push("005930", barAt(2), 71_400, cellA);
     useBookReplayStore.getState().clear();
     vi.advanceTimersByTime(100);
+    expect(useBookReplayStore.getState().pointed).toBeNull();
+  });
+
+  test("첫 커밋 전에 clearBookReplayPointing을 부르면 대기 중인 push가 커밋되지 않는다", () => {
+    vi.useFakeTimers();
+    useBookReplayStore.getState().clear();
+    replayPointScheduler.push("005930", barAt(0), 71_200, windowId("cell-0"));
+
+    clearBookReplayPointing();
+    vi.advanceTimersByTime(200);
+
     expect(useBookReplayStore.getState().pointed).toBeNull();
   });
 });

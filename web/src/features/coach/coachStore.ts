@@ -5,6 +5,7 @@ import { useUiStore } from "../../stores/ui";
 import { layoutMenu, useLayoutMenuPresentation } from "../layouts/presentation";
 import {
   IDLE_COACH_STATE,
+  PENDING_REPLAY_COACH_STATE,
   reduceCoachTour,
   startCoachTour,
   type CoachEffect,
@@ -32,7 +33,6 @@ function runCoachEffects(effects: readonly CoachEffect[]): void {
 
 interface CoachStore {
   readonly state: CoachTourState;
-  readonly replayPending: boolean;
   startAuto(): void;
   startReplay(): void;
   requestReplay(): void;
@@ -43,26 +43,25 @@ interface CoachStore {
 
 export const useCoachStore = create<CoachStore>()((set, get) => ({
   state: IDLE_COACH_STATE,
-  replayPending: false,
   startAuto: () => {
-    if (get().state.kind !== "idle" || get().replayPending) return;
+    if (get().state.kind !== "idle") return;
     set({ state: startCoachTour("auto") });
   },
   startReplay: () => {
     if (useSelectionStore.getState().dialog !== null) {
       useSelectionStore.getState().closeDialog();
     }
-    set({ state: startCoachTour("replay"), replayPending: false });
+    set({ state: startCoachTour("replay") });
   },
   requestReplay: () => {
     if (useSelectionStore.getState().dialog !== null) {
       useSelectionStore.getState().closeDialog();
     }
-    set({ replayPending: true });
+    set({ state: PENDING_REPLAY_COACH_STATE });
   },
   cancelPendingReplay: () => {
-    if (!get().replayPending) return;
-    set({ replayPending: false });
+    if (get().state.kind !== "pending-replay") return;
+    set({ state: IDLE_COACH_STATE });
   },
   dispatch: (event) => {
     const prev = get().state;
@@ -75,5 +74,5 @@ export const useCoachStore = create<CoachStore>()((set, get) => ({
     }
     runCoachEffects(effects);
   },
-  reset: () => set({ state: IDLE_COACH_STATE, replayPending: false }),
+  reset: () => set({ state: IDLE_COACH_STATE }),
 }));

@@ -146,12 +146,8 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
               {renderMenuContent(current.id, vault, desktop, () => {
                 close();
-                if (pageOfPath(pathname) === "workspace") {
-                  useCoachStore.getState().startReplay();
-                } else {
-                  useCoachStore.getState().requestReplay();
-                  void navigate(pathOfPage("workspace"));
-                }
+                useCoachStore.getState().requestReplay();
+                if (pageOfPath(pathname) !== "workspace") void navigate(pathOfPage("workspace"));
               })}
             </div>
           </section>
