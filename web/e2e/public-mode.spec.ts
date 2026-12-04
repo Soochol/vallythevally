@@ -52,7 +52,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
 });
 
 const documentWrites = (scenario: Scenario) => scenario.requests.filter((r) => r.method() !== "GET").map((r) => `${r.method()} ${pathOf(r)}`);
-const watchlistSymbols = (scenario: Scenario) => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[] }[] }).lists[0]!.symbols;
+const watchlistSymbols = (scenario: Scenario) => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { groups: { symbols: string[] }[] }[] }).lists[0]!.groups.flatMap((group) => group.symbols);
 
 test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);

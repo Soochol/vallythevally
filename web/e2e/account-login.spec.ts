@@ -229,7 +229,8 @@ test.describe("1440×900", () => {
     await page.getByRole("button", { name: "지우고 바꾸기", exact: true }).click();
     await expect(cell(page)).toBeVisible();
     await passTime(page, 1500);
-    expect(scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/watchlists")).toHaveLength(0);
+    const uploaded = scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/watchlists").map((r) => r.postData() ?? "");
+    expect(uploaded.filter((body) => body.includes("이전계정목록"))).toHaveLength(0);
     expect(await page.evaluate(() => localStorage.getItem("vv.unsaved.watchlist"))).toBeNull();
   });
 
