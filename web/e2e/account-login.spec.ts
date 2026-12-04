@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { cell, expect, fixedWait, test, type Scenario } from "./harness";
 import { openPhoneMoreItem } from "./phone";
+import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
@@ -36,7 +37,7 @@ async function shot(page: Page, name: string) {
 }
 
 async function openAccountMenu(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: "계정", exact: true }).click();
 }
 
@@ -64,7 +65,7 @@ test.describe("1440×900", () => {
     await expect(loginButton(page)).toBeVisible();
     await expect(loginDialog(page)).toHaveCount(0);
     await expect(page.locator("input")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
+    await expect(accountMenuButton(page)).toHaveCount(0);
     await shot(page, "account-login-desktop.png");
 
     await openLogin(page);
@@ -243,13 +244,13 @@ test.describe("1440×900", () => {
     await openAccountMenu(page);
     const panel = dialog(page).getByRole("tabpanel");
     await panel.getByRole("button", { name: "계정 삭제", exact: true }).click();
-    await expect(panel.getByRole("textbox")).toBeFocused();
+    await expect(panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox")).toBeFocused();
     await expect(panel.getByText("이 PC의 셋업은 남습니다", { exact: false })).toBeVisible();
     const run = panel.getByRole("button", { name: "계정 삭제 실행" });
     await expect(run).toBeDisabled();
-    await panel.getByRole("textbox").fill("계정");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정");
     await expect(run).toBeDisabled();
-    await panel.getByRole("textbox").fill("계정 삭제");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정 삭제");
     await expect(run).toBeEnabled();
     await run.click();
     await expect(panel.getByRole("alert")).toContainText("아무것도 지워지지 않았습니다");
@@ -266,7 +267,7 @@ test.describe("1440×900", () => {
     await openAccountMenu(page);
     const panel = dialog(page).getByRole("tabpanel");
     await panel.getByRole("button", { name: "계정 삭제", exact: true }).click();
-    await panel.getByRole("textbox").fill("계정 삭제");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정 삭제");
     await panel.getByRole("button", { name: "계정 삭제 실행" }).click();
     await expect(landing(page)).toBeVisible();
   });

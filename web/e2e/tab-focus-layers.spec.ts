@@ -3,6 +3,7 @@ import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
 import { cell, expect, pollSaved, test, windowHeader } from "./harness";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -50,7 +51,7 @@ test("드로잉 스타일 막대와 알림에서도 Tab은 초점을 옮기지 �
 test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   const firstTab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
   await expect(firstTab).toBeFocused();

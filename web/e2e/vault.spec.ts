@@ -1,6 +1,7 @@
 import type { FrameLocator, Page } from "@playwright/test";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
+import { openSystemSettings } from "./system-menu";
 
 const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
 const SECRET = "SYNTH-SECRET-vault-e2e";
@@ -29,7 +30,7 @@ async function openKeyConnect(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await expect(dialog(page)).toBeVisible();
   if ((await page.getByTestId("key-connect").count()) === 0) await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await expect(connectStatus(page)).toHaveText("저장된 키 없음");

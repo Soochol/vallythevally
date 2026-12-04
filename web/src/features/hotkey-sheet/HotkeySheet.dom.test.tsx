@@ -8,6 +8,7 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { PageRail } from "../page-rail/PageRail";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { useHotkeys } from "../useHotkeys";
@@ -20,6 +21,7 @@ function Harness() {
   return (
     <MemoryRouter>
       <PageRail page="workspace" />
+      <AccountMenuButton />
       <button type="button" title={SEARCH_TITLE}>검색</button>
       <input aria-label="입력 칸" />
       <HotkeySheet />
@@ -35,7 +37,7 @@ beforeEach(() => {
   useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
   useSelectionStore.setState({ activeCell: windowId("cell-0"), dialog: null });
   useUiStore.getState().setHotkeys({});
-  useAccountStore.setState({ status: { kiwoom: null } as unknown as ReturnType<typeof useAccountStore.getState>["status"] });
+  useAccountStore.setState({ status: { state: "local_only" } });
   useWizardStore.setState({ open: false });
 });
 
@@ -92,10 +94,11 @@ test("시스템 설정에서 바꾼 키가 판에 보이고 바꾸기는 단축�
   expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", menu: "hotkeys" });
 });
 
-test("레일의 단축키가 판을 연다", () => {
+test("레일에는 단축키 단추가 없고 계정 메뉴의 단축키가 판을 연다", () => {
   render(<Harness />);
   const rail = screen.getByRole("navigation", { name: "페이지 메뉴" });
-  expect(rail.querySelector("button[name='설정']")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "단축키" }));
+  expect(rail.querySelector("button[title='단축키 (?)']")).toBeNull();
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  fireEvent.click(screen.getByRole("menuitem", { name: /단축키/ }));
   expect(sheet()).not.toBeNull();
 });

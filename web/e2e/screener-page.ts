@@ -1,6 +1,7 @@
 import { selectMinute } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { activateWindow, cell, chartOf, expect, pickDesktopVenue, type VenueName } from "./harness";
+import { openSystemSettings } from "./system-menu";
 
 export const panel = (page: Page) => page.getByRole("complementary", { name: "스크리너" });
 export const updateBand = (page: Page) => panel(page).getByLabel("업데이트", { exact: true });
@@ -22,7 +23,7 @@ export async function openScreener(page: Page) {
 }
 
 export async function openDataStorageSettings(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const dialog = systemSettingsDialog(page);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("tab", { name: /^데이터 · 저장소/ }).click();

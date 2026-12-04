@@ -53,7 +53,7 @@ export function selectorsForCoachStep(stepId: CoachStepId, menuOpen: boolean): S
     case "rail":
       return { mode: "union", selectors: ['nav[aria-label="페이지 메뉴"]'] };
     case "settings":
-      return { mode: "union", selectors: ['button[aria-label="시스템 설정"]'] };
+      return { mode: "union", selectors: ['[data-testid="account-menu-button"]'] };
     default: {
       const _exhaustive: never = stepId;
       return _exhaustive;

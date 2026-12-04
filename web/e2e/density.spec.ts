@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { openPhoneMoreItem } from "./phone";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -45,7 +46,7 @@ async function open(page: Page) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
 }
 

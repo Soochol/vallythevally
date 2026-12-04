@@ -9,6 +9,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, typ
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { SyntheticGateway } from "./fixtures/vault";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -420,7 +421,7 @@ test("다음·이전·Esc 건너뛰기가 동작하고 새로고침 뒤 다시 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(tour).toHaveCount(0);
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();

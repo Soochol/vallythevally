@@ -9,6 +9,7 @@ import type { Density } from "../src/persist/density";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { type Api, accountData, ACCOUNT, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, dragChip, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoTab, infoValues, KIS_ACCOUNT, kisAccount, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, tradingApi, win, writesTo } from "./order-window";
+import { openSystemSettings } from "./system-menu";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -1786,7 +1787,7 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
   await expect(accountButton(page)).toHaveText("위탁 2 · 키움 ****-**05");
   await pollSaved(() => savedAccount(scenario)).toBe(SECOND_ACCOUNT);
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await dialog.getByRole("button", { name: "위탁 2", exact: false }).first().click();
   await dialog.getByRole("button", { name: "지우기" }).click();

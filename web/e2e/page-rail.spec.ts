@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
+import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const SIGNED_OUT: AccountStatus = { state: "signed_out" };
 const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
@@ -19,7 +20,7 @@ const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) =
 test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 페이지가 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).getByRole("button", { name: "단축키" })).toBeVisible();
+  await expect(rail(page).getByRole("button")).toHaveCount(0);
   for (const [label, path] of PAGES) {
     await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
@@ -34,34 +35,37 @@ test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 
   await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
 });
 
-test("맨 아래 단축키 단추는 단축키 판을 연다", async ({ page }) => {
+test("아바타 메뉴의 단축키 항목은 단축키 판을 연다", async ({ page }) => {
   await page.goto("/market");
-  await rail(page).getByRole("button", { name: "단축키" }).click();
+  await accountMenuButton(page).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
   await expect(page.getByRole("dialog", { name: "단축키", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/market$/);
 });
 
-test("레일 하단에서 시스템 설정을 열고 위 막대에는 없으며 활성 메뉴에 세로 선이 없다", async ({ page }) => {
+test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴에 세로 선이 없다", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
+  await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
   await expect(railLink(page, "작업 영역")).toHaveCSS("box-shadow", "none");
-  await rail(page).getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
 });
 
-test("레일 하단 색상 모드 토글은 현재 스타일을 유지한 채 라이트와 다크만 전환한다", async ({ page }) => {
+test("아바타 메뉴의 색상 모드 항목은 현재 스타일을 유지한 채 라이트와 다크만 전환한다", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("vally.theme", "bento-dark"));
   await page.goto("/");
   const html = page.locator("html");
   await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
 
-  await rail(page).getByRole("button", { name: "화이트 모드로 전환", exact: true }).click();
+  await accountMenuButton(page).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "화이트" }).click();
   await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "light");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-light");
 
-  await rail(page).getByRole("button", { name: "다크 모드로 전환", exact: true }).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "다크" }).click();
   await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-dark");

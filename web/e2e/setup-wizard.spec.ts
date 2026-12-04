@@ -11,6 +11,7 @@ import type { SyncStatus } from "../src/api/generated/SyncStatus";
 import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
 import { openPhoneMoreItem } from "./phone";
+import { openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
@@ -168,7 +169,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
 
       if (viewport.width < 768) await openPhoneMoreItem(page, "시스템 설정");
-      else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+      else await openSystemSettings(page);
       const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
       if ((await dialog.getByTestId("kiwoom-wizard-callout").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
       await expect(dialog.getByTestId("kiwoom-wizard-callout")).toContainText("키 등록을 2단계에서 멈췄습니다");
@@ -271,7 +272,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       if (viewport.width < 768) await openPhoneMoreItem(page, "시스템 설정");
-      else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+      else await openSystemSettings(page);
       const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
       await dialog.getByRole("tab", { name: "계정", exact: true }).click();
       const sync = dialog.getByRole("region", { name: "동기화" });

@@ -11,6 +11,7 @@ import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { openPhoneMoreItem } from "./phone";
+import { openSystemSettings as openFromAvatar } from "./system-menu";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const FAKE_APP_KEY = "FAKEAPPKEYabcdefgh7Z2D";
@@ -38,7 +39,7 @@ const twoKeys = () => keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { 
 
 async function openSystemSettings(page: Page) {
   if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "시스템 설정");
-  else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  else await openFromAvatar(page);
 }
 
 async function openKiwoom(page: Page) {

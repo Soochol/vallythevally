@@ -4,6 +4,7 @@ import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/features/
 import { densityStep, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, SETTINGS, askAtLastSnapshot, cellAt, openOrderWindow, ordersOn, pickLadderSpacing, pinQuote, tradingApi, win, writesTo } from "./order-window";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -13,7 +14,7 @@ const rowHeight = (page: Page) => ladderRows(page).first().evaluate((row) => Mat
 const rowFontSize = (page: Page) => ladderRows(page).first().evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
 
 async function pickGlobalDensity(page: Page, target: Density) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
   await page.keyboard.press("Escape");
@@ -120,7 +121,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
   await expect.poll(() => rowHeight(page)).toBe(20);
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
   const ladder = dialog(page).getByTestId("density-ladder");
   await expect(ladder.getByRole("button", { name: "목록 밀도 따름", exact: true })).toHaveAttribute("aria-pressed", "true");
