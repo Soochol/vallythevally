@@ -477,6 +477,10 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
 .mk-dna-track i { position: absolute; top: var(--size-1); bottom: var(--size-1); border-radius: var(--r-s); background: var(--text-3); }
 .mk-dna-track i[data-side="up"] { background: var(--up); }
 .mk-dna-track i[data-side="down"] { background: var(--down); }
+.mk-dna-track i[data-futures="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 var(--size-3), var(--bg) var(--size-3) var(--size-4)); }
+.mk-dna-fut { display: flex; flex-direction: column; gap: var(--size-4); padding-top: var(--size-6); border-top: var(--size-1) dashed var(--line); }
+.mk-dna-fut-head { display: flex; justify-content: space-between; gap: var(--size-4); color: var(--text-3); font-size: var(--fs-xs); }
+.mk-dna-fut-na { padding: var(--size-4) var(--size-6); border-radius: var(--r-s); background-image: repeating-linear-gradient(135deg, transparent 0 var(--size-5), var(--line-subtle) var(--size-5) var(--size-6)); color: var(--text-3); font-size: var(--fs-xs); }
 .mk-dna-val { text-align: right; color: var(--text-2); }
 .mk-dna-samples { margin-top: auto; color: var(--text-3); font-size: var(--fs-xs); }
 .mk-book-wrap { display: flex; flex-direction: column; gap: var(--size-10); flex: 1; min-width: 0; }

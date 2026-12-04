@@ -16,7 +16,10 @@ import {
   rrgQuadrantCaption,
   rrgQuadrantLabel,
   rrgTrailPath,
+  SESSION_FUTURES_SUBJECTS,
   sessionBarPercent,
+  sessionFuturesMaxAbsEok,
+  sessionFuturesWindowNote,
   sessionMaxAbsEok,
   signedShares,
 } from "./proFormat";
@@ -79,6 +82,21 @@ describe("proFormat", () => {
     expect(sessionBarPercent(160, 320)).toBe(50);
     expect(sessionBarPercent(-320, 320)).toBe(100);
     expect(sessionBarPercent(1, 1000)).toBe(4);
+  });
+
+  it("세션 DNA 지수선물 척도와 구간 부제를 따로 계산한다", () => {
+    expect(SESSION_FUTURES_SUBJECTS.map((subject) => subject.id)).toEqual(["foreign"]);
+    expect(sessionFuturesMaxAbsEok(sampleWindows)).toBe(1);
+    const withFutures: MarketOverviewSessionWindow[] = [
+      { ...sampleWindows[0]!, futures: { individualDeltaEok: -50, foreignDeltaEok: 120, institutionDeltaEok: -70, sampleCount: 15, traded: true } },
+      { ...sampleWindows[1]!, futures: { individualDeltaEok: 300, foreignDeltaEok: -840, institutionDeltaEok: 540, sampleCount: 30, traded: true } },
+      { id: "nxtMain", label: "NXT 전반", timeRange: "15:30–18:00", foreignDeltaEok: 0, institutionDeltaEok: 0, individualDeltaEok: 0, programDeltaEok: 0, sampleCount: 0, futures: { individualDeltaEok: 0, foreignDeltaEok: 9999, institutionDeltaEok: 0, sampleCount: 0, traded: false } },
+    ];
+    expect(sessionFuturesMaxAbsEok(withFutures)).toBe(840);
+    expect(sessionFuturesWindowNote("nxtPre")).toBe("선물 08:45–");
+    expect(sessionFuturesWindowNote("krxClose")).toBe("선물 ~15:45");
+    expect(sessionFuturesWindowNote("krxOpen")).toBe("");
+    expect(sessionFuturesWindowNote("nxtMain")).toBe("");
   });
 
   it("호가 잔량 주수와 공시 분류·필터·날짜를 서식화한다", () => {
