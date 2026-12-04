@@ -19,8 +19,10 @@ async function action(page: Page, name: string) {
   await menu(page).getByRole("menuitem", { name, exact: true }).click();
 }
 async function arrangeAction(page: Page, name: RegExp | string) {
-  await topbar(page).getByRole("button", { name: "배치", exact: true }).click();
-  await page.getByRole("menu", { name: "배치", exact: true }).getByRole("menuitem", { name: typeof name === "string" ? new RegExp(`^${name}`) : name }).click();
+  await trigger(page).click();
+  const group = menu(page).getByRole("group", { name: "배치", exact: true });
+  await group.getByRole("menuitem", { name: typeof name === "string" ? new RegExp(`^${name}`) : name }).click();
+  if (await menu(page).isVisible()) await page.keyboard.press("Escape");
 }
 async function expectLayoutOrder(page: Page, names: readonly string[]) {
   await expect(layoutRadios(page)).toHaveCount(names.length);
@@ -226,10 +228,12 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("Home");
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await expect(trigger(page)).toBeFocused();
@@ -248,7 +252,16 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(menu(page)).toBeHidden();
-  await expect(topbar(page).getByRole("button", { name: "배치", exact: true })).toBeFocused();
+  const chip = topbar(page).getByRole("button", { name: "겹침 1, 가지런히", exact: true });
+  await expect(chip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chip).toHaveCount(0);
+  await trigger(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu(page)).toBeHidden();
+  await expect(topbar(page).getByRole("button", { name: "창 더하기", exact: true })).toBeFocused();
 });
 
 const SECOND_LAYOUT = "01900000-0000-7000-8000-0000000000b1";
@@ -282,8 +295,8 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await page.keyboard.press("ArrowDown");
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(item("이름 바꾸기")).toBeFocused();
-  for (const name of ["새 이름으로 저장", "지우기"]) {
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
+  for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
     await page.keyboard.press("ArrowDown");
     await expect(item(name)).toBeFocused();
   }
@@ -291,6 +304,8 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
     await page.keyboard.press("ArrowUp");
     await expect(item(name)).toBeFocused();
   }
+  await page.keyboard.press("ArrowUp");
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(list("복기")).toBeFocused();
 });

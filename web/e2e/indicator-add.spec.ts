@@ -244,7 +244,7 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["배치", "배치"], ["창 더하기", "창 더하기"]] as const) {
+  for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["창 더하기", "창 더하기"]] as const) {
     const trigger = typeof buttonName === "string"
       ? toolbar(page).getByRole("button", { name: buttonName, exact: true })
       : toolbar(page).getByRole("button", { name: buttonName });

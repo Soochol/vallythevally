@@ -9,7 +9,6 @@ import { useCell, useLayoutStore } from "../../stores/layout";
 import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../icons";
-import { ArrangeMenu } from "../layouts/ArrangeMenu";
 import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
@@ -74,7 +73,6 @@ export function Topbar() {
       </div>
       <div className="topbar-zone" data-zone="workspace">
         <WorkspaceMenu />
-        <ArrangeMenu />
         <AddWindowMenu />
       </div>
     </header>

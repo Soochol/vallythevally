@@ -14,10 +14,11 @@ const stage = (page: Page) => page.locator("[data-canvas-stage]");
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const header = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
-const arrange = (page: Page) => page.getByRole("button", { name: "배치", exact: true });
+const layoutButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ });
+const overlapChip = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^겹침 \d+, 가지런히$/ });
 
 async function runTidy(page: Page) {
-  await arrange(page).click();
+  await layoutButton(page).click();
   await page.getByRole("menuitem", { name: /^가지런히/ }).click();
 }
 
@@ -96,7 +97,7 @@ test("기존 도킹 레이아웃과 도킹 설정을 열면 캔버스로 자동 
   expect(saved(scenario).canvas).toBeNull();
   expect(saved(scenario).dock).toEqual(dock);
 
-  await arrange(page).click();
+  await layoutButton(page).click();
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toBeVisible();
   await expect(page.getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "크기 모두 고르게" })).toHaveCount(0);
@@ -221,8 +222,9 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   await page.mouse.up();
   expect(Math.abs((await boxOf(frame(page, "cell-1"))).x - first.x)).toBeLessThanOrEqual(1);
   await pollSaved(() => saved(scenario).canvas).not.toEqual(before);
-  await page.getByRole("button", { name: "배치", exact: true }).click();
+  await layoutButton(page).click();
   await page.getByRole("menuitem", { name: /^배치 되돌리기/ }).click();
+  await page.keyboard.press("Escape");
   expect(await boxOf(frame(page, "cell-1"))).toEqual(second);
   await drag(page, header(page, "cell-1"), first.x - second.x + 5, 30);
   const handle = frame(page, "cell-1").locator('[data-resize-handle="se"]');
@@ -243,8 +245,9 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   await page.mouse.move(east.x + 70, east.y + east.height / 2, { steps: 6 });
   await page.mouse.up();
   expect((await boxOf(frame(page, "cell-1"))).width).toBeGreaterThan(340);
-  await page.getByRole("button", { name: "배치", exact: true }).click();
+  await layoutButton(page).click();
   await page.getByRole("menuitem", { name: /^배치 되돌리기/ }).click();
+  await page.keyboard.press("Escape");
   expect(await boxOf(frame(page, "cell-1"))).toEqual(minimum);
 });
 
@@ -252,7 +255,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   seedCanvas(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(arrange(page).locator(".ui-badge")).toHaveText("겹침 1");
+  await expect(overlapChip(page)).toHaveText("겹침 1");
   await screenshot(page, "overlap");
   await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
   expect(Number(await frame(page, "cell-0").evaluate((el) => el.style.zIndex))).toBeGreaterThan(Number(await frame(page, "cell-1").evaluate((el) => el.style.zIndex)));
@@ -280,10 +283,10 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   await frame(page, "cell-0").getByRole("button", { name: "차트 1 크게 보기" }).click();
   await frame(page, "cell-0").getByRole("button", { name: "차트 1 원래 크기로" }).click();
   expect(await boxOf(frame(page, "cell-0"))).toEqual(original);
-  await arrange(page).click();
+  await layoutButton(page).click();
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toContainText("겹침 1");
   await page.getByRole("menuitem", { name: /^가지런히/ }).click();
-  await expect(arrange(page).locator(".ui-badge")).toHaveCount(0);
+  await expect(overlapChip(page)).toHaveCount(0);
   const area = await boxOf(stage(page));
   for (const item of await page.locator("[data-canvas-window]").all()) {
     const box = await boxOf(item);
@@ -295,7 +298,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   await screenshot(page, "tidied");
   await drag(page, header(page, "cell-1"), 60, 30);
   await runTidy(page);
-  await expect(arrange(page).locator(".ui-badge")).toHaveCount(0);
+  await expect(overlapChip(page)).toHaveCount(0);
 });
 
 test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리며 닫은 차트는 도킹에서도 빠진다", async ({ page, scenario }) => {
@@ -454,7 +457,7 @@ test("포인터 취소·캡처 상실·초점 상실·작업 영역 변경은 �
     await page.mouse.up();
     await expect(stage(page)).not.toHaveAttribute("data-canvas-dragging");
     expect(await boxOf(frame(page, "cell-1"))).toEqual(original);
-    await page.getByRole("button", { name: "배치", exact: true }).click();
+    await layoutButton(page).click();
     await expect(page.getByRole("menuitem", { name: /^배치 되돌리기/ })).toBeDisabled();
     await page.keyboard.press("Escape");
   }

@@ -30,7 +30,7 @@
 | 실시간 상태 | `LiveStatus`(상태 점·받은 시각·멈추기/이어 받기 아이콘 버튼) | 버튼은 `aria-label`("멈추기"/"이어 받기")만 두고 `aria-pressed`를 쓰지 않는다 |
 | 알림 띠 | `Notice`(info·warning·danger) | 아이콘, 문장, 버튼 하나 |
 | 알림 | `showToast(text, { tone, undo })` | `tone`은 info(기본)·success·warning·error. 아래 가운데(상태 줄 위 12px)에 셋까지 쌓이고 닫기 버튼이 있다. error는 저절로 사라지지 않는다. 포인터를 올리거나 초점이 있으면 시간을 멈춘다. 둘째 인수로 되돌리기만 주는 옛 호출도 된다 |
-| 메뉴 | `Menu` 항목의 `shortcut`·`icon`·`disabledReason` | 비활성 사유는 둘째 줄(11px `--text-2`). 최대 폭 320px, 긴 이름은 줄인다 |
+| 메뉴 | `Menu` 항목의 `shortcut`·`icon`·`disabledReason` | 비활성 사유는 둘째 줄(11px `--text-2`). 최대 폭 320px(작업 영역 팝오버·창 더하기 팔레트는 예외), 긴 이름은 줄인다 |
 | 확인창 | `confirmAction(제목, { action, danger, detail })` | `detail`은 결과 줄 목록. 위험 단추는 `.btn-danger`, 취소는 `.btn`이고 처음 초점을 받는다. 열린 대화상자 위에서는 가림막이 `--scrim-nested`다 |
 | 대화상자 | `DialogFrame`(`size="compact"`·`solid`) · `ui-dialog-head`·`ui-dialog-foot` · `Row`·`Errors` | `compact`는 머리 여백 16px, 제목 17px, 구분선 없음. 설정 항목에는 `Row`, 검증 메시지에는 `Errors` |
 | 겹침 표면 | `.ui-island`·`.ui-toast`·`.ui-tooltip`·가림막 위 `.ui-dialog`는 불투명, `Popover`·`Menu`는 유리 | 작고 잠깐 뜨는 메뉴·팝오버만 흐림(`backdrop-filter`)을 쓴다. `Popover`·`DialogFrame`의 `solid`는 흐림 없이 `--overlay`(대화상자는 `--glass-solid`)로 그린다 |

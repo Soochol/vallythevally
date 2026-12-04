@@ -257,6 +257,9 @@
 .ws-pill-main[aria-expanded="true"] .ws-pill-name { color:var(--accent); }
 .ws-dot { width:var(--size-5); height:var(--size-5); border-radius:var(--r-round); background:var(--success); flex:none; }
 .ws-dot[data-state="saving"] { background:var(--warning); animation:ws-dot-blink 0.7s steps(2) infinite; }
+.ws-pill-chip { display:inline-flex; align-items:center; gap:var(--size-4); padding:0 var(--size-8); border-left:var(--size-1) solid var(--line); color:var(--warning); font-size:var(--fs-xs); font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; transition:background-color var(--dur-fast) var(--ease); }
+.ws-pill-chip:hover:not(:disabled) { background:var(--warning-soft); }
+.ws-pill-chip:disabled { color:var(--text-3); opacity:0.5; cursor:not-allowed; }
 @keyframes ws-dot-blink { 50% { opacity:0.25; } }
 @media (width < 80rem) {
   .ws-pill-main { max-width:132px; }
@@ -282,6 +285,11 @@
 .ws-act-danger:hover:not(:disabled), .ws-act-danger:focus-visible { border-color:var(--danger); background:var(--danger-soft); color:var(--danger); }
 .ws-act-primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
 .ws-act-primary:hover:not(:disabled), .ws-act-primary:focus-visible { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); filter:brightness(1.06); }
+.ws-act-warn { border-color:color-mix(in srgb, var(--warning) 48%, transparent); color:var(--warning); }
+.ws-act-warn:hover:not(:disabled), .ws-act-warn:focus-visible { background:var(--warning-soft); border-color:var(--warning); color:var(--warning); }
+.ws-act-hint { font-size:var(--fs-xs); font-variant-numeric:tabular-nums; }
+.ws-foot { display:flex; align-items:center; gap:var(--size-6); flex-wrap:wrap; padding:var(--size-8) var(--size-6) var(--size-4); border-top:var(--size-1) solid var(--line); }
+.ws-foot-title { font-size:var(--fs-xs); font-weight:600; color:var(--text-3); margin-right:var(--size-2); }
 .ws-namer { display:flex; flex-direction:column; gap:var(--size-4); flex:1 1 0; min-width:0; }
 .ws-namer-label { font-size:var(--fs-xs); font-weight:600; color:var(--text-3); }
 .ws-namer-row { display:flex; align-items:center; gap:var(--size-6); }
@@ -311,6 +319,7 @@
 @media (width < 32rem) { .ws-body { grid-template-columns:minmax(0, 1fr); } .ws-prev { border-left:0; border-top:var(--size-1) solid var(--line-subtle); } }
 @media (prefers-reduced-motion: reduce) {
   .ws-pill-main,
+  .ws-pill-chip,
   .ws-dot,
   .ws-name-btn,
   .ws-act,
