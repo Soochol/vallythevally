@@ -776,6 +776,14 @@ _Avoid_: 캐시 버전, 리비전, 스냅샷 타임스탬프
 `POST /api/screener/live`가 돌려주는 `자료세대.결과행지문` 형식 문자열(`LiveToken`). 다음 요청의 `known`에 실어 보내면 자료 세대나 결과 행이 같을 때 결과 본문을 생략한다.
 _Avoid_: ETag, 커서, 폴링 ID
 
+**스크리너 쓰는 쪽**:
+스크리너 저장소(`screener.duckdb`)를 읽기·쓰기로 열고 일봉 갱신, 수정주가 재조회, `daily_micro` 적재, 사본 내보내기(`screener-copy.duckdb`)를 맡는 단일 프로세스. 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이고, 저장소 옆 `<DB 경로>.writer.lock`과 DuckDB 파일 잠금으로 한 번에 하나만 쓴다([ADR 0075](docs/adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+_Avoid_: 스크리너 워커, 스크리너 수집 서버
+
+**스크리너 사본 모드**:
+`vally-server`가 `VALLY_SCREENER_MODE=copy`로 떠서 운영 저장소(`screener.duckdb`)를 열지 않고 `VALLY_SCREENER_COPY_PATH`의 읽기 전용 사본만 60초 감시 루프로 따라 읽는 동작 방식. 링크 연결 자동 갱신, `/api/screener/update`·`/api/screener/cancel`, 실행 중 자동 재조회를 끄고 사본 옆 `screener-copy.status.json`으로 쓰는 쪽 상태만 보인다([ADR 0075](docs/adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+_Avoid_: 읽기 전용 스크리너, 팔로워 모드
+
 ## 알림
 
 **알림**:
