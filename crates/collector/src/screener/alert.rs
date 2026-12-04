@@ -1,4 +1,6 @@
-use domain::{KstDate, KstTime, Weekday};
+use std::path::PathBuf;
+
+use domain::{KstDate, KstTime};
 use server::screener::status_file::{CopyStatusFile, DaemonRunState};
 
 use super::schedule::LATE_TARGET_DEADLINE_AT;
@@ -31,10 +33,23 @@ pub struct AlertState {
     sent_export_failed: bool,
     feed_down_since: Option<KstTime>,
     sent_feed_unavailable: bool,
+    missed_day_record: Option<PathBuf>,
 }
 
 impl AlertState {
-    pub fn observe(&mut self, status: &CopyStatusFile, export_error: Option<&str>, now: KstTime) -> Vec<ScreenerAlert> {
+    pub fn recorded_in(path: PathBuf) -> Self {
+        let sent_missed_day = std::fs::read_to_string(&path).ok().and_then(|text| KstDate::parse_yyyymmdd(text.trim()));
+        AlertState { sent_missed_day, missed_day_record: Some(path), ..AlertState::default() }
+    }
+
+    fn record_missed_day(&self, day: KstDate) {
+        let Some(path) = &self.missed_day_record else { return };
+        if let Err(error) = std::fs::write(path, day.yyyymmdd()) {
+            tracing::warn!(path = %path.display(), %error, "스크리너 목표일 경보 발송 기록을 쓰지 못했습니다");
+        }
+    }
+
+    pub fn observe(&mut self, status: &CopyStatusFile, export_error: Option<&str>, now: KstTime, is_trading_day: impl Fn(KstDate) -> bool) -> Vec<ScreenerAlert> {
         let mut alerts = Vec::new();
         match &status.state {
             DaemonRunState::Failed { error } => {
@@ -70,13 +85,12 @@ impl AlertState {
             }
         }
         let today = now.kst_date();
-        let is_weekday = !matches!(today.weekday(), Weekday::Sat | Weekday::Sun);
-        if is_weekday && now.kst_time_of_day() >= LATE_TARGET_DEADLINE_AT {
-            let target = status.need_day.map_or(today, |need| need.0.max(today));
-            let behind = status.last_day.is_none_or(|last| last.0 < target);
-            if behind && self.sent_missed_day != Some(today) {
+        if now.kst_time_of_day() >= LATE_TARGET_DEADLINE_AT && self.sent_missed_day != Some(today) && is_trading_day(today) {
+            let behind = status.last_day.is_none_or(|last| last.0 < today);
+            if behind {
                 self.sent_missed_day = Some(today);
-                alerts.push(ScreenerAlert::TargetMissed(target));
+                self.record_missed_day(today);
+                alerts.push(ScreenerAlert::TargetMissed(today));
             }
         }
         alerts
@@ -117,20 +131,38 @@ mod tests {
 
         let failed = base_status(DaemonRunState::Failed { error: "인증 실패".into() }, Some(d));
         let t1 = kst(2026, 11, 6, 16, 0);
-        assert_eq!(alerts.observe(&failed, None, t1), vec![ScreenerAlert::UpdateFailed("인증 실패".into())]);
-        assert!(alerts.observe(&failed, None, t1).is_empty());
+        assert_eq!(alerts.observe(&failed, None, t1, |_| true), vec![ScreenerAlert::UpdateFailed("인증 실패".into())]);
+        assert!(alerts.observe(&failed, None, t1, |_| true).is_empty());
 
         let down = base_status(DaemonRunState::FeedUnavailable { error: "소켓 없음".into() }, Some(d));
-        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 0)).is_empty());
-        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 9)).is_empty());
-        assert_eq!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 10)), vec![ScreenerAlert::FeedUnavailable("소켓 없음".into())]);
-        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 20)).is_empty());
+        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 0), |_| true).is_empty());
+        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 9), |_| true).is_empty());
+        assert_eq!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 10), |_| true), vec![ScreenerAlert::FeedUnavailable("소켓 없음".into())]);
+        assert!(alerts.observe(&down, None, kst(2026, 11, 6, 17, 20), |_| true).is_empty());
 
         let behind = base_status(DaemonRunState::Idle, Some(prev));
-        assert_eq!(alerts.observe(&behind, Some("디스크 가득"), kst(2026, 11, 6, 21, 5)), vec![
+        assert_eq!(alerts.observe(&behind, Some("디스크 가득"), kst(2026, 11, 6, 21, 5), |_| true), vec![
             ScreenerAlert::ExportFailed("디스크 가득".into()),
             ScreenerAlert::TargetMissed(d),
         ]);
-        assert!(alerts.observe(&behind, Some("디스크 가득"), kst(2026, 11, 6, 21, 10)).is_empty());
+        assert!(alerts.observe(&behind, Some("디스크 가득"), kst(2026, 11, 6, 21, 10), |_| true).is_empty());
+    }
+
+    #[test]
+    fn no_target_alert_on_a_weekday_market_holiday_and_one_per_trading_day_even_across_restarts() {
+        let christmas = KstDate::new(2026, 12, 25).unwrap();
+        let eve = KstDate::new(2026, 12, 24).unwrap();
+        let behind = base_status(DaemonRunState::Idle, Some(eve));
+        let after_deadline = kst(2026, 12, 25, 21, 5);
+
+        let mut on_holiday = AlertState::default();
+        assert!(on_holiday.observe(&behind, None, after_deadline, |day| day != christmas).is_empty());
+
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("missed-day");
+        let mut first = AlertState::recorded_in(record.clone());
+        assert_eq!(first.observe(&behind, None, after_deadline, |_| true), vec![ScreenerAlert::TargetMissed(christmas)]);
+        let mut restarted = AlertState::recorded_in(record);
+        assert!(restarted.observe(&behind, None, kst(2026, 12, 25, 21, 30), |_| true).is_empty());
     }
 }

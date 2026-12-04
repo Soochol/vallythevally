@@ -396,7 +396,8 @@ impl Daemon {
 
     async fn send_pending_alerts(&mut self) {
         let status = self.snapshot_status();
-        let alerts = self.alerts.observe(&status, self.last_export_error.as_deref(), self.clock.now());
+        let calendar_paths = server::shared_data::CollectorPaths::shared_only(self.config.shared_dir.clone());
+        let alerts = self.alerts.observe(&status, self.last_export_error.as_deref(), self.clock.now(), |day| server::calendar::is_trading_day(&calendar_paths, day));
         let Some(telegram) = &self.config.telegram else {
             return;
         };
@@ -470,6 +471,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
     let (done_tx, mut done_rx) = mpsc::channel::<JobDone>(4);
     let feed = Arc::new(QuerySocketFeed::new(config.query_socket.clone(), config.shared_dir.clone()));
 
+    let alerts = AlertState::recorded_in(config.state_folder.join("screener-missed-day"));
     let mut daemon = Daemon {
         config,
         store,
@@ -477,7 +479,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
         clock,
         schedule: ScheduleState::default(),
         watch: AdjustmentWatch::default(),
-        alerts: AlertState::default(),
+        alerts,
         state: DaemonRunState::Idle,
         last_day: None,
         need_day: None,
