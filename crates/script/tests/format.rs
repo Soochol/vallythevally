@@ -48,3 +48,9 @@ fn the_specification_example_round_trips() {
     let example = &spec[start..end];
     assert_eq!(round_trip(example), example);
 }
+
+#[test]
+fn holdout_calls_round_trip() {
+    assert_eq!(round_trip("buy(when=close>open)\nholdout( 30 )\n"), "buy(when=close > open)\nholdout(30)\n");
+    assert_eq!(round_trip("buy(when=close>open)\nholdout( from = \"2023-01-01\" )\n"), "buy(when=close > open)\nholdout(from=\"2023-01-01\")\n");
+}

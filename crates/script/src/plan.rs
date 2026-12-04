@@ -22,7 +22,7 @@ impl ParamSet {
         ParamSet(self.0 | (1 << id.0))
     }
 
-    fn union(self, other: ParamSet) -> ParamSet {
+    pub fn union(self, other: ParamSet) -> ParamSet {
         ParamSet(self.0 | other.0)
     }
 }
