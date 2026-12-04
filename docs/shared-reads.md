@@ -20,12 +20,13 @@
 - **히트맵**은 계정의 `heatmap_themes` 문서를 쓴다. `api`가 `AccountDocuments`로 자기 문서 저장소를 넘기고, 세션 확인이 요청에 계정(`ReadAccount`)을 붙인다.
   - 문서가 없으면 빈 테마다. 기존 공개 리스너는 운영자 자신의 테마를 기본값으로 주지만, 그린필드에는 운영자 문서가 없어서 다르다.
   - 문서는 읽을 때 기존 서버와 같은 규칙(`check_heatmap_themes`: 테마 100개, 테마마다 종목 60개 등)으로 검사한다. 어기면 `400`이다. 키움 출처(`source=kiwoom`)는 문서를 읽지 않는다.
-- **스크리너 저장소 사본**: 스크리너 일봉 저장소는 DuckDB라 두 프로세스가 함께 열 수 없다([ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)). 그래서 공용 읽기는 운영 저장소를 열지 않는다.
-  - 기존 서버에 `VALLY_SCREENER_COPY_PATH`를 주면, 시작할 때와 스크리너 업데이트가 끝날 때마다 `COPY FROM DATABASE`로 사본을 만들어 원자적으로 바꾼다(`Store::export_copy`).
-  - 공용 읽기는 그 사본을 읽기 전용으로 연다(`Store::open_read_only`). 파일이 없거나 스키마 판이 다르면 열지 않는다. 스키마를 올리거나 파일을 만들거나 지우지 않는다.
+- **스크리너 저장소 사본**: 스크리너 일봉 저장소는 DuckDB라 두 프로세스가 읽기·쓰기로 함께 열 수 없다([ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 그래서 공용 읽기와 사본 모드(`VALLY_SCREENER_MODE=copy`)의 `vally-server`는 운영 저장소를 열지 않는다.
+  - 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이 `screener.duckdb`를 갱신하고, 갱신 성공·재조회 끝·`daily_micro` 적재 뒤마다 `COPY FROM DATABASE`로 사본(`screener-copy.duckdb`)을 만들어 원자적으로 바꾼다(`Store::export_copy`). `vally-server`가 `writer` 모드이고 `VALLY_SCREENER_COPY_PATH`를 줄 때도 같은 방식으로 내보낸다.
+  - 공용 읽기와 사본 모드 서버는 그 사본을 읽기 전용으로 연다(`Store::open_read_only`). 파일이 없으면 열지 않는다. 스키마 판은 현재 판과 직전 판(`SCHEMA_VERSION - 1`)까지 허용해 서버 즉시 배포와 수집기 마감 뒤 교체 사이의 어긋남을 견딘다. 스키마를 올리거나 파일을 만들거나 지우지 않는다.
   - 열지 못하면 스크리너와 ETF만 끄고 나머지는 뜬다.
-  - 1분마다 사본의 크기와 수정 시각을 보고, 바뀌었으면 다시 연다. 세대 번호가 올라 메모리 판과 ETF 캐시를 새로 만든다.
-  - 읽기 전용 저장소는 재조회 표시, 불일치 지우기, 일일 미시 지표 넣기를 하지 않는다. 수정주가를 감지하면 `refetch_required`로 답한다. 그 자료는 운영 서버가 갱신한 뒤 다음 사본에 들어온다.
+  - 1분마다 사본의 크기와 수정 시각을 보고 바뀌었으면 다시 여는 감시 루프(`server::screener::follow`)를 `vally-server`(`copy` 모드)와 공용 읽기가 함께 쓴다. 세대 번호가 올라 메모리 판과 ETF 캐시를 새로 만든다.
+  - 읽기 전용 저장소는 재조회 표시, 불일치 지우기, 일일 미시 지표 넣기를 하지 않는다. 수정주가를 감지하면 `refetch_required`로 답한다. 수정주가 재조회와 `daily_micro` 적재는 쓰는 쪽(`collector screener run`)이 수행해 다음 사본에 싣는다.
+  - 쓰는 쪽이 사본 옆에 원자적으로 쓰는 상태 파일(`screener-copy.status.json`)을 읽어 `GET /api/screener/status`의 `writer` 필드에 `ready`·`stale`·`updating`·`failed`·`not_running`(심장박동 2분 초과)을 싣는다.
   - 닫힌 날 분봉 판(`minute-closed/<YYYYMMDD>/<주기>.bin`)은 공용 자료 폴더의 읽기 전용 바이너리 파일이라 DuckDB 사본(`VALLY_SCREENER_COPY_PATH`)에 넣지 않고 두 프로세스가 함께 읽는다.
 - **봉**(`BarService`, [ADR 0003](adr/0003-market-data-is-a-cache.md)의 메모리 캐시)은 운영자 키를 줬을 때만 켠다. 공급원은 `CollectedFirst`로 감싼 운영자 키움 REST다.
   - 오늘 날짜 주식·지수 분봉의 최신 쪽은 수집기 1분봉 파일(`minute/<관측일>/*.jsonl`)에서 만든다. 지수는 `instrument=index`와 거래소 없음(`venue` 생략)으로 찾는다. 1분봉을 그 주기의 봉 구간(`Period::trade_bucket`)으로 합치며 증권사를 부르지 않는다.
@@ -61,12 +62,12 @@
 - `TIKK_API_SHARED_DIR`(절대 경로)이 있을 때만 켠다. 없으면 아래 경로는 `api`의 `404`다.
 - `TIKK_API_SHARED_POLL_MILLIS`: 폴링 간격. 기본 1000, 1 이상.
 - `TIKK_API_FINANCIAL_DB`(절대 경로, 선택): 재무 읽기 경로를 켠다.
-- `TIKK_API_SCREENER_DB`(절대 경로, 선택): 기존 서버의 `VALLY_SCREENER_COPY_PATH` 사본 경로다. 운영 저장소(`VALLY_SCREENER_DB_PATH`)를 주면 안 된다. 스크리너 실행·상태를 켠다. `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`(기본 120, 1 이상)는 장중 스냅샷 나이 한도다.
+- `TIKK_API_SCREENER_DB`(절대 경로, 선택): 스크리너 사본 경로다(`collector screener run --copy`와 `vally-server`의 `VALLY_SCREENER_COPY_PATH`와 같은 `/home/server/vally-data/server/screener-copy.duckdb`). 운영 저장소(`VALLY_SCREENER_DB_PATH`)를 주면 안 된다. 스크리너 실행·상태를 켠다. `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`(기본 120, 1 이상)는 장중 스냅샷 나이 한도다.
 - `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`(절대 경로, 함께, 선택): ETF 읽기를 켠다. 스크리너 저장소가 있어야 한다(이동평균 캐시).
 - `TIKK_API_HOGA_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_DATA_DIR`. 수집 저장소 읽기가 마감한 날 자료를 읽는다. 읽기 전용으로 붙인다.
 - `TIKK_API_HOGA_ARCHIVE_DIR`(절대 경로, 선택): 기존 서버의 `VALLY_HOGA_ARCHIVE_DIR`(보관소).
 - `TIKK_API_KIWOOM_APP_KEY`·`TIKK_API_KIWOOM_APP_SECRET`(함께, 선택): 운영자 키움 REST 키. 봉 경로를 켠다. 값은 env 파일(권한 600)로 준다. 접속처는 실제 키움(`https://api.kiwoom.com`)으로 고정이다.
-- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태·머리글·본문을 돌려준다(hop-by-hop과 `Connection`에 적힌 머리글은 뺀다). `program-series`는 일 이상 주기만 조회 풀에 묻고, 조회 풀이 키움에서 받은 자료로 답했다는 표시(`x-tikk-answered-by-kiwoom`, 전하기 전에 뺀다)가 없거나 닿지 않으면 상태와 무관하게 이 서버의 일별 폴백(`TIKK_API_SCREENER_DB`의 daily_micro)으로 답한다. 분 단위는 이 서버의 수집 파일로 답한다. 소켓 연결은 다시 쓰고(쉬는 연결 16개까지), 다시 쓴 연결이 끊겨 있으면 새 연결로 한 번 더 묻는다. `Connection: close` 응답의 연결은 다시 쓰지 않는다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
+- `TIKK_API_QUERY_SOCKET`(절대 경로, 선택): 수집 데몬 조회 풀(`collector supervise --query-pool`)의 소켓(`<상태 소켓 폴더>/query.sock`). 주면 봉·바로가기·현재가·당일 요약·기본정보·호가·체결·이전 체결·프로그램매매·투자자별·외국인 보유·키움 테마 경로(`shared_reads::QUERY_PATHS`)를 그 소켓에 그대로 묻고 상태·머리글·본문을 돌려준다(hop-by-hop과 `Connection`에 적힌 머리글은 뺀다). 스크리너 프로세스 전용 내부 경로(`/internal/screener/*`)는 `QUERY_PATHS`에 들지 않아 `api`가 넘기지 않는다. `program-series`는 일 이상 주기만 조회 풀에 묻고, 조회 풀이 키움에서 받은 자료로 답했다는 표시(`x-tikk-answered-by-kiwoom`, 전하기 전에 뺀다)가 없거나 닿지 않으면 상태와 무관하게 이 서버의 일별 폴백(`TIKK_API_SCREENER_DB`의 daily_micro)으로 답한다. 분 단위는 이 서버의 수집 파일로 답한다. 소켓 연결은 다시 쓰고(쉬는 연결 16개까지), 다시 쓴 연결이 끊겨 있으면 새 연결로 한 번 더 묻는다. `Connection: close` 응답의 연결은 다시 쓰지 않는다. 수집 키 10개의 REST 차선이 답하고, 같은 시리즈를 동시에 묻는 요청은 조회 풀 안에서 합친다. 운영자 키(`TIKK_API_KIWOOM_APP_KEY`)와 함께 주면 설정 오류다. 소켓이 없거나 30초 안에 답하지 않으면 `503 kiwoom_unavailable`(`kiwoom_unreachable`, 3초 뒤 `retryAt`)이다.
 - 당일 요약(`day-summary`)은 오늘 신선한 공용 스냅샷(`snapshot-*`, 장중 나이 한도 `TIKK_API_SCREENER_SNAPSHOT_STALE_SECS`)에 그 종목이 있으면 키움에 묻지 않고 스냅샷으로 답한다. 현재가(`/api/quotes`)는 전부터 그렇다.
 - `TIKK_API_QUERY_PER_SECOND`(기본 5)·`TIKK_API_QUERY_BURST`(기본 20): 위 경로의 계정별 요청 한도(토큰 버킷). 넘치면 조회 풀에 묻지 않고 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`와 `retryAt`)이다. 버킷은 주입한 시계로 1초마다 채운다. 계정이 붙지 않은 호출은 한 버킷을 같이 쓴다. `TIKK_API_QUERY_SOCKET` 없이 주면 설정 오류다.
 - 위 선택값을 `TIKK_API_SHARED_DIR` 없이 주면 설정 오류다.
