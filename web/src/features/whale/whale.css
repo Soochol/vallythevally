@@ -47,6 +47,12 @@
   text-overflow: ellipsis;
 }
 
+.wh-status-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
 .wh-spacer {
   margin-left: auto;
 }

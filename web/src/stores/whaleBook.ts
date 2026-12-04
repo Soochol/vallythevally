@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { WhaleEvent } from "../api/generated/WhaleEvent";
 import type { WhaleStockSummary } from "../api/generated/WhaleStockSummary";
-import type { MarketSocket, WhaleSocketEvent } from "../api/socket";
+import type { MarketSocket, WhaleAvailability, WhaleSocketEvent } from "../api/socket";
 
 const MAX_EVENTS = 2_000;
 const RECENT_CAP = 1_000;
@@ -99,11 +99,67 @@ export function capTieredWhaleEvents(events: readonly WhaleEvent[]): WhaleEvent[
   return out;
 }
 
+function compareWhaleEventsDesc(a: WhaleEvent, b: WhaleEvent): number {
+  return b.at - a.at || b.id - a.id;
+}
+
+function normalizeWhaleEvents(events: readonly WhaleEvent[]): WhaleEvent[] {
+  const seen = new Set<number>();
+  const unique: WhaleEvent[] = [];
+  for (const ev of events) {
+    if (seen.has(ev.id)) continue;
+    seen.add(ev.id);
+    unique.push(ev);
+  }
+  unique.sort(compareWhaleEventsDesc);
+  return unique;
+}
+
+function mergeWhaleEvents(existing: WhaleEvent[], incoming: readonly WhaleEvent[]): WhaleEvent[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set<number>();
+  for (const ev of existing) seen.add(ev.id);
+  const uniqueIncoming: WhaleEvent[] = [];
+  for (const ev of incoming) {
+    if (seen.has(ev.id)) continue;
+    seen.add(ev.id);
+    uniqueIncoming.push(ev);
+  }
+  if (uniqueIncoming.length === 0) return existing;
+  uniqueIncoming.sort(compareWhaleEventsDesc);
+  if (existing.length === 0) return capTieredWhaleEvents(uniqueIncoming);
+  if (compareWhaleEventsDesc(uniqueIncoming[uniqueIncoming.length - 1]!, existing[0]!) < 0) {
+    return capTieredWhaleEvents([...uniqueIncoming, ...existing]);
+  }
+  const merged: WhaleEvent[] = [];
+  let inPos = 0;
+  let exPos = 0;
+  while (inPos < uniqueIncoming.length && exPos < existing.length) {
+    if (compareWhaleEventsDesc(uniqueIncoming[inPos]!, existing[exPos]!) <= 0) {
+      merged.push(uniqueIncoming[inPos]!);
+      inPos += 1;
+    } else {
+      merged.push(existing[exPos]!);
+      exPos += 1;
+    }
+  }
+  while (inPos < uniqueIncoming.length) {
+    merged.push(uniqueIncoming[inPos]!);
+    inPos += 1;
+  }
+  while (exPos < existing.length) {
+    merged.push(existing[exPos]!);
+    exPos += 1;
+  }
+  return capTieredWhaleEvents(merged);
+}
+
 export interface WhaleBookSnapshot {
   readonly events: readonly WhaleEvent[];
   readonly summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>;
   readonly watchedCount: number;
   readonly initialized: boolean;
+  readonly availability: WhaleAvailability;
   readonly epoch: number;
 }
 
@@ -112,6 +168,7 @@ export class WhaleBook {
   private summaries = new Map<SymbolCode, WhaleStockSummary>();
   private watchedCount = 0;
   private initialized = false;
+  private availability: WhaleAvailability = "ready";
   private epoch = 0;
   private maxEventId = 0;
   private pendingEvents: WhaleEvent[] = [];
@@ -123,6 +180,7 @@ export class WhaleBook {
     summaries: this.summaries,
     watchedCount: 0,
     initialized: false,
+    availability: "ready",
     epoch: 0,
   };
   private readonly listeners = new Set<() => void>();
@@ -142,13 +200,7 @@ export class WhaleBook {
     return () => {
       this.listeners.delete(listener);
       if (this.listeners.size === 0) {
-        if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
-          cancelAnimationFrame(this.rafId);
-          this.rafId = null;
-        }
-        this.pendingEvents = [];
-        this.pendingSummaries.clear();
-        this.pendingWatchedCount = null;
+        this.resetPending();
         if (this.unsubSocket !== null) {
           this.unsubSocket();
           this.unsubSocket = null;
@@ -158,76 +210,120 @@ export class WhaleBook {
   }
 
   clear(): void {
-    if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    this.pendingEvents = [];
-    this.pendingSummaries.clear();
-    this.pendingWatchedCount = null;
+    this.resetPending();
     this.events = [];
     this.summaries = new Map();
     this.watchedCount = 0;
     this.initialized = false;
+    this.availability = "ready";
     this.epoch += 1;
     this.maxEventId = 0;
     this.publish();
   }
 
-  private onEvent(event: WhaleSocketEvent): void {
-    if (event.type === "whale_snapshot") {
-      if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(this.rafId);
-        this.rafId = null;
-      }
-      this.pendingEvents = [];
-      this.pendingSummaries.clear();
-      this.pendingWatchedCount = null;
-      const prevEvents = this.events;
-      this.events = capTieredWhaleEvents(event.events);
-      const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
-      for (const s of event.summaries) nextSummaries.set(s.symbol, s);
-      this.summaries = nextSummaries;
-      this.watchedCount = event.watchedCount;
-      let snapMaxId = 0;
-      for (const ev of event.events) {
-        if (ev.id > snapMaxId) snapMaxId = ev.id;
-      }
-      const isEmptyReset = this.initialized && event.events.length === 0 && event.summaries.length === 0;
-      const isIdReset = this.initialized && hasSnapshotIdDiscontinuity(prevEvents, event.events, this.maxEventId, snapMaxId);
-      if (isEmptyReset || isIdReset) {
-        this.epoch += 1;
-        this.maxEventId = snapMaxId;
-      } else if (snapMaxId > this.maxEventId) {
-        this.maxEventId = snapMaxId;
-      }
-      this.initialized = true;
-      this.publish();
-      return;
-    }
-    this.pendingEvents.push(event.event);
-    this.pendingSummaries.set(event.summary.symbol, event.summary);
-    this.pendingWatchedCount = event.watchedCount;
-    if (typeof requestAnimationFrame !== "function") {
-      this.flushPending();
-      return;
-    }
-    if (this.rafId === null) {
-      this.rafId = requestAnimationFrame(() => {
-        this.rafId = null;
-        this.flushPending();
-      });
+  private cancelPendingFrame(): void {
+    if (this.rafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
   }
 
-  private flushPending(): void {
-    if (this.pendingEvents.length === 0 && this.pendingSummaries.size === 0) return;
-    const incoming = this.pendingEvents.reverse();
+  private resetPending(): void {
+    this.cancelPendingFrame();
+    this.pendingEvents = [];
+    this.pendingSummaries.clear();
+    this.pendingWatchedCount = null;
+  }
+
+  private onEvent(event: WhaleSocketEvent): void {
+    switch (event.type) {
+      case "whale_snapshot": {
+        this.resetPending();
+        const prevEvents = this.events;
+        const sortedEvents = normalizeWhaleEvents(event.events);
+        this.events = capTieredWhaleEvents(sortedEvents);
+        const nextSummaries = new Map<SymbolCode, WhaleStockSummary>();
+        for (const s of event.summaries) nextSummaries.set(s.symbol, s);
+        this.summaries = nextSummaries;
+        this.watchedCount = event.watchedCount;
+        let snapMaxId = 0;
+        for (const ev of sortedEvents) {
+          if (ev.id > snapMaxId) snapMaxId = ev.id;
+        }
+        const isEmptyReset = this.initialized && sortedEvents.length === 0 && event.summaries.length === 0;
+        const isIdReset = this.initialized && hasSnapshotIdDiscontinuity(prevEvents, sortedEvents, this.maxEventId, snapMaxId);
+        if (isEmptyReset || isIdReset) {
+          this.epoch += 1;
+          this.maxEventId = snapMaxId;
+        } else if (snapMaxId > this.maxEventId) {
+          this.maxEventId = snapMaxId;
+        }
+        this.availability = "ready";
+        this.initialized = true;
+        this.publish();
+        return;
+      }
+      case "whale_tick": {
+        this.pendingEvents.push(event.event);
+        this.pendingSummaries.set(event.summary.symbol, event.summary);
+        this.pendingWatchedCount = event.watchedCount;
+        if (typeof requestAnimationFrame !== "function") {
+          this.flushPending();
+          return;
+        }
+        if (this.rafId === null) {
+          this.rafId = requestAnimationFrame(() => {
+            this.rafId = null;
+            this.flushPending();
+          });
+        }
+        return;
+      }
+      case "whale_unavailable": {
+        if (event.reason === "interrupted") {
+          this.cancelPendingFrame();
+          const applied = this.applyPending();
+          if (!applied && this.initialized && this.availability === "interrupted") return;
+          this.availability = "interrupted";
+          this.initialized = true;
+          this.publish();
+          return;
+        }
+        this.resetPending();
+        const hadData = this.events.length > 0 || this.summaries.size > 0;
+        if (!hadData && this.watchedCount === 0 && this.initialized && this.availability === event.reason) return;
+        if (hadData) this.epoch += 1;
+        this.events = [];
+        this.summaries = new Map();
+        this.watchedCount = 0;
+        this.maxEventId = 0;
+        this.availability = event.reason;
+        this.initialized = true;
+        this.publish();
+        return;
+      }
+      case "whale_restored": {
+        if (this.availability !== "interrupted") return;
+        this.availability = "ready";
+        this.initialized = true;
+        this.publish();
+        return;
+      }
+      default: {
+        const exhaustive: never = event;
+        return exhaustive;
+      }
+    }
+  }
+
+  private applyPending(): boolean {
+    if (this.pendingEvents.length === 0 && this.pendingSummaries.size === 0) return false;
+    const incoming = this.pendingEvents;
     this.pendingEvents = [];
     for (const ev of incoming) {
       if (ev.id > this.maxEventId) this.maxEventId = ev.id;
     }
-    this.events = capTieredWhaleEvents([...incoming, ...this.events]);
+    this.events = mergeWhaleEvents(this.events, incoming);
     const nextSummaries = new Map(this.summaries);
     for (const [symbol, summary] of this.pendingSummaries) nextSummaries.set(symbol, summary);
     this.pendingSummaries.clear();
@@ -236,6 +332,12 @@ export class WhaleBook {
       this.watchedCount = this.pendingWatchedCount;
       this.pendingWatchedCount = null;
     }
+    return true;
+  }
+
+  private flushPending(): void {
+    if (!this.applyPending()) return;
+    this.availability = "ready";
     this.initialized = true;
     this.publish();
   }
@@ -246,6 +348,7 @@ export class WhaleBook {
       summaries: this.summaries,
       watchedCount: this.watchedCount,
       initialized: this.initialized,
+      availability: this.availability,
       epoch: this.epoch,
     };
     for (const listener of this.listeners) listener();
