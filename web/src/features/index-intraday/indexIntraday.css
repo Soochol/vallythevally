@@ -64,21 +64,18 @@
 
 .idx-chip-pct[data-sign="up"],
 .idx-hud-pct[data-sign="up"],
-.idx-tooltip-val[data-sign="up"],
 .idx-grid-cell-pct[data-sign="up"] {
   color: var(--up);
 }
 
 .idx-chip-pct[data-sign="down"],
 .idx-hud-pct[data-sign="down"],
-.idx-tooltip-val[data-sign="down"],
 .idx-grid-cell-pct[data-sign="down"] {
   color: var(--down);
 }
 
 .idx-chip-pct[data-sign="flat"],
 .idx-hud-pct[data-sign="flat"],
-.idx-tooltip-val[data-sign="flat"],
 .idx-grid-cell-pct[data-sign="flat"] {
   color: var(--text-2);
 }
@@ -114,14 +111,21 @@
 }
 
 .idx-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--size-8);
-  flex: 1;
-  min-width: 0;
+  padding: 0 var(--size-6);
   overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
   font-size: var(--fs-xs);
   white-space: nowrap;
+  pointer-events: none;
 }
 
 .idx-hud-time {
@@ -134,7 +138,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--size-4);
-  min-width: 0;
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -193,50 +197,6 @@
   fill: var(--on-data);
   font-variant-numeric: tabular-nums;
   user-select: none;
-}
-
-.idx-tooltip {
-  position: absolute;
-  pointer-events: none;
-  z-index: 5;
-  min-width: 184px;
-  padding: var(--size-6) var(--size-8);
-  border-radius: var(--r-s);
-  background: var(--glass-solid);
-  box-shadow: var(--shadow-s);
-  font-size: var(--fs-xs);
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2);
-}
-
-.idx-tooltip-time {
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-  margin-bottom: var(--size-2);
-}
-
-.idx-tooltip-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--size-8);
-  font-variant-numeric: tabular-nums;
-}
-
-.idx-tooltip-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--size-4);
-  color: var(--text);
-}
-
-.idx-tooltip-val {
-  font-weight: 600;
-}
-
-.idx-tooltip-price {
-  color: var(--text-2);
 }
 
 .idx-grid {
@@ -395,9 +355,6 @@
   .idx-chip-name {
     display: none;
   }
-  .idx-hud-price {
-    display: none;
-  }
   .idx-swatch {
     width: var(--size-8);
   }
@@ -408,6 +365,18 @@
     display: none;
   }
   .idx-chip[data-locked="true"] {
+    display: none;
+  }
+}
+
+@container win (width < 720px) {
+  .idx-hud-price {
+    display: none;
+  }
+}
+
+@container win (width < 400px) {
+  .idx-hud-name {
     display: none;
   }
 }

@@ -4,7 +4,7 @@ import type { IndexScale } from "../../api/generated/IndexScale";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { IndexSpan } from "../../api/generated/IndexSpan";
 import { indicatorCssColor } from "../../chart/indicators/kinds";
-import { CLOSING_AUCTION_START, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, type NumericRange } from "./axis";
+import { CLOSING_AUCTION_START, clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap, type NumericRange } from "./axis";
 import { placeEndTags } from "./endTags";
 import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
 import { INDEX_SERIES_META, type IndexLineWidth, type IndexSeriesColor } from "./series";
@@ -31,10 +31,11 @@ const END_TAG_WIDTH = 56;
 const END_TAG_HEIGHT = 18;
 const Y_AXIS_WIDTH = 46;
 const X_AXIS_HEIGHT = 20;
-const PAD_TOP = 8;
+const READOUT_HEIGHT = 20;
+const PAD_TOP = READOUT_HEIGHT + 6;
 const PAD_LEFT_COMPACT = 6;
 const HIDE_Y_AXIS_WIDTH = 420;
-const SHOW_TOOLTIP_WIDTH = 520;
+const HOVER_BADGE_HEIGHT = X_AXIS_HEIGHT - 4;
 
 function formatYTick(v: number): string {
   const abs = Math.abs(v);
@@ -79,7 +80,6 @@ export function IntradayPlot({
 }: IntradayPlotProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 480, height: 220 });
-  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
   const hatchId = useId();
 
   useEffect(() => {
@@ -152,7 +152,7 @@ export function IntradayPlot({
   const xOf = (minute: number) => plotLeft + ((minute - timeDomain.min) / xSpan) * plotWidth;
   const yOf = (pct: number) => plotBottom - ((pct - yDomain.min) / ySpan) * plotHeight;
 
-  const xTicks = computeTimeTicks(timeDomain, plotWidth);
+  const xTicks = computeTimeTicks(timeDomain, plotLeft, plotWidth, size.width);
   const yTicks = computeYTicks(yDomain);
 
   const placedTags = placeEndTags(
@@ -170,18 +170,15 @@ export function IntradayPlot({
     const y = event.clientY - rect.top;
     if (x < plotLeft || x > plotRight || y < plotTop || y > plotBottom) {
       onHoverMinute(null);
-      setPointerPos(null);
       return;
     }
     const ratio = (x - plotLeft) / plotWidth;
     const minute = Math.round(timeDomain.min + ratio * xSpan);
     onHoverMinute(minute);
-    setPointerPos({ x, y });
   };
 
   const onPointerLeave = () => {
     onHoverMinute(null);
-    setPointerPos(null);
   };
 
   const hoveredRows =
@@ -194,13 +191,8 @@ export function IntradayPlot({
           })
           .filter((item): item is { entry: PlotSeriesEntry; pt: NonNullable<ReturnType<typeof pointAtOrBefore>> } => item !== null);
 
-  const showFloatingTooltip = size.width >= SHOW_TOOLTIP_WIDTH && hoverMinute !== null && pointerPos !== null && hoveredRows.length > 0;
-  const tooltipLeft = pointerPos
-    ? pointerPos.x > plotLeft + plotWidth * 0.62
-      ? Math.max(plotLeft + 4, pointerPos.x - 196)
-      : Math.min(plotRight - 190, pointerPos.x + 12)
-    : 0;
-  const tooltipTop = pointerPos ? Math.max(plotTop + 4, Math.min(plotBottom - 90, pointerPos.y - 12)) : 0;
+  const badgeX = hoverMinute === null ? null : clampLabelX(xOf(hoverMinute), size.width);
+  const visibleTicks = badgeX === null ? xTicks : xTicks.filter((tick) => !timeLabelsOverlap(tick.labelX, badgeX));
 
   return (
     <div
@@ -225,7 +217,7 @@ export function IntradayPlot({
         </defs>
 
         {timeDomain.min < REGULAR_START && (
-          <g>
+          <g data-pre-open-band="true">
             <rect
               x={xOf(timeDomain.min)}
               y={plotTop}
@@ -288,24 +280,23 @@ export function IntradayPlot({
           );
         })}
 
-        {xTicks.map((minute, index) => {
-          const x = xOf(minute);
-          const label = formatMinuteClock(minute);
-          const anchor = index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle";
+        {xTicks.map((tick) => (
+          <line key={tick.minute} x1={tick.x} x2={tick.x} y1={plotTop} y2={plotBottom} stroke="var(--grid)" strokeWidth={1} />
+        ))}
+        {visibleTicks.map((tick) => {
+          const label = formatMinuteClock(tick.minute);
           return (
-            <g key={minute}>
-              <line x1={x} x2={x} y1={plotTop} y2={plotBottom} stroke="var(--grid)" strokeWidth={1} />
-              <text
-                x={x}
-                y={size.height - 5}
-                textAnchor={anchor}
-                className="idx-axis-text"
-                fill="var(--text-3)"
-                data-time-tick={label}
-              >
-                {label}
-              </text>
-            </g>
+            <text
+              key={tick.minute}
+              x={tick.labelX}
+              y={size.height - 5}
+              textAnchor="middle"
+              className="idx-axis-text"
+              fill="var(--text-3)"
+              data-time-tick={label}
+            >
+              {label}
+            </text>
           );
         })}
 
@@ -359,6 +350,22 @@ export function IntradayPlot({
           </g>
         )}
 
+        {hoverMinute !== null && badgeX !== null && (
+          <g pointerEvents="none" data-hover-time-badge={formatMinuteClock(hoverMinute)}>
+            <rect
+              x={badgeX - TIME_LABEL_WIDTH / 2}
+              y={plotBottom + 2}
+              width={TIME_LABEL_WIDTH}
+              height={HOVER_BADGE_HEIGHT}
+              rx={3}
+              fill="var(--text)"
+            />
+            <text x={badgeX} y={size.height - 5} textAnchor="middle" className="idx-axis-text" fill="var(--surface)">
+              {formatMinuteClock(hoverMinute)}
+            </text>
+          </g>
+        )}
+
         {entries.map((entry) => {
           const tag = tagById.get(entry.id);
           if (!tag) return null;
@@ -398,19 +405,16 @@ export function IntradayPlot({
         })}
       </svg>
 
-      {showFloatingTooltip && (
-        <div
-          className="idx-tooltip"
-          style={{ left: tooltipLeft, top: tooltipTop }}
-          data-testid="idx-tooltip"
-        >
-          <div className="idx-tooltip-time">{formatMinuteClock(hoverMinute)}</div>
-          {hoveredRows.map(({ entry, pt }) => {
-            const meta = INDEX_SERIES_META[entry.id];
-            const cssColor = indicatorCssColor(entry.color, chartBg);
-            return (
-              <div key={entry.id} className="idx-tooltip-row">
-                <span className="idx-tooltip-name">
+      <div className="idx-hud" data-testid="idx-hud" style={{ height: READOUT_HEIGHT }}>
+        {hoverMinute !== null && hoveredRows.length > 0 && (
+          <>
+            <span className="idx-hud-time">{formatMinuteClock(hoverMinute)}</span>
+            {hoveredRows.map(({ entry, pt }) => {
+              const meta = INDEX_SERIES_META[entry.id];
+              const cssColor = indicatorCssColor(entry.color, chartBg);
+              const pctText = formatSignedPct(pt.pct);
+              return (
+                <span key={entry.id} className="idx-hud-item" data-series-hud={entry.id} data-value={pctText}>
                   <i
                     className="idx-swatch"
                     style={{
@@ -419,19 +423,19 @@ export function IntradayPlot({
                       borderTopStyle: meta.dashed ? "dashed" : "solid",
                     }}
                   />
-                  {meta.name}
+                  <span className="idx-hud-name">{meta.shortName}</span>
+                  <span className="idx-hud-pct" data-sign={pt.pct > 0 ? "up" : pt.pct < 0 ? "down" : "flat"}>
+                    {pctText}
+                  </span>
+                  <span className="idx-hud-price">
+                    {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
+                  </span>
                 </span>
-                <span className="idx-tooltip-val" data-sign={pt.pct > 0 ? "up" : pt.pct < 0 ? "down" : "flat"}>
-                  {formatSignedPct(pt.pct)}
-                </span>
-                <span className="idx-tooltip-price">
-                  {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </>
+        )}
+      </div>
     </div>
   );
 }
