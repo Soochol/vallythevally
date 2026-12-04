@@ -159,7 +159,7 @@ test("그릴 때 자리가 줄어도 호가주문 묶음은 최소 폭 280px을 
 });
 
 test("최소 크기를 다 담을 수 없으면 뒤 묶음을 이웃 묶음의 탭으로 접어 그리고 넓히면 원래 묶음이 돌아온다", () => {
-  const saved: DockPlacement = { root: rowOf(0.35, group("g1", ["c1"]), rowOf(0.45, group("g2", ["b"]), group("g3", ["o"]))), floats: [] };
+  const saved: DockPlacement = { root: rowOf(0.35, group("g1", ["c1"]), rowOf(0.55, group("g2", ["b"]), group("g3", ["o"]))), floats: [] };
   const narrow = drawDock(saved, at(900));
   expect(narrow.folds).toBe(1);
   expect(listGroups(narrow.dock.root).map((node) => [node.id, node.tabs, node.active])).toEqual([["g1", ["c1"], "c1"], ["g2", ["b", "o"], "b"]]);

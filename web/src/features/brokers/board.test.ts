@@ -5,18 +5,16 @@ import { EMPTY_BROKER_STATE, reduceBrokers } from "./model";
 import {
   barBins,
   bigTradeThreshold,
-  BOARD_NARROW_WIDTH_PX,
+  BOARD_COLUMNS,
   boardAxis,
   boardAxisLabels,
-  boardColumnRowCount,
-  boardColumns,
   boardHourTicks,
   brokerTracks,
   eventCountUntil,
   eventsUntil,
   formatBrokerShare,
   isBigTrade,
-  isColumnEndCard,
+  isBottomRowCard,
   isForeignBroker,
   listOrder,
   topBrokers,
@@ -112,21 +110,17 @@ describe("거래원 카드 자료", () => {
     expect(result.rest).toEqual({ count: 4, net: -150, buyers: 1, sellers: 1, absTotal: 250 });
   });
 
-  it("열 수 상수는 brokers.css 컨테이너 문턱과 같고 열 마지막 카드 위치를 계산한다", () => {
-    expect(boardColumns(BOARD_NARROW_WIDTH_PX - 1)).toBe(1);
-    expect(boardColumns(BOARD_NARROW_WIDTH_PX)).toBe(2);
-    expect(brokersCss).toContain(`@container brokers (width < ${BOARD_NARROW_WIDTH_PX}px)`);
+  it("카드 그리드는 5열 2행 고정이고 아랫줄 카드만 시간축을 단다", () => {
+    expect(BOARD_COLUMNS).toBe(5);
+    expect(brokersCss).toContain("repeat(5, minmax(0, 1fr))");
+    expect(brokersCss).not.toContain("grid-auto-flow:column");
+    expect(brokersCss).not.toContain("data-cols");
 
-    expect(boardColumnRowCount(10, 2)).toBe(5);
-    expect(boardColumnRowCount(4, 2)).toBe(2);
-    expect(boardColumnRowCount(10, 1)).toBe(10);
-
-    const ends2Col = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 2, false));
-    expect(ends2Col).toEqual([false, false, false, false, true, false, false, false, false, true]);
-    const ends1Col = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 1, false));
-    expect(ends1Col).toEqual([false, false, false, false, false, false, false, false, false, true]);
-    const endsAll = Array.from({ length: 10 }, (_, i) => isColumnEndCard(i, 10, 2, true));
-    expect(endsAll).toEqual([false, false, false, false, false, false, false, false, true, true]);
+    const bottom10 = Array.from({ length: 10 }, (_, i) => isBottomRowCard(i, 10));
+    expect(bottom10).toEqual([false, false, false, false, false, true, true, true, true, true]);
+    const bottom4 = Array.from({ length: 4 }, (_, i) => isBottomRowCard(i, 4));
+    expect(bottom4).toEqual([true, true, true, true]);
+    expect(isBottomRowCard(0, 0)).toBe(false);
   });
 
   it("정각 눈금과 시간축 라벨과 비중 문자열을 계산한다", () => {

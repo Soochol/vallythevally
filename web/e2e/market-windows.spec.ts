@@ -363,7 +363,7 @@ test("차트 없는 연동 색에 보낸 종목은 새로고침 뒤에도 프로
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 });
 
-test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, 열 머리는 24px이다", async ({ page, scenario }) => {
+test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px(거래원 입체분석은 28px), 열 머리는 24px이다", async ({ page, scenario }) => {
   layoutWith(scenario, [
     { id: "book", link: null, kind: "book" },
     { id: "trades", link: null, kind: "trades" },
@@ -420,7 +420,7 @@ test("시세·관심종목·스크리너·지표 창의 안쪽 머리는 32px, �
   expect(await heightOf(page.getByTestId("program-window").locator(".pg-th"))).toBe(24);
 
   await activateWindow(page, "거래원 입체분석");
-  expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(32);
+  expect(await heightOf(page.getByTestId("brokers-window").locator(".mw-head"))).toBe(28);
 });
 
 test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 상태 자리에 안내를 보인다", async ({ page, scenario }) => {
