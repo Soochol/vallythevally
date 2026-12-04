@@ -8,6 +8,7 @@ use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
+use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
@@ -65,6 +66,106 @@ pub enum SignatureMark {
 pub enum VaultBlobWrite {
     Written,
     Conflict(Option<VaultBlobView>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogPublishVia {
+    Session,
+    Cli,
+}
+
+impl CatalogPublishVia {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CatalogPublishVia::Session => "session",
+            CatalogPublishVia::Cli => "cli",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "session" => Some(CatalogPublishVia::Session),
+            "cli" => Some(CatalogPublishVia::Cli),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogPublisher {
+    Session { account: AccountId, device_key: Option<DeviceKeyFingerprint> },
+    Cli,
+}
+
+impl CatalogPublisher {
+    pub const fn via(self) -> CatalogPublishVia {
+        match self {
+            CatalogPublisher::Session { .. } => CatalogPublishVia::Session,
+            CatalogPublisher::Cli => CatalogPublishVia::Cli,
+        }
+    }
+
+    pub const fn account(self) -> Option<AccountId> {
+        match self {
+            CatalogPublisher::Session { account, .. } => Some(account),
+            CatalogPublisher::Cli => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogVersionRecord {
+    pub version: i64,
+    pub themes: Vec<CatalogTheme>,
+    pub published_at_ms: i64,
+    pub published_by: Option<AccountId>,
+    pub via: CatalogPublishVia,
+    pub note: Option<String>,
+    pub added: i32,
+    pub removed: i32,
+    pub changed: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogPublishOutcome {
+    Published(HeatmapCatalog),
+    Conflict(HeatmapCatalog),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CatalogDiffCounts {
+    pub(crate) added: u16,
+    pub(crate) removed: u16,
+    pub(crate) changed: u16,
+}
+
+pub(crate) fn catalog_diff_counts(before: &[CatalogTheme], after: &[CatalogTheme]) -> CatalogDiffCounts {
+    let before_map: std::collections::HashMap<&str, &[contract::SymbolCode]> = before.iter().map(|theme| (theme.name.as_str(), theme.symbols.as_slice())).collect();
+    let after_names: std::collections::HashSet<&str> = after.iter().map(|theme| theme.name.as_str()).collect();
+    let mut added: u16 = 0;
+    let mut changed: u16 = 0;
+    for theme in after {
+        match before_map.get(theme.name.as_str()) {
+            None => added = added.saturating_add(1),
+            Some(previous) if *previous != theme.symbols.as_slice() => changed = changed.saturating_add(1),
+            Some(_) => {}
+        }
+    }
+    let removed = u16::try_from(before.iter().filter(|theme| !after_names.contains(theme.name.as_str())).count()).unwrap_or(u16::MAX);
+    CatalogDiffCounts { added, removed, changed }
+}
+
+pub(crate) fn catalog_audit_event(version: i64, themes: &[CatalogTheme], diff: CatalogDiffCounts) -> AuditEvent {
+    let theme_count = u16::try_from(themes.len()).unwrap_or(u16::MAX);
+    let symbol_count = u16::try_from(themes.iter().map(|theme| theme.symbols.len()).sum::<usize>()).unwrap_or(u16::MAX);
+    AuditEvent::HeatmapCatalogPublished {
+        version,
+        themes: theme_count,
+        symbols: symbol_count,
+        added: diff.added,
+        removed: diff.removed,
+        changed: diff.changed,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,6 +399,18 @@ impl Store {
 
     pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
         dispatch!(self.audit_page(account, after, limit))
+    }
+
+    pub async fn heatmap_catalog(&self) -> Result<HeatmapCatalog, sqlx::Error> {
+        dispatch!(self.heatmap_catalog())
+    }
+
+    pub async fn publish_heatmap_catalog(&self, base_version: i64, themes: Vec<CatalogTheme>, note: Option<String>, publisher: CatalogPublisher, at_ms: i64) -> Result<CatalogPublishOutcome, sqlx::Error> {
+        dispatch!(self.publish_heatmap_catalog(base_version, themes, note, publisher, at_ms))
+    }
+
+    pub async fn heatmap_catalog_versions(&self) -> Result<Vec<CatalogVersionRecord>, sqlx::Error> {
+        dispatch!(self.heatmap_catalog_versions())
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

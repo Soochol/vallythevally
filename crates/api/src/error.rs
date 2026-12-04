@@ -2,17 +2,18 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use contract::session::ApiErrorBody;
+use std::borrow::Cow;
 
 #[derive(Debug)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
-    message: &'static str,
+    message: Cow<'static, str>,
 }
 
 impl ApiError {
     const fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self { status, code, message }
+        Self { status, code, message: Cow::Borrowed(message) }
     }
 
     pub const fn status(&self) -> StatusCode {
@@ -25,6 +26,10 @@ impl ApiError {
 
     pub const fn invalid_request(message: &'static str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+
+    pub fn invalid_request_message(message: impl Into<Cow<'static, str>>) -> Self {
+        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into() }
     }
 
     pub const fn provider_not_found() -> Self {
@@ -49,6 +54,10 @@ impl ApiError {
 
     pub const fn forbidden() -> Self {
         Self::new(StatusCode::FORBIDDEN, "forbidden", "이 출처의 요청만 받습니다")
+    }
+
+    pub const fn catalog_forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "catalog_forbidden", "추천 테마를 게시할 권한이 없습니다")
     }
 
     pub const fn unsupported_media_type() -> Self {
@@ -116,7 +125,7 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.to_owned() };
+        let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.into_owned() };
         (self.status, Json(body)).into_response()
     }
 }

@@ -3,6 +3,7 @@ pub mod accumulate;
 pub mod clock;
 pub mod config;
 pub mod documents;
+mod heatmap_catalog;
 pub mod read_limit;
 mod error;
 mod idp;

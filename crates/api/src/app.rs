@@ -42,6 +42,14 @@ impl AppState {
     pub(crate) fn cells(&self) -> crate::config::CellPlan {
         self.config.cells
     }
+
+    pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {
+        self.config.catalog_editors.contains(&account)
+    }
+
+    pub(crate) fn catalog_token(&self) -> Option<&Secret> {
+        self.config.catalog_token.as_ref()
+    }
 }
 
 pub(crate) type Shared = State<Arc<AppState>>;
@@ -104,6 +112,7 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes())
         .merge(crate::vault_blob::routes())
+        .merge(crate::heatmap_catalog::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
