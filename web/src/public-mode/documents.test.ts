@@ -325,3 +325,39 @@ describe("지운 문서", () => {
     expect((await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", NOW_MS + 1)))).status).toBe(200);
   });
 });
+
+describe("전략", () => {
+  const strategy = (id: string, revision: number, name = "전략") => ({ id, name, source: "buy(when=close > open)\n", lastRun: null, revision });
+
+  test("목록은 최근 저장 순 요약, 단건은 본문에 updatedAt을 붙여 strategies 문서에서 읽는다", async () => {
+    const { api, adapter } = setup();
+    expect(adapter.handles("GET", "/api/strategies")).toBe(true);
+    expect(adapter.handles("PUT", "/api/strategies/a")).toBe(true);
+    expect(adapter.handles("POST", "/api/strategies/a")).toBe(false);
+    api.put("strategies", "a", strategy("a", 1, "가"));
+    const summaries = (await (await adapter.handle("/api/strategies", init("GET"))).json()) as Record<string, unknown>[];
+    expect(summaries).toEqual([{ id: "a", name: "가", lastRun: null, revision: 1, updatedAt: NOW_MS / 1000, compiles: true }]);
+    expect(await (await adapter.handle("/api/strategies/a", init("GET"))).json()).toEqual({ ...strategy("a", 1, "가"), updatedAt: NOW_MS / 1000 });
+    expect((await adapter.handle("/api/strategies/none", init("GET"))).status).toBe(404);
+  });
+
+  test("저장은 읽은 버전으로 본문 그대로 PUT하고, 더 새 revision이 있으면 stale_revision으로 거절한다", async () => {
+    const { api, adapter } = setup();
+    const saved = await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 5)));
+    expect(await saved.json()).toMatchObject({ id: "a", revision: 5, updatedAt: NOW_MS / 1000 });
+    expect(api.calls.at(-1)).toMatchObject({ method: "PUT", path: "/v1/documents/strategies/a", body: { readVersion: 0, body: strategy("a", 5) } });
+    api.put("strategies", "a", strategy("a", 9));
+    const stale = await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 6)));
+    expect(stale.status).toBe(409);
+    expect(await errorCode(stale)).toBe("stale_revision");
+  });
+
+  test("지우면 204이고 없는 전략을 지워도 204이다", async () => {
+    const { api, adapter } = setup();
+    api.put("strategies", "a", strategy("a", 1));
+    expect((await adapter.handle("/api/strategies/a", init("DELETE"))).status).toBe(204);
+    expect(api.stored.get("strategies/a")?.deleted).toBe(true);
+    expect((await adapter.handle("/api/strategies/a", init("DELETE"))).status).toBe(204);
+    expect((await adapter.handle("/api/strategies/zzz", init("DELETE"))).status).toBe(204);
+  });
+});

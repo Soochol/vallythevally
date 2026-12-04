@@ -11,6 +11,7 @@ import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, keyEntry, keyListOf } from "./fixtures/scenario";
 import { openPhoneMoreItem } from "./phone";
+import { openSystemSettings as openFromAvatar } from "./system-menu";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const FAKE_APP_KEY = "FAKEAPPKEYabcdefgh7Z2D";
@@ -37,8 +38,8 @@ const singleKey = (link: KiwoomLinkStatus) => keyListOf(keyEntry("k1", "키 1", 
 const twoKeys = () => keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true }), keyEntry("k2", "보조", { ...CONNECTED_KIWOOM, appKeyTail: "5678" }));
 
 async function openSystemSettings(page: Page) {
-  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "시스템 설정");
-  else await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "증권사 · 계좌");
+  else await openFromAvatar(page);
 }
 
 async function openKiwoom(page: Page) {
@@ -166,7 +167,6 @@ test.describe("360px 폭", () => {
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
     await openSystemSettings(page);
-    await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();
     await expect(panel(page).getByRole("alert")).toBeVisible();

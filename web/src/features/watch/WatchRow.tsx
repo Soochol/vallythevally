@@ -460,14 +460,13 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
     ];
   };
 
-  const transferDest = menu.kind === "transfer" && transferTarget !== null
-    ? others.find((l) => l.id === transferTarget.listId) ?? null
-    : null;
+  const transferList = menu.kind === "transfer" && transferTarget !== null ? others.find((l) => l.id === transferTarget.listId) : undefined;
+  const transferPick = transferList !== undefined && transferTarget !== null ? { list: transferList, how: transferTarget.how } : null;
 
   return (
     <Menu
-      key={transferDest ? `transfer-${transferDest.id}-${transferTarget!.how}` : menu.kind}
-      label={transferDest ? `${name} ${transferDest.name} 그룹 선택` : `${name} ${MENU_LABEL[menu.kind]}`}
+      key={transferPick ? `transfer-${transferPick.list.id}-${transferPick.how}` : menu.kind}
+      label={transferPick ? `${name} ${transferPick.list.name} 그룹 선택` : `${name} ${MENU_LABEL[menu.kind]}`}
       root={root}
       focusTarget={focusTarget}
       style={{ left: menu.x, top: menu.y }}
@@ -477,8 +476,8 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
           ? actionItems()
           : menu.kind === "group"
             ? groupItems(list, row, onNaming, onMoved)
-            : transferDest
-              ? transferGroupItems(list, transferDest, row, name, transferTarget!.how, () => setTransferTarget(null))
+            : transferPick
+              ? transferGroupItems(list, transferPick.list, row, name, transferPick.how, () => setTransferTarget(null))
               : transferItems(list, row, name, others, (listId, how) => setTransferTarget({ listId, how }))
       }
       onClose={onClose}

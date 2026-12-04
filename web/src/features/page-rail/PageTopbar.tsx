@@ -3,6 +3,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../icons";
 import { setPageSlot } from "../pages/pageSlot";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
 import { BrandLink } from "./BrandLink";
@@ -28,6 +29,8 @@ export function PageTopbar({ page }: { page?: PageId }) {
           {keys.search?.slice(0, 1).map((key) => <kbd key={key}>{keyCapsLabel(key)}</kbd>)}
         </button>
       )}
+      <span className="tb-sep" />
+      <AccountMenuButton />
     </header>
   );
 }

@@ -58,12 +58,10 @@ test("TransferView는 집계 단위 전환 없이 개별 창구 기준으로 동
   fireEvent.click(screen.getByRole("button", { name: "총량" }));
   fireEvent.click(screen.getByTestId("broker-transfer-toggle-other"));
   fireEvent.click(screen.getByTestId("broker-transfer-preset-peak"));
-  fireEvent.click(screen.getByTestId("broker-transfer-details-toggle"));
 
   expect(screen.getByRole("button", { name: "총량" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByTestId("broker-transfer-toggle-other").getAttribute("aria-pressed")).toBe("false");
   expect(screen.getByTestId("broker-transfer-preset-peak").getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByTestId("broker-transfer-details-toggle").getAttribute("aria-expanded")).toBe("true");
 
   first.unmount();
 
@@ -73,8 +71,10 @@ test("TransferView는 집계 단위 전환 없이 개별 창구 기준으로 동
   expect(screen.getByRole("button", { name: "총량" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByTestId("broker-transfer-toggle-other").getAttribute("aria-pressed")).toBe("false");
   expect(screen.getByTestId("broker-transfer-preset-peak").getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByTestId("broker-transfer-details-toggle").getAttribute("aria-expanded")).toBe("true");
-  expect(screen.getByTestId("broker-transfer-pairs")).toBeTruthy();
+  expect(screen.queryByTestId("broker-transfer-events")).toBeNull();
+  expect(screen.queryByTestId("broker-transfer-pairs")).toBeNull();
+  expect(screen.queryByTestId("broker-transfer-details-toggle")).toBeNull();
+  expect(screen.getByTestId("broker-transfer-legend")).toBeTruthy();
 });
 
 test("포커스한 노드가 필터 전환으로 사라지면 모든 링크와 노드가 기본 투명도로 복귀한다", () => {
@@ -120,7 +120,7 @@ test("다른 날짜 스냅샷으로 바뀌면 이전 날짜의 사용자 선택 
   const view = render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
   const fullRange = screen.getByTestId("broker-transfer-range").textContent;
 
-  const eventItem = screen.getAllByTestId("broker-transfer-event-item")[0]!;
+  const eventItem = screen.getAllByTestId("broker-transfer-pin")[0]!;
   fireEvent.click(eventItem);
   expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("false");
 

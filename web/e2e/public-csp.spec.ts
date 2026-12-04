@@ -6,6 +6,7 @@ import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./screener-harness";
 import { openScreener, panel } from "./screener-page";
 import { appContentSecurityPolicy } from "../src/vault/headers";
+import { openSystemSettings } from "./system-menu";
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const POLICY_FILE = path.resolve("../crates/server/src/public/csp.txt");
@@ -78,7 +79,7 @@ test("로그인 뒤 작업 공간과 시스템 설정은 정책 위반 없이 �
   scenario.publicMode.enable(SESSION);
   await page.goto("/");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: "단축키" })).toBeVisible();
   await csp.expectNoViolations();
 });
@@ -106,7 +107,7 @@ test("여러 사용자 운영 앱 정책(금고·게이트웨이 출처 추가)�
   scenario.publicMode.enable(SESSION);
   await page.goto("/");
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: "단축키" })).toBeVisible();
   await csp.expectNoViolations();
 });

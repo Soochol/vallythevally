@@ -14,6 +14,7 @@ import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
 import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
@@ -76,6 +77,8 @@ export function Topbar() {
         <WorkspaceMenu />
         <OpenWindowsMenu />
         <AddWindowMenu />
+        <span className="tb-sep" />
+        <AccountMenuButton />
       </div>
     </header>
   );

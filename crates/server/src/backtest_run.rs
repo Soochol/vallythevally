@@ -4,7 +4,7 @@ pub mod candidates;
 pub mod verdict;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,8 +25,10 @@ use crate::backtest_benchmark::BacktestBenchmark;
 pub use crate::backtest_trades::BacktestExitReason;
 use crate::backtest_trades::{exit_reason, trade_columns, BacktestTradeColumns};
 use backtest::metrics::hundredths;
+use crate::clock::Clock;
 use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::screener::Screener;
 use crate::screener::memory::{Edition, PeriodBars};
 use crate::user_routes::read_json;
 
@@ -34,6 +36,8 @@ pub const BODY_LIMIT: usize = 2 * setup::JSON_LIMIT + 16 * 1024;
 pub const CONCURRENT_RUNS: usize = 2;
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
+pub const MAX_WAITING_RUNS: usize = 8;
+pub const BUSY_RETRY_SECS: i64 = 5;
 pub const RECENT_SIGNALS: usize = 2;
 pub const TRADES_SHOWN: usize = 500;
 
@@ -309,6 +313,17 @@ pub struct BacktestService {
     lanes: OwnerLanes,
     pub(crate) sweeps: Mutex<HashMap<String, Arc<AtomicBool>>>,
     time_limit: Duration,
+    waiting: AtomicUsize,
+    max_waiting: usize,
+    clock: Clock,
+}
+
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Default for BacktestService {
@@ -328,7 +343,47 @@ impl BacktestService {
             lanes: OwnerLanes::new(MAX_IDLE_LANES),
             sweeps: Mutex::new(HashMap::new()),
             time_limit,
+            waiting: AtomicUsize::new(0),
+            max_waiting: MAX_WAITING_RUNS,
+            clock: Clock::system(),
         }
+    }
+
+    pub fn with_queue_limit(mut self, max_waiting: usize) -> Self {
+        self.max_waiting = max_waiting;
+        self
+    }
+
+    pub fn with_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    #[doc(hidden)]
+    pub async fn occupy(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.permits.acquire().await.expect("백테스트 실행 자리는 닫히지 않는다")
+    }
+
+    pub fn waiting_count(&self) -> usize {
+        self.waiting.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn refuse_if_queue_full(&self, label: &str) -> Result<(), ApiFailure> {
+        if self.permits.available_permits() == 0 && self.waiting_count() >= self.max_waiting {
+            return Err(ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)));
+        }
+        Ok(())
+    }
+
+    async fn permit(&self, label: &'static str) -> Result<tokio::sync::SemaphorePermit<'_>, ApiFailure> {
+        if let Ok(permit) = self.permits.try_acquire() {
+            return Ok(permit);
+        }
+        self.waiting
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| (waiting < self.max_waiting).then_some(waiting + 1))
+            .map_err(|_| ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)))?;
+        let _waiting = Waiting(&self.waiting);
+        self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{label} 실행 자리를 얻지 못했습니다")))
     }
 
     pub fn cached_count(&self) -> usize {
@@ -365,7 +420,7 @@ impl BacktestService {
         if let Some(cached) = cache.get(&job.key) {
             return Ok((cached, true));
         }
-        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{} 실행 자리를 얻지 못했습니다", job.label)))?;
+        let _permit = self.permit(job.label).await?;
         if ticket.is_cancelled() {
             return Err(stopped(Stop::Cancelled, self.time_limit));
         }
@@ -851,49 +906,70 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/backtest/vi", axum::routing::get(crate::backtest_vi::vi))
 }
 
-async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
+pub async fn verdict_from(screener: &Screener, service: &BacktestService, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 판정 본문").await?;
-    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 백테스트 판정을 실행할 수 있습니다")?;
+    let owner = owner_of(request.session.as_deref())?;
     let _ = compile_program(&request.source)?;
-    let edition = st.screener.current_edition().await?;
-    Ok(Json((*st.backtest.verdict(edition, request, &owner).await?).clone()))
+    let edition = screener.current_edition().await?;
+    Ok(Json((*service.verdict(edition, request, &owner).await?).clone()))
 }
 
-async fn run_candidates(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
+pub async fn candidates_from(screener: &Screener, service: &BacktestService, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 후보 본문").await?;
-    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 오늘 후보를 계산할 수 있습니다")?;
+    let owner = owner_of(request.session.as_deref())?;
     let _ = compile_program(&request.source)?;
-    let edition = st.screener.current_edition().await?;
-    Ok(Json((*st.backtest.candidates(edition, request, &owner).await?).clone()))
+    let edition = screener.current_edition().await?;
+    Ok(Json((*service.candidates(edition, request, &owner).await?).clone()))
 }
 
-async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
+pub async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {
     let screen: api::Screen = read_json(body, setup::JSON_LIMIT, "조건식 본문").await?;
     let converted = crate::screener::to_code::convert(&screen);
     Ok(Json(BacktestFromScreen { source: converted.source, conditions: converted.conditions as u32, unsupported: converted.unsupported }))
 }
 
-async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
+pub async fn trace_from(screener: &Screener, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
     let request: BacktestTraceRequest = read_json(body, BODY_LIMIT, "백테스트 타점 본문").await?;
-    if public.is_some() && principal.is_none() {
-        return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
-    }
     let program = compile_program(&request.source)?;
     let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
     let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
-    let edition = st.screener.current_edition().await?;
+    let edition = screener.current_edition().await?;
     let code = request.code;
     tokio::task::spawn_blocking(move || trace(&edition, &strategy, &code)).await.map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("타점 계산이 끝나지 못했습니다: {e}")))?.map(Json)
 }
 
-async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
+pub async fn run_from(screener: &Screener, service: &BacktestService, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Json<BacktestResponse>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 본문").await?;
-    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 백테스트를 실행할 수 있습니다")?;
+    let owner = owner_of(request.session.as_deref())?;
     if let Err(diagnostics) = script::compile(&request.source) {
         return Ok(Json(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }));
     }
-    let edition = st.screener.current_edition().await?;
-    Ok(Json(st.backtest.run(edition, request, &owner).await?))
+    let edition = screener.current_edition().await?;
+    Ok(Json(service.run(edition, request, &owner).await?))
+}
+
+fn require_signed_in(public: &Option<Extension<PublicRoute>>, principal: &Option<Extension<crate::public::Principal>>) -> Result<(), ApiFailure> {
+    if public.is_some() && principal.is_none() {
+        return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
+    }
+    Ok(())
+}
+
+async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
+    verdict_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 백테스트 판정을 실행할 수 있습니다")).await
+}
+
+async fn run_candidates(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
+    candidates_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 오늘 후보를 계산할 수 있습니다")).await
+}
+
+async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
+    require_signed_in(&public, &principal)?;
+    trace_from(&st.screener, body).await
+}
+
+async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
+    run_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 백테스트를 실행할 수 있습니다")).await
 }
 
 #[cfg(test)]
@@ -1275,6 +1351,33 @@ pub(crate) mod tests {
         assert_eq!(strict.cached_count(), 0);
         let relaxed = BacktestService::default();
         assert!(!done(relaxed.run(edition, request(SOURCE), "a").await.unwrap()).1, "다른 실행은 그대로 돈다");
+    }
+
+    #[tokio::test]
+    async fn a_full_wait_queue_refuses_at_once_with_a_retry_time_and_frees_up_as_runs_finish() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 200);
+        let (_dir, store) = market(4, &days);
+        let edition = edition(&store);
+        let now = crate::clock::kst(KstDate::new(2024, 6, 3).unwrap(), 10, 0, 0);
+        let service = Arc::new(BacktestService::new(1, TIME_LIMIT).with_queue_limit(1).with_clock(Clock::frozen(now)));
+        let held = service.permits.acquire().await.unwrap();
+        let waiter = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.run(edition, request(SOURCE), "first").await }
+        });
+        while service.waiting_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let refused = service.run(edition.clone(), request(&SOURCE.replace("stop_loss(8)", "stop_loss(6)")), "second").await.unwrap_err();
+        assert_eq!(api::ApiErrorCode::KiwoomUnavailable, refused.into_body().code);
+        let refused = service.run(edition.clone(), request(&SOURCE.replace("stop_loss(8)", "stop_loss(5)")), "third").await.unwrap_err();
+        let body = refused.into_body();
+        assert_eq!((body.reason, body.retry_at), (Some(api::ApiErrorReason::RateLimited), Some(api::UnixSeconds(now.plus_secs(BUSY_RETRY_SECS).unix()))));
+        assert_eq!(service.waiting_count(), 1, "거절한 요청은 대기열에 남지 않는다");
+        drop(held);
+        assert!(!done(waiter.await.unwrap().unwrap()).1);
+        assert_eq!(service.waiting_count(), 0);
+        assert!(service.run(edition, request(SOURCE), "second").await.is_ok(), "대기열이 비면 다시 받는다");
     }
 
     #[tokio::test]

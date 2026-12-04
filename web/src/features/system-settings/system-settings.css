@@ -31,8 +31,3 @@
   .sys-density-preview-row { min-height: calc(var(--size-48) + var(--size-8)); }
   .sys-density-preview-ladder { min-height: var(--touch-min); height: var(--touch-min); }
 }
-.system-btn .conn-flag { display: grid; flex: none; place-items: center; }
-.system-btn .conn-flag[data-tone=amber] { color: var(--warning); }
-.system-btn .conn-flag[data-tone=red] { color: var(--danger); }
-.system-btn .conn-dot[data-tone=gray] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
-@media (width < 80rem) { .system-btn .conn-flag { position: absolute; top: 1px; right: 0; } }

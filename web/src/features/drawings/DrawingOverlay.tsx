@@ -21,7 +21,7 @@ import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
 import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 import { DashInput, WidthInput } from "./StyleFields";
-import { drawingMenu, type TickReplayMenuContext } from "./menus";
+import { drawingMenu, emptyAreaMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
 import { FavoritesQuickBar } from "./FavoritesQuickBar";
 import { keepDrawingEditor } from "./liveEditor";
@@ -72,6 +72,15 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
       pending: daysQuery.isPending,
     };
   }, [available, isMinuteStock, daysQuery.data?.days, daysQuery.isPending]);
+  const menuItems = desktop && surface && cell.popup && !(watchPickerOpen && view)
+    ? cell.popup.id === null
+      ? emptyAreaMenu(surface, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, tickReplayMenu, () => setWatchPickerOpen(true))
+      : drawingMenu(surface, more, () => setMore((open) => !open))
+    : null;
+  const menuEmpty = menuItems !== null && menuItems.length === 0;
+  useEffect(() => {
+    if (menuEmpty) useDrawingSession.getState().patchCell(cellId, { popup: null });
+  }, [menuEmpty, cellId]);
   if (!desktop || !surface) return null;
   const error = sync.loadError(view?.symbol ?? "");
   return <div data-chart-control ref={root} className="drawing-overlay" onPointerDown={(e) => e.stopPropagation()}>
@@ -97,19 +106,11 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
           if (restore) surface.focus();
         }}
       />
-    ) : (
+    ) : menuItems !== null && menuItems.length > 0 && (
       <Menu
         label="드로잉 메뉴"
         root={root}
-        items={drawingMenu(
-          surface,
-          cell.popup.id === null,
-          cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null,
-          more,
-          () => setMore((open) => !open),
-          tickReplayMenu,
-          () => setWatchPickerOpen(true),
-        )}
+        items={menuItems}
         className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s"
         style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
         onClose={(restore) => {

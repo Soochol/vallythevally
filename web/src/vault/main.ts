@@ -436,16 +436,24 @@ function embeddedByApp(config: VaultConfig): boolean {
   return !ancestors || (ancestors.length === 1 && ancestors[0] === config.appOrigin);
 }
 
+function announceUnavailable(): void {
+  if (window.parent === window) return;
+  const reply: VaultReply = { type: "unavailable" };
+  window.parent.postMessage(reply, "*");
+}
+
 async function main(): Promise<void> {
   const root = document.getElementById("vault");
   if (!root) return;
   const config = await loadConfig();
   if (!config) {
     root.textContent = "금고 설정을 읽지 못했습니다.";
+    announceUnavailable();
     return;
   }
   if (!embeddedByApp(config)) {
     root.textContent = "금고는 tikk 앱 화면 안에서만 엽니다.";
+    announceUnavailable();
     return;
   }
   const manageMode = new URLSearchParams(location.search).get("mode") === "manage";

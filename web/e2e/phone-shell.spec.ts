@@ -69,7 +69,7 @@ test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", a
   await page.keyboard.press("Escape");
   await expect(searchDialog).toHaveCount(0);
 
-  await openPhoneMoreItem(page, "시스템 설정");
+  await openPhoneMoreItem(page, "증권사 · 계좌");
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정" });
   await expectSafeAreaRespected(page, settingsDialog);
 });

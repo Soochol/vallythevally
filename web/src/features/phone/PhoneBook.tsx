@@ -4,6 +4,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { useFundamentals } from "../../api/queries";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
 import type { ChartWindowState } from "../../stores/layout";
@@ -14,9 +15,8 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
-import { visibleExpected } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
-import { replayReference, resolveReplayPreviousClose } from "../book-replay/replay";
+import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
@@ -24,7 +24,7 @@ import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
-import { viForExpected } from "../market-window/ladderMarket";
+import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import { tradeRows } from "../market-window/recentTrades";
 import { useShownVenue } from "../market-window/useShownVenue";
@@ -93,17 +93,24 @@ function PhoneBookSheet({ cellId, code, info }: { cellId: WindowId; code: Symbol
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nxtEnabled = info?.nxtEnabled === true;
-  const expectedVi = viForExpected(venue, krxVi, nxtVi);
-  const liveView = feed.book.phase === "empty" ? null : feed.book.view;
-  const replayRef =
-    replay.kind === "past"
-      ? replayReference(replay.at, nowSeconds, { previousClose: feed.previousClose, bounds: { lower: null, upper: null } }, replay.previousClose)
-      : null;
-  const view = replay.kind === "live" ? liveView : replay.kind === "past" ? replay.book : null;
-  const lastPrice = replay.kind === "live" ? feed.lastPrice : replay.kind === "past" ? replay.lastPrice : null;
-  const previousClose = replay.kind === "live" ? feed.previousClose : replayRef?.previousClose ?? null;
+  const fundamentals = useFundamentals(code).data;
+  const market = resolveLadderMarket({
+    book: feed.book,
+    afterHours: feed.afterHours,
+    lastPrice: feed.lastPrice,
+    previousClose: feed.previousClose,
+    fundamentals,
+    symbolKind: info?.kind ?? null,
+    replay,
+    vi: krxVi,
+    nxtVi,
+    venue,
+    nxtEnabled,
+    nowSeconds,
+    skipSpreadGap: false,
+  });
+  const { liveView, view, expected, venueVi: expectedVi, headPrice: lastPrice, headPreviousClose: previousClose } = market;
   const afterHours = replay.kind === "live" ? feed.afterHours?.totals ?? null : null;
-  const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled) : null;
   const viState = useViSession(code, expectedVi, expected, liveBookEnabled, liveView !== null, liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, venue, nxtEnabled, expected, liveBookEnabled && liveView !== null && viState.kind === "inactive", liveView?.t ?? null);
   const tradesPreviousClose =

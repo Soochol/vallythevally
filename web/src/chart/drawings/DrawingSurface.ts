@@ -1186,18 +1186,6 @@ export class DrawingSurface implements ChartExtension {
     if (point && t !== undefined) this.placeOn(chosen.target, tool, [{ t, price: point.price }]);
   }
 
-  fitPriceScale(client?: ScreenPoint) {
-    const target = client ? (this.targetAt(client) ?? this.priceTarget()) : this.priceTarget();
-    if (target.paneIndex === 0) {
-      target.series.priceScale().applyOptions({ autoScale: true });
-      return;
-    }
-    for (const binding of this.bindings.values()) {
-      if (binding.target.paneIndex === target.paneIndex) {
-        binding.target.series.priceScale().applyOptions({ autoScale: true });
-      }
-    }
-  }
   private keepsDrawing() { return useUiStore.getState().prefs.drawing.keepDrawing || useDrawingSession.getState().pinnedTool !== null; }
 
   private endDrawingRun() {

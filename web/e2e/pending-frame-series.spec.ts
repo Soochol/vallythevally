@@ -8,7 +8,7 @@ import { type Scenario, cell, chartOf, expect, test, pollSaved } from "./harness
 
 test.use({ clockStart: "20261109100030" });
 
-const series = (page: Page) => page.evaluate(() => window.frameProbe.snapshot());
+const series = (page: Page) => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type !== "Custom"));
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
 async function savedDrawings(scenario: Scenario): Promise<Drawing[]> {

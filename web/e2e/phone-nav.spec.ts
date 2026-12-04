@@ -98,14 +98,16 @@ test("랜딩과 로그아웃 화면에는 하단 탭 줄이 없다", async ({ pa
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
 });
 
-test("공개 모드에서도 더보기 시트에 차트 이미지 내려받기와 시스템 설정이 있다", async ({ page, scenario }) => {
+test("공개 모드에서도 더보기 시트에 계정 카드와 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
   const more = page.getByRole("dialog", { name: "더보기", exact: true });
   await expect(more).toBeVisible();
-  await expect(more.getByRole("button", { name: "시스템 설정", exact: true })).toBeVisible();
+  await expect(more.getByRole("region", { name: "계정" })).toBeVisible();
+  await expect(more.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
+  await expect(more.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
   await expect(more.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
 });
 

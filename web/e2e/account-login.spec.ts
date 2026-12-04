@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { cell, expect, fixedWait, test, type Scenario } from "./harness";
 import { openPhoneMoreItem } from "./phone";
+import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
@@ -36,7 +37,7 @@ async function shot(page: Page, name: string) {
 }
 
 async function openAccountMenu(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: "계정", exact: true }).click();
 }
 
@@ -64,7 +65,7 @@ test.describe("1440×900", () => {
     await expect(loginButton(page)).toBeVisible();
     await expect(loginDialog(page)).toHaveCount(0);
     await expect(page.locator("input")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
+    await expect(accountMenuButton(page)).toHaveCount(0);
     await shot(page, "account-login-desktop.png");
 
     await openLogin(page);
@@ -228,7 +229,8 @@ test.describe("1440×900", () => {
     await page.getByRole("button", { name: "지우고 바꾸기", exact: true }).click();
     await expect(cell(page)).toBeVisible();
     await passTime(page, 1500);
-    expect(scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/watchlists")).toHaveLength(0);
+    const uploaded = scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname === "/api/watchlists").map((r) => r.postData() ?? "");
+    expect(uploaded.filter((body) => body.includes("이전계정목록"))).toHaveLength(0);
     expect(await page.evaluate(() => localStorage.getItem("vv.unsaved.watchlist"))).toBeNull();
   });
 
@@ -249,13 +251,13 @@ test.describe("1440×900", () => {
     await openAccountMenu(page);
     const panel = dialog(page).getByRole("tabpanel");
     await panel.getByRole("button", { name: "계정 삭제", exact: true }).click();
-    await expect(panel.getByRole("textbox")).toBeFocused();
+    await expect(panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox")).toBeFocused();
     await expect(panel.getByText("이 PC의 셋업은 남습니다", { exact: false })).toBeVisible();
     const run = panel.getByRole("button", { name: "계정 삭제 실행" });
     await expect(run).toBeDisabled();
-    await panel.getByRole("textbox").fill("계정");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정");
     await expect(run).toBeDisabled();
-    await panel.getByRole("textbox").fill("계정 삭제");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정 삭제");
     await expect(run).toBeEnabled();
     await run.click();
     await expect(panel.getByRole("alert")).toContainText("아무것도 지워지지 않았습니다");
@@ -272,7 +274,7 @@ test.describe("1440×900", () => {
     await openAccountMenu(page);
     const panel = dialog(page).getByRole("tabpanel");
     await panel.getByRole("button", { name: "계정 삭제", exact: true }).click();
-    await panel.getByRole("textbox").fill("계정 삭제");
+    await panel.getByRole("region", { name: "계정 삭제" }).getByRole("textbox").fill("계정 삭제");
     await panel.getByRole("button", { name: "계정 삭제 실행" }).click();
     await expect(landing(page)).toBeVisible();
   });
@@ -313,8 +315,7 @@ test.describe("휴대폰 폭", () => {
     await shot(page, "account-mismatch-phone.png");
     scenario.live.setAccount(SIGNED_IN);
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await openPhoneMoreItem(page, "시스템 설정");
-    await dialog(page).getByRole("tab", { name: "계정", exact: true }).click();
+    await openPhoneMoreItem(page, "계정 설정");
     await expect(dialog(page).getByText(ACCOUNT_ID.slice(0, 8), { exact: true })).toBeVisible();
     await shot(page, "account-menu-phone.png");
   });

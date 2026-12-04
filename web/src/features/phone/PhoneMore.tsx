@@ -1,12 +1,12 @@
 import { useId } from "react";
 import { useNavigate } from "react-router";
 import { useSelectionStore } from "../../stores/selection";
+import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
 import { DialogFrame } from "../dialog/DialogParts";
-import { AccumulateIcon, BacktestIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, JournalIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, HeatmapIcon, JournalIcon } from "../icons";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { Attribution } from "../status/attribution";
-import { openSystemSettings } from "../system-settings/open";
 
 const MORE_ROW =
   "flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-m text-text hover:bg-hover active:bg-raised aria-[current=page]:font-[600] aria-[current=page]:text-accent aria-pressed:font-[600] aria-pressed:text-accent";
@@ -49,6 +49,7 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        <AccountMenuSheetPart onDone={closeDialog} />
         <button type="button" className={MORE_ROW} aria-pressed={page === "workspace" && phoneTab === "screener"} onClick={openScreener}>
           <FunnelIcon size={20} />
           <span>스크리너</span>
@@ -74,10 +75,6 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
           <span>모으기</span>
         </button>
         <div className="my-1 border-t border-line" />
-        <button type="button" className={MORE_ROW} onClick={() => openSystemSettings()}>
-          <GearIcon size={20} />
-          <span>시스템 설정</span>
-        </button>
         <button type="button" className={MORE_ROW} onClick={downloadSnapshot}>
           <CameraIcon size={20} />
           <span>차트 이미지 내려받기</span>

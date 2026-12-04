@@ -22,6 +22,7 @@ const DOCUMENTS_PATH = "/v1/documents";
 const SINGLETON_ID = "main";
 const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
+const NO_SUCH_STRATEGY = "전략이 없습니다";
 const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
 const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
 
@@ -151,6 +152,14 @@ export class DocumentAdapter {
       return null;
     }
     if (url.pathname === "/api/layouts" && method === "GET") return (init) => this.listLayouts(init);
+    if (url.pathname === "/api/strategies" && method === "GET") return (init) => this.listStrategies(init);
+    const strategyId = idAfter(url.pathname, "/api/strategies/");
+    if (strategyId !== null) {
+      if (method === "GET") return (init) => this.getStrategy(strategyId, init);
+      if (method === "PUT") return (init) => this.putStrategy(strategyId, init);
+      if (method === "DELETE") return (init) => this.deleteStrategy(strategyId, init);
+      return null;
+    }
     if (url.pathname === "/api/drawings" && method === "GET") return (init) => this.listDrawings(url.searchParams.get("symbol"), init);
     const layoutId = idAfter(url.pathname, "/api/layouts/");
     if (layoutId !== null) {
@@ -318,6 +327,36 @@ export class DocumentAdapter {
     if (removal === "absent") return legacyFailure(404, "not_found", NO_SUCH_LAYOUT);
     if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
     this.layoutNames.delete(id);
+    return this.noContent();
+  }
+
+  private async listStrategies(options: SendOptions): Promise<Response> {
+    const res = await this.call("GET", `${DOCUMENTS_PATH}/strategies`, undefined, options);
+    if (!res.ok) throw refusalOf(await readFailure(res));
+    const documents = ((await res.json()) as StoredDocument[]).filter((document) => isRecord(document.body));
+    for (const document of documents) this.remember(document);
+    const summaries = documents.map((document) => {
+      const { id, name, lastRun, revision } = document.body as Record<string, unknown>;
+      return { id, name, lastRun: lastRun ?? null, revision, updatedAt: secondsOf(document), compiles: true };
+    });
+    return this.ok(summaries.sort((a, b) => b.updatedAt - a.updatedAt || String(a.id).localeCompare(String(b.id))));
+  }
+
+  private async getStrategy(id: string, options: SendOptions): Promise<Response> {
+    const document = await this.readDocument("strategies", id, options);
+    if (document === null || !isRecord(document.body)) return legacyFailure(404, "not_found", `${NO_SUCH_STRATEGY}: ${id}`);
+    return this.ok({ ...document.body, updatedAt: secondsOf(document) });
+  }
+
+  private async putStrategy(id: string, init: RequestInit): Promise<Response> {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const document = await this.writeDocument("strategies", id, body, init);
+    return this.ok({ ...body, updatedAt: secondsOf(document) });
+  }
+
+  private async deleteStrategy(id: string, options: SendOptions): Promise<Response> {
+    const removal = await this.removeDocument("strategies", id, options);
+    if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
     return this.noContent();
   }
 

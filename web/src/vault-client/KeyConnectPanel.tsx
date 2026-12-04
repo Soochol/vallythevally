@@ -18,6 +18,8 @@ import type { VaultLocation } from "./config";
 import { publicWizardFacts } from "./vaultDriver";
 
 export const END_LEASE_ATTEMPTS = 3;
+export const VAULT_READY_TIMEOUT_MS = 10_000;
+const VAULT_UNAVAILABLE_TEXT = "금고를 열지 못했습니다. 잠시 뒤 새로고침하거나 운영자에게 문의하세요.";
 
 export async function endActorAndLease(end: () => Promise<void> = () => endLease(), pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), detach: () => Promise<unknown> | undefined = () => gatewayRuntime()?.client.call({ type: "detach" })): Promise<boolean> {
   void detach()?.catch(() => undefined);
@@ -59,8 +61,8 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   ticket: "로그인 상태를 확인하지 못했습니다.",
 };
 
-function statusText(status: VaultStatus | null): string {
-  if (!status) return "금고를 여는 중";
+function statusText(status: VaultStatus | null, unavailable: boolean): string {
+  if (!status) return unavailable ? "금고를 열지 못했습니다" : "금고를 여는 중";
   if (status.connected) return `연결됨 · ${status.brokers.map((broker) => BROKER_LABEL[broker]).join(", ")}`;
   return status.keys > 0 ? `저장된 키 ${status.keys}개 · 연결 안 됨` : "저장된 키 없음";
 }
@@ -80,12 +82,18 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const [promptOpen, setPromptOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const queryClient = useQueryClient();
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => client.receive(event);
     window.addEventListener("message", onMessage);
-    const stop = client.onReady(setStatus);
+    const stop = client.onReady((next) => {
+      setUnavailable(false);
+      setStatus(next);
+    });
+    const stopUnavailable = client.onUnavailable(() => setUnavailable(true));
+    const readyTimer = setTimeout(() => setUnavailable(true), VAULT_READY_TIMEOUT_MS);
     const stopSaved = client.onKeySaved(setStatus);
     const stopPrompt = client.onPrompt(setPromptOpen);
     const stopRemoved = client.onKeyRemoved((next) => {
@@ -97,7 +105,9 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     });
     return () => {
       window.removeEventListener("message", onMessage);
+      clearTimeout(readyTimer);
       stop();
+      stopUnavailable();
       stopSaved();
       stopPrompt();
       stopRemoved();
@@ -135,7 +145,8 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   };
 
   const hasKeys = (status?.keys ?? 0) > 0;
-  const frameExpanded = hasKeys || promptOpen;
+  const vaultFailed = unavailable && status === null;
+  const frameExpanded = hasKeys || promptOpen || vaultFailed;
   const expandedHeight = promptOpen ? (hasKeys ? "h-96" : "h-80") : "h-40";
 
   return (
@@ -177,12 +188,12 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
           게이트웨이에 연결
         </button>
         <span role="status" className="text-m text-text-3" data-testid="key-connect-status">
-          {statusText(status)}
+          {statusText(status, unavailable)}
         </span>
       </div>
-      {problem ? (
+      {vaultFailed || problem ? (
         <p role="alert" className="text-m text-danger">
-          {problem}
+          {vaultFailed ? VAULT_UNAVAILABLE_TEXT : problem}
         </p>
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}

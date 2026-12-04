@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { densityStep, type Density } from "../src/persist/density";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { BASE, CODE, snapshot } from "./order-window";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -11,7 +12,7 @@ const watchHeadTemplate = (page: Page) =>
   page.getByRole("complementary", { name: "관심종목" }).locator('[aria-hidden="true"][style*="grid-template-columns"]').first().evaluate((el) => (el as HTMLElement).style.gridTemplateColumns);
 
 async function pickDensity(page: Page, target: Density) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill(String(densityStep(target)));
   await page.keyboard.press("Escape");

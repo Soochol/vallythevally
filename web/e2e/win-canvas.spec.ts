@@ -15,7 +15,16 @@ const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${i
 const header = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
 const layoutButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ });
-const overlapChip = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^겹침 \d+, 가지런히$/ });
+
+async function expectOverlaps(page: Page, count: number) {
+  const chip = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^열린 창 \d+/ });
+  await chip.click();
+  const tidy = page.getByRole("dialog", { name: "열린 창", exact: true }).getByRole("button", { name: /^가지런히 놓기/ });
+  if (count > 0) await expect(tidy).toContainText(`겹침 ${count}`);
+  else await expect(tidy).not.toContainText("겹침");
+  await chip.click();
+  await expect(page.getByRole("dialog", { name: "열린 창", exact: true })).toHaveCount(0);
+}
 
 async function runTidy(page: Page) {
   await layoutButton(page).click();
@@ -255,7 +264,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   seedCanvas(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(overlapChip(page)).toHaveText("겹침 1");
+  await expectOverlaps(page, 1);
   await screenshot(page, "overlap");
   await header(page, "cell-0").click({ position: { x: 60, y: 17 } });
   expect(Number(await frame(page, "cell-0").evaluate((el) => el.style.zIndex))).toBeGreaterThan(Number(await frame(page, "cell-1").evaluate((el) => el.style.zIndex)));
@@ -286,7 +295,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   await layoutButton(page).click();
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toContainText("겹침 1");
   await page.getByRole("menuitem", { name: /^가지런히/ }).click();
-  await expect(overlapChip(page)).toHaveCount(0);
+  await expectOverlaps(page, 0);
   const area = await boxOf(stage(page));
   for (const item of await page.locator("[data-canvas-window]").all()) {
     const box = await boxOf(item);
@@ -298,7 +307,7 @@ test("겹친 창을 누르면 앞으로 오고 가지런히·크게 보기와 �
   await screenshot(page, "tidied");
   await drag(page, header(page, "cell-1"), 60, 30);
   await runTidy(page);
-  await expect(overlapChip(page)).toHaveCount(0);
+  await expectOverlaps(page, 0);
 });
 
 test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리며 닫은 차트는 도킹에서도 빠진다", async ({ page, scenario }) => {

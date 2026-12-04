@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { windowId, type WindowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { MAX_TAPE_MATRIX_SYMBOLS, maxFitColumns, priceToneClass } from "./TapeMatrixWindow";
+import { priceToneClass } from "./TapeCard";
 import { appendFromGroup, collectWatchlistEntries, fillFromGroup, groupStockSymbols } from "./TapeGroupMenu";
-import { tapeGridLayout } from "./tapeGridLayout";
+import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
 import {
   DEFAULT_TAPE_MATRIX_SHOW,
+  MAX_TAPE_MATRIX_SYMBOLS,
   normalizeTapeMatrixConfig,
   readLegacyTapeMatrixConfig,
 } from "./tapeMatrixConfig";

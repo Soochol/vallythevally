@@ -4,6 +4,7 @@ import type { FixtureReply } from "./fixtures/scenario";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -317,7 +318,7 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
 
   await expect.poll(measure).toEqual({ height: 22, name: 13, price: 13, rate: 13, traded: 11 });
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("tab", { name: /^일반/ }).click();
   const slider = settings.getByRole("slider", { name: "목록 밀도", exact: true });

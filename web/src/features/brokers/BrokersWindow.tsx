@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -20,7 +20,6 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { pageOfPath } from "../page-rail/pages";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BoardView } from "./BoardView";
-import { DetailTable } from "./DetailTable";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
@@ -61,7 +60,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const replayAt = replayPointed ? replayCursor.at : null;
 
   const [localCursor, setLocalCursor] = useState<UnixSeconds | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
   const [clockTick, setClockTick] = useState(0);
 
   useEffect(() => {
@@ -122,7 +120,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     !replayInProgress
     && (
       !replayPointed
-      || selected !== null
       || localCursor !== null
       || view === "transfer"
       || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
@@ -151,7 +148,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     () => boardAxis(grid.times, Math.floor(nowMs / 1000)),
     [grid.times, nowMs],
   );
-  const selectedTrack = selected === null ? null : (tracks.find((track) => track.code === selected) ?? null);
   const shownTime = replayInProgress || replayLoading ? null : (effectiveCursor ?? grid.times[grid.times.length - 1] ?? null);
   const shownPrice = replayInProgress || replayLoading
     ? null
@@ -211,22 +207,12 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     setBrokersBoardScope(id, boardScope === "all" ? "top" : "all");
   };
 
-  const toggleSelected = useCallback((brokerCode: string) => {
-    setSelected((current) => (current === brokerCode ? null : brokerCode));
-  }, []);
-
   const failed = !replayInProgress && !replayLoading && day.failed;
   const retry = day.retry;
   const showReplayUncollected = replayPointed && !replayLoading && !failed && day.source === "none";
   const showReplayGap = replayPointed && !replayLoading && !failed && day.source !== "none" && activeGap !== null;
   const showEmpty = !replayInProgress && !replayLoading && !showReplayUncollected && !showReplayGap && !failed && day.mode !== "loading" && grid.times.length === 0;
   const showContent = !replayInProgress && !replayLoading && !showReplayUncollected && !showReplayGap && !failed && day.mode !== "loading" && grid.times.length > 0;
-
-  const cycleCards = () => {
-    const index = CARD_OPTIONS.findIndex((option) => option.value === cards);
-    changeCards(CARD_OPTIONS[(index + 1) % CARD_OPTIONS.length]!.value);
-  };
-  const activeCardLabel = CARD_OPTIONS.find((option) => option.value === cards)?.label ?? "복합";
 
   return (
     <div
@@ -243,14 +229,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             <span className="br-cards-seg">
               <Segmented label="카드 모양" options={CARD_OPTIONS} value={cards} onChange={changeCards} />
             </span>
-            <button
-              type="button"
-              className="br-card-cycle"
-              title="카드 모양 전환"
-              onClick={cycleCards}
-            >
-              {activeCardLabel}
-            </button>
           </>
         )}
         <span className="br-now">
@@ -287,22 +265,25 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             mode={cards}
             cursor={displayCursor}
             dimFuture={replayPointed}
-            selected={selected}
-            onSelect={toggleSelected}
             onCursor={setLocalCursor}
           />
-          {selectedTrack !== null && <DetailTable key={selectedTrack.code} track={selectedTrack} bars={bars} cursor={staleDay ? null : syncedCursor} />}
           <div className="br-foot">
-            <span><i className="br-swatch" data-kind="buy" />순매수</span>
-            <span><i className="br-swatch" data-kind="sell" />순매도</span>
+            <span className="br-foot-swatches">
+              <span><i className="br-swatch" data-kind="buy" />순매수</span>
+              <span><i className="br-swatch" data-kind="sell" />순매도</span>
+            </span>
             {top.rest.count > 0 && (
               <>
-                <span className="br-foot-rest" data-testid="broker-rest-summary">
+                <span
+                  className="br-foot-rest"
+                  data-testid="broker-rest-summary"
+                  title={`기타 ${top.rest.count}곳 · 순 ${signedQuantity(top.rest.net)} · 매수 ${top.rest.buyers} · 매도 ${top.rest.sellers}`}
+                >
                   기타 {top.rest.count}곳
                   <b data-tone={signedTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</b>
                   <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
                 </span>
-                <span className="br-foot-rest" data-testid="broker-top-share">
+                <span className="br-foot-rest br-foot-top" data-testid="broker-top-share">
                   상위 {TOP_BROKER_LIMIT} 집중 <b>{formatBrokerShare(topConcentration)}</b>
                 </span>
                 <button

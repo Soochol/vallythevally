@@ -25,7 +25,7 @@ import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf, newId } from "./drawer";
 import { fetchBacktestCandidates, fetchBacktestVerdict, runBacktest } from "../../api/backtest";
-import { ApiRequestError } from "../../api/http";
+import { failureText } from "./failureText";
 import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
 import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun } from "./runs";
 import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip, type CandidatesState } from "./VerdictPanel";
@@ -519,7 +519,7 @@ export function BacktestPage() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        const message = error instanceof ApiRequestError ? error.message : "판정을 계산하지 못했습니다";
+        const message = failureText(error, "판정을 계산하지 못했습니다");
         setVerdictFetch({ source: verdictSource, generation: verdictGeneration, state: { status: "error", message } });
       });
     return () => controller.abort();
@@ -551,7 +551,7 @@ export function BacktestPage() {
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        const message = error instanceof ApiRequestError ? error.message : "최근 진입 후보를 불러오지 못했습니다";
+        const message = failureText(error, "최근 진입 후보를 불러오지 못했습니다");
         setCandidatesFetch({ source: targetSource, generation, state: { status: "error", message } });
       });
   };

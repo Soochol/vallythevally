@@ -258,6 +258,10 @@ impl ApiFailure {
         }
     }
 
+    pub(crate) fn busy(message: impl Into<String>, retry_at: KstTime) -> Self {
+        ApiFailure { reason: Some(api::ApiErrorReason::RateLimited), retry_at: Some(retry_at), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, message) }
+    }
+
     pub(crate) fn message(&self) -> &str {
         &self.message
     }

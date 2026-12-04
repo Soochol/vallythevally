@@ -12,7 +12,12 @@ import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope 
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../features/index-intraday/series";
 import { isRanking } from "../features/ranking/rankingShape";
 import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
-import { isTapeMatrixDraftFields, restoreTapeMatrixFields } from "../features/tape-matrix/tapeMatrixConfig";
+import {
+  hasStoredTapeMatrixFields,
+  isTapeMatrixDraftFields,
+  restoreTapeMatrixFields,
+  takeLegacyTapeMatrixConfig,
+} from "../features/tape-matrix/tapeMatrixConfig";
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
@@ -256,8 +261,10 @@ function restoreWindow(raw: LayoutWindow): WindowState {
       const view = normalizeInvestorView(raw.view);
       return { ...base, kind: raw.kind, ...(view ? { view } : {}) };
     }
-    case "tape_matrix":
-      return { ...base, kind: raw.kind, ...restoreTapeMatrixFields(raw) };
+    case "tape_matrix": {
+      const fields = hasStoredTapeMatrixFields(raw) ? raw : (takeLegacyTapeMatrixConfig(base.id) ?? raw);
+      return { ...base, kind: raw.kind, ...restoreTapeMatrixFields(fields) };
+    }
     case "indicators":
     case "scanner":
     case "themes":

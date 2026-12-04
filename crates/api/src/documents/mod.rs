@@ -73,6 +73,9 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     if let (DocumentKind::SimilarPatterns, Mutation::Put { body, .. }) = (kind, &mutation) {
         verified_similar_pattern(body)?;
     }
+    if let (DocumentKind::Strategies, Mutation::Put { body, .. }) = (kind, &mutation) {
+        server::shared_reads::check_strategy_document(id, body).map_err(ApiError::invalid_request_message)?;
+    }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),

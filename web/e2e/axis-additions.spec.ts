@@ -19,6 +19,7 @@ function installPaintCounter() {
 }
 
 type BarShape = (daysAgo: number) => { price: number; volume: number };
+const DEFAULT_PLOTTED_SERIES: Record<string, number> = { D: 7, Y: 3 };
 const DEFAULT_SHAPE: BarShape = (daysAgo) => ({ price: 190500 - daysAgo * 100, volume: 1000000 });
 
 async function open(page: Page, scenario: Scenario, period = "D", shape: BarShape = DEFAULT_SHAPE) {
@@ -38,7 +39,7 @@ async function open(page: Page, scenario: Scenario, period = "D", shape: BarShap
   if (period === "Y") new FinancialFixture(scenario);
   await page.goto(`/?symbol=005930&period=${period}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect.poll(() => plotted(page)).toBe(2);
+  await expect.poll(() => plotted(page)).toBe(DEFAULT_PLOTTED_SERIES[period]);
   return errors;
 }
 

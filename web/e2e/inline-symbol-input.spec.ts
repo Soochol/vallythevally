@@ -130,10 +130,10 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
       "cell-1": { x: 0.25, y: 0.0, w: 0.24, h: 0.49 },
       book: { x: 0.5, y: 0.0, w: 0.24, h: 0.49 },
       order: { x: 0.75, y: 0.0, w: 0.25, h: 0.49 },
-      trades: { x: 0.0, y: 0.51, w: 0.24, h: 0.49 },
-      program: { x: 0.25, y: 0.51, w: 0.24, h: 0.49 },
-      brokers: { x: 0.5, y: 0.51, w: 0.24, h: 0.49 },
-      premarket: { x: 0.75, y: 0.51, w: 0.25, h: 0.49 },
+      brokers: { x: 0.0, y: 0.51, w: 0.34, h: 0.49 },
+      trades: { x: 0.35, y: 0.51, w: 0.16, h: 0.49 },
+      program: { x: 0.52, y: 0.51, w: 0.15, h: 0.49 },
+      premarket: { x: 0.68, y: 0.51, w: 0.32, h: 0.49 },
     },
   );
 
@@ -415,7 +415,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   });
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
-    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: [], groups: [{ id: "g1", name: "관찰", symbols: [] }] } : list)),
+    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: [], groups: [{ id: "g1", name: "관찰", symbols: [] }, { id: "g2", name: "보조", symbols: [] }] } : list)),
     revision: lists.revision + 1,
   });
 

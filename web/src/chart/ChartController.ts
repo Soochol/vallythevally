@@ -296,6 +296,7 @@ export class ChartController {
   private pendingKeep: PeriodKeepAnchor | null = null;
   private settlingKeep = false;
   private pendingEnd: UnixSeconds | null = null;
+  private fittedEnd: UnixSeconds | null = null;
   private dayCutoffState: DayCutoffState = LIVE_DAY_CUTOFF;
   private rawFinancials: { readonly page: FinancialsPage | null; readonly message?: string } | null = null;
   private readonly fineBars: FineBars;
@@ -1351,7 +1352,7 @@ export class ChartController {
       this.pendingScroll,
       change,
       this.bars,
-      refit ? () => this.fitInitialRange() : null,
+      refit ? () => this.refitInitialRange() : null,
     ));
   }
 
@@ -1899,7 +1900,12 @@ export class ChartController {
     }
   }
 
+  private refitInitialRange(): IRange<number> | null {
+    return this.fittedEnd === null ? this.fitInitialRange() : this.fitRangeEndingAt(this.fittedEnd);
+  }
+
   private fitInitialRange(): IRange<number> | null {
+    this.fittedEnd = null;
     return this.initialRange.fit({ bars: this.bars, period: this.period(), visibleBars: this.view?.settings.visibleBars ?? null, narrow: this.narrow, rightOffset: this.rightOffset() });
   }
 
@@ -2660,18 +2666,23 @@ export class ChartController {
     this.flushPendingEnd();
   }
 
-  private flushPendingEnd(): void {
-    const endT = this.pendingEnd;
-    if (endT === null || this.disposed || this.el.clientWidth === 0 || this.el.clientHeight === 0) return;
-    this.pendingEnd = null;
+  private fitRangeEndingAt(endT: UnixSeconds): IRange<number> | null {
     const shown = barIndexAfter(this.bars, endT);
-    this.initialRange.fit({
+    this.fittedEnd = endT;
+    return this.initialRange.fit({
       bars: shown === -1 ? this.bars : this.bars.slice(0, shown),
       period: this.period(),
       visibleBars: this.view?.settings.visibleBars ?? null,
       narrow: this.narrow,
       rightOffset: shown === -1 ? this.rightOffset() : 0,
     });
+  }
+
+  private flushPendingEnd(): void {
+    const endT = this.pendingEnd;
+    if (endT === null || this.disposed || this.el.clientWidth === 0 || this.el.clientHeight === 0) return;
+    this.pendingEnd = null;
+    this.fitRangeEndingAt(endT);
     if (this.isPastView()) this.renderBadge();
   }
 

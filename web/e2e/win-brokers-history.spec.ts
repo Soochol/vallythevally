@@ -194,10 +194,6 @@ test("날짜 이동과 동기화 버튼이 없고 상단 호가 복기로 분봉
   await page.mouse.move(8, 8);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+5,000");
 
-  await card(page, "키움").click();
-  await expect(window_(page).getByTestId("broker-detail-row")).toHaveCount(1);
-  await expect(window_(page).getByTestId("broker-detail-row").first()).toContainText("09:30:00");
-
   await exploreToolbar(page).getByTestId("explore-replay-exit").click();
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+100");
@@ -255,15 +251,11 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
   expect(counts.past).toBe(1);
 });
 
-test("커서 시각의 가격이 머리와 건별 표에 보인다", async ({ page, scenario }) => {
+test("커서 시각의 가격이 머리에 보인다", async ({ page, scenario }) => {
   minuteBars(scenario);
   collected(scenario, (after) => (after === null ? FLOW : day({ source: "flow", cursor: "f:1:2", reset: false })));
   await openBrokers(page, scenario);
   await expect(window_(page).getByTestId("brokers-price")).toHaveText("71,300");
-  await card(page, "키움").click();
-  await page.mouse.move(5, 5);
-  await expect(window_(page).getByTestId("broker-detail-row").first()).toContainText("71,300");
-  await expect(window_(page).getByTestId("broker-detail")).toContainText("추정가격");
 });
 
 test("끊긴 구간은 카드마다 빗금으로 보인다", async ({ page, scenario }) => {

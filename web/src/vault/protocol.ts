@@ -52,6 +52,7 @@ export type VaultReply =
   | { readonly type: "ready"; readonly status: VaultStatus }
   | { readonly type: "changed"; readonly reason: VaultChangeReason; readonly status: VaultStatus }
   | { readonly type: "prompt"; readonly open: boolean }
+  | { readonly type: "unavailable" }
   | { readonly type: "result"; readonly id: number; readonly status: VaultStatus }
   | { readonly type: "leased"; readonly id: number; readonly envelope: string; readonly expiresAt: number; readonly status: VaultStatus }
   | { readonly type: "sync_sealed"; readonly id: number; readonly blob: VaultBlob; readonly status: VaultStatus }

@@ -17,7 +17,6 @@ describe("거래원 분석 옵션 영속화", () => {
       transferMode: "gross",
       transferShowOther: false,
       transferRangePreset: "last10",
-      transferDetailsOpen: true,
       replayView: "board",
       replayCards: "both",
     };
@@ -32,10 +31,10 @@ describe("거래원 분석 옵션 영속화", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const legacy = {
       transferLevel: "group",
+      transferDetailsOpen: true,
       transferMode: "gross",
       transferShowOther: false,
       transferRangePreset: "last10",
-      transferDetailsOpen: true,
       chartSync: true,
       replayView: "board",
       replayCards: "both",
@@ -44,7 +43,6 @@ describe("거래원 분석 옵션 영속화", () => {
       transferMode: "gross",
       transferShowOther: false,
       transferRangePreset: "last10",
-      transferDetailsOpen: true,
       replayView: "board",
       replayCards: "both",
     };
@@ -56,6 +54,7 @@ describe("거래원 분석 옵션 영속화", () => {
     expect(saved.brokers).toEqual(expected);
     expect(saved.brokers).not.toHaveProperty("transferLevel");
     expect(saved.brokers).not.toHaveProperty("chartSync");
+    expect(saved.brokers).not.toHaveProperty("transferDetailsOpen");
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -69,7 +68,6 @@ describe("거래원 분석 옵션 영속화", () => {
         transferMode: "gross",
         transferShowOther: "no",
         transferRangePreset: "peak",
-        transferDetailsOpen: 1,
         chartSync: true,
         replayView: "invalid",
         replayCards: "bars",
@@ -78,7 +76,6 @@ describe("거래원 분석 옵션 영속화", () => {
       transferMode: "gross",
       transferShowOther: true,
       transferRangePreset: "peak",
-      transferDetailsOpen: false,
       replayView: "transfer",
       replayCards: "bars",
     });
@@ -113,7 +110,6 @@ describe("거래원 분석 옵션 영속화", () => {
       transferMode: "gross",
       transferShowOther: false,
       transferRangePreset: "peak",
-      transferDetailsOpen: true,
       replayView: "list",
       replayCards: "bars",
     });
@@ -122,7 +118,6 @@ describe("거래원 분석 옵션 영속화", () => {
       transferMode: "gross",
       transferShowOther: false,
       transferRangePreset: "peak",
-      transferDetailsOpen: true,
       replayView: "list",
       replayCards: "bars",
     });

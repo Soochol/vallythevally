@@ -17,6 +17,7 @@ import { NO_ORDER_ENTRIES, parseOrderEntries, type OrderEntries } from "../featu
 import { DEFAULT_ORDER_SETTINGS, parseOrderSettings, type OrderSettings } from "../features/order/orderSettings";
 import { DEFAULT_TRADE_HIGHLIGHT, parseTradeHighlight, type TradeHighlight } from "../features/trades/highlight";
 import { isMinAmountKey, type MinAmountKey } from "../features/trades/tape";
+import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
 
 export type Theme = UiState["theme"];
 
@@ -52,6 +53,7 @@ export interface UiPrefs {
   tradesMinAmount: MinAmountKey;
   keepDateOnPeriodChange: boolean;
   crosshairSync: CrosshairSyncPref;
+  profile: ProfilePrefs;
 }
 
 export type UiExtra = Record<string, unknown>;
@@ -87,6 +89,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   tradesMinAmount: "all",
   keepDateOnPeriodChange: false,
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
+  profile: NO_PROFILE,
 };
 
 const isCrosshairScope = (x: unknown): x is CrosshairScope => x === "all" || x === "symbol" || x === "link";
@@ -106,7 +109,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -139,6 +142,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     tradesMinAmount: pick("tradesMinAmount", tradesMinAmount, isMinAmountKey, DEFAULT_UI_PREFS.tradesMinAmount, true),
     keepDateOnPeriodChange: pick("keepDateOnPeriodChange", keepDateOnPeriodChange, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.keepDateOnPeriodChange, true),
     crosshairSync: pick("crosshairSync", crosshairSync, isCrosshairSyncPref, DEFAULT_CROSSHAIR_SYNC, true),
+    profile: parseProfilePrefs(profile),
     lastMinute: pick("lastMinute", lastMinute, (x): x is MinutePeriod => typeof x === "string" && isMinutePeriod(x), DEFAULT_UI_PREFS.lastMinute, true),
     collapsedWatchGroups: [...new Set(pick("collapsedWatchGroups", collapsedWatchGroups, isStringArray, [], true))],
   };

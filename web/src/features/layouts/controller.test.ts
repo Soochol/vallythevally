@@ -414,7 +414,7 @@ test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 �
     },
     list: async () => [
       { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
-      { id: "preset-default-copy", name: "기본 2", updatedAt: 100 },
+      ...(created.length > 0 ? [{ id: "preset-default-copy", name: "기본 2", updatedAt: 100 }] : []),
     ],
   });
 
@@ -442,11 +442,33 @@ test("createFromPreset은 같은 이름의 레이아웃이 있으면 숫자를 �
     },
     list: async () => [
       { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
-      { id: "preset-default-2", name: "기본 2", updatedAt: 100 },
+      ...(created.length > 0 ? [{ id: "preset-default-2", name: "기본 2", updatedAt: 100 }] : []),
     ],
   });
 
   await commands.createFromPreset("default");
 
+  expect(created[0]?.name).toBe("기본 2");
+});
+
+test("createFromPreset은 현재 레이아웃의 대기 중 저장이 끝난 뒤 목록을 읽어 이름을 정한다", async () => {
+  const created: LayoutInput[] = [];
+  useLayoutsStore.setState({ phase: "ready", layouts: [] });
+  const commands = setup({
+    uuid: () => "preset-default-copy",
+    put: async (value) => {
+      created.push(value);
+      return { ...value, updatedAt: 100 };
+    },
+    list: async () => [
+      ...(sent.length > 0 ? [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] : []),
+      ...created.map((value) => ({ id: value.id, name: value.name, updatedAt: 100 })),
+    ],
+  });
+  useLayoutStore.getState().setPeriod(CELL, "W");
+
+  await commands.createFromPreset("default");
+
+  expect(sent.length).toBeGreaterThan(0);
   expect(created[0]?.name).toBe("기본 2");
 });
