@@ -46,6 +46,18 @@
 - 같은 실행 주체(공개 리스너는 계정, 운영자 리스너는 `session`, 없으면 운영자 하나)의 새 요청은 이전 실행을 멈추고 그 뒤에 돈다. 연결이 끊긴 요청도 멈춘다. 멈춘 실행과 한도로 멈춘 실행은 캐시에 넣지 않는다.
 - 실행 한 건의 시간 한도는 10초다. 넘으면 그 실행만 멈춘다.
 
+## 판정 `POST /api/backtest/verdict`
+
+전략의 표본 밖 유지력, 비용 2배 내성, 파라미터 둘레 지형을 한 번에 낸다.
+
+- 요청: `BacktestRequest`(`source`, `params`, `session`). 실행 자리·시간 한도(10초)·멈춤 규칙·공개 리스너 관문은 `/api/backtest/run`과 같다. 코드 오류·분봉 전략·구간 분할 불가(`holdout` 기준일이 기간 밖이거나 봉이 2개 미만)는 400 `bad_request`다.
+- 응답 `BacktestVerdict`:
+  - `splitDay`: 봉인 구간이 시작하는 날짜(`YYYY-MM-DD`). 코드의 `holdout(pct)` 또는 `holdout(from="YYYY-MM-DD")`를 따르며, 생략하면 마지막 30%(봉 수 기준)를 쓴다.
+  - `inSample`, `outOfSample`: 같은 `Simulation`을 `splitDay` 앞·뒤로 잘라 추가 시뮬레이션 없이 낸 `BacktestMetrics`.
+  - `stressed`: 같은 신호를 재사용해 수수료와 슬리피지를 2배로 올려 한 번 더 시뮬레이션한 `BacktestMetrics`.
+  - `neighbors`: 앞의 `param` 한두 개의 현재 값 둘레 칸(`dx`, `dy` ∈ `{-1, 0, 1}`, `(0, 0)` 제외, 최대 8칸)을 `SWEEP_BATCH = 4` 묶음으로 돌려 낸 검증 구간(`inSample`) 지표 배열(`BacktestNeighbor { dx, dy, inSample }`).
+- 최근 실행 캐시에 신호와 시뮬레이션을 함께 두어(최대 2건) `/run` 직후 `/verdict`가 신호를 재사용한다. 판정 결과 자체도 `(정규 표현 SHA-256, 세대)`로 64건까지 캐시한다.
+
 ## 타점 `POST /api/backtest/trace`
 
 거래 내역의 한 줄을 누르면 화면이 그 종목의 봉과 `plot` 계열을 받아 타점 차트를 그린다.

@@ -1,3 +1,5 @@
+use std::borrow::Borrow;
+
 use script::program::Every;
 
 use crate::input::{Date, PriceBars};
@@ -98,9 +100,9 @@ enum Event {
     Part(usize),
 }
 
-pub struct Market<B> {
+pub struct Market<B, S = Signals> {
     pub bars: B,
-    pub signals: Signals,
+    pub signals: S,
 }
 
 struct Book<'r> {
@@ -297,16 +299,16 @@ pub fn outside_continuous_session(date: Date) -> bool {
     minute != 0 && (minute < REGULAR_OPEN || (CLOSING_AUCTION..CLOSING_PRINT).contains(&minute) || minute > CLOSING_PRINT)
 }
 
-fn open_for_fills<B: PriceBars>(calendar: &[Date], market: &Market<B>, i: usize) -> bool {
+fn open_for_fills<B: PriceBars, S>(calendar: &[Date], market: &Market<B, S>, i: usize) -> bool {
     let date = calendar[market.bars.days()[i] as usize];
     !outside_continuous_session(date) && !market.bars.blocked(i)
 }
 
-fn entry_buckets<B: PriceBars>(calendar: &[Date], markets: &[Market<B>], first: usize, last: usize, halted: bool) -> Vec<Vec<(usize, usize)>> {
+fn entry_buckets<B: PriceBars, S: Borrow<Signals>>(calendar: &[Date], markets: &[Market<B, S>], first: usize, last: usize, halted: bool) -> Vec<Vec<(usize, usize)>> {
     let mut buckets: Vec<Vec<(usize, usize)>> = vec![Vec::new(); last.saturating_sub(first)];
     for (s, market) in markets.iter().enumerate() {
         let days = market.bars.days();
-        for (i, signal) in market.signals.entry.iter().enumerate() {
+        for (i, signal) in market.signals.borrow().entry.iter().enumerate() {
             if !*signal {
                 continue;
             }
@@ -320,7 +322,7 @@ fn entry_buckets<B: PriceBars>(calendar: &[Date], markets: &[Market<B>], first: 
     buckets
 }
 
-pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: &[Market<B>], should_stop: &dyn Fn() -> bool) -> Option<Simulation> {
+pub(crate) fn simulate<B: PriceBars, S: Borrow<Signals>>(rules: &Rules, calendar: &[Date], markets: &[Market<B, S>], should_stop: &dyn Fn() -> bool) -> Option<Simulation> {
     let first = rules.start.map_or(0, |start| calendar.partition_point(|d| *d < start));
     let last = rules.end.map_or(calendar.len(), |end| calendar.partition_point(|d| d.day_only() <= end)).max(first);
     let fills = rules.fills;
@@ -390,14 +392,14 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
         let rebalancing = rules.rebalance.is_none() || (day > first && ends[day - 1]);
         let free = rules.max_positions.saturating_sub(positions.len());
         let mut candidates: Vec<(usize, usize)> = if free == 0 || !rebalancing { Vec::new() } else { buckets[day - first].iter().copied().filter(|&(s, i)| !held[s] && !exited[s] && locked(s, i, date) != Some(Lock::Up)).collect() };
-        let rank = |&(s, i): &(usize, usize)| markets[s].signals.rank.as_ref().map_or(0.0, |r| if r[i - 1].is_nan() { f64::NEG_INFINITY } else { r[i - 1] });
+        let rank = |&(s, i): &(usize, usize)| markets[s].signals.borrow().rank.as_ref().map_or(0.0, |r| if r[i - 1].is_nan() { f64::NEG_INFINITY } else { r[i - 1] });
         candidates.sort_by(|a, b| rank(b).total_cmp(&rank(a)).then_with(|| markets[a.0].bars.code().cmp(markets[b.0].bars.code())));
         for (s, i) in candidates {
             if positions.len() >= rules.max_positions {
                 break;
             }
             let stock = &markets[s].bars;
-            let sized = markets[s].signals.sizing.as_ref().map_or(f64::NAN, |v| v[i - 1]);
+            let sized = markets[s].signals.borrow().sizing.as_ref().map_or(f64::NAN, |v| v[i - 1]);
             let order = match rules.size {
                 Size::Equal => Order::Budget(equity / rules.max_positions as f64),
                 Size::Fraction(f) => Order::Budget(equity * f),
@@ -430,6 +432,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
         for position in &mut positions {
             let Some(i) = bar_today(position) else { continue };
             let market = &markets[position.stock];
+            let sig = market.signals.borrow();
             position.peak = position.peak.max(market.bars.high(i));
             if position.entry > 0.0 {
                 position.favorable = position.favorable.max(market.bars.high(i) / position.entry - 1.0);
@@ -439,19 +442,19 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             position.last_close = market.bars.close(i);
             position.next = i + 1;
             if position.pending.is_none()
-                && let Some(exit) = market.signals.exits.iter().find(|e| e.when[i])
+                && let Some(exit) = sig.exits.iter().find(|e| e.when[i])
             {
                 position.pending = Some(ExitReason::Signal(exit.label.clone()));
             }
             if position.pending.is_none() && rules.time_stop.is_some_and(|n| position.bars_held >= n) {
                 position.pending = Some(ExitReason::TimeStop);
             }
-            if position.pending.is_none() && ends[day] && market.signals.hold.as_ref().is_some_and(|h| !h[i]) {
+            if position.pending.is_none() && ends[day] && sig.hold.as_ref().is_some_and(|h| !h[i]) {
                 position.pending = Some(ExitReason::Rebalance);
             }
             if position.pending.is_none()
                 && rules.add.is_some_and(|add| position.adds < add.max_adds)
-                && market.signals.add.as_ref().is_some_and(|a| a[i])
+                && sig.add.as_ref().is_some_and(|a| a[i])
             {
                 position.pending_add = true;
             }

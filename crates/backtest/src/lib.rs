@@ -13,7 +13,7 @@ pub use input::{Date, InputError, PriceBars, Stock};
 pub use benchmark::{BenchmarkMetrics, BenchmarkReport};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
-pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
+pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Holdout, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
 pub use tick::Board;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +66,13 @@ pub fn ghost_rules(rules: &Rules) -> Rules {
     Rules { costs: Costs::NONE, fills: Fills::NONE, ..rules.clone() }
 }
 
+pub fn stressed_rules(rules: &Rules) -> Rules {
+    Rules {
+        costs: Costs { commission: rules.costs.commission * 2.0, slippage: rules.costs.slippage * 2.0, tax: rules.costs.tax },
+        ..rules.clone()
+    }
+}
+
 fn report(simulation: Simulation, rules: &Rules) -> Report {
     let drawdown = metrics::drawdown(&simulation.equity);
     let monthly = metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
@@ -73,17 +80,29 @@ fn report(simulation: Simulation, rules: &Rules) -> Report {
     Report { simulation, drawdown, metrics, monthly }
 }
 
-pub fn simulate_with_ghost<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<(Report, Simulation), BacktestError> {
+pub fn simulate_with_ghost<B: PriceBars, S: std::borrow::Borrow<Signals>>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B, S>>, should_stop: &dyn Fn() -> bool) -> Result<(Report, Simulation), BacktestError> {
+    simulate_with_ghost_in_place(rules, calendar, &mut markets, should_stop)
+}
+
+pub fn simulate_with_ghost_in_place<B: PriceBars, S: std::borrow::Borrow<Signals>>(rules: &Rules, calendar: &[Date], markets: &mut [Market<B, S>], should_stop: &dyn Fn() -> bool) -> Result<(Report, Simulation), BacktestError> {
     input::validate_calendar(calendar).map_err(BacktestError::Input)?;
     markets.sort_by(|a, b| a.bars.code().cmp(b.bars.code()));
-    let ghost = sim::simulate(&ghost_rules(rules), calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
-    let simulation = sim::simulate(rules, calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
+    let ghost = sim::simulate(&ghost_rules(rules), calendar, markets, should_stop).ok_or(BacktestError::Stopped)?;
+    let simulation = sim::simulate(rules, calendar, markets, should_stop).ok_or(BacktestError::Stopped)?;
     Ok((report(simulation, rules), ghost))
 }
 
-pub fn simulate_markets<B: PriceBars>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B>>, should_stop: &dyn Fn() -> bool) -> Result<Report, BacktestError> {
+pub fn simulate_markets<B: PriceBars, S: std::borrow::Borrow<Signals>>(rules: &Rules, calendar: &[Date], mut markets: Vec<Market<B, S>>, should_stop: &dyn Fn() -> bool) -> Result<Report, BacktestError> {
+    simulate_in_place(rules, calendar, &mut markets, should_stop)
+}
+
+pub fn simulate_in_place<B: PriceBars, S: std::borrow::Borrow<Signals>>(rules: &Rules, calendar: &[Date], markets: &mut [Market<B, S>], should_stop: &dyn Fn() -> bool) -> Result<Report, BacktestError> {
+    let simulation = simulate_raw(rules, calendar, markets, should_stop)?;
+    Ok(report(simulation, rules))
+}
+
+pub fn simulate_raw<B: PriceBars, S: std::borrow::Borrow<Signals>>(rules: &Rules, calendar: &[Date], markets: &mut [Market<B, S>], should_stop: &dyn Fn() -> bool) -> Result<Simulation, BacktestError> {
     input::validate_calendar(calendar).map_err(BacktestError::Input)?;
     markets.sort_by(|a, b| a.bars.code().cmp(b.bars.code()));
-    let simulation = sim::simulate(rules, calendar, &markets, should_stop).ok_or(BacktestError::Stopped)?;
-    Ok(report(simulation, rules))
+    sim::simulate(rules, calendar, markets, should_stop).ok_or(BacktestError::Stopped)
 }

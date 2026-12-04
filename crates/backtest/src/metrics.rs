@@ -282,6 +282,28 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64, dep
     }
 }
 
+pub fn segment(simulation: &Simulation, capital: f64, periods_per_year: f64, from: Option<Date>, to: Option<Date>) -> Metrics {
+    let start = from.map_or(0, |f| simulation.dates.partition_point(|d| *d < f));
+    let end = to.map_or(simulation.dates.len(), |t| simulation.dates.partition_point(|d| *d < t)).max(start);
+    let seg_capital = if start == 0 { capital } else { simulation.equity[start - 1] };
+    let trades: Vec<Trade> = simulation
+        .trades
+        .iter()
+        .filter(|t| from.is_none_or(|f| t.entry_date >= f) && to.is_none_or(|end_d| t.entry_date < end_d))
+        .cloned()
+        .collect();
+    let sliced = Simulation {
+        dates: simulation.dates[start..end].to_vec(),
+        equity: simulation.equity[start..end].to_vec(),
+        cash: simulation.cash[start..end].to_vec(),
+        holdings: simulation.holdings[start..end].to_vec(),
+        trades,
+    };
+    let depth = drawdown(&sliced.equity);
+    let months = monthly(&sliced.dates, &sliced.equity, seg_capital);
+    metrics(&sliced, seg_capital, periods_per_year, &depth, &months)
+}
+
 pub fn monthly(dates: &[Date], equity: &[f64], capital: f64) -> Vec<MonthlyReturn> {
     let mut out: Vec<MonthlyReturn> = Vec::new();
     let mut base = capital;

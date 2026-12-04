@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::program::{Action, Period, Program, Sizing};
+use crate::program::{Action, Holdout, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -280,6 +280,8 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 };
                 format!("리밸런싱: {every} 마지막 봉에 {}이 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.", phrases.phrase(*hold))
             }
+            Action::Holdout(Holdout::Percent(pct)) => format!("표본 밖 검증: 마지막 {}% 구간을 봉인한다.", value(*pct)),
+            Action::Holdout(Holdout::From(from)) => format!("표본 밖 검증: {from}부터 봉인한다."),
             Action::Universe { markets, exclude, filter } => {
                 let markets = markets.iter().map(|m| if m == "kospi" { "코스피" } else { "코스닥" }).collect::<Vec<_>>().join("·");
                 let excluded = if exclude.is_empty() { String::new() } else { format!(", {} 제외", exclude.join("·")) };

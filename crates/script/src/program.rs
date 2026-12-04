@@ -129,6 +129,12 @@ impl Benchmark {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Holdout {
+    Percent(ExprId),
+    From(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Strategy { name: String, period: Period, start: Option<String>, end: Option<String>, capital: ExprId, benchmark: Option<Benchmark> },
@@ -144,6 +150,7 @@ pub enum Action {
     AddPosition { when: ExprId, size: ExprId, max_adds: ExprId },
     Rebalance { every: Every, hold: ExprId },
     Fills { volume_share: ExprId, price_limits: ExprId, halted: ExprId, tick: ExprId },
+    Holdout(Holdout),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -177,6 +184,8 @@ impl Action {
             Action::AddPosition { when, size, max_adds } => vec![*when, *size, *max_adds],
             Action::Rebalance { hold, .. } => vec![*hold],
             Action::Fills { volume_share, price_limits, halted, tick } => vec![*volume_share, *price_limits, *halted, *tick],
+            Action::Holdout(Holdout::Percent(pct)) => vec![*pct],
+            Action::Holdout(Holdout::From(_)) => Vec::new(),
         }
     }
 }

@@ -1,3 +1,6 @@
+#[path = "backtest_verdict.rs"]
+pub mod verdict;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,6 +32,7 @@ pub const BODY_LIMIT: usize = 2 * setup::JSON_LIMIT + 16 * 1024;
 pub const CONCURRENT_RUNS: usize = 2;
 pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 pub const CACHED_RESULTS: usize = 64;
+pub const RECENT_SIGNALS: usize = 2;
 pub const TRADES_SHOWN: usize = 500;
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -289,9 +293,16 @@ pub struct BacktestTrade {
 
 type Key = ([u8; 32], u64);
 
+pub(crate) struct CachedRun {
+    pub(crate) simulation: backtest::Simulation,
+    pub(crate) signals: Vec<(usize, backtest::Signals)>,
+}
+
 pub struct BacktestService {
     pub(crate) permits: tokio::sync::Semaphore,
     cache: LruCache<Key, Arc<BacktestResult>>,
+    recent: LruCache<Key, Arc<CachedRun>>,
+    verdicts: LruCache<Key, Arc<verdict::BacktestVerdict>>,
     lanes: OwnerLanes,
     pub(crate) sweeps: Mutex<HashMap<String, Arc<AtomicBool>>>,
     time_limit: Duration,
@@ -305,11 +316,24 @@ impl Default for BacktestService {
 
 impl BacktestService {
     pub fn new(concurrent: usize, time_limit: Duration) -> Self {
-        BacktestService { permits: tokio::sync::Semaphore::new(concurrent.max(1)), cache: LruCache::new(CACHED_RESULTS), lanes: OwnerLanes::new(MAX_IDLE_LANES), sweeps: Mutex::new(HashMap::new()), time_limit }
+        BacktestService {
+            permits: tokio::sync::Semaphore::new(concurrent.max(1)),
+            cache: LruCache::new(CACHED_RESULTS),
+            recent: LruCache::new(RECENT_SIGNALS),
+            verdicts: LruCache::new(CACHED_RESULTS),
+            lanes: OwnerLanes::new(MAX_IDLE_LANES),
+            sweeps: Mutex::new(HashMap::new()),
+            time_limit,
+        }
     }
 
     pub fn cached_count(&self) -> usize {
         self.cache.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recent_count(&self) -> usize {
+        self.recent.len()
     }
 
     #[cfg(test)]
@@ -345,12 +369,56 @@ impl BacktestService {
         }
         let deadline = Instant::now() + self.time_limit;
         let flag = ticket.cancel_flag().clone();
-        let outcome = tokio::task::spawn_blocking(move || compute(&edition, &strategy, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None }))
+        let outcome = tokio::task::spawn_blocking(move || compute_with_cache(&edition, &strategy, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None }))
             .await
             .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 작업이 끝나지 못했습니다: {e}")))?;
-        let result = Arc::new(outcome.map_err(|stop| stopped(stop, self.time_limit))?);
+        let (result, cached_run) = outcome.map_err(|stop| stopped(stop, self.time_limit))?;
+        let result = Arc::new(result);
         self.cache.insert(key, result.clone());
+        self.recent.insert(key, Arc::new(cached_run));
         Ok(BacktestResponse::Done { result, cached: false, source })
+    }
+
+    pub async fn verdict(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<Arc<verdict::BacktestVerdict>, ApiFailure> {
+        let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+        let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
+        let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+        refuse_minute(&strategy)?;
+        let key = (fingerprint(&strategy), edition.generation());
+        if let Some(cached) = self.verdicts.get(&key) {
+            return Ok(cached);
+        }
+        let ticket = self.lanes.enter(owner);
+        let _turn = ticket.wait_turn().await;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
+        if let Some(cached) = self.verdicts.get(&key) {
+            return Ok(cached);
+        }
+        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "백테스트 판정 실행 자리를 얻지 못했습니다"))?;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
+        let deadline = Instant::now() + self.time_limit;
+        let flag = ticket.cancel_flag().clone();
+        let recent = self.recent.get(&key);
+        let outcome = tokio::task::spawn_blocking(move || {
+            verdict::compute(&edition, &strategy, recent.as_deref(), &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })
+        })
+        .await
+        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 판정 작업이 끝나지 못했습니다: {e}")))?;
+        let (computed, fresh_run) = match outcome {
+            Ok(pair) => pair,
+            Err(verdict::VerdictError::Stopped(stop)) => return Err(stopped(stop, self.time_limit)),
+            Err(verdict::VerdictError::Unsplittable) => return Err(ApiFailure::bad_request("표본 안·밖 구간을 나눌 수 없습니다. `holdout(...)` 기준일이나 기간을 확인하세요")),
+        };
+        if let Some(run) = fresh_run {
+            self.recent.insert(key, Arc::new(run));
+        }
+        let computed = Arc::new(computed);
+        self.verdicts.insert(key, computed.clone());
+        Ok(computed)
     }
 }
 
@@ -468,6 +536,10 @@ pub(crate) fn columns(bars: &PeriodBars, range: std::ops::Range<usize>) -> Colum
 }
 
 pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestResult, Stop> {
+    Ok(compute_with_cache(edition, strategy, should_stop)?.0)
+}
+
+fn compute_with_cache(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<(BacktestResult, CachedRun), Stop> {
     let started = Instant::now();
     let series_used = strategy.program().series_used();
     let narrowed = narrowed_rules(edition, strategy.rules(), &series_used);
@@ -483,17 +555,18 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         (s, strategy.signals_in(&prepared.stock(s, &data), &data.frames(), cross))
     })?;
     let (bars, codes, calendar) = (prepared.bars, &prepared.codes, &prepared.calendar);
-    let mut markets = Vec::with_capacity(signals.len());
-    let mut used = Vec::with_capacity(signals.len());
-    for (s, outcome) in signals {
-        let Ok(signals) = outcome else { continue };
-        used.push(s);
-        let range = bars.range(s);
-        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: prepared.sale_taxed[s], board: prepared.boards[s] }, signals });
-    }
+    let kept: Vec<(usize, backtest::Signals)> = signals.into_iter().filter_map(|(s, out)| out.ok().map(|sig| (s, sig))).collect();
+    let used: Vec<usize> = kept.iter().map(|(s, _)| *s).collect();
+    let mut markets: Vec<Market<EditionBars, &backtest::Signals>> = kept
+        .iter()
+        .map(|(s, sig)| {
+            let range = bars.range(*s);
+            Market { bars: EditionBars { code: &codes[*s], days: bars.cells(range.clone()), bars, start: range.start, taxed: prepared.sale_taxed[*s], board: prepared.boards[*s] }, signals: sig }
+        })
+        .collect();
     let stock_count = markets.len() as u32;
     let stop_reason = Mutex::new(None);
-    let report = backtest::simulate_with_ghost(rules, calendar, markets, &|| match should_stop() {
+    let report = backtest::simulate_with_ghost_in_place(rules, calendar, &mut markets, &|| match should_stop() {
         Some(stop) => {
             *locked(&stop_reason) = Some(stop);
             true
@@ -510,10 +583,11 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let closes = crate::backtest_benchmark::index_closes_of(&prepared, rules, &report.simulation);
     let benchmark = crate::backtest_benchmark::benchmark_of(rules, &report.simulation, &picked, &closes);
     let regimes = crate::backtest_benchmark::regimes_of(&prepared, rules, &report.simulation);
+    let simulation = report.simulation.clone();
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark, regimes }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
     result.badges = badges_of(edition, &series_used, rules.fills.tick);
-    Ok(result)
+    Ok((result, CachedRun { simulation, signals: kept }))
 }
 
 struct Curves {
@@ -746,7 +820,21 @@ pub struct BacktestFromScreen {
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/backtest/run", post(run)).route("/api/backtest/trace", post(run_trace)).route("/api/backtest/from-screen", post(from_screen)).route("/api/backtest/sweep", post(crate::backtest_sweep::sweep)).route("/api/backtest/vi", axum::routing::get(crate::backtest_vi::vi))
+    Router::new()
+        .route("/api/backtest/run", post(run))
+        .route("/api/backtest/verdict", post(run_verdict))
+        .route("/api/backtest/trace", post(run_trace))
+        .route("/api/backtest/from-screen", post(from_screen))
+        .route("/api/backtest/sweep", post(crate::backtest_sweep::sweep))
+        .route("/api/backtest/vi", axum::routing::get(crate::backtest_vi::vi))
+}
+
+async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
+    let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 판정 본문").await?;
+    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 백테스트 판정을 실행할 수 있습니다")?;
+    let _ = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let edition = st.screener.current_edition().await?;
+    Ok(Json((*st.backtest.verdict(edition, request, &owner).await?).clone()))
 }
 
 async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFailure> {

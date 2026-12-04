@@ -198,6 +198,7 @@ plot(sma(close, 60), "60일선")
 | `universe(markets="kospi+kosdaq", exclude="etf,spac", where=)` | 대상 종목. `markets`는 `kospi`·`kosdaq`을 `+`로, `exclude`는 종목 종류 `etf` `etn` `spac` `reit` `preferred` `infrastructure` `mutual_fund`를 쉼표로 잇는다. `where`가 참인 봉에서만 사고 그날 횡단면 순위의 후보가 된다. 관리종목·투자경고·거래정지 같은 상태 제외는 오늘 지정 상태라 미래참조이므로 컴파일 오류. `universe`를 쓰지 않으면 거르지 않는다(전 종목) | 한 번 | 14 |
 | `rebalance(every="monthly", hold=)` | `every`는 `"weekly"` `"monthly"` `"quarterly"`. 주기의 마지막 봉 종가에 `hold`가 거짓인 보유 종목을 다음 주기 첫 봉 시가에 판다. 이 코드에서는 새 진입도 주기 첫 봉에만 한다(그 전 봉의 `buy` 신호). 그 밖의 날에는 교체하지 않는다 | 한 번 | 15 |
 | `fills(volume_share=5, price_limits=True, halted=True, tick=True)` | 체결 제약. 사는 수량은 그 봉 거래량의 `volume_share`% 이하. `price_limits`면 상한가에 갇힌 봉(고가 = 저가이고 전 봉 대비 가격제한폭에 닿음)에서 사지 않고, 하한가에 갇힌 봉에서는 팔지 않고 다음 봉으로 넘긴다. 가격제한폭은 2015-06-15부터 30%, 그 전 15%이고 수정주가로 견주므로 권리락 당일을 갇힘으로 보지 않는다. `halted`면 거래량 0 봉에서 체결하지 않는다. `tick`이면 한국장(KRX) 호가단위로 맞춰 체결한다(매수는 올림, 매도와 손절·익절 가격은 내림, 2023-01-25부터 코스피·코스닥 공통 7단계, 이전은 시장별 표). 쓰지 않아도 이 기본값이 적용된다 | 한 번 | 16 |
+| `holdout(pct)` / `holdout(from=)` | 표본 밖 검증 구간을 봉인한다. `holdout(30)`은 마지막 30%(봉 수 기준), `holdout(from="YYYY-MM-DD")`는 그 날짜부터를 봉인 구간으로 나눈다 | 한 번 | 16 |
 | `plot(x, label)` | 타점 차트와 연동 색 차트에 선을 그린다. 최대 16개 | 여러 번 | 7 |
 
 - `buy`가 없는 코드는 오류다.
