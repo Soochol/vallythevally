@@ -10,7 +10,7 @@ import { usePeriodTargetCellId, useSelectionStore } from "../../stores/selection
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../icons";
 import { ArrangeMenu } from "../layouts/ArrangeMenu";
-import { LayoutMenu } from "../layouts/LayoutMenu";
+import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
@@ -73,7 +73,7 @@ export function Topbar() {
         <TopbarClock hidden={replayExpanded} />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <LayoutMenu />
+        <WorkspaceMenu />
         <ArrangeMenu />
         <AddWindowMenu />
       </div>

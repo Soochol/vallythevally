@@ -144,11 +144,10 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await expect(arrangeButton(page).locator(".ui-badge")).toHaveCount(0);
   await pollSaved(() => placement(scenario).canvas).not.toBeNull();
   await layoutButton(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장…", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "새 이름으로 저장", exact: true });
-  await dialog.getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
-  await dialog.getByRole("button", { name: "저장", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+  await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
+  await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(layoutMenu(page)).toBeHidden();
   const copy = scenario.documents.layoutSummaries().find((entry) => entry.name === "복기");
   if (!copy) throw new Error("저장한 복기 레이아웃이 없습니다");
   await pollSaved(() => scenario.documents.layout(copy.id).windows.filter((window) => window.kind === "chart").map((window) => ({ id: window.id, symbol: window.symbol, link: window.link }))).toEqual([
@@ -435,7 +434,6 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   await focusInView(layoutButton(page));
   await page.keyboard.press("Enter");
   await expect(layoutMenu(page).getByRole("menuitemradio").first()).toBeFocused();
-  await page.keyboard.press("Home");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복기");
