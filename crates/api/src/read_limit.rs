@@ -10,6 +10,11 @@ pub const SHARED_READ_BURST: i64 = 150;
 pub const PATTERN_SEARCHES_PER_MIN: i64 = 8;
 pub const PATTERN_SEARCH_BURST: i64 = 4;
 pub const PATTERN_SEARCH_PATH: &str = "/api/patterns/similar";
+pub const BACKTEST_RUNS_PER_MINUTE: i64 = 20;
+pub const BACKTEST_RUN_BURST: i64 = 8;
+pub const BACKTEST_SWEEPS_PER_MINUTE: i64 = 4;
+pub const BACKTEST_SWEEP_BURST: i64 = 2;
+const BACKTEST_RUN_PATHS: [&str; 4] = ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"];
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
 const TOKEN: i64 = 60_000;
 pub const OPERATOR_SYMBOL_READS: [&str; 10] = ["day-summary", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "investor-days", "foreign-holdings"];
@@ -19,12 +24,20 @@ pub enum ReadClass {
     Operator,
     Shared,
     PatternSearch,
+    Backtest,
+    BacktestSweep,
 }
 
 impl ReadClass {
     pub fn of(path: &str) -> ReadClass {
         if path == PATTERN_SEARCH_PATH {
             return ReadClass::PatternSearch;
+        }
+        if BACKTEST_RUN_PATHS.contains(&path) {
+            return ReadClass::Backtest;
+        }
+        if path == "/api/backtest/sweep" {
+            return ReadClass::BacktestSweep;
         }
         let operator_symbol_read = path.strip_prefix("/api/symbols/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, tail)| OPERATOR_SYMBOL_READS.contains(&tail));
         let operator_list = ["/api/bars", "/api/quotes", "/api/kiwoom-themes"].iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
@@ -36,6 +49,8 @@ impl ReadClass {
             ReadClass::Operator => (OPERATOR_READS_PER_SEC * 60, OPERATOR_READ_BURST),
             ReadClass::Shared => (SHARED_READS_PER_SEC * 60, SHARED_READ_BURST),
             ReadClass::PatternSearch => (PATTERN_SEARCHES_PER_MIN, PATTERN_SEARCH_BURST),
+            ReadClass::Backtest => (BACKTEST_RUNS_PER_MINUTE, BACKTEST_RUN_BURST),
+            ReadClass::BacktestSweep => (BACKTEST_SWEEPS_PER_MINUTE, BACKTEST_SWEEP_BURST),
         }
     }
 }
@@ -141,6 +156,35 @@ mod tests {
         }
         assert!(limits.admit(a, ReadClass::Operator, later).is_err());
         assert!(limits.admit(a, ReadClass::Operator, later - 10_000).is_err(), "시계가 뒤로 가도 채우지 않는다");
+    }
+
+    #[test]
+    fn backtest_paths_have_their_own_slow_buckets_and_the_rest_of_the_backtest_tree_stays_shared() {
+        for path in ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"] {
+            assert_eq!(ReadClass::of(path), ReadClass::Backtest, "{path}");
+        }
+        assert_eq!(ReadClass::of("/api/backtest/sweep"), ReadClass::BacktestSweep);
+        for path in ["/api/backtest/vi", "/api/backtest/from-screen", "/api/backtest/runx"] {
+            assert_eq!(ReadClass::of(path), ReadClass::Shared, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_sweep_bucket_allows_its_burst_then_refills_one_slot_per_fraction_of_a_minute() {
+        let limits = ReadLimits::default();
+        let a = account(1);
+        for _ in 0..BACKTEST_SWEEP_BURST {
+            assert!(limits.admit(a, ReadClass::BacktestSweep, 0).is_ok());
+        }
+        let wait = 60_000 / BACKTEST_SWEEPS_PER_MINUTE;
+        assert_eq!(limits.admit(a, ReadClass::BacktestSweep, 0), Err(wait));
+        assert_eq!(limits.admit(a, ReadClass::BacktestSweep, wait - 1), Err(wait));
+        assert!(limits.admit(a, ReadClass::BacktestSweep, wait).is_ok());
+        for _ in 0..BACKTEST_RUN_BURST {
+            assert!(limits.admit(a, ReadClass::Backtest, 0).is_ok());
+        }
+        assert!(limits.admit(a, ReadClass::Backtest, 0).is_err());
+        assert!(limits.admit(a, ReadClass::Shared, 0).is_ok(), "백테스트 한도는 공유 읽기를 막지 않는다");
     }
 
     #[test]

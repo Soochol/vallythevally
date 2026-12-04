@@ -70,24 +70,27 @@ pub async fn vi(State(st): State<Arc<AppState>>, public: Option<Extension<Public
     if public.is_some() && principal.is_none() {
         return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
     }
+    let paths = st.collector_paths.snapshot();
+    vi_from(&st.collected, paths, st.clock.now(), &q).await
+}
+
+pub async fn vi_from(collected: &Arc<crate::collected::Collected>, paths: crate::shared_data::CollectorPaths, now: KstTime, q: &HashMap<String, String>) -> Result<Json<BacktestVi>, ApiFailure> {
     let code = q.get("code").cloned().unwrap_or_default();
     let stock: StockCode = match Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(e.to_string()))? {
         Symbol::Stock(stock) => stock,
         Symbol::Index(_) => return Err(ApiFailure::bad_request("지수에는 VI가 없습니다")),
     };
-    let (from, to) = (day_param(&q, "from")?, day_param(&q, "to")?);
+    let (from, to) = (day_param(q, "from")?, day_param(q, "to")?);
     if from > to || to.days_since_epoch() - from.days_since_epoch() > MAX_RANGE_DAYS {
         return Err(ApiFailure::bad_request(format!("기간은 1년 안이어야 합니다: {from} ~ {to}")));
     }
-    let now = st.clock.now();
-    let paths = st.collector_paths.snapshot();
     let failed = |e: String| ApiFailure::new(api::ApiErrorCode::Internal, format!("수집 VI 기록을 읽지 못했습니다: {e}"));
-    let listed = st.collected.vi_days(paths.clone(), stock, now).await.map_err(failed)?;
+    let listed = collected.vi_days(paths.clone(), stock, now).await.map_err(failed)?;
     let mut covered = Vec::new();
     let mut days = Vec::new();
     for date_str in listed {
         let Some(date) = KstDate::parse_yyyymmdd(&date_str).filter(|d| *d >= from && *d <= to) else { continue };
-        let slice = st.collected.vi_day(paths.clone(), stock, date, &date_str, None, now).await.map_err(failed)?;
+        let slice = collected.vi_day(paths.clone(), stock, date, &date_str, None, now).await.map_err(failed)?;
         covered.push(date.to_string());
         let spans = intervals(date, &slice.snapshots);
         if !spans.is_empty() {

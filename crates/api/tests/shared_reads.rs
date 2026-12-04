@@ -136,6 +136,61 @@ async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_stat
     assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 200);
 }
 
+fn reads_with_screener_copy(dir: &std::path::Path) -> std::sync::Arc<Reads> {
+    let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
+    let screener_copy = dir.join("screener-copy.duckdb");
+    operator.export_copy(&screener_copy).unwrap();
+    let config = ReadsConfig { shared_dir: dir.to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap()
+}
+
+#[tokio::test]
+async fn backtest_routes_need_a_signed_in_session() {
+    let dir = tempfile::Builder::new().prefix("api-backtest-auth").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let harness = Harness::start_with(Options { reads: Some(reads_with_screener_copy(dir.path())), ..Options::default() }).await;
+    let mut stranger = harness.browser();
+    for path in ["run", "verdict", "candidates", "trace", "sweep", "from-screen"] {
+        assert_eq!(stranger.post(&format!("/api/backtest/{path}"), "{}").await.status(), 401, "{path}");
+    }
+    assert_eq!(stranger.get(&format!("{}/api/backtest/vi?code=005930&from=2026-11-02&to=2026-11-09", harness.base)).await.status(), 401);
+    let mut alice = harness.login("google", "alice").await;
+    assert_eq!(alice.post("/api/backtest/from-screen", &serde_json::json!({"id": "S1", "name": "시험", "markets": [], "exclude": [], "conditions": []}).to_string()).await.status(), 200);
+    assert_eq!(alice.get(&format!("{}/api/backtest/vi?code=005930&from=2026-11-02&to=2026-11-09", harness.base)).await.status(), 200);
+}
+
+#[tokio::test]
+async fn backtest_runs_and_sweeps_have_their_own_per_account_limits_that_leave_other_reads_alone() {
+    use api::read_limit::{BACKTEST_RUN_BURST, BACKTEST_SWEEP_BURST};
+    let dir = tempfile::Builder::new().prefix("api-backtest-limit").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let harness = Harness::start_with(Options { reads: Some(reads_with_screener_copy(dir.path())), ..Options::default() }).await;
+    let source = serde_json::json!({"source": "buy(when=close > open)\n", "params": []}).to_string();
+
+    let mut alice = harness.login("google", "alice").await;
+    for _ in 0..BACKTEST_RUN_BURST {
+        assert_ne!(alice.post("/api/backtest/run", &source).await.status(), 429);
+    }
+    let limited = alice.post("/api/backtest/run", &source).await;
+    assert_eq!(limited.status(), 429);
+    assert!(limited.headers().get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<i64>().ok()).is_some_and(|wait| wait >= 1));
+    let body: serde_json::Value = limited.json().await.unwrap();
+    assert_eq!((body["error"]["reason"].as_str(), body["error"]["retryAt"].as_i64().is_some()), (Some("rate_limited"), true));
+    assert_eq!(alice.post("/api/backtest/verdict", &source).await.status(), 429, "실행·판정·후보·타점은 한 몫이다");
+    assert_ne!(alice.post("/api/backtest/sweep", &serde_json::json!({"source": "n = param(5, 3, 9)\nbuy(when=close > n)\n", "x": 0}).to_string()).await.status(), 429, "스윕은 따로 센다");
+    assert_eq!(alice.post("/api/backtest/from-screen", "{}").await.status(), 400, "한도에 걸리지 않는 읽기는 그대로 들어간다");
+    assert_eq!(alice.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 404);
+
+    for _ in 1..BACKTEST_SWEEP_BURST {
+        assert_ne!(alice.post("/api/backtest/sweep", "{}").await.status(), 429);
+    }
+    assert_eq!(alice.post("/api/backtest/sweep", "{}").await.status(), 429);
+
+    let mut bob = harness.login("naver", "bob").await;
+    assert_ne!(bob.post("/api/backtest/run", &source).await.status(), 429, "다른 계정의 몫은 그대로다");
+
+    harness.clock.advance_ms(60_000);
+    assert_ne!(alice.post("/api/backtest/run", &source).await.status(), 429, "시간이 지나면 다시 받는다");
+}
+
 const SIMILAR_BODY: &str = r#"{"ref":{"kind":"bars","code":"005930","start":"2026-11-02","end":"2026-11-06"}}"#;
 
 async fn harness_with_screener(prefix: &str) -> (Harness, tempfile::TempDir) {

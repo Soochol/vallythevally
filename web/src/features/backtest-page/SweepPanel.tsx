@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sweepEvents } from "../../api/backtest";
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { SweepAxis } from "../../api/generated/SweepAxis";
-import { ApiRequestError } from "../../api/http";
+import { failureText } from "./failureText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
@@ -81,7 +81,7 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
       }
     } catch (error: unknown) {
       if (abort.signal.aborted) setState({ tone: "info", text: `취소했습니다. ${done}칸까지 계산했습니다` });
-      else setState({ tone: "error", text: error instanceof ApiRequestError ? error.message : "스윕을 실행하지 못했습니다" });
+      else setState({ tone: "error", text: failureText(error, "스윕을 실행하지 못했습니다") });
     } finally {
       if (controller.current === abort) controller.current = null;
       setRunning(false);
