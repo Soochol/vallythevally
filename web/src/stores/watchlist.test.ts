@@ -463,3 +463,17 @@ test("deleteGroupWithUndo와 applyWatchPack은 불변식을 지키며 되돌릴 
   commit(applied.undo!);
   expect(useWatchlistStore.getState().lists[0]).toEqual(DEFAULT_WATCHLISTS[0]);
 });
+
+test("미분류 종목이 있는 문서를 반복해 load해도 '기타' 그룹 ID가 바뀌지 않는다", () => {
+  const raw = [{ id: "L-loose", name: "옛 문서", symbols: ["005930", "000660"], groups: [{ id: "G-main", name: "기본", symbols: ["005930"] }] }];
+  const s = useWatchlistStore.getState();
+  s.load(raw, 100);
+  const first = useWatchlistStore.getState().lists.find((l) => l.id === "L-loose")!;
+  expect(first.groups.map((g) => g.name)).toEqual(["기본", "기타"]);
+  const looseId = first.groups[1]!.id;
+
+  s.load(raw, 101);
+  const second = useWatchlistStore.getState().lists.find((l) => l.id === "L-loose")!;
+  expect(second.groups[1]!.id).toBe(looseId);
+  expect(second).toBe(first);
+});

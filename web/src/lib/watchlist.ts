@@ -123,11 +123,11 @@ export function defaultPutGroup(list: Watchlist, remembered: string | null = nul
   return list.groups[0]?.id ?? null;
 }
 
-export function groupLooseSymbols(list: Watchlist, newId: () => string = () => crypto.randomUUID()): Watchlist {
+export function groupLooseSymbols(list: Watchlist, newId: (list: Watchlist) => string = () => crypto.randomUUID()): Watchlist {
   if (list.groups.length === 0) {
     return {
       ...list,
-      groups: [{ id: newId(), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
+      groups: [{ id: newId(list), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
     };
   }
   const loose = looseSymbols(list);
@@ -142,7 +142,7 @@ export function groupLooseSymbols(list: Watchlist, newId: () => string = () => c
   const name = listNameFrom(list.groups, LOOSE_WATCH_GROUP_NAME);
   return {
     ...list,
-    groups: [...list.groups, { id: newId(), name, symbols: [...loose] }],
+    groups: [...list.groups, { id: newId(list), name, symbols: [...loose] }],
   };
 }
 
@@ -160,7 +160,7 @@ export interface NormalizedWatchlists {
 
 export function normalizeWatchlists(
   lists: readonly Watchlist[],
-  newId: () => string = () => crypto.randomUUID(),
+  newId: (list: Watchlist) => string = () => crypto.randomUUID(),
 ): NormalizedWatchlists {
   let changed = false;
   const cappedMerges: WatchlistNormalizationNotice[] = [];

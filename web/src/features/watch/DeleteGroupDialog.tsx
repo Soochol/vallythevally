@@ -22,13 +22,14 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
   const [mode, setMode] = useState<"move" | "drop">("move");
   const [targetId, setTargetId] = useState(defaultTargetId);
 
+  const targetGroup = others.find((g) => g.id === targetId) ?? others[0];
+
   const shared = new Set(others.flatMap((g) => g.symbols));
   const goneCount = group.symbols.filter((c) => !shared.has(c)).length;
   const stayCount = group.symbols.length - goneCount;
 
   const confirm = () => {
     const store = useWatchlistStore.getState();
-    const targetGroup = others.find((g) => g.id === targetId);
     const undo = removalUndo(
       store.deleteGroupWithUndo(list.id, group.id, mode === "move" && targetGroup ? { moveTo: targetGroup.id } : undefined),
     );
@@ -72,7 +73,7 @@ export function DeleteGroupDialog({ list, group, onClose }: DeleteGroupDialogPro
               <span>다른 그룹으로 옮기고 지우기</span>
               <select
                 aria-label="옮길 그룹"
-                value={targetId}
+                value={targetGroup?.id ?? ""}
                 onFocus={() => setMode("move")}
                 onChange={(e) => {
                   setMode("move");
