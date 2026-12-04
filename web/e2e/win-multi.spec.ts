@@ -314,7 +314,7 @@ test("둘째 창의 ＋ 검색으로 고른 종목은 둘째 창의 목록에만
   await open(page);
   await watchPanels(page).nth(1).getByRole("button", { name: "관심종목에 넣기" }).dispatchEvent("click");
   const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
-  await expect(dialog.getByRole("button", { name: "넣을 곳: 그룹 없음" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "넣을 곳: 나" })).toBeVisible();
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("035420");
   await expect(dialog.getByRole("option").filter({ hasText: "035420" })).toHaveAttribute("aria-disabled", "false");

@@ -591,8 +591,9 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
 
   const picker = page.getByRole("menu", { name: "삼성전자 관심종목에 넣기" });
   await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toHaveAttribute("aria-checked", "true");
+  await expect(picker.getByRole("menuitemcheckbox", { name: /^반도체/ })).toContainText("끄면 목록에서 빠짐");
   await expect(picker.getByRole("menuitemcheckbox", { name: /^AI/ })).toHaveAttribute("aria-checked", "false");
-  await expect(picker.getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toBeDisabled();
+  await expect(picker.getByText("그룹 없음")).toHaveCount(0);
 
   await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
   await expect(picker).toBeVisible();
@@ -619,11 +620,12 @@ test("줄을 우클릭하면 그룹 체크리스트에서 이미 다른 그룹�
     ["오전돌파", ["005930"]],
   ]);
   await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
-  await expect(picker.getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toHaveAttribute("aria-checked", "true");
   await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
-    symbols: ["005930"],
+    symbols: [],
     groups: [{ name: "오전돌파", symbols: [] }],
   });
+  await picker.getByRole("menuitemcheckbox", { name: /^오전돌파/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists[1]!.symbols).toEqual(["005930"]);
   await picker.getByRole("menuitem", { name: "단타에서 완전히 빼기" }).click();
   await expect(picker).toBeVisible();
   await expect(picker.getByRole("textbox", { name: "그룹 찾기" })).toBeFocused();

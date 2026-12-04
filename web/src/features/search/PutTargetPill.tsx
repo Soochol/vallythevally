@@ -7,9 +7,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { ChevronIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 
-const NO_GROUP = "그룹 없음";
-
-export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: Watchlist; group: WatchGroup | null; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
+export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: Watchlist; group: WatchGroup; pillRef: RefObject<HTMLButtonElement | null>; onType(char: string): void; onBack(): void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -18,17 +16,20 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
     setTyped("");
     if (restoreFocus) pillRef.current?.focus();
   }, [pillRef]);
-  const choose = (groupId: string | null) => useSelectionStore.getState().setPutTarget({ listId: list.id, groupId });
+  const choose = (groupId: string) => useSelectionStore.getState().setPutTarget({ listId: list.id, groupId });
   const name = typed.trim();
   const needle = name.toLocaleLowerCase();
   const shown = (label: string) => label.toLocaleLowerCase().includes(needle);
   const problem = list.groups.length >= MAX_WATCH_GROUPS ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다` : groupNameProblem(list, name, null);
   const offersNewGroup = name !== "" && !list.groups.some((g) => g.name === name);
+  const singleGroup = list.groups.length <= 1;
+  const radioItems: MenuItem[] = singleGroup
+    ? (shown(list.name) ? [{ kind: "radio", label: list.name, value: group.id, hint: `${group.symbols.length}`, checked: true, onSelect: () => choose(group.id) }] : [])
+    : list.groups.filter((g) => shown(g.name)).map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, hint: `${g.symbols.length}`, checked: g.id === group.id, onSelect: () => choose(g.id) }));
   const items: MenuItem[] = [
-    ...(shown(NO_GROUP) ? [{ kind: "radio", label: NO_GROUP, value: "", checked: group === null, onSelect: () => choose(null) } satisfies MenuItem] : []),
-    ...list.groups.filter((g) => shown(g.name)).map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, hint: `${g.symbols.length}`, checked: g.id === group?.id, onSelect: () => choose(g.id) })),
+    ...radioItems,
     ...(offersNewGroup ? [
-      { kind: "separator" } satisfies MenuItem,
+      ...(radioItems.length > 0 ? [{ kind: "separator" } satisfies MenuItem] : []),
       { kind: "action", icon: <PlusIcon />, label: `'${name}' 새 그룹 만들고 넣을 곳으로`, disabled: problem !== null, hint: problem ?? undefined, onSelect: () => {
         const id = crypto.randomUUID();
         useWatchlistStore.getState().createGroup(list.id, id, name);
@@ -36,7 +37,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
       } } satisfies MenuItem,
     ] : []),
   ];
-  const shownName = group?.name ?? NO_GROUP;
+  const shownName = singleGroup ? list.name : group.name;
   return <div ref={root} className="min-w-0 flex-none">
     <button ref={pillRef} type="button" aria-label={`넣을 곳: ${shownName}`} aria-haspopup="menu" aria-expanded={open} title="넣을 곳 바꾸기 (Tab)"
       onClick={() => setOpen((o) => !o)}
@@ -56,7 +57,7 @@ export function PutTargetPill({ list, group, pillRef, onType, onBack }: { list: 
       }}
       className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-[var(--line-strong)] pl-2.5 pr-2 text-xs hover:bg-[var(--hover)] phone:h-11">
       <span className="flex-none text-text-3">넣을 곳</span>
-      <span aria-hidden="true" className={`h-3.5 w-[3px] flex-none rounded-s ${group ? "bg-accent" : "bg-text-3"}`} />
+      <span aria-hidden="true" className="h-3.5 w-[3px] flex-none rounded-s bg-accent" />
       <span className="min-w-0 max-w-[9rem] truncate font-semibold text-text">{shownName}</span>
       <span aria-hidden="true" className="flex-none text-text-3"><ChevronIcon size={12} /></span>
     </button>

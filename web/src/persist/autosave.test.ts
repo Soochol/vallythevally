@@ -12,11 +12,16 @@ import { PAYLOAD_LIMIT_BYTES } from "./bytes";
 import { ApiRequestError } from "../api/http";
 import { restore } from "./restore";
 import { DEFAULT_UI_PREFS, toUiState } from "./uiState";
-import { FIRST_WATCHLIST_ID, MAX_WATCHLIST_NAME, MAX_WATCHLISTS } from "../lib/watchlist";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLIST_NAME, MAX_WATCHLISTS } from "../lib/watchlist";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const [CHART, ...OTHER_WINDOWS] = DEFAULT_LAYOUT.windows;
-const FIRST = { id: FIRST_WATCHLIST_ID, name: "기본", groups: [] };
+const firstList = (symbols: string[]) => ({
+  id: FIRST_WATCHLIST_ID,
+  name: "기본",
+  symbols,
+  groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [...symbols] }],
+});
 
 let autosave: Autosave;
 let puts: { path: string; body: unknown; keepalive: boolean }[];
@@ -31,7 +36,7 @@ beforeEach(() => {
   receipt = createLayoutReceipt();
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useUiStore.getState().load({ ...DEFAULT_UI_PREFS, lastLayoutId: DEFAULT_LAYOUT.id, recentSymbols: ["005930"] }, { phone: 1 });
-  useWatchlistStore.getState().load([{ ...FIRST, symbols: ["005930"] }]);
+  useWatchlistStore.getState().load([firstList(["005930"])]);
   autosave = startAutosave({
     put: async (path, json, { keepalive }) => {
       puts.push({ path, body: JSON.parse(json), keepalive });
@@ -279,13 +284,13 @@ test("관심종목은 바꾸자마자 보낸다", async () => {
   useWatchlistStore.getState().add(FIRST_WATCHLIST_ID, "000660");
   await vi.advanceTimersByTimeAsync(0);
   expect(puts).toEqual([
-    { path: "/api/watchlists", body: { lists: [{ ...FIRST, symbols: ["005930", "000660"] }], revision: expect.any(Number) }, keepalive: false },
+    { path: "/api/watchlists", body: { lists: [firstList(["005930", "000660"])], revision: expect.any(Number) }, keepalive: false },
   ]);
 });
 
 test("조건부 저장 승인은 자동 저장을 유발하지 않고 다음 로컬 편집은 승인 revision보다 새 값으로 보낸다", async () => {
   const latest = Date.now() + 100_000;
-  const lists = [{ ...FIRST, symbols: ["005930", "086520"] }];
+  const lists = [firstList(["005930", "086520"])];
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Response.json({ lists, revision: latest })));
   try {
     expect(await commitWatchlist({ next: (server) => ({ lists: [...server.lists] }), still: () => true })).toBe("committed");
@@ -299,7 +304,7 @@ test("조건부 저장 승인은 자동 저장을 유발하지 않고 다음 로
   useWatchlistStore.getState().add(FIRST_WATCHLIST_ID, "000660");
   await vi.advanceTimersByTimeAsync(0);
   expect(puts).toHaveLength(2);
-  expect(puts[1]!.body).toMatchObject({ revision: latest + 2, lists: [{ ...FIRST, symbols: ["005930", "086520", "000660"] }] });
+  expect(puts[1]!.body).toMatchObject({ revision: latest + 2, lists: [firstList(["005930", "086520", "000660"])] });
 });
 
 test("자동 저장이 멈춘 뒤의 관심종목 조건부 저장은 보내지 않고 reject한다", async () => {
@@ -311,13 +316,13 @@ test("자동 저장이 멈춘 뒤의 관심종목 조건부 저장은 보내지 
 test("목록을 만들고 종목을 옮기면 목록 전체를 한 본문으로 보낸다", async () => {
   const store = useWatchlistStore.getState();
   store.create("L2", "반도체");
-  store.transfer(FIRST_WATCHLIST_ID, "L2", { code: "005930", groupId: null }, "move");
+  store.transfer(FIRST_WATCHLIST_ID, "L2", { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, "move");
   await vi.advanceTimersByTimeAsync(0);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts.at(-1)!.body).toEqual({
     lists: [
-      { ...FIRST, symbols: [] },
-      { id: "L2", name: "반도체", symbols: ["005930"], groups: [] },
+      firstList([]),
+      { id: "L2", name: "반도체", symbols: ["005930"], groups: [{ id: expect.any(String), name: "기본", symbols: ["005930"] }] },
     ],
     revision: expect.any(Number),
   });
@@ -333,13 +338,16 @@ test("옛 한 목록 한도(64KB)에 들던 종목을 가장 긴 감싸개 20개
     id: String(i).padStart(64, "0"),
     name: "𝄞".repeat(MAX_WATCHLIST_NAME - String(i).length) + i,
     symbols: i === 0 ? codes : [],
-    groups: [],
+    groups: [{ id: `g-${i}`, name: "기본", symbols: i === 0 ? [...codes] : [] }],
   }));
   useWatchlistStore.getState().load(lists);
-  useWatchlistStore.getState().move(lists[0]!.id, { code: codes[1]!, groupId: null }, 0);
+  useWatchlistStore.getState().move(lists[0]!.id, { code: codes[1]!, groupId: "g-0" }, 0);
   await vi.advanceTimersByTimeAsync(0);
   expect(usePersistStore.getState().saves.watchlist).not.toEqual({ kind: "failed", reason: "too_large" });
-  expect(puts.at(-1)!.body).toEqual({ lists: [{ ...lists[0], symbols: [codes[1], codes[0], ...codes.slice(2)] }, ...lists.slice(1)], revision: expect.any(Number) });
+  expect(puts.at(-1)!.body).toEqual({
+    lists: [{ ...lists[0], groups: [{ id: "g-0", name: "기본", symbols: [codes[1], codes[0], ...codes.slice(2)] }] }, ...lists.slice(1)],
+    revision: expect.any(Number),
+  });
 });
 
 test("UiState가 64KB를 넘으면 최근 본 종목을 지우고 한 번 다시 보낸다", async () => {
@@ -402,7 +410,7 @@ test("칸마다 저장돼 있던 거래소는 저장할 때 주식 창에 combin
     uiState: async () => ({ lastLayoutId: DEFAULT_LAYOUT.id, theme: "dark" }),
     layouts: async () => [],
     layout: async () => stored as unknown as Layout,
-    watchlists: async () => ({ lists: [{ ...FIRST, symbols: [] }], revision: 0 }),
+    watchlists: async () => ({ lists: [firstList([])], revision: 0 }),
     unsaved: () => null,
   });
   useLayoutStore.getState().load(r.layout);

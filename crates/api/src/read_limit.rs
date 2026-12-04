@@ -7,18 +7,25 @@ pub const OPERATOR_READS_PER_SEC: i64 = 6;
 pub const OPERATOR_READ_BURST: i64 = 60;
 pub const SHARED_READS_PER_SEC: i64 = 30;
 pub const SHARED_READ_BURST: i64 = 150;
+pub const PATTERN_SEARCHES_PER_MIN: i64 = 8;
+pub const PATTERN_SEARCH_BURST: i64 = 4;
+pub const PATTERN_SEARCH_PATH: &str = "/api/patterns/similar";
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
-const MILLI: i64 = 1000;
+const TOKEN: i64 = 60_000;
 pub const OPERATOR_SYMBOL_READS: [&str; 10] = ["day-summary", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "investor-days", "foreign-holdings"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadClass {
     Operator,
     Shared,
+    PatternSearch,
 }
 
 impl ReadClass {
     pub fn of(path: &str) -> ReadClass {
+        if path == PATTERN_SEARCH_PATH {
+            return ReadClass::PatternSearch;
+        }
         let operator_symbol_read = path.strip_prefix("/api/symbols/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, tail)| OPERATOR_SYMBOL_READS.contains(&tail));
         let operator_list = ["/api/bars", "/api/quotes", "/api/kiwoom-themes"].iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
         if operator_symbol_read || operator_list { ReadClass::Operator } else { ReadClass::Shared }
@@ -26,23 +33,24 @@ impl ReadClass {
 
     const fn budget(self) -> (i64, i64) {
         match self {
-            ReadClass::Operator => (OPERATOR_READS_PER_SEC, OPERATOR_READ_BURST),
-            ReadClass::Shared => (SHARED_READS_PER_SEC, SHARED_READ_BURST),
+            ReadClass::Operator => (OPERATOR_READS_PER_SEC * 60, OPERATOR_READ_BURST),
+            ReadClass::Shared => (SHARED_READS_PER_SEC * 60, SHARED_READ_BURST),
+            ReadClass::PatternSearch => (PATTERN_SEARCHES_PER_MIN, PATTERN_SEARCH_BURST),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Bucket {
-    milli_tokens: i64,
+    ticks: i64,
     at_ms: i64,
 }
 
 impl Bucket {
     fn refilled(self, class: ReadClass, now_ms: i64) -> Bucket {
-        let (per_sec, burst) = class.budget();
+        let (per_min, burst) = class.budget();
         let elapsed = (now_ms - self.at_ms).max(0);
-        Bucket { milli_tokens: (self.milli_tokens + elapsed.saturating_mul(per_sec)).min(burst * MILLI), at_ms: now_ms.max(self.at_ms) }
+        Bucket { ticks: (self.ticks + elapsed.saturating_mul(per_min)).min(burst * TOKEN), at_ms: now_ms.max(self.at_ms) }
     }
 }
 
@@ -53,18 +61,18 @@ pub struct ReadLimits {
 
 impl ReadLimits {
     pub fn admit(&self, account: AccountId, class: ReadClass, now_ms: i64) -> Result<(), i64> {
-        let (per_sec, burst) = class.budget();
+        let (per_min, burst) = class.budget();
         let mut buckets = self.buckets.lock().expect("읽기 한도 잠금");
         if buckets.len() > PRUNE_ABOVE_BUCKETS {
-            buckets.retain(|(_, class), bucket| bucket.refilled(*class, now_ms).milli_tokens < class.budget().1 * MILLI);
+            buckets.retain(|(_, class), bucket| bucket.refilled(*class, now_ms).ticks < class.budget().1 * TOKEN);
         }
-        let bucket = buckets.get(&(account, class)).map_or(Bucket { milli_tokens: burst * MILLI, at_ms: now_ms }, |bucket| bucket.refilled(class, now_ms));
-        if bucket.milli_tokens >= MILLI {
-            buckets.insert((account, class), Bucket { milli_tokens: bucket.milli_tokens - MILLI, ..bucket });
+        let bucket = buckets.get(&(account, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled(class, now_ms));
+        if bucket.ticks >= TOKEN {
+            buckets.insert((account, class), Bucket { ticks: bucket.ticks - TOKEN, ..bucket });
             return Ok(());
         }
         buckets.insert((account, class), bucket);
-        let wait_ms = (MILLI - bucket.milli_tokens + per_sec - 1) / per_sec;
+        let wait_ms = (TOKEN - bucket.ticks + per_min - 1) / per_min;
         Err(now_ms + wait_ms)
     }
 
@@ -89,6 +97,31 @@ mod tests {
         for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/barsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {
             assert_eq!(ReadClass::of(path), ReadClass::Shared, "{path}");
         }
+    }
+
+    #[test]
+    fn only_the_similar_pattern_search_is_a_pattern_search() {
+        assert_eq!(ReadClass::of("/api/patterns/similar"), ReadClass::PatternSearch);
+        assert_eq!(ReadClass::of("/api/patterns/similar/x"), ReadClass::Shared);
+        assert_eq!(ReadClass::of("/api/screener/run"), ReadClass::Shared);
+    }
+
+    #[test]
+    fn pattern_searches_are_a_small_burst_then_a_slow_refill_per_account() {
+        let limits = ReadLimits::default();
+        let a = account(1);
+        for _ in 0..PATTERN_SEARCH_BURST {
+            assert!(limits.admit(a, ReadClass::PatternSearch, 0).is_ok());
+        }
+        let wait_ms = 60_000 / PATTERN_SEARCHES_PER_MIN;
+        assert_eq!(limits.admit(a, ReadClass::PatternSearch, 0), Err(wait_ms));
+        assert_eq!(limits.admit(a, ReadClass::PatternSearch, wait_ms - 1), Err(wait_ms));
+        assert!(limits.admit(a, ReadClass::PatternSearch, wait_ms).is_ok());
+        assert!(limits.admit(a, ReadClass::PatternSearch, wait_ms).is_err());
+        assert!(limits.admit(account(2), ReadClass::PatternSearch, 0).is_ok());
+        assert!(limits.admit(a, ReadClass::Shared, 0).is_ok(), "다른 읽기 묶음은 영향받지 않는다");
+        let minute_of_searches = (0..PATTERN_SEARCHES_PER_MIN + 10).filter(|step| limits.admit(account(3), ReadClass::PatternSearch, step * 100).is_ok()).count() as i64;
+        assert!(minute_of_searches <= PATTERN_SEARCH_BURST + 1);
     }
 
     #[test]

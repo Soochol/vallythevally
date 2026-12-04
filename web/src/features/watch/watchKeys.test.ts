@@ -53,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만든다", () => {
+test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만들며 단일 그룹이면 접힘을 무시한다", () => {
   const list: Watchlist = {
     id: "L",
     name: "기본",
@@ -61,6 +61,7 @@ test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만든
     groups: [
       { id: "g1", name: "첫째", symbols: ["005930", "086520"] },
       { id: "g2", name: "둘째", symbols: ["086520", "005935"] },
+      { id: "g3", name: "기타", symbols: ["000660"] },
     ],
   };
   expect(visibleWatchRows(list, [])).toEqual([
@@ -68,13 +69,20 @@ test("접힌 그룹의 종목을 빼고 화면 순서대로 줄 목록을 만든
     { code: "086520", groupId: "g1" },
     { code: "086520", groupId: "g2" },
     { code: "005935", groupId: "g2" },
-    { code: "000660", groupId: null },
+    { code: "000660", groupId: "g3" },
   ]);
   expect(visibleWatchRows(list, ["g2"])).toEqual([
     { code: "005930", groupId: "g1" },
     { code: "086520", groupId: "g1" },
-    { code: "000660", groupId: null },
+    { code: "000660", groupId: "g3" },
   ]);
+  const single: Watchlist = {
+    id: "S",
+    name: "기본",
+    symbols: ["005930"],
+    groups: [{ id: "g0", name: "기본", symbols: ["005930"] }],
+  };
+  expect(visibleWatchRows(single, ["g0"])).toEqual([{ code: "005930", groupId: "g0" }]);
 });
 
 test("다음 줄 계산은 초점 줄·첫 줄·미리보기 줄과 양 끝 멈춤 규칙을 따른다", () => {
@@ -132,9 +140,9 @@ test("보조 키·입력칸·열린 메뉴·대화상자·이미 처리된 키�
 
 test("다열 흐름에서 좌우 키는 같은 높이 옆 열(±K)로 이동하고 끝 열에서 멈추며 PgUp/PgDn은 페이지 단위로 이동한다", () => {
   const symbols = Array.from({ length: 120 }, (_, i) => String(100_000 + i));
-  const rows = symbols.map((code) => ({ code, groupId: null }));
+  const rows = symbols.map((code) => ({ code, groupId: "g0" }));
   const flowPlan = planWatchFlow({
-    sections: [{ group: null, symbols }],
+    sections: [{ group: { id: "g0", name: "기본", symbols }, symbols }],
     grouped: false,
     collapsed: [],
     columnCount: 4,
@@ -244,9 +252,9 @@ test("차트 없는 연동 색에 묶인 관심종목의 방향키 이동은 gro
   useSelectionStore.setState({ activeCell: cell });
 
   const rows = [
-    { code: "005930", groupId: null },
-    { code: "086520", groupId: null },
-    { code: "005935", groupId: null },
+    { code: "005930", groupId: "g0" },
+    { code: "086520", groupId: "g0" },
+    { code: "005935", groupId: "g0" },
   ];
   expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, focusedKey: null })).toEqual(rows[2]);
   expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, focusedKey: null })).toEqual(rows[0]);
@@ -261,9 +269,9 @@ test("미연결 관심종목의 방향키 이동은 차트 종목이 아니라 �
   useSelectionStore.setState({ activeCell: cell });
 
   const rows = [
-    { code: "005930", groupId: null },
-    { code: "086520", groupId: null },
-    { code: "005935", groupId: null },
+    { code: "005930", groupId: "g0" },
+    { code: "086520", groupId: "g0" },
+    { code: "005935", groupId: "g0" },
   ];
   expect(resolveWatchRow(watchlist, rows, 1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[0]);
   expect(resolveWatchRow(watchlist, rows, -1, { previewKey: null, selectedKey: null, focusedKey: null })).toEqual(rows[2]);
@@ -291,7 +299,7 @@ test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅�
   const codes = ["005930", "086520", "000660", "005935", "035420"];
   const calls: Record<string, number> = Object.fromEntries(codes.map((c) => [c, 0]));
   const unsubs = codes.map((code) => {
-    const key = rowKey({ code, groupId: null });
+    const key = rowKey({ code, groupId: "g0" });
     return activeRow.subscribe(code, key, () => {
       calls[code] = (calls[code] ?? 0) + 1;
       activeRow.isActive(code, key);
@@ -303,8 +311,8 @@ test("showToast 같은 무관한 selection 변경 뒤 ActiveRowStore 줄 스냅�
 
   useLayoutStore.getState().setSymbol(cell, { code: "000660" });
   expect(calls).toEqual({ "005930": 1, "086520": 0, "000660": 1, "005935": 0, "035420": 0 });
-  expect(activeRow.isActive("000660", rowKey({ code: "000660", groupId: null }))).toBe(true);
-  expect(activeRow.isActive("005930", rowKey({ code: "005930", groupId: null }))).toBe(false);
+  expect(activeRow.isActive("000660", rowKey({ code: "000660", groupId: "g0" }))).toBe(true);
+  expect(activeRow.isActive("005930", rowKey({ code: "005930", groupId: "g0" }))).toBe(false);
 
   for (const stop of unsubs) stop();
   stopSync();

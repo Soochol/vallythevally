@@ -269,7 +269,7 @@ test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이
 
   const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
   await expect.poll(codes).toEqual([...semi.codes]);
-  await expect(watchlist.getByText("반도체")).toBeVisible();
+  await expect(watchlist.getByRole("button", { name: /그룹 메뉴$/ })).toHaveCount(0);
   await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[]; groups: { name: string }[] }[] } | undefined)?.lists[0]).toMatchObject({
     symbols: [...semi.codes],
     groups: [{ name: "반도체" }],

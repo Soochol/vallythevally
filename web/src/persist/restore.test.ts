@@ -6,14 +6,15 @@ import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
+import { assertGrouped, MAX_WATCH_GROUPS } from "../lib/watchlist";
 import { readDraftWindows, restore, type RestoreSources } from "./restore";
 import type { Unsaved } from "./saver";
 
 const SERVER_LISTS = [
-  { id: "W1", name: "기본", symbols: ["005930", "IDX:001"], groups: [] },
-  { id: "W2", name: "반도체", symbols: ["000660"], groups: [] },
+  { id: "W1", name: "기본", symbols: ["005930", "IDX:001"], groups: [{ id: "G1", name: "기본", symbols: ["005930", "IDX:001"] }] },
+  { id: "W2", name: "반도체", symbols: ["000660"], groups: [{ id: "G2", name: "기본", symbols: ["000660"] }] },
 ];
-const LOCAL_LISTS = [{ id: "W1", name: "기본", symbols: ["000660"], groups: [] }];
+const LOCAL_LISTS = [{ id: "W1", name: "기본", symbols: ["000660"], groups: [{ id: "G1", name: "기본", symbols: ["000660"] }] }];
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -474,6 +475,54 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드
     uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 5, future: "ok" }),
   });
   expect(existingAccount.ui.extra).toEqual({ future: "ok" });
+});
+
+test("서버 관심종목에 그룹 없음 종목이 있으면 restore가 정규화하고 watchlistDirty를 true로 둔다", async () => {
+  const base = sources();
+  const legacy = await restore({
+    ...base,
+    watchlists: async () => ({
+      lists: [
+        { id: "W1", name: "기본", symbols: ["005930", "000660"], groups: [] },
+        { id: "W2", name: "혼합", symbols: ["005930", "035420"], groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }] },
+      ],
+      revision: 30,
+    }),
+  });
+  expect(legacy.watchlistDirty).toBe(true);
+  expect(legacy.watchlistNotices).toEqual([]);
+  expect(legacy.watchlists[0]!.groups).toMatchObject([{ name: "기본", symbols: ["005930", "000660"] }]);
+  expect(legacy.watchlists[1]!.groups).toMatchObject([
+    { id: "g1", name: "반도체", symbols: ["005930"] },
+    { name: "기타", symbols: ["035420"] },
+  ]);
+  legacy.watchlists.forEach(assertGrouped);
+
+  const clean = await restore(base);
+  expect(clean.watchlistDirty).toBe(false);
+  expect(clean.watchlistNotices).toEqual([]);
+  expect(clean.watchlists).toBe(SERVER_LISTS);
+});
+
+test("서버 관심종목이 그룹 100개 한도이고 미분류 종목이 있으면 마지막 그룹 끝에 붙이고 알림을 남긴다", async () => {
+  const base = sources();
+  const fullGroups = Array.from({ length: MAX_WATCH_GROUPS }, (_, i) => ({
+    id: `G${i}`,
+    name: `그룹 ${i + 1}`,
+    symbols: i === 0 ? ["005930"] : [],
+  }));
+  const r = await restore({
+    ...base,
+    watchlists: async () => ({
+      lists: [{ id: "W1", name: "한도", symbols: ["005930", "000660"], groups: fullGroups }],
+      revision: 30,
+    }),
+  });
+  expect(r.watchlistDirty).toBe(true);
+  expect(r.watchlists[0]!.groups).toHaveLength(MAX_WATCH_GROUPS);
+  expect(r.watchlists[0]!.groups.at(-1)!.symbols).toEqual(["000660"]);
+  expect(r.watchlistNotices).toEqual([{ listName: "한도", groupName: "그룹 100", count: 1 }]);
+  r.watchlists.forEach(assertGrouped);
 });
 
 test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에서 유지되고 기본값은 생략되며 잘못된 초안은 거부한다", async () => {

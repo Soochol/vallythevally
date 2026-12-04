@@ -27,8 +27,8 @@ beforeEach(async () => {
   });
   vi.stubGlobal("window", new EventTarget());
   server = { revision: 100, lists: [
-    { id: "L", name: "기본", symbols: ["A", "X", "B"], groups: [] },
-    { id: "other", name: "다른 목록", symbols: [], groups: [] },
+    { id: "L", name: "기본", symbols: ["A", "X", "B"], groups: [{ id: "gL", name: "기본", symbols: ["A", "X", "B"] }] },
+    { id: "other", name: "다른 목록", symbols: [], groups: [{ id: "gOther", name: "기본", symbols: [] }] },
   ] };
   reads = []; writes = []; onRead = null; onWrite = null; putFailure = false;
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_url, init) => {
@@ -77,21 +77,24 @@ test("늦은 GET의 revision+1이 거절되면 최신 목록에서 다시 삽입
   const undo = await prepare();
   onRead = () => {
     onRead = null;
-    server = { revision: server.revision + 10, lists: [...server.lists, { id: "copy", name: "복제", symbols: ["A", "B"], groups: [] }] };
+    server = {
+      revision: server.revision + 10,
+      lists: [...server.lists, { id: "copy", name: "복제", symbols: ["A", "B"], groups: [{ id: "gCopy", name: "기본", symbols: ["A", "B"] }] }],
+    };
   };
   undo.run();
   await vi.waitFor(() => expect(server.lists[0]!.symbols).toEqual(["A", "X", "B"]));
   await vi.waitFor(() => expect(usePersistStore.getState().saves.watchlist.kind).toBe("saved"));
   expect(writes.map((w) => w.revision)).toEqual(reads.map((r) => r + 1));
   expect(writes).toHaveLength(2);
-  expect(server.lists[2]).toEqual({ id: "copy", name: "복제", symbols: ["A", "B"], groups: [] });
+  expect(server.lists[2]).toEqual({ id: "copy", name: "복제", symbols: ["A", "B"], groups: [{ id: "gCopy", name: "기본", symbols: ["A", "B"] }] });
   expect(useWatchlistStore.getState().revision).toBe(server.revision);
   expect(useWatchlistStore.getState().lists).toEqual(server.lists);
   const accepted = server.revision;
-  useWatchlistStore.getState().moveBy("L", { code: "B", groupId: null }, -1);
+  useWatchlistStore.getState().moveBy("L", { code: "B", groupId: "gL" }, -1);
   await vi.advanceTimersByTimeAsync(0);
   expect(server.revision).toBeGreaterThan(accepted);
-  expect(server.lists[0]!.symbols).toEqual(["A", "B", "X"]);
+  expect(server.lists[0]!.groups[0]!.symbols).toEqual(["A", "B", "X"]);
   expect(server.lists[2]!.id).toBe("copy");
 });
 
@@ -101,7 +104,7 @@ test("충돌 뒤 L이 삭제되면 다시 쓰지 않고 알림을 남긴다", as
   undo.run();
   await vi.waitFor(() => expect(useSelectionStore.getState().toast?.text).toBe("다른 곳에서 바뀌어 되돌리지 못했습니다"));
   expect(writes).toHaveLength(1);
-  expect(server.lists).toEqual([{ id: "other", name: "다른 목록", symbols: [], groups: [] }]);
+  expect(server.lists).toEqual([{ id: "other", name: "다른 목록", symbols: [], groups: [{ id: "gOther", name: "기본", symbols: [] }] }]);
 });
 
 test("계속 경쟁하면 세 번만 PUT하고 성공으로 처리하지 않는다", async () => {
@@ -138,11 +141,11 @@ test("다른 곳에서 X가 다시 들어왔으면 충돌 재조회 뒤 덧붙�
 
 test("GET을 받는 동안 로컬 순서를 바꾸면 늦은 응답은 삽입하지 않는다", async () => {
   const undo = await prepare();
-  onRead = () => { onRead = null; useWatchlistStore.getState().moveBy("L", { code: "B", groupId: null }, -1); };
+  onRead = () => { onRead = null; useWatchlistStore.getState().moveBy("L", { code: "B", groupId: "gL" }, -1); };
   undo.run();
-  await vi.waitFor(() => expect(server.lists[0]!.symbols).toEqual(["B", "A"]));
+  await vi.waitFor(() => expect(server.lists[0]!.groups[0]!.symbols).toEqual(["B", "A"]));
   expect(writes.every((w) => !w.lists[0]!.symbols.includes("X"))).toBe(true);
-  expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["B", "A"]);
+  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["B", "A"]);
 });
 
 test("같은 되돌리기를 두 번 실행해도 조건부 PUT은 한 번뿐이다", async () => {
@@ -169,7 +172,13 @@ test("알림은 주기적으로 조회하지 않고 focus 또는 storage 때만 
 });
 
 test("그룹 안 종목을 되돌리면 서버에도 원래 그룹의 원래 자리로 돌아간다", async () => {
-  const grouped = { ...server.lists[0]!, groups: [{ id: "G", name: "반도체", symbols: ["B", "X"] }] };
+  const grouped = {
+    ...server.lists[0]!,
+    groups: [
+      { id: "G", name: "반도체", symbols: ["B", "X"] },
+      { id: "H", name: "기타", symbols: ["A"] },
+    ],
+  };
   server = { revision: 101, lists: [grouped, server.lists[1]!] };
   useWatchlistStore.getState().load(structuredClone(server.lists), server.revision);
   autosave.stop();
@@ -181,8 +190,11 @@ test("그룹 안 종목을 되돌리면 서버에도 원래 그룹의 원래 자
   });
   const undo = removalUndo(useWatchlistStore.getState().removeFromListWithUndo("L", "X"))!;
   await vi.advanceTimersByTimeAsync(0);
-  expect(server.lists[0]).toMatchObject({ symbols: ["A", "B"], groups: [{ id: "G", symbols: ["B"] }] });
-  onRead = () => { onRead = null; server = { revision: server.revision + 1, lists: [...server.lists, { id: "copy", name: "복제", symbols: [], groups: [] }] }; };
+  expect(server.lists[0]).toMatchObject({ symbols: ["A", "B"], groups: [{ id: "G", symbols: ["B"] }, { id: "H", symbols: ["A"] }] });
+  onRead = () => {
+    onRead = null;
+    server = { revision: server.revision + 1, lists: [...server.lists, { id: "copy", name: "복제", symbols: [], groups: [{ id: "gCopy", name: "기본", symbols: [] }] }] };
+  };
   undo.run();
   await vi.waitFor(() => expect(server.lists[0]).toEqual(grouped));
   expect(server.lists[2]!.id).toBe("copy");

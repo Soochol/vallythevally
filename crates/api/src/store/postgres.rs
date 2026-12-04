@@ -1,4 +1,4 @@
-use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -501,6 +501,13 @@ impl PgStore {
             Decision::NotFound => return Ok(DocumentOutcome::NotFound),
             Decision::Invalid(reason) => return Ok(DocumentOutcome::Invalid(reason)),
         };
+        let becomes_live = !row.deleted && current.as_ref().is_none_or(|document| document.row.deleted);
+        if let Some(cap) = kind.max_live_documents().filter(|_| becomes_live) {
+            let live: i64 = sqlx::query_scalar("SELECT count(*) FROM documents WHERE account_id = $1 AND kind = $2 AND NOT deleted").bind(owner).bind(kind.wire_name()).fetch_one(&mut *transaction).await?;
+            if usize::try_from(live).unwrap_or(usize::MAX) >= cap {
+                return Ok(DocumentOutcome::Invalid(KIND_FULL));
+            }
+        }
         let old_size = current.as_ref().map_or(0, |document| document.row.size);
         let bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
         let count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));

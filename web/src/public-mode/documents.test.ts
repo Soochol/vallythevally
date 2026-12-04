@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
 import { DocumentAdapter } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
@@ -62,6 +63,10 @@ describe("라우팅", () => {
     expect(adapter.handles("PUT", "/api/heatmap/themes")).toBe(true);
     expect(adapter.handles("GET", "/api/drawings?symbol=005930")).toBe(true);
     expect(adapter.handles("DELETE", "/api/layouts/a")).toBe(true);
+    expect(adapter.handles("GET", "/api/setup/similar-patterns")).toBe(true);
+    expect(adapter.handles("PUT", "/api/setup/similar-patterns/p1")).toBe(true);
+    expect(adapter.handles("POST", "/api/setup/similar-patterns/p1")).toBe(false);
+    expect(adapter.handles("POST", "/api/patterns/similar")).toBe(false);
     expect(adapter.handles("GET", "/api/heatmap/board")).toBe(false);
     expect(adapter.handles("POST", "/api/screener/run")).toBe(false);
     expect(adapter.handles("GET", "/api/layouts/a/extra")).toBe(false);
@@ -75,9 +80,10 @@ describe("단일 문서", () => {
     expect(await (await adapter.handle("/api/heatmap/themes", init("GET"))).json()).toEqual({ themes: [], revision: 0 });
     const watchlists = await adapter.handle("/api/watchlists", init("GET"));
     expect(watchlists.headers.get("x-vally-watchlists-version")).toBe("2");
-    const body = (await watchlists.json()) as { lists: { symbols: string[] }[]; revision: number };
+    const body = (await watchlists.json()) as { lists: { symbols: string[]; groups: { id: string; name: string; symbols: string[] }[] }[]; revision: number };
     expect(body.lists).toHaveLength(1);
     expect(body.lists[0]?.symbols).toEqual([...DEFAULT_WATCH_PACK.codes]);
+    expect(body.lists[0]?.groups).toEqual([{ id: FIRST_WATCH_GROUP_ID, name: DEFAULT_WATCH_PACK.name, symbols: [...DEFAULT_WATCH_PACK.codes] }]);
     expect(body.revision).toBe(0);
     expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
   });
@@ -174,6 +180,69 @@ describe("레이아웃", () => {
     expect((await adapter.handle("/api/layouts/a", init("DELETE"))).status).toBe(204);
     expect(await (await adapter.handle("/api/layouts", init("GET"))).json()).toEqual([{ id: "b", name: "둘째", updatedAt: NOW_MS / 1000 }]);
     expect((await adapter.handle("/api/layouts/a", init("DELETE"))).status).toBe(404);
+  });
+});
+
+const pattern = (id: string, name: string, revision: number) => ({
+  id,
+  name,
+  memo: "",
+  tags: ["눌림"],
+  ref: { code: "005930", name: "삼성전자", start: "2026-11-02", end: "2026-11-06", market: "kospi", barCount: 5, features: [], frame: "d20", bars: [], coreStartIndex: 0 },
+  filters: { align: true },
+  bookmarks: [{ code: "000660", end: "2026-11-06", score: 80 }],
+  snapshot: [],
+  savedLastDay: "2026-11-06",
+  revision,
+});
+
+describe("유사 패턴", () => {
+  test("목록은 수정 시각 내림차순 요약이고 상세는 본문에 updatedAt을 붙인다", async () => {
+    const { api, adapter } = setup();
+    api.put("similar_patterns", "a", pattern("a", "첫째", 1));
+    api.put("similar_patterns", "b", pattern("b", "둘째", 2));
+    const summaries = (await (await adapter.handle("/api/setup/similar-patterns", init("GET"))).json()) as Record<string, unknown>[];
+    expect(summaries.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(summaries[0]).toMatchObject({ id: "a", name: "첫째", code: "005930", stockName: "삼성전자", barCount: 5, bookmarkCount: 1, snapshotCount: 0, revision: 1, updatedAt: NOW_MS / 1000 });
+    expect(summaries[0]).not.toHaveProperty("ref");
+    expect(await (await adapter.handle("/api/setup/similar-patterns/a", init("GET"))).json()).toEqual({ ...pattern("a", "첫째", 1), updatedAt: NOW_MS / 1000 });
+    const missing = await adapter.handle("/api/setup/similar-patterns/zzz", init("GET"));
+    expect(missing.status).toBe(404);
+    expect(await errorCode(missing)).toBe("not_found");
+  });
+
+  test("저장은 본문을 revision까지 그대로 documents에 쓰고, 다른 곳에 더 새 revision이 있으면 stale_revision이다", async () => {
+    const { api, adapter } = setup();
+    const saved = await adapter.handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 5)));
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ ...pattern("p1", "눌림", 5), updatedAt: NOW_MS / 1000 });
+    expect(api.stored.get("similar_patterns/p1")?.body).toEqual(pattern("p1", "눌림", 5));
+    api.put("similar_patterns", "p1", pattern("p1", "다른 기기", 9));
+    const stale = await adapter.handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 6)));
+    expect(stale.status).toBe(409);
+    expect(await errorCode(stale)).toBe("stale_revision");
+  });
+
+  test("지우면 목록에서 빠지고, 이미 없는 것을 지워도 204이며, 지운 시각 이전 편집은 되살리지 못한다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 5)));
+    expect((await adapter.handle("/api/setup/similar-patterns/p1", init("DELETE"))).status).toBe(204);
+    expect(api.stored.get("similar_patterns/p1")?.deleted).toBe(true);
+    expect(await (await adapter.handle("/api/setup/similar-patterns", init("GET"))).json()).toEqual([]);
+    expect((await adapter.handle("/api/setup/similar-patterns/p1", init("DELETE"))).status).toBe(204);
+    expect((await adapter.handle("/api/setup/similar-patterns/zzz", init("DELETE"))).status).toBe(204);
+    const revived = await adapter.handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 5)));
+    expect(await errorCode(revived)).toBe("stale_revision");
+  });
+
+  test("200개 상한에 걸리면 서버의 400을 bad_request로 보여준다", async () => {
+    const full = async (_path: string, request: RequestInit) =>
+      (request.method ?? "GET") === "GET"
+        ? Response.json({ code: "document_not_found", message: "문서가 없습니다" }, { status: 404 })
+        : Response.json({ code: "invalid_request", message: "이 종류의 문서가 상한 개수에 도달했습니다" }, { status: 400 });
+    const res = await new DocumentAdapter(full).handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 1)));
+    expect(res.status).toBe(400);
+    expect(await errorCode(res)).toBe("bad_request");
   });
 });
 

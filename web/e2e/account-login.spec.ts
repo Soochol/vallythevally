@@ -70,7 +70,13 @@ test.describe("1440×900", () => {
 
     await openLogin(page);
     await expect(page.getByRole("button", { name: "Google로 로그인" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "네이버로 로그인" })).toBeVisible();
+    const naverButton = page.getByRole("button", { name: "네이버 로그인" });
+    await expect(naverButton).toBeVisible();
+    await expect(naverButton).toHaveCSS("background-color", "rgb(3, 199, 90)");
+    await expect(naverButton).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(naverButton.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+    const naverBox = await naverButton.boundingBox();
+    expect(naverBox?.height).toBe(44);
     await expect(page.getByText("로그인한 계정의 고유 번호만 받습니다. 이메일과 이름은 받지 않습니다.")).toBeVisible();
     await expect(page.getByText(/Google과 네이버는 서로 다른 계정/)).toBeVisible();
 
@@ -85,9 +91,9 @@ test.describe("1440×900", () => {
     scenario.reply(route("POST", "/api/account/login"), { status: 503, body: { error: { code: "account_server_unavailable", message: "계정 서버에 연결하지 못했습니다" } } });
     await page.goto("/");
     await openLogin(page);
-    await page.getByRole("button", { name: "네이버로 로그인" }).click();
+    await page.getByRole("button", { name: "네이버 로그인" }).click();
     await expect(page.getByRole("alert")).toHaveText("계정 서버에 연결하지 못했습니다");
-    await expect(page.getByRole("button", { name: "네이버로 로그인" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "네이버 로그인" })).toBeEnabled();
   });
 
   for (const reason of ["access_denied", "cancelled"]) {
@@ -290,7 +296,7 @@ test.describe("휴대폰 폭", () => {
     await expect(landing(page)).toBeVisible();
     await shot(page, "account-login-phone.png");
     await openLogin(page);
-    for (const name of ["로그인", "Google로 로그인", "네이버로 로그인"]) {
+    for (const name of ["로그인", "Google로 로그인", "네이버 로그인"]) {
       const box = await page.getByRole("button", { name, exact: true }).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);

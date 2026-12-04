@@ -204,7 +204,7 @@ test("빈 관심종목 목록 영역과 새 그룹 칸에 순위 종목을 드�
 
   const newGroupButton = watchPanel(page).getByRole("button", { name: "새 그룹", exact: true });
   await rankingRow(page, "035420").dragTo(newGroupButton);
-  await pollSaved(() => savedGroups(scenario)).toEqual([["그룹 1", ["035420"]]]);
+  await pollSaved(() => savedGroups(scenario)).toEqual([["기본", ["000660"]], ["그룹 1", ["035420"]]]);
   expect(savedList(scenario).symbols).toEqual(["000660", "035420"]);
   await expect(watchPanel(page).getByRole("textbox", { name: "그룹 이름" })).toBeVisible();
 });

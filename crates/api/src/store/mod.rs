@@ -204,6 +204,8 @@ pub enum ChangeSignal {
     Resync,
 }
 
+pub(crate) const KIND_FULL: &str = "이 종류의 문서가 상한 개수에 도달했습니다";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DocumentOutcome {
     Written(StoredDocument),

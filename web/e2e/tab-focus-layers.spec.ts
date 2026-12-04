@@ -81,7 +81,7 @@ test("로그인 창 안에서는 Tab이 초점을 옮긴다", async ({ page, sce
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
   const google = dialog.getByRole("button", { name: "Google로 로그인" });
-  const naver = dialog.getByRole("button", { name: "네이버로 로그인" });
+  const naver = dialog.getByRole("button", { name: "네이버 로그인" });
   await expect(google).toBeVisible();
   await google.focus();
   await expect(google).toBeFocused();

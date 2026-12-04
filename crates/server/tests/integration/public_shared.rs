@@ -607,6 +607,34 @@ async fn the_server_without_public_settings_starts_without_the_shared_data_folde
 }
 
 #[tokio::test]
+async fn public_similar_pattern_searches_are_limited_per_account_per_minute_and_counted_apart() {
+    let site = Site::start_frozen(ScriptedTransport::new()).await;
+    site.fill_screener_store().await;
+    let (alice, bob) = (site.login("alice").await, site.login("bob").await);
+    let search = json!({"ref": {"kind": "bars", "code": "005930", "start": "2026-11-02", "end": "2026-11-06"}});
+    let strangers = site.send_json(&Session { cookie: String::new() }, reqwest::Method::POST, "/api/patterns/similar", &search).await;
+    assert_eq!(strangers.status, 401, "{}", strangers.text());
+
+    let per_minute = 8;
+    for turn in 0..per_minute {
+        let reply = site.send_json(&alice, reqwest::Method::POST, "/api/patterns/similar", &search).await;
+        assert_ne!(reply.status, 429, "{turn}: {}", reply.text());
+    }
+    let limited = site.send_json(&alice, reqwest::Method::POST, "/api/patterns/similar", &search).await;
+    assert_eq!(limited.status, 429, "{}", limited.text());
+    assert!(limited.json()["error"]["retryAt"].is_i64());
+    assert_eq!(limited.json()["error"]["reason"], "rate_limited");
+    assert_ne!(site.send_json(&bob, reqwest::Method::POST, "/api/patterns/similar", &search).await.status, 429, "다른 계정의 몫은 그대로다");
+    assert_ne!(site.send_json(&alice, reqwest::Method::POST, "/api/screener/run", &new_high_screen()).await.status, 429, "스크리너 실행은 따로 센다");
+
+    site.state.clock.jump(60);
+    assert_ne!(site.send_json(&alice, reqwest::Method::POST, "/api/patterns/similar", &search).await.status, 429);
+
+    let usage = site.usage().await;
+    assert_eq!(usage["bundles"]["pattern_similar"]["tooManyRequests"], json!(1), "{usage}");
+}
+
+#[tokio::test]
 async fn the_usage_page_reports_each_boards_age_its_read_errors_and_screener_result_reuse() {
     let site = Site::start_frozen(ScriptedTransport::new()).await;
     site.fill_screener_store().await;
