@@ -43,6 +43,17 @@ export function OpenWindowsMenu() {
     setQuery("");
   };
 
+  const closeRow = (row: OpenWindowRow, index: number) => {
+    const neighborId = (rows[index + 1] ?? rows[index - 1])?.id ?? null;
+    closeWindow(row.id, row.name);
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && panel.current?.contains(active)) return;
+      const neighbor = neighborId === null ? null : panel.current?.querySelector<HTMLElement>(`[data-window-row="${neighborId}"] ${ROW_MAIN_SELECTOR}`);
+      (neighbor ?? trigger.current)?.focus({ preventScroll: true });
+    }, 0);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
@@ -99,7 +110,7 @@ export function OpenWindowsMenu() {
             />
           )}
           <ul className="ow-list">
-            {rows.map((row) => {
+            {rows.map((row, index) => {
               const KindIcon = KIND_ICONS[row.kind];
               const subtitle = details.get(row.id);
               const status = statusLabel(row);
@@ -146,7 +157,7 @@ export function OpenWindowsMenu() {
                       aria-label={`${row.name} 닫기`}
                       title={closeBlocked ? LAST_CHART_REASON : "닫기"}
                       disabled={closeBlocked}
-                      onClick={() => closeWindow(row.id, row.name)}
+                      onClick={() => closeRow(row, index)}
                     >
                       <CloseIcon size={13} />
                     </button>

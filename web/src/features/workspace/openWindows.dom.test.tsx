@@ -113,3 +113,27 @@ test("도킹에서는 가지런히 놓기가 비활성이고 핀 단추가 없�
   expect((within(dialog).getByRole("button", { name: /^가지런히 놓기/ }) as HTMLButtonElement).disabled).toBe(true);
   expect(within(dialog).queryByRole("button", { name: /항상 위/ })).toBeNull();
 });
+
+test("행의 닫기 단추로 창을 닫으면 포커스가 이웃 행으로 옮겨진다", async () => {
+  vi.useFakeTimers();
+  try {
+    renderWithProviders(<OpenWindowsMenu />);
+    fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+    const dialog = screen.getByRole("dialog", { name: "열린 창" });
+    const closeWatchlist = within(dialog).getByRole("button", { name: "관심종목 닫기" });
+    closeWatchlist.focus();
+    expect(document.activeElement).toBe(closeWatchlist);
+
+    await act(async () => {
+      fireEvent.click(closeWatchlist);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    expect(within(dialog).queryByRole("button", { name: "관심종목 닫기" })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect((document.activeElement as HTMLElement).hasAttribute("data-open-window-main")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
