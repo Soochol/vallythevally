@@ -271,6 +271,34 @@ fn check_similar_ref(window_id: &str, last_ref: &Option<api::SimilarLastRef>) ->
     Ok(())
 }
 
+fn check_index_intraday(
+    window_id: &str,
+    series: &Option<Vec<api::IndexSeries>>,
+    view: &Option<api::IndexIntradayView>,
+) -> Result<(), Refusal> {
+    if let Some(items) = series {
+        let mut seen = HashSet::new();
+        if let Some(dup) = items.iter().find(|s| !seen.insert(**s)) {
+            return Err(invalid(format!("창 {window_id}의 지수 목록에 {}가 두 번 있습니다", wire_name(dup))));
+        }
+    }
+    if let Some(styles) = view.as_ref().and_then(|v| v.styles.as_ref()) {
+        for (item, style) in styles {
+            if let Some(color) = &style.color
+                && !api::is_valid_index_series_color(color)
+            {
+                return Err(invalid(format!("창 {window_id}의 {} 선 색이 올바르지 않습니다: {color}", wire_name(item))));
+            }
+            if let Some(width) = style.width
+                && !(1..=4).contains(&width)
+            {
+                return Err(invalid(format!("창 {window_id}의 {} 선 굵기는 1~4여야 합니다: {width}", wire_name(item))));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
     let id = w.id.as_str();
     match &w.content {
@@ -283,6 +311,7 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         WindowContent::Watchlist { list, .. } => check_id_len(id, "관심종목 목록 id", list.as_deref(), MAX_WATCHLIST_ID_BYTES),
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
+        WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
@@ -494,6 +523,94 @@ mod tests {
             let win = serde_json::json!({"id": "w1", "link": null, "kind": "watchlist", "view": bad});
             assert!(serde_json::from_value::<api::LayoutWindow>(win.clone()).is_err(), "{win}");
             assert!(serde_json::from_str::<api::LayoutWindow>(&win.to_string()).is_err(), "{win}");
+        }
+    }
+
+    #[test]
+    fn index_intraday_deserializes_tolerantly_normalizes_defaults_and_validates_styles() {
+        let make_layout = |content: WindowContent| LayoutInput {
+            id: "L1".into(),
+            name: "기본".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: None,
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                api::LayoutWindow { id: api::WindowId::try_from("w1".to_string()).unwrap(), link: None, content },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        let tolerant: api::LayoutWindow = serde_json::from_str(
+            r#"{"id":"w1","link":null,"kind":"index_intraday","series":["kospi","futureSeries","kospi","kosdaq"],"view":{"span":"regular","scale":"symmetric","arrangement":"overlay","styles":{"kospi":{"color":"ind-1","width":2},"futureSeries":{"color":"ind-5","width":3}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            tolerant.content,
+            WindowContent::IndexIntraday {
+                series: Some(vec![api::IndexSeries::Kospi, api::IndexSeries::Kosdaq]),
+                view: None,
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&tolerant).unwrap(),
+            serde_json::json!({"id": "w1", "link": null, "kind": "index_intraday", "series": ["kospi", "kosdaq"]})
+        );
+
+        let empty_series: api::LayoutWindow = serde_json::from_str(
+            r#"{"id":"w1","link":null,"kind":"index_intraday","series":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(empty_series.content, WindowContent::IndexIntraday { series: Some(vec![]), view: None });
+        assert_eq!(
+            serde_json::to_value(&empty_series).unwrap(),
+            serde_json::json!({"id": "w1", "link": null, "kind": "index_intraday", "series": []})
+        );
+
+        for color in ["ind-1", "ind-12", "#000000", "#ff6b78", "#ABCDEF"] {
+            let mut styles = std::collections::BTreeMap::new();
+            styles.insert(
+                api::IndexSeries::Kospi200,
+                api::IndexSeriesStyle { color: Some(color.into()), width: Some(4) },
+            );
+            let content = WindowContent::IndexIntraday {
+                series: None,
+                view: Some(api::IndexIntradayView { styles: Some(styles), ..Default::default() }),
+            };
+            assert!(check_layout("L1", &make_layout(content)).is_ok(), "{color}");
+        }
+
+        for bad_color in ["", "ind-0", "ind-13", "up", "down", "#fff", "#GGGGGG", "ff6b78", "red"] {
+            let mut styles = std::collections::BTreeMap::new();
+            styles.insert(
+                api::IndexSeries::Kospi,
+                api::IndexSeriesStyle { color: Some(bad_color.into()), width: None },
+            );
+            let content = WindowContent::IndexIntraday {
+                series: None,
+                view: Some(api::IndexIntradayView { styles: Some(styles), ..Default::default() }),
+            };
+            assert_eq!(as_http(&check_layout("L1", &make_layout(content)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_color}");
+        }
+
+        for bad_width in [0u8, 5u8, 255u8] {
+            let mut styles = std::collections::BTreeMap::new();
+            styles.insert(
+                api::IndexSeries::Kospi,
+                api::IndexSeriesStyle { color: None, width: Some(bad_width) },
+            );
+            let content = WindowContent::IndexIntraday {
+                series: None,
+                view: Some(api::IndexIntradayView { styles: Some(styles), ..Default::default() }),
+            };
+            assert_eq!(as_http(&check_layout("L1", &make_layout(content)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_width}");
         }
     }
 }

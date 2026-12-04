@@ -2666,6 +2666,188 @@ impl Default for SimilarWindowFilters {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexSeries {
+    Kospi,
+    Kospi200,
+    Kosdaq,
+    Kospi200Futures,
+}
+
+impl IndexSeries {
+    pub const fn default_color(self) -> &'static str {
+        match self {
+            Self::Kospi => "ind-1",
+            Self::Kospi200 => "ind-2",
+            Self::Kosdaq => "ind-3",
+            Self::Kospi200Futures => "ind-4",
+        }
+    }
+
+    pub const fn default_width(self) -> u8 {
+        2
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexSpan {
+    #[default]
+    Regular,
+    Extended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexScale {
+    #[default]
+    Symmetric,
+    Tight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum IndexArrangement {
+    #[default]
+    Overlay,
+    Grid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IndexSeriesStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub width: Option<u8>,
+}
+
+impl IndexSeriesStyle {
+    pub fn normalized(self, series: IndexSeries) -> Option<Self> {
+        let color = self.color.filter(|c| c != series.default_color());
+        let width = self.width.filter(|w| *w != series.default_width());
+        if color.is_none() && width.is_none() {
+            None
+        } else {
+            Some(Self { color, width })
+        }
+    }
+}
+
+pub fn is_valid_index_series_color(color: &str) -> bool {
+    if let Some(rest) = color.strip_prefix("ind-") {
+        return matches!(
+            rest,
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "11" | "12"
+        );
+    }
+    let bytes = color.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IndexIntradayView {
+    #[serde(default, skip_serializing_if = "is_default_index_span")]
+    #[ts(optional)]
+    pub span: Option<IndexSpan>,
+    #[serde(default, skip_serializing_if = "is_default_index_scale")]
+    #[ts(optional)]
+    pub scale: Option<IndexScale>,
+    #[serde(default, skip_serializing_if = "is_default_index_arrangement")]
+    #[ts(optional)]
+    pub arrangement: Option<IndexArrangement>,
+    #[serde(default, deserialize_with = "deserialize_index_styles", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub styles: Option<std::collections::BTreeMap<IndexSeries, IndexSeriesStyle>>,
+}
+
+impl IndexIntradayView {
+    pub fn is_default(&self) -> bool {
+        self.clone().normalized().is_none()
+    }
+
+    pub fn normalized(self) -> Option<Self> {
+        let span = self.span.filter(|s| *s != IndexSpan::Regular);
+        let scale = self.scale.filter(|s| *s != IndexScale::Symmetric);
+        let arrangement = self.arrangement.filter(|a| *a != IndexArrangement::Overlay);
+        let styles = self.styles.and_then(|map| {
+            let cleaned: std::collections::BTreeMap<IndexSeries, IndexSeriesStyle> = map
+                .into_iter()
+                .filter_map(|(series, style)| style.normalized(series).map(|s| (series, s)))
+                .collect();
+            if cleaned.is_empty() { None } else { Some(cleaned) }
+        });
+        if span.is_none() && scale.is_none() && arrangement.is_none() && styles.is_none() {
+            None
+        } else {
+            Some(Self { span, scale, arrangement, styles })
+        }
+    }
+}
+
+fn is_default_index_span(span: &Option<IndexSpan>) -> bool {
+    matches!(span, None | Some(IndexSpan::Regular))
+}
+
+fn is_default_index_scale(scale: &Option<IndexScale>) -> bool {
+    matches!(scale, None | Some(IndexScale::Symmetric))
+}
+
+fn is_default_index_arrangement(arrangement: &Option<IndexArrangement>) -> bool {
+    matches!(arrangement, None | Some(IndexArrangement::Overlay))
+}
+
+pub(crate) fn is_default_index_intraday_view(view: &Option<IndexIntradayView>) -> bool {
+    view.as_ref().is_none_or(IndexIntradayView::is_default)
+}
+
+pub(crate) fn dedup_index_series(items: &[IndexSeries]) -> Vec<IndexSeries> {
+    let mut seen = std::collections::HashSet::new();
+    items.iter().copied().filter(|item| seen.insert(*item)).collect()
+}
+
+pub(crate) fn deserialize_index_series<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<IndexSeries>>, D::Error> {
+    let raw = Option::<Vec<String>>::deserialize(deserializer)?;
+    Ok(raw.map(|items| {
+        let mut seen = std::collections::HashSet::new();
+        items
+            .into_iter()
+            .filter_map(|name| serde_json::from_value::<IndexSeries>(serde_json::Value::String(name)).ok())
+            .filter(|item| seen.insert(*item))
+            .collect()
+    }))
+}
+
+fn deserialize_index_styles<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<std::collections::BTreeMap<IndexSeries, IndexSeriesStyle>>, D::Error> {
+    let raw = Option::<std::collections::BTreeMap<String, IndexSeriesStyle>>::deserialize(deserializer)?;
+    Ok(raw.and_then(|map| {
+        let cleaned: std::collections::BTreeMap<IndexSeries, IndexSeriesStyle> = map
+            .into_iter()
+            .filter_map(|(name, style)| {
+                let series = serde_json::from_value::<IndexSeries>(serde_json::Value::String(name)).ok()?;
+                style.normalized(series).map(|s| (series, s))
+            })
+            .collect();
+        if cleaned.is_empty() { None } else { Some(cleaned) }
+    }))
+}
+
+pub(crate) fn deserialize_index_intraday_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<IndexIntradayView>, D::Error> {
+    Ok(Option::<IndexIntradayView>::deserialize(deserializer)?.and_then(IndexIntradayView::normalized))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[ts(export)]
@@ -2745,6 +2927,15 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         filters: Option<SimilarWindowFilters>,
+    },
+    #[serde(rename = "index_intraday")]
+    IndexIntraday {
+        #[serde(default, deserialize_with = "deserialize_index_series", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        series: Option<Vec<IndexSeries>>,
+        #[serde(default, deserialize_with = "deserialize_index_intraday_view", skip_serializing_if = "is_default_index_intraday_view")]
+        #[ts(optional)]
+        view: Option<IndexIntradayView>,
     },
 }
 
