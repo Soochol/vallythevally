@@ -35,6 +35,8 @@ const READOUT_HEIGHT = 20;
 const PAD_TOP = READOUT_HEIGHT + 6;
 const PAD_LEFT_COMPACT = 6;
 const HIDE_Y_AXIS_WIDTH = 420;
+const SHOW_READOUT_NAME_WIDTH = 360;
+const SHOW_READOUT_PRICE_WIDTH = 720;
 const HOVER_BADGE_HEIGHT = X_AXIS_HEIGHT - 4;
 
 function formatYTick(v: number): string {
@@ -423,13 +425,15 @@ export function IntradayPlot({
                       borderTopStyle: meta.dashed ? "dashed" : "solid",
                     }}
                   />
-                  <span className="idx-hud-name">{meta.shortName}</span>
+                  {size.width >= SHOW_READOUT_NAME_WIDTH && <span className="idx-hud-name">{meta.shortName}</span>}
                   <span className="idx-hud-pct" data-sign={pt.pct > 0 ? "up" : pt.pct < 0 ? "down" : "flat"}>
                     {pctText}
                   </span>
-                  <span className="idx-hud-price">
-                    {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
-                  </span>
+                  {size.width >= SHOW_READOUT_PRICE_WIDTH && (
+                    <span className="idx-hud-price">
+                      {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
+                    </span>
+                  )}
                 </span>
               );
             })}

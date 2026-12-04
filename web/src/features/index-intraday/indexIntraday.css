@@ -368,15 +368,3 @@
     display: none;
   }
 }
-
-@container win (width < 720px) {
-  .idx-hud-price {
-    display: none;
-  }
-}
-
-@container win (width < 400px) {
-  .idx-hud-name {
-    display: none;
-  }
-}
