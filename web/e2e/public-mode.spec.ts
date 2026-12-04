@@ -236,7 +236,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   listenerOnlyForbidden(scenario);
 });
 
-test("주문 창과 매매 복기의 키 안내 카드에서 마법사를 열어 4단계 연결 테스트까지 마칠 수 있다", async ({ page, context, scenario }) => {
+test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 키 안내 카드에서 4단계 연결 테스트까지 마칠 수 있다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   marketWindowsLayout(scenario);
@@ -259,9 +259,9 @@ test("주문 창과 매매 복기의 키 안내 카드에서 마법사를 열어
 
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/journal");
-  const journalGate = page.getByTestId("journal-page").getByTestId("key-gate");
-  await expect(journalGate).toContainText("체결 이력은 증권사 키를 연결하면 보입니다");
-  await expect(journalGate.getByRole("button", { name: "키 연결하기" })).toBeVisible();
+  const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
+  await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+  await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -290,7 +290,7 @@ test("주문 창과 매매 복기의 키 안내 카드에서 마법사를 열어
   listenerOnlyForbidden(scenario);
 });
 
-test("게이트웨이 연결이 열리면 공개 모드 주문 창 본체가 열리고 계좌를 게이트웨이로 읽으며 연결이 끊기면 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
+test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매매 복기는 준비 중 안내를 보이며 no_keys에서만 키 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
   const gateway = await FakeGateway.start();
   gateway.orderSwitch = false;
   try {
@@ -314,7 +314,42 @@ test("게이트웨이 연결이 열리면 공개 모드 주문 창 본체가 열
     await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
     listenerOnlyForbidden(scenario);
 
-    await gateway.close();
+    await page.evaluate(() => {
+      const target = document.querySelector('[data-testid="order-window"]');
+      const state = { node: target, sawKeyGate: false, unmounted: false };
+      (window as unknown as { __orderReconnectProbe?: typeof state }).__orderReconnectProbe = state;
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[data-testid="key-gate"]')) state.sawKeyGate = true;
+        if (state.node && !state.node.isConnected) state.unmounted = true;
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+
+    const connectionsBefore = gateway.connections.length;
+    gateway.dropConnections(1000);
+    await expect.poll(() => gateway.connections.length).toBeGreaterThan(connectionsBefore);
+    await expect.poll(() => gateway.live().length).toBe(1);
+    await expect(orderWindow).toBeVisible();
+    await expect(page.getByTestId("key-gate")).toHaveCount(0);
+    const probe = await page.evaluate(() => {
+      const state = (window as unknown as { __orderReconnectProbe?: { node: Element | null; sawKeyGate: boolean; unmounted: boolean } }).__orderReconnectProbe;
+      return {
+        sameNode: Boolean(state?.node && state.node === document.querySelector('[data-testid="order-window"]')),
+        sawKeyGate: state?.sawKeyGate ?? true,
+        unmounted: state?.unmounted ?? true,
+      };
+    });
+    expect(probe).toEqual({ sameNode: true, sawKeyGate: false, unmounted: false });
+
+    await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "매매 복기", exact: true }).click();
+    const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
+    await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+    await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
+
+    await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();
+    await expect(orderWindow).toBeVisible();
+
+    gateway.detachNoKeys();
     await expect(page.getByTestId("key-gate")).toHaveCount(1);
     await expect(page.getByTestId("order-window")).toHaveCount(0);
     listenerOnlyForbidden(scenario);

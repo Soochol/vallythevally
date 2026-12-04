@@ -47,9 +47,9 @@ class GatewayConnection {
     this.socket.write(Buffer.concat([head, payload]));
   }
 
-  close(): void {
+  close(code = 1000): void {
     if (this.closed) return;
-    this.socket.write(Buffer.from([0x88, 2, 0x03, 0xe8]));
+    this.socket.write(Buffer.from([0x88, 2, (code >> 8) & 0xff, code & 0xff]));
     this.socket.end();
   }
 
@@ -96,6 +96,7 @@ export class FakeGateway {
   bars: GatewayBar[] = [];
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
+  rejectNoKeys = false;
   private boundKey: string | null = null;
   private readonly accepted = new Map<string, string>();
 
@@ -118,7 +119,12 @@ export class FakeGateway {
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
       const connection = new GatewayConnection(socket, (from, message) => gateway.onRequest(from, message));
       gateway.connections.push(connection);
-      connection.send({ brokers: ["kiwoom"], orderSwitch: gateway.orderSwitch, lease: "grace_period" });
+      if (gateway.rejectNoKeys) {
+        connection.send({ code: "not_connected" });
+        connection.close(4404);
+      } else {
+        connection.send({ brokers: ["kiwoom"], orderSwitch: gateway.orderSwitch, lease: "grace_period" });
+      }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     return gateway;
@@ -140,6 +146,15 @@ export class FakeGateway {
 
   push(event: GatewayEvent): void {
     for (const connection of this.live()) connection.send({ kind: "event", ...event });
+  }
+
+  dropConnections(code = 1000): void {
+    for (const connection of this.live()) connection.close(code);
+  }
+
+  detachNoKeys(): void {
+    this.rejectNoKeys = true;
+    this.dropConnections(4404);
   }
 
   async close(): Promise<void> {

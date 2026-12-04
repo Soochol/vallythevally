@@ -32,7 +32,6 @@ export interface RestoreSources {
 }
 
 export interface Restored {
-  fresh: boolean;
   layout: EditableLayout;
   layoutDirty: boolean;
   serverCharts: readonly string[];
@@ -145,7 +144,6 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
   const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
   return {
-    fresh,
     layout,
     layoutDirty: restored.dirty,
     serverCharts: restored.serverCharts,

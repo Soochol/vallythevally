@@ -444,14 +444,13 @@ test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되�
   expect("view" in wires[3]!).toBe(false);
 });
 
-test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이고 공개 모드에서만 coach를 pending으로 적는다", async () => {
+test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드에서만 coach를 pending으로 적는다", async () => {
   const base = sources({ layouts: [] });
   const freshPublic = await restore({
     ...base,
     publicMode: true,
     uiState: async () => ({ theme: "dark", revision: 0 }),
   });
-  expect(freshPublic.fresh).toBe(true);
   expect(freshPublic.ui.extra.coach).toBe("pending");
   expect(freshPublic.uiDirty).toBe(true);
 
@@ -460,7 +459,6 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: false,
     uiState: async () => ({ theme: "dark", revision: 0 }),
   });
-  expect(freshLocal.fresh).toBe(true);
   expect(freshLocal.ui.extra.coach).toBeUndefined();
 
   const layoutOnlyMissing = await restore({
@@ -468,7 +466,6 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: true,
     uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 0 }),
   });
-  expect(layoutOnlyMissing.fresh).toBe(false);
   expect(layoutOnlyMissing.ui.extra.coach).toBeUndefined();
 
   const existingAccount = await restore({
@@ -476,6 +473,5 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: true,
     uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 5, future: "ok" }),
   });
-  expect(existingAccount.fresh).toBe(false);
   expect(existingAccount.ui.extra).toEqual({ future: "ok" });
 });

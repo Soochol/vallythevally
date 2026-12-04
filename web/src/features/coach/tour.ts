@@ -23,7 +23,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
   {
     id: "search",
     title: "종목을 빠르게 찾아 차트를 바꾸세요",
-    body: "상단 종목 검색 단추나 / · Ctrl+K로 어디서든 종목과 지표를 찾아 바로 열 수 있습니다.",
+    body: "상단 종목 검색 단추나 / 키로 어디서든 종목과 지표를 찾아 바로 열 수 있습니다.",
     action: "advance",
   },
   {
