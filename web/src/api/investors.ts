@@ -1,5 +1,7 @@
 import type { DayHistory } from "./generated/DayHistory";
+import type { InvestorDayHistory } from "./generated/InvestorDayHistory";
 import type { InvestorNetSharesDay } from "./generated/InvestorNetSharesDay";
+import type { InvestorUnit } from "./generated/InvestorUnit";
 import type { KstDate } from "./generated/KstDate";
 import type { SymbolCode } from "./generated/SymbolCode";
 import { getJson } from "./http";
@@ -16,4 +18,24 @@ export function fetchInvestorNetShares(
   signal?: AbortSignal,
 ): Promise<DayHistory<InvestorNetSharesDay>> {
   return getJson<DayHistory<InvestorNetSharesDay>>(investorNetSharesUrl(symbol, from, to), signal);
+}
+
+export function investorDaysUrl(
+  symbol: SymbolCode,
+  from: KstDate,
+  to: KstDate,
+  unit: InvestorUnit,
+): string {
+  const params = new URLSearchParams({ from, to, unit });
+  return `/api/symbols/${encodeURIComponent(symbol)}/investor-days?${params}`;
+}
+
+export function fetchInvestorDays(
+  symbol: SymbolCode,
+  from: KstDate,
+  to: KstDate,
+  unit: InvestorUnit,
+  signal?: AbortSignal,
+): Promise<InvestorDayHistory> {
+  return getJson<InvestorDayHistory>(investorDaysUrl(symbol, from, to, unit), signal);
 }

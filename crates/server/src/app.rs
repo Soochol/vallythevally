@@ -226,6 +226,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         heatmap_flow: Arc::new(crate::heatmap_flow::FlowCache::with_generation(generation.clone())),
         program_trades: Arc::new(crate::intraday_feed::ProgramTradeCache::with_generation(generation.clone())),
         daily_program: Arc::new(crate::micro_series::DailyProgramCache::with_generation(generation.clone())),
+        investor_days: Arc::new(crate::investor_days::InvestorDayCache::with_generation(generation.clone())),
         generation,
         shutdown,
     })
@@ -560,6 +561,7 @@ async fn daily_reset(state: Arc<AppState>) {
         state.bars.clear_all();
         state.program_trades.clear();
         state.daily_program.clear();
+        state.investor_days.clear();
         state.hub.daily_reset();
         if !state.market_control.source_connected() {
             continue;

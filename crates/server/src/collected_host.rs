@@ -7,6 +7,7 @@ use crate::clock::Clock;
 use crate::fresh_walls::FreshWallService;
 use crate::http::{ApiFailure, AppState, SourceReads};
 use crate::intraday_feed::ProgramTradeCache;
+use crate::investor_days::InvestorDayCache;
 use crate::market_source::OverviewSource;
 use crate::market_source::route::Picked;
 use crate::micro_events::MicroEventService;
@@ -81,6 +82,7 @@ pub struct CollectedServices<'a> {
     pub premarket: &'a Arc<PreMarketService>,
     pub program_trades: &'a ProgramTradeCache,
     pub daily_program: &'a DailyProgramCache,
+    pub investor_days: &'a InvestorDayCache,
 }
 
 pub trait CollectedHost: Send + Sync + Sized + 'static {
@@ -129,6 +131,7 @@ impl CollectedHost for AppState {
             premarket: &self.premarket,
             program_trades: &self.program_trades,
             daily_program: &self.daily_program,
+            investor_days: &self.investor_days,
         }
     }
 

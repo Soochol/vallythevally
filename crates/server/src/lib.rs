@@ -38,6 +38,7 @@ pub mod financials;
 pub mod http;
 pub mod http_log;
 pub mod instance;
+pub mod investor_days;
 pub mod investors;
 pub mod jump_bars;
 pub mod kis;
