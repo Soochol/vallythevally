@@ -42,8 +42,11 @@ async function enforcePolicy(page: Page, shape: (policy: string) => string = (po
 
 test("읽은 정책이 비어 있지 않고 script-src는 넓지 않다", async () => {
   const policy = await readFile(POLICY_FILE, "utf8");
-  const script = policy.split(";").map((part) => part.trim()).find((part) => part.startsWith("script-src"));
+  const directives = policy.split(";").map((part) => part.trim());
+  const script = directives.find((part) => part.startsWith("script-src"));
+  const style = directives.find((part) => part.startsWith("style-src"));
   expect(script).toBe("script-src 'self' 'wasm-unsafe-eval'");
+  expect(style).toBe("style-src 'self' 'unsafe-inline'");
 });
 
 test("붙인 정책이 실제로 적용돼 끼어든 인라인 스크립트를 막고 위반으로 센다", async ({ page, scenario }) => {
@@ -120,6 +123,7 @@ test("백테스트 페이지는 공개 CSP 아래에서 위반 없이 CodeMirror
   await expect(editor).toBeVisible();
   await expect(gutters).toBeVisible();
   await expect(content).toBeVisible();
+  await expect(page.getByRole("button", { name: "서식 맞추기" })).toBeEnabled();
   await csp.expectNoViolations();
   const editorBox = await editor.boundingBox();
   const guttersBox = await gutters.boundingBox();
@@ -127,6 +131,8 @@ test("백테스트 페이지는 공개 CSP 아래에서 위반 없이 CodeMirror
   expect(editorBox).not.toBeNull();
   expect(guttersBox).not.toBeNull();
   expect(contentBox).not.toBeNull();
+  expect(editorBox!.height).toBeGreaterThan(0);
+  expect(editorBox!.width).toBeGreaterThan(guttersBox!.width);
   expect(guttersBox!.width).toBeGreaterThan(0);
   expect(contentBox!.width).toBeGreaterThan(guttersBox!.width);
   expect(contentBox!.x).toBeGreaterThanOrEqual(guttersBox!.x + guttersBox!.width - 1);
