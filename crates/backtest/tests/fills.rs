@@ -81,7 +81,7 @@ fn no_buy_on_a_bar_locked_at_the_upper_limit() {
     assert_eq!((first.entry_date, first.entry_price), (calendar_from(2024, 4)[1], 100.0), "1일 시가에 산다");
     let locked = run(&format!("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\n{NO_COSTS}"), &[Owned::new("A", &[flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), (131.0, 140.0, 125.0, 135.0)])]);
     assert!(locked.simulation.trades.is_empty(), "2일은 전 봉(101) 대비 +30%에 고가 = 저가라 상한가에 갇혀 사지 않는다: {:?}", locked.simulation.trades);
-    let off = run("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False)\n", &[Owned::new("A", &[flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), (131.0, 140.0, 125.0, 135.0)])]);
+    let off = run("strategy(\"t\", capital=100000)\nbuy(when=close == 101, max_positions=1)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False, tick=False)\n", &[Owned::new("A", &[flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(131.3), (131.0, 140.0, 125.0, 135.0)])]);
     assert_eq!(off.simulation.trades[0].entry_price, 131.3, "price_limits=False면 그 봉에 산다");
 }
 
@@ -230,4 +230,75 @@ fn no_fill_happens_on_a_bar_inside_a_vi_single_price_auction() {
     assert_eq!((trade.entry_date.to_string(), trade.exit_date), ("2024-01-02 10:01".to_string(), None), "VI 봉의 저가 80에 손절가 95.95가 닿아도 그 봉에서는 팔지 않는다");
     let free = minute_run(&times, &rows, None, "buy(when=close == 100, max_positions=1)\nstop_loss(5)\n");
     assert_eq!(free.simulation.trades[0].exit_date.map(|d| d.to_string()), Some("2024-01-02 10:02".to_string()), "VI 구간을 모르면 그 봉 저가로 손절한다");
+}
+
+struct BoardStock<'a> {
+    stock: Stock<'a>,
+    board: backtest::Board,
+}
+
+impl backtest::PriceBars for BoardStock<'_> {
+    fn code(&self) -> &str { self.stock.code }
+    fn days(&self) -> &[u32] { self.stock.days }
+    fn open(&self, i: usize) -> f64 { self.stock.open[i] }
+    fn high(&self, i: usize) -> f64 { self.stock.high[i] }
+    fn low(&self, i: usize) -> f64 { self.stock.low[i] }
+    fn close(&self, i: usize) -> f64 { self.stock.close[i] }
+    fn volume(&self, i: usize) -> f64 { self.stock.volume[i] }
+    fn board(&self) -> backtest::Board { self.board }
+}
+
+#[test]
+fn tick_fills_round_buys_up_sells_down_and_align_stops_and_targets() {
+    let rows = [flat(10_000.0), flat(10_000.0), (10_000.0, 10_050.0, 9_950.0, 10_020.0), flat(10_000.0)];
+    let with_tick = run(
+        "strategy(\"t\", capital=1000000)\nbuy(when=close == 10000, max_positions=1)\nsell(when=close == 10020)\ncosts(commission=0, slippage=0.05, tax=0)\nfills(volume_share=100, price_limits=False, tick=True)\n",
+        &[Owned::new("A", &rows)],
+    );
+    let t = &with_tick.simulation.trades[0];
+    assert_eq!(t.entry_price, 10_010.0, "매수 10005 → 10원 호가 올림 10010");
+    assert_eq!(t.exit_price, Some(9_990.0), "매도 9995 → 10원 호가 내림 9990");
+
+    let without_tick = run(
+        "strategy(\"t\", capital=1000000)\nbuy(when=close == 10000, max_positions=1)\nsell(when=close == 10020)\ncosts(commission=0, slippage=0.05, tax=0)\nfills(volume_share=100, price_limits=False, tick=False)\n",
+        &[Owned::new("A", &rows)],
+    );
+    let raw = &without_tick.simulation.trades[0];
+    assert_eq!(raw.entry_price, 10_000.0 * 1.0005);
+    assert_eq!(raw.exit_price, Some(10_000.0 * 0.9995));
+
+    let stop_rows = [flat(10_000.0), flat(10_000.0), (10_000.0, 10_000.0, 9_700.0, 9_800.0)];
+    let stopped = run(
+        "strategy(\"t\", capital=1000000)\nbuy(when=close == 10000, max_positions=1)\nstop_loss(2.55)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False, tick=True)\n",
+        &[Owned::new("A", &stop_rows)],
+    );
+    assert_eq!(stopped.simulation.trades[0].exit_price, Some(9_740.0), "손절가 9745 → 10원 호가 내림 9740");
+
+    let take_rows = [flat(10_000.0), flat(10_000.0), (10_000.0, 10_300.0, 10_000.0, 10_200.0)];
+    let taken = run(
+        "strategy(\"t\", capital=1000000)\nbuy(when=close == 10000, max_positions=1)\ntake_profit(2.55)\ncosts(commission=0, slippage=0, tax=0)\nfills(volume_share=100, price_limits=False, tick=True)\n",
+        &[Owned::new("A", &take_rows)],
+    );
+    assert_eq!(taken.simulation.trades[0].exit_price, Some(10_250.0), "익절가 10255 → 10원 호가 내림 10250");
+
+    let on = strategy("buy(when=close > 0)\nfills(tick=True)\n");
+    let off = strategy("buy(when=close > 0)\nfills(tick=False)\n");
+    assert_ne!(on.canonical(), off.canonical(), "정규 표현 캐시 키에 tick이 든다");
+    assert!(!backtest::ghost_rules(on.rules()).fills.tick, "환상 곡선은 호가단위를 끈다");
+}
+
+#[test]
+fn pre_2023_ticks_follow_each_board_from_price_bars() {
+    let rows = [flat(150_000.0), flat(150_000.0), flat(150_000.0)];
+    let stock = Owned::new("A", &rows);
+    let strat = strategy("strategy(\"t\", capital=10000000)\nbuy(when=close == 150000, max_positions=1)\ncosts(commission=0, slippage=0.05, tax=0)\nfills(volume_share=100, price_limits=False, tick=True)\n");
+    let signals = strat.signals(&stock.stock()).unwrap();
+    let before = [Date::from_ymd(2023, 1, 20).unwrap(), Date::from_ymd(2023, 1, 24).unwrap(), Date::from_ymd(2023, 1, 25).unwrap()];
+    let run_board = |board: backtest::Board| {
+        let market = backtest::Market { bars: BoardStock { stock: stock.stock(), board }, signals: signals.clone() };
+        backtest::simulate_markets(strat.rules(), &before, vec![market], &|| false).unwrap().simulation.trades[0].entry_price
+    };
+    assert_eq!(run_board(backtest::Board::Kospi), 150_500.0, "2023-01-24 코스피 150,075 → 500원 올림 150,500");
+    assert_eq!(run_board(backtest::Board::Kosdaq), 150_100.0, "2023-01-24 코스닥 150,075 → 100원 올림 150,100");
+    assert_eq!(run_board(backtest::Board::Etf), 150_075.0, "ETF 150,075 → 5원 배수 그대로");
 }

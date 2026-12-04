@@ -5,6 +5,7 @@ pub mod metrics;
 pub mod sim;
 pub mod strategy;
 pub mod tax;
+pub mod tick;
 
 use std::fmt;
 
@@ -13,6 +14,7 @@ pub use benchmark::{BenchmarkMetrics, BenchmarkReport};
 pub use metrics::{Metrics, MonthlyReturn};
 pub use sim::{ExitReason, Market, Simulation, Trade};
 pub use strategy::{AddRule, Costs, Fills, CrossValues, FrameInput, Rules, Signals, Size, Strategy, StrategyError, TakeLevel, Universe};
+pub use tick::Board;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {

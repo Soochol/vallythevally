@@ -2,6 +2,7 @@ use script::program::Every;
 
 use crate::input::{Date, PriceBars};
 use crate::strategy::{Rules, Signals, Size};
+use crate::tick::{Board, round_down, round_up};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExitReason {
@@ -84,6 +85,7 @@ struct Position {
     pending_add: bool,
     taken: Vec<bool>,
     taxed: bool,
+    board: Board,
 }
 
 enum Order {
@@ -108,9 +110,10 @@ struct Book<'r> {
 }
 
 impl Book<'_> {
-    fn shares(&self, open: f64, order: Order, volume: f64) -> Option<(f64, u64)> {
+    fn shares(&self, open: f64, order: Order, volume: f64, date: Date, board: Board) -> Option<(f64, u64)> {
         let costs = self.rules.costs;
-        let price = open * (1.0 + costs.slippage);
+        let slipped = open * (1.0 + costs.slippage);
+        let price = if self.rules.fills.tick { round_up(slipped, date, board) } else { slipped };
         let unit = price * (1.0 + costs.commission);
         let affordable = (self.cash / unit).floor();
         let cap = (volume * self.rules.fills.volume_share).floor();
@@ -125,16 +128,16 @@ impl Book<'_> {
         Some((price, wanted as u64))
     }
 
-    fn buy(&mut self, code: &str, date: Date, open: f64, order: Order, volume: f64) -> Option<(usize, f64, u64)> {
-        let (price, quantity) = self.shares(open, order, volume)?;
+    fn buy(&mut self, code: &str, date: Date, open: f64, order: Order, volume: f64, board: Board) -> Option<(usize, f64, u64)> {
+        let (price, quantity) = self.shares(open, order, volume, date, board)?;
         let paid = quantity as f64 * price * (1.0 + self.rules.costs.commission);
         self.cash -= paid;
         self.trades.push(Trade { code: code.to_string(), entry_date: date, entry_price: price, quantity, paid, exit_date: None, exit_price: None, received: 0.0, reason: None, bars_held: 0, max_favorable: 0.0, max_adverse: 0.0 });
         Some((self.trades.len() - 1, price, quantity))
     }
 
-    fn add(&mut self, position: &mut Position, open: f64, shares: u64, volume: f64) -> bool {
-        let Some((price, quantity)) = self.shares(open, Order::Shares(shares), volume) else { return false };
+    fn add(&mut self, position: &mut Position, date: Date, open: f64, shares: u64, volume: f64) -> bool {
+        let Some((price, quantity)) = self.shares(open, Order::Shares(shares), volume, date, position.board) else { return false };
         let paid = quantity as f64 * price * (1.0 + self.rules.costs.commission);
         self.cash -= paid;
         let total = position.quantity + quantity;
@@ -149,7 +152,8 @@ impl Book<'_> {
 
     fn sell_part(&mut self, position: &mut Position, quantity: u64, date: Date, raw: f64, bars_held: usize) {
         let costs = self.rules.costs;
-        let price = raw * (1.0 - costs.slippage);
+        let slipped = raw * (1.0 - costs.slippage);
+        let price = if self.rules.fills.tick { round_down(slipped, date, position.board) } else { slipped };
         let received = quantity as f64 * price * (1.0 - costs.commission - costs.sale_tax(date, position.taxed));
         self.cash += received;
         let open = &mut self.trades[position.trade];
@@ -164,7 +168,8 @@ impl Book<'_> {
 
     fn sell(&mut self, position: &Position, date: Date, raw: f64, reason: ExitReason, bars_held: usize) {
         let costs = self.rules.costs;
-        let price = raw * (1.0 - costs.slippage);
+        let slipped = raw * (1.0 - costs.slippage);
+        let price = if self.rules.fills.tick { round_down(slipped, date, position.board) } else { slipped };
         let received = position.quantity as f64 * price * (1.0 - costs.commission - costs.sale_tax(date, position.taxed));
         self.cash += received;
         let trade = &mut self.trades[position.trade];
@@ -185,24 +190,26 @@ fn excursion(position: &Position, last: f64) -> (f64, f64) {
     (position.favorable.max(now), position.adverse.min(now))
 }
 
-fn protective(rules: &Rules, position: &Position) -> Option<(f64, ExitReason)> {
-    let stop = rules.stop_loss.map(|pct| (position.entry * (1.0 - pct), ExitReason::StopLoss));
-    let trail = rules.trailing_stop.map(|pct| (position.peak * (1.0 - pct), ExitReason::TrailingStop));
+fn protective(rules: &Rules, position: &Position, date: Date) -> Option<(f64, ExitReason)> {
+    let align = |level: f64| if rules.fills.tick { round_down(level, date, position.board) } else { level };
+    let stop = rules.stop_loss.map(|pct| (align(position.entry * (1.0 - pct)), ExitReason::StopLoss));
+    let trail = rules.trailing_stop.map(|pct| (align(position.peak * (1.0 - pct)), ExitReason::TrailingStop));
     match (stop, trail) {
         (Some(s), Some(t)) => Some(if t.0 > s.0 { t } else { s }),
         (s, t) => s.or(t),
     }
 }
 
-fn intrabar(rules: &Rules, position: &Position, open: f64, high: f64, low: f64, gap: bool) -> Vec<(f64, Event)> {
-    let stop = protective(rules, position);
+fn intrabar(rules: &Rules, position: &Position, date: Date, open: f64, high: f64, low: f64, gap: bool) -> Vec<(f64, Event)> {
+    let stop = protective(rules, position, date);
     if let Some((level, reason)) = &stop
         && gap
         && open <= *level
     {
         return vec![(open, Event::Full(reason.clone()))];
     }
-    let levels: Vec<(usize, f64)> = rules.take_profit.iter().enumerate().filter(|(k, _)| !position.taken[*k]).map(|(k, t)| (k, position.entry * (1.0 + t.pct))).collect();
+    let align = |level: f64| if rules.fills.tick { round_down(level, date, position.board) } else { level };
+    let levels: Vec<(usize, f64)> = rules.take_profit.iter().enumerate().filter(|(k, _)| !position.taken[*k]).map(|(k, t)| (k, align(position.entry * (1.0 + t.pct)))).collect();
     let mut events = Vec::new();
     if gap {
         events.extend(levels.iter().filter(|(_, level)| open >= *level).map(|&(k, _)| (open, Event::Part(k))));
@@ -344,7 +351,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             let stock = &markets[position.stock].bars;
             if locked(position.stock, i, date) == Some(Lock::Down) {
                 if position.pending.is_none()
-                    && let Some((_, Event::Full(reason))) = intrabar(rules, position, stock.open(i), stock.high(i), stock.low(i), true).into_iter().find(|(_, e)| matches!(e, Event::Full(_)))
+                    && let Some((_, Event::Full(reason))) = intrabar(rules, position, date, stock.open(i), stock.high(i), stock.low(i), true).into_iter().find(|(_, e)| matches!(e, Event::Full(_)))
                 {
                     position.pending = Some(reason);
                 }
@@ -352,7 +359,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
             }
             let events = match position.pending.take() {
                 Some(reason) => vec![(stock.open(i), Event::Full(reason))],
-                None => intrabar(rules, position, stock.open(i), stock.high(i), stock.low(i), true),
+                None => intrabar(rules, position, date, stock.open(i), stock.high(i), stock.low(i), true),
             };
             let bars_held = position.bars_held;
             if settle(&mut book, rules, position, date, events, bars_held) {
@@ -375,7 +382,7 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                 position.pending_add = false;
                 let shares = (position.first_quantity as f64 * add.size).floor() as u64;
                 let bars = &markets[position.stock].bars;
-                if shares >= 1 && book.add(position, bars.open(i), shares, bars.volume(i)) {
+                if shares >= 1 && book.add(position, date, bars.open(i), shares, bars.volume(i)) {
                     position.adds += 1;
                 }
             }
@@ -409,9 +416,9 @@ pub(crate) fn simulate<B: PriceBars>(rules: &Rules, calendar: &[Date], markets: 
                     Order::Budget(equity / rules.max_positions as f64 * (target * 100.0 / annual).min(1.0))
                 }
             };
-            let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order, stock.volume(i)) else { continue };
-            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, favorable: 0.0, adverse: 0.0, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed() };
-            let events = intrabar(rules, &position, stock.open(i), stock.high(i), stock.low(i), false);
+            let Some((trade, price, quantity)) = book.buy(stock.code(), date, stock.open(i), order, stock.volume(i), stock.board()) else { continue };
+            let mut position = Position { stock: s, next: i, last_close: stock.close(i), trade, entry: price, quantity, peak: price, favorable: 0.0, adverse: 0.0, bars_held: 0, pending: None, first_quantity: quantity, adds: 0, pending_add: false, taken: vec![false; rules.take_profit.len()], taxed: stock.sale_taxed(), board: stock.board() };
+            let events = intrabar(rules, &position, date, stock.open(i), stock.high(i), stock.low(i), false);
             if settle(&mut book, rules, &mut position, date, events, 1) {
                 exited[s] = true;
                 touched.push(s);

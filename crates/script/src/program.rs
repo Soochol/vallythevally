@@ -143,7 +143,7 @@ pub enum Action {
     Universe { markets: Vec<String>, exclude: Vec<String>, filter: Option<ExprId> },
     AddPosition { when: ExprId, size: ExprId, max_adds: ExprId },
     Rebalance { every: Every, hold: ExprId },
-    Fills { volume_share: ExprId, price_limits: ExprId, halted: ExprId },
+    Fills { volume_share: ExprId, price_limits: ExprId, halted: ExprId, tick: ExprId },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -176,7 +176,7 @@ impl Action {
             Action::Universe { filter, .. } => filter.iter().copied().collect(),
             Action::AddPosition { when, size, max_adds } => vec![*when, *size, *max_adds],
             Action::Rebalance { hold, .. } => vec![*hold],
-            Action::Fills { volume_share, price_limits, halted } => vec![*volume_share, *price_limits, *halted],
+            Action::Fills { volume_share, price_limits, halted, tick } => vec![*volume_share, *price_limits, *halted, *tick],
         }
     }
 }

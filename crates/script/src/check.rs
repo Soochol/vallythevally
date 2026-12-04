@@ -1706,7 +1706,7 @@ impl<'m> Checker<'m> {
                 Ok(Action::Universe { markets, exclude, filter })
             }
             StrategyFunction::Fills => {
-                let (share_slot, limits_slot, halted_slot) = (next(), next(), next());
+                let (share_slot, limits_slot, halted_slot, tick_slot) = (next(), next(), next(), next());
                 let volume_share = self.numeric_arg("`fills`의 `volume_share`", share_slot, 5.0, Range::open_low(0.0, 100.0), span)?;
                 let mut flag = |slot: Option<(Value, Span)>, what: &str| -> Check<ExprId> {
                     match slot {
@@ -1722,7 +1722,8 @@ impl<'m> Checker<'m> {
                 };
                 let price_limits = flag(limits_slot, "price_limits")?;
                 let halted = flag(halted_slot, "halted")?;
-                Ok(Action::Fills { volume_share, price_limits, halted })
+                let tick = flag(tick_slot, "tick")?;
+                Ok(Action::Fills { volume_share, price_limits, halted, tick })
             }
             StrategyFunction::AddPosition => {
                 let (when_slot, size_slot, max_slot) = (next(), next(), next());

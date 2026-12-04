@@ -370,7 +370,7 @@ impl StrategyFunction {
             StrategyFunction::Universe => &["markets", "exclude", "where"],
             StrategyFunction::AddPosition => &["when", "size", "max_adds"],
             StrategyFunction::Rebalance => &["every", "hold"],
-            StrategyFunction::Fills => &["volume_share", "price_limits", "halted"],
+            StrategyFunction::Fills => &["volume_share", "price_limits", "halted", "tick"],
         }
     }
 

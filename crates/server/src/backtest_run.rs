@@ -176,7 +176,7 @@ pub struct BacktestBadge {
     pub message: String,
 }
 
-fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builtins::SeriesField>) -> Vec<BacktestBadge> {
+fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builtins::SeriesField>, tick: bool) -> Vec<BacktestBadge> {
     use script::builtins::SeriesField;
     let mut badges = Vec::new();
     for &field in used {
@@ -198,6 +198,9 @@ fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builti
             let kind = if edition.micro_since().is_some() { BacktestBadgeKind::Range } else { BacktestBadgeKind::Missing };
             badges.push(BacktestBadge { kind, series, message });
         }
+    }
+    if tick {
+        badges.push(BacktestBadge { kind: BacktestBadgeKind::Approximate, series: "tick".into(), message: "호가단위는 수정주가에 적용한 근사값입니다. 과거 분할·증자 전 실제 가격대의 호가단위와 다를 수 있습니다.".into() });
     }
     badges
 }
@@ -404,6 +407,7 @@ pub(crate) struct EditionBars<'e> {
     pub(crate) bars: &'e PeriodBars,
     pub(crate) start: usize,
     pub(crate) taxed: bool,
+    pub(crate) board: backtest::Board,
 }
 
 fn price(bars: &PeriodBars, field: BarField, at: usize) -> f64 {
@@ -441,6 +445,10 @@ impl PriceBars for EditionBars<'_> {
 
     fn sale_taxed(&self) -> bool {
         self.taxed
+    }
+
+    fn board(&self) -> backtest::Board {
+        self.board
     }
 }
 
@@ -481,7 +489,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
         let Ok(signals) = outcome else { continue };
         used.push(s);
         let range = bars.range(s);
-        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: prepared.sale_taxed[s] }, signals });
+        markets.push(Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: prepared.sale_taxed[s], board: prepared.boards[s] }, signals });
     }
     let stock_count = markets.len() as u32;
     let stop_reason = Mutex::new(None);
@@ -504,7 +512,7 @@ pub fn compute(edition: &Edition, strategy: &Strategy, should_stop: &(dyn Fn() -
     let regimes = crate::backtest_benchmark::regimes_of(&prepared, rules, &report.simulation);
     let mut result = result_of(edition.generation(), strategy, report, Curves { picked, ghost: ghost_points, benchmark, regimes }, stock_count, &names, started.elapsed());
     result.delisted = edition.delisted_count(&used);
-    result.badges = badges_of(edition, &series_used);
+    result.badges = badges_of(edition, &series_used, rules.fills.tick);
     Ok(result)
 }
 
@@ -1004,11 +1012,13 @@ pub(crate) mod tests {
         let edition = edition(&store);
         let result = compute(&edition, &strategy_of("buy(when=market_cap > 0 and kosdaq > 0 or close > 0)\nsell(when=program_net > 0)\n"), &|| None).unwrap();
         let kinds: Vec<(BacktestBadgeKind, &str)> = result.badges.iter().map(|b| (b.kind, b.series.as_str())).collect();
-        assert_eq!(kinds, [(BacktestBadgeKind::Missing, "kosdaq"), (BacktestBadgeKind::Approximate, "market_cap"), (BacktestBadgeKind::Range, "program_net")]);
+        assert_eq!(kinds, [(BacktestBadgeKind::Missing, "kosdaq"), (BacktestBadgeKind::Approximate, "market_cap"), (BacktestBadgeKind::Range, "program_net"), (BacktestBadgeKind::Approximate, "tick")]);
         assert_eq!(result.first_day.as_deref(), Some(days[60].to_string().as_str()), "수집 계열을 쓰면 수집 시작일부터 돈다");
         let plain = compute(&edition, &strategy_of("buy(when=close > 0)\n"), &|| None).unwrap();
-        assert!(plain.badges.is_empty());
+        assert_eq!(plain.badges.iter().map(|b| (b.kind, b.series.as_str())).collect::<Vec<_>>(), [(BacktestBadgeKind::Approximate, "tick")]);
         assert_eq!(plain.first_day.as_deref(), Some(days[0].to_string().as_str()));
+        let unticked = compute(&edition, &strategy_of("buy(when=close > 0)\nfills(tick=False)\n"), &|| None).unwrap();
+        assert!(unticked.badges.is_empty());
     }
 
     #[test]
@@ -1078,13 +1088,15 @@ pub(crate) mod tests {
         let listing: Vec<ScreenerListing> = (0..3).map(|i| {
             let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
             let excludable_as = match i { 0 => vec![crate::api::ExcludeKind::Etf], 1 => vec![crate::api::ExcludeKind::Etn], _ => vec![] };
-            ScreenerListing { code, name: format!("가상{i}"), listed_on: Some(days[0]), excludable_as, market: Board::Kospi, listed_shares: NonZeroU64::new(1_000_000) }
+            let market = if i == 2 { Board::Kosdaq } else { Board::Kospi };
+            ScreenerListing { code, name: format!("가상{i}"), listed_on: Some(days[0]), excludable_as, market, listed_shares: NonZeroU64::new(1_000_000) }
         }).collect();
         store.replace_listing(&listing).unwrap();
         let edition = edition(&store);
         let strategy = backtest::Strategy::new(script::compile("buy(when=close > 0)\n").unwrap()).unwrap();
         let prepared = crate::backtest_input::prepare(&edition, &strategy).unwrap();
         assert_eq!(prepared.sale_taxed, [false, false, true]);
+        assert_eq!(prepared.boards, [backtest::Board::Etf, backtest::Board::Etf, backtest::Board::Kosdaq]);
     }
 
     #[tokio::test]

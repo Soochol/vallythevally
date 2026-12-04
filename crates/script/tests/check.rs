@@ -273,3 +273,12 @@ fn strategy_takes_a_kospi_or_kosdaq_benchmark_and_reads_it_back() {
     assert_eq!(error.message, "`benchmark`는 `\"kospi\"`나 `\"kosdaq\"`입니다: `\"sp500\"`");
     assert_eq!((error.span.start.line, error.span.start.col), (1, 26));
 }
+
+#[test]
+fn fills_accepts_a_boolean_tick_flag_and_summarizes_it() {
+    let on = compiled("buy(when=close > open)\nfills(volume_share=5, price_limits=True, halted=True, tick=True)\n");
+    assert!(script::summary::summarize(&on).iter().any(|l| l.text.contains("호가단위로 맞춰 체결한다")));
+    let off = compiled("buy(when=close > open)\nfills(tick=False)\n");
+    assert!(!script::summary::summarize(&off).iter().any(|l| l.text.contains("호가단위")));
+    has("buy(when=close > open)\nfills(tick=1)\n", Category::Invalid, "`fills`의 `tick`는 `True`나 `False`입니다.");
+}

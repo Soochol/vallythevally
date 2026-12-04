@@ -27,11 +27,12 @@ pub struct Fills {
     pub volume_share: f64,
     pub price_limits: bool,
     pub halted: bool,
+    pub tick: bool,
 }
 
 impl Fills {
-    pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true };
-    pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true };
+    pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true, tick: true };
+    pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true, tick: false };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -315,8 +316,8 @@ impl Strategy {
                     add_when = Some(*when);
                     rules.add = Some(AddRule { size, max_adds: adds as usize });
                 }
-                Action::Fills { volume_share, price_limits, halted } => {
-                    rules.fills = Fills { volume_share: percent("`fills`의 `volume_share`", number(*volume_share))?, price_limits: number(*price_limits) != 0.0, halted: number(*halted) != 0.0 };
+                Action::Fills { volume_share, price_limits, halted, tick } => {
+                    rules.fills = Fills { volume_share: percent("`fills`의 `volume_share`", number(*volume_share))?, price_limits: number(*price_limits) != 0.0, halted: number(*halted) != 0.0, tick: number(*tick) != 0.0 };
                 }
                 Action::Rebalance { every, hold: keep } => {
                     rules.rebalance = Some(*every);

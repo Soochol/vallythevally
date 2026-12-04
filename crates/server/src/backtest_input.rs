@@ -19,6 +19,7 @@ pub(crate) struct Prepared<'e> {
     pub(crate) codes: Vec<String>,
     pub(crate) stocks: Vec<usize>,
     pub(crate) sale_taxed: Vec<bool>,
+    pub(crate) boards: Vec<backtest::Board>,
     base_last: Vec<KstDate>,
     higher: Vec<Higher<'e>>,
 }
@@ -140,8 +141,15 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
     }
     let exempt = (1u16 << ExcludeKind::Etf as u16) | (1u16 << ExcludeKind::Etn as u16);
     let sale_taxed = (0..codes.len()).map(|s| edition.stock_kind(s).is_none_or(|(_, kinds)| kinds & exempt == 0)).collect();
+    let boards = (0..codes.len())
+        .map(|s| match edition.stock_kind(s) {
+            Some((_, kinds)) if kinds & exempt != 0 => backtest::Board::Etf,
+            Some((Market::Kosdaq, _)) => backtest::Board::Kosdaq,
+            _ => backtest::Board::Kospi,
+        })
+        .collect();
     let market_needed = strategy.program().series_used().iter().any(|f| f.is_market());
-    Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, base_last, higher })
+    Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, boards, base_last, higher })
 }
 
 fn index_closes(edition: &Edition, code: IndexCode, last: &[KstDate], cells: impl IntoIterator<Item = usize>) -> Vec<f64> {
