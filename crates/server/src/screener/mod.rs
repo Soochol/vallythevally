@@ -12,6 +12,7 @@ pub mod minute;
 pub mod period;
 mod rules;
 mod shared;
+pub mod status_file;
 pub mod store;
 pub mod summary;
 pub mod to_code;
@@ -51,7 +52,7 @@ use minute::{
     minute_session,
 };
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
-pub use shared::ReuseCounts;
+pub use shared::{ReuseCounts, detect_snapshot_adjustments, detect_snapshot_resolved_mismatches, snapshot_row_to_day_quote};
 pub use writer::{WriterError, acquire_writer_lock, writer_held_elsewhere, writer_lock_path};
 use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};

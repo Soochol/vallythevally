@@ -26,7 +26,7 @@ pub enum CalendarUse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyCursor {
     pub key: String,
-    pub lane: Option<usize>,
+    pub lane: Option<String>,
 }
 
 impl DailyCursor {
@@ -34,8 +34,8 @@ impl DailyCursor {
         Self { key: key.into(), lane: None }
     }
 
-    pub fn with_lane(key: impl Into<String>, lane: usize) -> Self {
-        Self { key: key.into(), lane: Some(lane) }
+    pub fn with_lane(key: impl Into<String>, lane: impl Into<String>) -> Self {
+        Self { key: key.into(), lane: Some(lane.into()) }
     }
 }
 

@@ -512,7 +512,7 @@ mod tests {
         pages.insert((c_split, None), DailyPage { bars: vec![bar(d4, 500), bar(d5, 510)], next: None });
         pages.insert((c_backfill, None), DailyPage {
             bars: vec![bar(d4, 2_000), bar(d5, 2_100)],
-            next: Some(DailyCursor::with_lane("p2", 3)),
+            next: Some(DailyCursor::with_lane("p2", "lane-3")),
         });
         pages.insert((c_backfill, Some("p2".into())), DailyPage { bars: vec![bar(d1, 1_700), bar(d2, 1_800), bar(d3, 1_900)], next: None });
 
@@ -555,7 +555,7 @@ mod tests {
 
         let calls = feed.daily_calls.lock().unwrap();
         assert!(!calls.iter().any(|call| call.code == c_extend), "최근 채우기 직접 연장 종목은 daily_page를 부르지 않는다");
-        assert!(calls.iter().any(|call| call.code == c_backfill && call.cursor == Some(DailyCursor::with_lane("p2", 3))), "이어받기 커서의 lane이 유지된다");
+        assert!(calls.iter().any(|call| call.code == c_backfill && call.cursor == Some(DailyCursor::with_lane("p2", "lane-3"))), "이어받기 커서의 lane이 유지된다");
         let index_calls = feed.index_calls.lock().unwrap();
         assert_eq!(index_calls.iter().filter(|(code, _)| *code == IndexCode::KOSPI).count(), 1, "코스피 종가는 달력 적재 때 한 번만 받는다");
         assert_eq!(index_calls.iter().filter(|(code, _)| *code == IndexCode::KOSDAQ).count(), 1);
