@@ -19,7 +19,7 @@ let server: Watchlists;
 let autosave: Autosave;
 
 beforeEach(() => {
-  server = { revision: 10, lists: [{ id: "main", name: "기본", symbols: [], groups: [] }] };
+  server = { revision: 10, lists: [{ id: "main", name: "기본", symbols: [], groups: [{ id: "g-main", name: "기본", symbols: [] }] }] };
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof fetch>(async (input, init) => {
@@ -72,6 +72,6 @@ test("관심종목 빈 상태에서 묶음 칩을 누르면 종목과 그룹이 
 
   await waitFor(() => {
     expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
-    expect(useWatchlistStore.getState().lists[0]?.groups).toEqual([]);
+    expect(useWatchlistStore.getState().lists[0]?.groups).toEqual([{ id: "g-main", name: "기본", symbols: [] }]);
   });
 });

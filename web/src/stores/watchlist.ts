@@ -2,36 +2,38 @@ import { create } from "zustand";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Watchlist } from "../api/generated/Watchlist";
 import {
-  addSymbol,
-  addSymbols,
   addSymbolToNewGroup,
+  createGroup,
+  createGroupWithSymbols,
+  createWatchlist,
+  DEFAULT_WATCHLISTS,
+  deleteGroup,
+  type DeleteGroupOptions,
   dropRow,
   type DropHow,
   type DropResult,
   type DropTarget,
-  removeRow,
-  rowExists,
-  type WatchRowRef,
-  createGroup,
-  createGroupWithSymbols,
-  DEFAULT_WATCHLISTS,
-  deleteGroup,
   duplicateWatchlist,
-  MAX_WATCHLISTS,
   listNameFrom,
+  MAX_WATCHLISTS,
   moveGroupBy,
   moveSymbol,
   moveSymbolBy,
+  normalizeWatchlists,
   type PutOutcome,
   putSymbol,
   putSymbols,
+  removeRow,
   removeSymbol,
   renameGroup,
+  rowExists,
   sameWatchlist,
   type Transfer,
   transferSymbol,
   ungroup,
+  type WatchRowRef,
 } from "../lib/watchlist";
+import { addWatchPack, type WatchPack } from "../features/watch/packs";
 import { useUiStore } from "./ui";
 import { useLayoutStore } from "./layout";
 import type { WindowId } from "../layout/kinds";
@@ -57,19 +59,21 @@ interface WatchlistState {
   remove(list: string, code: SymbolCode): void;
   put(list: string, code: SymbolCode, groupId: string | null, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
   putAll(list: string, codes: readonly SymbolCode[], groupId: string | null): { added: number; undo: WatchlistRemoval | null };
+  applyWatchPack(list: string, pack: WatchPack, groupId: string): { changed: boolean; groupId: string | null; undo: WatchlistRemoval | null };
   createGroupWithSymbols(list: string, id: string, name: string, codes: readonly SymbolCode[]): { created: boolean; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
   moveBy(list: string, row: WatchRowRef, step: -1 | 1): void;
-  transfer(from: string, to: string, row: WatchRowRef, how: Transfer): void;
+  transfer(from: string, to: string, row: WatchRowRef, how: Transfer, targetGroupId?: string | null): void;
   createGroup(list: string, id: string, name: string, codes?: readonly SymbolCode[]): void;
   addToNewGroup(list: string, code: SymbolCode, id: string, name: string): void;
   moveToNewGroup(list: string, row: WatchRowRef, id: string, name: string): void;
   renameGroup(list: string, id: string, name: string): void;
   moveGroupBy(list: string, id: string, step: -1 | 1): void;
   ungroup(list: string, id: string): void;
-  deleteGroup(list: string, id: string): void;
+  deleteGroup(list: string, id: string, options?: DeleteGroupOptions): void;
+  deleteGroupWithUndo(list: string, id: string, options?: DeleteGroupOptions): WatchlistRemoval | null;
   dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): void;
 }
 
@@ -85,11 +89,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       const next = i < 0 ? undefined : f(lists[i]!);
       if (next === undefined || next === lists[i]) return lists;
       return lists.map((l, j) => (j === i ? next : l));
-    });
-  const editSymbols = (id: string, f: (symbols: readonly SymbolCode[]) => readonly SymbolCode[]) =>
-    editList(id, (l) => {
-      const symbols = f(l.symbols);
-      return symbols === l.symbols ? l : { ...l, symbols: [...symbols] };
     });
   const editWithUndo = (list: string, transform: (list: Watchlist) => Watchlist): WatchlistRemoval | null => {
     const source = get().lists.find((l) => l.id === list);
@@ -117,14 +116,15 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     revision: 0,
     loadedRevision: null,
     load: (lists, revision) => set((s) => {
-      const next = lists.map((incoming) => {
+      const normalized = normalizeWatchlists(lists).lists;
+      const next = normalized.map((incoming) => {
         const current = s.lists.find((l) => l.id === incoming.id);
         return current && sameWatchlist(current, incoming) ? current : incoming;
       });
       return next.length === s.lists.length && next.every((l, i) => l === s.lists[i]) && (revision === undefined || (revision === s.revision && revision === s.loadedRevision))
         ? s : { lists: next, ...(revision === undefined ? {} : { revision, loadedRevision: revision }) };
     }),
-    create: (id, name) => edit((lists) => (lists.length >= MAX_WATCHLISTS ? lists : [...lists, { id, name, symbols: [], groups: [] }])),
+    create: (id, name) => edit((lists) => (lists.length >= MAX_WATCHLISTS ? lists : [...lists, createWatchlist(id, name)])),
     duplicate: (source, id) => edit((lists) => {
       const original = lists.find((l) => l.id === source);
       if (!original || lists.length >= MAX_WATCHLISTS) return lists;
@@ -132,8 +132,8 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     }),
     rename: (id, name) => edit((lists) => (lists.some((l) => l.id === id && l.name !== name) ? lists.map((l) => (l.id === id ? { ...l, name } : l)) : lists)),
     removeList: (id) => edit((lists) => (lists.length <= 1 || !lists.some((l) => l.id === id) ? lists : lists.filter((l) => l.id !== id))),
-    add: (list, code) => editSymbols(list, (l) => addSymbol(l, code)),
-    addAll: (list, codes) => editSymbols(list, (l) => addSymbols(l, codes)),
+    add: (list, code) => editList(list, (l) => putSymbol(l, code, null).list),
+    addAll: (list, codes) => editList(list, (l) => putSymbols(l, codes, null).list),
     remove: (list, code) => editList(list, (l) => removeSymbol(l, code)),
     put: (list, code, groupId, before = null) => {
       const source = get().lists.find((l) => l.id === list);
@@ -147,6 +147,14 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
       const result = putSymbols(source, codes, groupId);
       return { added: result.added, undo: result.added > 0 ? editWithUndo(list, () => result.list) : null };
     },
+    applyWatchPack: (list, pack, groupId) => {
+      const source = get().lists.find((l) => l.id === list);
+      if (!source) return { changed: false, groupId: null, undo: null };
+      const next = addWatchPack(source, pack, groupId);
+      if (next === source) return { changed: false, groupId: null, undo: null };
+      const resolvedGroupId = next.groups.find((g) => g.name === pack.name)?.id ?? null;
+      return { changed: true, groupId: resolvedGroupId, undo: editWithUndo(list, () => next) };
+    },
     createGroupWithSymbols: (list, id, name, codes) => {
       const source = get().lists.find((l) => l.id === list);
       if (!source) return { created: false, undo: null };
@@ -157,7 +165,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),
     move: (list, row, to) => editList(list, (l) => moveSymbol(l, row, to)),
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
-    transfer: (from, to, row, how) => edit((lists) => transferSymbol(lists, from, to, row, how)),
+    transfer: (from, to, row, how, targetGroupId) => edit((lists) => transferSymbol(lists, from, to, row, how, targetGroupId)),
     createGroup: (list, id, name, codes) => editList(list, (l) => createGroup(l, id, name, codes)),
     addToNewGroup: (list, code, id, name) => editList(list, (l) => addSymbolToNewGroup(l, code, id, name)),
     moveToNewGroup: (list, row, id, name) => editList(list, (l) => {
@@ -168,7 +176,8 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     renameGroup: (list, id, name) => editList(list, (l) => renameGroup(l, id, name)),
     moveGroupBy: (list, id, step) => editList(list, (l) => moveGroupBy(l, id, step)),
     ungroup: (list, id) => editList(list, (l) => ungroup(l, id)),
-    deleteGroup: (list, id) => editList(list, (l) => deleteGroup(l, id)),
+    deleteGroup: (list, id, options) => editList(list, (l) => deleteGroup(l, id, options)),
+    deleteGroupWithUndo: (list, id, options) => editWithUndo(list, (l) => deleteGroup(l, id, options)),
     dropRow: (list, row, target, how) => editList(list, (l) => applied(dropRow(l, row, target, how), l)),
   };
 });

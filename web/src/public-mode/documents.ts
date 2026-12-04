@@ -7,6 +7,7 @@ import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
 
@@ -17,7 +18,6 @@ export interface SendOptions {
 
 const DOCUMENTS_PATH = "/v1/documents";
 const SINGLETON_ID = "main";
-const DEFAULT_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
 const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 
@@ -28,7 +28,19 @@ interface Singleton {
 }
 
 const SINGLETONS: Readonly<Record<string, Singleton>> = {
-  "/api/watchlists": { kind: "watchlists", empty: { lists: [{ id: DEFAULT_WATCHLIST_ID, name: "기본", symbols: [...DEFAULT_WATCH_PACK.codes], groups: [] }], revision: 0 }, headers: WATCHLISTS_VERSION_HEADER },
+  "/api/watchlists": {
+    kind: "watchlists",
+    empty: {
+      lists: [{
+        id: FIRST_WATCHLIST_ID,
+        name: "기본",
+        symbols: [...DEFAULT_WATCH_PACK.codes],
+        groups: [{ id: FIRST_WATCH_GROUP_ID, name: DEFAULT_WATCH_PACK.name, symbols: [...DEFAULT_WATCH_PACK.codes] }],
+      }],
+      revision: 0,
+    },
+    headers: WATCHLISTS_VERSION_HEADER,
+  },
   "/api/screens": { kind: "screens", empty: { screens: [], revision: 0 } },
   "/api/heatmap/themes": { kind: "heatmap_themes", empty: { themes: [], revision: 0 } },
   "/api/ui-state": { kind: "settings", empty: { theme: "dark", revision: 0 } },

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
 import { DocumentAdapter } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
@@ -75,9 +76,10 @@ describe("단일 문서", () => {
     expect(await (await adapter.handle("/api/heatmap/themes", init("GET"))).json()).toEqual({ themes: [], revision: 0 });
     const watchlists = await adapter.handle("/api/watchlists", init("GET"));
     expect(watchlists.headers.get("x-vally-watchlists-version")).toBe("2");
-    const body = (await watchlists.json()) as { lists: { symbols: string[] }[]; revision: number };
+    const body = (await watchlists.json()) as { lists: { symbols: string[]; groups: { id: string; name: string; symbols: string[] }[] }[]; revision: number };
     expect(body.lists).toHaveLength(1);
     expect(body.lists[0]?.symbols).toEqual([...DEFAULT_WATCH_PACK.codes]);
+    expect(body.lists[0]?.groups).toEqual([{ id: FIRST_WATCH_GROUP_ID, name: DEFAULT_WATCH_PACK.name, symbols: [...DEFAULT_WATCH_PACK.codes] }]);
     expect(body.revision).toBe(0);
     expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
   });

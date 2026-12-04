@@ -15,7 +15,7 @@ import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/si
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
-import { parseWatchlists } from "../lib/watchlist";
+import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
 import { isPublicMode } from "../public-mode/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
@@ -40,6 +40,7 @@ export interface Restored {
   uiDirty: boolean;
   watchlists: readonly Watchlist[];
   watchlistDirty: boolean;
+  watchlistNotices: readonly WatchlistNormalizationNotice[];
   serverRevisions: Record<SaveTarget, number>;
   revisions: Record<SaveTarget, number>;
 }
@@ -120,6 +121,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const ui = parseUiState(rawUiSource);
   const localWatch = newer(src.unsaved("watchlist"), WATCHLISTS_PATH, serverWatch.revision);
   const localLists = localWatch ? parseWatchlists(localWatch.value.lists) : null;
+  const normalizedWatch = normalizeWatchlists(localLists ?? serverWatch.lists);
 
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
   const restored = stored ? await restoreLayout(stored, src) : {
@@ -151,8 +153,9 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     serverCharts: restored.serverCharts,
     ui: uiChanged ? { prefs: nextPrefs, extra: nextExtra } : ui,
     uiDirty: uiChanged || localUi !== null,
-    watchlists: localLists ?? serverWatch.lists,
-    watchlistDirty: localLists !== null,
+    watchlists: normalizedWatch.lists,
+    watchlistDirty: localLists !== null || normalizedWatch.changed,
+    watchlistNotices: normalizedWatch.cappedMerges,
     serverRevisions,
     revisions: {
       layout: restored.revision,

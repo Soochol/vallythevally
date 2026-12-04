@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_WATCHLISTS, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../lib/watchlist";
+import { assertGrouped, DEFAULT_WATCHLISTS, FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLISTS } from "../lib/watchlist";
+import { THEME_WATCH_PACKS } from "../features/watch/packs";
 import { activeWatchlist, windowWatchlist, useWatchlistStore, type WatchlistRemoval } from "./watchlist";
 
 function commit(undo: WatchlistRemoval) {
@@ -25,13 +26,15 @@ test("목록은 20개까지 만든다", () => {
 test("종목 편집은 그 목록만 바꾸고 편집마다 revision이 는다", () => {
   const s = useWatchlistStore.getState();
   s.create("L2", "둘");
+  const g2 = useWatchlistStore.getState().lists[1]!.groups[0]!.id;
   s.add("L2", "005930");
   s.add("L2", "000660");
-  s.moveBy("L2", { code: "000660", groupId: null }, -1);
+  s.moveBy("L2", { code: "000660", groupId: g2 }, -1);
   s.add("L2", "005930");
   const after = useWatchlistStore.getState();
-  expect(after.lists.map((l) => l.symbols)).toEqual([[], ["000660", "005930"]]);
+  expect(after.lists.map((l) => l.groups[0]!.symbols)).toEqual([[], ["000660", "005930"]]);
   expect(after.revision - s.revision).toBe(4);
+  after.lists.forEach(assertGrouped);
 });
 
 test("결과 전체를 한 번에 넣으면 revision은 한 번만 는다", () => {
@@ -61,11 +64,12 @@ test("복제는 이름을 겹치지 않게 만들고 종목 순서를 독립적�
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   s.duplicate(FIRST_WATCHLIST_ID, "copy1");
   s.duplicate(FIRST_WATCHLIST_ID, "copy2");
-  s.move("copy1", { code: "005930", groupId: null }, 0);
+  const copy1Group = useWatchlistStore.getState().lists[1]!.groups[0]!.id;
+  s.move("copy1", { code: "005930", groupId: copy1Group }, 0);
   expect(useWatchlistStore.getState().lists).toMatchObject([
-    { name: "기본", symbols: ["000660", "005930"], groups: [] },
-    { name: "기본 복사", symbols: ["005930", "000660"], groups: [] },
-    { name: "기본 복사 2", symbols: ["000660", "005930"], groups: [] },
+    { name: "기본", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["000660", "005930"] }] },
+    { name: "기본 복사", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["005930", "000660"] }] },
+    { name: "기본 복사 2", symbols: ["000660", "005930"], groups: [{ name: "기본", symbols: ["000660", "005930"] }] },
   ]);
 });
 
@@ -107,22 +111,22 @@ test("바깥에서 복제한 목록을 유지하며 해당 종목만 원래 위�
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930", "035420"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
   s.load([
-    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "035420"], groups: [] },
-    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [] },
+    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "035420"] }] },
+    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [{ id: "g-copy", name: "기본", symbols: ["000660", "035420"] }] },
   ]);
   expect(undo.available()).toBe(true);
   commit(undo);
   expect(useWatchlistStore.getState().lists).toEqual([
-    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [] },
-    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [] },
+    { id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "005930", "035420"] }] },
+    { id: "copy", name: "기본 복사", symbols: ["000660", "035420"], groups: [{ id: "g-copy", name: "기본", symbols: ["000660", "035420"] }] },
   ]);
 });
 
 test.each([
-  { name: "목록 삭제", lists: [{ id: "other", name: "다른 목록", symbols: [], groups: [] }] },
-  { name: "이름 변경", lists: [{ id: FIRST_WATCHLIST_ID, name: "새 이름", symbols: ["000660", "035420"], groups: [] }] },
-  { name: "다른 종목 변경", lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["035420", "000660"], groups: [] }] },
-  { name: "종목 재추가", lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [] }] },
+  { name: "목록 삭제", lists: [{ id: "other", name: "다른 목록", symbols: [], groups: [{ id: "g-other", name: "기본", symbols: [] }] }] },
+  { name: "이름 변경", lists: [{ id: FIRST_WATCHLIST_ID, name: "새 이름", symbols: ["000660", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "035420"] }] }] },
+  { name: "다른 종목 변경", lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["035420", "000660"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["035420", "000660"] }] }] },
+  { name: "종목 재추가", lists: [{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "005930", "035420"] }] }] },
 ])("바깥에서 $name 뒤 되돌리기는 비활성이며 눌러도 바뀌지 않는다", ({ lists }) => {
   const s = useWatchlistStore.getState();
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930", "035420"]);
@@ -138,7 +142,7 @@ test("마지막 종목을 뺀 작업은 목록 끝에 한 번만 다시 넣는�
   const s = useWatchlistStore.getState();
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
-  s.load([{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [] }]);
+  s.load([{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }] }]);
   commit(undo);
   commit(undo);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["000660", "005930"]);
@@ -149,11 +153,14 @@ test("그룹 안 종목을 되돌리면 원래 그룹의 원래 자리로 돌아
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930", "035420", "051910"]);
   s.createGroup(FIRST_WATCHLIST_ID, "G", "반도체", ["051910", "005930", "000660"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
-  expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["051910", "000660"]);
+  expect(useWatchlistStore.getState().lists[0]!.groups[1]!.symbols).toEqual(["051910", "000660"]);
   commit(undo);
   expect(useWatchlistStore.getState().lists[0]).toMatchObject({
     symbols: ["000660", "005930", "035420", "051910"],
-    groups: [{ id: "G", name: "반도체", symbols: ["051910", "005930", "000660"] }],
+    groups: [
+      { id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "005930", "035420", "051910"] },
+      { id: "G", name: "반도체", symbols: ["051910", "005930", "000660"] },
+    ],
   });
 });
 
@@ -162,7 +169,7 @@ test("바깥에서 그룹이 바뀐 뒤 되돌리기는 비활성이며 눌러�
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   s.createGroup(FIRST_WATCHLIST_ID, "G", "반도체", ["005930", "000660"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
-  s.load([{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [] }]);
+  s.load([{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660"], groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }] }]);
   expect(undo.available()).toBe(false);
   const before = useWatchlistStore.getState();
   commit(undo);
@@ -174,18 +181,27 @@ test("그룹 편집은 목록 하나만 바꾸고 편집마다 revision이 늘�
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   const r0 = useWatchlistStore.getState().revision;
   s.createGroup(FIRST_WATCHLIST_ID, "G", "반도체");
-  s.dropRow(FIRST_WATCHLIST_ID, { code: "005930", groupId: null }, { groupId: "G", before: null }, "move");
+  s.dropRow(FIRST_WATCHLIST_ID, { code: "005930", groupId: FIRST_WATCH_GROUP_ID }, { groupId: "G", before: null }, "move");
   s.renameGroup(FIRST_WATCHLIST_ID, "G", "칩");
   s.createGroup(FIRST_WATCHLIST_ID, "H", "관찰");
   s.moveGroupBy(FIRST_WATCHLIST_ID, "H", -1);
   expect(useWatchlistStore.getState().revision).toBe(r0 + 5);
   const grouped = useWatchlistStore.getState().lists[0]!;
-  expect(grouped.groups.map((g) => [g.id, g.name, g.symbols])).toEqual([["H", "관찰", []], ["G", "칩", ["005930"]]]);
+  expect(grouped.groups.map((g) => [g.id, g.name, g.symbols])).toEqual([
+    [FIRST_WATCH_GROUP_ID, "기본", ["000660"]],
+    ["H", "관찰", []],
+    ["G", "칩", ["005930"]],
+  ]);
   s.load(structuredClone([grouped]));
   expect(useWatchlistStore.getState().lists[0]).toBe(grouped);
-  s.ungroup(FIRST_WATCHLIST_ID, "H");
+  s.deleteGroup(FIRST_WATCHLIST_ID, "H");
   s.deleteGroup(FIRST_WATCHLIST_ID, "G");
-  expect(useWatchlistStore.getState().lists[0]).toMatchObject({ symbols: ["000660"], groups: [] });
+  expect(useWatchlistStore.getState().lists[0]).toMatchObject({
+    symbols: ["000660"],
+    groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+  });
+  s.deleteGroup(FIRST_WATCHLIST_ID, FIRST_WATCH_GROUP_ID);
+  expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(1);
 });
 
 test("목록 복제는 그룹을 새 id로 복제한다", () => {
@@ -194,15 +210,27 @@ test("목록 복제는 그룹을 새 id로 복제한다", () => {
   s.createGroup(FIRST_WATCHLIST_ID, "G", "반도체", ["005930"]);
   s.duplicate(FIRST_WATCHLIST_ID, "copy");
   const copy = useWatchlistStore.getState().lists[1]!;
-  expect(copy).toMatchObject({ id: "copy", name: "기본 복사", symbols: ["000660", "005930"], groups: [{ name: "반도체", symbols: ["005930"] }] });
-  expect(copy.groups[0]!.id).not.toBe("G");
+  expect(copy).toMatchObject({
+    id: "copy",
+    name: "기본 복사",
+    symbols: ["000660", "005930"],
+    groups: [{ name: "기본", symbols: ["000660", "005930"] }, { name: "반도체", symbols: ["005930"] }],
+  });
+  expect(copy.groups[0]!.id).not.toBe(FIRST_WATCH_GROUP_ID);
+  expect(copy.groups[1]!.id).not.toBe("G");
 });
 
 test("새 그룹으로 행을 옮기면 한 번에 선택한 소속만 바꾸고 오래된 행은 무시한다", () => {
   const s = useWatchlistStore.getState();
-  s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
-  s.createGroup(FIRST_WATCHLIST_ID, "A", "첫째", ["000660", "005930"]);
-  s.createGroup(FIRST_WATCHLIST_ID, "B", "둘째", ["005930"]);
+  s.load([{
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [
+      { id: "A", name: "첫째", symbols: ["000660", "005930"] },
+      { id: "B", name: "둘째", symbols: ["005930"] },
+    ],
+  }]);
   const before = useWatchlistStore.getState();
   const updates: unknown[] = [];
   const unsubscribe = useWatchlistStore.subscribe((state) => updates.push(state.lists[0]));
@@ -220,12 +248,17 @@ test("새 그룹으로 행을 옮기면 한 번에 선택한 소속만 바꾸고
   expect(useWatchlistStore.getState()).toBe(after);
 });
 
-
 test("그룹 행 빼기 되돌리기는 모든 그룹 순서와 공유 소속을 그대로 복원한다", () => {
   const s = useWatchlistStore.getState();
-  s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
-  s.createGroup(FIRST_WATCHLIST_ID, "A", "첫째", ["000660", "005930"]);
-  s.createGroup(FIRST_WATCHLIST_ID, "B", "둘째", ["005930", "000660"]);
+  s.load([{
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [
+      { id: "A", name: "첫째", symbols: ["000660", "005930"] },
+      { id: "B", name: "둘째", symbols: ["005930", "000660"] },
+    ],
+  }]);
   const before = structuredClone(useWatchlistStore.getState().lists);
   const undo = s.removeRowWithUndo(FIRST_WATCHLIST_ID, { code: "005930", groupId: "B" })!;
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.symbols)).toEqual([["000660", "005930"], ["000660"]]);
@@ -233,7 +266,15 @@ test("그룹 행 빼기 되돌리기는 모든 그룹 순서와 공유 소속을
   expect(useWatchlistStore.getState().lists).toEqual(before);
 });
 
-const seedGroups = () => useWatchlistStore.getState().load([{ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930"], groups: [{ id: "g", name: "반도체", symbols: ["000660"] }] }]);
+const seedGroups = () => useWatchlistStore.getState().load([{
+  id: FIRST_WATCHLIST_ID,
+  name: "기본",
+  symbols: ["000660", "005930"],
+  groups: [
+    { id: "g", name: "반도체", symbols: ["000660"] },
+    { id: "h", name: "기타", symbols: ["005930"] },
+  ],
+}]);
 
 test("그룹으로 넣기는 한 번의 편집이고 새 종목의 되돌리기는 목록에서도 뺀다", () => {
   seedGroups();
@@ -242,9 +283,25 @@ test("그룹으로 넣기는 한 번의 편집이고 새 종목의 되돌리기�
   expect(outcome).toBe("added");
   const after = useWatchlistStore.getState();
   expect(after.revision - s.revision).toBe(1);
-  expect(after.lists[0]).toEqual({ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930", "035420"], groups: [{ id: "g", name: "반도체", symbols: ["000660", "035420"] }] });
+  expect(after.lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930", "035420"],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660", "035420"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
+  });
   commit(undo!);
-  expect(useWatchlistStore.getState().lists[0]).toEqual({ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930"], groups: [{ id: "g", name: "반도체", symbols: ["000660"] }] });
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
+  });
 });
 
 test("이미 목록에 있던 종목의 되돌리기는 그 그룹에서만 뺀다", () => {
@@ -253,7 +310,15 @@ test("이미 목록에 있던 종목의 되돌리기는 그 그룹에서만 뺀�
   expect(outcome).toBe("joined");
   expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["000660", "005930"]);
   commit(undo!);
-  expect(useWatchlistStore.getState().lists[0]).toEqual({ id: FIRST_WATCHLIST_ID, name: "기본", symbols: ["000660", "005930"], groups: [{ id: "g", name: "반도체", symbols: ["000660"] }] });
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
+  });
 });
 
 test("이미 있거나 그룹이 지워졌으면 편집도 되돌리기도 만들지 않고, 그 뒤의 편집은 되돌리기를 막는다", () => {
@@ -287,7 +352,10 @@ test("여러 종목을 그룹에 한 번에 넣으면 중복은 건너뛰고 목
     id: FIRST_WATCHLIST_ID,
     name: "기본",
     symbols: ["000660", "005930", "035420"],
-    groups: [{ id: "g", name: "반도체", symbols: ["000660", "005930", "035420"] }],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660", "005930", "035420"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
   });
   expect(useWatchlistStore.getState().putAll(FIRST_WATCHLIST_ID, ["000660", "035420"], "g")).toEqual({ added: 0, undo: null });
   commit(undo!);
@@ -295,7 +363,10 @@ test("여러 종목을 그룹에 한 번에 넣으면 중복은 건너뛰고 목
     id: FIRST_WATCHLIST_ID,
     name: "기본",
     symbols: ["000660", "005930"],
-    groups: [{ id: "g", name: "반도체", symbols: ["000660"] }],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
   });
 });
 
@@ -312,6 +383,7 @@ test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 �
     symbols: ["000660", "005930", "035420"],
     groups: [
       { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
       { id: "ai", name: "AI", symbols: ["000660", "035420"] },
     ],
   });
@@ -321,7 +393,10 @@ test("새 그룹을 만들며 목록에 없던 종목까지 한 번에 넣고 �
     id: FIRST_WATCHLIST_ID,
     name: "기본",
     symbols: ["000660", "005930"],
-    groups: [{ id: "g", name: "반도체", symbols: ["000660"] }],
+    groups: [
+      { id: "g", name: "반도체", symbols: ["000660"] },
+      { id: "h", name: "기타", symbols: ["005930"] },
+    ],
   });
 });
 
@@ -344,7 +419,7 @@ test("addToNewGroup은 한 번의 편집으로 종목을 목록과 새 그룹에
   expect(afterNew.revision).toBe(before.revision + 1);
   expect(afterNew.lists[0]).toMatchObject({
     symbols: ["000660", "005930", "035420"],
-    groups: [{ id: "g", symbols: ["000660"] }, { id: "g2", name: "새그룹", symbols: ["035420"] }],
+    groups: [{ id: "g", symbols: ["000660"] }, { id: "h", symbols: ["005930"] }, { id: "g2", name: "새그룹", symbols: ["035420"] }],
   });
 
   afterNew.addToNewGroup(FIRST_WATCHLIST_ID, "000660", "g3", "겹침그룹");
@@ -354,8 +429,37 @@ test("addToNewGroup은 한 번의 편집으로 종목을 목록과 새 그룹에
     symbols: ["000660", "005930", "035420"],
     groups: [
       { id: "g", symbols: ["000660"] },
+      { id: "h", symbols: ["005930"] },
       { id: "g2", symbols: ["035420"] },
       { id: "g3", name: "겹침그룹", symbols: ["000660"] },
     ],
   });
+});
+
+test("deleteGroupWithUndo와 applyWatchPack은 불변식을 지키며 되돌릴 수 있다", () => {
+  seedGroups();
+  const s = useWatchlistStore.getState();
+  const undoMove = s.deleteGroupWithUndo(FIRST_WATCHLIST_ID, "g", { moveTo: "h" })!;
+  expect(useWatchlistStore.getState().lists[0]).toEqual({
+    id: FIRST_WATCHLIST_ID,
+    name: "기본",
+    symbols: ["000660", "005930"],
+    groups: [{ id: "h", name: "기타", symbols: ["005930", "000660"] }],
+  });
+  expect(s.deleteGroupWithUndo(FIRST_WATCHLIST_ID, "h")).toBeNull();
+  commit(undoMove);
+  expect(useWatchlistStore.getState().lists[0]!.groups).toHaveLength(2);
+
+  s.load(DEFAULT_WATCHLISTS);
+  const semi = THEME_WATCH_PACKS[0]!;
+  const applied = s.applyWatchPack(FIRST_WATCHLIST_ID, semi, "new-id");
+  expect(applied.changed).toBe(true);
+  expect(applied.groupId).toBe(FIRST_WATCH_GROUP_ID);
+  expect(useWatchlistStore.getState().lists[0]).toMatchObject({
+    symbols: [...semi.codes],
+    groups: [{ id: FIRST_WATCH_GROUP_ID, name: semi.name, symbols: [...semi.codes] }],
+  });
+  assertGrouped(useWatchlistStore.getState().lists[0]!);
+  commit(applied.undo!);
+  expect(useWatchlistStore.getState().lists[0]).toEqual(DEFAULT_WATCHLISTS[0]);
 });

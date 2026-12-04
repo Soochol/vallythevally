@@ -35,7 +35,7 @@ import { LIST_COLUMN_GAP } from "../list/listRow";
 import { columnTemplate, type WatchVariant } from "./columns";
 import { GroupHead, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
-import { sendSymbolsToNewWatchGroup, sendSymbolsToWatchGroup } from "./membershipActions";
+import { applyWatchPackToList } from "./membershipActions";
 import { WATCH_PACKS } from "./packs";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
@@ -707,11 +707,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
                   type="button"
                   data-watch-pack={pack.id}
                   className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-text-2 transition-colors hover:border-[var(--line-strong)] hover:bg-[var(--hover)] hover:text-text"
-                  onClick={() => {
-                    const existing = list.groups.find((group) => group.name === pack.name);
-                    if (existing) sendSymbolsToWatchGroup(list.id, existing.id, pack.codes);
-                    else sendSymbolsToNewWatchGroup(list.id, pack.name, pack.codes);
-                  }}
+                  onClick={() => applyWatchPackToList(list.id, pack)}
                 >
                   + {pack.name} {pack.codes.length}
                 </button>
