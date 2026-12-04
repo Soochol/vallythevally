@@ -18,6 +18,7 @@ use ts_rs::TS;
 use crate::backtest_run::{BODY_LIMIT, BacktestMetrics, BacktestService, EditionBars, metrics_of};
 use crate::compute_gate::{CancelOnDrop, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
+use crate::screener::Screener;
 use crate::screener::memory::Edition;
 use crate::user_routes::read_json;
 
@@ -327,22 +328,27 @@ fn stopped(stop: Stop, cells: u32, limit: Duration) -> SweepEvent {
     SweepEvent::Stopped { reason, cells }
 }
 
-pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
+pub async fn sweep_from(screener: &Screener, service: &Arc<BacktestService>, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Response, ApiFailure> {
     let request: SweepRequest = read_json(body, BODY_LIMIT, "스윕 본문").await?;
-    let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 스윕을 실행할 수 있습니다")?;
+    let owner = owner_of(request.session.as_deref())?;
     let program = crate::backtest_run::compile_program(&request.source)?;
     let (x, y, cells) = cells(&program, request.x, request.y).map_err(ApiFailure::bad_request)?;
     crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;
     let segment = request.segment.unwrap_or_default();
-    let edition = st.screener.current_edition().await?;
-    let cancel = st.backtest.claim_sweep(&owner);
+    let edition = screener.current_edition().await?;
+    service.refuse_if_queue_full("스윕")?;
+    let cancel = service.claim_sweep(&owner);
     let (send, receive) = tokio::sync::mpsc::channel::<SweepEvent>(64);
     let started = SweepEvent::Started { x, y, cells: cells.len() as u32, generation: edition.generation().min(u64::from(u32::MAX)) as u32 };
     let _ = send.send(started).await;
-    tokio::spawn(drive(st.backtest.clone(), edition, SweepJob { program, cells, segment }, cancel.clone(), SWEEP_TIME_LIMIT, send));
+    tokio::spawn(drive(service.clone(), edition, SweepJob { program, cells, segment }, cancel.clone(), SWEEP_TIME_LIMIT, send));
     let guard = CancelOnDrop(cancel);
     let stream = futures::stream::unfold((receive, guard), |(mut receive, guard)| async move { receive.recv().await.map(|event| (Ok::<Bytes, Infallible>(line(&event)), (receive, guard))) });
     Ok(Response::builder().header(header::CONTENT_TYPE, NDJSON).header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(stream)).expect("스윕 응답 머리는 언제나 맞다"))
+}
+
+pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
+    sweep_from(&st.screener, &st.backtest, body, |session| resolve_owner(public, principal, session, "로그인한 뒤 스윕을 실행할 수 있습니다")).await
 }
 
 #[cfg(test)]

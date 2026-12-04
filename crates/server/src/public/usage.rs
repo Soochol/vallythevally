@@ -18,6 +18,7 @@ pub enum Bundle {
     ScreenerLive,
     Board,
     Flow,
+    Backtest,
     Shared,
     UserData,
     Login,
@@ -39,6 +40,8 @@ impl Bundle {
             Bundle::Board
         } else if path == "/api/heatmap/flow" {
             Bundle::Flow
+        } else if path.starts_with("/api/backtest/") {
+            Bundle::Backtest
         } else if is_user_data_path(path) {
             Bundle::UserData
         } else {
@@ -296,6 +299,7 @@ mod tests {
         assert_eq!((Bundle::of_path("/api/heatmap/board"), Bundle::of_path("/api/heatmap/flow")), (Bundle::Board, Bundle::Flow));
         assert_eq!((Bundle::of_path("/api/screener/run"), Bundle::of_path("/api/screener/live")), (Bundle::ScreenerRun, Bundle::ScreenerLive));
         assert_eq!(Bundle::of_path("/api/layoutsx"), Bundle::Shared);
+        assert_eq!((Bundle::of_path("/api/backtest/run"), Bundle::of_path("/api/backtest/sweep")), (Bundle::Backtest, Bundle::Backtest));
     }
 
     #[test]

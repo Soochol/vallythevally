@@ -343,6 +343,8 @@ impl crate::market_source::MarketSource for CollectedFirst {
 }
 
 pub use crate::bars::BarService;
+pub use crate::backtest_run::{BacktestService, candidates_from as backtest_candidates, from_screen as backtest_from_screen, run_from as backtest_run, trace_from as backtest_trace, verdict_from as backtest_verdict};
+pub use crate::backtest_sweep::sweep_from as backtest_sweep;
 
 pub const SHARED_TRADE_PAGES: usize = crate::collected_host::SHARED_SOURCE_PAGES;
 pub const SHARED_TRADE_FRESH_SECS: i64 = 5;
@@ -549,6 +551,10 @@ impl CollectedReads {
             .merge(crate::fresh_walls::routes_for())
             .merge(crate::premarket::routes_for())
             .merge(crate::expected_history::routes_for())
+    }
+
+    pub async fn backtest_vi(&self, query: &HashMap<String, String>) -> Result<Json<crate::backtest_vi::BacktestVi>, crate::http::SharedFailure> {
+        crate::backtest_vi::vi_from(&self.collected, self.paths.clone(), self.clock.now(), query).await.map_err(|failure| failure.for_shared_users(self.clock.now()))
     }
 
     pub fn routes_beside_the_query_pool(&self) -> crate::micro_series::SplitRoutes<CollectedReads> {
