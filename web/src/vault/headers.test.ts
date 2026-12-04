@@ -11,15 +11,20 @@ function headerIn(site: string, name: string): string[] {
 
 describe("운영 원본 헤더", () => {
   test("금고는 e2e가 걸고 도는 CSP와 같은 값을 금고 문서에만 건다", () => {
-    expect(headerIn("vault.tikk.trading", "Content-Security-Policy")).toEqual([vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading")]);
+    const vaultPolicies = headerIn("vault.tikk.trading", "Content-Security-Policy");
+    expect(vaultPolicies).toEqual([vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading")]);
+    expect(vaultPolicies[0]).toContain("style-src 'self';");
+    expect(vaultPolicies[0]).not.toContain("'unsafe-inline'");
     expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1"]);
   });
 
   test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·게이트웨이·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
     const policy = appContentSecurityPolicy(PUBLIC_POLICY, "wss://rt.tikk.trading", "https://gw.tikk.trading", "https://vault.tikk.trading");
-    expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval'");
-    expect(policy).toContain("connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading");
-    expect(policy).toContain("worker-src 'self'");
+    const directives = policy.split(";").map((part) => part.trim());
+    expect(directives).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(directives).toContain("style-src 'self' 'unsafe-inline'");
+    expect(directives).toContain("connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading");
+    expect(directives).toContain("worker-src 'self'");
     expect(policy).not.toContain("require-trusted-types-for");
   });
 
