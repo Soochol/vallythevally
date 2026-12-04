@@ -10,6 +10,9 @@ import {
   MAX_BROKER_ROWS,
   MAX_PROGRAM_ROWS_PER_FRAME,
   MAX_VI_ROWS_PER_FRAME,
+  MAX_WHALE_EVENTS_PER_FRAME,
+  MAX_WHALE_SUMMARIES_PER_FRAME,
+  WHALE_ROW_BYTES,
   decodeFeedFrame,
   encodeFeedFrame,
 } from "./frame";
@@ -42,7 +45,7 @@ describe("허브 이진 프레임", () => {
     const bytes = unhex(cases[0]!.hex);
     expect(() => decodeFeedFrame(bytes.subarray(0, bytes.length - 1))).toThrow(FrameDecodeError);
     expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
-    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 10], [3, 3]] as const) {
+    for (const [at, value] of [[0, 1], [0, 3], [1, 3], [2, 11], [3, 3]] as const) {
       const bad = Uint8Array.from(bytes);
       bad[at] = value;
       expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
@@ -155,5 +158,34 @@ describe("허브 이진 프레임", () => {
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "bogus" as never, symbol: 1, sequence: 1, body: { channel: "after_hours", data: { atMs: 1, totalAsk: 0, totalBid: 0 } } })).toThrow(FrameEncodeError);
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "trades", data: [{ atMs: 1, price: 1, quantity: 1, side: "bogus" as never, venue: "unknown" }] } })).toThrow(FrameEncodeError);
     expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "vi", data: { reset: true, rows: [{ ...viRow, market: "bogus" as never }] } } })).toThrow(FrameEncodeError);
+
+    const whaleBytes = unhex(byName("whales-delta-combined").hex);
+    for (const [offset, value] of [
+      [FEED_HEADER_BYTES, 2],
+      [FEED_HEADER_BYTES + 7 + 16, 0xff],
+      [FEED_HEADER_BYTES + 7 + 22, 0],
+      [FEED_HEADER_BYTES + 7 + 22, 3],
+      [FEED_HEADER_BYTES + 7 + WHALE_ROW_BYTES + 2, 0xff],
+    ] as const) {
+      const bad = Uint8Array.from(whaleBytes);
+      bad[offset] = value;
+      expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+    }
+    const badWhaleEventsCount = Uint8Array.from(whaleBytes);
+    new DataView(badWhaleEventsCount.buffer).setUint16(FEED_HEADER_BYTES + 5, MAX_WHALE_EVENTS_PER_FRAME + 1, true);
+    expect(() => decodeFeedFrame(badWhaleEventsCount)).toThrow(FrameDecodeError);
+    const badWhaleSummariesCount = Uint8Array.from(whaleBytes);
+    new DataView(badWhaleSummariesCount.buffer).setUint16(FEED_HEADER_BYTES + 7 + WHALE_ROW_BYTES, MAX_WHALE_SUMMARIES_PER_FRAME + 1, true);
+    expect(() => decodeFeedFrame(badWhaleSummariesCount)).toThrow(FrameDecodeError);
+
+    const whaleRow = { id: 1, at: 1795000010, code: "005930", side: "buy" as const, price: 71500, quantity: 3000, amountWon: 214500000 };
+    const whaleSummary = { code: "005930", buyCount: 1, sellCount: 0, buyWon: 214500000, sellWon: 0, maxBuyWon: 214500000, maxSellWon: 0, lastPrice: 71500, lastAt: 1795000010 };
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: Array.from({ length: MAX_WHALE_EVENTS_PER_FRAME + 1 }, () => whaleRow), summaries: [] } } })).toThrow(FrameEncodeError);
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [], summaries: Array.from({ length: MAX_WHALE_SUMMARIES_PER_FRAME + 1 }, () => whaleSummary) } } })).toThrow(FrameEncodeError);
+    for (const code of ["00593", "0059301", "한글"]) {
+      expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [{ ...whaleRow, code }], summaries: [] } } })).toThrow(FrameEncodeError);
+      expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [], summaries: [{ ...whaleSummary, code }] } } })).toThrow(FrameEncodeError);
+    }
+    expect(() => encodeFeedFrame({ kind: "snapshot", venue: "combined", symbol: 1000, sequence: 1, body: { channel: "whales", data: { reset: true, watchedCount: 1, events: [{ ...whaleRow, side: "bogus" as never }], summaries: [] } } })).toThrow(FrameEncodeError);
   });
 });

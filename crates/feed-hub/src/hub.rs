@@ -22,11 +22,12 @@ pub struct HubConfig {
     pub slow_flushes: u32,
     pub idle_flushes: u32,
     pub epoch_seed: u64,
+    pub whales_enabled: bool,
 }
 
 impl Default for HubConfig {
     fn default() -> Self {
-        HubConfig { max_subscriptions: 200, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0 }
+        HubConfig { max_subscriptions: 200, ring_frames: 600, recent_prints: 500, outbox_bytes: 1024 * 1024, slow_flushes: 50, idle_flushes: 300, epoch_seed: 0, whales_enabled: false }
     }
 }
 
@@ -118,7 +119,7 @@ impl Hub {
         match message {
             FeedClientMessage::Subscribe { channel, venue, symbol, resume_after, resume_epoch } => {
                 let Some(conn) = self.conns.get(&id) else { return };
-                if !is_supported_stream(channel, venue, &symbol) {
+                if !is_supported_stream(channel, venue, &symbol) || (channel == FeedChannel::Whales && !self.config.whales_enabled) {
                     conn.outbox.push(text(&FeedServerMessage::Rejected { channel, venue, symbol, reason: FeedRejectReason::UnsupportedStream }));
                     return;
                 }
@@ -175,7 +176,7 @@ impl Hub {
 
     pub fn flush(&mut self) -> Vec<ConnId> {
         let config = self.config;
-        self.streams.retain(|key, stream| key.channel == FeedChannel::Vi || stream.idle() <= config.idle_flushes);
+        self.streams.retain(|key, stream| matches!(key.channel, FeedChannel::Vi | FeedChannel::Whales) || stream.idle() <= config.idle_flushes);
         for (key, stream) in &mut self.streams {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
@@ -191,7 +192,7 @@ impl Hub {
             }
             conn.lagging = 0;
             for (key, cursor) in &mut conn.cursors {
-                let Some(stream) = self.streams.get(key).filter(|stream| stream.has_data()) else { continue };
+                let Some(stream) = self.streams.get_mut(key).filter(|stream| stream.has_data()) else { continue };
                 let seq = stream.seq();
                 let frames = match (*cursor, stream.delivery()) {
                     (Some(at), _) if at == seq => continue,
@@ -219,6 +220,7 @@ impl Hub {
             .conns
             .values()
             .flat_map(|conn| conn.cursors.keys())
+            .filter(|key| key.channel != FeedChannel::Whales)
             .map(|key| DemandKey { symbol: self.registry.code(key.symbol).clone(), channel: key.channel, venue: key.venue })
             .collect();
         if demand == self.demand {
@@ -235,5 +237,10 @@ impl Hub {
 
     pub fn streams(&self) -> usize {
         self.streams.len()
+    }
+
+    pub fn snapshot_encodes(&self, channel: FeedChannel, venue: FeedVenue, symbol: &SymbolCode) -> u64 {
+        let Some(symbol) = self.registry.find(symbol) else { return 0 };
+        self.streams.get(&StreamKey { channel, venue, symbol }).map_or(0, Stream::snapshot_encodes)
     }
 }

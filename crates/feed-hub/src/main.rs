@@ -6,7 +6,7 @@ use feed_hub::node::{ENV_PREFIX, NodeSettings};
 use feed_hub::{HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::live::KiwoomFactory;
-use feed_ingest::{IngestCommand, IngestConfig};
+use feed_ingest::{IngestCommand, IngestConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_whale_producer};
 use tokio::sync::mpsc;
 
 const CHANNEL: usize = 4096;
@@ -18,12 +18,17 @@ async fn run() -> Result<(), String> {
     for key in &settings.keys {
         rests.insert(key.spec.name.clone(), server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone())?);
     }
-    let factory = KiwoomFactory::new(server::config::KIWOOM_WS_URL.to_owned(), clock, rests, NxtListing::default());
+    let factory = KiwoomFactory::new(server::config::KIWOOM_WS_URL.to_owned(), clock.clone(), rests, NxtListing::default());
     let (ingest_events, ingest_rx) = mpsc::channel(CHANNEL);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(CHANNEL);
     let specs = settings.keys.iter().map(|key| key.spec.clone()).collect();
+    let _whale_producer = settings
+        .shared_dir
+        .clone()
+        .map(|dir| spawn_whale_producer(dir, clock, ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
     let (commands, _ingest) = feed_ingest::spawn(IngestConfig::default(), specs, factory, ingest_events);
-    let (hub, _hub_task) = spawn_hub(settings.hub, HubConfig::default(), ingest_rx, demand_tx);
+    let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), ..HubConfig::default() };
+    let (hub, _hub_task) = spawn_hub(settings.hub, hub_config, ingest_rx, demand_tx);
     let hub_id = settings.hub;
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
@@ -34,7 +39,7 @@ async fn run() -> Result<(), String> {
         let _ = commands.send(IngestCommand::HubGone(hub_id)).await;
     });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
-    tracing::info!(bind = %settings.bind, hub = settings.hub.0, keys = settings.keys.len(), max_connections_per_account = settings.max_connections_per_account, "시세 노드를 열었다");
+    tracing::info!(bind = %settings.bind, hub = settings.hub.0, keys = settings.keys.len(), max_connections_per_account = settings.max_connections_per_account, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
     let hub_number = settings.hub.0;
     let keys = settings.keys.len();
     let health = axum::Router::new().route("/internal/v1/health", axum::routing::get(move || async move { axum::Json(serde_json::json!({ "hub": hub_number, "keys": keys })) }));

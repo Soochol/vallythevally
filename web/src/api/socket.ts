@@ -31,7 +31,14 @@ export type ViEvent =
   | Extract<ServerMessage, { type: "vi_snapshot" | "vi_update" }>
   | { readonly type: "vi_reset" };
 
-export type WhaleSocketEvent = Extract<ServerMessage, { type: "whale_snapshot" | "whale_tick" }>;
+export type WhaleAvailability = "ready" | "signed_out" | "no_source" | "interrupted";
+
+export type WhaleUnavailableReason = Exclude<WhaleAvailability, "ready">;
+
+export type WhaleSocketEvent =
+  | Extract<ServerMessage, { type: "whale_snapshot" | "whale_tick" }>
+  | { readonly type: "whale_unavailable"; readonly reason: WhaleUnavailableReason }
+  | { readonly type: "whale_restored" };
 
 export type TradingAccountChange = Extract<ServerMessage, { type: "trading_account_changed" }>;
 
@@ -63,6 +70,10 @@ export interface WatchRoute {
 
 export interface ViRoute {
   subscribe(emit: (event: ViEvent) => void): () => void;
+}
+
+export interface WhaleRoute {
+  subscribe(emit: (event: WhaleSocketEvent) => void): () => void;
 }
 
 export interface Transport {
@@ -137,6 +148,10 @@ export class MarketSocket implements MarketSocketLike {
   private barRoute: BarRoute | null = null;
   private viRoute: ViRoute | null = null;
   private stopViRoute: (() => void) | null = null;
+  private whaleRoute: WhaleRoute | null = null;
+  private stopWhaleRoute: (() => void) | null = null;
+  private whaleUnavailableReason: WhaleUnavailableReason = "no_source";
+  private socketless = false;
   private readonly routedBars = new Set<string>();
   private readonly routedFeeds = new Set<string>();
 
@@ -144,6 +159,7 @@ export class MarketSocket implements MarketSocketLike {
 
   start(): void {
     if (this.running) return;
+    this.socketless = false;
     this.running = true;
     this.connect();
   }
@@ -160,7 +176,11 @@ export class MarketSocket implements MarketSocketLike {
 
   serveWithoutSocket(since: UnixSeconds): void {
     this.stop();
+    this.socketless = true;
     this.setConnection({ socket: "open", status: { realtime: "live", since, backfilling: false } });
+    if (this.whaleHandlers.size > 0 && this.whaleRoute === null) {
+      this.emitWhale({ type: "whale_unavailable", reason: this.whaleUnavailableReason });
+    }
   }
 
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void {
@@ -204,6 +224,28 @@ export class MarketSocket implements MarketSocketLike {
     }
     if (this.viHandlers.size > 0) {
       this.stopViRoute = route.subscribe((event) => this.emitVi(event));
+    }
+  }
+
+  routeWhales(route: WhaleRoute | null, unavailableReason: WhaleUnavailableReason = "no_source"): void {
+    const prevRoute = this.whaleRoute;
+    this.stopWhaleRoute?.();
+    this.stopWhaleRoute = null;
+    this.whaleRoute = route;
+    this.whaleUnavailableReason = unavailableReason;
+    if (route === null) {
+      if (this.socketless && this.whaleHandlers.size > 0) {
+        this.emitWhale({ type: "whale_unavailable", reason: unavailableReason });
+      } else if (!this.socketless && prevRoute !== null && this.whaleHandlers.size > 0 && this.connection.socket === "open") {
+        this.send({ type: "subscribe_whales" });
+      }
+      return;
+    }
+    if (!this.socketless && prevRoute === null && this.whaleHandlers.size > 0 && this.connection.socket === "open") {
+      this.send({ type: "unsubscribe_whales" });
+    }
+    if (this.whaleHandlers.size > 0) {
+      this.stopWhaleRoute = route.subscribe((event) => this.emitWhale(event));
     }
   }
 
@@ -262,13 +304,24 @@ export class MarketSocket implements MarketSocketLike {
   subscribeWhales(handler: (e: WhaleSocketEvent) => void): () => void {
     const wasEmpty = this.whaleHandlers.size === 0;
     this.whaleHandlers.add(handler);
-    if (wasEmpty && this.connection.socket === "open") {
+    if (this.whaleRoute !== null) {
+      if (wasEmpty && this.stopWhaleRoute === null) {
+        this.stopWhaleRoute = this.whaleRoute.subscribe((event) => this.emitWhale(event));
+      }
+    } else if (this.socketless) {
+      handler({ type: "whale_unavailable", reason: this.whaleUnavailableReason });
+    } else if (wasEmpty && this.connection.socket === "open") {
       this.send({ type: "subscribe_whales" });
     }
     return () => {
-      this.whaleHandlers.delete(handler);
-      if (this.whaleHandlers.size === 0 && this.connection.socket === "open") {
-        this.send({ type: "unsubscribe_whales" });
+      if (!this.whaleHandlers.delete(handler)) return;
+      if (this.whaleHandlers.size === 0) {
+        if (this.stopWhaleRoute !== null) {
+          this.stopWhaleRoute();
+          this.stopWhaleRoute = null;
+        } else if (!this.socketless && this.whaleRoute === null && this.connection.socket === "open") {
+          this.send({ type: "unsubscribe_whales" });
+        }
       }
     };
   }
@@ -361,6 +414,7 @@ export class MarketSocket implements MarketSocketLike {
         return this.emitVi(m);
       case "whale_snapshot":
       case "whale_tick":
+        if (this.whaleRoute !== null) return;
         return this.emitWhale(m);
       case "kiwoom_link":
         return this.opts.onKiwoomLink?.(m.status);
@@ -394,7 +448,7 @@ export class MarketSocket implements MarketSocketLike {
     for (const [sub, { request }] of feeds) this.sendSubscribeFeed(sub, request);
     for (const [sub, { handler }] of feeds) if (this.feeds.has(sub)) handler({ type: "resync" });
     if (this.watchSymbols.length > 0) this.sendWatch();
-    if (this.whaleHandlers.size > 0) this.send({ type: "subscribe_whales" });
+    if (this.whaleHandlers.size > 0 && this.whaleRoute === null) this.send({ type: "subscribe_whales" });
     this.emitQuotes({ type: "resync" });
   }
 

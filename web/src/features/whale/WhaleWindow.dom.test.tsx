@@ -422,3 +422,64 @@ test("useSymbolSearch가 이전 검색어 결과를 유지하는 동안 새 검�
   const rows = screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr");
   expect(Array.from(rows, (r) => r.getAttribute("data-symbol"))).toEqual(["000660"]);
 });
+
+test("가용성 4종(signed_out·no_source·ready 빈 요약·interrupted 행 유지)에서 Skeleton 대신 정해진 문구와 배지를 보인다", () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <WhaleWindow id={"whale-availability" as WindowId} />
+    </QueryClientProvider>,
+  );
+
+  act(() => {
+    hoisted.emitWhale?.({ type: "whale_unavailable", reason: "signed_out" });
+  });
+  expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
+  expect(screen.getByText("로그인하면 고래 체결을 볼 수 있습니다")).toBeTruthy();
+
+  act(() => {
+    hoisted.emitWhale?.({ type: "whale_unavailable", reason: "no_source" });
+  });
+  expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
+  expect(screen.getByText("고래 체결 원천이 연결되지 않았습니다")).toBeTruthy();
+
+  act(() => {
+    hoisted.emitWhale?.({
+      type: "whale_snapshot",
+      watchedCount: 2_731,
+      events: [],
+      summaries: [],
+    });
+  });
+  expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
+  expect(screen.getByText("아직 고래 체결이 없습니다")).toBeTruthy();
+  expect(screen.getByTestId("whale-watched-count").textContent).toContain("2,731");
+
+  act(() => {
+    hoisted.emitWhale?.({
+      type: "whale_snapshot",
+      watchedCount: 2_731,
+      events: [
+        { id: 1, at: 1_764_205_210, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+      ],
+      summaries: [
+        { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_210 },
+      ],
+    });
+  });
+  expect(screen.queryByTestId("whale-status-badge")).toBeNull();
+  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+
+  act(() => {
+    hoisted.emitWhale?.({ type: "whale_unavailable", reason: "interrupted" });
+  });
+  expect(screen.queryByRole("status", { name: "고래 체결을 불러오는 중" })).toBeNull();
+  expect(screen.getByTestId("whale-status-badge").textContent).toContain("수집 끊김");
+  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+
+  act(() => {
+    hoisted.emitWhale?.({ type: "whale_restored" });
+  });
+  expect(screen.queryByTestId("whale-status-badge")).toBeNull();
+  expect(screen.getByTestId("whale-stream-table").querySelectorAll("tbody tr")).toHaveLength(1);
+});

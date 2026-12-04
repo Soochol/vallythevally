@@ -29,18 +29,28 @@ pub const MAX_VI_ROWS_PER_FRAME: usize = 4096;
 pub const VI_CODE_BYTES: usize = 6;
 pub const VI_ROW_BYTES: usize = 34;
 pub const VI_STREAM_SYMBOL: &str = "VI:ALL";
+pub const MAX_WHALE_EVENTS_PER_FRAME: usize = 4096;
+pub const MAX_WHALE_SUMMARIES_PER_FRAME: usize = 4096;
+pub const WHALE_CODE_BYTES: usize = 6;
+pub const WHALE_ROW_BYTES: usize = 43;
+pub const WHALE_SUMMARY_ROW_BYTES: usize = 58;
+pub const WHALE_STREAM_SYMBOL: &str = "WHALE:ALL";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SymbolShape {
     Stock,
     Index,
     ViAll,
+    WhaleAll,
 }
 
 fn symbol_shape(symbol: &SymbolCode) -> Option<SymbolShape> {
     let text = symbol.as_str();
     if text == VI_STREAM_SYMBOL {
         return Some(SymbolShape::ViAll);
+    }
+    if text == WHALE_STREAM_SYMBOL {
+        return Some(SymbolShape::WhaleAll);
     }
     if let Some(code) = text.strip_prefix("IDX:") {
         return (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(SymbolShape::Index);
@@ -55,6 +65,7 @@ pub fn is_supported_stream(channel: FeedChannel, venue: FeedVenue, symbol: &Symb
         FeedChannel::Index => venue == FeedVenue::Combined && shape == SymbolShape::Index,
         FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours => venue == FeedVenue::Combined && shape == SymbolShape::Stock,
         FeedChannel::Vi => venue == FeedVenue::Combined && shape == SymbolShape::ViAll,
+        FeedChannel::Whales => venue == FeedVenue::Combined && shape == SymbolShape::WhaleAll,
         FeedChannel::Quote => false,
     }
 }
@@ -72,10 +83,11 @@ pub enum FeedChannel {
     Brokers,
     AfterHours,
     Vi,
+    Whales,
 }
 
 impl FeedChannel {
-    pub const ALL: [FeedChannel; 9] = [
+    pub const ALL: [FeedChannel; 10] = [
         FeedChannel::Trades,
         FeedChannel::Book,
         FeedChannel::Quote,
@@ -85,6 +97,7 @@ impl FeedChannel {
         FeedChannel::Brokers,
         FeedChannel::AfterHours,
         FeedChannel::Vi,
+        FeedChannel::Whales,
     ];
 
     pub const fn wire(self) -> u8 {
@@ -98,6 +111,7 @@ impl FeedChannel {
             FeedChannel::Brokers => 7,
             FeedChannel::AfterHours => 8,
             FeedChannel::Vi => 9,
+            FeedChannel::Whales => 10,
         }
     }
 
@@ -445,6 +459,78 @@ pub struct ViFrame {
     pub rows: Vec<ViRow>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum WhaleSide {
+    Buy,
+    Sell,
+}
+
+impl WhaleSide {
+    pub const fn wire(self) -> u8 {
+        match self {
+            WhaleSide::Buy => 1,
+            WhaleSide::Sell => 2,
+        }
+    }
+
+    pub(super) fn from_wire(value: u8) -> Result<Self, DecodeError> {
+        match value {
+            1 => Ok(WhaleSide::Buy),
+            2 => Ok(WhaleSide::Sell),
+            _ => Err(DecodeError::UnknownTag { field: "whaleSide", value }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct WhaleRow {
+    #[ts(type = "number")]
+    pub id: u64,
+    #[ts(type = "number")]
+    pub at: i64,
+    pub code: String,
+    pub side: WhaleSide,
+    pub price: u32,
+    #[ts(type = "number")]
+    pub quantity: u64,
+    #[ts(type = "number")]
+    pub amount_won: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct WhaleSummaryRow {
+    pub code: String,
+    pub buy_count: u32,
+    pub sell_count: u32,
+    #[ts(type = "number")]
+    pub buy_won: i64,
+    #[ts(type = "number")]
+    pub sell_won: i64,
+    #[ts(type = "number")]
+    pub max_buy_won: i64,
+    #[ts(type = "number")]
+    pub max_sell_won: i64,
+    pub last_price: u32,
+    #[ts(type = "number")]
+    pub last_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct WhaleFrame {
+    pub reset: bool,
+    pub watched_count: u32,
+    pub events: Vec<WhaleRow>,
+    pub summaries: Vec<WhaleSummaryRow>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -483,6 +569,7 @@ pub enum FeedBody {
     Brokers(BrokersState),
     AfterHours(AfterHoursState),
     Vi(ViFrame),
+    Whales(WhaleFrame),
 }
 
 impl FeedBody {
@@ -497,6 +584,7 @@ impl FeedBody {
             FeedBody::Brokers(_) => FeedChannel::Brokers,
             FeedBody::AfterHours(_) => FeedChannel::AfterHours,
             FeedBody::Vi(_) => FeedChannel::Vi,
+            FeedBody::Whales(_) => FeedChannel::Whales,
         }
     }
 }

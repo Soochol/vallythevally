@@ -447,5 +447,107 @@
         }
       }
     }
+  },
+  {
+    "name": "whales-snapshot-combined",
+    "hex": "02010a00e80300005a00000000000000015a0a000002000100000000000000ca86fd6a00000000303035393330014c170100b80b000000000000a002c90c000000000200000000000000cb86fd6a000000003030303636300220bf0200e8030000000000000095ba0a0000000002003030353933300100000000000000a002c90c000000000000000000000000a002c90c0000000000000000000000004c170100ca86fd6a00000000303030363630000000000100000000000000000000000095ba0a0000000000000000000000000095ba0a0000000020bf0200cb86fd6a00000000",
+    "frame": {
+      "kind": "snapshot",
+      "venue": "combined",
+      "symbol": 1000,
+      "sequence": 90,
+      "body": {
+        "channel": "whales",
+        "data": {
+          "reset": true,
+          "watchedCount": 2650,
+          "events": [
+            {
+              "id": 1,
+              "at": 1795000010,
+              "code": "005930",
+              "side": "buy",
+              "price": 71500,
+              "quantity": 3000,
+              "amountWon": 214500000
+            },
+            {
+              "id": 2,
+              "at": 1795000011,
+              "code": "000660",
+              "side": "sell",
+              "price": 180000,
+              "quantity": 1000,
+              "amountWon": 180000000
+            }
+          ],
+          "summaries": [
+            {
+              "code": "005930",
+              "buyCount": 1,
+              "sellCount": 0,
+              "buyWon": 214500000,
+              "sellWon": 0,
+              "maxBuyWon": 214500000,
+              "maxSellWon": 0,
+              "lastPrice": 71500,
+              "lastAt": 1795000010
+            },
+            {
+              "code": "000660",
+              "buyCount": 0,
+              "sellCount": 1,
+              "buyWon": 0,
+              "sellWon": 180000000,
+              "maxBuyWon": 0,
+              "maxSellWon": 180000000,
+              "lastPrice": 180000,
+              "lastAt": 1795000011
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "whales-delta-combined",
+    "hex": "02020a00e80300005b00000000000000005a0a000001000300000000000000d486fd6a0000000030303539333002e8160100d00700000000000080f482080000000001003030353933300100000001000000a002c90c0000000080f4820800000000a002c90c0000000080f4820800000000e8160100d486fd6a00000000",
+    "frame": {
+      "kind": "delta",
+      "venue": "combined",
+      "symbol": 1000,
+      "sequence": 91,
+      "body": {
+        "channel": "whales",
+        "data": {
+          "reset": false,
+          "watchedCount": 2650,
+          "events": [
+            {
+              "id": 3,
+              "at": 1795000020,
+              "code": "005930",
+              "side": "sell",
+              "price": 71400,
+              "quantity": 2000,
+              "amountWon": 142800000
+            }
+          ],
+          "summaries": [
+            {
+              "code": "005930",
+              "buyCount": 1,
+              "sellCount": 1,
+              "buyWon": 214500000,
+              "sellWon": 142800000,
+              "maxBuyWon": 214500000,
+              "maxSellWon": 142800000,
+              "lastPrice": 71400,
+              "lastAt": 1795000020
+            }
+          ]
+        }
+      }
+    }
   }
 ]

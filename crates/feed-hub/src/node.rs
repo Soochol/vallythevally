@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use contract::Broker;
 use contract::ingest::HubId;
@@ -37,6 +38,7 @@ pub struct NodeSettings {
     pub ticket_key: TicketPublicKey,
     pub keys: Vec<NodeKey>,
     pub max_connections_per_account: usize,
+    pub shared_dir: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -98,12 +100,23 @@ impl NodeSettings {
             None => DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT,
             Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT는 1 이상 정수여야 합니다".into()))?,
         };
+        let shared_dir = match get("TIKK_FEED_SHARED_DIR") {
+            None => None,
+            Some(text) => {
+                let path = PathBuf::from(text);
+                if !path.is_absolute() {
+                    return fail("TIKK_FEED_SHARED_DIR는 절대 경로여야 합니다");
+                }
+                Some(path)
+            }
+        };
         Ok(NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
             ticket_key: TicketPublicKey::from_base64url(required("TIKK_FEED_TICKET_PUBLIC_KEY")?).map_err(|_| NodeError("TIKK_FEED_TICKET_PUBLIC_KEY는 32바이트 base64url이어야 합니다".into()))?,
             keys: parse_keys(required("TIKK_FEED_KEYS")?)?,
             max_connections_per_account,
+            shared_dir,
         })
     }
 }

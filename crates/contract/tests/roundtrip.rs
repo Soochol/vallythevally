@@ -117,6 +117,24 @@ fn frames() -> Vec<FeedFrame> {
                 ],
             }),
         },
+        FeedFrame {
+            kind: FrameKind::Snapshot,
+            venue: FeedVenue::Combined,
+            symbol: SymbolId(1000),
+            sequence: Sequence(17),
+            body: FeedBody::Whales(WhaleFrame {
+                reset: true,
+                watched_count: 2_650,
+                events: vec![
+                    WhaleRow { id: 1, at: 1_795_000_010, code: "005930".to_owned(), side: WhaleSide::Buy, price: 71_500, quantity: 3_000, amount_won: 214_500_000 },
+                    WhaleRow { id: 2, at: 1_795_000_011, code: "000660".to_owned(), side: WhaleSide::Sell, price: 180_000, quantity: 1_000, amount_won: 180_000_000 },
+                ],
+                summaries: vec![
+                    WhaleSummaryRow { code: "005930".to_owned(), buy_count: 1, sell_count: 0, buy_won: 214_500_000, sell_won: 0, max_buy_won: 214_500_000, max_sell_won: 0, last_price: 71_500, last_at: 1_795_000_010 },
+                    WhaleSummaryRow { code: "000660".to_owned(), buy_count: 0, sell_count: 1, buy_won: 0, sell_won: 180_000_000, max_buy_won: 0, max_sell_won: 180_000_000, last_price: 180_000, last_at: 1_795_000_011 },
+                ],
+            }),
+        },
     ]
 }
 
@@ -156,7 +174,7 @@ fn unknown_feed_tags_are_rejected() {
     let cases = [
         (0, 9, DecodeError::UnknownVersion(9)),
         (1, 7, DecodeError::UnknownTag { field: "kind", value: 7 }),
-        (2, 10, DecodeError::UnknownTag { field: "channel", value: 10 }),
+        (2, 11, DecodeError::UnknownTag { field: "channel", value: 11 }),
         (3, 9, DecodeError::UnknownTag { field: "venue", value: 9 }),
         (FEED_HEADER_BYTES + 2 + 16, 9, DecodeError::UnknownTag { field: "side", value: 9 }),
     ];
@@ -231,11 +249,13 @@ fn market_data_keys_bind_the_new_channels_to_combined_and_vi_all() {
         (MarketData::Brokers { symbol: symbol("005930"), state: BrokersState { at_ms: 1, sells: vec![], buys: vec![], foreign_net: None, foreign_change: None } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::Brokers, venue: FeedVenue::Combined }),
         (MarketData::AfterHours { symbol: symbol("005930"), state: AfterHoursState { at_ms: 1, total_ask: 1, total_bid: 2 } }, DemandKey { symbol: symbol("005930"), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined }),
         (MarketData::Vi { reset: true, rows: vec![] }, DemandKey::vi()),
+        (MarketData::Whales { reset: true, watched_count: 0, events: vec![], summaries: vec![] }, DemandKey::whales()),
     ];
     for (data, expected) in cases {
         assert_eq!(data.key(), expected);
     }
     assert_eq!(DemandKey::vi(), DemandKey { symbol: symbol(VI_STREAM_SYMBOL), channel: FeedChannel::Vi, venue: FeedVenue::Combined });
+    assert_eq!(DemandKey::whales(), DemandKey { symbol: symbol(WHALE_STREAM_SYMBOL), channel: FeedChannel::Whales, venue: FeedVenue::Combined });
 }
 
 #[test]
@@ -245,21 +265,31 @@ fn supported_stream_rules_reject_quote_and_validate_shapes() {
             assert!(is_supported_stream(channel, venue, &symbol("005930")));
             assert!(!is_supported_stream(channel, venue, &symbol("IDX:001")));
             assert!(!is_supported_stream(channel, venue, &symbol(VI_STREAM_SYMBOL)));
+            assert!(!is_supported_stream(channel, venue, &symbol(WHALE_STREAM_SYMBOL)));
         }
     }
     for venue in FeedVenue::ALL {
         assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("005930")));
         assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol("IDX:001")));
+        assert!(!is_supported_stream(FeedChannel::Quote, venue, &symbol(WHALE_STREAM_SYMBOL)));
     }
     for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
         assert!(is_supported_stream(channel, FeedVenue::Combined, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Krx, &symbol("005930")));
         assert!(!is_supported_stream(channel, FeedVenue::Nxt, &symbol("005930")));
+        assert!(!is_supported_stream(channel, FeedVenue::Combined, &symbol(WHALE_STREAM_SYMBOL)));
     }
     assert!(is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &symbol("IDX:001")));
     assert!(!is_supported_stream(FeedChannel::Index, FeedVenue::Krx, &symbol("IDX:001")));
+    assert!(!is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &symbol(WHALE_STREAM_SYMBOL)));
     assert!(is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &symbol(VI_STREAM_SYMBOL)));
     assert!(!is_supported_stream(FeedChannel::Vi, FeedVenue::Krx, &symbol(VI_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &symbol(WHALE_STREAM_SYMBOL)));
+    assert!(is_supported_stream(FeedChannel::Whales, FeedVenue::Combined, &symbol(WHALE_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Whales, FeedVenue::Krx, &symbol(WHALE_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Whales, FeedVenue::Nxt, &symbol(WHALE_STREAM_SYMBOL)));
+    assert!(!is_supported_stream(FeedChannel::Whales, FeedVenue::Combined, &symbol("005930")));
+    assert!(!is_supported_stream(FeedChannel::Whales, FeedVenue::Combined, &symbol(VI_STREAM_SYMBOL)));
 }
 
 #[test]

@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::SymbolCode;
-use crate::feed::{AfterHoursState, BookState, BrokersState, FeedChannel, FeedVenue, IndexState, MinuteBars, ProgramRow, QuoteState, SourceState, TradePrint, VI_STREAM_SYMBOL, ViRow};
+use crate::feed::{
+    AfterHoursState, BookState, BrokersState, FeedChannel, FeedVenue, IndexState, MinuteBars, ProgramRow, QuoteState, SourceState, TradePrint, VI_STREAM_SYMBOL, ViRow, WHALE_STREAM_SYMBOL,
+    WhaleRow, WhaleSummaryRow,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +17,10 @@ pub struct DemandKey {
 impl DemandKey {
     pub fn vi() -> DemandKey {
         DemandKey { symbol: SymbolCode::parse(VI_STREAM_SYMBOL).expect("VI:ALL은 유효한 기호다"), channel: FeedChannel::Vi, venue: FeedVenue::Combined }
+    }
+
+    pub fn whales() -> DemandKey {
+        DemandKey { symbol: SymbolCode::parse(WHALE_STREAM_SYMBOL).expect("WHALE:ALL은 유효한 기호다"), channel: FeedChannel::Whales, venue: FeedVenue::Combined }
     }
 }
 
@@ -40,6 +47,7 @@ pub enum MarketData {
     Brokers { symbol: SymbolCode, state: BrokersState },
     AfterHours { symbol: SymbolCode, state: AfterHoursState },
     Vi { reset: bool, rows: Vec<ViRow> },
+    Whales { reset: bool, watched_count: u32, events: Vec<WhaleRow>, summaries: Vec<WhaleSummaryRow> },
 }
 
 impl MarketData {
@@ -54,6 +62,7 @@ impl MarketData {
             MarketData::Brokers { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::Brokers, venue: FeedVenue::Combined },
             MarketData::AfterHours { symbol, .. } => DemandKey { symbol: symbol.clone(), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined },
             MarketData::Vi { .. } => DemandKey::vi(),
+            MarketData::Whales { .. } => DemandKey::whales(),
         }
     }
 }
