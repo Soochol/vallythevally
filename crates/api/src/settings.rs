@@ -18,6 +18,7 @@ pub struct Settings {
     pub shared_reads: Option<shared_reads::ReadsConfig>,
     pub operator_kiwoom: Option<OperatorKiwoomKey>,
     pub gateway_internal_url: Option<String>,
+    pub assist: crate::script_assist::config::AssistConfig,
 }
 
 pub struct OperatorKiwoomKey {
@@ -177,6 +178,7 @@ impl Settings {
         if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
             return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
         }
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url })
+        let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, assist })
     }
 }

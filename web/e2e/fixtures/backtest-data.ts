@@ -1,10 +1,15 @@
 import type { BacktestDiagnostic } from "../../src/api/generated/BacktestDiagnostic";
+import type { BacktestTraceRequest } from "../../src/api/generated/BacktestTraceRequest";
 import type { BacktestParamSpec } from "../../src/api/generated/BacktestParamSpec";
 import type { BacktestResponse } from "../../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../../src/api/generated/BacktestResult";
 import type { BacktestSpan } from "../../src/api/generated/BacktestSpan";
 import type { BacktestTrace } from "../../src/api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../src/api/generated/BacktestTrade";
+import type { BacktestRequest } from "../../src/api/generated/BacktestRequest";
+import type { BacktestVerdict } from "../../src/api/generated/BacktestVerdict";
+import type { Request } from "@playwright/test";
+import type { Scenario } from "./scenario";
 
 export function dayOf(index: number): string {
   return new Date(Date.UTC(2025, 0, 2) + index * 86_400_000).toISOString().slice(0, 10);
@@ -110,3 +115,56 @@ export function answer(source: string): BacktestResponse {
   };
   return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
 }
+
+export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
+
+export function verdictAnswer(source: string): BacktestVerdict {
+  const done = answer(source);
+  const base = done.kind === "done" ? done.result.metrics : sweepMetrics(0.18);
+  const holdoutFrom = /holdout\(\s*from="(\d{4}-\d{2}-\d{2})"\s*\)/.exec(source);
+  const splitDay = holdoutFrom ? holdoutFrom[1]! : "2025-09-01";
+  const inSample = { ...base, cagr: 0.24, totalReturn: 0.42, maxDrawdown: 0.1, trades: 220 };
+  const outOfSample = { ...base, cagr: 0.19, totalReturn: 0.16, maxDrawdown: 0.12, trades: 101 };
+  const stressed = { ...base, cagr: 0.2, totalReturn: 0.36, maxDrawdown: 0.13 };
+  const params = [...source.matchAll(PARAM)];
+  const offsets: ReadonlyArray<[number, number]> =
+    params.length === 0
+      ? []
+      : params.length === 1
+        ? [[-1, 0], [1, 0]]
+        : [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  const neighbors = offsets.map(([dx, dy], i) => ({
+    dx,
+    dy,
+    inSample: { ...inSample, cagr: i === 7 ? 0.1 : 0.22 + (i % 3) * 0.01 },
+  }));
+  return { splitDay, inSample, outOfSample, stressed, neighbors };
+}
+
+export function serveVerdict(scenario: Scenario): BacktestRequest[] {
+  const seen: BacktestRequest[] = [];
+  scenario.on("/api/backtest/verdict", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    seen.push(body);
+    return { body: verdictAnswer(body.source) };
+  });
+  return seen;
+}
+
+export function serveBacktest(scenario: Scenario, traced: string[] = []): string[] {
+  const seen: string[] = [];
+  serveVerdict(scenario);
+  scenario.on("/api/backtest/trace", (request: Request) => {
+    const body = request.postDataJSON() as BacktestTraceRequest;
+    traced.push(body.code);
+    return { body: traceOf(body.code) };
+  });
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    seen.push(body.source);
+    return { body: answer(body.source) };
+  });
+  return seen;
+}
+
+export const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4, calmar: null, volatility: null, exposure: null, turnover: null, positions: 10, positionWinRate: 0.5, expectancy: null, averageReturn: null, sqn: null, averageWin: null, averageLoss: null, bestTrade: null, worstTrade: null, maxConsecutiveLosses: 0, longestDrawdownBars: 0, recoveryBars: null, monthlyWinRate: null });

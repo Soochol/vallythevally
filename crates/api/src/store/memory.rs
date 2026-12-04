@@ -1,3 +1,5 @@
+use super::ai::AiQuotaKey;
+use super::ai_memory::AiTables;
 use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
@@ -23,6 +25,7 @@ struct PendingRow {
 
 struct AccountRow {
     provider: LoginProvider,
+    ai_quota_key: AiQuotaKey,
     document_seq: i64,
     document_bytes: usize,
     document_count: usize,
@@ -72,18 +75,27 @@ struct Tables {
 #[derive(Clone)]
 pub struct MemoryStore {
     tables: Arc<Mutex<Tables>>,
+    ai: Arc<Mutex<AiTables>>,
     changes: broadcast::Sender<ChangeSignal>,
 }
 
 impl Default for MemoryStore {
     fn default() -> Self {
-        MemoryStore { tables: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
+        MemoryStore { tables: Arc::default(), ai: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
     }
 }
 
 impl MemoryStore {
     fn tables(&self) -> MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn ai(&self) -> MutexGuard<'_, AiTables> {
+        self.ai.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn ai_quota_key_of(&self, account: AccountId) -> Option<AiQuotaKey> {
+        self.tables().accounts.get(&account).map(|row| row.ai_quota_key)
     }
 
     pub fn purge_expired(&self, now: i64) {
@@ -131,7 +143,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, document_seq: 0, document_bytes: 0, document_count: 0 });
+        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0 });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }

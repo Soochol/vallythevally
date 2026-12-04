@@ -40,7 +40,9 @@ async fn run() -> Result<(), String> {
         tracing::info!("모으기 예약 실행을 켰다");
     }
     let (stop, shutdown) = tokio::sync::watch::channel(false);
-    let app = api::router_with_shutdown(settings.config.clone(), store, signer, Arc::new(SystemClock), reads, gateway, shutdown);
+    let assist = api::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
+    tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
+    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

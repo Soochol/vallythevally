@@ -17,7 +17,9 @@ use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
 use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
 use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
-use server::script_assist::{ScriptAssistMode, ScriptAssistRequest, ScriptAssistResponse, ScriptAssistStatus};
+use server::script_assist::ledger::QuotaScope;
+use server::script_assist::pricing::TokenUse;
+use server::script_assist::{AssistProgress, AssistRefusal, Availability, RefusalCode, ScriptAssistMode, ScriptAssistRequest, ScriptAssistResponse, ScriptAssistStatus};
 use server::collector::wire::{CollectorAlert, CollectorCoverage, CollectorCoverageDay, CollectorDayBytes, CollectorDayState, CollectorDisk, CollectorDiskUsage, CollectorFilesystem, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorObservationDay, CollectorPhase, CollectorQueryPool, CollectorQueryState, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict};
 use server::collector::{CollectorAccess, CollectorAccessState, CollectorStatusPage, DaemonJudgment};
 use server::drawing_api::*;
@@ -578,6 +580,12 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<ScriptAssistRequest>(),
         generated::<ScriptAssistResponse>(),
         generated::<ScriptAssistStatus>(),
+        generated::<AssistProgress>(),
+        generated::<AssistRefusal>(),
+        generated::<Availability>(),
+        generated::<RefusalCode>(),
+        generated::<QuotaScope>(),
+        generated::<TokenUse>(),
         generated::<SimilarDirectionFilter>(),
         generated::<SimilarLastRef>(),
         generated::<SimilarPeriodFilter>(),

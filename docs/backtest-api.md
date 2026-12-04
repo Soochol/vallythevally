@@ -102,23 +102,41 @@
 
 ## AI 도우미 `/api/script/assist`
 
-자연어 1층(서버 프록시, [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md))이다. 화면은 0층 해석기가 못 읽은 말이 있을 때만 보낸다.
+자연어 1층(서버 프록시, [ADR 0063](adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md), 다중 사용자 키·원장 [ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md))이다. 화면은 0층 해석기가 못 읽은 말이 있을 때만 보낸다. 같은 계약을 단일 사용자 서버(`crates/server`, SQLite 원장)와 다중 사용자 `tikk-api`(`crates/api/src/script_assist`, Postgres 원장)가 낸다.
 
-- `GET`: `ScriptAssistStatus { enabled, usage }`. `enabled`는 운영자 키가 있는지다. `usage`는 오늘·이번 달 사용량(`spent`)과 이 계정의 한도(`limits`)다.
-- `POST`: 본문 `ScriptAssistRequest { source, sentence, mode: "new" | "edit" }`. `new`면 지금 코드를 보내지 않는다. 말은 1,000자, 코드는 64KB까지다.
-- 응답 `ScriptAssistResponse`(`kind`로 가른다).
-  - `done { source, attempts, usage }`: 컴파일 검사를 통과한 코드 전체다.
-  - `failed { reason, attempts, diagnostics, usage }`: 세 번 물어도 통과하지 못했거나, 공급자가 거절했거나, 출력 한도에서 잘렸다. 코드는 적용하지 않는다.
-  - `limited { reason, retryAt, usage }`: 한도나 요청 간격에 걸려 LLM을 부르지 않았다. `retryAt`은 `YYYY-MM-DD HH:MM`(KST)이다.
-  - `unavailable { reason }`: 운영자 키가 없거나 공급자에 닿지 못했다.
-- 사용자: 공개 리스너는 로그인한 계정의 계정 ID, 운영자 리스너는 `local` 하나다.
+- `GET`: `ScriptAssistStatus { availability, usage, dayResetAt, monthResetAt, retryAt }`.
+  - `availability`: `ready` · `disabled`(키 없음) · `budgetExhausted`(전역 예산) · `upstreamPaused`(공급자 장애 차단기).
+  - `usage`는 오늘·이번 달 사용량(`spent`)과 이 계정의 한도(`limits`)다. `disabled`면 `null`이다. `retryAt`은 닫힘이 풀리는 KST 시각이다.
+- `POST`: 본문 `ScriptAssistRequest { source, sentence, mode: "new" | "edit" }`. `new`면 지금 코드를 보내지 않는다. 말은 1,000자, 코드는 64KB, 본문은 이 경로만 80KB까지 받는다(다른 경로는 그대로). 응답은 SSE(`text/event-stream`, `Cache-Control: no-store`, `X-Accel-Buffering: no`, 15초마다 keepalive)다.
+  - `event: progress` · `AssistProgress`: `{ stage: "asking" | "checking" | "retrying", attempt, errors? }`.
+  - `event: result` · `ScriptAssistResponse`(`kind`로 가른다). 마지막 이벤트이다.
+    - `done { source, attempts, usage }`: 컴파일 검사를 통과한 코드 전체다. 화면은 미리보기에서 `적용`을 눌러야 코드에 넣는다.
+    - `failed { reason, attempts, diagnostics, usage }`: 세 번 물어도 통과하지 못했거나, 공급자가 거절했거나, 출력 한도에서 잘렸다.
+    - `limited { code, reason, retryAt, usage }`: 재질의에서 한도에 걸렸다.
+    - `unavailable { reason }`: 공급자에 닿지 못했다.
+- 첫 질문이 거절되면 SSE 없이 상태 코드와 평평한 JSON `{ code, message, retryAt, scope, usage }`(`AssistRefusal`)를 준다. `usage`는 개인 한도·예산 거절에만 실린다.
+
+| `code` | 상태 | 뜻 | 사용량 |
+|---|---|---|---|
+| `ai_disabled` | 503 | 운영자 키 없음 | 안 줄어든다 |
+| `ai_budget_exhausted` | 503 | 오늘 전역 예산 소진. `retryAt`은 다음 KST 자정 | 안 줄어든다 |
+| `ai_upstream_paused` | 503 | 공급자 장애 차단기가 열림. `retryAt`까지 | 안 줄어든다 |
+| `ai_busy` | 503 | 동시 처리 자리 없음 | 안 줄어든다 |
+| `ai_in_flight` | 409 | 같은 계정이 이미 한 건을 처리 중 | 안 줄어든다 |
+| `ai_too_soon` | 429 | 요청 간격 하한. `retryAt`은 초 단위 | 안 줄어든다 |
+| `ai_quota_exceeded` | 429 | 개인 한도. `scope`는 `dayCalls` · `dayTokens` · `monthCalls` · `monthTokens` | 안 줄어든다 |
+| `ai_blocked` | 403 | 차단된 계정 | 안 줄어든다 |
+
+- 사용자: 공개 리스너와 `tikk-api`는 로그인한 계정(없으면 401 `signed_out`), 운영자 리스너는 `local` 하나다.
+- 시간: 요청 마감 90초, 시도 한 번 40초(`VALLY_LLM_*`·`TIKK_API_AI_*`로 바꾼다. 마감 최대 95초). 남은 시간이 시도 한 번 미만이면 다음 시도를 하지 않는다.
+- 취소: 화면이 연결을 끊으면 진행 중인 시도는 `cancelled`로 정산되고(이미 보낸 1회는 사용량에 들어간다) 다음 시도는 하지 않는다.
 
 ### 순서
 
-1. 요청 간격 하한을 본다. 걸리면 `limited`.
-2. 묻기 전마다 하루·한 달의 호출 수와 토큰 수를 한도와 견준다. 첫 질문에서 걸리면 `limited`, 재질의에서 걸리면 `failed`다.
-3. 답을 받으면 호출 1회와 토큰(입력 + 캐시 쓰기 + 캐시 읽기 + 출력)을 그 날짜 줄에 더한다. 연결 실패처럼 답이 없으면 더하지 않는다.
-4. 돌아온 코드를 서버에서 컴파일 검사한다. 떨어지면 직전 코드와 오류 문장을 붙여 다시 묻는다(모두 세 번).
+1. 전역 예산이 닫혔는지, 공급자 차단기가 열렸는지, 동시 처리 자리가 있는지 본다(`tikk-api`). 걸리면 거절하고 사용량은 그대로다.
+2. 시도마다 원장에 **예약**한다. 한 번에 한 건(계정당), 요청 간격, 하루·한 달 호출·토큰 한도, 전역 예산을 한 트랜잭션으로 견주고 최악 비용(캐시 없이 입력 전부 + 출력 상한)을 잡아 둔다. 호출 수는 엄격(`호출+1 ≤ 한도`), 토큰은 부드럽게(`지금까지 < 한도`) 본다.
+3. 공급자에 묻고 **정산**한다. 실제 토큰·비용으로 바꾸고, 응답이 없던 시도(타임아웃)는 잡아 둔 값 그대로 센다. 같은 예약을 두 번 정산해도 한 번만 센다. 정산하지 못한 예약은 120초 뒤 `ai_expire`가 잡아 둔 값으로 정산한다.
+4. 돌아온 코드를 서버에서 컴파일 검사한다. 떨어지면 직전 코드와 오류 문장을 붙여 다시 묻는다(모두 세 번). 다시 묻는 시도도 1회로 센다. 화면은 "다시 묻는 데 1회 더"라고 알린다.
 
 ### 보내는 것
 
@@ -127,25 +145,49 @@
 - `system`: [`strategy-python.md`](strategy-python.md) 13절의 지시문 하나. 프롬프트 캐시(`cache_control`)를 건다.
 - `messages`: 사용자 말 하나. 지금 코드(`edit`일 때), 이번에 한 말, 재질의면 직전 코드와 오류 문장. 이전 대화, 계좌, 주문, 증권사 키, 시세, 다른 사용자의 전략은 싣지 않는다.
 - `output_config`: `effort: "low"`, `{ source: string }` JSON 스키마.
-- `fallbacks: "default"`(머리 `anthropic-beta: server-side-fallback-2026-07-01`): 안전 분류기가 거절하면 공급자가 다른 모델로 다시 답한다. `VALLY_LLM_FALLBACKS=off`로 끈다.
+- `fallbacks: "default"`(머리 `anthropic-beta: server-side-fallback-2026-07-01`): 안전 분류기가 거절하면 공급자가 다른 모델로 다시 답한다. 기본 모델 Haiku 5.5는 이 기능이 없어 기본값이 꺼짐이다(Sonnet·Opus일 때만 켠다).
 - 키는 머리 `x-api-key`에만 싣는다. 말, 코드, 응답 본문은 저장하거나 로그에 남기지 않는다. 로그에는 시도 번호와 토큰 수만 남는다.
 
 ### 저장
 
-사용자 자료 DB의 `llm_usage(user_id, day, calls, input_tokens, output_tokens)`가 계정·날짜(KST)별 사용량이다. 하루는 KST 자정, 한 달은 1일에 끊는다. 계정별 한도는 `llm_limits(user_id, day_calls, month_calls, day_tokens, month_tokens)`에 넣는다. 빈 칸은 서버 기본값을 따른다. 아직 화면이 없어 운영자가 DB에 직접 넣는다.
+- 단일 사용자 서버: 사용자 자료 DB의 `llm_usage(user_id, day, calls, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_micros)`(마이그레이션 0044)와 계정별 한도 `llm_limits`.
+- `tikk-api`(Postgres, 마이그레이션 `0013_ai_usage.sql`): `accounts.ai_quota_key`(로그인 공급자·주체의 해시 `sha256("tikk-ai-quota:{provider}:{subject}")`, 계정을 지웠다 다시 가입해도 같다), `ai_usage_days`(계정·KST 날짜별 호출·토큰·비용·잡아 둔 값), `ai_budget_days`(날짜별 전역 비용·잡아 둔 값·경고 시각), `ai_reservations`, `ai_limits`(계정별 등급 `free`·`plus`·`blocked`와 한도 덮어쓰기), `ai_events`(시도별 결과·토큰·비용·지연, 말·코드·응답 본문은 없다). 날짜는 주입한 시계의 KST 날짜이고 DB `now()`를 쓰지 않는다.
+- 보관: 사용량 줄은 지난달 1일부터, 사건은 90일, 전역 예산 줄은 13개월이다(`ai_expire`가 1분마다 치운다).
+- 운영 요약은 `ai_ops_summary`(일별 호출·토큰·비용, 비용 상위 계정의 앞 8자리 해시, 공급자 상태 코드 분포, 지연 p50·p95)다. 사용자 식별 정보는 없다.
 
 ### 설정
+
+단일 사용자 서버(`crates/server`):
 
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | 없음 | 운영자 키. 없으면 1층이 꺼지고 화면은 0층만 쓴다. 실서버 env 파일에만 둔다 |
-| `VALLY_LLM_MODEL` | `claude-sonnet-5-5` | 모델 ID |
+| `VALLY_LLM_MODEL` | `claude-haiku-5-5` | 모델 ID. 단가표(Haiku·Sonnet·Opus 5.5)에 없으면 시작하지 않는다 |
 | `VALLY_LLM_BASE_URL` | `https://api.anthropic.com` | 시험용으로 HTTP 루프백만 더 받는다. `VALLY_CLOCK_START`와 실제 주소·키를 함께 쓰면 시작하지 않는다 |
-| `VALLY_LLM_FALLBACKS` | `default` | `off`면 대체 모델을 쓰지 않는다 |
+| `VALLY_LLM_FALLBACKS` | Haiku `off`, 그 밖 `default` | Haiku는 서버 측 fallback이 없어 켜면 시작하지 않는다 |
 | `VALLY_LLM_DAY_CALLS` / `VALLY_LLM_MONTH_CALLS` | 30 / 300 | 계정당 호출 수 |
 | `VALLY_LLM_DAY_TOKENS` / `VALLY_LLM_MONTH_TOKENS` | 300,000 / 3,000,000 | 계정당 토큰 수 |
 | `VALLY_LLM_MAX_OUTPUT` | 4,000 | 회당 출력 토큰 상한(`max_tokens`) |
 | `VALLY_LLM_MIN_INTERVAL_SECS` | 5 | 같은 계정의 요청 간격 하한(초) |
+| `VALLY_LLM_ATTEMPT_TIMEOUT_SECS` / `VALLY_LLM_REQUEST_DEADLINE_SECS` | 40 / 90 | 시도 한 번의 제한과 요청 전체 마감(최대 95) |
+
+`tikk-api`(`crates/api/src/script_assist/config.rs`, 키가 없으면 아래 값은 함께 줄 수 없다):
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `TIKK_API_ANTHROPIC_API_KEY` | 없음 | 운영자 키. 사용자 키는 서버를 거치지 않는다(ADR 0060) |
+| `TIKK_API_AI_MODEL` / `TIKK_API_AI_FALLBACKS` | `claude-haiku-5-5` / Haiku `0` | 위와 같다 |
+| `TIKK_API_AI_DAY_CALLS` / `_MONTH_CALLS` / `_DAY_TOKENS` / `_MONTH_TOKENS` | 30 / 300 / 300,000 / 3,000,000 | 계정당 기본 한도. 0은 받지 않는다(끄려면 키를 비운다) |
+| `TIKK_API_AI_DAILY_BUDGET_USD` | 10 | 전체 계정의 하루(KST) 예산. 달러(소수 여섯 자리까지). 닿으면 `ai_budget_exhausted` |
+| `TIKK_API_AI_BUDGET_WARN_PERCENT` | 80 | 이 비율에 처음 닿은 날 경고 로그를 한 번 남긴다 |
+| `TIKK_API_AI_MAX_CONCURRENT` | 4 | 동시에 공급자를 부르는 요청 수(1~64) |
+| `TIKK_API_AI_MIN_INTERVAL_SECS` | 5 | 같은 계정의 요청 간격 하한 |
+| `TIKK_API_AI_ATTEMPT_TIMEOUT_SECS` / `_REQUEST_DEADLINE_SECS` | 40 / 90 | 위와 같다 |
+| `TIKK_API_AI_BREAKER_FAILURES` / `_COOLDOWN_SECS` | 3 / 30 | 연속 공급자 실패(연결·타임아웃·429·5xx) 횟수와 닫힘 시간. 401·403은 한 번에 열고 10배 쉰다. 최대 300초 |
+
+### 단가와 비용
+
+단가표는 `crates/server/src/script_assist/pricing.rs`(마이크로달러/백만 토큰)다. 입력·캐시 읽기·캐시 쓰기·출력을 따로 곱한다. 표에 없는 모델은 시작하지 않는다.
 
 ## 스윕 `POST /api/backtest/sweep`
 

@@ -50,7 +50,7 @@ import { barsPage, findSymbol, publicInfo, quoteOf, resolveVenue, search, SYMBOL
 
 export const DEFAULT_LAYOUT_ID = "01900000-0000-7000-8000-000000000001";
 const FIRST_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
-export type FixtureReply = { status?: number; body?: unknown; headers?: Record<string, string> };
+export type FixtureReply = { status?: number; body?: unknown; text?: string; headers?: Record<string, string> };
 type Matcher = string | ((url: URL, request: Request) => boolean);
 type Handler = (request: Request) => FixtureReply | Promise<FixtureReply>;
 type Subscription = Extract<ClientMessage, { type: "subscribe" }>;
@@ -312,6 +312,7 @@ export class Scenario {
       });
       return;
     }
+    if (reply.text !== undefined) { await route.fulfill({ status: reply.status ?? 200, body: reply.text, contentType: "text/event-stream", headers: { date: new Date(this.now).toUTCString(), ...reply.headers } }); return; }
     await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null, headers: { date: new Date(this.now).toUTCString(), ...reply.headers } });
   }
   async respond(request: Request): Promise<FixtureReply> {
@@ -361,7 +362,7 @@ export class Scenario {
       };
       return { body: source === "kiwoom" ? kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) : boardOf(this.documents.heatmapThemes(), memberOf, order, null) };
     }
-    if (path === "/api/script/assist" && method === "GET") return { body: { enabled: false, usage: { spent: { dayCalls: 0, monthCalls: 0, dayTokens: 0, monthTokens: 0 }, limits: { dayCalls: 30, monthCalls: 300, dayTokens: 300_000, monthTokens: 3_000_000 } } } };
+    if (path === "/api/script/assist" && method === "GET") return { body: { availability: "disabled", usage: null, dayResetAt: "2026-11-10T00:00:00+09:00", monthResetAt: "2026-12-01T00:00:00+09:00", retryAt: null } };
     if (path === "/api/screens") {
       if (method === "GET") return { body: this.documents.screens() };
       if (method === "PUT") { const value: Screens = request.postDataJSON(); return value.revision <= this.documents.screens().revision ? stale() : { body: this.documents.saveScreens(value) }; }

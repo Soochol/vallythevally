@@ -36,6 +36,7 @@ pub(crate) struct AppState {
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
+    pub(crate) assist: crate::script_assist::Assist,
 }
 
 impl AppState {
@@ -77,7 +78,19 @@ pub fn router_with_gateway(config: ApiConfig, store: Store, signer: TicketSigner
     router_with_shutdown(config, store, signer, clock, reads, gateway, tokio::sync::watch::channel(false).1)
 }
 
+pub struct Extras {
+    pub reads: Option<Arc<shared_reads::Reads>>,
+    pub gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
+    pub shutdown: tokio::sync::watch::Receiver<bool>,
+    pub assist: crate::script_assist::Assist,
+}
+
 pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
+    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled() })
+}
+
+pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
+    let Extras { reads, gateway, shutdown, assist } = extras;
     let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -92,7 +105,9 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
         read_limits: crate::read_limit::ReadLimits::default(),
         vault_reads: crate::vault_blob::VaultReads::default(),
         shutdown,
+        assist,
     });
+    crate::script_assist::spawn_sweeper(&state);
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))
@@ -113,6 +128,7 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
         .merge(crate::accumulate::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
+        .merge(crate::script_assist::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
