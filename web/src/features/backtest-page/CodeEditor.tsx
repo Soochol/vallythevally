@@ -1,0 +1,461 @@
+import { useEffect, useRef } from "react";
+import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { bracketMatching, foldGutter, foldKeymap, foldService } from "@codemirror/language";
+import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
+import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
+import type { ScriptEntry } from "../../wasm/script/script";
+import { highlightLine, offsetAt } from "./codeText";
+import { accept, nameAt, prefixAt } from "./completion";
+import type { LanguageService } from "./languageService";
+
+export interface EditorDiagnostic {
+  line: number;
+  col: number;
+  endLine?: number;
+  endCol?: number;
+  category: BacktestDiagnostic["category"];
+  message: string;
+}
+
+const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
+  blocked: "막힘",
+  outside_subset: "서브셋 밖",
+  syntax: "문법",
+  invalid: "검사",
+  limit: "한도",
+  not_yet: "아직 지원 안 함",
+};
+
+const setErrorLines = StateEffect.define<ReadonlySet<number>>();
+
+const errorLinesField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    let next = value.map(tr.changes);
+    for (const effect of tr.effects) {
+      if (effect.is(setErrorLines)) {
+        const builder = new RangeSetBuilder<Decoration>();
+        const sorted = [...effect.value].filter((n) => n >= 1 && n <= tr.state.doc.lines).sort((a, b) => a - b);
+        for (const lineNo of sorted) {
+          const line = tr.state.doc.line(lineNo);
+          builder.add(line.from, line.from, Decoration.line({ attributes: { "data-error": "" }, class: "bt-line-error" }));
+        }
+        next = builder.finish();
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+function buildSyntaxDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  let lastLine = -1;
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from;
+    while (pos <= to) {
+      const line = view.state.doc.lineAt(pos);
+      if (line.number > lastLine) {
+        lastLine = line.number;
+        let cursor = line.from;
+        for (const token of highlightLine(line.text)) {
+          const end = cursor + token.text.length;
+          if (token.kind !== "plain" && end > cursor) {
+            builder.add(cursor, end, Decoration.mark({ class: `bt-tok-${token.kind}` }));
+          }
+          cursor = end;
+        }
+      }
+      if (line.to >= to) break;
+      pos = line.to + 1;
+    }
+  }
+  return builder.finish();
+}
+
+const syntaxHighlighter = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildSyntaxDecorations(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = buildSyntaxDecorations(update.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+const indentFold = foldService.of((state, lineStart) => {
+  const startLine = state.doc.lineAt(lineStart);
+  if (startLine.text.trim() === "") return null;
+  const baseIndent = startLine.text.length - startLine.text.trimStart().length;
+  let end = startLine.to;
+  for (let lineNo = startLine.number + 1; lineNo <= state.doc.lines; lineNo++) {
+    const line = state.doc.line(lineNo);
+    const trimmed = line.text.trim();
+    if (trimmed === "") continue;
+    const indent = line.text.length - line.text.trimStart().length;
+    if (indent <= baseIndent) break;
+    end = line.to;
+  }
+  return end > startLine.to ? { from: startLine.to, to: end } : null;
+});
+
+function createTooltipDom(entry: ScriptEntry): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "bt-cm-tip";
+  const sig = document.createElement("code");
+  sig.className = "bt-num";
+  sig.textContent = entry.signature;
+  const doc = document.createElement("p");
+  doc.textContent = entry.doc;
+  box.append(sig, doc);
+  return box;
+}
+
+function completionType(kind: ScriptEntry["kind"]): string {
+  if (kind === "function" || kind === "strategy" || kind === "user_function") return "function";
+  if (kind === "keyword") return "keyword";
+  return "variable";
+}
+
+function toCompletion(entry: ScriptEntry): Completion {
+  return {
+    label: entry.name,
+    detail: entry.signature,
+    type: completionType(entry.kind),
+    info: () => createTooltipDom(entry),
+    apply(view, _completion, _from, to) {
+      const doc = view.state.doc.toString();
+      const done = accept(doc, to, entry);
+      const prefix = prefixAt(doc, to);
+      const start = to - prefix.length;
+      const inserted = done.source.slice(start, done.caret);
+      view.dispatch({
+        changes: { from: start, to, insert: inserted },
+        selection: { anchor: start + inserted.length },
+      });
+    },
+  };
+}
+
+function toCmDiagnostics(source: string, diagnostics: ReadonlyArray<EditorDiagnostic>): Diagnostic[] {
+  const length = source.length;
+  return diagnostics.map((d) => {
+    const from = Math.min(length, offsetAt(source, d.line, d.col));
+    const rawEnd = d.endLine !== undefined && d.endCol !== undefined ? offsetAt(source, d.endLine, d.endCol) : from;
+    let to = Math.min(length, Math.max(from, rawEnd));
+    if (to === from && from < length) {
+      const lineEnd = source.indexOf("\n", from);
+      to = lineEnd < 0 ? length : Math.max(from + 1, lineEnd);
+    }
+    return {
+      from,
+      to,
+      severity: "error",
+      source: CATEGORY_LABEL[d.category],
+      message: d.message,
+    };
+  });
+}
+
+const FILTERED_DEFAULT_KEYMAP = defaultKeymap.filter((binding) => binding.key !== "Mod-Enter");
+
+const insertSpaces = (view: EditorView): boolean => {
+  view.dispatch(view.state.replaceSelection("    "));
+  return true;
+};
+
+const editorTheme = EditorView.theme({
+  "&": {
+    height: "100%",
+    backgroundColor: "var(--bg)",
+    color: "var(--text)",
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--fs-s)",
+    lineHeight: "1.6",
+  },
+  ".cm-scroller": {
+    overflow: "auto",
+    fontFamily: "var(--font-mono)",
+    lineHeight: "1.6",
+  },
+  ".cm-content": {
+    padding: "var(--size-8) 0",
+    caretColor: "var(--accent)",
+  },
+  ".cm-line": {
+    padding: "0 var(--size-12)",
+  },
+  ".cm-line.bt-line-error": {
+    backgroundColor: "var(--danger-soft)",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "color-mix(in srgb, var(--raised) 45%, transparent)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "color-mix(in srgb, var(--raised) 55%, transparent)",
+    color: "var(--text)",
+  },
+  ".cm-gutters": {
+    backgroundColor: "var(--surface)",
+    color: "var(--text-3)",
+    borderRight: "1px solid var(--line-subtle)",
+    fontSize: "var(--fs-xs)",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    padding: "0 var(--size-8) 0 var(--size-6)",
+    minWidth: "var(--size-34)",
+  },
+  ".cm-foldGutter .cm-gutterElement": {
+    padding: "0 var(--size-2)",
+  },
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--accent)",
+    borderLeftWidth: "2px",
+  },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+    backgroundColor: "var(--accent-soft)",
+  },
+  ".cm-matchingBracket": {
+    backgroundColor: "var(--accent-soft)",
+    outline: "1px solid var(--accent)",
+  },
+  ".cm-tooltip": {
+    border: "1px solid var(--line-strong)",
+    borderRadius: "var(--r-m)",
+    backgroundColor: "var(--raised)",
+    color: "var(--text)",
+    boxShadow: "var(--shadow)",
+  },
+  ".cm-tooltip-autocomplete > ul": {
+    fontFamily: "var(--font-mono)",
+    fontSize: "var(--fs-xs)",
+    maxHeight: "var(--size-220)",
+  },
+  ".cm-tooltip-autocomplete > ul > li": {
+    display: "flex",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    gap: "var(--size-10)",
+    padding: "var(--size-4) var(--size-8)",
+    color: "var(--text-2)",
+  },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    backgroundColor: "var(--accent-soft)",
+    color: "var(--text)",
+  },
+  ".cm-completionLabel": {
+    color: "var(--text)",
+    fontWeight: "600",
+  },
+  ".cm-completionDetail": {
+    marginLeft: "auto",
+    color: "var(--text-3)",
+    fontStyle: "normal",
+    fontSize: "var(--fs-xs)",
+  },
+  ".cm-tooltip.cm-completionInfo": {
+    padding: "var(--size-8) var(--size-10)",
+    maxWidth: "var(--size-320)",
+  },
+  ".cm-diagnostic-error": {
+    borderLeft: "2px solid var(--danger)",
+    padding: "var(--size-4) var(--size-8)",
+    fontSize: "var(--fs-xs)",
+  },
+  ".cm-lintRange-error": {
+    textDecorationLine: "underline",
+    textDecorationStyle: "wavy",
+    textDecorationColor: "var(--danger)",
+    backgroundImage: "none",
+  },
+  ".cm-lint-marker-error": {
+    width: "var(--size-10)",
+    height: "var(--size-10)",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+});
+
+const PHRASES = EditorState.phrases.of({
+  Completions: "자동 완성",
+  Diagnostics: "코드 오류",
+  "No diagnostics": "오류 없음",
+  close: "닫기",
+});
+
+export interface CodeEditorProps {
+  source: string;
+  onChange: (next: string) => void;
+  diagnostics: ReadonlyArray<EditorDiagnostic>;
+  service: LanguageService | null;
+  formatTick: number;
+}
+
+export function CodeEditor({ source, onChange, diagnostics, service, formatTick }: CodeEditorProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const serviceRef = useRef<LanguageService | null>(service);
+  const onChangeRef = useRef(onChange);
+  const sourceRef = useRef(source);
+  const diagnosticsRef = useRef(diagnostics);
+
+  useEffect(() => {
+    serviceRef.current = service;
+  }, [service]);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    sourceRef.current = source;
+  }, [source]);
+
+  useEffect(() => {
+    diagnosticsRef.current = diagnostics;
+  }, [diagnostics]);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const completeSource = (context: CompletionContext): CompletionResult | null => {
+      const current = serviceRef.current;
+      if (!current) return null;
+      const word = context.matchBefore(/[A-Za-z_]\w*/);
+      if (!word || (word.from === word.to && !context.explicit)) return null;
+      const entries = current.complete(context.state.doc.toString(), word.text);
+      if (entries.length === 0) return null;
+      return {
+        from: word.from,
+        options: entries.map(toCompletion),
+        filter: false,
+      };
+    };
+
+    const scriptHover = hoverTooltip((view, pos): Tooltip | null => {
+      const current = serviceRef.current;
+      if (!current) return null;
+      const doc = view.state.doc.toString();
+      const name = nameAt(doc, pos);
+      if (!name) return null;
+      const entry = current.describe(doc, name);
+      if (!entry) return null;
+      const before = prefixAt(doc, pos);
+      const from = pos - before.length;
+      return {
+        pos: from,
+        end: from + name.length,
+        above: true,
+        create: () => ({ dom: createTooltipDom(entry) }),
+      };
+    });
+
+    const extensions: Extension[] = [
+      PHRASES,
+      editorTheme,
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      highlightActiveLine(),
+      history(),
+      bracketMatching(),
+      indentFold,
+      foldGutter(),
+      lintGutter(),
+      errorLinesField,
+      syntaxHighlighter,
+      scriptHover,
+      autocompletion({
+        override: [completeSource],
+        activateOnTyping: true,
+        icons: false,
+      }),
+      Prec.highest(
+        keymap.of([
+          ...completionKeymap,
+          { key: "Tab", run: acceptCompletion },
+        ]),
+      ),
+      keymap.of([
+        ...historyKeymap,
+        ...foldKeymap,
+        ...FILTERED_DEFAULT_KEYMAP,
+        { key: "Tab", run: insertSpaces },
+      ]),
+      EditorView.contentAttributes.of({
+        "aria-label": "전략 코드",
+        spellcheck: "false",
+        autocapitalize: "off",
+        autocorrect: "off",
+        autocomplete: "off",
+      }),
+      EditorView.updateListener.of((update) => {
+        if (!update.docChanged) return;
+        const next = update.state.doc.toString();
+        if (next !== sourceRef.current) {
+          sourceRef.current = next;
+          onChangeRef.current(next);
+        }
+      }),
+    ];
+
+    const state = EditorState.create({ doc: sourceRef.current, extensions });
+    const view = new EditorView({ state, parent: host });
+    viewRef.current = view;
+
+    const initialDiags = diagnosticsRef.current;
+    if (initialDiags.length > 0) {
+      const errorLines = new Set(initialDiags.map((d) => d.line));
+      const diagSpec = setDiagnostics(view.state, toCmDiagnostics(sourceRef.current, initialDiags));
+      view.dispatch({
+        effects: [...(Array.isArray(diagSpec.effects) ? diagSpec.effects : diagSpec.effects ? [diagSpec.effects] : []), setErrorLines.of(errorLines)],
+      });
+    }
+
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (current === source) return;
+    const anchor = Math.min(view.state.selection.main.anchor, source.length);
+    view.dispatch({
+      changes: { from: 0, to: current.length, insert: source },
+      selection: { anchor },
+    });
+    closeCompletion(view);
+  }, [source]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || formatTick === 0) return;
+    closeCompletion(view);
+  }, [formatTick]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const doc = view.state.doc.toString();
+    const errorLines = new Set(diagnostics.map((d) => d.line));
+    const diagSpec = setDiagnostics(view.state, toCmDiagnostics(doc, diagnostics));
+    view.dispatch({
+      effects: [...(Array.isArray(diagSpec.effects) ? diagSpec.effects : diagSpec.effects ? [diagSpec.effects] : []), setErrorLines.of(errorLines)],
+    });
+  }, [diagnostics, source]);
+
+  return <div ref={hostRef} className="bt-editor" />;
+}

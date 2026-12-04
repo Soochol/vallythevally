@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { kpis, metricGroups } from "./compare";
-import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, parseLayout, RESULT_TABS, trustGrade, windowReturns } from "./workbench";
+import { checksOf, clampSplit, DEFAULT_LAYOUT, parseLayout, RESULT_TABS, trustGrade, windowReturns } from "./workbench";
 
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25, calmar: 0.5, volatility: 0.18, exposure: 0.42, turnover: 3.25, positions: 80, positionWinRate: 0.4, expectancy: 1_234.6, averageReturn: 0.012, sqn: 1.5, averageWin: 9_000, averageLoss: 4_000, bestTrade: 0.35, worstTrade: -0.12, maxConsecutiveLosses: 5, longestDrawdownBars: 40, recoveryBars: null, monthlyWinRate: 0.55 };
 
@@ -37,14 +37,6 @@ test("구간별 수익률은 수익곡선을 구간으로 나누고 벤치마크
   expect(windows[0]!.returnPct).toBeCloseTo(21, 5);
   expect(windows[0]!.benchPct).toBeCloseTo(10.25, 5);
   expect(windowReturns(result({ equity: [equity[0]!] }), 5)).toEqual([]);
-});
-
-test("오류가 새로 생기면 읽은 대로 대신 오류 탭을 앞에 두되 치는 중에 보는 도움 탭은 두고, 오류가 사라지면 오류 탭에서 읽은 대로로 돌아간다", () => {
-  expect(editorTabAfter("readback", false, true)).toBe("errors");
-  expect(editorTabAfter("help", false, true)).toBe("help");
-  expect(editorTabAfter("readback", true, true)).toBe("readback");
-  expect(editorTabAfter("errors", true, false)).toBe("readback");
-  expect(editorTabAfter("help", true, false)).toBe("help");
 });
 
 test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차이를 문장으로 낸다", () => {

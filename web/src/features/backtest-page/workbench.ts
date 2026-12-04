@@ -3,7 +3,6 @@ import type { BacktestResult } from "../../api/generated/BacktestResult";
 export type LayoutMode = "studio" | "focus";
 export type NarrowView = "code" | "result";
 export type ResultTab = "perf" | "trades" | "verify";
-export type EditorTab = "readback" | "errors" | "help";
 
 export interface Layout {
   mode: LayoutMode;
@@ -15,7 +14,6 @@ const SPLIT_MAX = 0.7;
 export const SPLIT_STEP = 0.02;
 export const SPLIT_PERCENT = { min: Math.round(SPLIT_MIN * 100), max: Math.round(SPLIT_MAX * 100) };
 export const DEFAULT_LAYOUT: Layout = { mode: "studio", split: 0.44 };
-export const PARAMS_IN_STRIP = 4;
 
 const LAYOUT_KEY = "vally.backtest.layout";
 
@@ -78,12 +76,6 @@ export function writeAutoRun(auto: boolean) {
 }
 
 export const RUN_LIMIT_MS = 10_000;
-
-export function editorTabAfter(tab: EditorTab, hadErrors: boolean, hasErrors: boolean): EditorTab {
-  if (hasErrors && !hadErrors && tab === "readback") return "errors";
-  if (!hasErrors && hadErrors && tab === "errors") return "readback";
-  return tab;
-}
 
 export const WIDE_MIN = 1000;
 

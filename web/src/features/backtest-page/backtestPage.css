@@ -324,9 +324,14 @@
     height: auto;
   }
 
-  .bt-editor-foot {
+  .bt-status-drawer {
+    max-height: var(--size-180);
+    overflow-y: auto;
+  }
+
+  .bt-dock {
     flex: none;
-    max-height: 28%;
+    max-height: 32%;
     overflow-y: auto;
   }
 
@@ -379,23 +384,92 @@
   display: none;
 }
 
-.bt-editor-foot {
+.bt-editor-status {
   display: flex;
   flex-direction: column;
   gap: var(--size-6);
   min-width: 0;
 }
 
-.bt-editor-tabs {
+.bt-status-line {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
+  gap: var(--size-8);
+  min-width: 0;
+  padding: var(--size-4) var(--size-8);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.bt-status-line[data-error] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.bt-status-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bt-status-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--size-4);
+}
+
+.bt-status-actions .bt-tool {
+  min-height: var(--ctl-xs);
+  padding: 0 var(--size-8);
+  font-size: var(--fs-xs);
+}
+
+.bt-status-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  min-width: 0;
+}
+
+.bt-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  min-width: 0;
+  padding: var(--size-8) var(--size-10);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.bt-dock-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--size-6);
 }
 
-.bt-editor-tabs .bt-tabs {
-  flex: 1 1 auto;
+.bt-dock-head h2 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.bt-dock-tag {
+  padding: 0 var(--size-6);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
 }
 
 .bt-result-tabs-row {
@@ -579,64 +653,32 @@
   height: var(--size-480);
   border: 1px solid var(--line);
   border-radius: var(--r-m);
-  background: var(--surface);
+  background: var(--bg);
   overflow: hidden;
 }
 
-.bt-code {
-  position: absolute;
-  inset: 0;
+.bt-editor:focus-within {
+  border-color: var(--accent);
+}
+
+.bt-cm-tip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  padding: var(--size-6) var(--size-8);
+  max-width: var(--size-320);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.bt-cm-tip code {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.bt-cm-tip p {
   margin: 0;
-  padding: var(--size-8) var(--size-10) var(--size-8) var(--size-48);
-  font-family: var(--font-mono);
-  font-size: var(--fs-s);
-  line-height: 1.6;
-  tab-size: 4;
-  white-space: pre;
-  overflow: auto;
-}
-
-.bt-code-view {
-  color: var(--text);
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.bt-code-input {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  resize: none;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--text);
-  outline: none;
-}
-
-.bt-code-input:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
-.bt-line {
-  position: relative;
-}
-
-.bt-line[data-error] {
-  background: var(--danger-soft);
-}
-
-.bt-gutter {
-  position: absolute;
-  left: calc(-1 * var(--size-40));
-  width: var(--size-32);
-  text-align: right;
-  color: var(--text-3);
-  user-select: none;
-}
-
-.bt-line[data-error] .bt-gutter {
-  color: var(--danger);
-  font-weight: 700;
+  line-height: 1.5;
 }
 
 .bt-tok-keyword {
@@ -721,24 +763,34 @@
 
 .bt-params {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-  gap: var(--size-4) var(--size-14);
-}
-
-.bt-params-more {
-  grid-column: -2 / -1;
-  grid-row: 1;
-  justify-self: end;
-  align-self: center;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  gap: var(--size-6) var(--size-12);
 }
 
 .bt-param {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "name value" "range range";
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "axis name value" "range range range";
   align-items: center;
-  gap: 0 var(--size-8);
+  gap: var(--size-2) var(--size-6);
   font-size: var(--fs-s);
+}
+
+.bt-param-axis {
+  grid-area: axis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-18);
+  height: var(--size-18);
+  padding: 0 var(--size-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-s);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 700;
 }
 
 .bt-param .bt-param-name {
@@ -883,61 +935,6 @@
 
 .bt-tool:disabled {
   opacity: 0.5;
-}
-
-.bt-completions {
-  position: absolute;
-  z-index: 2;
-  max-width: min(32rem, calc(100% - var(--size-48)));
-  max-height: var(--size-220);
-  margin: 0;
-  padding: var(--size-4) 0;
-  overflow: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-s);
-  background: var(--raised);
-  box-shadow: var(--shadow);
-  font-family: var(--font-mono);
-  font-size: var(--fs-s);
-  list-style: none;
-}
-
-.bt-completions li {
-  display: flex;
-  gap: var(--size-8);
-  padding: var(--size-2) var(--size-10);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.bt-completions li[aria-selected="true"] {
-  background: var(--hover);
-}
-
-.bt-completion-name {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.bt-completion-sig {
-  overflow: hidden;
-  color: var(--text-3);
-  text-overflow: ellipsis;
-}
-
-.bt-describe {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-4) var(--size-8);
-  min-height: var(--touch-min);
-  align-items: center;
-  font-size: var(--fs-s);
-  color: var(--text-2);
-  overflow-wrap: anywhere;
-}
-
-.bt-describe code {
-  color: var(--accent);
 }
 
 .bt-section-title {

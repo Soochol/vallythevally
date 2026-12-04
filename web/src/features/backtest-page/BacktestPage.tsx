@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
-import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
-import { formatNumber, highlightLine, locate, periodIn, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "./codeText";
-import { accept, caretPosition, nameAt, prefixAt } from "./completion";
+import type { ScriptAnalysis } from "../../wasm/script/script";
+import { formatNumber, locate, periodIn, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "./codeText";
+import { CodeEditor } from "./CodeEditor";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
 import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
@@ -29,7 +29,7 @@ import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, VerdictStrip, ViewSwitch, WindowReturns } from "./Workbench";
-import { BADGE_LABEL, checksOf, editorTabAfter, PARAMS_IN_STRIP, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { BADGE_LABEL, checksOf, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
 import { KeySheet, TemplateGallery } from "./Guides";
@@ -46,154 +46,45 @@ const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   not_yet: "아직 지원 안 함",
 };
 
-interface EditorProps {
-  source: string;
-  onChange: (next: string) => void;
-  diagnostics: ReadonlyArray<{ line: number }>;
-  service: LanguageService | null;
-  onCaret: (caret: number) => void;
-  completions: ScriptEntry[];
-  active: number;
-  onCompletions: (items: ScriptEntry[], active: number) => void;
-}
-
-function CodeEditor({ source, onChange, diagnostics, service, onCaret, completions, active, onCompletions }: EditorProps) {
-  const highlight = useRef<HTMLPreElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [scroll, setScroll] = useState({ top: 0, left: 0 });
-  const lines = useMemo(() => source.split("\n"), [source]);
-  const errorLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
-  const caret = input.current?.selectionStart ?? 0;
-  const at = caretPosition(source, caret);
-  const open = completions.length > 0;
-  const place = (next: string, position: number) => {
-    onChange(next);
-    onCaret(position);
-    requestAnimationFrame(() => input.current?.setSelectionRange(position, position));
-  };
-  const take = (entry: ScriptEntry) => {
-    const done = accept(source, input.current?.selectionStart ?? caret, entry);
-    onCompletions([], 0);
-    place(done.source, done.caret);
-  };
-  const sync = (event: UIEvent<HTMLTextAreaElement>) => {
-    const { scrollTop, scrollLeft } = event.currentTarget;
-    if (highlight.current) {
-      highlight.current.scrollTop = scrollTop;
-      highlight.current.scrollLeft = scrollLeft;
-    }
-    setScroll({ top: scrollTop, left: scrollLeft });
-  };
+function EditorStatusLine({ source, diagnostics, analysis, readbackOpen, onToggleReadback, service, onFormat }: { source: string; diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">>; analysis: ScriptAnalysis | null; readbackOpen: boolean; onToggleReadback: () => void; service: LanguageService | null; onFormat: () => void }) {
+  const lineCount = source.split("\n").length;
+  const firstError = diagnostics[0];
+  const firstSummary = analysis?.ok ? analysis.summary[0]?.text ?? "" : "";
   return (
-    <div className="bt-editor">
-      <pre ref={highlight} className="bt-code bt-code-view" aria-hidden="true">
-        {lines.map((line, index) => (
-          <div key={index} className="bt-line" data-error={errorLines.has(index + 1) ? "" : undefined}>
-            <span className="bt-gutter">{index + 1}</span>
-            <span className="bt-text">
-              {highlightLine(line).map((token, k) => (
-                <span key={k} className={`bt-tok-${token.kind}`}>
-                  {token.text}
-                </span>
-              ))}
-              {"\n"}
-            </span>
-          </div>
-        ))}
-      </pre>
-      <textarea
-        ref={input}
-        className="bt-code bt-code-input"
-        aria-label="전략 코드"
-        aria-autocomplete="list"
-        aria-controls={open ? "bt-completions" : undefined}
-        aria-activedescendant={open ? `bt-completion-${active}` : undefined}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        autoComplete="off"
-        wrap="off"
-        value={source}
-        onChange={(event) => {
-          const next = event.target.value;
-          const position = event.target.selectionStart;
-          onChange(next);
-          onCaret(position);
-          const typed = (event.nativeEvent as InputEvent).inputType === "insertText";
-          const prefix = prefixAt(next, position);
-          onCompletions(service && typed && prefix.length > 0 ? service.complete(next, prefix) : [], 0);
-        }}
-        onSelect={(event) => onCaret(event.currentTarget.selectionStart)}
-        onBlur={() => onCompletions([], 0)}
-        onScroll={sync}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented) return;
-          if (open) {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const step = event.key === "ArrowDown" ? 1 : completions.length - 1;
-              onCompletions(completions, (active + step) % completions.length);
-              return;
-            }
-            if (event.key === "Enter" || event.key === "Tab") {
-              event.preventDefault();
-              take(completions[active]!);
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              onCompletions([], 0);
-              return;
-            }
-          }
-          if (event.key !== "Tab") return;
-          event.preventDefault();
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          place(`${source.slice(0, selectionStart)}    ${source.slice(selectionEnd)}`, selectionStart + 4);
-        }}
-      />
-      {open && (
-        <ul
-          id="bt-completions"
-          role="listbox"
-          aria-label="자동 완성"
-          className="bt-completions"
-          style={{ top: `calc(${at.line} * 1.6em + var(--size-8) - ${scroll.top}px)`, left: `calc(var(--size-48) + ${at.col}ch - ${scroll.left}px)` }}
-        >
-          {completions.map((entry, index) => (
-            <li
-              key={entry.name}
-              id={`bt-completion-${index}`}
-              role="option"
-              aria-selected={index === active}
-              data-kind={entry.kind}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                take(entry);
-              }}
-            >
-              <span className="bt-completion-name">{entry.name}</span>
-              <span className="bt-completion-sig">{entry.signature}</span>
-            </li>
-          ))}
-        </ul>
+    <div className="bt-editor-status">
+      <div className="bt-status-line" data-error={firstError ? "" : undefined}>
+        <span className="bt-dot" data-tone={firstError ? "bad" : "ok"} aria-hidden="true" />
+        <span className="bt-status-text bt-num">
+          {firstError ? (
+            <>
+              오류 {diagnostics.length}건 · {firstError.line}줄 {firstError.col}칸 {firstError.message}
+            </>
+          ) : (
+            <>
+              오류 없음 · {lineCount}줄{firstSummary ? ` · ${firstSummary}` : ""}
+            </>
+          )}
+        </span>
+        <div className="bt-status-actions">
+          <button type="button" className="bt-tool" aria-expanded={readbackOpen} disabled={!analysis?.ok} onClick={onToggleReadback}>
+            읽은 대로
+          </button>
+          <button type="button" className="bt-tool" disabled={!service} onClick={onFormat}>
+            서식 맞추기
+          </button>
+        </div>
+      </div>
+      {diagnostics.length > 0 && (
+        <div className="bt-status-drawer">
+          <Diagnostics diagnostics={diagnostics} />
+        </div>
+      )}
+      {diagnostics.length === 0 && readbackOpen && (
+        <div className="bt-status-drawer">
+          <ReadBack analysis={analysis} />
+        </div>
       )}
     </div>
-  );
-}
-
-function Description({ entry }: { entry: ScriptEntry | null }) {
-  return (
-    <section className="bt-describe" aria-label="함수 설명" aria-live="polite">
-      {entry ? (
-        <>
-          <code className="bt-num">{entry.signature}</code>
-          <span>{entry.doc}</span>
-        </>
-      ) : (
-        <span className="bt-muted">커서를 이름에 두면 설명이 나옵니다. 글자를 치면 자동 완성이 뜹니다.</span>
-      )}
-    </section>
   );
 }
 
@@ -265,44 +156,51 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
   );
 }
 
-function ParamStrip({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
-  const [open, setOpen] = useState(false);
+function ParamDock({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
   const keyOf = (param: Located["params"][number]) => `${param.id}|${param.name ?? ""}|${param.low}|${param.high}`;
   const defaults = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
-  if (!located || located.params.length === 0) return <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
-  const hidden = located.params.length - PARAMS_IN_STRIP;
-  const shown = open ? located.params : located.params.slice(0, PARAMS_IN_STRIP);
   return (
-    <div className="bt-params" role="group" aria-label="파라미터">
-      {hidden > 0 && (
-        <button type="button" className="bt-tool bt-params-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "접기" : `${hidden}개 더`}
-        </button>
+    <section className="bt-dock" aria-label="파라미터 독">
+      <div className="bt-dock-head">
+        <h2>파라미터</h2>
+        <span className="bt-dock-tag">param() ↔ 조절기</span>
+      </div>
+      {!located || located.params.length === 0 ? (
+        <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>
+      ) : (
+        <div className="bt-params" role="group" aria-label="파라미터">
+          {located.params.map((param, index) => {
+            const name = param.label ?? param.name ?? `param ${param.id + 1}`;
+            const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
+            const initial = defaults.get(keyOf(param)) ?? param.value;
+            const axis = index === 0 ? "X" : index === 1 ? "Y" : null;
+            return (
+              <div key={param.id} className="bt-param">
+                {axis && (
+                  <span className="bt-param-axis" data-axis={axis} title={`스윕 ${axis}축`}>
+                    {axis}
+                  </span>
+                )}
+                <span className="bt-param-name">{name}</span>
+                <input
+                  type="range"
+                  aria-label={name}
+                  title={`두 번 누르면 처음 값 ${formatNumber(initial)}으로`}
+                  min={param.low}
+                  max={param.high}
+                  step={step}
+                  value={param.value}
+                  disabled={!current}
+                  onChange={(event) => onSet(param.id, Number(event.target.value))}
+                  onDoubleClick={() => onSet(param.id, initial)}
+                />
+                <ParamNumber name={name} value={param.value} low={param.low} high={param.high} step={step} disabled={!current} onCommit={(value) => onSet(param.id, value)} />
+              </div>
+            );
+          })}
+        </div>
       )}
-      {shown.map((param) => {
-        const name = param.label ?? param.name ?? `param ${param.id + 1}`;
-        const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
-        const initial = defaults.get(keyOf(param)) ?? param.value;
-        return (
-          <div key={param.id} className="bt-param">
-            <span className="bt-param-name">{name}</span>
-            <input
-              type="range"
-              aria-label={name}
-              title={`두 번 누르면 처음 값 ${formatNumber(initial)}으로`}
-              min={param.low}
-              max={param.high}
-              step={step}
-              value={param.value}
-              disabled={!current}
-              onChange={(event) => onSet(param.id, Number(event.target.value))}
-              onDoubleClick={() => onSet(param.id, initial)}
-            />
-            <ParamNumber name={name} value={param.value} low={param.low} high={param.high} step={step} disabled={!current} onCommit={(value) => onSet(param.id, value)} />
-          </div>
-        );
-      })}
-    </div>
+    </section>
   );
 }
 
@@ -588,15 +486,9 @@ export function BacktestPage() {
   const run = minute
     ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, adopt: (_: Located) => undefined }
     : server;
-  const [caret, setCaret] = useState(0);
-  const [completion, setCompletion] = useState<{ items: ScriptEntry[]; active: number }>({ items: [], active: 0 });
   useEffect(() => writeDraft(source), [source]);
-  const described = useMemo(() => {
-    const chosen = completion.items[completion.active];
-    if (chosen) return chosen;
-    const name = nameAt(source, caret);
-    return name && service ? service.describe(source, name) : null;
-  }, [completion, source, caret, service]);
+  const [readbackOpen, setReadbackOpen] = useState(false);
+  const [formatTick, setFormatTick] = useState(0);
   const current = run.located !== null && run.located.source === source;
   const [tunedFrom, setTunedFrom] = useState<{ metrics: BacktestMetrics | null; located: Located } | null>(null);
   const kpiBase = tunedFrom?.metrics ?? null;
@@ -637,13 +529,6 @@ export function BacktestPage() {
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [view, setView] = useState<NarrowView>("result");
   const [resultTab, setResultTab] = useState<ResultTab>("perf");
-  const [editorTab, setEditorTab] = useState<EditorTab>("readback");
-  const hasErrors = diagnostics.length > 0;
-  const [hadErrors, setHadErrors] = useState(hasErrors);
-  if (hadErrors !== hasErrors) {
-    setHadErrors(hasErrors);
-    setEditorTab(editorTabAfter(editorTab, hadErrors, hasErrors));
-  }
   const splitBox = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -665,9 +550,9 @@ export function BacktestPage() {
     if (pinnable && run.result) setPinned({ name: nameOf(source), result: run.result });
   };
   const format = () => {
+    setFormatTick((n) => n + 1);
     const formatted = service?.format(source);
     if (!formatted?.ok || formatted.text === source) return;
-    setCompletion({ items: [], active: 0 });
     replace(formatted.text);
   };
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -712,11 +597,6 @@ export function BacktestPage() {
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
   }, []);
-  const editorTabs: Array<{ id: EditorTab; label: string }> = [
-    { id: "readback", label: "읽은 대로" },
-    { id: "errors", label: diagnostics.length > 0 ? `오류 ${diagnostics.length}` : "오류" },
-    { id: "help", label: "도움" },
-  ];
   const resultTabs = useMemo(
     () =>
       RESULT_TABS.map((tab) => ({
@@ -805,28 +685,18 @@ export function BacktestPage() {
                   }}
                   diagnostics={diagnostics}
                   service={service}
-                  onCaret={setCaret}
-                  completions={completion.items}
-                  active={completion.active}
-                  onCompletions={(items, active) => setCompletion({ items, active })}
+                  formatTick={formatTick}
                 />
-                <div className="bt-editor-foot">
-                  <div className="bt-editor-tabs">
-                    <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={editorTab} onPick={setEditorTab} />
-                    <button type="button" className="bt-tool" disabled={!service} onClick={format}>
-                      서식 맞추기
-                    </button>
-                  </div>
-                  <TabPanel idPrefix="bt-editor" id="readback" active={editorTab === "readback"}>
-                    <ReadBack analysis={analysis} />
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-editor" id="errors" active={editorTab === "errors"}>
-                    <Diagnostics diagnostics={diagnostics} />
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-editor" id="help" active={editorTab === "help"}>
-                    <Description entry={described} />
-                  </TabPanel>
-                </div>
+                <EditorStatusLine
+                  source={source}
+                  diagnostics={diagnostics}
+                  analysis={analysis}
+                  readbackOpen={readbackOpen}
+                  onToggleReadback={() => setReadbackOpen((open) => !open)}
+                  service={service}
+                  onFormat={format}
+                />
+                <ParamDock located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
               </section>
               <Splitter split={layout.split} container={splitBox} onSplit={(split) => setLayout((now) => ({ ...now, split }))} />
               <section className="bt-result-pane" aria-label="백테스트 결과">
@@ -843,7 +713,6 @@ export function BacktestPage() {
                     </div>
                   )}
                   {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
-                  <ParamStrip located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
                 </div>
                 <div className="bt-result-body">
                   {stale && (
