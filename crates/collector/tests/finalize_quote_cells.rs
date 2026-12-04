@@ -320,3 +320,65 @@ fn backfill_cells_isolates_corrupt_day_without_blocking_healthy_days() {
     assert!(closed_quote_path(&place.shared, &d3.to_string(), ClosedMinutePeriod::M1).is_file());
     assert!(closed_quote_path(&place.shared, &d3.to_string(), ClosedMinutePeriod::M60).is_file());
 }
+
+#[test]
+fn missing_closed_quote_days_recovers_missing_or_partial_quote_bin_files_and_respects_retention() {
+    let place = place();
+    prepared_day(&place.data, DATE);
+    let args: Vec<String> = [
+        "--data",
+        &place.data.to_string_lossy(),
+        "--date",
+        &DATE.to_string(),
+        "--buckets",
+        "16",
+        "--threads",
+        "2",
+        "--shared",
+        &place.shared.to_string_lossy(),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert_eq!(exit_text(finalize::run(&args)), success());
+    assert!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap().is_empty());
+
+    let date_text = DATE.to_string();
+    for period in ClosedMinutePeriod::ALL {
+        fs::remove_file(closed_quote_path(&place.shared, &date_text, period)).unwrap();
+    }
+    assert!(closed_day_dir(&place.shared, &date_text).is_dir());
+    assert_eq!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap(), vec![DATE]);
+
+    finalize::fill_missing_closed_days(&place.data, &place.shared, 2).unwrap();
+    assert!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap().is_empty());
+    for period in ClosedMinutePeriod::ALL {
+        assert!(closed_quote_path(&place.shared, &date_text, period).is_file());
+    }
+
+    fs::remove_file(closed_quote_path(&place.shared, &date_text, ClosedMinutePeriod::M60)).unwrap();
+    assert_eq!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap(), vec![DATE]);
+
+    finalize::fill_missing_closed_days(&place.data, &place.shared, 2).unwrap();
+    assert!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap().is_empty());
+
+    for later in [DATE + 1, DATE + 2, DATE + 3] {
+        prepared_day(&place.data, later);
+        let later_args: Vec<String> = [
+            "--data",
+            &place.data.to_string_lossy(),
+            "--date",
+            &later.to_string(),
+            "--buckets",
+            "16",
+            "--threads",
+            "2",
+            "--shared",
+            &place.shared.to_string_lossy(),
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(exit_text(finalize::run(&later_args)), success());
+    }
+    fs::remove_file(closed_quote_path(&place.shared, &date_text, ClosedMinutePeriod::M1)).unwrap();
+    assert!(finalize::missing_closed_quote_days(&place.data, &place.shared).unwrap().is_empty());
+}

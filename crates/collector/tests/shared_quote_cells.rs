@@ -411,3 +411,104 @@ async fn prune_old_quote_cell_live_dirs_keeps_seven_recent_dates_and_preserves_c
         ["20261101", "20261114", "20261115", "20261116", "20261117", "20261118", "20261119", "20261123", "20261399", "notes"]
     );
 }
+
+struct TestClock(std::sync::atomic::AtomicI64);
+
+impl TestClock {
+    fn new(now_ms: i64) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self(std::sync::atomic::AtomicI64::new(now_ms)))
+    }
+
+    fn set(&self, now_ms: i64) {
+        self.0.store(now_ms, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl collector::collect::session::WallClock for TestClock {
+    fn now_ms(&self) -> i64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sealed_minute_waits_for_all_stocks_and_advances_for_silent_key_via_wall_clock() {
+    let folder = tempfile::tempdir().unwrap();
+    let shared = folder.path().join("shared");
+    let clock = TestClock::new(ms(DAY_START_MS, 10, 0, 10));
+    let (feed1, worker1) = collector::shared::quotes::spawn_with_clock(
+        shared.clone(),
+        KeyName::parse("collect-01").unwrap(),
+        clock.clone(),
+    );
+    let (feed2, worker2) = collector::shared::quotes::spawn_with_clock(
+        shared.clone(),
+        KeyName::parse("collect-02").unwrap(),
+        clock.clone(),
+    );
+
+    feed1.offer(
+        ms(DAY_START_MS, 10, 0, 10),
+        &wide_frame(
+            CODE,
+            "100010",
+            [(10_100, 100, 0), (10_200, 40, 0), (10_300, 10, 0), (10_400, 5, 0)],
+            [(10_000, 30, 0), (9_900, 70, 0), (9_800, 10, 0), (9_700, 5, 0)],
+        ),
+    );
+    feed1.offer(
+        ms(DAY_START_MS, 10, 0, 20),
+        &wide_frame(
+            OTHER,
+            "100020",
+            [(50_100, 200, 0), (50_200, 50, 0), (50_300, 10, 0), (50_400, 5, 0)],
+            [(50_000, 150, 0), (49_900, 40, 0), (49_800, 10, 0), (49_700, 5, 0)],
+        ),
+    );
+    clock.set(ms(DAY_START_MS, 10, 1, 2));
+    feed1.offer(
+        ms(DAY_START_MS, 10, 1, 1),
+        &wide_frame(
+            CODE,
+            "100101",
+            [(10_100, 120, 0), (10_200, 40, 0), (10_300, 10, 0), (10_400, 5, 0)],
+            [(10_000, 40, 0), (9_900, 70, 0), (9_800, 10, 0), (9_700, 5, 0)],
+        ),
+    );
+
+    let date_text = DAY.to_string();
+    let feed1_path = live_quote_cell_feed_path(&shared, &date_text, "collect-01");
+    let cur1_path = live_quote_cell_current_path(&shared, &date_text, "collect-01");
+    let cur2_path = live_quote_cell_current_path(&shared, &date_text, "collect-02");
+
+    wait_until("10:01:02 부분 플러시 시 600 미봉인", || {
+        read_live_quote_cell_feed(&feed1_path).is_ok_and(|lines| lines.len() == 1)
+            && read_live_quote_cell_current(&cur1_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(599))
+            && read_live_quote_cell_current(&cur2_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(599))
+    })
+    .await;
+
+    let before_seal = read_live_quote_cell_current(&cur1_path).unwrap().unwrap();
+    assert_eq!(before_seal.sealed_minute, Some(599));
+    assert!(before_seal.cells.contains_key(OTHER));
+
+    clock.set(ms(DAY_START_MS, 10, 1, 5));
+    wait_until("10:01:05 모든 종목 마감 뒤 600 봉인 및 무음 키 600 봉인", || {
+        read_live_quote_cell_feed(&feed1_path).is_ok_and(|lines| lines.len() == 2)
+            && read_live_quote_cell_current(&cur1_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(600))
+            && read_live_quote_cell_current(&cur2_path).ok().flatten().is_some_and(|c| c.sealed_minute == Some(600))
+    })
+    .await;
+
+    let lines = read_live_quote_cell_feed(&feed1_path).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().any(|l| l.s == CODE && l.m == 600));
+    assert!(lines.iter().any(|l| l.s == OTHER && l.m == 600));
+    let silent_cur = read_live_quote_cell_current(&cur2_path).unwrap().unwrap();
+    assert!(silent_cur.cells.is_empty());
+    assert_eq!(silent_cur.sealed_minute, Some(600));
+
+    drop(feed1);
+    drop(feed2);
+    worker1.finish().await;
+    worker2.finish().await;
+}

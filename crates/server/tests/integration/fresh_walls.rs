@@ -346,3 +346,64 @@ async fn the_endpoint_falls_back_to_unfinalized_past_day_shared_flow() {
     assert_eq!(status, 200);
     assert_eq!(future["source"], "none");
 }
+
+#[tokio::test]
+async fn archive_window_changes_reuse_cached_stream_without_reloading_parquet() {
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = tmp.path().join("archive");
+    write_archive_day(&archive, "20261125", "005930", 60..120, 150);
+
+    let now = kst(KstDate::parse_yyyymmdd("20261201").unwrap(), 10, 0, 0);
+    let h = Harness::start_with_paths(now, CollectorPaths::archive_only(archive)).await;
+
+    let (status, w10) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=10").await;
+    assert_eq!(status, 200);
+    assert_eq!(w10["windowMs"], 600_000);
+    assert_eq!(w10["walls"].as_array().unwrap().len(), 1);
+    assert_eq!(h.state.fresh_walls.archive_parquet_reads(), 1);
+
+    let (status, w1) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=1").await;
+    assert_eq!(status, 200);
+    assert_eq!(w1["windowMs"], 60_000);
+    assert_eq!(w1["walls"].as_array().unwrap().len(), 1);
+    assert_eq!(h.state.fresh_walls.archive_parquet_reads(), 1);
+
+    let (status, w30) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=30").await;
+    assert_eq!(status, 200);
+    assert_eq!(w30["windowMs"], 1_800_000);
+    assert_eq!(w30["walls"].as_array().unwrap().len(), 1);
+    assert_eq!(h.state.fresh_walls.archive_parquet_reads(), 1);
+}
+
+#[tokio::test]
+async fn archive_fresh_walls_cache_invalidates_when_only_trades_parquet_updates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let archive = tmp.path().join("archive");
+    write_archive_day(&archive, "20261125", "005930", 60..120, 150);
+
+    let now = kst(KstDate::parse_yyyymmdd("20261201").unwrap(), 10, 0, 0);
+    let h = Harness::start_with_paths(now, CollectorPaths::archive_only(archive.clone())).await;
+
+    let (status, _) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=10").await;
+    assert_eq!(status, 200);
+    assert_eq!(h.state.fresh_walls.archive_parquet_reads(), 1);
+
+    let hp = archive.join("20261125").join("005930").join("hogaplay");
+    let conn = Connection::open_in_memory().unwrap();
+    let updated_trades: Vec<String> = (5..150)
+        .step_by(5)
+        .map(|sec| archive_trade_sql(hhmmss_mmm_for_offset(sec) - 500, sec, BEST_ASK, 25, 1))
+        .collect();
+    let next_trades = hp.join("trades.parquet.next");
+    conn.execute_batch(&format!(
+        "SET threads = 1; COPY ({}) TO '{}' (FORMAT parquet)",
+        updated_trades.join(" UNION ALL "),
+        next_trades.display()
+    ))
+    .unwrap();
+    std::fs::rename(&next_trades, hp.join("trades.parquet")).unwrap();
+
+    let (status, _) = h.get("/api/symbols/005930/fresh-walls?date=20261125&window=10").await;
+    assert_eq!(status, 200);
+    assert_eq!(h.state.fresh_walls.archive_parquet_reads(), 2);
+}

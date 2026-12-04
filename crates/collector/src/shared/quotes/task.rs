@@ -6,8 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use domain::KstDate;
+use server::shared_data::minute_closed::{KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute};
 use server::shared_data::{
-    CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE, live_quote_cell_root,
+    CurrentQuoteCells, CurrentQuotes, LiveQuoteCellWriter, LiveQuoteWriter, QUOTE_CELL_LIVE_RETAIN_DAYS, QuoteCell, QuoteCellFeedLine, QuoteMinute, SCREENER_QUOTE_MAX_MINUTE,
+    live_quote_cell_root,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -15,6 +17,7 @@ use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::read::{mentions_quote_type, read_books};
 use super::state::{Applied, LiveQuotes};
+use crate::collect::session::WallClock;
 use crate::kst::KstTime;
 use crate::protocol::KeyName;
 use crate::shared::live_tap::{BlockingStore, INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
@@ -108,11 +111,20 @@ impl QuoteWorker {
 }
 
 pub fn spawn(shared_dir: PathBuf, key: KeyName, now_ms: i64) -> (QuoteFeed, QuoteWorker) {
+    spawn_inner(shared_dir, key, now_ms, None)
+}
+
+pub fn spawn_with_clock(shared_dir: PathBuf, key: KeyName, wall_clock: Arc<dyn WallClock>) -> (QuoteFeed, QuoteWorker) {
+    let now_ms = wall_clock.now_ms();
+    spawn_inner(shared_dir, key, now_ms, Some(wall_clock))
+}
+
+fn spawn_inner(shared_dir: PathBuf, key: KeyName, now_ms: i64, wall_clock: Option<Arc<dyn WallClock>>) -> (QuoteFeed, QuoteWorker) {
     let (frames_tx, frames_rx) = mpsc::channel(INPUT_CAPACITY);
     let (signals_tx, signals_rx) = mpsc::unbounded_channel();
     let stats = Arc::new(QuoteStats::default());
     let store = QuoteStore::new(shared_dir, key);
-    let task = tokio::spawn(run(frames_rx, signals_rx, store, stats.clone(), now_ms));
+    let task = tokio::spawn(run(frames_rx, signals_rx, store, stats.clone(), now_ms, wall_clock));
     (QuoteFeed { frames: frames_tx, signals: signals_tx, stats: stats.clone() }, QuoteWorker { task, stats })
 }
 
@@ -171,7 +183,8 @@ struct QuoteStore {
 struct FlushResult {
     minutes_written: usize,
     gaps_written: usize,
-    current_written: bool,
+    quotes_current_written: bool,
+    cells_current_written: bool,
     error: Option<io::Error>,
 }
 
@@ -210,50 +223,103 @@ impl QuoteStore {
         as_of: i64,
         pending_minutes: &[(String, QuoteMinute)],
         pending_gaps: &[(u32, u32)],
-        current: Option<&CurrentQuotes>,
+        current_quotes: Option<&CurrentQuotes>,
+        current_cells: Option<&CurrentQuoteCells>,
     ) -> FlushResult {
         let writers = match self.writers_for(date, as_of) {
             Ok(writers) => writers,
             Err(error) => {
                 self.open = None;
-                return FlushResult { minutes_written: 0, gaps_written: 0, current_written: false, error: Some(error) };
+                return FlushResult {
+                    minutes_written: 0,
+                    gaps_written: 0,
+                    quotes_current_written: false,
+                    cells_current_written: false,
+                    error: Some(error),
+                };
             }
         };
         let mut minutes_written = 0;
+        let mut cell_lines = Vec::with_capacity(pending_minutes.len());
         for (code, minute) in pending_minutes {
             if let Err(error) = writers.quotes.append_minute(code, minute) {
+                if !cell_lines.is_empty() {
+                    let _ = writers.cells.append_cells(&cell_lines);
+                }
                 self.open = None;
-                return FlushResult { minutes_written, gaps_written: 0, current_written: false, error: Some(error) };
+                return FlushResult {
+                    minutes_written,
+                    gaps_written: 0,
+                    quotes_current_written: false,
+                    cells_current_written: false,
+                    error: Some(error),
+                };
             }
-            if minute.minute < SCREENER_QUOTE_MAX_MINUTE
-                && let Err(error) = writers.cells.append_cell(code, minute.minute, minute.close_sec, QuoteCell::from_quote_minute(minute))
-            {
-                self.open = None;
-                return FlushResult { minutes_written, gaps_written: 0, current_written: false, error: Some(error) };
+            if minute.minute >= KRX_REGULAR_OPEN_MINUTE && minute.minute < SCREENER_QUOTE_MAX_MINUTE {
+                let cell = if is_krx_regular_minute(minute.minute) {
+                    QuoteCell::from_quote_minute(minute)
+                } else {
+                    QuoteCell::EMPTY
+                };
+                cell_lines.push(QuoteCellFeedLine::new(code.clone(), minute.minute, minute.close_sec, cell));
             }
             minutes_written += 1;
+        }
+        if !cell_lines.is_empty()
+            && let Err(error) = writers.cells.append_cells(&cell_lines)
+        {
+            self.open = None;
+            return FlushResult {
+                minutes_written: 0,
+                gaps_written: 0,
+                quotes_current_written: false,
+                cells_current_written: false,
+                error: Some(error),
+            };
         }
         let mut gaps_written = 0;
         for &(from_sec, to_sec) in pending_gaps {
             if let Err(error) = writers.quotes.append_gap(from_sec, to_sec) {
                 self.open = None;
-                return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
+                return FlushResult {
+                    minutes_written,
+                    gaps_written,
+                    quotes_current_written: false,
+                    cells_current_written: false,
+                    error: Some(error),
+                };
             }
             gaps_written += 1;
         }
-        if let Some(current) = current {
+        let mut quotes_current_written = false;
+        if let Some(current) = current_quotes {
             if let Err(error) = writers.quotes.write_current(current, as_of) {
                 self.open = None;
-                return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
+                return FlushResult {
+                    minutes_written,
+                    gaps_written,
+                    quotes_current_written: false,
+                    cells_current_written: false,
+                    error: Some(error),
+                };
             }
-            let current_cells = CurrentQuoteCells::from_current_quotes(current);
-            if let Err(error) = writers.cells.write_current(&current_cells, as_of) {
-                self.open = None;
-                return FlushResult { minutes_written, gaps_written, current_written: false, error: Some(error) };
-            }
-            return FlushResult { minutes_written, gaps_written, current_written: true, error: None };
+            quotes_current_written = true;
         }
-        FlushResult { minutes_written, gaps_written, current_written: false, error: None }
+        let mut cells_current_written = false;
+        if let Some(cells) = current_cells {
+            if let Err(error) = writers.cells.write_current(cells, as_of) {
+                self.open = None;
+                return FlushResult {
+                    minutes_written,
+                    gaps_written,
+                    quotes_current_written,
+                    cells_current_written: false,
+                    error: Some(error),
+                };
+            }
+            cells_current_written = true;
+        }
+        FlushResult { minutes_written, gaps_written, quotes_current_written, cells_current_written, error: None }
     }
 
     fn sync(&mut self) -> io::Result<()> {
@@ -275,6 +341,8 @@ struct Aggregator {
     as_of_ms: i64,
     down_since: Option<u32>,
     pending_gaps: Vec<(u32, u32)>,
+    published_sealed_minute: Option<u16>,
+    wall_clock: Option<Arc<dyn WallClock>>,
     stats: Arc<QuoteStats>,
 }
 
@@ -284,6 +352,7 @@ async fn run(
     store: QuoteStore,
     stats: Arc<QuoteStats>,
     now_ms: i64,
+    wall_clock: Option<Arc<dyn WallClock>>,
 ) {
     let mut flush = delayed_interval(FLUSH_EVERY);
     let mut report = delayed_interval(REPORT_EVERY);
@@ -294,6 +363,8 @@ async fn run(
         as_of_ms: now_ms,
         down_since: None,
         pending_gaps: Vec::new(),
+        published_sealed_minute: None,
+        wall_clock,
         stats,
     };
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
@@ -311,12 +382,14 @@ async fn run(
             },
             _ = flush.tick() => {
                 aggregator.take_queued(&mut frames, &mut signals).await;
+                aggregator.advance_from_wall_clock();
                 aggregator.flush().await;
             }
             _ = report.tick() => aggregator.report(),
         }
     }
     aggregator.drain_signals(&mut signals).await;
+    aggregator.advance_from_wall_clock();
     aggregator.flush().await;
     aggregator.finish().await;
 }
@@ -353,6 +426,7 @@ impl Aggregator {
             self.now_sec = 0;
             self.down_since = None;
             self.pending_gaps.clear();
+            self.published_sealed_minute = None;
             self.as_of_ms = recv_ms;
             self.open_day(kst.date).await;
         }
@@ -413,6 +487,18 @@ impl Aggregator {
         self.drain_signals(signals).await;
     }
 
+    fn advance_from_wall_clock(&mut self) {
+        let Some(clock) = self.wall_clock.as_ref() else {
+            return;
+        };
+        let clock_ms = clock.now_ms();
+        let kst = KstTime::from_unix_ms(clock_ms);
+        if self.day.as_ref().is_some_and(|day| day.date() == kst.date) {
+            self.now_sec = self.now_sec.max(kst.ms_of_day / 1000);
+            self.as_of_ms = self.as_of_ms.max(clock_ms);
+        }
+    }
+
     async fn flush(&mut self) {
         let Some(day) = self.day.as_mut() else {
             return;
@@ -420,23 +506,37 @@ impl Aggregator {
         day.settle(self.now_sec);
         let pending_minutes = day.pending().to_vec();
         let pending_gaps = self.pending_gaps.clone();
-        let current = day.is_current_dirty().then(|| day.current());
-        if pending_minutes.is_empty() && pending_gaps.is_empty() && current.is_none() {
+        let sealed_minute = day.sealed_minute();
+        let seal_dirty = sealed_minute.is_some() && sealed_minute != self.published_sealed_minute;
+        let quotes_dirty = day.is_current_dirty();
+        let current_quotes = quotes_dirty.then(|| day.current());
+        let current_cells = if quotes_dirty || seal_dirty {
+            let snapshot = current_quotes.as_ref().map_or_else(|| day.current(), Clone::clone);
+            Some(CurrentQuoteCells::from_current_quotes_with_sealed(&snapshot, sealed_minute))
+        } else {
+            None
+        };
+        if pending_minutes.is_empty() && pending_gaps.is_empty() && current_quotes.is_none() && current_cells.is_none() {
             return;
         }
         let date = day.date();
         let as_of = self.as_of_ms.div_euclid(1000);
         let Some(result) = self
-            .with_store(move |store| store.flush(date, as_of, &pending_minutes, &pending_gaps, current.as_ref()))
+            .with_store(move |store| {
+                store.flush(date, as_of, &pending_minutes, &pending_gaps, current_quotes.as_ref(), current_cells.as_ref())
+            })
             .await
         else {
             return;
         };
         if let Some(day) = self.day.as_mut() {
             day.written(result.minutes_written);
-            if result.current_written {
+            if result.quotes_current_written {
                 day.mark_current_saved();
             }
+        }
+        if result.cells_current_written {
+            self.published_sealed_minute = sealed_minute;
         }
         self.pending_gaps.drain(..result.gaps_written);
         QuoteStats::add(&self.stats.minutes, result.minutes_written as u64);

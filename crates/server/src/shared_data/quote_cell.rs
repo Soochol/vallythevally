@@ -8,7 +8,9 @@ use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use super::format::{Broker, DataKind, Envelope, FEED_EXTENSION, FORMAT_VERSION, Header, SourceKey};
-use super::minute_closed::{ClosedDayStamp, ClosedMinutePeriod, closed_day_dir, closed_root};
+use super::minute_closed::{
+    ClosedDayStamp, ClosedMinutePeriod, KRX_REGULAR_CLOSE_MINUTE, closed_day_dir, closed_root, is_krx_regular_minute,
+};
 use super::quote_minutes::{CurrentQuotes, LevelQty, QuoteMinute};
 use super::symbol_flow::complete_jsonl_prefix;
 use super::write::{FeedWriter, write_snapshot_at};
@@ -16,7 +18,7 @@ use super::write::{FeedWriter, write_snapshot_at};
 pub const CLOSED_QUOTE_FORMAT_VERSION: u32 = 1;
 pub const QUOTE_CELL_CURRENT_FILE: &str = "_current.json";
 pub const QUOTE_CELL_LIVE_RETAIN_DAYS: usize = 7;
-pub const SCREENER_QUOTE_MAX_MINUTE: u16 = 960;
+pub const SCREENER_QUOTE_MAX_MINUTE: u16 = KRX_REGULAR_CLOSE_MINUTE + 1;
 
 pub const COL_ASK_PRICE_WON: u16 = 1 << 0;
 pub const COL_ASK_QTY: u16 = 1 << 1;
@@ -136,14 +138,17 @@ impl QuoteCell {
         self.bid_price_won as u64 * self.bid_qty as u64
     }
 
-    pub fn from_quote_minute(minute: &QuoteMinute) -> QuoteCell {
-        if minute.single_price || minute.krx.close.is_empty() {
-            return QuoteCell::EMPTY;
-        }
+    pub fn from_quote_minute_for_merge(minute: &QuoteMinute) -> QuoteCell {
         let (ask_price_won, ask_qty) = best_ask_level(&minute.krx.price_max.asks);
         let (bid_price_won, bid_qty) = best_bid_level(&minute.krx.price_max.bids);
-        let tot_ask = saturate_i64_to_u32(minute.krx.close.ask_total());
-        let tot_bid = saturate_i64_to_u32(minute.krx.close.bid_total());
+        let (tot_ask, tot_bid) = if minute.single_price || minute.krx.close.is_empty() {
+            (0, 0)
+        } else {
+            (
+                saturate_i64_to_u32(minute.krx.close.ask_total()),
+                saturate_i64_to_u32(minute.krx.close.bid_total()),
+            )
+        };
         QuoteCell {
             ask_price_won,
             ask_qty,
@@ -153,6 +158,19 @@ impl QuoteCell {
             tot_bid,
         }
         .normalized()
+    }
+
+    pub const fn finalize_merged(self) -> QuoteCell {
+        let normalized = self.normalized();
+        if normalized.has_totals() {
+            normalized
+        } else {
+            QuoteCell::EMPTY
+        }
+    }
+
+    pub fn from_quote_minute(minute: &QuoteMinute) -> QuoteCell {
+        Self::from_quote_minute_for_merge(minute).finalize_merged()
     }
 
     pub fn fold(self, next: QuoteCell) -> QuoteCell {
@@ -264,9 +282,6 @@ pub fn merge_minute_quote_cell(first: (u32, QuoteCell), second: (u32, QuoteCell)
         (first, second)
     };
     let winner = winner_raw.normalized();
-    if winner.is_empty() {
-        return (winner_sec, QuoteCell::EMPTY);
-    }
     let loser = loser_raw.normalized();
     let (ask_price_won, ask_qty) = fold_ask(loser.ask_price_won, loser.ask_qty, winner.ask_price_won, winner.ask_qty);
     let (bid_price_won, bid_qty) = fold_bid(loser.bid_price_won, loser.bid_qty, winner.bid_price_won, winner.bid_qty);
@@ -283,13 +298,13 @@ pub fn merge_minute_quote_cell(first: (u32, QuoteCell), second: (u32, QuoteCell)
     )
 }
 
-fn extract_quote_cells_before(minutes: &[QuoteMinute], max_minute: u16) -> BTreeMap<u16, QuoteCell> {
+fn extract_quote_cells_with(minutes: &[QuoteMinute], keep: impl Fn(u16) -> bool) -> BTreeMap<u16, QuoteCell> {
     let mut merged: BTreeMap<u16, (u32, QuoteCell)> = BTreeMap::new();
     for minute in minutes {
-        if minute.minute >= max_minute {
+        if !keep(minute.minute) {
             continue;
         }
-        let incoming = (minute.close_sec, QuoteCell::from_quote_minute(minute));
+        let incoming = (minute.close_sec, QuoteCell::from_quote_minute_for_merge(minute));
         merged
             .entry(minute.minute)
             .and_modify(|existing| *existing = merge_minute_quote_cell(*existing, incoming))
@@ -297,16 +312,19 @@ fn extract_quote_cells_before(minutes: &[QuoteMinute], max_minute: u16) -> BTree
     }
     merged
         .into_iter()
-        .filter_map(|(minute, (_, cell))| (!cell.is_empty()).then_some((minute, cell)))
+        .filter_map(|(minute, (_, cell))| {
+            let finalized = cell.finalize_merged();
+            (!finalized.is_empty()).then_some((minute, finalized))
+        })
         .collect()
 }
 
 pub fn extract_day_quote_cells(minutes: &[QuoteMinute]) -> BTreeMap<u16, QuoteCell> {
-    extract_quote_cells_before(minutes, MINUTES_PER_DAY)
+    extract_quote_cells_with(minutes, |minute| minute < MINUTES_PER_DAY)
 }
 
 pub fn extract_screener_day_quote_cells(minutes: &[QuoteMinute]) -> BTreeMap<u16, QuoteCell> {
-    extract_quote_cells_before(minutes, SCREENER_QUOTE_MAX_MINUTE)
+    extract_quote_cells_with(minutes, is_krx_regular_minute)
 }
 
 pub fn aggregate_quote_cells(period: ClosedMinutePeriod, minutes: &BTreeMap<u16, QuoteCell>) -> Vec<(u16, QuoteCell)> {
@@ -371,19 +389,25 @@ impl CurrentQuoteCellEntry {
 pub struct CurrentQuoteCells {
     #[serde(default)]
     pub cells: BTreeMap<String, CurrentQuoteCellEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_minute: Option<u16>,
 }
 
 impl CurrentQuoteCells {
     pub fn from_current_quotes(current: &CurrentQuotes) -> CurrentQuoteCells {
+        Self::from_current_quotes_with_sealed(current, None)
+    }
+
+    pub fn from_current_quotes_with_sealed(current: &CurrentQuotes, sealed_minute: Option<u16>) -> CurrentQuoteCells {
         let mut cells = BTreeMap::new();
         for (symbol, minute) in &current.minutes {
-            if minute.minute >= SCREENER_QUOTE_MAX_MINUTE {
+            if !is_krx_regular_minute(minute.minute) {
                 continue;
             }
             let cell = QuoteCell::from_quote_minute(minute);
             cells.insert(symbol.clone(), CurrentQuoteCellEntry::new(minute.minute, minute.close_sec, cell));
         }
-        CurrentQuoteCells { cells }
+        CurrentQuoteCells { cells, sealed_minute }
     }
 }
 
@@ -459,6 +483,16 @@ impl LiveQuoteCellWriter {
         }
         let line = QuoteCellFeedLine::new(code.to_owned(), minute, close_sec, cell);
         self.feed.as_mut().expect("방금 연 호가 셀 피드").append(&line)
+    }
+
+    pub fn append_cells(&mut self, lines: &[QuoteCellFeedLine]) -> io::Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        if self.feed.is_none() {
+            self.feed = Some(FeedWriter::open_at(&self.feed_path, self.header(self.as_of))?);
+        }
+        self.feed.as_mut().expect("방금 연 호가 셀 피드").append_batch(lines)
     }
 
     pub fn write_current(&mut self, current: &CurrentQuoteCells, as_of: i64) -> io::Result<()> {
@@ -1512,11 +1546,46 @@ mod tests {
         for (first, second) in pairs {
             let expected_minute = first.merged_with(second).unwrap();
             let expected = (expected_minute.close_sec, QuoteCell::from_quote_minute(&expected_minute));
-            let actual = merge_minute_quote_cell(
-                (first.close_sec, QuoteCell::from_quote_minute(first)),
-                (second.close_sec, QuoteCell::from_quote_minute(second)),
+            let (merged_sec, merged_cell) = merge_minute_quote_cell(
+                (first.close_sec, QuoteCell::from_quote_minute_for_merge(first)),
+                (second.close_sec, QuoteCell::from_quote_minute_for_merge(second)),
             );
-            assert_eq!(actual, expected);
+            assert_eq!((merged_sec, merged_cell.finalize_merged()), expected);
+        }
+
+        let vi_with_pre_peaks = krx_quote_minute(
+            541,
+            32_485,
+            true,
+            ladder(&[(10_100, 8_888)], &[(9_900, 8_888)]),
+            ladder(&[(10_080, 900)], &[(9_920, 850)]),
+        );
+        let triples = [
+            (&valid_early, &invalid_late_empty_close, &valid_late),
+            (&valid_early, &vi_with_pre_peaks, &valid_late),
+            (&valid_early, &valid_late, &invalid_late_single_price),
+        ];
+        for (a, b, c) in triples {
+            let expected_minute = a.merged_with(b).unwrap().merged_with(c).unwrap();
+            let expected = (expected_minute.close_sec, QuoteCell::from_quote_minute(&expected_minute));
+            let ca = (a.close_sec, QuoteCell::from_quote_minute_for_merge(a));
+            let cb = (b.close_sec, QuoteCell::from_quote_minute_for_merge(b));
+            let cc = (c.close_sec, QuoteCell::from_quote_minute_for_merge(c));
+            assert_eq!(
+                merge_minute_quote_cell(merge_minute_quote_cell(ca, cb), cc),
+                merge_minute_quote_cell(ca, merge_minute_quote_cell(cb, cc)),
+            );
+            for [x, y, z] in [
+                [ca, cb, cc],
+                [ca, cc, cb],
+                [cb, ca, cc],
+                [cb, cc, ca],
+                [cc, ca, cb],
+                [cc, cb, ca],
+            ] {
+                let (sec, merged_cell) = merge_minute_quote_cell(merge_minute_quote_cell(x, y), z);
+                assert_eq!((sec, merged_cell.finalize_merged()), expected);
+            }
         }
 
         let extracted = extract_day_quote_cells(&[valid_early.clone(), invalid_late_single_price.clone()]);
@@ -1529,25 +1598,33 @@ mod tests {
             Some(QuoteCell::from_quote_minute(&expected_merged)),
         );
 
-        let before_cutoff = krx_quote_minute(
-            SCREENER_QUOTE_MAX_MINUTE - 1,
-            u32::from(SCREENER_QUOTE_MAX_MINUTE - 1) * 60 + 30,
+        let at_close = krx_quote_minute(
+            KRX_REGULAR_CLOSE_MINUTE,
+            u32::from(KRX_REGULAR_CLOSE_MINUTE) * 60 + 30,
             false,
             ladder(&[(10_100, 100)], &[(9_900, 200)]),
             ladder(&[(10_100, 100)], &[(9_900, 200)]),
         );
-        let at_cutoff = krx_quote_minute(
+        let after_close = krx_quote_minute(
             SCREENER_QUOTE_MAX_MINUTE,
             u32::from(SCREENER_QUOTE_MAX_MINUTE) * 60 + 30,
             false,
             ladder(&[(10_100, 300)], &[(9_900, 400)]),
             ladder(&[(10_100, 300)], &[(9_900, 400)]),
         );
-        let day_all = extract_day_quote_cells(&[before_cutoff.clone(), at_cutoff.clone()]);
-        assert_eq!(day_all.len(), 2);
-        let screener_only = extract_screener_day_quote_cells(&[before_cutoff, at_cutoff]);
+        let after_close_late = krx_quote_minute(
+            959,
+            959 * 60 + 30,
+            false,
+            ladder(&[(10_100, 500)], &[(9_900, 600)]),
+            ladder(&[(10_100, 500)], &[(9_900, 600)]),
+        );
+        assert_eq!(SCREENER_QUOTE_MAX_MINUTE, 931);
+        let day_all = extract_day_quote_cells(&[at_close.clone(), after_close.clone(), after_close_late.clone()]);
+        assert_eq!(day_all.len(), 3);
+        let screener_only = extract_screener_day_quote_cells(&[at_close, after_close, after_close_late]);
         assert_eq!(screener_only.len(), 1);
-        assert!(screener_only.contains_key(&(SCREENER_QUOTE_MAX_MINUTE - 1)));
+        assert!(screener_only.contains_key(&KRX_REGULAR_CLOSE_MINUTE));
     }
 
     #[test]
@@ -1569,7 +1646,7 @@ mod tests {
         );
         current_quotes.minutes.insert(
             "000660".to_owned(),
-            krx_quote_minute(541, 32_505, true, ladder(&[(200_000, 999)], &[(199_500, 999)]), ladder(&[(200_000, 999)], &[(199_500, 999)])),
+            krx_quote_minute(541, 32_505, true, ladder(&[(200_000, 999)], &[(199_500, 999)]), Ladder::default()),
         );
         current_quotes.minutes.insert(
             "035420".to_owned(),

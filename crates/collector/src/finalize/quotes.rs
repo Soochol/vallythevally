@@ -114,15 +114,79 @@ struct BatchColumns<'a> {
     nxt_bids: [Option<&'a Int64Array>; BOOK_DEPTH],
 }
 
-pub fn missing_closed_quote_days(data_dir: &Path, shared_dir: &Path) -> io::Result<Vec<u32>> {
-    Ok(complete_days(data_dir)?
+fn has_closed_quote_files(day_dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(day_dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let is_file = entry.file_type().is_ok_and(|ft| ft.is_file());
+        if !is_file {
+            continue;
+        }
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .and_then(|text| text.strip_suffix(".json.gz"))
+            .is_some_and(|code| StockCode::parse(code).is_ok())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+enum MissingClosedDay {
+    Full(u32),
+    CellsOnly { date: u32, periods: Vec<ClosedMinutePeriod> },
+}
+
+impl MissingClosedDay {
+    fn date(&self) -> u32 {
+        match self {
+            MissingClosedDay::Full(date) | MissingClosedDay::CellsOnly { date, .. } => *date,
+        }
+    }
+}
+
+fn missing_quote_cell_periods(shared_dir: &Path, date_text: &str, rank_from_newest: usize) -> Vec<ClosedMinutePeriod> {
+    if rank_from_newest >= ClosedMinutePeriod::MAX_RETAIN_DAYS {
+        return Vec::new();
+    }
+    ClosedMinutePeriod::ALL
         .into_iter()
-        .filter(|candidate| !closed_day_dir(shared_dir, &candidate.to_string()).is_dir())
-        .collect())
+        .filter(|&period| rank_from_newest < period.retain_days() && !closed_quote_path(shared_dir, date_text, period).is_file())
+        .collect()
+}
+
+fn classify_missing_days(shared_dir: &Path, candidates: &[u32]) -> Vec<MissingClosedDay> {
+    let total = candidates.len();
+    candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(index, &candidate)| {
+            let date_text = candidate.to_string();
+            let day_dir = closed_day_dir(shared_dir, &date_text);
+            if !day_dir.is_dir() {
+                return Some(MissingClosedDay::Full(candidate));
+            }
+            if !has_closed_quote_files(&day_dir) {
+                return None;
+            }
+            let rank_from_newest = total - 1 - index;
+            let periods = missing_quote_cell_periods(shared_dir, &date_text, rank_from_newest);
+            (!periods.is_empty()).then_some(MissingClosedDay::CellsOnly { date: candidate, periods })
+        })
+        .collect()
+}
+
+pub fn missing_closed_quote_days(data_dir: &Path, shared_dir: &Path) -> io::Result<Vec<u32>> {
+    let candidates = complete_days(data_dir)?;
+    Ok(classify_missing_days(shared_dir, &candidates).into_iter().map(|item| item.date()).collect())
 }
 
 pub fn fill_missing_closed_days(data_dir: &Path, shared_dir: &Path, threads: usize) -> io::Result<Vec<QuotesReport>> {
-    let targets = missing_closed_quote_days(data_dir, shared_dir)?;
+    let candidates = complete_days(data_dir)?;
+    let targets = classify_missing_days(shared_dir, &candidates);
     write_closed_targets(data_dir, shared_dir, targets, threads)
 }
 
@@ -130,23 +194,38 @@ pub fn fill_closed_days(data_dir: &Path, shared_dir: &Path, date: u32, threads: 
     let candidates = complete_days(data_dir)?;
     let mut targets = Vec::new();
     if candidates.contains(&date) {
-        targets.push(date);
+        targets.push(MissingClosedDay::Full(date));
     }
-    for candidate in candidates {
-        if candidate != date && !closed_day_dir(shared_dir, &candidate.to_string()).is_dir() {
+    for candidate in classify_missing_days(shared_dir, &candidates) {
+        if candidate.date() != date {
             targets.push(candidate);
         }
     }
     write_closed_targets(data_dir, shared_dir, targets, threads)
 }
 
-fn write_closed_targets(data_dir: &Path, shared_dir: &Path, targets: Vec<u32>, threads: usize) -> io::Result<Vec<QuotesReport>> {
+fn write_closed_targets(
+    data_dir: &Path,
+    shared_dir: &Path,
+    targets: Vec<MissingClosedDay>,
+    threads: usize,
+) -> io::Result<Vec<QuotesReport>> {
     let mut reports = Vec::new();
     let mut failures = Vec::new();
     for target in targets {
-        match write_closed_day(data_dir, shared_dir, target, threads) {
+        let date = target.date();
+        let outcome = match target {
+            MissingClosedDay::Full(date) => write_closed_day(data_dir, shared_dir, date, threads),
+            MissingClosedDay::CellsOnly { date, periods } => {
+                backfill_quote_cells_periods(shared_dir, date, &periods, threads).and_then(|report| {
+                    remove_if_exists(&live_day_dir(shared_dir, &date.to_string()))?;
+                    Ok(QuotesReport { date, stocks: report.stocks, minutes: 0 })
+                })
+            }
+        };
+        match outcome {
             Ok(report) => reports.push(report),
-            Err(error) => failures.push(format!("{target}: {error}")),
+            Err(error) => failures.push(format!("{date}: {error}")),
         }
     }
     if failures.is_empty() {

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use domain::{KstDate, StockCode};
 use serde::Deserialize;
@@ -20,6 +21,8 @@ const BROKERS_FILE: &str = "brokers.parquet";
 const MS_PER_HOUR: i64 = 3_600_000;
 const MS_PER_MINUTE: i64 = 60_000;
 const MS_PER_SECOND: i64 = 1_000;
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
 #[derive(Debug, Clone)]
 pub struct ArchiveCatalogSummary {
@@ -215,13 +218,43 @@ fn has_hogaplay_data(hogaplay_dir: &Path) -> bool {
             || hogaplay_dir.join(BROKERS_FILE).is_file())
 }
 
-fn archive_dir_stamp(hogaplay_dir: &Path) -> Result<Option<FileStamp>, String> {
-    for file in [SNAPSHOTS_FILE, TRADES_FILE, BROKERS_FILE] {
-        if let Some(stamp) = read_path_stamp(&hogaplay_dir.join(file))? {
-            return Ok(Some(stamp));
-        }
+fn fnv_mix_u64(mut hash: u64, value: u64) -> u64 {
+    for byte in value.to_le_bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
     }
-    Ok(None)
+    hash
+}
+
+fn archive_dir_stamp(hogaplay_dir: &Path) -> Result<Option<FileStamp>, String> {
+    let mut found = false;
+    let mut total_len = 0u64;
+    let mut max_modified: Option<SystemTime> = None;
+    let mut digest = FNV_OFFSET_BASIS;
+    for (idx, file) in [SNAPSHOTS_FILE, TRADES_FILE, BROKERS_FILE].into_iter().enumerate() {
+        let Some(stamp) = read_path_stamp(&hogaplay_dir.join(file))? else {
+            continue;
+        };
+        found = true;
+        total_len = total_len.saturating_add(stamp.len);
+        max_modified = match (max_modified, stamp.modified) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let nanos = stamp
+            .modified
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0u128, |d| d.as_nanos());
+        digest = fnv_mix_u64(digest, idx as u64 + 1);
+        digest = fnv_mix_u64(digest, stamp.len);
+        digest = fnv_mix_u64(digest, nanos as u64);
+        digest = fnv_mix_u64(digest, (nanos >> 64) as u64);
+        digest = fnv_mix_u64(digest, stamp.ino.unwrap_or(0));
+    }
+    if !found {
+        return Ok(None);
+    }
+    Ok(Some(FileStamp { len: total_len, modified: max_modified, ino: Some(digest) }))
 }
 
 pub fn read_meta_previous_close(hogaplay_dir: &Path) -> Option<u64> {
@@ -299,5 +332,26 @@ mod tests {
         let catalog = archive.catalog(tmp.path()).unwrap();
         assert_eq!(catalog["009540"].days, 1);
         assert_eq!(catalog["009540"].latest_date, "20240827");
+    }
+
+    #[test]
+    fn archive_dir_stamp_changes_when_trades_parquet_is_added_or_updated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hp = tmp.path().join("20240827").join("005930").join("hogaplay");
+        std::fs::create_dir_all(&hp).unwrap();
+        std::fs::write(hp.join(SNAPSHOTS_FILE), b"snaps").unwrap();
+
+        let archive = HogaArchive::new();
+        let before_trades = archive.stamp_for(tmp.path(), "20240827", "005930").unwrap().unwrap();
+
+        std::fs::write(hp.join(TRADES_FILE), b"trades-v1").unwrap();
+        let after_trades_v1 = archive.stamp_for(tmp.path(), "20240827", "005930").unwrap().unwrap();
+        assert_ne!(before_trades, after_trades_v1);
+        assert_ne!(before_trades.token(), after_trades_v1.token());
+
+        std::fs::write(hp.join(TRADES_FILE), b"trades-v2-longer").unwrap();
+        let after_trades_v2 = archive.stamp_for(tmp.path(), "20240827", "005930").unwrap().unwrap();
+        assert_ne!(after_trades_v1, after_trades_v2);
+        assert_ne!(after_trades_v1.token(), after_trades_v2.token());
     }
 }
