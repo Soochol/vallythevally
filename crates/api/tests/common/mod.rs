@@ -5,10 +5,10 @@ use api::clock::ManualClock;
 use api::config::{ApiConfig, CellPlan, GoogleConfig, IdpUrl, NaverConfig, PublicUrl};
 use api::store::Store;
 use contract::device::{DeviceKeyBinding, DevicePublicKey, DeviceSignature};
-use contract::ticket::{Audience, TicketPublicKey, TicketRequest, TicketSigner};
+use contract::ticket::{AccountId, Audience, TicketPublicKey, TicketRequest, TicketSigner};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use url::Url;
 
@@ -47,6 +47,7 @@ pub struct Harness {
 
 pub const VAULT_ORIGIN: &str = "https://vault.tikk.test";
 pub const INTERNAL_TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
+pub const CATALOG_TOKEN: &str = "synthetic-catalog-token-fedcba9876543210";
 
 pub struct Options {
     pub cells: CellPlan,
@@ -54,11 +55,13 @@ pub struct Options {
     pub reads: Option<std::sync::Arc<shared_reads::Reads>>,
     pub gateway: Option<std::sync::Arc<dyn api::accumulate::AccumulateGateway>>,
     pub shutdown: Option<tokio::sync::watch::Receiver<bool>>,
+    pub catalog_editors: HashSet<AccountId>,
+    pub catalog_token: Option<String>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None }
     }
 }
 
@@ -97,6 +100,8 @@ impl Harness {
             pending_login_limit: 100,
             vault_origin: Some(VAULT_ORIGIN.to_owned()),
             internal_token: Some(Secret::new(INTERNAL_TOKEN)),
+            catalog_editors: options.catalog_editors,
+            catalog_token: options.catalog_token.map(Secret::new),
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
@@ -118,6 +123,10 @@ impl Harness {
     }
 
     pub async fn second_instance_base(&self) -> String {
+        self.second_instance_with(|_| {}).await
+    }
+
+    pub async fn second_instance_with(&self, mutate: impl FnOnce(&mut ApiConfig)) -> String {
         let store = match &self.store_url {
             Some(url) => Store::postgres(url).await.unwrap(),
             None => self.store.clone(),
@@ -126,6 +135,7 @@ impl Harness {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let mut config = self.config.clone();
         config.public_url = PublicUrl::parse(&base).unwrap();
+        mutate(&mut config);
         let app = api::router(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         base

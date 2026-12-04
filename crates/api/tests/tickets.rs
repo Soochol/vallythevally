@@ -325,3 +325,29 @@ async fn browser_session_start_route_completes_google_and_naver_login() {
         assert_eq!(view.created_at, common::START_SECS);
     }
 }
+
+#[tokio::test]
+async fn session_view_reflects_catalog_editor_membership() {
+    let harness = Harness::start().await;
+    let mut editor = harness.login("google", "catalog-editor").await;
+    let mut reader = harness.login("google", "catalog-reader").await;
+    let editor_view: SessionView = session(&mut editor).await.json().await.unwrap();
+    let reader_view: SessionView = session(&mut reader).await.json().await.unwrap();
+    assert!(!editor_view.catalog_editor);
+    assert!(!reader_view.catalog_editor);
+
+    let editor_base = harness.second_instance_with(|config| {
+        config.catalog_editors.insert(editor_view.account);
+    }).await;
+    let mut editor_on_second = editor.on(editor_base.clone());
+    let mut reader_on_second = reader.on(editor_base);
+    let view_for_editor: SessionView = session(&mut editor_on_second).await.json().await.unwrap();
+    let view_for_reader: SessionView = session(&mut reader_on_second).await.json().await.unwrap();
+    assert!(view_for_editor.catalog_editor);
+    assert!(!view_for_reader.catalog_editor);
+
+    let device = Device::new();
+    let bound: SessionView = editor_on_second.post("/v1/device-key", &device.binding(harness.now_ms())).await.json().await.unwrap();
+    assert!(bound.device_key_bound);
+    assert!(bound.catalog_editor);
+}

@@ -67,6 +67,9 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     if let (DocumentKind::AccumulateRules, Mutation::Put { body, .. }) = (kind, &mutation) {
         verified_rule(state, session.account, id, body).await?;
     }
+    if let (DocumentKind::HeatmapThemes, Mutation::Put { body, .. }) = (kind, &mutation) {
+        verified_heatmap_themes(body).await?;
+    }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
@@ -108,6 +111,11 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
     }
     let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(ApiError::device_key_required)?;
     signed.verify(&key).map_err(refuse)
+}
+
+async fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {
+    let themes: server::api::HeatmapThemes = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
+    crate::heatmap_catalog::check_heatmap_themes(&themes).await
 }
 
 #[derive(Deserialize)]

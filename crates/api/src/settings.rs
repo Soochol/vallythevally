@@ -88,6 +88,15 @@ impl Settings {
         }
         let cell_count = u16::try_from(number("TIKK_API_GW_CELLS", 1)?).map_err(|_| ConfigError("TIKK_API_GW_CELLS가 너무 큽니다".into()))?;
         let cells = CellPlan::new(cell_count, number("TIKK_API_GW_CELL_CAPACITY", DEFAULT_CELL_CAPACITY)?)?;
+        let internal_token = get("TIKK_API_INTERNAL_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?;
+        let catalog_token = get("TIKK_API_CATALOG_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?;
+        if let (Some(internal), Some(catalog)) = (internal_token.as_ref(), catalog_token.as_ref())
+            && internal.expose() == catalog.expose()
+        {
+            return Err(ConfigError("TIKK_API_CATALOG_TOKEN은 TIKK_API_INTERNAL_TOKEN과 다른 값이어야 합니다".into()));
+        }
+        let catalog_editors = get("TIKK_API_CATALOG_EDITORS")
+            .map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_catalog_editors(value))?;
         let config = ApiConfig {
             public_url,
             google,
@@ -95,8 +104,10 @@ impl Settings {
             cells,
             max_accounts: number("TIKK_API_MAX_ACCOUNTS", DEFAULT_MAX_ACCOUNTS)?,
             pending_login_limit: number("TIKK_API_PENDING_LOGIN_LIMIT", DEFAULT_PENDING_LOGIN_LIMIT)?,
-            internal_token: get("TIKK_API_INTERNAL_TOKEN").map(|value| crate::config::parse_internal_token(value)).transpose()?,
+            internal_token,
             vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
+            catalog_editors,
+            catalog_token,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {

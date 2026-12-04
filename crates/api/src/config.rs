@@ -1,5 +1,6 @@
 use crate::secrets::Secret;
-use contract::ticket::CellId;
+use contract::ticket::{AccountId, CellId};
+use std::collections::HashSet;
 use std::fmt;
 use url::{Host, Url};
 
@@ -129,6 +130,8 @@ pub struct ApiConfig {
     pub pending_login_limit: u32,
     pub vault_origin: Option<String>,
     pub internal_token: Option<Secret>,
+    pub catalog_editors: HashSet<AccountId>,
+    pub catalog_token: Option<Secret>,
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;
@@ -138,6 +141,19 @@ pub fn parse_internal_token(value: &str) -> Result<Secret, ConfigError> {
         return Err(ConfigError(format!("내부 토큰은 공백 없는 {INTERNAL_TOKEN_MIN_CHARS}자 이상이어야 합니다")));
     }
     Ok(Secret::new(value))
+}
+
+pub fn parse_catalog_editors(value: &str) -> Result<HashSet<AccountId>, ConfigError> {
+    if value.trim().is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut editors = HashSet::new();
+    for entry in value.split(',') {
+        let trimmed = entry.trim();
+        let account = AccountId::from_base64url(trimmed).map_err(|_| ConfigError(format!("TIKK_API_CATALOG_EDITORS의 계정 ID 형식이 맞지 않습니다: {trimmed}")))?;
+        editors.insert(account);
+    }
+    Ok(editors)
 }
 
 pub fn parse_vault_origin(value: &str) -> Result<String, ConfigError> {

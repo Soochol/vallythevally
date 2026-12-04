@@ -42,6 +42,14 @@ impl AppState {
     pub(crate) fn cells(&self) -> crate::config::CellPlan {
         self.config.cells
     }
+
+    pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {
+        self.config.catalog_editors.contains(&account)
+    }
+
+    pub(crate) fn catalog_token(&self) -> Option<&Secret> {
+        self.config.catalog_token.as_ref()
+    }
 }
 
 pub(crate) type Shared = State<Arc<AppState>>;
@@ -104,6 +112,7 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes())
         .merge(crate::vault_blob::routes())
+        .merge(crate::heatmap_catalog::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
@@ -351,13 +360,19 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     Ok(with_cookie(response, &clear))
 }
 
-fn view(record: &SessionRecord) -> SessionView {
-    SessionView { account: record.account, provider: record.provider, created_at: record.created_at, device_key_bound: record.device_key.is_some() }
+fn view(state: &AppState, record: &SessionRecord) -> SessionView {
+    SessionView {
+        account: record.account,
+        provider: record.provider,
+        created_at: record.created_at,
+        device_key_bound: record.device_key.is_some(),
+        catalog_editor: state.config.catalog_editors.contains(&record.account),
+    }
 }
 
 async fn current_session(State(state): Shared, headers: HeaderMap) -> Response {
     let response = match state.session(&headers).await {
-        Ok((_, record)) => Json(view(&record)).into_response(),
+        Ok((_, record)) => Json(view(&state, &record)).into_response(),
         Err(error) => error.into_response(),
     };
     state.vault_cors(&headers, response)
@@ -418,9 +433,9 @@ async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) 
     match bound {
         DeviceBind::Bound => {
             state.store.append_audit(record.account, state.clock.now_ms(), Some(key.fingerprint()), AuditEvent::DeviceKeyBound).await?;
-            Ok(Json(SessionView { device_key_bound: true, ..view(&record) }))
+            Ok(Json(SessionView { device_key_bound: true, ..view(&state, &record) }))
         }
-        DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&record) })),
+        DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&state, &record) })),
         DeviceBind::OtherKeyBound => Err(ApiError::device_key_bound()),
         DeviceBind::NoSession => Err(ApiError::unauthorized()),
     }

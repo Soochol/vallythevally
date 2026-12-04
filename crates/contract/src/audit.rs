@@ -95,6 +95,15 @@ pub enum AuditEvent {
         expires_at_ms: Option<i64>,
     },
     AccumulateRun { rule_id: AccumulateRuleId, run_date: String, reply: AccumulateRunReply },
+    HeatmapCatalogPublished {
+        #[ts(type = "number")]
+        version: i64,
+        themes: u16,
+        symbols: u16,
+        added: u16,
+        removed: u16,
+        changed: u16,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
