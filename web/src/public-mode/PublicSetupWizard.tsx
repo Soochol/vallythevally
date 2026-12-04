@@ -50,7 +50,6 @@ const STEPS = stepsFor("public");
 
 export function PublicSetupWizard() {
   const account = useAccountStore((s) => s.status);
-  const autoOpened = useWizardStore((s) => s.autoOpened);
   const hide = useWizardStore((s) => s.hide);
   const vault = readVaultLocation();
   if (account?.state !== "signed_in") return null;
@@ -68,20 +67,18 @@ export function PublicSetupWizard() {
       </div>
     );
   }
-  return <PublicVaultWizard key={account.accountId} vault={vault} accountId={account.accountId} provider={account.provider} autoOpened={autoOpened} onClose={hide} />;
+  return <PublicVaultWizard key={account.accountId} vault={vault} accountId={account.accountId} provider={account.provider} onClose={hide} />;
 }
 
 function PublicVaultWizard({
   vault,
   accountId,
   provider,
-  autoOpened,
   onClose,
 }: {
   vault: VaultLocation;
   accountId: string;
   provider: "google" | "naver";
-  autoOpened: boolean;
   onClose(): void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -147,10 +144,6 @@ function PublicVaultWizard({
       if (status.connected) setConnectState("connected");
       if (!initialized.current) {
         initialized.current = true;
-        if (autoOpened && status.keys > 0) {
-          onClose();
-          return;
-        }
         const progress = readWizardProgress(accountId);
         const facts = publicWizardFacts(status, progress, accountId ? rememberedVersion(accountId) : null, null);
         setStep(resumeStep("public", facts));
@@ -179,7 +172,7 @@ function PublicVaultWizard({
       stopSaved();
       stopRemoved();
     };
-  }, [accountId, autoOpened, client, onClose, queryClient]);
+  }, [accountId, client, queryClient]);
 
   useEffect(() => {
     if (!vaultReady) return;

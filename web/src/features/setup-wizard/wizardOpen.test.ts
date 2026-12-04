@@ -7,8 +7,9 @@ const signedIn = (state: "running" | "needs_choice"): AccountStatus =>
   ({ state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: 1, sync: state === "running" ? { state, ...sync } : { state, localDocuments: 1, accountDocuments: 2, ...sync } }) as AccountStatus;
 
 describe("마법사를 여는 때", () => {
-  test("이 탭에서 로그인을 시작해 돌아왔을 때만 연다. 소유가 다른 PC는 바꾼 뒤를 기다린다", () => {
+  test("이 탭에서 로그인을 시작해 돌아왔을 때만 연다. 소유가 다른 PC는 바꾼 뒤를 기다리고 공개 모드는 자동으로 열지 않는다", () => {
     expect(loginReturn(signedIn("running"), true)).toBe("open");
+    expect(loginReturn(signedIn("running"), true, true)).toBe("none");
     expect(loginReturn(signedIn("running"), false)).toBe("none");
     expect(loginReturn({ state: "owner_mismatch" } as AccountStatus, true)).toBe("wait");
     expect(loginReturn({ state: "signed_out" }, true)).toBe("none");
@@ -25,13 +26,11 @@ describe("마법사를 여는 때", () => {
     expect(needsChoice(null)).toBe(false);
   });
 
-  test("openKeyWizard는 수동 열기 상태로 마법사를 열고 showAuto는 자동 열기로 표시한다", () => {
+  test("openKeyWizard는 마법사를 열고 hide는 닫는다", () => {
     useWizardStore.getState().hide();
-    useWizardStore.getState().showAuto();
-    expect(useWizardStore.getState()).toMatchObject({ open: true, autoOpened: true });
     openKeyWizard();
-    expect(useWizardStore.getState()).toMatchObject({ open: true, autoOpened: false });
+    expect(useWizardStore.getState().open).toBe(true);
     useWizardStore.getState().hide();
-    expect(useWizardStore.getState()).toMatchObject({ open: false, autoOpened: false });
+    expect(useWizardStore.getState().open).toBe(false);
   });
 });
