@@ -73,6 +73,7 @@ describe("HeatmapList F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
               reorderSymbol: () => {},
               transferStock: () => {},
               importFromWatchlist: () => [],
+              importFromCatalog: () => ({ mode: "add-new", added: [], updated: [], skipped: [], overThemeLimit: [] }),
             }}
           />
         </QueryClientProvider>
