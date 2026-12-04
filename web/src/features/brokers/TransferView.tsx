@@ -137,7 +137,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const mode = brokerPrefs.transferMode;
   const showOther = brokerPrefs.transferShowOther;
   const rangePreset = brokerPrefs.transferRangePreset;
-  const detailsOpen = brokerPrefs.transferDetailsOpen;
   const [customSelection, setCustomSelection] = useState<CustomRangeSelection | null>(null);
   const [focusNode, setFocusNode] = useState<FocusNode | null>(null);
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
@@ -276,24 +275,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       gapBands: gapBands.length > 0 ? gapBands : stepGaps,
     };
   }, [bars, steps, gaps, brushAxis, brushSpan]);
-
-  const topPairs = useMemo(() => {
-    const totalFlow = summary.edges.reduce((acc, edge) => acc + edge.qty, 0) || 1;
-    return summary.edges
-      .filter((edge) => {
-        if (!showOther && edge.isOther) return false;
-        if (effectiveFocus !== null) {
-          return effectiveFocus.side === "src" ? edge.src === effectiveFocus.name : edge.dst === effectiveFocus.name;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (a.isOther !== b.isOther) return a.isOther ? 1 : -1;
-        return b.qty - a.qty;
-      })
-      .slice(0, 8)
-      .map((edge) => ({ edge, sharePct: (edge.qty / totalFlow) * 100 }));
-  }, [summary.edges, showOther, effectiveFocus]);
 
   const focusDetail = useMemo(() => {
     if (effectiveFocus === null) return null;
@@ -717,6 +698,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             </div>
           </div>
         )}
+        <div className="br-tr-legend" data-testid="broker-transfer-legend" title={honestyNote}>
+          <span><i className="br-tr-dot" data-group="foreign" />외국계</span>
+          <span><i className="br-tr-dot" data-group="retail" />리테일 집중</span>
+          <span><i className="br-tr-dot" data-group="domestic" />국내 대형 종합</span>
+          <span><i className="br-tr-dot" data-group="other" />{OTHER_BROKER_LABEL}</span>
+        </div>
       </div>
 
       {focusDetail !== null && (
@@ -877,80 +864,6 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
             })}
           </svg>
         </div>
-
-        <div className="br-tr-event-bar" data-testid="broker-transfer-events">
-          <div className="br-tr-event-chips">
-            {events.length === 0 ? (
-              <span className="br-tr-event-none">{`스냅샷 ${summary.stepCount}개 적분 · 포착 이벤트 없음`}</span>
-            ) : (
-              events.map((ev) => (
-                <button
-                  key={ev.t}
-                  type="button"
-                  className="ui-chip br-tr-ev-chip"
-                  data-size="xs"
-                  data-testid="broker-transfer-event-item"
-                  aria-pressed={activeEventT === ev.t}
-                  title={`${formatHm(ev.from)}~${formatHm(ev.to)} · 추정 ${formatCompactQty(ev.qty)}주 (${formatEokWon(ev.valueWon)}) · 포착 ${ev.covAvg.toFixed(0)}%`}
-                  onClick={() => selectEvent(ev)}
-                >
-                  <span className="br-tr-ev-time">{formatHm(ev.t)}</span>
-                  <span data-tone="down">{ev.src}</span>
-                  <span className="br-tr-ev-arrow">→</span>
-                  <span data-tone="up">{ev.dst}</span>
-                  <span className="br-tr-ev-qty">{formatCompactQty(ev.qty)}</span>
-                </button>
-              ))
-            )}
-          </div>
-          <button
-            type="button"
-            className="br-tr-drawer-btn"
-            data-testid="broker-transfer-details-toggle"
-            aria-expanded={detailsOpen}
-            onClick={() => setBrokerPrefs({ transferDetailsOpen: !detailsOpen })}
-          >
-            {detailsOpen ? "경로 접기" : `경로 ${topPairs.length}`}
-          </button>
-        </div>
-
-        {detailsOpen && (
-          <div className="br-tr-drawer" data-testid="broker-transfer-pairs">
-            {topPairs.length === 0 ? (
-              <div className="br-tr-empty-box">표시할 추정 경로가 없습니다</div>
-            ) : (
-              <div className="br-tr-pair-list">
-                {topPairs.map(({ edge, sharePct }) => (
-                  <button
-                    key={`${edge.src}=>${edge.dst}`}
-                    type="button"
-                    className="br-tr-pair"
-                    data-testid="broker-transfer-pair-row"
-                    data-muted={edge.isOther ? "" : undefined}
-                    onClick={() => toggleFocus("src", edge.src)}
-                  >
-                    <span className="br-tr-pair-route">
-                      <span data-tone={edge.src === OTHER_BROKER_LABEL ? "other" : "down"}>{edge.src}</span>
-                      <span className="br-tr-pair-arrow">→</span>
-                      <span data-tone={edge.dst === OTHER_BROKER_LABEL ? "other" : "up"}>{edge.dst}</span>
-                    </span>
-                    <span className="br-tr-pair-qty">{`${formatCompactQty(edge.qty)}주`}</span>
-                    <span className="br-tr-pair-pct">{`${sharePct.toFixed(1)}%`}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="br-tr-drawer-foot">
-              <span>{honestyNote}</span>
-              <span className="br-tr-legend">
-                <span><i className="br-tr-dot" data-group="foreign" />외국계</span>
-                <span><i className="br-tr-dot" data-group="retail" />리테일 집중</span>
-                <span><i className="br-tr-dot" data-group="domestic" />국내 대형 종합</span>
-                <span><i className="br-tr-dot" data-group="other" />{OTHER_BROKER_LABEL}</span>
-              </span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

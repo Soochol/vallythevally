@@ -276,14 +276,10 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
   const sankeyBox = (await win.getByTestId("broker-transfer-sankey").boundingBox())!;
   expect(sankeyBox.height / viewBox.height).toBeGreaterThanOrEqual(0.65);
 
-  const detailsToggle = win.getByTestId("broker-transfer-details-toggle");
-  await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(win.getByTestId("broker-transfer-events")).toHaveCount(0);
   await expect(win.getByTestId("broker-transfer-pairs")).toHaveCount(0);
-  await detailsToggle.click();
-  await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(win.getByTestId("broker-transfer-pairs")).toBeVisible();
-  await detailsToggle.click();
-  await expect(win.getByTestId("broker-transfer-pairs")).toHaveCount(0);
+  await expect(win.getByTestId("broker-transfer-details-toggle")).toHaveCount(0);
+  await expect(win.getByTestId("broker-transfer-legend")).toBeVisible();
 
   const toggleOther = win.getByTestId("broker-transfer-toggle-other");
   await expect(toggleOther).toHaveAttribute("aria-pressed", "true");
@@ -307,10 +303,8 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
 
   const rangeTag = win.getByTestId("broker-transfer-range");
   const fullRangeText = await rangeTag.innerText();
-  const firstEvent = win.getByTestId("broker-transfer-event-item").first();
-  await expect(firstEvent).toBeVisible();
-  await firstEvent.click();
-  await expect(firstEvent).toHaveAttribute("aria-pressed", "true");
+  const firstPin = win.getByTestId("broker-transfer-pin").first();
+  await firstPin.click();
   await expect(rangeTag).not.toHaveText(fullRangeText);
 
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "transfer" });
@@ -363,20 +357,16 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
   await expect(win.getByRole("group", { name: "집계 단위" })).toHaveCount(0);
   const modeGroup = win.getByRole("group", { name: "계산 모드" });
   const toggleOther = win.getByTestId("broker-transfer-toggle-other");
-  const detailsToggle = win.getByTestId("broker-transfer-details-toggle");
 
   await modeGroup.getByRole("button", { name: "총량", exact: true }).click();
   await toggleOther.click();
   await win.getByTestId("broker-transfer-preset-last10").click();
-  await detailsToggle.click();
 
   const assertOptions = async (presetTestId: string) => {
     await expect(win.getByRole("group", { name: "집계 단위" })).toHaveCount(0);
     await expect(modeGroup.getByRole("button", { name: "총량", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(toggleOther).toHaveAttribute("aria-pressed", "false");
     await expect(win.getByTestId(presetTestId)).toHaveAttribute("aria-pressed", "true");
-    await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(win.getByTestId("broker-transfer-pairs")).toBeVisible();
     await expect(win.getByTestId("brokers-chart-sync")).toHaveCount(0);
   };
 
@@ -405,8 +395,8 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
     transferMode: "gross",
     transferShowOther: false,
     transferRangePreset: "peak",
-    transferDetailsOpen: true,
   });
+  expect(scenario.documents.uiPrefs().brokers).not.toHaveProperty("transferDetailsOpen");
   expect(scenario.documents.uiPrefs().brokers).not.toHaveProperty("transferLevel");
   expect(scenario.documents.uiPrefs().brokers).not.toHaveProperty("chartSync");
 
@@ -417,7 +407,7 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
   await assertOptions("broker-transfer-preset-peak");
 });
 
-test("이동 보기는 최소 창 크기 360x300에서도 하단 브러시와 경로 버튼에 접근할 수 있다", async ({ page, scenario }) => {
+test("이동 보기는 최소 창 크기 360x300에서도 하단 브러시에 접근할 수 있다", async ({ page, scenario }) => {
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
     body: brokerDay({ source: "flow", snapshots: [...TRANSFER_SNAPSHOTS], cursor: "f:1:7" }),
   }));
@@ -439,16 +429,14 @@ test("이동 보기는 최소 창 크기 360x300에서도 하단 브러시와 �
     target.style.maxHeight = "266px";
   });
 
-  const detailsToggle = win.getByTestId("broker-transfer-details-toggle");
-  await detailsToggle.scrollIntoViewIfNeeded();
-  await expect(detailsToggle).toBeVisible();
-  await detailsToggle.click();
-  await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
+  const brush = win.getByTestId("broker-transfer-brush");
+  await brush.scrollIntoViewIfNeeded();
+  await expect(brush).toBeVisible();
   const winBox = await win.boundingBox();
-  const btnBox = await detailsToggle.boundingBox();
+  const brushBox = await brush.boundingBox();
   expect(winBox).not.toBeNull();
-  expect(btnBox).not.toBeNull();
-  expect(btnBox!.y + btnBox!.height).toBeLessThanOrEqual(winBox!.y + winBox!.height + 2);
+  expect(brushBox).not.toBeNull();
+  expect(brushBox!.y + brushBox!.height).toBeLessThanOrEqual(winBox!.y + winBox!.height + 2);
 });
 
 test("최소 폭 360px에서 거래원 창 머리글의 종목명이 잘리지 않고 가로 넘침이 없다", async ({ page, scenario }) => {
