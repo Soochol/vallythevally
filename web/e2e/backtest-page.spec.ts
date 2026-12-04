@@ -4,60 +4,9 @@ import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
 import type { BacktestResponse } from "../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
-import type { BacktestVerdict } from "../src/api/generated/BacktestVerdict";
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
-import { tradesOf, columnsOf, traceOf, PARAM, answer } from "./fixtures/backtest-data";
-
-const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-
-function verdictAnswer(source: string): BacktestVerdict {
-  const done = answer(source);
-  const base = done.kind === "done" ? done.result.metrics : sweepMetrics(0.18);
-  const holdoutFrom = /holdout\(\s*from="(\d{4}-\d{2}-\d{2})"\s*\)/.exec(source);
-  const splitDay = holdoutFrom ? holdoutFrom[1]! : "2025-09-01";
-  const inSample = { ...base, cagr: 0.24, totalReturn: 0.42, maxDrawdown: 0.1, trades: 220 };
-  const outOfSample = { ...base, cagr: 0.19, totalReturn: 0.16, maxDrawdown: 0.12, trades: 101 };
-  const stressed = { ...base, cagr: 0.2, totalReturn: 0.36, maxDrawdown: 0.13 };
-  const params = [...source.matchAll(PARAM)];
-  const offsets: ReadonlyArray<[number, number]> =
-    params.length === 0
-      ? []
-      : params.length === 1
-        ? [[-1, 0], [1, 0]]
-        : [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
-  const neighbors = offsets.map(([dx, dy], i) => ({
-    dx,
-    dy,
-    inSample: { ...inSample, cagr: i === 7 ? 0.1 : 0.22 + (i % 3) * 0.01 },
-  }));
-  return { splitDay, inSample, outOfSample, stressed, neighbors };
-}
-
-function serveVerdict(scenario: Scenario): BacktestRequest[] {
-  const seen: BacktestRequest[] = [];
-  scenario.on("/api/backtest/verdict", (request: Request) => {
-    const body = request.postDataJSON() as BacktestRequest;
-    seen.push(body);
-    return { body: verdictAnswer(body.source) };
-  });
-  return seen;
-}
-
-function serveBacktest(scenario: Scenario, traced: string[] = []): string[] {
-  const seen: string[] = [];
-  serveVerdict(scenario);
-  scenario.on("/api/backtest/trace", (request: Request) => {
-    const body = request.postDataJSON() as BacktestTraceRequest;
-    traced.push(body.code);
-    return { body: traceOf(body.code) };
-  });
-  scenario.on("/api/backtest/run", (request: Request) => {
-    const body = request.postDataJSON() as BacktestRequest;
-    seen.push(body.source);
-    return { body: answer(body.source) };
-  });
-  return seen;
-}
+import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
+import { tradesOf, columnsOf, traceOf, answer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 const readCode = (page: Page) => code(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
@@ -431,46 +380,43 @@ test("고치기 문장은 그 줄만 바꾸고, 못 읽은 말은 알리기만 �
   await expectCode(page).toBe(before);
 });
 
-const LIMITS = { dayCalls: 30, monthCalls: 300, dayTokens: 300_000, monthTokens: 3_000_000 };
-const usageOf = (calls: number) => ({ spent: { dayCalls: calls, monthCalls: calls, dayTokens: calls * 900, monthTokens: calls * 900 }, limits: LIMITS });
-
-function serveAssist(scenario: Scenario, reply: (body: { source: string; sentence: string; mode: string }) => unknown) {
-  const asked: { source: string; sentence: string; mode: string }[] = [];
-  scenario.on("/api/script/assist", (request: Request) => {
-    if (request.method() === "GET") return { body: { enabled: true, usage: usageOf(asked.length) } };
-    const body = request.postDataJSON() as { source: string; sentence: string; mode: string };
-    asked.push(body);
-    return { body: reply(body) };
-  });
-  return asked;
-}
-
-test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드만 바뀐 줄과 함께 적용하고 사용량을 보이며 되돌릴 수 있다", async ({ page, scenario }) => {
+test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드를 미리보기에서 적용하고 사용량을 보이며 되돌릴 수 있다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  const asked = serveAssist(scenario, (body) => ({ kind: "done", source: body.source.replace("stop_loss(8)", "stop_loss(12)"), attempts: 2, usage: usageOf(2) }));
+  let spent = 0;
+  const asked = serveAssist(
+    scenario,
+    () => ({ body: statusOf({ usage: usageOf(spent) }) }),
+    (body) => {
+      spent = 2;
+      return eventStream({ kind: "done", source: body.source.replace("stop_loss(8)", "stop_loss(12)"), attempts: 2, usage: usageOf(2) });
+    },
+  );
   await page.goto("/backtest");
-  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 0/30회 · 이번 달 0/300회");
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 30/30회 남음");
   const before = await readCode(page);
   const say = page.getByRole("textbox", { name: "말로 쓰기" });
   await say.fill("손절 12%로 하고 보름달이 뜨면");
   await say.press("Enter");
-  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
+  const preview = page.getByRole("region", { name: "AI 답 미리보기" });
+  await expect(preview.getByRole("list", { name: "바뀐 줄" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(12)"]);
+  await expectCode(page).toBe(before);
+  await preview.getByRole("button", { name: "적용" }).click();
   expect(asked).toEqual([{ source: before, sentence: "손절 12%로 하고 보름달이 뜨면", mode: "edit" }]);
-  await expect(page.getByRole("list", { name: "바뀐 줄" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(12)"]);
+  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
   await expectCode(page).toBe(before.replace("stop_loss(8)", "stop_loss(12)"));
-  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 2/30회 · 이번 달 2/300회");
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 28/30회 남음");
   await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분" })).toHaveCount(0);
   await page.getByRole("button", { name: "되돌리기" }).click();
   await expectCode(page).toBe(before);
 });
 
-test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리거나 고치지 못하면 코드를 그대로 둔다", async ({ page, scenario }) => {
+test("0층이 다 읽은 말은 AI에게 보내지 않고, AI가 고치지 못하면 코드를 그대로 둔다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  const replies = [
-    { kind: "limited", reason: "오늘 AI 요청 30회를 다 썼습니다", retryAt: "2026-12-02 00:00", usage: usageOf(30) },
-    { kind: "failed", reason: "AI가 3번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다", attempts: 3, diagnostics: [], usage: usageOf(30) },
-  ];
-  const asked = serveAssist(scenario, () => replies.shift());
+  const asked = serveAssist(
+    scenario,
+    () => ({ body: statusOf() }),
+    () => eventStream({ kind: "failed", reason: "AI가 3번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다", attempts: 3, diagnostics: [], usage: usageOf(3) }),
+  );
   await page.goto("/backtest");
   await expect(page.getByLabel("AI 사용량")).toBeVisible();
   const say = page.getByRole("textbox", { name: "말로 쓰기" });
@@ -480,12 +426,10 @@ test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리�
   const edited = await readCode(page);
   await say.fill("보름달이 뜨면 사줘");
   await say.press("Enter");
-  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI에게 묻지 않았습니다: 오늘 AI 요청 30회를 다 썼습니다. 2026-12-02 00:00부터 다시 물을 수 있습니다");
-  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 30/30회 · 이번 달 30/300회");
-  await say.press("Enter");
   await expect(page.getByRole("status", { name: "AI" })).toHaveText(/^AI가 고치지 못해 코드를 바꾸지 않았습니다: AI가 3번 쓴 코드가/);
+  await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 27/30회 남음");
   await expectCode(page).toBe(edited);
-  expect(asked.map((a) => a.sentence)).toEqual(["보름달이 뜨면 사줘", "보름달이 뜨면 사줘"]);
+  expect(asked.map((a) => a.sentence)).toEqual(["보름달이 뜨면 사줘"]);
 });
 
 interface StoredStrategy {
@@ -661,7 +605,6 @@ function sweepReply(lines: unknown[]): { body: Uint8Array; headers: Record<strin
   return { body: new TextEncoder().encode(lines.map((line) => JSON.stringify(line)).join("\n") + "\n"), headers: { "content-type": "application/x-ndjson" } };
 }
 
-const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4, calmar: null, volatility: null, exposure: null, turnover: null, positions: 10, positionWinRate: 0.5, expectancy: null, averageReturn: null, sqn: null, averageWin: null, averageLoss: null, bestTrade: null, worstTrade: null, maxConsecutiveLosses: 0, longestDrawdownBars: 0, recoveryBars: null, monthlyWinRate: null });
 const sweepGrid = (page: Page) => page.getByRole("region", { name: "감도 지도" });
 
 test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·봉우리를 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {

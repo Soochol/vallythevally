@@ -174,7 +174,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | VI 구간 조회 | `/api/backtest/vi` | 없음 | 빈 칸 |
 | 분봉 백테스트(브라우저 연산) | 클라이언트 + `/api/bars` | 연산은 클라이언트, 봉은 SR `/api/bars` | 연결됨 |
 | 전략 저장 | `/api/strategies` | ADR 0062의 `strategy` 문서 종류가 `DocumentKind`에 없음 | 빈 칸 |
-| 스크립트 도움(LLM) | `/api/script/assist` | 없음(ADR 0063) | 빈 칸 |
+| 스크립트 도움(LLM) | `/api/script/assist` | `tikk-api`의 `/api/script/assist`(운영자 키·Postgres 원장·전역 예산, ADR 0063·0077) | 연결됨 (사용자 키 BYOK는 다음 단계) |
 | 셋업 내보내기·가져오기 | `/api/setup/export`, `import` | DOC로 대체 가능하나 웹 경로 없음 | 빈 칸 |
 | 최초 설정 마법사 | `/api/system/*`, `/api/account` | 금고 연결 + `/v1/session` | 부분 (확인 필요) |
 

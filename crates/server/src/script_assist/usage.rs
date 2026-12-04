@@ -3,7 +3,8 @@ use serde::Serialize;
 use sqlx::Row;
 use ts_rs::TS;
 
-use super::provider::Tokens;
+use super::ledger::QuotaScope;
+use super::pricing::TokenUse;
 use crate::db::AppDb;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -36,7 +37,7 @@ pub struct AssistUsage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blocked {
-    pub reason: String,
+    pub scope: QuotaScope,
     pub until: KstTime,
 }
 
@@ -52,8 +53,8 @@ pub async fn spent(db: &AppDb, user: &str, today: KstDate) -> Result<AssistSpent
     let row = sqlx::query(
         "SELECT COALESCE(SUM(CASE WHEN day = ?3 THEN calls END), 0) AS day_calls,
                 COALESCE(SUM(calls), 0) AS month_calls,
-                COALESCE(SUM(CASE WHEN day = ?3 THEN input_tokens + output_tokens END), 0) AS day_tokens,
-                COALESCE(SUM(input_tokens + output_tokens), 0) AS month_tokens
+                COALESCE(SUM(CASE WHEN day = ?3 THEN input_tokens + cache_read_tokens + cache_write_tokens + output_tokens END), 0) AS day_tokens,
+                COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens + output_tokens), 0) AS month_tokens
          FROM llm_usage WHERE user_id = ?1 AND day BETWEEN ?2 AND ?3",
     )
     .bind(user)
@@ -81,16 +82,21 @@ pub async fn limits_for(db: &AppDb, user: &str, defaults: AssistLimits) -> Resul
     })
 }
 
-pub async fn record(db: &AppDb, user: &str, today: KstDate, tokens: Tokens) -> Result<(), sqlx::Error> {
+pub async fn record(db: &AppDb, user: &str, today: KstDate, tokens: TokenUse, cost_micros: u64) -> Result<(), sqlx::Error> {
+    let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     let mut tx = db.begin_write().await?;
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, day, calls, input_tokens, output_tokens) VALUES (?, ?, 1, ?, ?)
-         ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens",
+        "INSERT INTO llm_usage (user_id, day, calls, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micros) VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens,
+           cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens, cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, cost_micros = cost_micros + excluded.cost_micros",
     )
     .bind(user)
     .bind(yyyymmdd(today))
-    .bind(i64::try_from(tokens.input).unwrap_or(i64::MAX))
-    .bind(i64::try_from(tokens.output).unwrap_or(i64::MAX))
+    .bind(stored(tokens.input))
+    .bind(stored(tokens.output))
+    .bind(stored(tokens.cache_read))
+    .bind(stored(tokens.cache_write))
+    .bind(stored(cost_micros))
     .execute(&mut *tx)
     .await?;
     tx.commit().await
@@ -101,16 +107,16 @@ pub fn blocked(spent: AssistSpent, limits: AssistLimits, now: KstTime) -> Option
     let tomorrow = KstTime::from_kst_civil(now.kst_date().add_days(1), midnight);
     let next_month = KstTime::from_kst_civil(now.kst_date().first_of_next_month(), midnight);
     if spent.month_calls >= limits.month_calls {
-        return Some(Blocked { reason: format!("이번 달 AI 요청 {}회를 다 썼습니다", limits.month_calls), until: next_month });
+        return Some(Blocked { scope: QuotaScope::MonthCalls, until: next_month });
     }
     if spent.month_tokens >= limits.month_tokens {
-        return Some(Blocked { reason: format!("이번 달 AI 토큰 {}개를 다 썼습니다", limits.month_tokens), until: next_month });
+        return Some(Blocked { scope: QuotaScope::MonthTokens, until: next_month });
     }
     if spent.day_calls >= limits.day_calls {
-        return Some(Blocked { reason: format!("오늘 AI 요청 {}회를 다 썼습니다", limits.day_calls), until: tomorrow });
+        return Some(Blocked { scope: QuotaScope::DayCalls, until: tomorrow });
     }
     if spent.day_tokens >= limits.day_tokens {
-        return Some(Blocked { reason: format!("오늘 AI 토큰 {}개를 다 썼습니다", limits.day_tokens), until: tomorrow });
+        return Some(Blocked { scope: QuotaScope::DayTokens, until: tomorrow });
     }
     None
 }

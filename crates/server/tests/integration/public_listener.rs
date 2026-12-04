@@ -896,10 +896,14 @@ async fn the_ai_proxy_answers_only_signed_in_accounts_and_counts_usage_per_accou
     assert_eq!((anonymous.status, anonymous.json()["error"]["code"].clone()), (401, json!("signed_out")));
     let alice = site.login("alice").await;
     let status = site.get(&alice, "/api/script/assist").await;
-    assert_eq!((status.status, status.json()["enabled"].clone(), status.json()["usage"]["spent"]["dayCalls"].clone(), status.json()["usage"]["limits"]["dayCalls"].clone()), (200, json!(true), json!(0), json!(30)), "{}", head(&status.text()));
+    assert_eq!((status.status, status.json()["availability"].clone(), status.json()["usage"]["spent"]["dayCalls"].clone(), status.json()["usage"]["limits"]["dayCalls"].clone()), (200, json!("ready"), json!(0), json!(30)), "{}", head(&status.text()));
     let answered = site.post(&alice, "/api/script/assist", &ask).await;
-    assert_eq!((answered.status, answered.json()["kind"].clone()), (200, json!("done")), "{}", head(&answered.text()));
-    assert_eq!(answered.json()["usage"]["spent"], json!({"dayCalls": 1, "monthCalls": 1, "dayTokens": 120, "monthTokens": 120}));
+    assert_eq!(answered.status, 200, "{}", head(&answered.text()));
+    let text = answered.text();
+    assert!(text.contains("event: progress") && text.contains("\"stage\":\"asking\""), "{}", head(&text));
+    let result: Value = serde_json::from_str(text.split("event: result\ndata: ").nth(1).and_then(|rest| rest.lines().next()).expect("result 이벤트")).unwrap();
+    assert_eq!(result["kind"], "done", "{}", head(&text));
+    assert_eq!(result["usage"]["spent"], json!({"dayCalls": 1, "monthCalls": 1, "dayTokens": 120, "monthTokens": 120}));
     assert!(!answered.text().contains("FAKE-anthropic-public"));
     let bob = site.login("bob").await;
     assert_eq!(site.get(&bob, "/api/script/assist").await.json()["usage"]["spent"]["dayCalls"], 0, "사용량은 계정마다 따로 센다");
