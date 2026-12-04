@@ -48,10 +48,33 @@ python3 scripts/themes.py add "AI 반도체" 삼성전자 --dry-run
 
 종료 코드는 0(성공, 바뀐 것 없음, `--dry-run` 포함), 1(거절: 애매한 종목, 없는 테마, 서버 400, 계속 겹침), 2(서버에 닿지 못함)다.
 
+## 추천 테마 게시
+
+운영자 서버(`--url`)의 테마와 공용 정문(`--to`)의 추천 테마 카탈로그를 조회·비교하고, 운영자 테마를 카탈로그로 게시한다. 대상 경로는 `/internal/v1/heatmap/catalog`이며 원본 서버 루프백(`http://127.0.0.1:8790`)에서 실행한다.
+
+```sh
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog show --to http://127.0.0.1:8790
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog diff --to http://127.0.0.1:8790
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog publish --to http://127.0.0.1:8790 --note "12월 정리" --dry-run
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog publish --to http://127.0.0.1:8790 --note "12월 정리"
+```
+
+| 명령 | 하는 일 |
+|---|---|
+| `catalog show --to <대상>` | 게시된 카탈로그 버전과 테마 목록을 보인다. `--url` 서버에는 접속하지 않는다 |
+| `catalog diff --to <대상>` | 원본(`--url`)과 카탈로그(`--to`)의 차이를 테마 이름 기준으로 보인다 |
+| `catalog publish --to <대상> [--note <메모>] [--dry-run]` | 원본 테마를 카탈로그에 게시한다. `--note`는 최대 40자다. `--dry-run`은 차이만 보이고 PUT하지 않는다 |
+
+- **인증 토큰은 환경 변수 `TIKK_API_CATALOG_TOKEN`으로만 넘긴다.** 셸 명령 인자로는 받지 않는다. 값이 비어 있거나 공백뿐이면 요청을 보내지 않고 종료 코드 1로 끝낸다.
+- **차이는 테마 이름으로 비교한다.** 추가(`+`), 삭제(`-`), 종목 추가·삭제·순서 변경(`~`), 테마 순서 변경을 요약한다. 바뀐 것이 없으면 `publish`는 PUT하지 않고 끝낸다.
+- **버전 충돌(409)이 나면 자동으로 다시 시도하지 않는다.** `publish`는 최신 카탈로그를 다시 읽어 새 차이를 출력한 뒤 종료 코드 1로 끝낸다. 내용을 확인하고 명령을 다시 실행한다.
+- **`--json`은 한 줄 JSON을 출력한다.** `catalog publish`의 `result`는 `published`, `unchanged`, `dry_run`, `conflict` 중 하나다.
+- **종료 코드는 기존 명령과 같다.** 0은 성공, 바뀐 것 없음, `--dry-run`이다. 1은 토큰 비어 있음, 인증 실패(401), 경로 꺼짐(404), 요청 거절(400), 버전 충돌(409)이다. 2는 서버에 닿지 못함이다.
+
 ## 시험
 
 ```sh
 python3 -I scripts/test-themes.py
 ```
 
-루프백의 가짜 서버에 붙어 명령별 결과, 이름 해석, 409 뒤 다시 적용, `--dry-run`, 종료 코드를 확인한다. 실제 서버는 부르지 않는다. 머지 검사(`chute.toml`의 `themes-cli-test`)는 `scripts/themes.py`나 이 시험이 바뀐 PR에서 이 시험을 돌린다.
+루프백의 가짜 서버에 붙어 명령별 결과, 이름 해석, 409 뒤 다시 적용, 카탈로그 조회·비교·게시·충돌·토큰 검증, `--dry-run`, 종료 코드를 확인한다. 실제 서버는 부르지 않는다. 머지 검사(`chute.toml`의 `themes-cli-test`)는 `scripts/themes.py`나 이 시험이 바뀐 PR에서 이 시험을 돌린다.

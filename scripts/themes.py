@@ -2,6 +2,7 @@ import argparse
 import copy
 from dataclasses import dataclass
 import json
+import os
 import re
 import sys
 import time
@@ -11,6 +12,8 @@ import uuid
 
 DEFAULT_URL = "http://127.0.0.1:8080"
 THEMES_PATH = "/api/heatmap/themes"
+CATALOG_PATH = "/internal/v1/heatmap/catalog"
+CATALOG_TOKEN_ENV = "TIKK_API_CATALOG_TOKEN"
 MAX_ATTEMPTS = 3
 STOCK_CODE = re.compile(r"^[0-9A-Z]{6}$")
 INDEX_PREFIX = "IDX:"
@@ -38,13 +41,76 @@ class Stock:
         return f"{self.name}({self.code})" if self.name != self.code else self.code
 
 
+@dataclass(frozen=True)
+class ThemeChange:
+    name: str
+    plus: tuple[str, ...]
+    minus: tuple[str, ...]
+    moved: bool
+
+    def to_dict(self):
+        return {
+            "name": self.name,
+            "plus": list(self.plus),
+            "minus": list(self.minus),
+            "moved": self.moved,
+        }
+
+
+@dataclass(frozen=True)
+class CatalogDiff:
+    added: tuple[dict, ...]
+    removed: tuple[dict, ...]
+    changed: tuple[ThemeChange, ...]
+    reordered: bool
+    total_themes: int
+    total_symbols: int
+
+    @property
+    def has_changes(self):
+        return bool(self.added or self.removed or self.changed or self.reordered)
+
+    def to_dict(self):
+        return {
+            "added": [theme["name"] for theme in self.added],
+            "removed": [theme["name"] for theme in self.removed],
+            "changed": [change.to_dict() for change in self.changed],
+            "reordered": self.reordered,
+        }
+
+    def lines(self, source_themes):
+        if not self.has_changes:
+            return []
+        result = [
+            f"+ 추가 {len(self.added)} · - 삭제 {len(self.removed)} · ~ 변경 {len(self.changed)} (총 {self.total_themes}테마, 종목 {self.total_symbols}개)"
+        ]
+        for theme in self.added:
+            result.append(f"+ {theme['name']} (종목 {len(theme['symbols'])}개)")
+        for theme in self.removed:
+            result.append(f"- {theme['name']} (종목 {len(theme['symbols'])}개)")
+        for change in self.changed:
+            result.append(f"~ {change.name}")
+            for code in change.plus:
+                result.append(f"  + {code}")
+            for code in change.minus:
+                result.append(f"  - {code}")
+            if change.moved:
+                result.append("  ~ 순서 변경")
+        if self.reordered:
+            result.append("~ 테마 순서: " + " · ".join(theme["name"] for theme in source_themes))
+        return result
+
+
 class Server:
-    def __init__(self, base_url):
+    def __init__(self, base_url, bearer_token=None):
         self.base_url = base_url.rstrip("/")
+        self.bearer_token = bearer_token
 
     def call(self, method, path, body=None):
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
         headers = {"Content-Type": "application/json"} if body is not None else {}
+        if self.bearer_token is not None:
+            headers["Authorization"] = f"Bearer {self.bearer_token}"
         req = request.Request(self.base_url + path, data=data, method=method, headers=headers)
         try:
             with request.urlopen(req, timeout=30) as response:
@@ -73,6 +139,20 @@ class Server:
             raise Refused(f"서버가 거절했습니다({status}): {message_of(body)}")
         return body
 
+    def catalog(self):
+        status, body = self.call("GET", CATALOG_PATH)
+        if status != 200:
+            raise Refused(f"카탈로그를 읽지 못했습니다({status}): {message_of(body)}")
+        return body
+
+    def publish_catalog(self, payload):
+        status, body = self.call("PUT", CATALOG_PATH, payload)
+        if status == 409:
+            raise Stale(message_of(body))
+        if status != 200:
+            raise Refused(f"카탈로그를 게시하지 못했습니다({status}): {message_of(body)}")
+        return body
+
     def symbol(self, code):
         status, body = self.call("GET", "/api/symbols/" + parse.quote(code))
         return body if status == 200 else None
@@ -84,9 +164,21 @@ class Server:
         return body
 
 
+def require_catalog_token():
+    token = os.environ.get(CATALOG_TOKEN_ENV, "").strip()
+    if not token:
+        raise Refused(f"환경 변수 {CATALOG_TOKEN_ENV}이 비어 있습니다")
+    return token
+
+
 def message_of(body):
-    if isinstance(body, dict) and isinstance(body.get("error"), dict):
-        return body["error"].get("message", "")
+    if isinstance(body, dict):
+        if isinstance(body.get("error"), dict):
+            return body["error"].get("message", "")
+        if isinstance(body.get("message"), str):
+            return body["message"]
+        if isinstance(body.get("code"), str):
+            return body["code"]
     return json.dumps(body, ensure_ascii=False)
 
 
@@ -257,6 +349,52 @@ def changes(before, after, names):
     return lines
 
 
+def diff_catalog(current_themes, source_themes):
+    current_by_name = {theme["name"]: theme for theme in current_themes}
+    source_by_name = {theme["name"]: theme for theme in source_themes}
+    added = tuple(theme for theme in source_themes if theme["name"] not in current_by_name)
+    removed = tuple(theme for theme in current_themes if theme["name"] not in source_by_name)
+    changed = []
+    for theme in source_themes:
+        previous = current_by_name.get(theme["name"])
+        if previous is None:
+            continue
+        old_symbols = previous["symbols"]
+        new_symbols = theme["symbols"]
+        old_set = set(old_symbols)
+        new_set = set(new_symbols)
+        plus = tuple(code for code in new_symbols if code not in old_set)
+        minus = tuple(code for code in old_symbols if code not in new_set)
+        kept_old = [code for code in old_symbols if code in new_set]
+        kept_new = [code for code in new_symbols if code in old_set]
+        moved = kept_old != kept_new
+        if plus or minus or moved:
+            changed.append(ThemeChange(theme["name"], plus, minus, moved))
+    kept_current = [theme["name"] for theme in current_themes if theme["name"] in source_by_name]
+    kept_source = [theme["name"] for theme in source_themes if theme["name"] in current_by_name]
+    reordered = kept_current != kept_source
+    total_symbols = sum(len(theme["symbols"]) for theme in source_themes)
+    return CatalogDiff(
+        added=added,
+        removed=removed,
+        changed=tuple(changed),
+        reordered=reordered,
+        total_themes=len(source_themes),
+        total_symbols=total_symbols,
+    )
+
+
+def catalog_payload(base_version, source_themes, note):
+    return {
+        "baseVersion": base_version,
+        "themes": [
+            {"id": theme["id"], "name": theme["name"], "symbols": list(theme["symbols"])}
+            for theme in source_themes
+        ],
+        "note": note,
+    }
+
+
 def summary(document):
     return [f"{position}. {theme['name']} ({len(theme['symbols'])}종목)" for position, theme in enumerate(document["themes"], 1)]
 
@@ -317,6 +455,68 @@ def run_show(server, args, out):
     return 0
 
 
+def run_catalog_show(_source, target, args, out):
+    document = target.catalog()
+    if args.json:
+        print(json.dumps(document, ensure_ascii=False), file=out)
+        return 0
+    if document["version"] == 0 and not document["themes"]:
+        print("게시된 추천 테마가 없습니다 (v0)", file=out)
+        return 0
+    total_symbols = sum(len(theme["symbols"]) for theme in document["themes"])
+    print(f"카탈로그 v{document['version']} ({len(document['themes'])}테마, 종목 {total_symbols}개)", file=out)
+    for line in summary(document) or ["테마가 없습니다"]:
+        print(line, file=out)
+    return 0
+
+
+def catalog_report(version, diff, lines, **extra):
+    return {
+        **extra,
+        "version": version,
+        "themes": diff.total_themes,
+        "symbols": diff.total_symbols,
+        "diff": diff.to_dict(),
+        "changes": lines,
+    }
+
+
+def run_catalog_diff(source, target, args, out):
+    source_themes = source.themes()["themes"]
+    current = target.catalog()
+    diff = diff_catalog(current["themes"], source_themes)
+    lines = diff.lines(source_themes)
+    text = lines if diff.has_changes else [f"바뀐 것이 없습니다 (v{current['version']}, {diff.total_themes}테마, 종목 {diff.total_symbols}개)"]
+    report(out, args, catalog_report(current["version"], diff, lines, hasChanges=diff.has_changes), text)
+    return 0
+
+
+def run_catalog_publish(source, target, args, out):
+    source_themes = source.themes()["themes"]
+    current = target.catalog()
+    diff = diff_catalog(current["themes"], source_themes)
+    lines = diff.lines(source_themes)
+    if not diff.has_changes:
+        report(out, args, catalog_report(current["version"], diff, [], result="unchanged"), [f"바뀐 것이 없어 게시하지 않았습니다 (v{current['version']})"])
+        return 0
+    if args.dry_run:
+        report(out, args, catalog_report(current["version"], diff, lines, result="dry_run"), lines + ["--dry-run이라 게시하지 않았습니다"])
+        return 0
+    payload = catalog_payload(current["version"], source_themes, args.note)
+    try:
+        saved = target.publish_catalog(payload)
+    except Stale as stale:
+        latest = target.catalog()
+        latest_diff = diff_catalog(latest["themes"], source_themes)
+        latest_lines = latest_diff.lines(source_themes)
+        conflict_notice = f"다른 곳에서 먼저 게시했습니다 (v{current['version']} → v{latest['version']})"
+        conflict_body = latest_lines if latest_diff.has_changes else [f"바뀐 것이 없습니다 (v{latest['version']}, {latest_diff.total_themes}테마, 종목 {latest_diff.total_symbols}개)"]
+        report(out, args, catalog_report(latest["version"], latest_diff, latest_lines, result="conflict", baseVersion=current["version"]), [conflict_notice] + conflict_body)
+        raise Refused(f"{conflict_notice}: {stale}")
+    report(out, args, catalog_report(saved["version"], diff, lines, result="published"), lines + [f"게시했습니다(v{saved['version']})"])
+    return 0
+
+
 def placement(parser):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--before", metavar="테마")
@@ -355,10 +555,21 @@ def parser():
 
     for editing in (create, rename, move, delete, add, remove):
         editing.add_argument("--dry-run", action="store_true", help="바뀔 내용만 보이고 보내지 않는다")
+
+    catalog = commands.add_parser("catalog", help="서버 추천 테마 카탈로그 조회·비교·게시")
+    catalog_commands = catalog.add_subparsers(dest="catalog_command", required=True)
+    catalog_show = catalog_commands.add_parser("show", help="게시된 추천 테마 보기")
+    catalog_diff = catalog_commands.add_parser("diff", help="운영자 테마와 카탈로그 비교")
+    catalog_publish = catalog_commands.add_parser("publish", help="운영자 테마를 카탈로그로 게시")
+    catalog_publish.add_argument("--note", help="게시 메모(최대 40자)")
+    catalog_publish.add_argument("--dry-run", action="store_true", help="바뀔 내용만 보이고 게시하지 않는다")
+    for sub in (catalog_show, catalog_diff, catalog_publish):
+        sub.add_argument("--to", required=True, metavar="URL", help="대상 카탈로그 서버 주소")
     return root
 
 
 EDITS = {"create": apply_create, "rename": apply_rename, "move": apply_move, "delete": apply_delete, "add": apply_add, "remove": apply_remove}
+CATALOG_COMMANDS = {"show": run_catalog_show, "diff": run_catalog_diff, "publish": run_catalog_publish}
 
 
 def main(argv=None, out=sys.stdout, err=sys.stderr):
@@ -369,6 +580,9 @@ def main(argv=None, out=sys.stdout, err=sys.stderr):
             return run_list(server, args, out)
         if args.command == "show":
             return run_show(server, args, out)
+        if args.command == "catalog":
+            target = Server(args.to, bearer_token=require_catalog_token())
+            return CATALOG_COMMANDS[args.catalog_command](server, target, args, out)
         return edit(server, EDITS[args.command], args, out)
     except Refused as refused:
         print(f"themes: {refused}", file=err)
