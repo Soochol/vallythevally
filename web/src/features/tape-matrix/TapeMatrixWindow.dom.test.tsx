@@ -7,6 +7,7 @@ import { type WindowId, windowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
 import type { BookFeed } from "../book/useBookFeed";
@@ -421,4 +422,90 @@ test("카드 현재가는 quoteBook 실시간 시세를 우선 사용한다", ()
   expect(card.querySelector(".tm-card-price")?.textContent).toBe("72,500");
   expect(card.querySelector(".tm-card-rate")?.textContent).toBe("+2.11%");
   expect(quoteBook.lease).toHaveBeenCalledWith(["005930"]);
+});
+
+test("관심종목 그룹으로 채우기·더하기와 되돌리기가 동작한다", () => {
+  useWatchlistStore.setState({
+    lists: [
+      {
+        id: "w1",
+        name: "기본",
+        symbols: ["005930", "000660", "042700", "IDX:001"],
+        groups: [
+          { id: "semi", name: "반도체", symbols: ["000660", "042700"] },
+          { id: "extra", name: "추가군", symbols: ["035420", "035720"] },
+        ],
+      },
+    ],
+  });
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(screen.getByTestId("tape-group-btn"));
+  fireEvent.click(screen.getByTestId("tape-group-fill-group:w1:semi"));
+  expect(screen.queryByTestId("tape-card-005930")).toBeNull();
+  expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
+  expect(screen.getByTestId("tape-card-042700")).toBeTruthy();
+
+  const undoFill = useSelectionStore.getState().toast?.undo;
+  expect(undoFill?.available()).toBe(true);
+  act(() => {
+    undoFill!.run();
+  });
+  expect(screen.getByTestId("tape-card-005930")).toBeTruthy();
+  expect(screen.queryByTestId("tape-card-000660")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("tape-group-btn"));
+  fireEvent.click(screen.getByTestId("tape-group-append-group:w1:extra"));
+  expect(screen.getByTestId("tape-card-005930")).toBeTruthy();
+  expect(screen.getByTestId("tape-card-035420")).toBeTruthy();
+  expect(screen.getByTestId("tape-card-035720")).toBeTruthy();
+});
+
+test("편집 모드에서 순서 이동·종목 교체·삭제(되돌리기)와 빈 칸 카드 숨김이 동작한다", () => {
+  searchRows = [
+    { code: "042700", name: "한미반도체", kind: "common", market: "kospi", nxtEnabled: false },
+  ];
+  saveTapeMatrixConfig(winId, { cols: "3", symbols: ["005930", "000660"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("tape-ghost-card")).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId("tape-edit-btn"));
+  expect(screen.queryByTestId("tape-ghost-card")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("tape-move-next-005930"));
+  const cardsAfterMove = Array.from(screen.getByTestId("tape-matrix-grid").querySelectorAll<HTMLElement>("[data-code]")).map(
+    (el) => el.dataset.code,
+  );
+  expect(cardsAfterMove).toEqual(["000660", "005930"]);
+
+  fireEvent.click(screen.getByTestId("tape-replace-005930"));
+  const input = screen.getByRole("textbox", { name: "종목 검색" });
+  fireEvent.change(input, { target: { value: "한미" } });
+  fireEvent.submit(input.closest("form")!);
+  expect(screen.getByTestId("tape-card-042700")).toBeTruthy();
+  expect(screen.queryByTestId("tape-card-005930")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("tape-remove-042700"));
+  expect(screen.queryByTestId("tape-card-042700")).toBeNull();
+  const undoRemove = useSelectionStore.getState().toast?.undo;
+  expect(undoRemove?.available()).toBe(true);
+  act(() => {
+    undoRemove!.run();
+  });
+  expect(screen.getByTestId("tape-card-042700")).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId("tape-edit-done"));
+  expect(screen.getByTestId("tape-ghost-card")).toBeTruthy();
 });

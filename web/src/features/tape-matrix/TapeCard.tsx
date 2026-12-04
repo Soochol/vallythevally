@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useRef, useState } from "react";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
@@ -10,12 +10,15 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { useBookFeed } from "../book/useBookFeed";
+import { CloseIcon, GripIcon, RetryIcon } from "../icons";
 import { feedDownText } from "../market-window/feedStatus";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { openResultInCell } from "../screener/resultActions";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import type { TapeMatrixShow } from "./tapeMatrixConfig";
+
+export const TAPE_CARD_DRAG_MIME = "application/x-vally-tape-card";
 
 export function priceToneClass(price: number, prevClose: number | null): string {
   if (prevClose === null || prevClose <= 0) return "";
@@ -44,12 +47,24 @@ function rateOf(price: number, prevClose: number | null): number | null {
 
 export interface TapeCardProps {
   readonly code: SymbolCode;
+  readonly index: number;
+  readonly total: number;
   readonly windowId: WindowId;
   readonly scrollRoot: RefObject<HTMLDivElement | null>;
   readonly depth: number;
   readonly rowHeight: number;
   readonly show: TapeMatrixShow;
   readonly selected: boolean;
+  readonly editMode: boolean;
+  readonly dragging: boolean;
+  readonly dragOver: boolean;
+  readonly onMove: (from: number, to: number) => void;
+  readonly onReplaceRequest: (code: SymbolCode, name: string, anchor: HTMLElement) => void;
+  readonly onRemove: (code: SymbolCode, name: string) => void;
+  readonly onCardDragStart: (code: SymbolCode) => void;
+  readonly onCardDragOver: (code: SymbolCode) => void;
+  readonly onCardDrop: (targetCode: SymbolCode) => void;
+  readonly onCardDragEnd: () => void;
 }
 
 interface LadderRowProps {
@@ -117,12 +132,24 @@ function LadderRow({
 
 export const TapeCard = memo(function TapeCard({
   code,
+  index,
+  total,
   windowId,
   scrollRoot,
   depth,
   rowHeight,
   show,
   selected,
+  editMode,
+  dragging,
+  dragOver,
+  onMove,
+  onReplaceRequest,
+  onRemove,
+  onCardDragStart,
+  onCardDragOver,
+  onCardDrop,
+  onCardDragEnd,
 }: TapeCardProps) {
   const queryClient = useQueryClient();
   const venue = useVenue();
@@ -190,14 +217,48 @@ export const TapeCard = memo(function TapeCard({
   const name = info?.name ?? code;
 
   const handleCardClick = (event: MouseEvent<HTMLElement>) => {
+    if (editMode) return;
     if ((event.target as HTMLElement).closest("button")) return;
     void openResultInCell(queryClient, code, windowId);
   };
 
   const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (editMode) return;
     if (event.key === "Enter" && event.target === event.currentTarget) {
       void openResultInCell(queryClient, code, windowId);
     }
+  };
+
+  const handleDragStart = (event: DragEvent<HTMLElement>) => {
+    if (!editMode) return;
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "move";
+    try {
+      event.dataTransfer.setData(TAPE_CARD_DRAG_MIME, code);
+    } catch {
+    }
+    onCardDragStart(code);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!editMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    onCardDragOver(code);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    if (!editMode) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCardDrop(code);
+  };
+
+  const handleDragEnd = (event: DragEvent<HTMLElement>) => {
+    if (!editMode) return;
+    event.stopPropagation();
+    onCardDragEnd();
   };
 
   const askSlots: (BookLevel | null)[] = [];
@@ -218,23 +279,82 @@ export const TapeCard = memo(function TapeCard({
       className="tm-card"
       data-testid={`tape-card-${code}`}
       data-code={code}
-      data-selected={selected ? "" : undefined}
+      data-selected={selected && !editMode ? "" : undefined}
       data-rate={show.rate ? "" : undefined}
       data-nobars={show.bars ? undefined : ""}
       data-stale={!feed.connected && hasLevels ? "" : undefined}
+      data-dragging={dragging ? "" : undefined}
+      data-drag-over={dragOver ? "" : undefined}
+      draggable={editMode}
       style={cardStyle}
       tabIndex={0}
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+      onDragEnd={handleDragEnd}
     >
       <header className="tm-card-head">
+        {editMode && (
+          <span className="tm-card-act tm-card-grip" title="끌어서 순서 바꾸기">
+            <GripIcon size={12} />
+          </span>
+        )}
         <span className="tm-card-title" title={`${name} (${code})`}>{name}</span>
-        {badgeLabel !== null && <span className="tm-card-badge" data-testid={`tape-badge-${code}`}>{badgeLabel}</span>}
+        {!editMode && badgeLabel !== null && <span className="tm-card-badge" data-testid={`tape-badge-${code}`}>{badgeLabel}</span>}
         <span className="tm-card-spacer" />
-        <span className={`tm-card-price ${headTone}`}>
-          {lastPrice !== null ? formatQuantity(lastPrice) : "—"}
-        </span>
-        {rate !== null && <span className={`tm-card-rate ${headTone}`}>{formatPercent(rate)}</span>}
+        {editMode ? (
+          <>
+            <button
+              type="button"
+              className="tm-card-act"
+              data-testid={`tape-move-prev-${code}`}
+              aria-label="앞으로 이동"
+              disabled={index === 0}
+              onClick={() => onMove(index, index - 1)}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="tm-card-act"
+              data-testid={`tape-move-next-${code}`}
+              aria-label="뒤로 이동"
+              disabled={index === total - 1}
+              onClick={() => onMove(index, index + 1)}
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              className="tm-card-act"
+              data-testid={`tape-replace-${code}`}
+              title="종목 교체"
+              aria-label={`${name} 교체`}
+              onClick={(event) => onReplaceRequest(code, name, event.currentTarget)}
+            >
+              <RetryIcon size={12} />
+            </button>
+            <button
+              type="button"
+              className="tm-card-act"
+              data-testid={`tape-remove-${code}`}
+              title="삭제"
+              aria-label={`${name} 삭제`}
+              onClick={() => onRemove(code, name)}
+            >
+              <CloseIcon size={12} />
+            </button>
+          </>
+        ) : (
+          <>
+            <span className={`tm-card-price ${headTone}`}>
+              {lastPrice !== null ? formatQuantity(lastPrice) : "—"}
+            </span>
+            {rate !== null && <span className={`tm-card-rate ${headTone}`}>{formatPercent(rate)}</span>}
+          </>
+        )}
       </header>
       {showExpectedBar && (
         <div className="tm-card-exp" data-testid={`tape-expected-${code}`}>

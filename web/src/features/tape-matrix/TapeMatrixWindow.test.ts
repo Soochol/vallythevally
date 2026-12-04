@@ -7,6 +7,7 @@ import {
   maxFitColumns,
   priceToneClass,
 } from "./TapeMatrixWindow";
+import { appendFromGroup, collectWatchlistEntries, fillFromGroup, groupStockSymbols } from "./TapeGroupMenu";
 import { tapeGridLayout } from "./tapeGridLayout";
 import { DEFAULT_TAPE_MATRIX_SHOW, normalizeTapeMatrixConfig } from "./tapeMatrixConfig";
 
@@ -122,5 +123,65 @@ describe("tapeMatrixConfig", () => {
     }
     expect(loadTapeMatrixConfig(id).symbols).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
     expect(addSymbolToTapeMatrix(id, "999001")).toBe("limit");
+  });
+});
+
+describe("TapeGroupMenu helpers", () => {
+  it("지수와 잘못된 코드를 빼고 중복을 제거한다", () => {
+    expect(groupStockSymbols(["IDX:001", "005930", "005930", "000660", "BAD", "0001A0"])).toEqual([
+      "005930",
+      "000660",
+      "0001A0",
+    ]);
+  });
+
+  it("12종목을 넘으면 앞 12종목만 취하고 잘린 수를 돌려준다", () => {
+    const fourteen = Array.from({ length: 14 }, (_, index) => String(100000 + index));
+    const filled = fillFromGroup(["IDX:001", ...fourteen]);
+    expect(filled.symbols).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
+    expect(filled.total).toBe(14);
+    expect(filled.truncated).toBe(2);
+  });
+
+  it("더하기는 이미 있는 종목을 건너뛰고 남은 자리만큼만 추가한다", () => {
+    const current = Array.from({ length: 10 }, (_, index) => String(100000 + index));
+    const source = [current[0]!, "200001", "200002", "200003", "IDX:001"];
+    const result = appendFromGroup(current, source);
+    expect(result.next).toHaveLength(12);
+    expect(result.added).toBe(2);
+    expect(result.skipped).toBe(1);
+  });
+
+  it("관심종목 목록과 그룹을 합쳐 항목 목록을 만든다", () => {
+    const entries = collectWatchlistEntries([
+      {
+        id: "main",
+        name: "기본",
+        symbols: ["005930", "000660", "IDX:001"],
+        groups: [
+          { id: "g1", name: "반도체", symbols: ["005930", "000660"] },
+          { id: "g2", name: "빈그룹", symbols: ["IDX:001"] },
+        ],
+      },
+    ]);
+    expect(entries.map((e) => ({ id: e.id, name: e.name, count: e.symbols.length }))).toEqual([
+      { id: "list:main", name: "기본", count: 2 },
+      { id: "group:main:g1", name: "반도체", count: 2 },
+    ]);
+  });
+
+  it("빈 칸 카드는 마지막 줄에 자리가 남을 때만 켜고 줄을 늘리지 않는다", () => {
+    const one = tapeGridLayout({ bodyWidth: 720, bodyHeight: 434, count: 1, cols: "auto", depth: "fit", showTotals: true, allowGhost: true });
+    expect(one.ghost).toBe(true);
+    expect(one.cols).toBe(2);
+    expect(one.rows).toBe(1);
+
+    const three = tapeGridLayout({ bodyWidth: 720, bodyHeight: 434, count: 3, cols: "auto", depth: "fit", showTotals: true, allowGhost: true });
+    expect(three.ghost).toBe(false);
+    expect(three.cols).toBe(3);
+    expect(three.rows).toBe(1);
+
+    const full = tapeGridLayout({ bodyWidth: 720, bodyHeight: 434, count: 12, cols: "auto", depth: "fit", showTotals: true, allowGhost: true });
+    expect(full.ghost).toBe(false);
   });
 });

@@ -6,7 +6,7 @@ import { getJson } from "../../api/http";
 import { symbolInfoQuery, useSymbolSearch } from "../../api/queries";
 import { isIndexCode, isStockCode } from "../../lib/symbol";
 import { useSelectionStore } from "../../stores/selection";
-import { CloseIcon, CogIcon, PlusIcon } from "../icons";
+import { CloseIcon, CogIcon, PenIcon, PlusIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Segmented } from "../ui/Segmented";
 import {
@@ -227,6 +227,7 @@ export function TapeSearchPopover({
 export interface TapeMatrixToolbarProps {
   readonly config: TapeMatrixConfig;
   readonly fitCols: number;
+  readonly editMode: boolean;
   readonly addOpen: boolean;
   readonly addButtonRef: RefObject<HTMLButtonElement | null>;
   readonly onToggleAdd: () => void;
@@ -235,14 +236,15 @@ export interface TapeMatrixToolbarProps {
   readonly onChangeDepth: (depth: TapeDepth) => void;
   readonly onChangeCols: (cols: GridCols) => void;
   readonly onToggleShow: (key: keyof TapeMatrixShow, checked: boolean) => void;
+  readonly onToggleEdit: () => void;
   readonly onClearAll: () => void;
   readonly groupSlot?: ReactNode;
-  readonly editSlot?: ReactNode;
 }
 
 export function TapeMatrixToolbar({
   config,
   fitCols,
+  editMode,
   addOpen,
   addButtonRef,
   onToggleAdd,
@@ -251,12 +253,39 @@ export function TapeMatrixToolbar({
   onChangeDepth,
   onChangeCols,
   onToggleShow,
+  onToggleEdit,
   onClearAll,
   groupSlot,
-  editSlot,
 }: TapeMatrixToolbarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
+
+  if (editMode) {
+    return (
+      <div className="tm-head tm-head-edit" data-testid="tape-matrix-toolbar">
+        <b className="tm-edit-title">카드 편집</b>
+        <span className="tm-edit-hint">끌어서 순서를 바꾸고, 교체하거나 지웁니다</span>
+        <span className="tm-spacer" />
+        <button
+          type="button"
+          className="tm-tb-btn"
+          data-testid="tape-edit-clear"
+          disabled={config.symbols.length === 0}
+          onClick={onClearAll}
+        >
+          전체 비우기
+        </button>
+        <button
+          type="button"
+          className="tm-tb-btn tm-tb-btn-primary"
+          data-testid="tape-edit-done"
+          onClick={onToggleEdit}
+        >
+          완료
+        </button>
+      </div>
+    );
+  }
 
   const depthOptions = DEPTH_PRESETS.map((preset) => ({
     value: preset.id,
@@ -321,7 +350,20 @@ export function TapeMatrixToolbar({
         options={colOptions}
         onChange={onChangeCols}
       />
-      {editSlot}
+      <button
+        type="button"
+        className="tm-tb-icon"
+        data-testid="tape-edit-btn"
+        title="카드 편집"
+        aria-label="카드 편집"
+        onClick={() => {
+          setSettingsOpen(false);
+          onCloseAdd();
+          onToggleEdit();
+        }}
+      >
+        <PenIcon size={13} />
+      </button>
       <button
         ref={gearRef}
         type="button"
