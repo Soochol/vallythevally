@@ -32,23 +32,37 @@ function runCoachEffects(effects: readonly CoachEffect[]): void {
 
 interface CoachStore {
   readonly state: CoachTourState;
+  readonly replayPending: boolean;
   startAuto(): void;
   startReplay(): void;
+  requestReplay(): void;
+  cancelPendingReplay(): void;
   dispatch(event: CoachEvent): void;
   reset(): void;
 }
 
 export const useCoachStore = create<CoachStore>()((set, get) => ({
   state: IDLE_COACH_STATE,
+  replayPending: false,
   startAuto: () => {
-    if (get().state.kind !== "idle") return;
+    if (get().state.kind !== "idle" || get().replayPending) return;
     set({ state: startCoachTour("auto") });
   },
   startReplay: () => {
     if (useSelectionStore.getState().dialog !== null) {
       useSelectionStore.getState().closeDialog();
     }
-    set({ state: startCoachTour("replay") });
+    set({ state: startCoachTour("replay"), replayPending: false });
+  },
+  requestReplay: () => {
+    if (useSelectionStore.getState().dialog !== null) {
+      useSelectionStore.getState().closeDialog();
+    }
+    set({ replayPending: true });
+  },
+  cancelPendingReplay: () => {
+    if (!get().replayPending) return;
+    set({ replayPending: false });
   },
   dispatch: (event) => {
     const prev = get().state;
@@ -61,5 +75,5 @@ export const useCoachStore = create<CoachStore>()((set, get) => ({
     }
     runCoachEffects(effects);
   },
-  reset: () => set({ state: IDLE_COACH_STATE }),
+  reset: () => set({ state: IDLE_COACH_STATE, replayPending: false }),
 }));

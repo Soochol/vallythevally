@@ -231,20 +231,29 @@ impl FuturesDaysBoard {
 
     pub fn poll(&self, dir: &Path) {
         let path = ledger_path(dir);
-        let Ok(meta) = std::fs::metadata(&path) else { return };
+        let meta = match std::fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => {
+                self.errors.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(path = %path.display(), error = %e, "지수선물 일별 원장을 확인하지 못해 이전 값을 둡니다");
+                return;
+            }
+        };
         let signature = Signature::of(path.clone(), &meta);
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
-        if seen.as_ref() == Some(&signature) {
-            return;
+        {
+            let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+            if seen.as_ref() == Some(&signature) {
+                return;
+            }
         }
-        *seen = Some(signature);
-        drop(seen);
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let (records, parse_errors) = parse_records(&text);
                 if parse_errors > 0 {
                     self.errors.fetch_add(parse_errors, Ordering::Relaxed);
                 }
+                *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(signature);
                 *self.current.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(records));
             }
             Err(e) => {
@@ -252,5 +261,10 @@ impl FuturesDaysBoard {
                 tracing::warn!(path = %path.display(), error = %e, "지수선물 일별 원장을 읽지 못해 이전 값을 둡니다");
             }
         }
+    }
+
+    pub fn clear(&self) {
+        *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.current.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }

@@ -458,3 +458,229 @@ test("40행 넘는 동시 매집 자료에서 모두 보기 버튼 없이 모든
   expect(screen.queryByRole("button", { name: /모두 보기/ })).toBeNull();
   client.clear();
 });
+
+test("레이더 v2는 단일 탭 정지·화살표+Enter 선택·표시수/스케일/구간 줌·비중 급증 칩과 드릴다운 복원을 지킨다", async () => {
+  const multiBuy: EtfAccumulation = {
+    ...ACCUMULATION,
+    rows: [
+      {
+        code: "000660",
+        name: "SK하이닉스",
+        buyingEtfCount: 5,
+        addedEtfCount: 1,
+        increasedEtfCount: 4,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.25,
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "increased", realChange: 0.25, beforeWeightBps: 2000, afterWeightBps: 2500 },
+        ],
+      },
+      {
+        code: "005930",
+        name: "삼성전자",
+        buyingEtfCount: 2,
+        addedEtfCount: 0,
+        increasedEtfCount: 2,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.08,
+        ma: { ma20: "above", ma60: "below", ma120: "below" },
+        contributors: [
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "increased", realChange: 0.08, beforeWeightBps: 1200, afterWeightBps: 1300 },
+        ],
+      },
+      {
+        code: "402340",
+        name: "SK스퀘어",
+        buyingEtfCount: 1,
+        addedEtfCount: 1,
+        increasedEtfCount: 0,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: null,
+        ma: { ma20: "above", ma60: "above", ma120: "below" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "added", realChange: null, beforeWeightBps: null, afterWeightBps: 180 },
+        ],
+      },
+    ],
+  };
+
+  const { client } = renderEtf("/etf", { accumulation: multiBuy });
+  const radarRegion = await screen.findByRole("region", { name: "컨빅션 버블 레이더" });
+  const radarSvg = within(radarRegion).getByRole("group", { name: /^컨빅션 버블 레이더 / });
+  expect(radarSvg.getAttribute("tabindex")).toBe("0");
+  expect(radarSvg.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
+
+  fireEvent.keyDown(radarSvg, { key: "ArrowRight" });
+  fireEvent.keyDown(radarSvg, { key: "Enter" });
+  const table = screen.getByRole("table", { name: "동시 매집 종목 표" });
+  expect(table.querySelector('tr[data-code="000660"]')?.getAttribute("aria-expanded")).toBe("true");
+
+  fireEvent.click(within(within(radarRegion).getByRole("group", { name: "구간 줌" })).getByRole("button", { name: "고확신" }));
+  expect(screen.getByRole("heading", { name: "동시 매집 순위 · 1 / 3종목" })).toBeTruthy();
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+
+  fireEvent.click(within(radarRegion).getByRole("button", { name: "리셋" }));
+  expect(screen.getByRole("heading", { name: "동시 매집 순위 · 3종목" })).toBeTruthy();
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(3);
+
+  fireEvent.click(within(screen.getByRole("group", { name: "동시 매집 필터" })).getByRole("button", { name: "비중 급증 +15%↑" }));
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(table.querySelector('tr[data-code="000660"]')).toBeTruthy();
+  client.clear();
+});
+
+test("레이더 주소 상태(n·sc·z·sel)로 열면 버튼이 눌려 있고 드릴다운 뒤 돌아가기로 복원된다", async () => {
+  const multiBuy: EtfAccumulation = {
+    ...ACCUMULATION,
+    rows: [
+      {
+        code: "000660",
+        name: "SK하이닉스",
+        buyingEtfCount: 5,
+        addedEtfCount: 1,
+        increasedEtfCount: 4,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.25,
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "increased", realChange: 0.25, beforeWeightBps: 2000, afterWeightBps: 2500 },
+        ],
+      },
+      {
+        code: "005930",
+        name: "삼성전자",
+        buyingEtfCount: 2,
+        addedEtfCount: 0,
+        increasedEtfCount: 2,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.08,
+        ma: { ma20: "above", ma60: "below", ma120: "below" },
+        contributors: [
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "increased", realChange: 0.08, beforeWeightBps: 1200, afterWeightBps: 1300 },
+        ],
+      },
+    ],
+  };
+
+  const { client } = renderEtf("/etf?n=50&sc=lin&z=hi&sel=000660", { accumulation: multiBuy });
+  const restoredRadar = await screen.findByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(within(within(restoredRadar).getByRole("group", { name: "표시 수" })).getByRole("button", { name: "Top 50" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(within(restoredRadar).getByRole("group", { name: "스케일" })).getByRole("button", { name: "선형" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(within(restoredRadar).getByRole("group", { name: "구간 줌" })).getByRole("button", { name: "고확신" }).getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(await screen.findByRole("button", { name: "KODEX AI반도체 구성 보기" }));
+  fireEvent.click(await screen.findByRole("button", { name: "← 동시 매집으로 돌아가기" }));
+  const afterBack = await screen.findByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(within(within(afterBack).getByRole("group", { name: "표시 수" })).getByRole("button", { name: "Top 50" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(within(afterBack).getByRole("group", { name: "스케일" })).getByRole("button", { name: "선형" }).getAttribute("aria-pressed")).toBe("true");
+  expect(within(within(afterBack).getByRole("group", { name: "구간 줌" })).getByRole("button", { name: "고확신" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("table", { name: "동시 매집 종목 표" }).querySelector('tr[data-code="000660"]')?.getAttribute("aria-expanded")).toBe("true");
+  client.clear();
+});
+
+test("인스펙터 4칸 통계·전→후 비중 막대·순위표 검색·행 호버↔버블 강조가 동작한다", async () => {
+  const multiBuy: EtfAccumulation = {
+    ...ACCUMULATION,
+    rows: [
+      {
+        code: "000660",
+        name: "SK하이닉스",
+        buyingEtfCount: 4,
+        addedEtfCount: 1,
+        increasedEtfCount: 3,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.25,
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "increased", realChange: 0.25, beforeWeightBps: 2000, afterWeightBps: 2500 },
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "added", realChange: null, beforeWeightBps: null, afterWeightBps: 180 },
+        ],
+      },
+      {
+        code: "005930",
+        name: "삼성전자",
+        buyingEtfCount: 2,
+        addedEtfCount: 0,
+        increasedEtfCount: 2,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.08,
+        ma: { ma20: "above", ma60: "below", ma120: "below" },
+        contributors: [
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "increased", realChange: 0.08, beforeWeightBps: 1200, afterWeightBps: 1300 },
+        ],
+      },
+    ],
+  };
+
+  const { client } = renderEtf("/etf?sel=000660", { accumulation: multiBuy });
+  const inspector = await screen.findByRole("region", { name: "SK하이닉스 매집 ETF 목록" });
+  expect(inspector.textContent).toContain("+6.80%p");
+  expect(inspector.textContent).toContain("20.00% → 25.00%");
+  expect(inspector.textContent).toContain("- → 1.80%");
+  expect(inspector.querySelector(".etf-acc-contrib-before")).toBeTruthy();
+
+  const table = screen.getByRole("table", { name: "동시 매집 종목 표" });
+  const samsungRow = table.querySelector('tr[data-code="005930"]')!;
+  fireEvent.mouseEnter(samsungRow);
+  const radarRegion = screen.getByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(radarRegion.querySelector('[data-bubble-code="005930"]')?.getAttribute("data-hovered")).toBe("true");
+
+  const searchBox = screen.getByRole("searchbox", { name: "순위표 검색" });
+  fireEvent.change(searchBox, { target: { value: "삼성" } });
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(table.querySelector('tr[data-code="005930"]')).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "동시 매집 순위 · 1 / 2종목" })).toBeTruthy();
+  client.clear();
+});
+
+test("핵심 컨빅션 Top 5 카드 줄이 상위 5종목을 표시하고 선택·호버·필터와 연동된다", async () => {
+  const rows = Array.from({ length: 7 }, (_, index) => ({
+    code: String(300000 + index).padStart(6, "0"),
+    name: `핵심종목${index + 1}`,
+    buyingEtfCount: 10 - index,
+    addedEtfCount: index === 0 ? 2 : 0,
+    increasedEtfCount: 10 - index - (index === 0 ? 2 : 0),
+    sellingEtfCount: 0,
+    removedEtfCount: 0,
+    decreasedEtfCount: 0,
+    medianRealChange: 0.2 - index * 0.02,
+    ma: { ma20: "above" as const, ma60: "above" as const, ma120: "above" as const },
+    contributors: [
+      { fundCode: "444200", fundName: "KODEX AI반도체", style: "active" as const, kind: index === 0 ? ("added" as const) : ("increased" as const), realChange: index === 0 ? null : 0.2, beforeWeightBps: index === 0 ? null : 100, afterWeightBps: 150 },
+    ],
+  }));
+
+  const { client } = renderEtf("/etf", { accumulation: { ...ACCUMULATION, rows } });
+  const strip = await screen.findByRole("group", { name: "핵심 컨빅션 Top 5" });
+  const cards = within(strip).getAllByRole("button");
+  expect(cards).toHaveLength(5);
+  expect(cards[0]!.textContent).toContain("핵심종목1");
+  expect(cards[4]!.textContent).toContain("핵심종목5");
+
+  fireEvent.mouseEnter(cards[1]!);
+  const radar = screen.getByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(radar.querySelector('[data-bubble-code="300001"]')?.getAttribute("data-hovered")).toBe("true");
+
+  fireEvent.click(cards[1]!);
+  expect(cards[1]!.getAttribute("aria-pressed")).toBe("true");
+  expect(await screen.findByRole("region", { name: "핵심종목2 매집 ETF 목록" })).toBeTruthy();
+
+  fireEvent.click(within(screen.getByRole("group", { name: "동시 매집 필터" })).getByRole("button", { name: "신규 편입 포함" }));
+  expect(within(screen.getByRole("group", { name: "핵심 컨빅션 Top 5" })).getAllByRole("button")).toHaveLength(1);
+  client.clear();
+});

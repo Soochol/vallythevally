@@ -50,14 +50,16 @@ export function barDates(bars: readonly { t: UnixSeconds }[]): string[] {
   return dates;
 }
 
+type DateState =
+  | { kind: "loading"; abort: AbortController }
+  | { kind: "loaded"; source: BrokerDaySource; windowMs: number }
+  | { kind: "retry"; retryAt: UnixSeconds }
+  | { kind: "failed" };
+
 export class FreshWallFeed {
   readonly book: FreshWallBook;
   private readonly maxCachedDates: number;
-  private readonly fetched = new Map<string, BrokerDaySource>();
-  private readonly windowMsByDate = new Map<string, number>();
-  private readonly inFlight = new Map<string, AbortController>();
-  private readonly failedDates = new Set<string>();
-  private readonly retryAtByDate = new Map<string, UnixSeconds>();
+  private readonly dates = new Map<string, DateState>();
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private currentDates: string[] = [];
   private currentDatesSet = new Set<string>();
@@ -81,20 +83,16 @@ export class FreshWallFeed {
     let hasLoading = false;
     let hasFailed = false;
     for (const date of this.currentDates) {
-      if (this.inFlight.has(date)) {
+      const entry = this.dates.get(date);
+      if (entry === undefined || entry.kind === "loading") {
         hasLoading = true;
         continue;
       }
-      const source = this.fetched.get(date);
-      if (source !== undefined) {
-        if (source !== "none") return "ready";
+      if (entry.kind === "loaded") {
+        if (entry.source !== "none") return "ready";
         continue;
       }
-      if (this.failedDates.has(date) || this.retryAtByDate.has(date)) {
-        hasFailed = true;
-        continue;
-      }
-      hasLoading = true;
+      hasFailed = true;
     }
     if (hasLoading) return "loading";
     if (hasFailed) return "failed";
@@ -102,15 +100,15 @@ export class FreshWallFeed {
   }
 
   stateForDate(date: string): FreshWallFeedState {
-    if (this.inFlight.has(date)) return "loading";
-    const source = this.fetched.get(date);
-    if (source !== undefined) return source === "none" ? "empty" : "ready";
-    if (this.failedDates.has(date) || this.retryAtByDate.has(date)) return "failed";
-    return "loading";
+    const entry = this.dates.get(date);
+    if (entry === undefined || entry.kind === "loading") return "loading";
+    if (entry.kind === "loaded") return entry.source === "none" ? "empty" : "ready";
+    return "failed";
   }
 
   windowMsOn(date: string): number | null {
-    return this.windowMsByDate.get(date) ?? null;
+    const entry = this.dates.get(date);
+    return entry?.kind === "loaded" ? entry.windowMs : null;
   }
 
   cover(bars: readonly { t: UnixSeconds }[]): void {
@@ -121,10 +119,8 @@ export class FreshWallFeed {
     this.touchCached(dates);
     const now = this.deps.now();
     for (const date of dates) {
-      if (this.fetched.has(date) || this.inFlight.has(date) || this.failedDates.has(date)) continue;
-      const retryAt = this.retryAtByDate.get(date);
-      if (retryAt !== undefined && now < retryAt) continue;
-      this.retryAtByDate.delete(date);
+      const entry = this.dates.get(date);
+      if (entry !== undefined && (entry.kind !== "retry" || now < entry.retryAt)) continue;
       this.fetchDate(date);
     }
     this.scheduleRetry();
@@ -153,12 +149,10 @@ export class FreshWallFeed {
     this.disposed = true;
     this.stopLive();
     this.stopRetryTimer();
-    for (const abort of this.inFlight.values()) abort.abort();
-    this.inFlight.clear();
-    this.fetched.clear();
-    this.windowMsByDate.clear();
-    this.failedDates.clear();
-    this.retryAtByDate.clear();
+    for (const entry of this.dates.values()) {
+      if (entry.kind === "loading") entry.abort.abort();
+    }
+    this.dates.clear();
     this.currentDates = [];
     this.currentDatesSet.clear();
     this.book.clear();
@@ -199,10 +193,8 @@ export class FreshWallFeed {
     if (this.disposed || !this.active) return;
     const now = this.deps.now();
     for (const date of this.currentDates) {
-      if (this.fetched.has(date) || this.inFlight.has(date) || this.failedDates.has(date)) continue;
-      const retryAt = this.retryAtByDate.get(date);
-      if (retryAt === undefined || now < retryAt) continue;
-      this.retryAtByDate.delete(date);
+      const entry = this.dates.get(date);
+      if (entry?.kind !== "retry" || now < entry.retryAt) continue;
       this.fetchDate(date);
     }
   }
@@ -212,10 +204,9 @@ export class FreshWallFeed {
     if (this.disposed || !this.active) return;
     let earliest: UnixSeconds | null = null;
     for (const date of this.currentDates) {
-      if (this.fetched.has(date) || this.inFlight.has(date) || this.failedDates.has(date)) continue;
-      const retryAt = this.retryAtByDate.get(date);
-      if (retryAt === undefined) continue;
-      if (earliest === null || retryAt < earliest) earliest = retryAt;
+      const entry = this.dates.get(date);
+      if (entry?.kind !== "retry") continue;
+      if (earliest === null || entry.retryAt < earliest) earliest = entry.retryAt;
     }
     if (earliest === null) return;
     const delayMs = Math.max(0, (earliest - this.deps.now()) * 1000);
@@ -228,64 +219,68 @@ export class FreshWallFeed {
 
   private keepDates(): Set<string> {
     const keep = new Set(this.currentDatesSet);
-    for (const date of this.inFlight.keys()) keep.add(date);
+    for (const [date, entry] of this.dates) {
+      if (entry.kind === "loading") keep.add(date);
+    }
     return keep;
   }
 
   private dropEvicted(dates: readonly string[]): void {
     for (const date of dates) {
-      this.fetched.delete(date);
-      this.windowMsByDate.delete(date);
-      this.failedDates.delete(date);
-      this.retryAtByDate.delete(date);
+      const entry = this.dates.get(date);
+      if (entry !== undefined && entry.kind !== "loading") {
+        this.dates.delete(date);
+      }
     }
   }
 
   private refetch(date: string): void {
-    this.inFlight.get(date)?.abort();
-    this.inFlight.delete(date);
-    this.fetched.delete(date);
-    this.failedDates.delete(date);
-    this.retryAtByDate.delete(date);
+    const entry = this.dates.get(date);
+    if (entry?.kind === "loading") entry.abort.abort();
+    this.dates.delete(date);
     this.fetchDate(date);
   }
 
   private touchCached(dates: readonly string[]): void {
     for (const date of dates) {
-      const source = this.fetched.get(date);
-      if (source !== undefined) {
-        this.fetched.delete(date);
-        this.fetched.set(date, source);
+      const entry = this.dates.get(date);
+      if (entry?.kind === "loaded") {
+        this.dates.delete(date);
+        this.dates.set(date, entry);
       }
     }
     this.book.touchDates(dates);
   }
 
   private pruneCache(): void {
-    if (this.fetched.size <= this.maxCachedDates) return;
-    for (const date of this.fetched.keys()) {
-      if (this.fetched.size <= this.maxCachedDates) break;
-      if (this.currentDatesSet.has(date) || this.inFlight.has(date)) continue;
-      this.fetched.delete(date);
-      this.windowMsByDate.delete(date);
-      this.failedDates.delete(date);
-      this.retryAtByDate.delete(date);
+    let loadedCount = 0;
+    for (const entry of this.dates.values()) {
+      if (entry.kind === "loaded") loadedCount++;
+    }
+    if (loadedCount <= this.maxCachedDates) return;
+    for (const [date, entry] of this.dates) {
+      if (loadedCount <= this.maxCachedDates) break;
+      if (entry.kind !== "loaded" || this.currentDatesSet.has(date)) continue;
+      this.dates.delete(date);
       this.book.deleteDay(date);
+      loadedCount--;
     }
   }
 
   private fetchDate(date: string): void {
     const abort = new AbortController();
-    this.inFlight.set(date, abort);
+    this.dates.set(date, { kind: "loading", abort });
     this.deps.fetch(this.symbol, date, this.windowMin, abort.signal).then(
       (page) => {
-        if (this.inFlight.get(date) === abort) this.inFlight.delete(date);
-        if (this.disposed || abort.signal.aborted) return;
-        this.failedDates.delete(date);
-        this.retryAtByDate.delete(date);
-        this.fetched.delete(date);
-        this.fetched.set(date, page.source);
-        this.windowMsByDate.set(date, page.windowMs);
+        const current = this.dates.get(date);
+        const stillSame = current?.kind === "loading" && current.abort === abort;
+        if (this.disposed || abort.signal.aborted) {
+          if (stillSame) this.dates.delete(date);
+          return;
+        }
+        if (!stillSame) return;
+        this.dates.delete(date);
+        this.dates.set(date, { kind: "loaded", source: page.source, windowMs: page.windowMs });
         const evicted = this.book.replaceDay(date, page.walls, this.keepDates());
         this.dropEvicted(evicted);
         this.pruneCache();
@@ -293,16 +288,19 @@ export class FreshWallFeed {
         this.deps.changed();
       },
       (error: unknown) => {
-        if (this.inFlight.get(date) === abort) this.inFlight.delete(date);
-        if (this.disposed || abort.signal.aborted) return;
+        const current = this.dates.get(date);
+        const stillSame = current?.kind === "loading" && current.abort === abort;
+        if (this.disposed || abort.signal.aborted) {
+          if (stillSame) this.dates.delete(date);
+          return;
+        }
+        if (!stillSame) return;
         const retryAt = transientRetryAt(error, this.deps.now());
         if (retryAt !== null) {
-          this.failedDates.delete(date);
-          this.retryAtByDate.set(date, retryAt);
+          this.dates.set(date, { kind: "retry", retryAt });
           this.scheduleRetry();
         } else {
-          this.retryAtByDate.delete(date);
-          this.failedDates.add(date);
+          this.dates.set(date, { kind: "failed" });
         }
         this.deps.changed();
       },

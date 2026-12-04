@@ -4,10 +4,9 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../api/trading";
 import { useOrderAccount } from "../order/useOrderAccount";
-import { ErrorState, Skeleton } from "../overlay/State";
+import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
-import { KeyGate } from "../../public-mode/KeyGate";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
@@ -221,7 +220,9 @@ export function JournalPage() {
       <div className="jrn-root" data-testid="journal-page">
         {publicMode ? (
           <div className="jrn-state-wrap" data-testid="public-unavailable">
-            <KeyGate title="체결 이력은 증권사 키를 연결하면 보입니다" description="내 계좌의 체결을 읽어 복기 화면을 만듭니다." />
+            <EmptyState title="매매 복기는 준비 중입니다">
+              <p>공개 모드에서는 체결 이력 조회와 매매 복기를 준비하고 있습니다.</p>
+            </EmptyState>
           </div>
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">

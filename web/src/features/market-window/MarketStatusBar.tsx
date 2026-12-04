@@ -116,6 +116,7 @@ interface MarketFeedStatusBarProps {
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
   readonly showVenueBadge?: boolean;
+  readonly liveNotice?: string | null;
 }
 
 export function MarketFeedStatusBar({
@@ -125,6 +126,7 @@ export function MarketFeedStatusBar({
   replay,
   replayEnabled,
   showVenueBadge = false,
+  liveNotice = null,
 }: MarketFeedStatusBarProps) {
   const linkState = useKiwoomLinkStore((s) => s.status?.state ?? null);
   const reconnecting = replay.kind === "live" && linkState !== null && linkState !== "connected";
@@ -136,6 +138,8 @@ export function MarketFeedStatusBar({
         <MarketStatusLine testId="feed-down" tone="warn" text="키움 다시 잇는 중" />
       ) : replayEnabled ? (
         <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} />
+      ) : liveNotice !== null ? (
+        <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveNotice} />
       ) : null}
     </MarketStatusSlot>
   );
@@ -145,9 +149,10 @@ interface BookStatusBarProps {
   readonly feed: LadderFeedStatus;
   readonly replay: ReplayStripView;
   readonly replayEnabled: boolean;
+  readonly liveNotice?: string | null;
 }
 
-export function BookStatusBar({ feed, replay, replayEnabled }: BookStatusBarProps) {
+export function BookStatusBar({ feed, replay, replayEnabled, liveNotice = null }: BookStatusBarProps) {
   return (
     <MarketFeedStatusBar
       testId="book-status-slot"
@@ -156,6 +161,7 @@ export function BookStatusBar({ feed, replay, replayEnabled }: BookStatusBarProp
       replay={replay}
       replayEnabled={replayEnabled}
       showVenueBadge
+      liveNotice={liveNotice}
     />
   );
 }

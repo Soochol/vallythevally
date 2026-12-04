@@ -2,6 +2,8 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
+import type { LinkView } from "../../gateway/client";
+import * as gatewayStart from "../../gateway/start";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -71,8 +73,27 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
   useServerModeStore.setState({ kind: "public" });
   const pub = renderWithProviders(<JournalPage />, { route: "/journal" });
   expect(pub.container.querySelector(".page-frame[data-full-width]")).toBeTruthy();
-  expect(screen.getByTestId("public-unavailable")).toBeTruthy();
+  expect(screen.getByTestId("public-unavailable").textContent).toContain("매매 복기는 준비 중입니다");
+  expect(screen.queryByTestId("key-gate")).toBeNull();
+  pub.unmount();
   pub.client.clear();
+
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: {
+      watchLink(listener: (view: LinkView) => void) {
+        listener({ link: "open", session: null });
+        return () => {};
+      },
+    },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  try {
+    const pubConnected = renderWithProviders(<JournalPage />, { route: "/journal" });
+    expect(screen.getByTestId("public-unavailable").textContent).toContain("매매 복기는 준비 중입니다");
+    expect(screen.queryByTestId("key-gate")).toBeNull();
+    pubConnected.client.clear();
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 test("JournalPage waits for useOrdersStatus before calling execution history and forensics with the selected account", async () => {

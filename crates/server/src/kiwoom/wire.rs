@@ -610,6 +610,12 @@ fn field<T>(field: &'static str, kiwoom_field: &str, text: &str, parse: fn(&str)
     parse(text).map_err(|e| FieldError { field, reason: WireError(format!("{kiwoom_field}: {e}")) })
 }
 
+fn optional_field<T: Default>(field: &'static str, kiwoom_field: &str, text: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<T, FieldError> {
+    optional(text, parse)
+        .map(Option::unwrap_or_default)
+        .map_err(|e| FieldError { field, reason: WireError(format!("{kiwoom_field}: {e}")) })
+}
+
 pub trait DayPage: PartialEq {
     type Day;
     fn days(&self) -> PageDays<Self::Day>;
@@ -692,10 +698,10 @@ impl DayPage for StockInvestorDaysResponse {
         page_days(&self.stk_invsr_orgn, |r| r.dt.as_str(), |day, r| {
             Ok(InvestorDay {
                 day: api::KstDate(day),
-                close_won: unsigned(&r.cur_prc).unwrap_or(0),
-                change_rate_bp: signed_i32(&r.flu_rt).unwrap_or(0),
-                volume: unsigned(&r.acc_trde_qty).unwrap_or(0),
-                turnover_million_won: unsigned(&r.acc_trde_prica).unwrap_or(0),
+                close_won: optional_field("closeWon", "cur_prc", &r.cur_prc, unsigned)?,
+                change_rate_bp: optional_field("changeRateBp", "flu_rt", &r.flu_rt, signed_i32)?,
+                volume: optional_field("volume", "acc_trde_qty", &r.acc_trde_qty, unsigned)?,
+                turnover_million_won: optional_field("turnoverMillionWon", "acc_trde_prica", &r.acc_trde_prica, unsigned)?,
                 individual: field("individual", "ind_invsr", &r.ind_invsr, signed_quantity)?,
                 foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed_quantity)?,
                 institution: field("institution", "orgn", &r.orgn, signed_quantity)?,
@@ -708,7 +714,7 @@ impl DayPage for StockInvestorDaysResponse {
                 private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed_quantity)?,
                 government: field("government", "natn", &r.natn, signed_quantity)?,
                 other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed_quantity)?,
-                domestic_foreign: signed_quantity(&r.natfor).unwrap_or(0),
+                domestic_foreign: optional_field("domesticForeign", "natfor", &r.natfor, signed_quantity)?,
             })
         })
     }
@@ -3392,6 +3398,52 @@ mod tests {
         assert_eq!(days.rows[2].1.as_ref().unwrap_err().field, "individual");
         assert_eq!(days.rows[4].1.as_ref().unwrap_err().field, "institution");
         assert_eq!((days.rows.len(), days.oldest()), (5, Some(KstDate::new(2024, 11, 3).unwrap())));
+    }
+
+    #[test]
+    fn garbage_close_is_not_zero() {
+        let base = json!({
+            "dt": "20241107", "cur_prc": "57300", "flu_rt": "+120", "acc_trde_qty": "1000", "acc_trde_prica": "57",
+            "ind_invsr": "1", "frgnr_invsr": "2", "orgn": "3", "fnnc_invt": "4", "insrnc": "5", "invtrt": "6",
+            "etc_fnnc": "7", "bank": "8", "penfnd_etc": "9", "samo_fund": "10", "natn": "11", "etc_corp": "12", "natfor": "13"
+        });
+        let parse_row = |row: Value| {
+            serde_json::from_value::<StockInvestorDaysResponse>(json!({"stk_invsr_orgn": [row]}))
+                .unwrap()
+                .days()
+                .rows
+                .remove(0)
+                .1
+        };
+
+        let mut blank_optional = base.clone();
+        for key in ["cur_prc", "flu_rt", "acc_trde_qty", "acc_trde_prica", "natfor"] {
+            blank_optional[key] = "   ".into();
+        }
+        let blank_day = parse_row(blank_optional).unwrap();
+        assert_eq!((blank_day.close_won, blank_day.change_rate_bp, blank_day.volume, blank_day.turnover_million_won, blank_day.domestic_foreign), (0, 0, 0, 0, 0));
+
+        let valid_json = serde_json::to_value(parse_row(base.clone()).unwrap()).unwrap();
+        let cases = [
+            ("cur_prc", "57,300", "closeWon"),
+            ("cur_prc", "abc", "closeWon"),
+            ("cur_prc", "99999999999999999999999", "closeWon"),
+            ("flu_rt", "abc", "changeRateBp"),
+            ("flu_rt", "3000000000", "changeRateBp"),
+            ("acc_trde_qty", "1,000", "volume"),
+            ("acc_trde_qty", "abc", "volume"),
+            ("acc_trde_prica", "56,100", "turnoverMillionWon"),
+            ("acc_trde_prica", "99999999999999999999999", "turnoverMillionWon"),
+            ("natfor", "abc", "domesticForeign"),
+            ("natfor", "99999999999999999999", "domesticForeign"),
+        ];
+        for (kiwoom_field, bad_value, expected_field) in cases {
+            let mut row = base.clone();
+            row[kiwoom_field] = bad_value.into();
+            let err = parse_row(row).unwrap_err();
+            assert_eq!(err.field, expected_field, "{kiwoom_field}={bad_value:?}");
+            assert!(valid_json.get(err.field).is_some(), "{}는 응답 JSON 키여야 한다", err.field);
+        }
     }
 
     #[test]

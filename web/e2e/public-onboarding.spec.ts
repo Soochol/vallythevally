@@ -6,6 +6,7 @@ import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory
 import { COACH_STEPS } from "../src/features/coach/tour";
 import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/features/watch/packs";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { SyntheticGateway } from "./fixtures/vault";
@@ -181,71 +182,23 @@ test("레이아웃 메뉴에서 틀로 새 레이아웃을 만들면 목록이 2
 
   const menu = await openLayoutMenu(page);
   const presetGroup = menu.getByRole("group", { name: "틀에서 새로 만들기" });
-  const scalpItem = presetGroup.getByRole("menuitem", { name: "단타" });
-  await scalpItem.hover();
-  await expect(menu.locator("[data-layout-preview]")).toContainText("단타");
-  await expect(menu.locator("[data-layout-preview]")).toContainText("10호가");
+  const basicItem = presetGroup.getByRole("menuitem", { name: "기본" });
+  await basicItem.hover();
+  await expect(menu.locator("[data-layout-preview]")).toContainText("기본");
 
-  await scalpItem.click();
-  await expect(page.locator("[data-layout-trigger]")).toContainText("단타");
+  await basicItem.click();
+  await expect(page.locator("[data-layout-trigger]")).toContainText("기본 2");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(windowHeaderById(page, "book")).toBeVisible();
-  await expect(windowHeaderById(page, "trades")).toBeVisible();
-  await expect(windowHeaderById(page, "ranking")).toBeVisible();
+  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
+  await expect(windowHeaderById(page, "screener")).toBeVisible();
 
   const reopened = await openLayoutMenu(page);
   const savedRows = reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio");
   await expect(savedRows).toHaveCount(2);
-  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본" })).toBeVisible();
-  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "단타" })).toHaveAttribute("aria-checked", "true");
+  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본", exact: true })).toBeVisible();
+  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본 2" })).toHaveAttribute("aria-checked", "true");
 
   await pollSaved(() => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/layouts/")).length).toBeGreaterThanOrEqual(1);
-  assertPublicOnlyCalls(scenario);
-});
-
-test("스윙·분석 틀의 모든 창이 공개 모드에서 오류 없이 뜬다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(SESSION);
-  registerPublicMarketFixtures(scenario);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const menu = await openLayoutMenu(page);
-  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "스윙·분석" }).click();
-
-  await expect(page.locator("[data-layout-trigger]")).toContainText("스윙·분석");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(windowHeaderById(page, "investors")).toBeVisible();
-  await expect(windowHeaderById(page, "brokers")).toBeVisible();
-  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
-  await expect(windowHeaderById(page, "screener")).toBeVisible();
-  await expect(page.getByTestId("investors-window")).toBeVisible();
-  await expect(page.getByTestId("investors-row").first()).toBeVisible();
-  await expect(page.getByTestId("investors-error")).toHaveCount(0);
-  await expect(page.getByText("키움")).toBeVisible();
-  await expect(page.getByTestId("key-gate")).toHaveCount(0);
-  assertPublicOnlyCalls(scenario);
-});
-
-test("시황·관찰 틀의 모든 창이 공개 모드에서 오류 없이 뜬다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(SESSION);
-  registerPublicMarketFixtures(scenario);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-
-  const menu = await openLayoutMenu(page);
-  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "시황·관찰" }).click();
-
-  await expect(page.locator("[data-layout-trigger]")).toContainText("시황·관찰");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(windowHeaderById(page, "index-intraday")).toBeVisible();
-  await expect(windowHeaderById(page, "themes")).toBeVisible();
-  await expect(windowHeaderById(page, "ranking")).toBeVisible();
-  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
-  await expect(page.locator("[data-index-intraday-window]")).toBeVisible();
-  await expect(page.getByTestId("theme-row-100")).toBeVisible();
-  await expect(page.getByTestId("key-gate")).toHaveCount(0);
   assertPublicOnlyCalls(scenario);
 });
 
@@ -370,9 +323,9 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   const menu = page.getByRole("menu", { name: "레이아웃" });
   await expect(menu).toBeVisible();
   await expect(tour).toContainText("틀을 하나 골라 보세요");
-  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "단타" }).click();
+  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "기본" }).click();
 
-  await expect(page.locator("[data-layout-trigger]")).toContainText("단타");
+  await expect(page.locator("[data-layout-trigger]")).toContainText("기본 2");
   await expect(tour).toHaveAttribute("data-coach-step", "watchlist");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`6 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
@@ -489,5 +442,59 @@ test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 �
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByTestId("coach-tour")).toBeVisible();
+  assertPublicOnlyCalls(scenario);
+});
+
+test("히트맵 페이지의 시스템 설정에서 화면 안내 다시 보기를 누르면 작업 영역으로 이동해 투어가 열린다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settingsDialog).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();
+
+  await expect(settingsDialog).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`1 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+  assertPublicOnlyCalls(scenario);
+});
+
+test("투어 중 버튼은 Space로 누를 수 있고 1단계 안내에 맞춰 투어를 닫은 뒤 /로 종목 검색을 연다", async ({ page, scenario }) => {
+  seedFreshPublicAccount(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+  await expect(tour).toContainText("/");
+  await expect(tour).not.toContainText("Ctrl+K");
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
+
+  await tour.getByRole("button", { name: "다음", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveAttribute("data-coach-step", "replay");
+
+  await tour.getByRole("button", { name: "이전", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+
+  await tour.getByRole("button", { name: "건너뛰기 (Esc)", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveCount(0);
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
   assertPublicOnlyCalls(scenario);
 });

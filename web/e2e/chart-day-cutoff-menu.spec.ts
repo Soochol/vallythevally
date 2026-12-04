@@ -144,7 +144,8 @@ test("일봉 오른쪽 빈 여백을 우클릭하면 과거 보기 항목이 표
 
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /이 가격에 수평선/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: /^이 날로 과거 보기/ })).toHaveCount(0);
 });
 
@@ -212,7 +213,8 @@ test("분봉 오늘 날짜 봉 우클릭은 비활성화되고 오른쪽 빈 여
   const marginPoint = await pointInRightMargin(page, 1);
   await page.mouse.click(marginPoint.x, marginPoint.y, { button: "right" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /이 가격에 수평선/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toHaveCount(0);
   await expect(menu.getByRole("menuitem", { name: /^이 날로 과거 보기/ })).toHaveCount(0);
 });
 
@@ -232,7 +234,8 @@ test("주봉·월봉 차트에서 봉을 우클릭하면 과거 보기 항목이
 
     const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /이 가격에 수평선/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "축 자동 맞춤", exact: true })).toHaveCount(0);
     await expect(menu.getByRole("menuitem", { name: /^이 날로 과거 보기/ })).toHaveCount(0);
 
     await page.keyboard.press("Escape");
