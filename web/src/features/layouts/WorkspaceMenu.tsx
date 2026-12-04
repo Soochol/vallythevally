@@ -1,0 +1,373 @@
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutStore } from "../../stores/layout";
+import { usePersistStore } from "../../stores/persist";
+import { useLadderDensity, useUiStore } from "../../stores/ui";
+import { ChevronIcon, CopyIcon, DockIcon, Icon, TrashIcon, UndoIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
+import { rovingTarget } from "../ui/roving";
+import { layoutCommands, useLayoutsStore } from "./controller";
+import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
+import { useHoveredLayoutPreview } from "./layoutPreviewCache";
+import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
+import { useOverlapCount } from "./useOverlapCount";
+
+const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
+const UNDO_DISABLED_REASON = "되돌릴 배치 변경이 없습니다";
+const REDO_DISABLED_REASON = "되돌린 배치가 없습니다";
+
+const TidyIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
+);
+
+const RedoIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size} path="M15 8H9a4.5 4.5 0 0 0 0 9h7M15 4l4 4-4 4" />
+);
+
+export function WorkspaceMenu() {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const { surface, focus } = useLayoutMenuPresentation();
+  const layout = useLayoutStore((s) => s.layout);
+  const canvasArea = useLayoutStore((s) => s.canvasArea);
+  const canUndo = useLayoutStore((s) => s.steps.length > 0);
+  const canRedo = useLayoutStore((s) => s.redos.length > 0);
+  const overlaps = useOverlapCount();
+  const layoutMode = useUiStore((s) => s.prefs.layoutMode);
+  const density = useLadderDensity();
+  const persistPhase = usePersistStore((s) => s.phase);
+  const layoutSave = usePersistStore((s) => s.saves.layout);
+  const { phase, layouts } = useLayoutsStore();
+  const reasonIds = useId();
+  const undoReasonId = `${reasonIds}-undo-reason`;
+  const redoReasonId = `${reasonIds}-redo-reason`;
+
+  const offline = persistPhase.kind !== "ready";
+  const busy = phase === "busy";
+  const saving = busy || persistPhase.kind === "restoring" || layoutSave.kind === "pending" || layoutSave.kind === "saving";
+  const saveFailed = layoutSave.kind === "failed" || persistPhase.kind === "offline";
+  const menuOpen = surface.kind === "menu" && (!busy || surface.naming !== null);
+  const naming = surface.kind === "menu" ? surface.naming : null;
+  const [previewId, setPreviewId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) setPreviewId(null);
+  }, [menuOpen]);
+
+  const effectivePreviewId = menuOpen ? (previewId ?? layout.id) : layout.id;
+  const previewSummary = layouts.find((entry) => entry.id === effectivePreviewId) ?? null;
+  const remotePreview = useHoveredLayoutPreview({ active: menuOpen, target: previewSummary, currentId: layout.id });
+
+  useLayoutEffect(() => {
+    if (!focus || busy || offline) return;
+    let target: HTMLElement | null = null;
+    if (focus.target === "trigger") {
+      target = trigger.current;
+    } else if (focus.target === "name") {
+      target = nameInput.current;
+    } else {
+      const node = panel.current;
+      target = node?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]')
+        ?? node?.querySelector<HTMLElement>(`${MENU_ITEM_SELECTOR}:not(:disabled)`)
+        ?? node
+        ?? null;
+    }
+    if (!target?.isConnected) return;
+    if (target instanceof HTMLButtonElement || target instanceof HTMLInputElement) {
+      if (target.disabled) return;
+    }
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) acknowledgeLayoutMenuFocus(focus.revision);
+  }, [focus, busy, offline]);
+
+  const keepFocusInPanel = (clicked: HTMLButtonElement) => {
+    queueMicrotask(() => {
+      const node = panel.current;
+      if (!node?.isConnected) return;
+      if (!clicked.disabled && document.activeElement === clicked) return;
+      const fallback = node.querySelector<HTMLElement>('[role="group"][aria-label="배치"] [role="menuitem"]:not(:disabled)')
+        ?? node.querySelector<HTMLElement>(`${MENU_ITEM_SELECTOR}:not(:disabled)`)
+        ?? node;
+      fallback.focus({ preventScroll: true });
+    });
+  };
+
+  const handlePopoverClose = (reason: "escape" | "outside") => {
+    const current = useLayoutMenuPresentation.getState().surface;
+    if (useLayoutsStore.getState().phase !== "ready") return;
+    if (reason === "escape" && current.kind === "menu" && current.naming !== null) {
+      layoutMenu.cancelNaming();
+      return;
+    }
+    layoutMenu.dismissMenu();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing) return;
+    if (naming !== null) return;
+
+    if (event.key === "Tab") {
+      layoutMenu.dismissMenu();
+      return;
+    }
+
+    const node = panel.current;
+    if (!node) return;
+    const items = [...node.querySelectorAll<HTMLButtonElement>(MENU_ITEM_SELECTOR)];
+    const currentIndex = items.findIndex((item) => item === document.activeElement);
+
+    if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      const next = rovingTarget(items.map((item) => item.disabled), currentIndex, event.key);
+      if (next !== null) {
+        event.preventDefault();
+        items[next]?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
+      const entry = layouts[Number(event.key) - 1];
+      if (entry) {
+        event.preventDefault();
+        void layoutMenu.select(entry.id);
+      }
+    }
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const currentSummary = layouts.find((entry) => entry.id === layout.id);
+  const currentUpdatedLabel = currentSummary ? formatLayoutUpdatedAt(currentSummary.updatedAt, nowSec) : "";
+  const dotState = saving || saveFailed ? "saving" : "saved";
+  const statusText = saving ? "저장 중" : saveFailed ? "저장 실패" : "자동 저장됨";
+
+  return (
+    <div className="ws-pill">
+      <button
+        ref={trigger}
+        data-layout-trigger=""
+        type="button"
+        className="ws-pill-main"
+        aria-label={`레이아웃: ${layout.name}`}
+        title={`레이아웃: ${layout.name}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        disabled={offline || busy}
+        onClick={() => { void layoutMenu.toggle(); }}
+      >
+        <DockIcon size={15} />
+        <span className="ws-pill-name">{layout.name}</span>
+        <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />
+        <ChevronIcon size={12} />
+      </button>
+      {overlaps > 0 && (
+        <button
+          type="button"
+          className="ws-pill-chip"
+          aria-label={`겹침 ${overlaps}, 가지런히`}
+          title="가지런히 놓기"
+          disabled={busy}
+          onClick={() => layoutCommands.resetPlacement()}
+        >
+          겹침 {overlaps}
+        </button>
+      )}
+      {menuOpen && (
+        <Popover
+          panelRef={panel}
+          anchor={trigger}
+          focusTarget={trigger}
+          onClose={handlePopoverClose}
+          role="menu"
+          aria-label="레이아웃"
+          className="ws-pop"
+          onKeyDown={handleKeyDown}
+        >
+          <div className="ws-head">
+            {naming ? (
+              <InlineNameForm naming={naming} busy={busy} inputRef={nameInput} />
+            ) : (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ws-name-btn"
+                  aria-label="이름 바꾸기"
+                  title={`이름 바꾸기: ${layout.name}`}
+                  disabled={busy}
+                  onClick={() => layoutMenu.startNaming("rename")}
+                >
+                  <span className="truncate">{layout.name}</span>
+                </button>
+                <span className="ws-meta">
+                  <span className="ws-dot" data-state={dotState} aria-hidden="true" />
+                  <span>{statusText}</span>
+                </span>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ws-act"
+                  aria-label="새 이름으로 저장"
+                  title="지금 배치를 새 이름으로 저장"
+                  disabled={busy}
+                  onClick={() => layoutMenu.startNaming("saveAs")}
+                >
+                  <CopyIcon size={13} />
+                  <span>복제</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ws-act ws-act-sq ws-act-danger"
+                  aria-label="지우기"
+                  title={layouts.length <= 1 ? "레이아웃은 하나 이상 있어야 합니다" : "이 레이아웃 지우기"}
+                  disabled={layouts.length <= 1 || busy}
+                  onClick={() => { void layoutMenu.confirmDelete(); }}
+                >
+                  <TrashIcon size={13} />
+                </button>
+              </>
+            )}
+          </div>
+          <div className="ws-body">
+            <div role="group" aria-label="레이아웃 목록" className="ws-list">
+              {layouts.map((entry, index) => {
+                const isCurrent = entry.id === layout.id;
+                const hint = isCurrent ? "지금" : formatLayoutUpdatedAt(entry.updatedAt, nowSec);
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isCurrent}
+                    aria-label={entry.name}
+                    className="ws-row"
+                    disabled={busy}
+                    onMouseEnter={() => setPreviewId(entry.id)}
+                    onFocus={() => setPreviewId(entry.id)}
+                    onClick={() => { void layoutMenu.select(entry.id); }}
+                  >
+                    <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
+                    <span className="ws-row-name">{entry.name}</span>
+                    {hint && <span className="ws-row-hint" aria-hidden="true">{hint}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {previewSummary && previewSummary.id !== layout.id ? (
+              <LayoutPreview
+                name={previewSummary.name}
+                updatedLabel={formatLayoutUpdatedAt(previewSummary.updatedAt, nowSec)}
+                windows={remotePreview?.windows}
+                placement={remotePreview?.placement}
+                mode={layoutMode}
+                canvasArea={canvasArea}
+                density={density}
+              />
+            ) : (
+              <LayoutPreview
+                name={layout.name}
+                updatedLabel={currentUpdatedLabel}
+                windows={layout.windows}
+                placement={layout.placement}
+                mode={layoutMode}
+                canvasArea={canvasArea}
+                density={density}
+              />
+            )}
+          </div>
+          <div className="ws-foot" role="group" aria-label="배치">
+            <span className="ws-foot-title">배치</span>
+            <button
+              type="button"
+              role="menuitem"
+              className={`ws-act${overlaps > 0 ? " ws-act-warn" : ""}`}
+              disabled={busy}
+              onClick={() => {
+                layoutCommands.resetPlacement();
+                layoutMenu.dismissMenu();
+              }}
+            >
+              <TidyIcon size={14} />
+              <span>가지런히</span>
+              {overlaps > 0 && <span className="ws-act-hint">겹침 {overlaps}</span>}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ws-act"
+              aria-label="배치 되돌리기"
+              aria-describedby={!canUndo ? undoReasonId : undefined}
+              title={canUndo ? "배치 되돌리기 (Ctrl+Z)" : UNDO_DISABLED_REASON}
+              disabled={!canUndo || busy}
+              onClick={(event) => {
+                useLayoutStore.getState().undoArrangement();
+                keepFocusInPanel(event.currentTarget);
+              }}
+            >
+              <UndoIcon size={14} />
+              <span>되돌리기</span>
+            </button>
+            {!canUndo && <span id={undoReasonId} className="sr-only">{UNDO_DISABLED_REASON}</span>}
+            <button
+              type="button"
+              role="menuitem"
+              className="ws-act"
+              aria-label="배치 다시 하기"
+              aria-describedby={!canRedo ? redoReasonId : undefined}
+              title={canRedo ? "배치 다시 하기 (Ctrl+Shift+Z)" : REDO_DISABLED_REASON}
+              disabled={!canRedo || busy}
+              onClick={(event) => {
+                useLayoutStore.getState().redoArrangement();
+                keepFocusInPanel(event.currentTarget);
+              }}
+            >
+              <RedoIcon size={14} />
+              <span>다시 하기</span>
+            </button>
+            {!canRedo && <span id={redoReasonId} className="sr-only">{REDO_DISABLED_REASON}</span>}
+          </div>
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function InlineNameForm({ naming, busy, inputRef }: { naming: LayoutNaming; busy: boolean; inputRef: React.RefObject<HTMLInputElement | null> }) {
+  const id = useId();
+  const title = naming.operation === "saveAs" ? "새 이름으로 저장" : "이름 바꾸기";
+  const rule = naming.operation === "saveAs"
+    ? "지금 배치를 복제합니다 · 1~20자 · Enter 저장 · Esc 취소"
+    : "1~20자 · Enter 저장 · Esc 취소";
+  const describedBy = naming.error ? `${id}-error ${id}-rule` : `${id}-rule`;
+
+  return (
+    <form
+      className="ws-namer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void layoutMenu.submitName();
+      }}
+    >
+      <div className="ws-namer-label">{title}</div>
+      <div className="ws-namer-row">
+        <input
+          ref={inputRef}
+          type="text"
+          className="ws-name-input"
+          aria-label="레이아웃 이름"
+          value={naming.value}
+          disabled={busy}
+          autoFocus
+          aria-invalid={naming.error !== null}
+          aria-describedby={describedBy}
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => layoutMenu.changeName(event.target.value)}
+        />
+        <button type="submit" className="ws-act ws-act-primary" disabled={busy}>저장</button>
+      </div>
+      {naming.error && <div id={`${id}-error`} role="alert" className="ws-namer-err">{naming.error}</div>}
+      <div id={`${id}-rule`} className="ws-namer-rule">{rule}</div>
+    </form>
+  );
+}

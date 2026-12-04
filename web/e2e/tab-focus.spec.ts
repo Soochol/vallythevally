@@ -5,7 +5,7 @@ import { openOrderWindow, ordersOn, tradingApi, win } from "./order-window";
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-const arrange = (page: Page) => page.getByRole("button", { name: "배치", exact: true });
+const layoutTrigger = (page: Page) => page.getByRole("button", { name: /^레이아웃:/ });
 const focusOnBody = (page: Page) => page.evaluate(() => document.activeElement === document.body);
 
 function seed(scenario: Scenario) {
@@ -45,7 +45,7 @@ test("초점이 없으면 Tab을 눌러도 어디에도 초점이 생기지 않�
 
 test("위 막대와 상태 줄에서도 Tab은 초점을 옮기지 않는다", async ({ page }) => {
   await open(page);
-  await keepsFocus(page, arrange(page));
+  await keepsFocus(page, layoutTrigger(page));
   await keepsFocus(page, page.locator("footer.status-bar").locator("button:not(:disabled), a[href]").first());
 });
 
@@ -61,7 +61,7 @@ test("주문 수량 칸에서 Tab을 눌러도 수량 칸에 남고 값은 그�
 
 test("작업 화면에서는 막고 종목 검색 안에서는 Tab이 동작한다", async ({ page }) => {
   await open(page);
-  await keepsFocus(page, arrange(page));
+  await keepsFocus(page, layoutTrigger(page));
   await page.getByRole("button", { name: "종목·지표·명령 찾기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
