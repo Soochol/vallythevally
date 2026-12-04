@@ -46,11 +46,11 @@ for (const history of ["loaded", "older"] as const) {
       const x = box.width * 0.7;
       expect(Math.abs(x - handle.x)).toBeGreaterThan(20);
       await page.mouse.move(box.x + x, box.y + handle.y);
-      if (clone) await page.keyboard.down("Alt");
+      if (clone) await page.keyboard.down("Control");
       await page.mouse.down();
       await page.mouse.move(box.x + x, box.y + handle.y + 70, { steps: 12 });
       await page.mouse.up();
-      if (clone) await page.keyboard.up("Alt");
+      if (clone) await page.keyboard.up("Control");
       if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("after-body-drag.png") });
       await pollSaved(async () => (await drawings(scenario)).length).toBe(clone ? 2 : 1);
       const moved = async () => (await drawings(scenario)).find((drawing) => clone ? drawing.id !== saved.id : drawing.id === saved.id);

@@ -355,7 +355,7 @@ test("여러 도구: 다른 그룹의 드로잉 셋을 상자로 골라 함께 �
   await cell(page).focus(); await page.keyboard.press("Control+z");
   await pollSaved(count).toBe(3);
 
-  await boxSelect([0.2, 0.1], [0.72, 0.62]);
+  await boxSelect([0.72, 0.62], [0.2, 0.1]);
   await cell(page).focus(); await page.keyboard.press("Delete");
   await pollSaved(count).toBe(0);
   await page.keyboard.press("Control+z");

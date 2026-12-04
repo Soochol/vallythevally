@@ -40,6 +40,8 @@ async function refresh(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
+const DEFAULT_MA_ROWS = 4;
+
 for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표" : "데스크톱 재무지표", () => {
   test.use({ ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}) });
 
@@ -55,12 +57,12 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }
     await page.keyboard.press("Escape");
     await page.mouse.move(2, 2);
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await expect(page.locator("[data-indicator-row]").filter({ hasText: "DPS" })).toContainText("연간 전용");
     await choosePeriod(page, phone, "일");
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(1);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(1 + DEFAULT_MA_ROWS);
     await choosePeriod(page, phone, "분기");
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await choosePeriod(page, phone, "연");
     const annualDialog = await openAdd(page);
     for (const label of LABELS) {
@@ -68,7 +70,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }
     await page.keyboard.press("Escape");
     await page.mouse.move(2, 2);
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value < 0))).toBe(true);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value === 0))).toBe(true);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("financial-panels.png") });
@@ -108,7 +110,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }).toBe(false);
     const before: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
     await page.reload();
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ }).getByRole("button", { name: /보이기/ })).toHaveCount(1);
     const after: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
     expect(firstChart(after).chartSettings).toEqual(firstChart(before).chartSettings);
