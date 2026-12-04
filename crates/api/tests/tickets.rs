@@ -287,3 +287,41 @@ async fn the_health_route_needs_no_session_and_reports_only_the_wiring() {
     let health: serde_json::Value = stranger.get(&format!("{}/internal/v1/health", harness.base)).await.json().await.unwrap();
     assert_eq!(health, serde_json::json!({ "gatewayScheduler": false, "cells": 2 }));
 }
+
+#[tokio::test]
+async fn server_mode_answers_public_without_a_session() {
+    let harness = Harness::start().await;
+    let mut stranger = harness.browser();
+    let response = stranger.get(&format!("{}/api/server-mode", harness.base)).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({ "mode": "public" }));
+    let wrong_method = stranger.post("/api/server-mode", "{}").await;
+    assert_eq!(wrong_method.status(), 405);
+}
+
+#[tokio::test]
+async fn browser_session_start_route_completes_google_and_naver_login() {
+    let harness = Harness::start().await;
+    for provider in ["google", "naver"] {
+        harness.idp.set_subject(&format!("session-{provider}-subject"));
+        let mut browser = harness.browser();
+        let start = browser.get(&format!("{}/v1/session/{provider}/start", harness.base)).await;
+        assert_eq!(start.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
+        let authorize = common::location(&start);
+        assert_eq!(authorize.path(), format!("/{provider}/authorize"));
+        let login_cookie = browser.set_cookies.iter().find(|line| line.starts_with("tikk_login_")).unwrap().clone();
+        assert!(login_cookie.contains("HttpOnly") && login_cookie.contains("SameSite=Lax") && login_cookie.contains("Path=/"));
+        let idp = browser.get(authorize.as_str()).await;
+        let callback = common::location(&idp);
+        assert_eq!(callback.path(), format!("/v1/auth/{provider}/callback"));
+        let done = browser.get(callback.as_str()).await;
+        assert_eq!(common::location(&done).as_str(), format!("{}/", harness.base));
+        assert!(!browser.cookies.keys().any(|name| name.starts_with("tikk_login_")));
+        assert!(browser.cookies.contains_key("tikk_session"));
+        let view: SessionView = session(&mut browser).await.json().await.unwrap();
+        assert_eq!(view.provider, LoginProvider::parse(provider).unwrap());
+        assert_eq!(view.created_at, common::START_SECS);
+    }
+}

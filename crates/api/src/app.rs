@@ -87,7 +87,9 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
     });
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
+        .route("/api/server-mode", get(server_mode))
         .route("/v1/auth/{provider}/start", get(start_login))
+        .route("/v1/session/{provider}/start", get(start_login))
         .route("/v1/auth/{provider}/callback", get(callback))
         .route("/v1/session", get(current_session))
         .route("/v1/session/logout", post(logout))
@@ -149,6 +151,10 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
         response.headers_mut().insert(RETRY_AFTER, value);
     }
     response
+}
+
+async fn server_mode() -> Json<server::public::ServerMode> {
+    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public })
 }
 
 async fn health(State(state): Shared) -> Response {

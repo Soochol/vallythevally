@@ -106,3 +106,32 @@ async fn operator_key_reads_are_limited_per_account_and_say_when_to_ask_again() 
     }
     assert_eq!(alice.get(&quotes).await.status(), 429);
 }
+
+#[tokio::test]
+async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_status_stays_protected() {
+    let dir = tempfile::Builder::new().prefix("api-server-mode-reads").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let header = Header::new(DataKind::Symbols, KstDate::parse_yyyymmdd(DAY).unwrap(), 1, 1, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(dir.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+    let operator = server::shared_reads::ScreenerStore::open(&dir.path().join("operator.duckdb")).unwrap();
+    let screener_copy = dir.path().join("screener-copy.duckdb");
+    operator.export_copy(&screener_copy).unwrap();
+    let config = ReadsConfig { shared_dir: dir.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(screener_copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(dir.path()).await;
+    let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
+
+    let mut stranger = harness.browser();
+    let mode = stranger.get(&format!("{}/api/server-mode", harness.base)).await;
+    assert_eq!(mode.status(), 200);
+    assert_eq!(mode.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
+    let body: serde_json::Value = mode.json().await.unwrap();
+    assert_eq!(body, serde_json::json!({ "mode": "public" }));
+    assert_eq!(stranger.get(&format!("{}/api/screener/status", harness.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 401);
+
+    let mut alice = harness.login("google", "alice").await;
+    let signed_in_mode = alice.get(&format!("{}/api/server-mode", harness.base)).await;
+    assert_eq!(signed_in_mode.status(), 200);
+    assert_eq!(signed_in_mode.json::<serde_json::Value>().await.unwrap(), serde_json::json!({ "mode": "public" }));
+    assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 200);
+}

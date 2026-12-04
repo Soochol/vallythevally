@@ -18,10 +18,10 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 로그인(Google/Naver)·세션 | `/api/account`, `/api/account/login`·`logout`·`refresh` | `/v1/auth/{provider}/start`·`callback`, `/v1/session`, `/v1/session/logout` (`crates/api/src/app.rs`), 웹 `web/src/public-mode/session.ts`, `features/landing/useLoginStart.ts` | 연결됨 |
+| 로그인(Google/Naver)·세션 | `/api/account`, `/api/account/login`·`logout`·`refresh` | `/v1/auth/{provider}/start`·`callback`, `/v1/session/{provider}/start`, `/v1/session`, `/v1/session/logout` (`crates/api/src/app.rs`), 웹 `web/src/public-mode/session.ts`, `features/landing/useLoginStart.ts` | 연결됨 |
 | 계정 삭제 | `/api/account/delete` | `DELETE /v1/account` (`app.rs`) | 연결됨 (웹 호출처 확인 필요) |
 | 최초 동기화·로컬 교체 | `/api/account/initial-sync`, `replace-local`, `sync` | 해당 없음(계정이 곧 문서 저장소, 동기화 개념 없음) | 운영자·해당 없음 |
-| 서버 모드 판별 | `/api/server-mode`, `/api/public-usage` | 해당 없음 | 운영자·해당 없음 |
+| 서버 모드 판별 | `/api/server-mode`, `/api/public-usage` | `GET /api/server-mode` (`crates/api/src/app.rs`, 비인증 `{"mode":"public"}`), `/api/public-usage`는 운영자 전용 | 연결됨 |
 | 감사 기록 | (없음) | `/v1/audit`, `/internal/v1/audit` | 연결됨 (신규) |
 | 입장권 | (없음) | `POST /v1/tickets`, `/v1/device-key`, `/v1/ticket-key` | 연결됨 (신규) |
 
@@ -243,7 +243,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 스크립트 도움(LLM) 호출과 사용량 한도
 
 ### F. 운영자 전용·해당 없음(채울 필요 없음)
-- `/api/system/*`(키움 키·재시작·시장 출처), `/api/collector/*`, 스크리너 업데이트, 히트맵 테마 CLI, `/api/account/*` 동기화 계열, `/api/server-mode`, `/api/public-usage`
+- `/api/system/*`(키움 키·재시작·시장 출처), `/api/collector/*`, 스크리너 업데이트, 히트맵 테마 CLI, `/api/account/*` 동기화 계열, `/api/public-usage`
 
 ## 집계(대략)
 
