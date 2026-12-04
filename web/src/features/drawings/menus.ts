@@ -27,6 +27,7 @@ import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../replay-core/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../trades/tape";
+import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 
 export interface TickReplayMenuContext {
   readonly days: ReadonlySet<string>;
@@ -129,12 +130,38 @@ function jumpItems(surface: DrawingSurface): MenuItem[] {
   }];
 }
 
-function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickReplayMenuContext | null): MenuItem[] {
+function chartItems(
+  surface: DrawingSurface,
+  at: ScreenPoint,
+  tickReplay: TickReplayMenuContext | null,
+  onOpenWatchPicker?: () => void,
+): MenuItem[] {
   const view = surface.host.view(); const point = surface.pointAt(at);
   if (!view || !point) return [];
   const keys = currentActionKeys();
   const toast = useSelectionStore.getState().showToast;
-  const watchlist = activeWatchlist(useWatchlistStore.getState().lists, useUiStore.getState().prefs.activeWatchlistId);
+  const lists = useWatchlistStore.getState().lists;
+  const watchlist = activeWatchlist(lists, useUiStore.getState().prefs.activeWatchlistId);
+  const openGroupPicker = watchlist.groups.length > 1 && onOpenWatchPicker !== undefined;
+  const watchAction: MenuItem = openGroupPicker
+    ? {
+      kind: "action",
+      label: "관심종목에 넣기",
+      icon: createElement(PlusIcon),
+      hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
+      keepOpen: true,
+      onSelect: onOpenWatchPicker,
+    }
+    : {
+      kind: "action",
+      label: "관심종목에 넣기",
+      icon: createElement(PlusIcon),
+      disabled: watchlist.symbols.includes(view.symbol),
+      onSelect: () => {
+        useWatchlistStore.getState().add(watchlist.id, view.symbol);
+        toast(`${watchlist.name}에 넣었습니다`);
+      },
+    };
   const barTime = surface.barTimeAt(at);
   const timeActions: MenuItem[] = [
     ...pastViewItems(surface, view.period, barTime),
@@ -144,7 +171,7 @@ function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickRe
   return [
     { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
     { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
-    { kind: "action", label: "관심종목에 넣기", icon: createElement(PlusIcon), disabled: watchlist.symbols.includes(view.symbol), onSelect: () => { useWatchlistStore.getState().add(watchlist.id, view.symbol); toast(`${watchlist.name}에 넣었습니다`); } },
+    watchAction,
     ...(timeActions.length > 0 ? [{ kind: "separator" as const }, { kind: "heading" as const, label: "시점 · 복기" }, ...timeActions] : []),
     { kind: "separator" },
     { kind: "heading", label: "이미지" },
@@ -160,6 +187,7 @@ export function drawingMenu(
   more = false,
   toggleMore: () => void = () => {},
   tickReplay: TickReplayMenuContext | null = null,
+  onOpenWatchPicker?: () => void,
 ): MenuItem[] {
   const session = useDrawingSession.getState(); const prefs = useUiStore.getState().prefs.drawing;
   const selected = surface.selected();
@@ -170,7 +198,7 @@ export function drawingMenu(
     const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
     const removable = here.filter((d) => !d.locked && !prefs.lockAll);
     const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
-    const chartSection = at ? chartItems(surface, at, tickReplay) : [];
+    const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
     const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
     const drawingSection: MenuItem[] = showDrawings ? [
       ...(chartSection.length > 0 ? [{ kind: "separator" as const }] : []),

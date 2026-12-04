@@ -11,7 +11,7 @@ const METRICS = {
 describe("watchVirtual", () => {
   test("1,000종목 목록에서 렌더 여유와 lease 범위를 분리해 기본 lease는 보이는 줄만 잡는다", () => {
     const symbols = Array.from({ length: 1000 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 640 }, 8);
 
     expect(plan.slices[0]!.start).toBe(0);
@@ -29,7 +29,7 @@ describe("watchVirtual", () => {
 
   test("중간 스크롤 위치에서 lease 여유 0은 렌더 범위의 진부분집합이고 보이는 줄만 포함한다", () => {
     const symbols = Array.from({ length: 200 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const viewport = { ...METRICS, top: 10 * WATCH_DEFAULT_ROW_HEIGHT, height: 10 * WATCH_DEFAULT_ROW_HEIGHT };
     const plan = planWatchVirtual(sections, false, [], viewport, 8, 0);
 
@@ -42,7 +42,7 @@ describe("watchVirtual", () => {
 
   test("가상화 문턱 이하 목록에서도 lease는 화면에 보이는 줄만 잡는다", () => {
     const symbols = Array.from({ length: 40 }, (_, i) => String(100_000 + i));
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchVirtual(sections, false, [], { ...METRICS, top: 0, height: 10 * WATCH_DEFAULT_ROW_HEIGHT }, 8, 0);
 
     expect(plan.slices[0]!.start).toBe(0);

@@ -130,7 +130,7 @@ describe("planWatchColumns", () => {
 describe("planWatchFlow", () => {
   test("열 우선으로 열당 K칸씩 채우고 24번째 종목을 2열 첫 줄에 배치한다", () => {
     const symbols = makeCodes(60);
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchFlow({
       sections,
       grouped: false,
@@ -149,11 +149,11 @@ describe("planWatchFlow", () => {
     expect(plan.pages[0]!.columns[2]).toHaveLength(14);
     expect(plan.pages[0]!.columns[3]).toHaveLength(0);
 
-    expect(plan.coord(rowKey({ code: symbols[0]!, groupId: null }))).toEqual({ page: 0, col: 0, row: 0 });
-    expect(plan.coord(rowKey({ code: symbols[22]!, groupId: null }))).toEqual({ page: 0, col: 0, row: 22 });
-    expect(plan.coord(rowKey({ code: symbols[23]!, groupId: null }))).toEqual({ page: 0, col: 1, row: 0 });
-    expect(plan.coord(rowKey({ code: symbols[46]!, groupId: null }))).toEqual({ page: 0, col: 2, row: 0 });
-    expect(plan.coord(rowKey({ code: "999999", groupId: null }))).toBeNull();
+    expect(plan.coord(rowKey({ code: symbols[0]!, groupId: "g0" }))).toEqual({ page: 0, col: 0, row: 0 });
+    expect(plan.coord(rowKey({ code: symbols[22]!, groupId: "g0" }))).toEqual({ page: 0, col: 0, row: 22 });
+    expect(plan.coord(rowKey({ code: symbols[23]!, groupId: "g0" }))).toEqual({ page: 0, col: 1, row: 0 });
+    expect(plan.coord(rowKey({ code: symbols[46]!, groupId: "g0" }))).toEqual({ page: 0, col: 2, row: 0 });
+    expect(plan.coord(rowKey({ code: "999999", groupId: "g0" }))).toBeNull();
   });
 
   test("그룹 머리가 열 맨 아래에 홀로 남으면 빈 칸으로 밀고 다음 열 맨 위에 첫 종목과 함께 둔다", () => {
@@ -164,7 +164,6 @@ describe("planWatchFlow", () => {
       { group: { id: "g1", name: "첫째", symbols: g1 }, symbols: g1 },
       { group: { id: "g2", name: "둘째", symbols: g2 }, symbols: g2 },
       { group: { id: "g3", name: "셋째", symbols: g3 }, symbols: g3 },
-      { group: null, symbols: [] },
     ];
     const plan = planWatchFlow({
       sections,
@@ -193,7 +192,6 @@ describe("planWatchFlow", () => {
     const sections: WatchSection[] = [
       { group: { id: "g1", name: "첫째", symbols: g1 }, symbols: g1 },
       { group: { id: "g2", name: "둘째", symbols: g2 }, symbols: g2 },
-      { group: null, symbols: [] },
     ];
     const plan = planWatchFlow({
       sections,
@@ -214,7 +212,7 @@ describe("planWatchFlow", () => {
 
   test("페이지 가상화는 보이는 페이지 앞뒤 1페이지만 렌더하고 lease는 보이는 페이지 종목만 잡는다", () => {
     const symbols = makeCodes(300);
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const pageH = 10 * 32;
     const planPage0 = planWatchFlow({
       sections,
@@ -246,7 +244,7 @@ describe("planWatchFlow", () => {
 
   test("한 화면 종목이 lease 상한 120을 넘으면 앞쪽 120개만 lease하고 나머지는 overflow로 분리한다", () => {
     const symbols = makeCodes(140);
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchFlow({
       sections,
       grouped: false,
@@ -275,7 +273,7 @@ describe("planWatchFlow", () => {
 
   test("좌우 방향 이동은 같은 높이 옆 열로 이동하고 끝 열에서는 멈추며 짧은 열은 마지막 줄에 맞춘다", () => {
     const symbols = makeCodes(50);
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchFlow({
       sections,
       grouped: false,
@@ -286,20 +284,20 @@ describe("planWatchFlow", () => {
       scrollTop: 0,
     });
 
-    const row4Col0 = rowKey({ code: symbols[4]!, groupId: null });
-    expect(flowAdjacentRow(plan, row4Col0, { axis: "col", delta: 1 })).toEqual({ code: symbols[27]!, groupId: null });
+    const row4Col0 = rowKey({ code: symbols[4]!, groupId: "g0" });
+    expect(flowAdjacentRow(plan, row4Col0, { axis: "col", delta: 1 })).toEqual({ code: symbols[27]!, groupId: "g0" });
     expect(flowAdjacentRow(plan, row4Col0, { axis: "col", delta: -1 })).toBeNull();
 
-    const row10Col1 = rowKey({ code: symbols[23 + 10]!, groupId: null });
-    expect(flowAdjacentRow(plan, row10Col1, { axis: "col", delta: 1 })).toEqual({ code: symbols[49]!, groupId: null });
+    const row10Col1 = rowKey({ code: symbols[23 + 10]!, groupId: "g0" });
+    expect(flowAdjacentRow(plan, row10Col1, { axis: "col", delta: 1 })).toEqual({ code: symbols[49]!, groupId: "g0" });
 
-    const lastColRow = rowKey({ code: symbols[49]!, groupId: null });
+    const lastColRow = rowKey({ code: symbols[49]!, groupId: "g0" });
     expect(flowAdjacentRow(plan, lastColRow, { axis: "col", delta: 1 })).toBeNull();
   });
 
   test("페이지 단위 이동은 다음·이전 페이지의 같은 열과 높이를 고른다", () => {
     const symbols = makeCodes(100);
-    const sections: WatchSection[] = [{ group: null, symbols }];
+    const sections: WatchSection[] = [{ group: { id: "g0", name: "기본", symbols }, symbols }];
     const plan = planWatchFlow({
       sections,
       grouped: false,
@@ -310,12 +308,12 @@ describe("planWatchFlow", () => {
       scrollTop: 0,
     });
 
-    const p0c1r3 = rowKey({ code: symbols[13]!, groupId: null });
-    expect(flowAdjacentRow(plan, p0c1r3, { axis: "page", delta: 1 })).toEqual({ code: symbols[33]!, groupId: null });
-    expect(flowAdjacentRow(plan, p0c1r3, { axis: "page", delta: -1 })).toEqual({ code: symbols[0]!, groupId: null });
+    const p0c1r3 = rowKey({ code: symbols[13]!, groupId: "g0" });
+    expect(flowAdjacentRow(plan, p0c1r3, { axis: "page", delta: 1 })).toEqual({ code: symbols[33]!, groupId: "g0" });
+    expect(flowAdjacentRow(plan, p0c1r3, { axis: "page", delta: -1 })).toEqual({ code: symbols[0]!, groupId: "g0" });
 
-    const p1c1r3 = rowKey({ code: symbols[33]!, groupId: null });
-    expect(flowAdjacentRow(plan, p1c1r3, { axis: "page", delta: -1 })).toEqual({ code: symbols[13]!, groupId: null });
+    const p1c1r3 = rowKey({ code: symbols[33]!, groupId: "g0" });
+    expect(flowAdjacentRow(plan, p1c1r3, { axis: "page", delta: -1 })).toEqual({ code: symbols[13]!, groupId: "g0" });
   });
 
   test("열 빈 바닥 드롭 대상은 그 열의 마지막 그룹이고 빈 열이면 앞선 열의 마지막 그룹을 고른다", () => {
@@ -324,7 +322,6 @@ describe("planWatchFlow", () => {
     const sections: WatchSection[] = [
       { group: { id: "g1", name: "반도체", symbols: g1 }, symbols: g1 },
       { group: { id: "g2", name: "2차전지", symbols: g2 }, symbols: g2 },
-      { group: null, symbols: [] },
     ];
     const plan = planWatchFlow({
       sections,
@@ -339,6 +336,6 @@ describe("planWatchFlow", () => {
     expect(flowColumnTailGroupId(plan, 0, 0, sections, true)).toBe("g1");
     expect(flowColumnTailGroupId(plan, 0, 1, sections, true)).toBe("g2");
     expect(flowColumnTailGroupId(plan, 0, 2, sections, true)).toBe("g2");
-    expect(flowColumnTailGroupId(plan, 0, 0, sections, false)).toBeNull();
+    expect(flowColumnTailGroupId(plan, 0, 0, [sections[0]!], false)).toBe("g1");
   });
 });

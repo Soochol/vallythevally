@@ -66,7 +66,7 @@ test("목록 셋, 목록마다의 순서, 고른 열이 새로고침 뒤에도 �
     await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 빈 목록");
     await expect(panel(page).getByText("빈 목록에 종목이 없습니다")).toBeVisible();
     await openListMenu(page);
-    await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본2", "반도체2", "빈 목록0"]);
+    await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본2", "반도체2", "빈 목록0", "1열", "2열", "3열", "4열", "자동"]);
     await expect(menu(page).getByRole("menuitemcheckbox", { checked: true })).toHaveText(["현재가", "거래량"]);
     await page.keyboard.press("Escape");
     await expect(panel(page).locator('div[aria-hidden="true"]').filter({ hasText: /^종목/ }).locator("span")).toHaveText(["종목", "현재가", "거래량"]);
@@ -99,7 +99,7 @@ test("마지막 목록은 지울 수 없고, 지운 목록 대신 이웃 목록�
   await page.getByRole("dialog").getByRole("button", { name: "목록 지우기", exact: true }).click();
   await expect(listButton(page)).toHaveAccessibleName("관심종목 목록: 기본");
   await openListMenu(page);
-  await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본0"]);
+  await expect(menu(page).getByRole("menuitemradio")).toHaveText(["기본0", "1열", "2열", "3열", "4열", "자동"]);
 });
 
 test("이름이 겹치면 만들지 않고 까닭을 보인다", async ({ page }) => {

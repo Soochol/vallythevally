@@ -4,6 +4,7 @@ import { Icon, DRAWING_ICONS, CheckIcon, CopyIcon, MoreIcon, CloseIcon, GripIcon
 import { useQueryClient } from "@tanstack/react-query";
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bookReplayAvailable, useBookReplayAccess, useBookReplayDays } from "../../api/bookReplay";
+import { useSymbolInfo } from "../../api/queries";
 import { drawingColor } from "../../chart/drawings/DrawingLayer";
 import { ColorPicker } from "../color/ColorPicker";
 import { surfaceFor } from "../../chart/drawings/DrawingSurface";
@@ -18,6 +19,7 @@ import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { Menu } from "../menu/Menu";
+import { WatchGroupPickerMenu } from "../watch/WatchGroupPickerMenu";
 import { DashInput, WidthInput } from "./StyleFields";
 import { drawingMenu, type TickReplayMenuContext } from "./menus";
 import { DrawingDetails, DrawingTextEditor } from "./DrawingDetails";
@@ -32,11 +34,17 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const cell = useDrawingSession((s) => cellDrawing(s, cellId)); const sync = drawingSync(useQueryClient(), layoutReceipt); useDrawingVersion(sync);
   const hideAll = useUiStore((s) => s.prefs.drawing.hideAll);
+  const activeWatchlistId = useUiStore((s) => s.prefs.activeWatchlistId);
   const root = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  const [watchPickerOpen, setWatchPickerOpen] = useState(false);
   const surface = surfaceFor(cellId);
   useDrawingTargets(surface);
   const view = surface?.host.view() ?? null;
+  const symbolInfo = useSymbolInfo(view?.symbol ?? null).data;
+  useEffect(() => {
+    if (cell.popup === null) setWatchPickerOpen(false);
+  }, [cell.popup]);
   const visibleSelected = surface
     ? surface.selected().filter((d) => !cell.hiddenIds.includes(d.id) && surface.resolveDrawing(d).kind === "shown")
     : [];
@@ -72,9 +80,46 @@ export function DrawingOverlay({ cellId }: { cellId: WindowId }) {
     <FavoritesQuickBar cellId={cellId} />
     <ObjectTree cellId={cellId} />
     {cell.selected.length > 0 && cell.editor?.kind !== "text" && <FloatingBar cellId={cellId} />}
-    {cell.popup && <Menu label="드로잉 메뉴" root={root} items={drawingMenu(surface, cell.popup.id === null, cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null, more, () => setMore((open) => !open), tickReplayMenu)}
-      className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s" style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
-      onClose={(restore) => { setMore(false); useDrawingSession.getState().patchCell(cellId, { popup: null }); if (restore) surface.focus(); }} />}
+    {cell.popup && (watchPickerOpen && view ? (
+      <WatchGroupPickerMenu
+        key="chart-watch-picker"
+        code={view.symbol}
+        name={symbolInfo?.name ?? view.symbol}
+        label={`${symbolInfo?.name ?? view.symbol} 관심종목에 넣기`}
+        initialListId={activeWatchlistId}
+        root={root}
+        style={{ left: cell.popup.x, top: cell.popup.y }}
+        onBack={() => setWatchPickerOpen(false)}
+        onClose={(restore) => {
+          setWatchPickerOpen(false);
+          setMore(false);
+          useDrawingSession.getState().patchCell(cellId, { popup: null });
+          if (restore) surface.focus();
+        }}
+      />
+    ) : (
+      <Menu
+        label="드로잉 메뉴"
+        root={root}
+        items={drawingMenu(
+          surface,
+          cell.popup.id === null,
+          cell.popup.fromChart ? { x: cell.popup.x, y: cell.popup.y } : null,
+          more,
+          () => setMore((open) => !open),
+          tickReplayMenu,
+          () => setWatchPickerOpen(true),
+        )}
+        className="fixed max-h-[min(600px,85vh)] overflow-y-auto text-s"
+        style={{ left: cell.popup.x, top: cell.popup.y, minWidth: 220 }}
+        onClose={(restore) => {
+          setWatchPickerOpen(false);
+          setMore(false);
+          useDrawingSession.getState().patchCell(cellId, { popup: null });
+          if (restore) surface.focus();
+        }}
+      />
+    ))}
     {cell.editor?.kind === "text" && !editorHidden && <DrawingTextEditor cellId={cellId} editor={cell.editor} />}
   </div>;
 }

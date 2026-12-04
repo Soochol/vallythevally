@@ -153,8 +153,9 @@ test("빈 관심종목과 목록 영역에 외부 종목을 드롭하면 목록�
 
   const saved = useWatchlistStore.getState().lists[0]!;
   expect(saved.symbols).toEqual(["035420", "000660"]);
-  expect(saved.groups).toHaveLength(1);
-  expect(saved.groups[0]!.symbols).toEqual(["000660"]);
+  expect(saved.groups).toHaveLength(2);
+  expect(saved.groups[0]!.symbols).toEqual(["035420"]);
+  expect(saved.groups[1]!.symbols).toEqual(["000660"]);
   expect(screen.getByRole("textbox", { name: "그룹 이름" })).toBeTruthy();
 });
 
@@ -163,7 +164,10 @@ test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추
     id: "L",
     name: "기본",
     symbols: ["005930"],
-    groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930"] },
+      { id: "g2", name: "2차전지", symbols: [] },
+    ],
   });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
 

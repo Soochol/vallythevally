@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
 import { cell, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
 
@@ -50,6 +51,41 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
 
   await openChartMenu(page, 0.4, 0.6);
   await expect(chartMenu(page)).not.toContainText(/드로잉/);
+});
+
+test("활성 관심종목에 그룹이 2개 이상이면 차트 우클릭 관심종목에 넣기가 그룹 피커를 연다", async ({ scenario, page }) => {
+  scenario.documents.saveWatchlists({
+    revision: 100,
+    lists: [
+      {
+        id: "base",
+        name: "기본",
+        symbols: ["000660"],
+        groups: [
+          { id: "g1", name: "반도체", symbols: ["000660"] },
+          { id: "g2", name: "AI", symbols: [] },
+        ],
+      },
+    ],
+  });
+  await open(page);
+  await openChartMenu(page, 0.4, 0.5);
+  await chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+  const picker = page.getByRole("menu", { name: /관심종목에 넣기$/ });
+  await expect(picker).toBeVisible();
+  await expect(picker.getByText("그룹 없음")).toHaveCount(0);
+  await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["반도체", ["000660"]],
+    ["AI", ["005930"]],
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+
+  await openChartMenu(page, 0.4, 0.5);
+  const watchItem = chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ });
+  await expect(watchItem).toBeEnabled();
+  await expect(watchItem).toContainText("AI");
 });
 
 test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 다시 누르면 단축키를 적은 세로 목록을 연다", async ({ scenario, page }, info) => {
@@ -120,7 +156,13 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
 });
 
-test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ page }, info) => {
+test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ scenario, page }, info) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, { chartSettings: { ...DEFAULT_CHART_SETTINGS, indicators: [], panels: [] } }),
+  });
   await open(page);
   await openAdd(page);
   await page.keyboard.type("이평 9");

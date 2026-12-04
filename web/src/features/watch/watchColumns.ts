@@ -32,7 +32,7 @@ export interface ColumnPlan {
 }
 
 export type FlowCell =
-  | { readonly kind: "head"; readonly groupId: string | null; readonly sectionIndex: number }
+  | { readonly kind: "head"; readonly groupId: string; readonly sectionIndex: number }
   | { readonly kind: "row"; readonly ref: WatchRowRef; readonly index: number; readonly sectionIndex: number }
   | { readonly kind: "spacer" };
 
@@ -164,16 +164,15 @@ function buildFlowItems(
 
   for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
     const section = sections[sectionIndex]!;
-    const groupId = section.group?.id ?? null;
+    const groupId = section.group.id;
     if (!grouped) {
       for (let index = 0; index < section.symbols.length; index++) {
         items.push({ kind: "row", ref: { code: section.symbols[index]!, groupId }, index, sectionIndex });
       }
       continue;
     }
-    if (groupId === null && section.symbols.length === 0) continue;
     items.push({ kind: "head", groupId, sectionIndex });
-    if (groupId !== null && hidden.has(groupId)) continue;
+    if (hidden.has(groupId)) continue;
     for (let index = 0; index < section.symbols.length; index++) {
       items.push({ kind: "row", ref: { code: section.symbols[index]!, groupId }, index, sectionIndex });
     }
@@ -341,8 +340,8 @@ export function flowColumnTailGroupId(
   colIndex: number,
   sections: readonly WatchSection[],
   grouped: boolean,
-): string | null {
-  if (!grouped) return null;
+): string {
+  if (!grouped) return sections[0]!.group.id;
   for (let p = pageIndex; p >= 0; p--) {
     const page = plan.pages[p];
     if (!page) continue;
@@ -356,9 +355,5 @@ export function flowColumnTailGroupId(
       }
     }
   }
-  for (let i = sections.length - 1; i >= 0; i--) {
-    const section = sections[i]!;
-    if (section.group !== null) return section.group.id;
-  }
-  return null;
+  return sections[sections.length - 1]!.group.id;
 }

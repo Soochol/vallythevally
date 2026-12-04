@@ -4,14 +4,15 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import {
+  applyWatchPackToList,
   createWatchGroupWithSymbol,
   removeSymbolFromWatchlist,
   sendSymbolsToNewWatchGroup,
   sendSymbolsToNewWatchlist,
   sendSymbolsToWatchGroup,
   toggleWatchGroup,
-  toggleWatchUngrouped,
 } from "./membershipActions";
+import { THEME_WATCH_PACKS } from "./packs";
 
 beforeEach(() => {
   useSelectionStore.setState({ toast: null });
@@ -19,7 +20,7 @@ beforeEach(() => {
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 
-test("그룹 토글은 스토어 상태로 추가·중복 유지·마지막 소속 해제 시 그룹 없음 유지를 처리하고 no-op이면 알리지 않는다", () => {
+test("그룹 토글은 스토어 상태로 추가·중복 유지·마지막 소속 해제 시 목록 제거를 처리하고 no-op이면 알리지 않는다", () => {
   useWatchlistStore.getState().load([{
     id: FIRST_WATCHLIST_ID,
     name: "기본",
@@ -40,26 +41,23 @@ test("그룹 토글은 스토어 상태로 추가·중복 유지·마지막 소�
   expect(useSelectionStore.getState().toast?.text).toBe("반도체에서 뺐습니다: 삼성전자");
 
   toggleWatchGroup(FIRST_WATCHLIST_ID, "g2", "005930", "삼성전자");
-  expect(useSelectionStore.getState().toast?.text).toBe("AI에서 뺐습니다 (그룹 없음에 유지): 삼성전자");
-  expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual(["005930"]);
+  expect(useSelectionStore.getState().toast?.text).toBe("관심종목에서 뺐습니다: 삼성전자");
+  expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
 });
 
-test("그룹 없음 토글·새 그룹 추가·완전 제거가 목록을 갱신한다", () => {
-  toggleWatchUngrouped(FIRST_WATCHLIST_ID, "000660", "SK하이닉스");
-  expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual(["000660"]);
-  toggleWatchUngrouped(FIRST_WATCHLIST_ID, "000660", "SK하이닉스");
-  expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
-
+test("새 그룹 추가·완전 제거·스타터 팩 적용이 목록을 갱신한다", () => {
   expect(createWatchGroupWithSymbol(FIRST_WATCHLIST_ID, "주도주", "005930", "삼성전자")).toBe(true);
-  expect(useWatchlistStore.getState().lists[0]?.groups[0]).toMatchObject({ name: "주도주", symbols: ["005930"] });
-
-  useSelectionStore.setState({ toast: null });
-  toggleWatchUngrouped(FIRST_WATCHLIST_ID, "005930", "삼성전자");
-  expect(useSelectionStore.getState().toast).toBeNull();
+  expect(useWatchlistStore.getState().lists[0]?.groups[1]).toMatchObject({ name: "주도주", symbols: ["005930"] });
 
   removeSymbolFromWatchlist(FIRST_WATCHLIST_ID, "005930", "삼성전자");
   expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);
-  expect(useWatchlistStore.getState().lists[0]?.groups[0]?.symbols).toEqual([]);
+  expect(useWatchlistStore.getState().lists[0]?.groups.every((g) => g.symbols.length === 0)).toBe(true);
+
+  useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
+  const semi = THEME_WATCH_PACKS[0]!;
+  applyWatchPackToList(FIRST_WATCHLIST_ID, semi);
+  expect(useWatchlistStore.getState().lists[0]?.groups).toMatchObject([{ name: semi.name, symbols: [...semi.codes] }]);
+  expect(useSelectionStore.getState().toast?.undo).toBeDefined();
 });
 
 test("일괄 그룹 보내기와 새 그룹 보내기는 입력 중복을 제거하고 정확한 건수를 알린다", () => {
