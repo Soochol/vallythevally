@@ -18,7 +18,6 @@ interface SeriesLoadState {
   readonly loading: boolean;
   readonly pages: LoadedPages | null;
   readonly error: string | null;
-  readonly fetchedAt: number | null;
 }
 
 export interface SeriesRuntime {
@@ -35,7 +34,6 @@ export interface IntradayFeedResult {
   readonly allFailed: boolean;
   readonly firstError: string | null;
   readonly priorDayLabel: string | null;
-  readonly fetchedAt: number | null;
   readonly liveConnected: boolean;
   readonly paused: boolean;
   togglePaused(): void;
@@ -61,7 +59,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   const [loads, setLoads] = useState<Partial<Record<IndexSeries, SeriesLoadState>>>({});
   const [retrySeq, setRetrySeq] = useState<Partial<Record<IndexSeries, number>>>({});
   const [quotes, setQuotes] = useState<Partial<Record<IndexSeries, Quote>>>({});
-  const [quoteReceivedAt, setQuoteReceivedAt] = useState<number | null>(null);
   const [skeletonReady, setSkeletonReady] = useState(false);
 
   const connection = useRealtimeStore((s) => s.connection);
@@ -100,20 +97,18 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
           loading: true,
           pages: prev[id]?.pages ?? null,
           error: null,
-          fetchedAt: prev[id]?.fetchedAt ?? null,
         },
       }));
 
       void Promise.all([
         fetchBarsPage({ symbol, venue: null, period: "1m", limit: 500 }, controller.signal),
-        fetchBarsPage({ symbol, venue: null, period: "D", limit: 10 }, controller.signal).catch(() => null),
+        fetchBarsPage({ symbol, venue: null, period: "D", limit: 10 }, controller.signal),
       ]).then(
         ([minute, daily]) => {
           if (controller.signal.aborted) return;
-          const now = Date.now();
           setLoads((prev) => ({
             ...prev,
-            [id]: { loading: false, pages: { minute, daily }, error: null, fetchedAt: now },
+            [id]: { loading: false, pages: { minute, daily }, error: null },
           }));
         },
         (error: unknown) => {
@@ -124,7 +119,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
               loading: false,
               pages: prev[id]?.pages ?? null,
               error: errorText(error),
-              fetchedAt: prev[id]?.fetchedAt ?? null,
             },
           }));
         },
@@ -142,9 +136,8 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     let rafId = 0;
     const flush = () => {
       rafId = 0;
-      let changed = false;
-      let latestAt = 0;
       setQuotes((prev) => {
+        let changed = false;
         const next: Partial<Record<IndexSeries, Quote>> = { ...prev };
         for (const id of availableSelected) {
           const sym = INDEX_SERIES_META[id].symbol;
@@ -153,12 +146,10 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
           if (q && q !== prev[id]) {
             next[id] = q;
             changed = true;
-            latestAt = Date.now();
           }
         }
         return changed ? next : prev;
       });
-      if (latestAt > 0) setQuoteReceivedAt(latestAt);
     };
 
     const scheduleFlush = () => {
@@ -237,15 +228,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     return maxDay < todayObs ? formatMonthDay(maxDay) : null;
   }, [availableSelected, series, serverTimeOrigin]);
 
-  const fetchedAt = useMemo(() => {
-    let latest: number | null = quoteReceivedAt;
-    for (const id of availableSelected) {
-      const at = loads[id]?.fetchedAt ?? null;
-      if (at !== null && (latest === null || at > latest)) latest = at;
-    }
-    return latest;
-  }, [availableSelected, loads, quoteReceivedAt]);
-
   const retrySeries = useCallback((id: IndexSeries) => {
     setRetrySeq((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
   }, []);
@@ -271,7 +253,6 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     allFailed,
     firstError,
     priorDayLabel,
-    fetchedAt,
     liveConnected,
     paused,
     togglePaused,

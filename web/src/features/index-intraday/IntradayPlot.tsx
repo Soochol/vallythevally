@@ -154,7 +154,6 @@ export function IntradayPlot({
 
   const xTicks = computeTimeTicks(timeDomain, plotWidth);
   const yTicks = computeYTicks(yDomain);
-  const zeroY = yOf(0);
 
   const placedTags = placeEndTags(
     entries.map((entry) => ({ id: entry.id, targetY: yOf(entry.data.lastPct) })),
@@ -309,18 +308,6 @@ export function IntradayPlot({
             </g>
           );
         })}
-
-        {zeroY >= plotTop && zeroY <= plotBottom && (
-          <line
-            x1={plotLeft}
-            x2={plotRight}
-            y1={zeroY}
-            y2={zeroY}
-            stroke="var(--line-strong)"
-            strokeWidth={1}
-            strokeDasharray="4 3"
-          />
-        )}
 
         {entries.map((entry) => {
           const meta = INDEX_SERIES_META[entry.id];

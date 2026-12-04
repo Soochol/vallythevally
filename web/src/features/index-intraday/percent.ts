@@ -56,27 +56,24 @@ export function pickBaseClose(
   }
   let priorDay = Number.NEGATIVE_INFINITY;
   let priorClose: number | null = null;
-  let sameDayOpen: number | null = null;
   for (const bar of dailyBars) {
     const barDay = kstDay(bar.t);
     if (barDay < day && barDay > priorDay && bar.c > 0) {
       priorDay = barDay;
       priorClose = bar.c;
-    } else if (barDay === day && bar.o > 0) {
-      sameDayOpen = bar.o;
     }
   }
-  return priorClose ?? sameDayOpen;
+  return priorClose;
 }
 
-function collectMinuteBars(minutePage: BarsPage): Bar[] {
-  const combined: Bar[] = [...minutePage.bars];
-  if (minutePage.current !== null) {
+function collectBars(page: BarsPage): Bar[] {
+  const combined: Bar[] = [...page.bars];
+  if (page.current !== null) {
     const last = combined.at(-1);
-    if (last && last.t === minutePage.current.t) {
-      combined[combined.length - 1] = minutePage.current;
+    if (last && last.t === page.current.t) {
+      combined[combined.length - 1] = page.current;
     } else {
-      combined.push(minutePage.current);
+      combined.push(page.current);
     }
   }
   return combined;
@@ -87,7 +84,7 @@ export function buildIntradaySeries(
   dailyPage: BarsPage | null,
   quote?: Quote | null,
 ): SeriesIntradayData | null {
-  const minuteBars = minutePage ? collectMinuteBars(minutePage) : [];
+  const minuteBars = minutePage ? collectBars(minutePage) : [];
   let targetDay = Number.NEGATIVE_INFINITY;
   for (const bar of minuteBars) {
     const d = kstDay(bar.t);
@@ -101,9 +98,8 @@ export function buildIntradaySeries(
   if (!Number.isFinite(targetDay)) return null;
 
   const dayBars = minuteBars.filter((bar) => kstDay(bar.t) === targetDay);
-  const dailyBars = dailyPage ? collectMinuteBars(dailyPage) : [];
-  const baseFromDailyOrQuote = pickBaseClose(dailyBars, targetDay, hasUsableQuote ? quote : null);
-  const base = baseFromDailyOrQuote ?? (dayBars[0] && dayBars[0].o > 0 ? dayBars[0].o : null);
+  const dailyBars = dailyPage ? collectBars(dailyPage) : [];
+  const base = pickBaseClose(dailyBars, targetDay, hasUsableQuote ? quote : null);
   if (base === null || base <= 0) return null;
 
   const byMinute = new Map<number, number>();
