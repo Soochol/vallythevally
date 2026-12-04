@@ -71,6 +71,7 @@ test("연동 색이 켜진 스크리너 창은 그 색의 차트로 결과를 �
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
+  useLayoutStore.getState().setLink(CELL, null, CELL);
   useLayoutStore.getState().setLink(screener, "a", CELL);
   await openResult(query, "000660", screener);
   expect(cell().symbol).toBe("005930");
@@ -84,6 +85,7 @@ test("연동이 꺼진 스크리너 창에서 이 칸에 열기는 활성 칸 �
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   const screener = useLayoutStore.getState().layout.windows.find((w) => w.kind === "screener")!.id;
+  useLayoutStore.getState().setLink(screener, null, CELL);
   await openResult(query, "000660", screener);
   expect(cell().symbol).toBe("005930");
   await openResultInCell(query, "000660", screener);

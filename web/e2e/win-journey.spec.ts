@@ -235,21 +235,21 @@ test("지표 창은 활성 칸의 더하기 목록을 보이고 칸을 바꾸면
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^지표/ }).click();
   const panel = page.getByRole("region", { name: "지표", exact: true });
   await expect(panel).toBeVisible();
-  const movingAverage = panel.getByRole("option", { name: "이동평균", exact: true });
+  const rsiOption = panel.getByRole("option", { name: "RSI", exact: true });
   await head(page, "cell-0").click({ position: { x: 60, y: 17 } });
-  await expect(movingAverage).toHaveAttribute("aria-selected", "false");
-  await panel.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 9");
+  await expect(rsiOption).toHaveAttribute("aria-selected", "false");
+  await panel.getByRole("combobox", { name: "지표·비교 찾기" }).fill("rsi 14");
   await panel.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
   await expect(panel.getByRole("combobox", { name: "지표·비교 찾기" })).toHaveValue("");
   const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
   if (await fold.count()) await fold.first().click();
-  await cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" }).hover();
-  await expect(cell(page).getByRole("button", { name: "이동평균 단순 9 설정 열기", exact: true })).toBeVisible();
-  await expect(movingAverage).toHaveAttribute("aria-selected", "true");
+  await cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" }).hover();
+  await expect(cell(page).getByRole("button", { name: "RSI 14 설정 열기", exact: true })).toBeVisible();
+  await expect(rsiOption).toHaveAttribute("aria-selected", "true");
   await head(page, "cell-1").click({ position: { x: 60, y: 17 } });
-  await expect(movingAverage).toHaveAttribute("aria-selected", "false");
+  await expect(rsiOption).toHaveAttribute("aria-selected", "false");
   await head(page, "cell-0").click({ position: { x: 60, y: 17 } });
-  await expect(movingAverage).toHaveAttribute("aria-selected", "true");
+  await expect(rsiOption).toHaveAttribute("aria-selected", "true");
 });
 
 test("끄는 중 저장 실패에도 배치를 지키고 다시 시도로 마지막 배치를 저장한다", async ({ page, scenario }) => {

@@ -7,7 +7,7 @@ const NONE = { indicators: [] };
 test("입력이 비면 모든 지표 종류를 켜고 끄는 줄로 보이고 가격 위 지표가 먼저 온다", () => {
   const rows = addRows(DEFAULT_CHART_SETTINGS, "");
   expect(rows.every((row) => row.kind === "switch")).toBe(true);
-  expect(rows[0]).toMatchObject({ group: PRICE_GROUP, candidate: { kind: "ma" }, count: 0 });
+  expect(rows[0]).toMatchObject({ group: PRICE_GROUP, candidate: { kind: "ma" }, count: 4 });
   expect(rows.find((row) => row.candidate.kind === "volume")).toMatchObject({ group: BELOW_GROUP, count: 1 });
 });
 

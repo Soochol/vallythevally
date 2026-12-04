@@ -30,7 +30,7 @@ beforeEach(() => {
   toasts = [];
   receipt = createLayoutReceipt();
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
-  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, lastLayoutId: DEFAULT_LAYOUT.id, recentSymbols: ["IDX:001"] }, { phone: 1 });
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, lastLayoutId: DEFAULT_LAYOUT.id, recentSymbols: ["005930"] }, { phone: 1 });
   useWatchlistStore.getState().load([{ ...FIRST, symbols: ["005930"] }]);
   autosave = startAutosave({
     put: async (path, json, { keepalive }) => {
@@ -50,7 +50,7 @@ afterEach(() => {
 
 test("복원한 값을 싣기만 하면 아무것도 보내지 않는다", async () => {
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
-  useUiStore.getState().pushRecent("IDX:001"); // 첫 칸의 종목은 이미 맨 앞이다
+  useUiStore.getState().pushRecent("005930");
   useLayoutStore.getState().setPeriod(CELL, "D");
   await vi.advanceTimersByTimeAsync(10_000);
   expect(puts).toEqual([]);
@@ -69,7 +69,7 @@ test("칸을 바꾸면 1초 뒤 레이아웃을 통째로 보내고 저장됨이
     id: DEFAULT_LAYOUT.id,
     name: DEFAULT_LAYOUT.name,
     sync: DEFAULT_LAYOUT.sync,
-    windows: [{ ...CHART, venue: null, period: "W", chartSettings: { ...chartWindows(DEFAULT_LAYOUT)[0]!.chartSettings, style: "line" } }, ...OTHER_WINDOWS],
+    windows: [{ ...CHART, venue: "combined", period: "W", chartSettings: { ...chartWindows(DEFAULT_LAYOUT)[0]!.chartSettings, style: "line" } }, ...OTHER_WINDOWS],
     placement: { v: 1, dock: null, canvas: null },
     revision: expect.any(Number),
   });
@@ -248,7 +248,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
         phone: 1,
         lastLayoutId: DEFAULT_LAYOUT.id,
         theme: "dark",
-        recentSymbols: ["IDX:001"],
+        recentSymbols: ["005930"],
         activeWatchlistId: null,
         watchColumns: ["price", "changeRate"],
         drawing: DEFAULT_UI_PREFS.drawing,
@@ -393,7 +393,7 @@ test("칸마다 저장돼 있던 거래소는 저장할 때 주식 창에 combin
   const first = chartWindows(DEFAULT_LAYOUT)[0]!;
   const stored = {
     ...DEFAULT_LAYOUT,
-    windows: [{ ...first, symbol: "005930", venue: "nxt" as const }, { ...first, id: "cell-1", symbol: "IDX:001", venue: "krx" as const }, ...OTHER_WINDOWS],
+    windows: [{ ...first, symbol: "005930", venue: "nxt" as const }, { ...first, id: "cell-1", link: null, symbol: "IDX:001", venue: "krx" as const }, ...OTHER_WINDOWS],
     updatedAt: 1,
     revision: 1,
   };

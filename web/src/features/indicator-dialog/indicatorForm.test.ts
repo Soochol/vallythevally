@@ -129,7 +129,15 @@ test("패널 이름은 가격 패널이거나 지표 패널 순서다", () => {
   const style: IndicatorConfig["style"] = { colors: ["ind-2"], width: 1 };
   const withRsi = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "rsi", period: 14, signal: null }, style, id).settings;
   const withMa = addIndicator(withRsi, { kind: "ma", method: "sma", period: 5 }, style, id).settings;
-  expect(withMa.indicators.map((i) => panelLabel(withMa.panels, i.panel))).toEqual(["지표 패널 1", "지표 패널 2", "가격 패널"]);
+  expect(withMa.indicators.map((i) => panelLabel(withMa.panels, i.panel))).toEqual([
+    "지표 패널 1",
+    "가격 패널",
+    "가격 패널",
+    "가격 패널",
+    "가격 패널",
+    "지표 패널 2",
+    "가격 패널",
+  ]);
 });
 
 test("편집은 그 지표의 설정과 모양으로, 추가는 기본값과 자동 색으로 시작한다", () => {
@@ -167,9 +175,9 @@ test("막대 불투명도는 거래량과 수급 막대 스타일에만 담고, 
 });
 
 test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", () => {
-  expect(nextColor(DEFAULT_CHART_SETTINGS.indicators)).toBe("ind-2");
-  const withMa = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "ma", method: "sma", period: 5 }, { colors: ["ind-2"], width: 1 }).settings;
-  expect(nextColor(withMa.indicators)).toBe("ind-3");
+  expect(nextColor(DEFAULT_CHART_SETTINGS.indicators)).toBe("ind-5");
+  const withMa = addIndicator(DEFAULT_CHART_SETTINGS, { kind: "ma", method: "sma", period: 5 }, { colors: ["ind-5"], width: 1 }).settings;
+  expect(nextColor(withMa.indicators)).toBe("ind-6");
 });
 
 test("테마 색은 토큰 그대로, 표에서 고른 색은 HEX 그대로 초안과 저장 색이 된다", () => {

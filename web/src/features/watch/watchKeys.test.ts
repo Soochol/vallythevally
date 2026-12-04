@@ -256,6 +256,7 @@ test("미연결 관심종목의 방향키 이동은 차트 종목이 아니라 �
   const cell = windowId("cell-0");
   const watchlist = windowId("watchlist");
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useLayoutStore.getState().setLink(watchlist, null, cell);
   useLayoutStore.getState().setSymbol(cell, { code: "005930" });
   useSelectionStore.setState({ activeCell: cell });
 

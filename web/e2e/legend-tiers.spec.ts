@@ -31,7 +31,7 @@ function movingAverages(count: number): ChartSettings["indicators"] {
 }
 
 function chartWindow(id: string, settings: Partial<ChartSettings>, period: Period = "D"): LayoutWindow {
-  return { id, kind: "chart", link: null, symbol: "005930", venue: "combined", period, chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, ...settings, indicators: [...DEFAULT_CHART_SETTINGS.indicators, ...(settings.indicators ?? [])] } };
+  return { id, kind: "chart", link: null, symbol: "005930", venue: "combined", period, chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, ...settings, indicators: [...DEFAULT_CHART_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...(settings.indicators ?? [])] } };
 }
 
 type DockNode = object;
@@ -592,7 +592,7 @@ function periodChartSettings(extra: ChartSettings["indicators"], patch: Partial<
     ...DEFAULT_CHART_SETTINGS,
     visibleBars: 40,
     ...patch,
-    indicators: [...DEFAULT_CHART_SETTINGS.indicators, ...extra],
+    indicators: [...DEFAULT_CHART_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...extra],
   };
 }
 

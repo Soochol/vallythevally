@@ -453,7 +453,7 @@ test("창이 상한 50개이면 새 창과 복제는 아무것도 바꾸지 않�
 test("같은 종류 창 더하기는 kind-2 id로 둘째 창을 만들고 그 탭을 고른다", () => {
   state().openWindow("trades");
   expect(state().openWindow("trades")).toBe("trades-2");
-  expect(state().layout.windows.filter((w) => w.kind === "trades")).toEqual([{ id: "trades", link: null, kind: "trades" }, { id: "trades-2", link: null, kind: "trades" }]);
+  expect(state().layout.windows.filter((w) => w.kind === "trades")).toEqual([{ id: "trades", link: "a", kind: "trades" }, { id: "trades-2", link: "a", kind: "trades" }]);
   expect(groupOfWindow(state().layout.placement.dock!.root, windowId("trades-2"))?.active).toBe("trades-2");
   expect(state().openWindow("watchlist")).toBe("watchlist-2");
   expect(state().layout.windows.filter((w) => w.kind === "watchlist")).toHaveLength(2);
@@ -524,10 +524,10 @@ test("창별 상태 setter 셋은 그 종류의 창에만 값을 쓰고 null이�
   state().pinSymbol(windowId("trades"), "005930");
   state().pinSymbol(windowId("order"), "000660");
   expect(find("watchlist-2")).toEqual({ id: "watchlist-2", link: "a", kind: "watchlist", list: "L-반도체" });
-  expect(find("watchlist")).toEqual({ id: "watchlist", link: null, kind: "watchlist" });
-  expect(find("screener")).toEqual({ id: "screener", link: null, kind: "screener", screen: "S-고가" });
-  expect(find("trades")).toEqual({ id: "trades", link: null, kind: "trades", symbol: "005930" });
-  expect(find("order")).toEqual({ id: "order", link: null, kind: "order", venue: "krx", symbol: "000660" });
+  expect(find("watchlist")).toEqual({ id: "watchlist", link: "a", kind: "watchlist" });
+  expect(find("screener")).toEqual({ id: "screener", link: "a", kind: "screener", screen: "S-고가" });
+  expect(find("trades")).toEqual({ id: "trades", link: "a", kind: "trades", symbol: "005930" });
+  expect(find("order")).toEqual({ id: "order", link: "a", kind: "order", venue: "krx", symbol: "000660" });
   const revision = state().revision;
   state().setWindowList(windowId("watchlist-2"), "L-반도체");
   expect(state().revision).toBe(revision);
@@ -535,8 +535,8 @@ test("창별 상태 setter 셋은 그 종류의 창에만 값을 쓰고 null이�
   state().setWindowScreen(windowId("screener"), null);
   state().pinSymbol(windowId("trades"), null);
   expect(find("watchlist-2")).toEqual({ id: "watchlist-2", link: "a", kind: "watchlist" });
-  expect(find("screener")).toEqual({ id: "screener", link: null, kind: "screener" });
-  expect(find("trades")).toEqual({ id: "trades", link: null, kind: "trades" });
+  expect(find("screener")).toEqual({ id: "screener", link: "a", kind: "screener" });
+  expect(find("trades")).toEqual({ id: "trades", link: "a", kind: "trades" });
 });
 
 test("창별 상태 setter는 다른 종류의 창 id와 없는 id에는 아무것도 바꾸지 않고, 고정 종목은 지수를 받지 않는다", () => {
@@ -669,7 +669,9 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   expect(linkedWindowSymbol(state().layout, orderId, windowId("a1"), state().groupSymbols)).toBe("005930");
 
   resetActiveWindow();
-  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), lastUsedLink: null, groupSymbols: {} });
+  const unlinked = structuredClone(DEFAULT_LAYOUT);
+  unlinked.windows = unlinked.windows.map((w) => ({ ...w, link: null }));
+  useLayoutStore.setState({ layout: unlinked, lastUsedLink: null, groupSymbols: {} });
   const fallbackId = state().openWindow("premarket")!;
   expect(state().layout.windows.find((w) => w.id === fallbackId)?.link).toBeNull();
   const senderFallbackId = state().openWindow("ranking")!;
@@ -846,7 +848,7 @@ test("되돌린 호가주문창의 기억은 다시 하기로 새 창이 받을 
 
 test("종목 원천이 없는 그룹에서는 새 추종 창에 고아 연동 색을 부여하지 않고 활성 칸을 따르게 한다", () => {
   const layout = structuredClone(DEFAULT_LAYOUT);
-  layout.windows = layout.windows.map((w) => (w.kind === "chart" ? { ...w, symbol: "005930" } : w));
+  layout.windows = layout.windows.map((w) => (w.kind === "chart" ? { ...w, link: null, symbol: "005930" } : { ...w, link: null }));
   useLayoutStore.setState({ layout, lastUsedLink: null, groupSymbols: {} });
 
   const programId = state().openWindow("program")!;
@@ -1542,14 +1544,14 @@ test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 
   state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
   state().setWindowWatchView(windowId("watchlist"), null);
   expect(state().revision).toBe(initialRevision);
-  expect(find("watchlist")).toEqual({ id: "watchlist", link: null, kind: "watchlist", list: "L-반도체" });
+  expect(find("watchlist")).toEqual({ id: "watchlist", link: "a", kind: "watchlist", list: "L-반도체" });
   expect("view" in find("watchlist")).toBe(false);
 
   state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 4 });
   expect(state().revision).toBe(initialRevision + 1);
   expect(find("watchlist")).toEqual({
     id: "watchlist",
-    link: null,
+    link: "a",
     kind: "watchlist",
     list: "L-반도체",
     view: { arrange: "flow", columns: 4 },
@@ -1562,7 +1564,7 @@ test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 
   state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: "auto" });
   expect(find("watchlist")).toEqual({
     id: "watchlist",
-    link: null,
+    link: "a",
     kind: "watchlist",
     list: "L-반도체",
     view: { arrange: "board", columns: "auto" },
@@ -1571,7 +1573,7 @@ test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 
   state().setWindowWatchView(windowId("watchlist"), { arrange: "board", columns: 1 });
   expect(find("watchlist")).toEqual({
     id: "watchlist",
-    link: null,
+    link: "a",
     kind: "watchlist",
     list: "L-반도체",
     view: { arrange: "board", columns: 1 },
@@ -1583,7 +1585,7 @@ test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 
   expect(find("watchlist")).toMatchObject({ view: { arrange: "board", columns: 1 } });
 
   state().setWindowWatchView(windowId("watchlist"), { arrange: "flow", columns: 1 });
-  expect(find("watchlist")).toEqual({ id: "watchlist", link: null, kind: "watchlist", list: "L-반도체" });
+  expect(find("watchlist")).toEqual({ id: "watchlist", link: "a", kind: "watchlist", list: "L-반도체" });
   expect("view" in find("watchlist")).toBe(false);
 
   const beforeNoop = state().revision;

@@ -226,9 +226,9 @@ export const DEFAULT_LAYOUT: EditableLayout = {
   name: "기본",
   sync: { crosshair: true, scroll: true, crosshairScope: "all" },
   windows: [
-    { id: windowId("cell-0"), link: null, kind: "chart", symbol: "IDX:001", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
-    { id: windowId("watchlist"), link: null, kind: "watchlist" },
-    { id: windowId("screener"), link: null, kind: "screener" },
+    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+    { id: windowId("watchlist"), link: "a", kind: "watchlist" },
+    { id: windowId("screener"), link: "a", kind: "screener" },
   ],
   placement: { v: 1, dock: null, canvas: null },
 };

@@ -8,12 +8,14 @@ import {
   chartWindow,
   type ChartWindowState,
   DEFAULT_LAYOUT,
+  DEFAULT_LINK_COLOR,
   groupSymbolForLink,
   isWindowLocked,
   linkedWindowSymbol,
   seedSymbolForWindow,
   useLayoutStore,
 } from "./layout";
+import { resolveNewWindowLink } from "./layoutLinks";
 
 const state = () => useLayoutStore.getState();
 const room = { area: { w: 1200, h: 720 }, gap: 6 };
@@ -144,4 +146,40 @@ test("groupSymbolForLink는 개별 고정 종목이 아니라 그룹에 실존�
   });
   expect(groupSymbolForLink(state().layout, "b", state().groupSymbols)).toBeNull();
   expect(seedSymbolForWindow(state().layout, windowId("order"), windowId("cell-0"), state().groupSymbols)).toBe("035420");
+});
+
+test("DEFAULT_LAYOUT은 삼성전자(005930)와 연동 색 A로 시작하고, resolveNewWindowLink는 활성 창→lastUsedLink→A 순으로 정한다", () => {
+  expect(DEFAULT_LAYOUT.windows.map((w) => [w.id, w.kind, w.link])).toEqual([
+    ["cell-0", "chart", "a"],
+    ["watchlist", "watchlist", "a"],
+    ["screener", "screener", "a"],
+  ]);
+  expect(chartWindow(DEFAULT_LAYOUT, windowId("cell-0")).symbol).toBe("005930");
+
+  const layout = {
+    ...structuredClone(DEFAULT_LAYOUT),
+    windows: [
+      chart("cell-0", "a", "005930"),
+      chart("cell-1", "c", "000660"),
+      chart("cell-2", null, "035420"),
+    ],
+  };
+  const groupSymbols = { a: "005930", c: "000660" };
+
+  resetActiveWindow();
+  expect(resolveNewWindowLink(layout, "indicators", "c", groupSymbols, windowId("cell-1"))).toBeNull();
+  expect(resolveNewWindowLink(layout, "indicators", "c", groupSymbols, windowId("cell-1"), "c")).toBeNull();
+
+  touchWindow(windowId("cell-1"));
+  expect(resolveNewWindowLink(layout, "trades", "a", groupSymbols, windowId("cell-0"))).toBe("c");
+
+  touchWindow(windowId("cell-2"));
+  expect(resolveNewWindowLink(layout, "trades", "c", groupSymbols, windowId("cell-0"))).toBe("c");
+  expect(resolveNewWindowLink(layout, "trades", null, groupSymbols, windowId("cell-0"))).toBe(DEFAULT_LINK_COLOR);
+  expect(resolveNewWindowLink(layout, "trades", "d", groupSymbols, windowId("cell-0"))).toBeNull();
+  expect(resolveNewWindowLink(layout, "chart", "d", groupSymbols, windowId("cell-0"))).toBe("d");
+
+  resetActiveWindow();
+  expect(resolveNewWindowLink(layout, "trades", "a", groupSymbols, windowId("cell-1"))).toBe("c");
+  expect(resolveNewWindowLink(layout, "trades", null, groupSymbols, null)).toBe("a");
 });

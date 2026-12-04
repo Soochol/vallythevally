@@ -173,7 +173,7 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스�
   await expect(row).toBeVisible();
   await expect(row).not.toHaveAttribute("title");
   const name = row.locator("[data-indicator-edit]").first();
-  const label = (await name.textContent())?.trim() ?? "";
+  const label = (await name.getAttribute("title")) ?? "";
   expect(label).not.toBe("");
   const tip = page.getByRole("tooltip");
 

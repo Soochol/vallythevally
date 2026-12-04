@@ -82,14 +82,14 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
 
   await openAdd(page);
   const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
-  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 9");
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
   await page.keyboard.press("Escape");
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 
   await pickMinute(page, "3분");
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
 
   await openChartSettings(page, "봉 · 선");
   await expect(popover(page).getByRole("button", { name: "분봉에 모두 적용", exact: true })).toBeVisible();
@@ -113,7 +113,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 
   await pickPeriod(page, "일");
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(0);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
   await pollSaved(() => {
@@ -134,12 +134,12 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
 
   await pickMinute(page, "5분");
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
-  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
   await openChartSettings(page, "시간");
   await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "true");
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
@@ -209,7 +209,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await cell(page, 1).click();
   await openAdd(page);
   const addDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
-  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 20");
+  await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).fill("이평 9");
   await addDialog.getByRole("combobox", { name: "지표·비교 찾기" }).press("Enter");
   await page.keyboard.press("Escape");
 
@@ -224,7 +224,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
 
   const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" });
   await expect(toast).toBeVisible();
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
   await pollSaved(() => ({
@@ -242,7 +242,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   });
 
   await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
   await pollSaved(() => ({
     c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
@@ -265,13 +265,13 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 
   await cell(page, 3).click();
   await selectMinute(minuteTrigger(page), { label: "5분" });
   await expect(cell(page, 3)).toHaveAttribute("aria-label", / 5분$/);
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
 });
 
 test("하단 바 모두 적용 버튼 문구는 활성 주기 프로필 6종에 맞춰 바뀐다", async ({ page }) => {
@@ -364,17 +364,17 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(rightPanel.getByRole("tab", { name: /^지표/ })).toHaveAttribute("aria-selected", "true");
 
   const search = rightPanel.getByRole("combobox", { name: "지표·비교 찾기" });
-  await search.fill("이평 20");
+  await search.fill("이평 9");
   await search.press("Enter");
   await search.fill("rsi 7");
   await search.press("Enter");
-  await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
 
-  await cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" }).locator("[data-indicator-edit]").click();
+  await cell(page, 1).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" }).locator("[data-indicator-edit]").click();
   const maDetail = rightPanel.getByRole("region", { name: "이동평균 설정", exact: true });
   await expect(maDetail).toBeVisible();
-  await maDetail.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await maDetail.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
   await maDetail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
   await maDetail.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
   await page.keyboard.press("Escape");
@@ -393,9 +393,10 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(applyAllBtn).toBeVisible();
   await applyAllBtn.click();
 
+  const defaultSpecs = DEFAULT_CHART_SETTINGS.indicators.map((item) => item.spec);
   const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" });
   await expect(toast).toBeVisible();
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
@@ -404,7 +405,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     const c2Settings = savedChart(scenario, "cell-1").chartSettings as ChartSettings;
     const c3Minute = parseChartSettingsBundle(savedChart(scenario, "cell-2").chartSettings, "D").settingsByPeriod?.minute;
     const templateMinute = savedTemplates(scenario).minute;
-    const c2Ma = c2Settings.indicators.find((item) => item.spec.kind === "ma");
+    const c2Ma = c2Settings.indicators.find((item) => item.spec.kind === "ma" && item.spec.period === 9);
     return {
       c1Style: c1Settings.style,
       c2Style: c2Settings.style,
@@ -421,25 +422,25 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     c1Style: "line",
     c2Style: "bar",
     c2Compare: ["035420"],
-    c2MaSpec: { kind: "ma", method: "sma", period: 20 },
+    c2MaSpec: { kind: "ma", method: "sma", period: 9 },
     c2MaStyle: { colors: ["ind-4"], width: 3 },
     c2RsiSpec: { kind: "rsi", period: 7, signal: null },
     c3MinuteStyle: "candle",
     c3MinuteSpecs: [
-      { kind: "volume", maPeriod: null },
-      { kind: "ma", method: "sma", period: 20 },
+      ...defaultSpecs,
+      { kind: "ma", method: "sma", period: 9 },
       { kind: "rsi", period: 7, signal: null },
     ],
     templateStyle: "candle",
     templateSpecs: [
-      { kind: "volume", maPeriod: null },
-      { kind: "ma", method: "sma", period: 20 },
+      ...defaultSpecs,
+      { kind: "ma", method: "sma", period: 9 },
       { kind: "rsi", period: 7, signal: null },
     ],
   });
 
   await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(0);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
@@ -450,7 +451,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     templateMinute: savedTemplates(scenario).minute,
   })).toEqual({
     c2Style: "bar",
-    c2Specs: [{ kind: "volume", maPeriod: null }],
+    c2Specs: defaultSpecs,
     c3MinuteSlot: undefined,
     templateMinute: undefined,
   });
@@ -458,8 +459,8 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await applyAllBtn.click();
   await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.indicators.map((item) => item.spec)).toEqual([
-    { kind: "volume", maPeriod: null },
-    { kind: "ma", method: "sma", period: 20 },
+    ...defaultSpecs,
+    { kind: "ma", method: "sma", period: 9 },
     { kind: "rsi", period: 7, signal: null },
   ]);
 
@@ -467,14 +468,14 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
 
   await cell(page, 3).click();
   await selectMinute(minuteTrigger(page), { label: "5분" });
   await expect(cell(page, 3)).toHaveAttribute("aria-label", / 5분$/);
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" })).toHaveCount(1);
+  await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
   await expect(cell(page, 3).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
   await pollSaved(() => (savedChart(scenario, "cell-2").chartSettings as ChartSettings).style).toBe("candle");
 });

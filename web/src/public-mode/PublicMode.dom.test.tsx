@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import type { KiwoomKeyList } from "../api/generated/KiwoomKeyList";
 import { takeLoginFailure } from "../features/account/loginFailure";
+import { applyDensity, DEFAULT_DENSITY } from "../persist/density";
+import { applyTheme, DEFAULT_THEME } from "../persist/theme";
+import { DEFAULT_UI_PREFS } from "../persist/uiState";
 import { useAccountStore } from "../stores/account";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import { useSelectionStore } from "../stores/selection";
+import { useUiStore } from "../stores/ui";
 import { resetDomAfterEach } from "../test/domSetup";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
@@ -18,6 +22,10 @@ import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 const SESSION = { provider: "google" as const, createdAt: Math.floor(Date.now() / 1000) - 600 };
 
 beforeEach(() => {
+  localStorage.clear();
+  applyTheme(DEFAULT_THEME);
+  applyDensity(DEFAULT_DENSITY);
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   useServerModeStore.setState({ kind: "public" });
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
   useKiwoomLinkStore.setState({ status: null });
@@ -48,7 +56,7 @@ test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 �
   }
 });
 
-test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 단축키 탭으로 열리고 키움 API를 부르지 않는다", async () => {
+test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, keyFileProblem: null } satisfies KiwoomKeyList };
@@ -63,11 +71,42 @@ test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 단�
   );
 
   expect(screen.getByTestId("public-unavailable").textContent).toContain("주문·계좌 연결은 준비 중입니다");
-  expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("tab", { name: "일반" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("false");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();
-  expect(screen.queryByRole("tab", { name: "일반" })).toBeNull();
+  expect(screen.getByRole("region", { name: "화면 스타일과 색상" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "목록 밀도" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "화면 배율" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(api.calls.filter((c) => c.pathname.startsWith("/api/system/kiwoom"))).toEqual([]);
+  expect(api.calls.filter((c) => c.pathname.startsWith("/api/system/"))).toEqual([]);
+  client.clear();
+});
+
+test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 밀도를 변경할 수 있다", () => {
+  const api = stubFetch(({ pathname }) => {
+    if (pathname === "/api/collector/access") return { body: { access: "denied" } };
+    return { body: {} };
+  });
+
+  const { client } = renderWithProviders(<PublicSystemSettings menu={null} />);
+
+  const themeSection = screen.getByRole("region", { name: "화면 스타일과 색상" });
+  fireEvent.click(within(themeSection).getByRole("radio", { name: "소프트 벤토" }));
+  expect(document.documentElement.dataset.style).toBe("bento");
+  expect(document.documentElement.dataset.theme).toBe("dark");
+
+  fireEvent.click(within(themeSection).getByRole("radio", { name: "화이트" }));
+  expect(document.documentElement.dataset.style).toBe("bento");
+  expect(document.documentElement.dataset.theme).toBe("light");
+
+  const densitySection = screen.getByRole("region", { name: "목록 밀도" });
+  const slider = within(densitySection).getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
+  fireEvent.change(slider, { target: { value: "1" } });
+  expect(document.documentElement.dataset.density).toBe("micro");
+  fireEvent.click(within(densitySection).getByRole("button", { name: "기본값" }));
+  expect(document.documentElement.dataset.density).toBe("compact");
+
+  expect(api.calls.filter((c) => c.pathname.startsWith("/api/system/"))).toEqual([]);
   client.clear();
 });
 

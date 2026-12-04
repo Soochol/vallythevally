@@ -192,6 +192,12 @@ export const MAX_COMPARE = 3;
 
 const DEFAULT_VOLUME_ID = "01900000-0000-7000-8000-00000000a001";
 const DEFAULT_VOLUME_PANEL = "01900000-0000-7000-8000-00000000b001";
+const DEFAULT_MA_LINES = [
+  ["01900000-0000-7000-8000-00000000a002", 5, "ind-1"],
+  ["01900000-0000-7000-8000-00000000a003", 20, "ind-2"],
+  ["01900000-0000-7000-8000-00000000a004", 60, "ind-3"],
+  ["01900000-0000-7000-8000-00000000a005", 120, "ind-4"],
+] as const satisfies readonly (readonly [string, number, IndicatorColor])[];
 
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   v: 2,
@@ -200,11 +206,18 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   indicators: [
     {
       id: DEFAULT_VOLUME_ID,
-      spec: { kind: "volume", maPeriod: null },
+      spec: { kind: "volume", maPeriod: 20 },
       panel: DEFAULT_VOLUME_PANEL,
       visible: true,
       style: { colors: ["ind-1"], width: 1 },
     },
+    ...DEFAULT_MA_LINES.map(([id, period, color]): IndicatorConfig => ({
+      id,
+      spec: { kind: "ma", method: "sma", period },
+      panel: "price",
+      visible: true,
+      style: { colors: [color], width: 1 },
+    })),
   ],
   compare: [],
   panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
