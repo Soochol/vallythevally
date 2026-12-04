@@ -157,36 +157,6 @@ test("과거일을 보고 돌아온 실시간 궤적은 끊긴다", async ({ pag
   await expect(kiwoomRow.locator("svg line[stroke-dasharray]")).toHaveCount(1);
 });
 
-test("거래원을 바꾸면 건별 표는 맨 위부터다", async ({ page, scenario }) => {
-  const start = at("09:00:00");
-  const snapshots: FeedBrokers[] = Array.from({ length: 200 }, (_, i) => ({
-    t: start + i * 10,
-    buys: [entry("151", "키움", (i + 1) * 10)],
-    sells: [entry("141", "삼성", (i + 1) * 5)],
-  }));
-  scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", () => ({
-    body: day({ source: "store", live: false, snapshots, cursor: "s:1:200" }),
-  }));
-
-  await openBrokers(page, scenario);
-  await card(page, "키움").click();
-  const detail = window_(page).getByTestId("broker-detail");
-  await expect(detail).toBeVisible();
-  const scroller = detail.locator(".br-det-body");
-  await scroller.evaluate((el) => {
-    el.scrollTop = 1800;
-    el.dispatchEvent(new Event("scroll"));
-  });
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
-
-  await card(page, "삼성").click();
-  await expect(detail).toContainText("삼성");
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
-  await expect(detail.getByTestId("broker-detail-row").first()).toContainText("09:33:10");
-  const renderedCount = await detail.getByTestId("broker-detail-row").count();
-  expect(renderedCount).toBeLessThan(200);
-});
-
 test("숫자 모드는 7건 제한 없이 모든 행을 담고 카드 안에서 아래로 스크롤된다", async ({ page, scenario }) => {
   const start = at("09:00:00");
   const snapshots: FeedBrokers[] = Array.from({ length: 20 }, (_, i) => ({
@@ -213,7 +183,4 @@ test("숫자 모드는 7건 제한 없이 모든 행을 담고 카드 안에서 
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, 600);
   await expect.poll(() => nums.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-
-  await nums.getByTestId("broker-number-row").last().click();
-  await expect(window_(page).getByTestId("broker-detail")).toContainText("키움");
 });

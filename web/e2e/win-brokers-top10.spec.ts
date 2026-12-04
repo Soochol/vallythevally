@@ -97,7 +97,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기·11위 건별 표·새로고침 기억이 동작한다", async ({ page, scenario }) => {
+test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기·새로고침 기억이 동작한다", async ({ page, scenario }) => {
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
   const win = window_(page);
 
@@ -121,14 +121,9 @@ test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기�
   await expect(toggle).toHaveText("상위 10만");
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
-  await card(page, "대신").click();
-  await expect(win.getByTestId("broker-detail")).toContainText("대신");
-
   await toggle.click();
   await expect(win.getByTestId("broker-card")).toHaveCount(10);
   await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
-  await expect(win.getByTestId("broker-detail")).toContainText("대신");
-
   await toggle.click();
   await expect(win.getByTestId("broker-card")).toHaveCount(12);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", boardScope: "all" });

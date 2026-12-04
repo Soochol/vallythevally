@@ -169,20 +169,12 @@ test("한 카드 막대 위의 시각이 모든 카드의 커서와 누적을 �
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+700");
 });
 
-test("카드를 누르면 건별 표가 열린다", async ({ page, scenario }) => {
+test("카드를 눌러도 아무것도 열리지 않는다", async ({ page, scenario }) => {
   await openWithThree(page, scenario);
-  await expect(window_(page).getByTestId("broker-detail")).toHaveCount(0);
-  await card(page, "키움").click();
-  await expect(card(page, "키움")).toHaveAttribute("aria-pressed", "true");
-  await page.mouse.move(5, 5);
-  const rows = window_(page).getByTestId("broker-detail-row");
-  await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText("09:32:00");
-  await expect(rows.nth(0)).toContainText("+300");
-  await expect(rows.nth(0)).toContainText("+700");
-  await expect(rows.nth(2)).toContainText("09:30:00");
   await card(page, "키움").click();
   await expect(window_(page).getByTestId("broker-detail")).toHaveCount(0);
+  await expect(window_(page).getByTestId("broker-detail-row")).toHaveCount(0);
+  await expect(card(page, "키움")).not.toHaveAttribute("aria-pressed", /.*/);
 });
 
 test("거래원 보기는 순매수 순 궤적과 외국계 합계를 보이고 창마다 기억한다", async ({ page, scenario }) => {

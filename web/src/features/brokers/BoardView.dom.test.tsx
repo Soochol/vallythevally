@@ -43,8 +43,6 @@ test("같은 분 구간 안의 포인터 이동은 onCursor를 중복 호출하�
       gaps={[]}
       mode="bars"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={onCursor}
     />,
   );
@@ -104,7 +102,6 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
       events: [{ t: at("09:04:00"), net: -30, cumulative: -30, first: true, gap: false }],
     },
   ];
-  const onSelect = vi.fn();
   render(
     <BoardView
       tracks={TRACKS}
@@ -113,8 +110,6 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={onSelect}
       onCursor={() => {}}
     />,
   );
@@ -130,7 +125,8 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
   expect(cards[2]!.hasAttribute("data-outside")).toBe(true);
 
   fireEvent.click(cards[1]!);
-  expect(onSelect).toHaveBeenCalledWith("181");
+  expect(cards[1]!.tagName).toBe("DIV");
+  expect(cards[1]!.hasAttribute("aria-pressed")).toBe(false);
 });
 
 test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈금과 열 마지막 카드 시간축을 그린다", () => {
@@ -156,8 +152,6 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
       gaps={[]}
       mode="bars"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
@@ -231,8 +225,6 @@ test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
@@ -260,8 +252,6 @@ test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
@@ -289,8 +279,6 @@ test("숫자 모드는 요약 줄·시각/증감 2열 머리와 큰 건 강조�
       gaps={[]}
       mode="numbers"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );

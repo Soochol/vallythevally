@@ -223,9 +223,7 @@ const BrokerCard = memo(function BrokerCard({
   cursor,
   showCursor,
   dimFuture,
-  selected,
   outside = false,
-  onSelect,
   onHoverRatio,
 }: {
   track: BrokerTrack;
@@ -243,9 +241,7 @@ const BrokerCard = memo(function BrokerCard({
   cursor: UnixSeconds | null;
   showCursor: boolean;
   dimFuture: boolean;
-  selected: boolean;
   outside?: boolean;
-  onSelect(code: string): void;
   onHoverRatio(ratio: number | null): void;
 }) {
   const barHeight = mode === "both" ? 52 : 56;
@@ -308,7 +304,7 @@ const BrokerCard = memo(function BrokerCard({
   );
 
   return (
-    <button type="button" className="br-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined} aria-pressed={selected} onClick={() => onSelect(track.code)}>
+    <div className="br-card" data-testid="broker-card" data-broker={track.name} data-outside={outside ? "" : undefined}>
       <div className="br-card-head">
         <span className="br-rank" data-testid="broker-rank" data-top={rank <= 3 ? "" : undefined}>
           {String(rank).padStart(2, "0")}
@@ -366,7 +362,7 @@ const BrokerCard = memo(function BrokerCard({
           <BrokerNumberRows rows={rows} bigThreshold={bigThreshold} />
         </>
       )}
-    </button>
+    </div>
   );
 });
 
@@ -380,8 +376,6 @@ export function BoardView({
   mode,
   cursor,
   dimFuture = false,
-  selected,
-  onSelect,
   onCursor,
 }: {
   tracks: readonly BrokerTrack[];
@@ -393,8 +387,6 @@ export function BoardView({
   mode: BrokerCards;
   cursor: UnixSeconds | null;
   dimFuture?: boolean;
-  selected: string | null;
-  onSelect(code: string): void;
   onCursor(t: UnixSeconds | null): void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -494,8 +486,6 @@ export function BoardView({
             cursor={cursor}
             showCursor={cursorRatio !== null}
             dimFuture={dimFuture}
-            selected={selected === track.code}
-            onSelect={onSelect}
             onHoverRatio={handleHoverRatio}
           />
         ))}
@@ -522,9 +512,7 @@ export function BoardView({
                 cursor={cursor}
                 showCursor={cursorRatio !== null}
                 dimFuture={dimFuture}
-                selected={selected === track.code}
                 outside
-                onSelect={onSelect}
                 onHoverRatio={handleHoverRatio}
               />
             ))}

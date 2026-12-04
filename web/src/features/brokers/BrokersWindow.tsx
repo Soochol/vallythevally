@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -20,7 +20,6 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { pageOfPath } from "../page-rail/pages";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BoardView } from "./BoardView";
-import { DetailTable } from "./DetailTable";
 import { ListView } from "./ListView";
 import { TableView } from "./TableView";
 import { TransferView } from "./TransferView";
@@ -61,7 +60,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const replayAt = replayPointed ? replayCursor.at : null;
 
   const [localCursor, setLocalCursor] = useState<UnixSeconds | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
   const [clockTick, setClockTick] = useState(0);
 
   useEffect(() => {
@@ -122,7 +120,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     !replayInProgress
     && (
       !replayPointed
-      || selected !== null
       || localCursor !== null
       || view === "transfer"
       || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
@@ -151,7 +148,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     () => boardAxis(grid.times, Math.floor(nowMs / 1000)),
     [grid.times, nowMs],
   );
-  const selectedTrack = selected === null ? null : (tracks.find((track) => track.code === selected) ?? null);
   const shownTime = replayInProgress || replayLoading ? null : (effectiveCursor ?? grid.times[grid.times.length - 1] ?? null);
   const shownPrice = replayInProgress || replayLoading
     ? null
@@ -210,10 +206,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     setLocalCursor(null);
     setBrokersBoardScope(id, boardScope === "all" ? "top" : "all");
   };
-
-  const toggleSelected = useCallback((brokerCode: string) => {
-    setSelected((current) => (current === brokerCode ? null : brokerCode));
-  }, []);
 
   const failed = !replayInProgress && !replayLoading && day.failed;
   const retry = day.retry;
@@ -287,11 +279,8 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             mode={cards}
             cursor={displayCursor}
             dimFuture={replayPointed}
-            selected={selected}
-            onSelect={toggleSelected}
             onCursor={setLocalCursor}
           />
-          {selectedTrack !== null && <DetailTable key={selectedTrack.code} track={selectedTrack} bars={bars} cursor={staleDay ? null : syncedCursor} />}
           <div className="br-foot">
             <span><i className="br-swatch" data-kind="buy" />순매수</span>
             <span><i className="br-swatch" data-kind="sell" />순매도</span>
