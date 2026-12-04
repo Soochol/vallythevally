@@ -1,7 +1,11 @@
+pub mod ai;
+mod ai_memory;
+mod ai_pg;
 mod memory;
 mod postgres;
 
 use crate::config::CellPlan;
+use ai::{AiAdmission, AiBudget, AiLimitOverride, AiOpsSummary, AiQuotaKey, AiReserveRequest, AiSpend, AiUsage};
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
@@ -411,6 +415,48 @@ impl Store {
 
     pub async fn heatmap_catalog_versions(&self) -> Result<Vec<CatalogVersionRecord>, sqlx::Error> {
         dispatch!(self.heatmap_catalog_versions())
+    }
+
+    pub async fn ai_quota_key_of(&self, account: AccountId) -> Result<Option<AiQuotaKey>, sqlx::Error> {
+        dispatch!(self.ai_quota_key_of(account))
+    }
+
+    pub async fn ai_set_limits(&self, key: AiQuotaKey, limits: AiLimitOverride, now_ms: i64) -> Result<(), sqlx::Error> {
+        match self {
+            Store::Memory(store) => {
+                store.ai_set_limits(key, limits);
+                Ok(())
+            }
+            Store::Postgres(store) => store.ai_set_limits(key, limits, now_ms).await,
+        }
+    }
+
+    pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
+        dispatch!(self.ai_usage(key, now_ms))
+    }
+
+    pub async fn ai_reserve(&self, request: AiReserveRequest) -> Result<AiAdmission, sqlx::Error> {
+        dispatch!(self.ai_reserve(request))
+    }
+
+    pub async fn ai_settle(&self, reservation: i64, spend: AiSpend, now_ms: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.ai_settle(reservation, spend, now_ms))
+    }
+
+    pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
+        dispatch!(self.ai_budget(now_ms))
+    }
+
+    pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.ai_claim_budget_alert(now_ms, alert_percent, budget_micros))
+    }
+
+    pub async fn ai_expire(&self, now_ms: i64) -> Result<u64, sqlx::Error> {
+        dispatch!(self.ai_expire(now_ms))
+    }
+
+    pub async fn ai_ops_summary(&self, days: u32, now_ms: i64) -> Result<AiOpsSummary, sqlx::Error> {
+        dispatch!(self.ai_ops_summary(days, now_ms))
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

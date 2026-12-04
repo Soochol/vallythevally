@@ -1,3 +1,4 @@
+use super::ai::AiQuotaKey;
 use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
@@ -31,7 +32,7 @@ struct ChangeNotice {
 
 #[derive(Clone)]
 pub struct PgStore {
-    pool: PgPool,
+    pub(super) pool: PgPool,
     changes: broadcast::Sender<ChangeSignal>,
 }
 
@@ -181,10 +182,11 @@ impl PgStore {
             return Ok(AccountSlot::Full);
         }
         let account = AccountId::from_bytes(random_bytes());
-        sqlx::query("INSERT INTO accounts (id, provider, created_at) VALUES ($1, $2, $3)")
+        sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key) VALUES ($1, $2, $3, $4)")
             .bind(account.as_bytes().as_slice())
             .bind(provider.as_str())
             .bind(now)
+            .bind(AiQuotaKey::derive(provider, subject).as_bytes().as_slice())
             .execute(&mut *transaction)
             .await?;
         sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
