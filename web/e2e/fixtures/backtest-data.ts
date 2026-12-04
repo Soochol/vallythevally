@@ -1,17 +1,15 @@
 import type { BacktestDiagnostic } from "../../src/api/generated/BacktestDiagnostic";
+import type { BacktestTraceRequest } from "../../src/api/generated/BacktestTraceRequest";
 import type { BacktestParamSpec } from "../../src/api/generated/BacktestParamSpec";
-import type { BacktestRequest } from "../../src/api/generated/BacktestRequest";
 import type { BacktestResponse } from "../../src/api/generated/BacktestResponse";
 import type { BacktestResult } from "../../src/api/generated/BacktestResult";
 import type { BacktestSpan } from "../../src/api/generated/BacktestSpan";
 import type { BacktestTrace } from "../../src/api/generated/BacktestTrace";
-import type { BacktestTraceRequest } from "../../src/api/generated/BacktestTraceRequest";
 import type { BacktestTrade } from "../../src/api/generated/BacktestTrade";
+import type { BacktestRequest } from "../../src/api/generated/BacktestRequest";
 import type { BacktestVerdict } from "../../src/api/generated/BacktestVerdict";
 import type { Request } from "@playwright/test";
 import type { Scenario } from "./scenario";
-
-export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 
 export function dayOf(index: number): string {
   return new Date(Date.UTC(2025, 0, 2) + index * 86_400_000).toISOString().slice(0, 10);
@@ -117,6 +115,8 @@ export function answer(source: string): BacktestResponse {
   };
   return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
 }
+
+export const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 
 export function verdictAnswer(source: string): BacktestVerdict {
   const done = answer(source);

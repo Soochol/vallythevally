@@ -144,6 +144,8 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
     let message = match class {
         crate::read_limit::ReadClass::Operator => "시세 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
         crate::read_limit::ReadClass::Shared => "공용 자료 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
+        crate::read_limit::ReadClass::Backtest => "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
+        crate::read_limit::ReadClass::BacktestSweep => "민감도 스윕 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
         crate::read_limit::ReadClass::PatternSearch => "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요",
     };
     let body = server::api::ApiError {

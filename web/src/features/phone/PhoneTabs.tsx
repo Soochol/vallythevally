@@ -1,5 +1,9 @@
 import { useNavigate } from "react-router";
 import { useSelectionStore } from "../../stores/selection";
+import { AccountAvatar } from "../account-menu/AccountAvatar";
+import { useAccountMenuView } from "../account-menu/useAccountMenuView";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { systemButtonSentence } from "../system-settings/kiwoomKeys";
 import { ChartIcon, ListIcon, MarketIcon, MoreIcon, SearchIcon } from "../icons";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 
@@ -10,6 +14,8 @@ const MORE_PAGES: readonly PageId[] = ["heatmap", "etf", "journal", "backtest", 
 
 export function PhoneTabs({ page }: { page: PageId }) {
   const navigate = useNavigate();
+  const accountView = useAccountMenuView();
+  const link = useKiwoomLinkStore((s) => s.status);
   const dialogKind = useSelectionStore((s) => s.dialog?.kind ?? null);
   const tab = useSelectionStore((s) => s.phoneTab);
   const { openSearch, openPhoneMore, closeDialog, setPhoneTab } = useSelectionStore.getState();
@@ -70,8 +76,8 @@ export function PhoneTabs({ page }: { page: PageId }) {
         <span className="phone-land:sr-only">검색</span>
       </button>
       <button type="button" className={TAB_CLASS} aria-haspopup="dialog" aria-expanded={moreOpen} aria-current={morePageCurrent ? "page" : undefined} aria-pressed={screenerActive || undefined} onClick={toggleMore}>
-        <MoreIcon size={22} />
-        <span className="phone-land:sr-only">더보기</span>
+        {accountView === null ? <MoreIcon size={22} /> : <AccountAvatar mark={accountView.trigger.mark} dot={accountView.trigger.dot} size={22} />}
+        <span className="phone-land:sr-only">{accountView?.trigger.dot ? `더보기 · ${systemButtonSentence(link)}` : "더보기"}</span>
       </button>
     </nav>
   );

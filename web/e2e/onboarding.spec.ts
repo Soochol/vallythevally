@@ -8,6 +8,7 @@ import type { RegisteredIpInput } from "../src/api/generated/RegisteredIpInput";
 import type { SyncStatus } from "../src/api/generated/SyncStatus";
 import { cell, expect, test, type Scenario } from "./harness";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
+import { openSystemSettings } from "./system-menu";
 
 const LOGIN_MARKER = "vv.login-started";
 const FAKE_KEY: KiwoomKeyInput = { appKey: "FAKEAPPKEYabcdefgh7Z2D", appSecret: "FAKESECRETvalue0123456789xyz" };
@@ -75,7 +76,7 @@ async function finishPrepare(page: Page) {
 }
 
 async function openAccountMenu(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await dialog.getByRole("tab", { name: "계정", exact: true }).click();
   return dialog;

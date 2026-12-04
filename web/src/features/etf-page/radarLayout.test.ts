@@ -259,4 +259,20 @@ describe("radarLayout", () => {
     expect(findNearestRadarItem(layout.items, target.cx + 1, target.cy - 1, 14)?.row.code).toBe(target.row.code);
     expect(findNearestRadarItem(layout.items, -200, -200, 14)).toBeNull();
   });
+
+  it("3,000행에서도 좌표가 유한하고 플롯 안이며 시간이 O(n²)로 늘지 않는다", () => {
+    const base = generateSyntheticRows("buy");
+    const many: EtfAccumulationRow[] = Array.from({ length: 3000 }, (_, index) => {
+      const source = base[index % base.length]!;
+      return { ...source, code: String(200000 + index), name: `확장${index}` };
+    });
+    const startedAt = performance.now();
+    const layout = computeRadarLayout(many, { direction: "buy", width: 800, limit: "all", scale: "log", zoom: "all", brush: null });
+    const elapsed = performance.now() - startedAt;
+
+    expect(layout.items).toHaveLength(3000);
+    expect(layout.dots.every((dot) => Number.isFinite(dot.cx) && Number.isFinite(dot.cy))).toBe(true);
+    expect(layout.dots.every((dot) => dot.cy >= layout.top && dot.cy <= layout.bottom)).toBe(true);
+    expect(elapsed).toBeLessThan(400);
+  });
 });

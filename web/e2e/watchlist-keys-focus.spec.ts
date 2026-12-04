@@ -6,6 +6,7 @@ import { SYNCED } from "./fixtures/scenario";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, runButton, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -49,7 +50,7 @@ test("설정 마법사가 열려 있으면 방향키가 뒤쪽 관심종목을 �
   await page.keyboard.press("ArrowDown");
   await showsSymbol(page, "에코프로");
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("tab", { name: "계정", exact: true }).click();
   await settings.getByRole("button", { name: "셋업 마법사 다시 열기" }).click();

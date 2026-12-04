@@ -10,6 +10,7 @@ import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { SyntheticGateway } from "./fixtures/vault";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -284,7 +285,7 @@ function seedFreshPublicAccount(scenario: Scenario) {
   scenario.reply("/api/book-replay/access", { body: { available: true } });
 }
 
-test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동으로 뜨고 대상을 눌러 끝까지 간다", async ({ page, context, scenario }) => {
+test("문서 없는 신규 계정은 9단계 스포트라이트 투어가 자동으로 뜨고 대상을 눌러 끝까지 간다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   seedFreshPublicAccount(scenario);
   registerPublicMarketFixtures(scenario);
@@ -337,8 +338,13 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
 
   await tour.locator("[data-coach-shield]").click();
   expect(new URL(page.url()).pathname).toBe("/");
-  await expect(tour).toHaveAttribute("data-coach-step", "settings");
+  await expect(tour).toHaveAttribute("data-coach-step", "account");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`8 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "settings");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`9 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();
 
   await tour.locator("[data-coach-shield]").click();
@@ -373,7 +379,7 @@ test("다음·이전·Esc 건너뛰기가 동작하고 새로고침 뒤 다시 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(tour).toHaveCount(0);
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();
@@ -452,7 +458,7 @@ test("히트맵 페이지의 시스템 설정에서 화면 안내 다시 보기�
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();

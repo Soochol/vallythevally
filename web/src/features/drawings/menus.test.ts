@@ -17,7 +17,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 import { attachController } from "../grid/controllers";
 import type { MenuItem } from "../menu/Menu";
-import { drawingMenu } from "./menus";
+import { drawingMenu, emptyAreaMenu } from "./menus";
 
 const jumpCellToDate = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -86,7 +86,6 @@ function makeSurface(input: {
       commitWithUndo: vi.fn(),
     },
     placeHorizontalLine: vi.fn(),
-    fitPriceScale: vi.fn(),
     paste: vi.fn(),
   };
   return stub as unknown as DrawingSurface;
@@ -140,7 +139,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("drawingMenu past-view item", () => {
+describe("emptyAreaMenu past-view item", () => {
   const dailyBars = [barAt("2026-11-05"), barAt("2026-11-06"), barAt("2026-11-09")];
   const minuteBars = [
     barAt("2026-11-06T14:30:00+09:00"),
@@ -150,7 +149,7 @@ describe("drawingMenu past-view item", () => {
 
   test("일봉 과거 봉 우클릭 시 헤더 아래 커서 액션과 시점·복기 그룹이 순서대로 노출되고 클릭 시 jumpCellToDate를 호출한다", () => {
     const target = dailyBars[0]!;
-    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: target.t }), true, { x: 100, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: target.t }), { x: 100, y: 120 });
 
     expect(items[0]?.kind).toBe("heading");
     expect(actionLabel(items[1])).toBe("이 가격에 수평선");
@@ -174,7 +173,7 @@ describe("drawingMenu past-view item", () => {
 
   test.each<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m"])("%s 분봉 과거 봉 우클릭에서도 항목이 활성화되고 클릭 시 jumpCellToDate를 호출한다", (period) => {
     const target = minuteBars[0]!;
-    const items = drawingMenu(makeSurface({ period, bars: minuteBars, barTime: target.t }), true, { x: 100, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period, bars: minuteBars, barTime: target.t }), { x: 100, y: 120 });
     const pastItem = findPastViewItem(items);
 
     expect(pastItem?.label).toBe("이 날로 과거 보기 · 2026-11-06");
@@ -187,13 +186,8 @@ describe("drawingMenu past-view item", () => {
 
   test("분봉에 틱 복기 항목이 함께 있을 때 이 시각부터 틱 복기가 이 날 처음부터보다 위에 배치되고 아래 이미지 구분선이 온다", () => {
     const target = minuteBars[0]!;
-    const items = drawingMenu(
-      makeSurface({ period: "5m", bars: minuteBars, barTime: target.t }),
-      true,
-      { x: 100, y: 120 },
-      false,
-      () => {},
-      { days: new Set(["20261106"]), pending: false },
+    const items = emptyAreaMenu(
+      makeSurface({ period: "5m", bars: minuteBars, barTime: target.t }), { x: 100, y: 120 }, { days: new Set(["20261106"]), pending: false },
     );
 
     expect(items[0]?.kind).toBe("heading");
@@ -211,13 +205,13 @@ describe("drawingMenu past-view item", () => {
   });
 
   test.each<Period>(["W", "M", "Q", "Y"])("%s 주기에서는 항목을 표시하지 않는다", (period) => {
-    const items = drawingMenu(makeSurface({ period, bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period, bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(findPastViewItem(items)).toBeUndefined();
   });
 
   test.each<Period>(["D", "5m"])("%s 오른쪽 빈 여백 우클릭(barTimeAt === null)에서는 시점·복기 그룹 전체를 숨긴다", (period) => {
     const bars = period === "D" ? dailyBars : minuteBars;
-    const items = drawingMenu(makeSurface({ period, bars, barTime: null }), true, { x: 300, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period, bars, barTime: null }), { x: 300, y: 120 });
     expect(findPastViewItem(items)).toBeUndefined();
     expect(headingLabels(items)).not.toContain("시점 · 복기");
     expect(items[0]?.kind).toBe("heading");
@@ -229,7 +223,7 @@ describe("drawingMenu past-view item", () => {
 
   test("일봉 오늘 봉 우클릭 시 항목을 비활성화하고 사유를 표시한다", () => {
     const todayBar = dailyBars[2]!;
-    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: todayBar.t }), true, { x: 200, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: todayBar.t }), { x: 200, y: 120 });
     const pastItem = findPastViewItem(items);
 
     expect(pastItem?.label).toBe("이 날로 과거 보기 · 2026-11-09");
@@ -239,7 +233,7 @@ describe("drawingMenu past-view item", () => {
 
   test("분봉 오늘 날짜의 장중 이전 시각 봉 우클릭 시에도 항목을 비활성화한다", () => {
     const earlierTodayBar = minuteBars[1]!;
-    const items = drawingMenu(makeSurface({ period: "5m", bars: minuteBars, barTime: earlierTodayBar.t }), true, { x: 200, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period: "5m", bars: minuteBars, barTime: earlierTodayBar.t }), { x: 200, y: 120 });
     const pastItem = findPastViewItem(items);
 
     expect(pastItem?.label).toBe("이 날로 과거 보기 · 2026-11-09");
@@ -250,13 +244,13 @@ describe("drawingMenu past-view item", () => {
   test("휴장일 실시간 차트에서 마지막 실시간 거래일 봉(일봉·분봉) 우클릭 시 항목을 비활성화한다", () => {
     vi.setSystemTime(new Date("2026-11-07T12:00:00+09:00"));
     const weekendDaily = [barAt("2026-11-05"), barAt("2026-11-06")];
-    const dailyItem = findPastViewItem(drawingMenu(makeSurface({ period: "D", bars: weekendDaily, barTime: weekendDaily[1]!.t }), true, { x: 200, y: 120 }));
+    const dailyItem = findPastViewItem(emptyAreaMenu(makeSurface({ period: "D", bars: weekendDaily, barTime: weekendDaily[1]!.t }), { x: 200, y: 120 }));
     expect(dailyItem?.label).toBe("이 날로 과거 보기 · 2026-11-06");
     expect(dailyItem?.disabled).toBe(true);
     expect(dailyItem?.disabledReason).toBe("마지막 실시간 봉");
 
     const weekendMinute = [barAt("2026-11-05T15:00:00+09:00"), barAt("2026-11-06T09:30:00+09:00"), barAt("2026-11-06T15:30:00+09:00")];
-    const minuteItem = findPastViewItem(drawingMenu(makeSurface({ period: "5m", bars: weekendMinute, barTime: weekendMinute[1]!.t }), true, { x: 200, y: 120 }));
+    const minuteItem = findPastViewItem(emptyAreaMenu(makeSurface({ period: "5m", bars: weekendMinute, barTime: weekendMinute[1]!.t }), { x: 200, y: 120 }));
     expect(minuteItem?.label).toBe("이 날로 과거 보기 · 2026-11-06");
     expect(minuteItem?.disabled).toBe(true);
     expect(minuteItem?.disabledReason).toBe("마지막 실시간 봉");
@@ -271,7 +265,7 @@ describe("drawingMenu past-view item", () => {
       compareHidden: false,
     });
     const cutBars = [barAt("2026-11-05"), barAt("2026-11-06")];
-    const items = drawingMenu(makeSurface({ period: "D", bars: cutBars, barTime: cutBars[1]!.t }), true, { x: 200, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period: "D", bars: cutBars, barTime: cutBars[1]!.t }), { x: 200, y: 120 });
     const pastItem = findPastViewItem(items);
 
     expect(pastItem?.label).toBe("이 날로 과거 보기 · 2026-11-06");
@@ -281,9 +275,8 @@ describe("drawingMenu past-view item", () => {
 
   test("틱 리플레이가 활성 중이면 과거 보기 메뉴 항목을 숨긴다", () => {
     const target = minuteBars[0]!;
-    const items = drawingMenu(
+    const items = emptyAreaMenu(
       makeSurface({ period: "5m", bars: minuteBars, barTime: target.t, tickReplayActive: true }),
-      true,
       { x: 100, y: 120 },
     );
     expect(findPastViewItem(items)).toBeUndefined();
@@ -294,7 +287,7 @@ describe("drawingMenu past-view item", () => {
       items.find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label === "관심종목에 넣기");
     useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, activeWatchlistId: "L" } }));
     const openPicker = vi.fn();
-    const watchItem = () => findWatchItem(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 }, false, () => {}, null, openPicker));
+    const watchItem = () => findWatchItem(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 }, null, openPicker));
 
     useWatchlistStore.getState().load(
       [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }],
@@ -338,12 +331,12 @@ describe("drawingMenu past-view item", () => {
   });
 });
 
-describe("drawingMenu reorganized groups and diet", () => {
+describe("emptyAreaMenu reorganized groups and diet", () => {
   const dailyBars = [barAt("2026-11-05"), barAt("2026-11-06"), barAt("2026-11-09")];
   const intradayBars = [barAt("2026-11-09T09:00:00+09:00"), barAt("2026-11-09T10:00:00+09:00")];
 
   test("축 자동 맞춤 항목이 메뉴에 표시되지 않는다", () => {
-    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const items = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(actionLabels(items)).not.toContain("축 자동 맞춤");
   });
 
@@ -356,33 +349,33 @@ describe("drawingMenu reorganized groups and diet", () => {
 
     attach(dailyBars[2]!, "D");
     setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
 
     setLayoutCharts([
       { id: CELL, symbol: "005930", period: "D" },
       { id: CELL_1, symbol: "000660", period: "5m" },
     ]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
 
     setLayoutCharts([
       { id: CELL, symbol: "005930", period: "D" },
       { id: CELL_1, symbol: "005930", period: "5m" },
     ]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09");
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09");
 
     attach(dailyBars[2]!, "W");
     setLayoutCharts([
       { id: CELL, symbol: "005930", period: "W" },
       { id: CELL_1, symbol: "005930", period: "D" },
     ]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "W", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("일봉 차트로 이동 · 2026-11-15");
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "W", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("일봉 차트로 이동 · 2026-11-15");
 
     attach(intradayBars[1]!, "60m");
     setLayoutCharts([
       { id: CELL, symbol: "005930", period: "60m" },
       { id: CELL_1, symbol: "005930", period: "5m" },
     ]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "60m", bars: intradayBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09 10:00");
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "60m", bars: intradayBars, barTime: null }), { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09 10:00");
 
     attach(dailyBars[2]!, "D");
     setLayoutCharts([
@@ -390,43 +383,51 @@ describe("drawingMenu reorganized groups and diet", () => {
       { id: CELL_1, symbol: "005930", period: "5m" },
       { id: CELL_2, symbol: "005930", period: "1m" },
     ]);
-    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("짧은 주기 차트로 이동 · 2026-11-09");
+    expect(actionLabels(emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), { x: 100, y: 120 }))).toContain("짧은 주기 차트로 이동 · 2026-11-09");
   });
 
   test("드로잉 0개·숨김/잠금 OFF·클립보드 없음이면 드로잉 블록 전체를 숨기고 조건이 하나라도 켜지면 다시 표시한다", () => {
-    const emptyItems = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const emptyItems = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(headingLabels(emptyItems).some((l) => l.startsWith("드로잉 "))).toBe(false);
     expect(emptyItems.some((item) => item.kind === "check")).toBe(false);
     expect(actionLabels(emptyItems).some((l) => l.includes("모두 지우기"))).toBe(false);
     expect(emptyItems.at(-1)?.kind).toBe("action");
 
-    const withHere = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing()] }), true, { x: 100, y: 120 });
+    const withHere = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing()] }), { x: 100, y: 120 });
     expect(headingLabels(withHere)).toContain("드로잉 1개");
     expect(actionLabels(withHere)).toContain("일봉 드로잉 모두 지우기…");
 
-    const withOtherPeriod = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing({ periods: ["5m"] })] }), true, { x: 100, y: 120 });
+    const withOtherPeriod = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing({ periods: ["5m"] })] }), { x: 100, y: 120 });
     expect(headingLabels(withOtherPeriod)).toContain("드로잉 0개 · 모든 봉 주기 1개");
 
     useUiStore.getState().setDrawingPrefs({ hideAll: true });
-    const withHideAll = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const withHideAll = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(headingLabels(withHideAll)).toContain("드로잉 0개");
 
     useUiStore.getState().setDrawingPrefs({ hideAll: false, lockAll: true });
-    const withLockAll = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const withLockAll = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(headingLabels(withLockAll)).toContain("드로잉 0개");
 
     useUiStore.getState().setDrawingPrefs({ lockAll: false });
     const clip: Clip = { from: "005930", items: [makeDrawing()], pastes: 0 };
     useDrawingSession.setState({ clip });
-    const withClip = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    const withClip = emptyAreaMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), { x: 100, y: 120 });
     expect(headingLabels(withClip)).toContain("드로잉 0개");
     expect(actionLabels(withClip)).toContain("붙여넣기");
   });
 
   test("도형 위 직접 우클릭(empty=false) 메뉴는 기존 항목을 유지한다", () => {
     const drawing = makeDrawing();
-    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null, selected: [drawing] }), false);
+    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null, selected: [drawing] }));
     expect(actionLabels(items)).toEqual(["세부 설정…", "복사", "복제", "글자 고치기…", "잠금", "기본 스타일로", "지우기"]);
     expect(items.some((item) => item.kind === "check" && item.label === "순서·보이는 봉 주기")).toBe(true);
+  });
+
+  test("봉 좌표가 없고 드로잉·클립보드도 없으면 빈 영역 메뉴 항목이 0개다", () => {
+    const surface = makeSurface({ period: "D", bars: dailyBars, barTime: null });
+    (surface as unknown as { pointAt: () => null }).pointAt = () => null;
+    useDrawingSession.setState({ clip: null });
+    expect(emptyAreaMenu(surface, { x: 100, y: 120 })).toEqual([]);
+    expect(emptyAreaMenu(surface, null)).toEqual([]);
   });
 });

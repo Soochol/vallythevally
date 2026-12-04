@@ -6,6 +6,7 @@ export type CoachStepId =
   | "layout"
   | "watchlist"
   | "rail"
+  | "account"
   | "settings";
 
 export type CoachTargetAction = "advance" | "layout-menu" | "open-kiwoom";
@@ -64,6 +65,12 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
     action: "advance",
   },
   {
+    id: "account",
+    title: "테마·단축키·설정은 오른쪽 위 계정 단추로 옮겼습니다",
+    body: "왼쪽 세로 메뉴 아래에 있던 테마 전환, 단축키, 시스템 설정을 이 단추의 메뉴에서 엽니다.",
+    action: "advance",
+  },
+  {
     id: "settings",
     title: "실주문이 필요할 때 증권사 키를 연결하세요",
     body: "시세와 차트는 키 없이 바로 볼 수 있습니다. 주문이나 매매 복기를 쓰고 싶을 때 여기서 증권사 키를 연결하세요.",
@@ -73,6 +80,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
 
 export type CoachTourState =
   | { readonly kind: "idle" }
+  | { readonly kind: "pending-replay" }
   | { readonly kind: "active"; readonly index: number; readonly menuOpen: boolean; readonly origin: CoachOrigin };
 
 export type CoachEffect =
@@ -94,6 +102,8 @@ export interface CoachTransition {
 }
 
 export const IDLE_COACH_STATE: CoachTourState = Object.freeze({ kind: "idle" });
+
+export const PENDING_REPLAY_COACH_STATE: CoachTourState = Object.freeze({ kind: "pending-replay" });
 
 export function startCoachTour(origin: CoachOrigin): CoachTourState {
   return { kind: "active", index: 0, menuOpen: false, origin };

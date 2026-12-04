@@ -9,6 +9,7 @@ import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
+import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -58,6 +59,12 @@ async function latestFeedSub(scenario: Scenario, kind: "book" | "trades", symbol
 }
 
 test.use({ ...PHONE, clockStart: "20261109103000" });
+
+test.beforeEach(({ scenario }) => {
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, {
+    body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
+  });
+});
 
 test("차트 머리는 두 줄이고 호가 시트는 10줄(44px 이상)·10단계 확장·체결 탭·닫힘 시 구독 해지를 지킨다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });

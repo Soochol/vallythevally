@@ -77,7 +77,7 @@ export function collectWatchlistEntries(lists: readonly Watchlist[]): readonly T
         symbols: listSymbols,
       });
     }
-    for (const group of list.groups ?? []) {
+    for (const group of list.groups) {
       const groupSymbols = groupStockSymbols(group.symbols);
       if (groupSymbols.length === 0) continue;
       entries.push({

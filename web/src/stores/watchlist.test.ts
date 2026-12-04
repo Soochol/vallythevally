@@ -27,10 +27,10 @@ test("종목 편집은 그 목록만 바꾸고 편집마다 revision이 는다",
   const s = useWatchlistStore.getState();
   s.create("L2", "둘");
   const g2 = useWatchlistStore.getState().lists[1]!.groups[0]!.id;
-  s.add("L2", "005930");
-  s.add("L2", "000660");
+  s.addAll("L2", ["005930"]);
+  s.addAll("L2", ["000660"]);
   s.moveBy("L2", { code: "000660", groupId: g2 }, -1);
-  s.add("L2", "005930");
+  s.addAll("L2", ["005930"]);
   const after = useWatchlistStore.getState();
   expect(after.lists.map((l) => l.groups[0]!.symbols)).toEqual([[], ["000660", "005930"]]);
   expect(after.revision - s.revision).toBe(4);
@@ -40,7 +40,7 @@ test("종목 편집은 그 목록만 바꾸고 편집마다 revision이 는다",
 test("결과 전체를 한 번에 넣으면 revision은 한 번만 는다", () => {
   const s = useWatchlistStore.getState();
   s.create("L2", "둘");
-  s.add("L2", "000002");
+  s.addAll("L2", ["000002"]);
   const codes = Array.from({ length: 3960 }, (_, i) => String(i).padStart(6, "0"));
   const before = useWatchlistStore.getState().revision;
   useWatchlistStore.getState().addAll("L2", codes);
@@ -326,10 +326,10 @@ test("이미 있거나 그룹이 지워졌으면 편집도 되돌리기도 만�
   const s = useWatchlistStore.getState();
   expect(s.put(FIRST_WATCHLIST_ID, "000660", "g")).toEqual({ outcome: "already", undo: null });
   expect(s.put(FIRST_WATCHLIST_ID, "035420", "gone")).toEqual({ outcome: "missing", undo: null });
-  expect(s.put("nope", "035420", null)).toEqual({ outcome: "missing", undo: null });
+  expect(s.put("nope", "035420", "g")).toEqual({ outcome: "missing", undo: null });
   expect(useWatchlistStore.getState().revision).toBe(s.revision);
-  const { undo } = s.put(FIRST_WATCHLIST_ID, "035420", null);
-  s.add(FIRST_WATCHLIST_ID, "000001");
+  const { undo } = s.put(FIRST_WATCHLIST_ID, "035420", "g");
+  s.addAll(FIRST_WATCHLIST_ID, ["000001"]);
   expect(undo!.available()).toBe(false);
 });
 
@@ -462,4 +462,18 @@ test("deleteGroupWithUndo와 applyWatchPack은 불변식을 지키며 되돌릴 
   assertGrouped(useWatchlistStore.getState().lists[0]!);
   commit(applied.undo!);
   expect(useWatchlistStore.getState().lists[0]).toEqual(DEFAULT_WATCHLISTS[0]);
+});
+
+test("미분류 종목이 있는 문서를 반복해 load해도 '기타' 그룹 ID가 바뀌지 않는다", () => {
+  const raw = [{ id: "L-loose", name: "옛 문서", symbols: ["005930", "000660"], groups: [{ id: "G-main", name: "기본", symbols: ["005930"] }] }];
+  const s = useWatchlistStore.getState();
+  s.load(raw, 100);
+  const first = useWatchlistStore.getState().lists.find((l) => l.id === "L-loose")!;
+  expect(first.groups.map((g) => g.name)).toEqual(["기본", "기타"]);
+  const looseId = first.groups[1]!.id;
+
+  s.load(raw, 101);
+  const second = useWatchlistStore.getState().lists.find((l) => l.id === "L-loose")!;
+  expect(second.groups[1]!.id).toBe(looseId);
+  expect(second).toBe(first);
 });

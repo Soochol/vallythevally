@@ -6,7 +6,7 @@ import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
-import { SETTINGS, sweepMetrics, tradesOf, columnsOf, traceOf, answer, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
+import { tradesOf, columnsOf, traceOf, answer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 const readCode = (page: Page) => code(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
@@ -1676,4 +1676,28 @@ test("실험 기록은 브라우저 IndexedDB에 요약을 남기고 새로고�
   await history.getByRole("button", { name: "#1 열기" }).click();
   await expectCode(page).toMatch(/param\(60, 10, 180/);
   await expect(page.getByRole("status").filter({ hasText: "자료가 바뀌어 다시 계산했습니다" })).toBeVisible();
+});
+
+const refusalBody = (code: string, message: string, retryAt: number) => ({ error: { code, message, reason: "rate_limited", retryAt, manualActionRequired: false } });
+
+test("실행 한도(429)에 걸리면 서버 문장에 남은 초를 붙여 알리고 한도가 풀리면 다시 계산한다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
+  let refused = true;
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    if (refused) return { status: 429, headers: { "retry-after": "20" }, body: refusalBody("kiwoom_unavailable", "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요", Math.floor(Date.now() / 1000) + 20) };
+    return { body: answer(body.source) };
+  });
+  await page.goto("/backtest");
+  await expect(page.getByRole("alert").filter({ hasText: "백테스트 실행이 너무 잦습니다" })).toContainText(/\d+초 뒤 가능/);
+  refused = false;
+  await writeCode(page, (await readCode(page)).replace("stop_loss(8)", "stop_loss(9)"));
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+});
+
+test("계산 대기열이 가득 차 503이 오면 대기열 문장과 남은 초를 알린다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
+  scenario.on("/api/backtest/run", () => ({ status: 503, body: refusalBody("kiwoom_unavailable", "백테스트 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요", Math.floor(Date.now() / 1000) + 5) }));
+  await page.goto("/backtest");
+  await expect(page.getByRole("alert").filter({ hasText: "백테스트 대기열이 가득 찼습니다" })).toContainText(/\d+초 뒤 가능/);
 });

@@ -43,8 +43,6 @@ test("같은 분 구간 안의 포인터 이동은 onCursor를 중복 호출하�
       gaps={[]}
       mode="bars"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={onCursor}
     />,
   );
@@ -104,7 +102,6 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
       events: [{ t: at("09:04:00"), net: -30, cumulative: -30, first: true, gap: false }],
     },
   ];
-  const onSelect = vi.fn();
   render(
     <BoardView
       tracks={TRACKS}
@@ -113,8 +110,6 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={onSelect}
       onCursor={() => {}}
     />,
   );
@@ -130,7 +125,8 @@ test("overflow가 주어지면 구분선 아래에 data-outside 카드를 붙이
   expect(cards[2]!.hasAttribute("data-outside")).toBe(true);
 
   fireEvent.click(cards[1]!);
-  expect(onSelect).toHaveBeenCalledWith("181");
+  expect(cards[1]!.tagName).toBe("DIV");
+  expect(cards[1]!.hasAttribute("aria-pressed")).toBe(false);
 });
 
 test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈금과 열 마지막 카드 시간축을 그린다", () => {
@@ -156,15 +152,13 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
       gaps={[]}
       mode="bars"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
 
   const grid = container.querySelector(".br-cards") as HTMLElement;
-  expect(grid.getAttribute("data-cols")).toBe("2");
-  expect(grid.style.gridTemplateRows).toBe("repeat(5, auto)");
+  expect(grid.hasAttribute("data-cols")).toBe(false);
+  expect(grid.style.gridTemplateRows).toBe("");
 
   const ranks = screen.getAllByTestId("broker-rank");
   expect(ranks.map((el) => el.textContent)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
@@ -185,15 +179,18 @@ test("막대 모드는 순위 배지·규모 막대·축척 표지·정각 눈�
   expect(screen.getAllByTestId("broker-hour-line")).toHaveLength(50);
 
   const axes = screen.getAllByTestId("broker-time-axis");
-  expect(axes).toHaveLength(2);
-  expect(axes[0]!.textContent).toBe("09:0011:0013:0014:30");
+  expect(axes).toHaveLength(5);
+  expect(axes[0]!.textContent).toBe("09:0014:30");
   const cards = screen.getAllByTestId("broker-card");
-  expect(cards[4]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
-  expect(cards[9]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
-  expect(cards[0]!.querySelector('[data-testid="broker-time-axis"]')).toBeNull();
+  for (const index of [0, 1, 2, 3, 4]) {
+    expect(cards[index]!.querySelector('[data-testid="broker-time-axis"]')).toBeNull();
+  }
+  for (const index of [5, 6, 7, 8, 9]) {
+    expect(cards[index]!.querySelector('[data-testid="broker-time-axis"]')).not.toBeNull();
+  }
 });
 
-test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이고 분봉이 없으면 대시를 보인다", () => {
+test("복합 모드는 건수·추정가를 한 줄에 보이고 최근 건 목록은 없고 분봉이 없으면 대시를 보인다", () => {
   const pair: readonly BrokerTrack[] = [
     {
       code: "151",
@@ -231,26 +228,22 @@ test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
 
-  const rails = screen.getAllByTestId("broker-numbers");
-  expect(rails).toHaveLength(2);
-  expect(rails[0]!.textContent).toContain("건수");
-  expect(rails[0]!.textContent).toContain("추정매수가");
-  expect(rails[0]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("4");
-  expect(rails[0]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,000");
-  const kiwoomRecent = rails[0]!.querySelectorAll('[data-testid="broker-number-row"]');
-  expect(kiwoomRecent).toHaveLength(3);
-  expect(kiwoomRecent[0]!.textContent).toBe("09:04+300");
-  expect(kiwoomRecent[2]!.textContent).toBe("09:02+100");
+  const lines = screen.getAllByTestId("broker-numbers");
+  expect(lines).toHaveLength(2);
+  expect(lines[0]!.getAttribute("data-mode")).toBe("both");
+  expect(lines[0]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("4");
+  expect(lines[0]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,000");
+  expect(lines[0]!.querySelector('[data-testid="broker-est-price"]')!.getAttribute("title")).toBe("추정매수가");
+  expect(screen.queryByTestId("broker-rail-recent")).toBeNull();
+  expect(screen.queryAllByTestId("broker-number-row")).toHaveLength(0);
 
-  expect(rails[1]!.textContent).toContain("추정매도가");
-  expect(rails[1]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("2");
-  expect(rails[1]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,200");
+  expect(lines[1]!.querySelector('[data-testid="broker-est-price"]')!.getAttribute("title")).toBe("추정매도가");
+  expect(lines[1]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("2");
+  expect(lines[1]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,200");
 
   rerender(
     <BoardView
@@ -260,15 +253,13 @@ test("복합 모드는 숫자 레일에 건수·추정가·최근 3건을 보이
       gaps={[]}
       mode="both"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
   expect(screen.getAllByTestId("broker-est-price")[0]!.textContent).toBe("-");
 });
 
-test("숫자 모드는 요약 줄·시각/증감 2열 머리와 큰 건 강조를 그린다", () => {
+test("숫자 모드는 표 머리 없이 시각/증감 2열 목록과 큰 건 강조를 그리고 건수는 title에 둔다", () => {
   const track: BrokerTrack = {
     code: "151",
     name: "키움",
@@ -289,8 +280,6 @@ test("숫자 모드는 요약 줄·시각/증감 2열 머리와 큰 건 강조�
       gaps={[]}
       mode="numbers"
       cursor={null}
-      selected={null}
-      onSelect={() => {}}
       onCursor={() => {}}
     />,
   );
@@ -299,14 +288,10 @@ test("숫자 모드는 요약 줄·시각/증감 2열 머리와 큰 건 강조�
   expect(grid.getAttribute("data-mode")).toBe("numbers");
   expect(grid.style.gridTemplateRows).toBe("");
 
-  const summary = screen.getByTestId("broker-number-summary");
-  expect(summary.textContent).toContain("비중50%");
-  expect(summary.textContent).toContain("건수4");
-  expect(summary.textContent).toContain("마지막 순간+200");
-
-  const head = screen.getByTestId("broker-number-head");
-  expect(head.textContent).toBe("시각증감");
-  expect(head.textContent).not.toContain("누적");
+  expect(screen.queryByTestId("broker-number-summary")).toBeNull();
+  expect(screen.queryByTestId("broker-number-head")).toBeNull();
+  expect(screen.getByTestId("broker-card").getAttribute("title")).toBe("키움 · 4건");
+  expect(screen.getByTestId("broker-magnitude").textContent).toBe("50%");
 
   const rows = screen.getAllByTestId("broker-number-row");
   expect(rows).toHaveLength(4);

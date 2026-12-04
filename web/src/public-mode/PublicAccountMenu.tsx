@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiRequestError } from "../api/http";
 import { DELETE_PHRASE, deleteFailureText, formatSignedInAt } from "../features/account/accountMenu";
 import { PROVIDER_NAME } from "../features/account/provider";
+import { DisplayNameField } from "../features/account-menu/DisplayNameField";
 import { useReturnFocus } from "../features/account/useReturnFocus";
 import { useCommand } from "../features/system-settings/useCommand";
 import { Field } from "../features/ui/Field";
@@ -40,6 +41,7 @@ export function PublicAccountMenu() {
         <dt className="text-text-2">로그인 시각</dt>
         <dd className="max-md:mb-2">{formatSignedInAt(status.signedInAt)}</dd>
       </dl>
+      <DisplayNameField />
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" disabled={command.busy} onClick={() => void command.run(logoutPublic)}>로그아웃</button>
         {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}

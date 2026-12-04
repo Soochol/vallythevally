@@ -29,7 +29,7 @@ export function CoachTourHost({ page }: { readonly page: PageId }) {
   const account = useAccountStore((s) => s.status);
   const wizardOpen = useWizardStore((s) => s.open);
   const state = useCoachStore((s) => s.state);
-  const replayPending = useCoachStore((s) => s.replayPending);
+  const replayPending = state.kind === "pending-replay";
 
   const blocked = dialogOpen || wizardVisible(account, wizardOpen);
 
@@ -44,11 +44,11 @@ export function CoachTourHost({ page }: { readonly page: PageId }) {
   }, [replayPending, desktop, page, blocked]);
 
   useEffect(() => {
-    if (state.kind !== "idle" || replayPending) return;
+    if (state.kind !== "idle") return;
     if (!publicMode || !desktop || page !== "workspace" || !persistReady || blocked) return;
     if (coachStatus !== "pending") return;
     useCoachStore.getState().startAuto();
-  }, [state.kind, replayPending, publicMode, desktop, page, persistReady, blocked, coachStatus]);
+  }, [state.kind, publicMode, desktop, page, persistReady, blocked, coachStatus]);
 
   useEffect(() => {
     if (state.kind === "active" && (!desktop || page !== "workspace")) {

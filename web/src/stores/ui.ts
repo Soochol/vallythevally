@@ -16,6 +16,7 @@ import { activeThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight }
 import type { MinAmountKey } from "../features/trades/tape";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
 import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
+import { normalizeDisplayName } from "../persist/profile";
 import { registerWindowReclaim } from "./windowReclaim";
 
 interface UiStore {
@@ -49,6 +50,7 @@ interface UiStore {
   setTradesMinAmount(key: MinAmountKey): void;
   setKeepDateOnPeriodChange(enabled: boolean): void;
   setCrosshairSync(sync: CrosshairSyncPref): void;
+  setDisplayName(raw: string): void;
 }
 
 const withEntryAt = (entries: OrderEntries, [key, entry]: readonly [string, OrderEntry]): OrderEntries => withOrderEntry(entries, key, entry);
@@ -132,6 +134,10 @@ export const useUiStore = create<UiStore>()((set, get) => {
       edit((p) => (p.keepDateOnPeriodChange === keepDateOnPeriodChange ? p : { ...p, keepDateOnPeriodChange })),
     setCrosshairSync: (crosshairSync) =>
       edit((p) => (p.crosshairSync.enabled === crosshairSync.enabled && p.crosshairSync.scope === crosshairSync.scope ? p : { ...p, crosshairSync })),
+    setDisplayName: (raw) => {
+      const displayName = normalizeDisplayName(raw);
+      edit((p) => (p.profile.displayName === displayName ? p : { ...p, profile: { displayName } }));
+    },
     setVenue: (venue) => edit((p) => (p.venue === venue ? p : { ...p, venue })),
     setDrawingPrefs: (patch) => edit((p) => ({ ...p, drawing: { ...p.drawing, ...patch } })),
     setWatchGroupCollapsed: (id, collapsed, known) =>

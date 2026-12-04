@@ -2,11 +2,11 @@ import { useEffect, useMemo } from "react";
 import { TODAY_REFETCH_MS, useBookReplayDay, useBookReplayLockAvailable } from "../../api/bookReplay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { useBookReplayStore } from "../../stores/bookReplay";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { projectTickReplayBook } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
+import { clearBookReplayPointing } from "./pointScheduler";
 import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
@@ -16,7 +16,7 @@ export { useBookReplayEnabled };
 
 export function disableBookReplay(): void {
   useUiStore.getState().setBookReplay(false);
-  useBookReplayStore.getState().clear();
+  clearBookReplayPointing();
 }
 
 export function useBookReplayOrderLock(code?: SymbolCode, windowId?: WindowId): boolean {

@@ -565,7 +565,7 @@ describe("InlineSymbolInput", () => {
     expect(screen.getByTestId("inline-symbol-popover").hasAttribute("data-dragging")).toBe(true);
 
     act(() => {
-      useWatchlistStore.getState().add("all", "035420");
+      useWatchlistStore.getState().addAll("all", ["035420"]);
       useSymbolDragStore.getState().end();
     });
 
