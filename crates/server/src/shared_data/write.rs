@@ -55,6 +55,18 @@ impl FeedWriter {
         self.file.write_all(&line)
     }
 
+    pub fn append_batch<T: Serialize>(&mut self, items: &[T]) -> io::Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mut buf = Vec::with_capacity(items.len().saturating_mul(96));
+        for item in items {
+            serde_json::to_writer(&mut buf, item).map_err(io::Error::other)?;
+            buf.push(b'\n');
+        }
+        self.file.write_all(&buf)
+    }
+
     pub fn sync(&self) -> io::Result<()> {
         self.file.sync_data()
     }

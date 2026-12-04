@@ -386,7 +386,7 @@ impl SharedData {
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
             DataKind::MinuteClosed => 0,
-            DataKind::QuoteCellLive => 0,
+            DataKind::QuoteCellLive => self.quote_cells.errors(),
             DataKind::Symbols => self.symbols.errors(),
         }
     }
@@ -463,5 +463,37 @@ mod collector_paths_tests {
         assert!(!data.is_ready(DataKind::SnapshotKrx));
         assert!(!data.snapshot_ready(Venue::Krx));
         assert!(!data.market_samples_ready_for(day));
+    }
+
+    #[tokio::test]
+    async fn quote_cell_live_errors_are_exposed_through_shared_data_error_count() {
+        let tmp = tempfile::tempdir().unwrap();
+        let date = "20261203";
+        let day = KstDate::new(2026, 12, 3).unwrap();
+        let feed_path = live_quote_cell_feed_path(tmp.path(), date, "k1");
+        let mut writer = LiveQuoteCellWriter::open(tmp.path(), date, "k1", 100).unwrap();
+        writer
+            .append_cell(
+                "005930",
+                540,
+                540 * 60 + 40,
+                QuoteCell { ask_price_won: 70_000, ask_qty: 1_000, bid_price_won: 69_900, bid_qty: 1_000, tot_ask: 5_000, tot_bid: 5_000 },
+            )
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&feed_path).unwrap();
+            writeln!(f, "{{broken-line").unwrap();
+        }
+        let bad_header_path = live_quote_cell_feed_path(tmp.path(), date, "k2");
+        let bad_header = Header::new(DataKind::Minute, day, 100, 100, Vec::new());
+        let mut bad_bytes = serde_json::to_vec(&bad_header).unwrap();
+        bad_bytes.push(b'\n');
+        std::fs::write(&bad_header_path, bad_bytes).unwrap();
+
+        let data = SharedData::new();
+        data.enable(tmp.path().to_path_buf());
+        data.poll_once(tmp.path()).await;
+        assert_eq!(data.error_count(DataKind::QuoteCellLive), 2);
     }
 }

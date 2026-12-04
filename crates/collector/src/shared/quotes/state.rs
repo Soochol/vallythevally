@@ -1,8 +1,15 @@
 use std::collections::BTreeMap;
 
+use server::shared_data::minute_closed::KRX_REGULAR_CLOSE_MINUTE;
 use server::shared_data::{BookRow, CurrentQuotes, QuoteMinute, QuoteMinuteBuilder};
 
 pub const CLOSE_AFTER_SECS: u32 = 5;
+
+pub fn sealed_minute_for_sec(now_sec: u32) -> Option<u16> {
+    let elapsed = now_sec.checked_sub(60 + CLOSE_AFTER_SECS)?;
+    let minute = (elapsed / 60).min(u32::from(u16::MAX)) as u16;
+    Some(minute.min(KRX_REGULAR_CLOSE_MINUTE))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
@@ -25,6 +32,7 @@ pub struct LiveQuotes {
     stocks: BTreeMap<String, StockState>,
     pending: Vec<(String, QuoteMinute)>,
     current_dirty: bool,
+    sealed_minute: Option<u16>,
 }
 
 impl LiveQuotes {
@@ -34,6 +42,7 @@ impl LiveQuotes {
             stocks: BTreeMap::new(),
             pending: Vec::new(),
             current_dirty: false,
+            sealed_minute: None,
         }
     }
 
@@ -54,8 +63,15 @@ impl LiveQuotes {
         self.date
     }
 
+    pub fn sealed_minute(&self) -> Option<u16> {
+        self.sealed_minute
+    }
+
     pub fn take(&mut self, code: &str, row: &BookRow) -> Applied {
         let minute = row.minute();
+        if self.sealed_minute.is_some_and(|sealed| minute <= sealed) {
+            return Applied::TooLate;
+        }
         let stock = match self.stocks.get_mut(code) {
             Some(stock) => stock,
             None => {
@@ -103,6 +119,9 @@ impl LiveQuotes {
                 self.current_dirty = true;
             }
         }
+        if let Some(candidate) = sealed_minute_for_sec(now_sec) {
+            self.sealed_minute = Some(self.sealed_minute.map_or(candidate, |prev| prev.max(candidate)));
+        }
     }
 
     pub(crate) fn finish_all(&mut self) {
@@ -113,6 +132,8 @@ impl LiveQuotes {
                 }
                 stock.closed_through = Some(finished.minute);
                 self.current_dirty = true;
+                let capped = finished.minute.min(KRX_REGULAR_CLOSE_MINUTE);
+                self.sealed_minute = Some(self.sealed_minute.map_or(capped, |prev| prev.max(capped)));
             }
         }
     }

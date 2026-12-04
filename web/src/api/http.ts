@@ -134,10 +134,13 @@ async function parseError(res: Response): Promise<ApiRequestError> {
     // 본문이 JSON이 아니다. 아래 문장으로 대신한다.
   }
   if (res.status === 401 && isPublicMode()) return new ApiRequestError("signed_out", "로그인이 필요합니다");
-  return new ApiRequestError("internal", `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`);
+  const fallbackMessage = `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`;
+  if (res.status === 429) return new ApiRequestError("internal", fallbackMessage, { reason: "rate_limited" });
+  if (res.status === 503) return new ApiRequestError("collector_unavailable", fallbackMessage);
+  return new ApiRequestError("internal", fallbackMessage);
 }
 
-const FLAT_STATUS_CODES: Readonly<Record<number, ApiErrorCode>> = { 400: "bad_request", 401: "signed_out", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "bad_request" };
+const FLAT_STATUS_CODES: Readonly<Record<number, ApiErrorCode>> = { 400: "bad_request", 401: "signed_out", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "bad_request", 503: "collector_unavailable" };
 
 function flatError(status: number, serverCode: string, message: string): ApiRequestError {
   if (status === 429) return new ApiRequestError("internal", message, { reason: "rate_limited", serverCode });

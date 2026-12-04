@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -13,7 +14,7 @@ use crate::clock::kst;
 use crate::collected::Collected;
 use crate::collected_store::{CollectedStore, DayIndexState, FileStamp, StampLru, bucket_file_name, file_exists, read_stamp};
 use crate::collected_host::CollectedHost;
-use crate::hoga_archive::{ArchiveDayLookup, SNAPSHOTS_FILE, query::read_stored_books_and_trades};
+use crate::hoga_archive::{ArchiveDayLookup, SNAPSHOTS_FILE, query::{StoredDayStream, read_stored_books_and_trades}};
 use crate::http::{ApiFailure, AppState};
 use crate::micro_events::{StoredBook, StoredTrade, crossed_gap, normalize_gaps, query_books, query_trades};
 use crate::shared_data::{CollectorPaths, FlowRow};
@@ -208,10 +209,14 @@ impl SpanBook {
 }
 
 type SpanCache = StampLru<Arc<Vec<FreshWallSpan>>>;
+type ArchiveStreamCache = StampLru<Arc<StoredDayStream>>;
+const ARCHIVE_STREAM_CACHE_CAPACITY: usize = 8;
 
 pub struct FreshWallService {
     store: Arc<CollectedStore>,
     cache: Mutex<SpanCache>,
+    archive_streams: Mutex<ArchiveStreamCache>,
+    archive_parquet_reads: AtomicUsize,
 }
 
 pub struct FreshWallDay {
@@ -228,13 +233,23 @@ enum CacheLookup {
 
 enum ArchiveCacheLookup {
     Hit(Arc<Vec<FreshWallSpan>>),
+    StreamHit { stream: Arc<StoredDayStream>, stamp: FileStamp },
     Miss { hogaplay_dir: PathBuf, stamp: FileStamp },
     NotCollected,
 }
 
 impl FreshWallService {
     pub fn new(store: Arc<CollectedStore>) -> Arc<Self> {
-        Arc::new(Self { store, cache: Mutex::new(StampLru::new()) })
+        Arc::new(Self {
+            store,
+            cache: Mutex::new(StampLru::new()),
+            archive_streams: Mutex::new(StampLru::with_capacity(ARCHIVE_STREAM_CACHE_CAPACITY)),
+            archive_parquet_reads: AtomicUsize::new(0),
+        })
+    }
+
+    pub fn archive_parquet_reads(&self) -> usize {
+        self.archive_parquet_reads.load(Ordering::Relaxed)
     }
 
     pub async fn day_walls(
@@ -279,28 +294,46 @@ impl FreshWallService {
             }
         }
         if let Some(archive_dir) = paths.archive_dir().map(Path::to_path_buf) {
+            let stream_key = (stock.as_str().to_owned(), date_str.clone());
             let cache_key = (stock.as_str().to_owned(), format!("archive:{date_str}:{window_ms}"));
             let cached = {
                 let service = Arc::clone(self);
                 let dir_check = archive_dir.clone();
                 let date_check = date_str.clone();
                 let stock_str = stock.as_str().to_owned();
+                let stream_key_check = stream_key.clone();
                 let key_check = cache_key.clone();
-                tokio::task::spawn_blocking(move || service.lookup_archive(&dir_check, &date_check, &stock_str, &key_check))
+                tokio::task::spawn_blocking(move || service.lookup_archive(&dir_check, &date_check, &stock_str, &stream_key_check, &key_check))
                     .await
                     .map_err(|e| format!("아카이브 호가 벽 캐시 확인 작업이 멈췄습니다: {e}"))??
             };
             let found = match cached {
                 ArchiveCacheLookup::Hit(spans) => Some(spans),
+                ArchiveCacheLookup::StreamHit { stream, stamp } => {
+                    let service = Arc::clone(self);
+                    tokio::task::spawn_blocking(move || service.replay_cached_archive(stream, stamp, window_ms, &cache_key))
+                        .await
+                        .map_err(|e| format!("아카이브 호가 벽 재계산 작업이 멈췄습니다: {e}"))?
+                }
                 ArchiveCacheLookup::Miss { hogaplay_dir, stamp } => {
                     let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 호가 벽 조회 허가를 얻지 못했습니다: {e}"))?;
                     let service = Arc::clone(self);
-                    tokio::task::spawn_blocking(move || {
+                    let load_stamp = stamp.clone();
+                    let stream = tokio::task::spawn_blocking(move || {
                         let _permit = permit;
-                        service.compute_archive(&hogaplay_dir, stamp, date, window_ms, &cache_key)
+                        service.load_archive_stream(&hogaplay_dir, load_stamp, date, &stream_key)
                     })
                     .await
-                    .map_err(|e| format!("아카이브 호가 벽 계산 작업이 멈췄습니다: {e}"))??
+                    .map_err(|e| format!("아카이브 호가 벽 읽기 작업이 멈췄습니다: {e}"))??;
+                    match stream {
+                        Some(stream) => {
+                            let service = Arc::clone(self);
+                            tokio::task::spawn_blocking(move || service.replay_cached_archive(stream, stamp, window_ms, &cache_key))
+                                .await
+                                .map_err(|e| format!("아카이브 호가 벽 계산 작업이 멈췄습니다: {e}"))?
+                        }
+                        None => None,
+                    }
                 }
                 ArchiveCacheLookup::NotCollected => None,
             };
@@ -322,6 +355,7 @@ impl FreshWallService {
         archive_dir: &Path,
         date_str: &str,
         stock_str: &str,
+        stream_key: &(String, String),
         cache_key: &(String, String),
     ) -> Result<ArchiveCacheLookup, String> {
         let ArchiveDayLookup::Found { hogaplay_dir, stamp } = self.store.archive().lookup_day(archive_dir, date_str, stock_str)? else {
@@ -330,30 +364,51 @@ impl FreshWallService {
         if let Some(spans) = self.cache.lock().expect("fresh walls cache").get(cache_key, &stamp) {
             return Ok(ArchiveCacheLookup::Hit(spans));
         }
+        if let Some(stream) = self.archive_streams.lock().expect("fresh walls archive stream cache").get(stream_key, &stamp) {
+            return Ok(ArchiveCacheLookup::StreamHit { stream, stamp });
+        }
         if !file_exists(&hogaplay_dir.join(SNAPSHOTS_FILE))? {
             return Ok(ArchiveCacheLookup::NotCollected);
         }
         Ok(ArchiveCacheLookup::Miss { hogaplay_dir, stamp })
     }
 
-    fn compute_archive(
+    fn load_archive_stream(
         &self,
         hogaplay_dir: &Path,
         stamp: FileStamp,
         date: KstDate,
-        window_ms: i64,
-        cache_key: &(String, String),
-    ) -> Result<Option<Arc<Vec<FreshWallSpan>>>, String> {
-        if let Some(spans) = self.cache.lock().expect("fresh walls cache").get(cache_key, &stamp) {
-            return Ok(Some(spans));
+        stream_key: &(String, String),
+    ) -> Result<Option<Arc<StoredDayStream>>, String> {
+        if let Some(stream) = self.archive_streams.lock().expect("fresh walls archive stream cache").get(stream_key, &stamp) {
+            return Ok(Some(stream));
         }
         let Some(stream) = read_stored_books_and_trades(&self.store, hogaplay_dir, date)? else {
             return Ok(None);
         };
+        self.archive_parquet_reads.fetch_add(1, Ordering::Relaxed);
+        let shared = Arc::new(stream);
+        self.archive_streams
+            .lock()
+            .expect("fresh walls archive stream cache")
+            .insert(stream_key.clone(), stamp, Arc::clone(&shared));
+        Ok(Some(shared))
+    }
+
+    fn replay_cached_archive(
+        &self,
+        stream: Arc<StoredDayStream>,
+        stamp: FileStamp,
+        window_ms: i64,
+        cache_key: &(String, String),
+    ) -> Option<Arc<Vec<FreshWallSpan>>> {
+        if let Some(spans) = self.cache.lock().expect("fresh walls cache").get(cache_key, &stamp) {
+            return Some(spans);
+        }
         let config = FreshWallConfig::default().with_window_ms(window_ms);
         let spans = Arc::new(replay(&stream.books, &stream.trades, &[], config));
         self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));
-        Ok(Some(spans))
+        Some(spans)
     }
 
     fn lookup(&self, dir: &Path, date_str: &str, cache_key: &(String, String)) -> Result<CacheLookup, String> {
@@ -535,5 +590,54 @@ mod tests {
         assert!(parse_window_ms(Some("0")).is_err());
         assert!(parse_window_ms(Some("121")).is_err());
         assert!(parse_window_ms(Some("abc")).is_err());
+    }
+
+    #[tokio::test]
+    async fn archive_window_recalculation_does_not_block_on_store_permits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let archive = tmp.path().join("archive");
+        let hp = archive.join("20261125").join("005930").join("hogaplay");
+        std::fs::create_dir_all(&hp).unwrap();
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let mut cols = vec!["93000000::BIGINT AS ts_ms".to_owned(), "1::INTEGER AS seq".to_owned()];
+        for level in 1..=10 {
+            cols.push(format!("{}::INTEGER AS ask_p{level}", 18_340 + 10 * (level - 1)));
+            cols.push(format!("500::BIGINT AS ask_q{level}"));
+            cols.push(format!("{}::INTEGER AS bid_p{level}", 18_330 - 10 * (level - 1)));
+            cols.push(format!("500::BIGINT AS bid_q{level}"));
+        }
+        cols.push("5000::BIGINT AS tot_ask".to_owned());
+        cols.push("5000::BIGINT AS tot_bid".to_owned());
+        conn.execute_batch(&format!(
+            "SET threads = 1; COPY (SELECT {}) TO '{}' (FORMAT parquet)",
+            cols.join(", "),
+            hp.join("snapshots.parquet").display()
+        ))
+        .unwrap();
+
+        let store = CollectedStore::new();
+        let collected = Collected::new(Arc::clone(&store));
+        let service = FreshWallService::new(Arc::clone(&store));
+        let paths = CollectorPaths::archive_only(archive);
+        let stock = StockCode::parse("005930").unwrap();
+        let date = KstDate::parse_yyyymmdd("20261125").unwrap();
+        let now = kst(KstDate::parse_yyyymmdd("20261201").unwrap(), 10, 0, 0);
+
+        let first = service.day_walls(&collected, paths.clone(), stock, date, 600_000, now).await.unwrap();
+        assert_eq!(first.source, api::BrokerDaySource::Store);
+        assert_eq!(service.archive_parquet_reads(), 1);
+
+        let permit_a = store.acquire_permit().await.unwrap();
+        let permit_b = store.acquire_permit().await.unwrap();
+        let second = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            service.day_walls(&collected, paths, stock, date, 60_000, now),
+        )
+        .await
+        .expect("window change must not wait for store permits")
+        .unwrap();
+        assert_eq!(second.window_ms, 60_000);
+        assert_eq!(service.archive_parquet_reads(), 1);
+        drop((permit_a, permit_b));
     }
 }

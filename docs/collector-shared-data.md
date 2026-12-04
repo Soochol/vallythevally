@@ -217,9 +217,13 @@ TR 줄:
 
 - **24바이트 레코드(`QuoteCell`)**: `ask_price_won`, `ask_qty`, `bid_price_won`, `bid_qty`, `tot_ask`, `tot_bid` 여섯 개의 리틀엔디언 `u32`다. 유효한 분(`!single_price && !krx.close.is_empty()`)에서 피크 4필드는 `krx.price_max`의 매도 최대 잔량(동률 시 최저가)과 매수 최대 잔량(동률 시 최고가)을 뽑고, 총잔량 2필드는 `krx.close`의 매도·매수 10단 잔량 합(주식 수 기준, 포화 `u32`)을 뽑는다. `ask_price_won == 0 && bid_price_won == 0`이면 호가 요약이 없다.
 - **장중 피드(`quote-cell-live/<YYYYMMDD>/`)**:
-  - `<키 이름>.jsonl`: 끝난 분(`minute < 960`)을 `FeedWriter`로 한 줄씩 덧붙인다(`QuoteCellFeedLine`, 머리 `kind: "quoteCellLive"`). 줄 형식은 `{"s":"005930","m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}`이며 `c`는 `close_sec`다. 유효하지 않은 분도 `k`를 전부 0으로 둔 레코드로 쓴다.
-  - 인계 합치기 규칙(`merge_minute_quote_cell`): 같은 `(종목, 분)`이 두 키 파일에 나뉘면 `QuoteMinute::merged_with`와 같은 규칙으로 합친다. `close_sec`가 늦은 쪽이 유효성과 총잔량을 정하고, 둘 다 유효하면 피크는 최댓값과 동률 규칙으로 합친다.
-  - `<키 이름>/_current.json`: 진행 중인 분 묶음(`CurrentQuoteCells`: `{"cells":{"<종목>":{"m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}}}`)을 `write_snapshot_at`으로 덮어쓴다.
+  - `<키 이름>.jsonl`: 끝난 정규장 분(`09:00~15:30`, `minute < 931`, 장후 시간외 `15:31~` 제외)을 `FeedWriter::append_batch`로 한 번의 쓰기로 덧붙인다(`QuoteCellFeedLine`, 머리 `kind: "quoteCellLive"`). 줄 형식은 `{"s":"005930","m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}`이며 `c`는 `close_sec`다. 유효하지 않은 분도 `k`를 전부 0으로 둔 레코드로 쓴다.
+  - 인계 합치기 규칙(`merge_minute_quote_cell`): 같은 `(종목, 분)`이 여러 키 파일에 나뉘면 `QuoteMinute::merged_with`와 같은 규칙으로 합친다. 피크는 중간에 빈 셀이 끼어도 키 순서에 관계없이 결합 법칙이 성립하도록 모든 키의 피크를 유지하며 합치고, `close_sec`가 가장 늦은 쪽이 총잔량과 최종 유효성을 정한다(`finalize_merged`: 총잔량이 0이면 `QuoteCell::EMPTY`).
+  - `<키 이름>/_current.json`: 진행 중인 분 묶음과 명시적 분 마감 표시(`CurrentQuoteCells`: `{"cells":{"<종목>":{"m":541,"c":32450,"k":[ap,aq,bp,bq,ta,tb]}},"sealedMinute":540}`)를 `write_snapshot_at`으로 원자적으로 덮어쓴다.
+  - **명시적 분 마감 계약(`sealedMinute`)**:
+    - 수집기는 분 `m`이 마감 시각(`(m + 1) * 60 + 5초`)을 지나 해당 키의 분 `m` 모든 종목 셀을 `<키 이름>.jsonl`에 모두 기록한 직후에만 `<키 이름>/_current.json`의 `sealedMinute`를 `m`(최대 `930`, 15:30)으로 올린다. 그 분에 호가가 0건인 무음 키도 벽시계(`WallClock`)가 마감 시각을 지나면 `cells: {}`와 함께 `sealedMinute`를 `m`으로 갱신해 수위선을 멈추거나 역행시키지 않는다.
+    - 서버 `QuoteCellBook::poll`은 키마다 `_current.json`을 먼저 읽고 `<키 이름>.jsonl`을 나중에 읽어, `sealedMinute: m`을 관측한 시점에 분 `<= m`의 모든 셀이 피드에 이미 기록돼 있음을 보장한다. 확정 수위선(`watermark_minute`)은 활성 키(인계로 모든 종목을 넘긴 구 키 제외, 무음 키 포함)의 `sealedMinute + 1`(최대 `931`) 최솟값이며 같은 관측일 안에서 단조 증가한다. 확정 분 내 늦게 도착한 피드 갱신은 `finished_generation`으로 확정 모드 캐시 키에 반영된다.
+    - 하위 호환: `sealedMinute`는 `#[serde(default)]` 선택 필드다. 구버전 수집기 파일(`sealedMinute` 없음)은 키별 `max_finished_minute + 1`로 폴백해 서버 먼저 → 수집기 나중 순서의 무중단 배포를 지원한다.
   - 보관: 새 날짜를 열 때 `quote-cell-live/` 아래 8자리 날짜 폴더 가운데 최근 7일 밖을 지운다.
 - **닫힌 날 sidecar(`minute-closed/<YYYYMMDD>/<주기>.quote.bin`, `ClosedDayQuotes`)**:
   - 곱 모노이드 접기(`fold_quote_cell`): 1분 `QuoteCell`을 7개 주기(`1m`·`3m`·`5m`·`10m`·`15m`·`30m`·`60m`)로 한 번에 접는다. 피크는 최댓값과 동률 규칙(매도 최저가, 매수 최고가), 총잔량은 봉 안 마지막 유효 분의 값이다.

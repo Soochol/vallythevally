@@ -1191,7 +1191,9 @@ pub(super) fn build_minute_context(
     let live_generation = include_today.then_some(live.generation);
     let quote_version = if requires_quotes {
         let live_quote_gen = match input.mode {
-            MinuteBarMode::Confirmed => None,
+            MinuteBarMode::Confirmed => include_today
+                .then(|| quote_live.as_ref().filter(|q| q.day == Some(input.today)).map(|q| q.finished_generation))
+                .flatten(),
             MinuteBarMode::Current => quote_live.as_ref().filter(|q| q.day == Some(input.today)).map(|q| q.generation),
         };
         Some(QuoteCacheVersion {
@@ -1227,7 +1229,9 @@ pub(super) fn build_minute_context(
         },
     };
     let quote_watermark = if requires_quotes && include_today {
-        quote_watermark_minute.map(|wm| UnixSeconds(today_midnight_unix(input.today) + i64::from(wm.saturating_sub(1)) * 60))
+        quote_watermark_minute
+            .filter(|&wm| wm > KRX_OPEN_MINUTE)
+            .map(|wm| UnixSeconds(today_midnight_unix(input.today) + i64::from(wm.saturating_sub(1)) * 60))
     } else {
         None
     };
@@ -1532,6 +1536,7 @@ mod tests {
         let fresh_snap = KrxQuoteCellSnapshot {
             day: Some(today),
             generation: 1,
+            finished_generation: 1,
             watermark_minute: Some(10 * 60),
             latest_sec: Some(10 * 3600 + 20),
             stocks: Arc::new(HashMap::new()),
@@ -1545,6 +1550,7 @@ mod tests {
         let empty_snap = KrxQuoteCellSnapshot {
             day: Some(today),
             generation: 1,
+            finished_generation: 0,
             watermark_minute: None,
             latest_sec: None,
             stocks: Arc::new(HashMap::new()),
@@ -1589,6 +1595,7 @@ mod tests {
         let lagging_quote = KrxQuoteCellSnapshot {
             day: Some(today),
             generation: 1,
+            finished_generation: 1,
             watermark_minute: Some(10 * 60 + 4),
             latest_sec: Some(10 * 3600 + 240),
             stocks: Arc::new(HashMap::new()),
@@ -1608,6 +1615,7 @@ mod tests {
         let ready_quote = KrxQuoteCellSnapshot {
             day: Some(today),
             generation: 2,
+            finished_generation: 2,
             watermark_minute: Some(10 * 60 + 5),
             latest_sec: Some(10 * 3600 + 300),
             stocks: Arc::new(HashMap::new()),
@@ -1624,5 +1632,91 @@ mod tests {
         assert_eq!(ready_ctx.basis.periods[0].bar_start.0, today_midnight_unix(today) + 10 * 3600);
         assert!(!has_bar_waiting_for_quote_watermark(&ready_ctx));
         assert_ne!(lag_key, ready_key);
+    }
+
+    #[test]
+    fn confirmed_cache_key_invalidates_when_late_finished_cell_arrives_at_same_watermark_but_not_on_current_only_tick() {
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let now = time(today, 10, 1, 15);
+        let code_a = StockCode::parse("005930").unwrap();
+        let code_b = StockCode::parse("000660").unwrap();
+
+        let book = MinuteBook::new();
+        let mut bars_a = BTreeMap::new();
+        bars_a.insert(600, sample_bar("005930", 600, 70_000.0, 100, 600 * 60 + 50));
+        let mut bars_b = BTreeMap::new();
+        bars_b.insert(600, sample_bar("000660", 600, 200_000.0, 100, 600 * 60 + 50));
+        book.publish_krx_bars(today, [(code_a, bars_a), (code_b, bars_b)]);
+        let live = book.krx_snapshot();
+        let empty_closed = vec![(MinutePeriod::M1, Arc::new(ClosedPeriodEdition::empty(MinutePeriod::M1)))];
+
+        let tmp = tempfile::tempdir().unwrap();
+        let date = today.yyyymmdd();
+        let mut writer = quote_cell::LiveQuoteCellWriter::open(tmp.path(), &date, "k1", 100).unwrap();
+        writer
+            .append_cell(
+                "005930",
+                600,
+                600 * 60 + 50,
+                quote_cell::QuoteCell { ask_price_won: 70_100, ask_qty: 2_000, bid_price_won: 70_000, bid_qty: 1_500, tot_ask: 10_000, tot_bid: 8_000 },
+            )
+            .unwrap();
+        let qbook = crate::shared_data::QuoteCellBook::new();
+        qbook.poll(tmp.path());
+        let snap_after_a = qbook.snapshot();
+        assert_eq!(snap_after_a.watermark_minute, Some(601));
+
+        let (_, key_after_a) = build_minute_context(
+            &[MinutePeriod::M1],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live.clone(),
+            empty_closed.clone(),
+            Some(snap_after_a),
+            Vec::new(),
+        );
+
+        let mut cur = quote_cell::CurrentQuoteCells::default();
+        cur.cells.insert(
+            "005930".into(),
+            quote_cell::CurrentQuoteCellEntry::new(
+                601,
+                601 * 60 + 10,
+                quote_cell::QuoteCell { ask_price_won: 70_200, ask_qty: 1_000, bid_price_won: 70_100, bid_qty: 1_000, tot_ask: 5_000, tot_bid: 5_000 },
+            ),
+        );
+        writer.write_current(&cur, 200).unwrap();
+        qbook.poll(tmp.path());
+        let (_, key_after_current_only) = build_minute_context(
+            &[MinutePeriod::M1],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live.clone(),
+            empty_closed.clone(),
+            Some(qbook.snapshot()),
+            Vec::new(),
+        );
+        assert_eq!(key_after_a, key_after_current_only);
+
+        writer
+            .append_cell(
+                "000660",
+                600,
+                600 * 60 + 55,
+                quote_cell::QuoteCell { ask_price_won: 200_500, ask_qty: 3_000, bid_price_won: 200_000, bid_qty: 2_500, tot_ask: 15_000, tot_bid: 12_000 },
+            )
+            .unwrap();
+        qbook.poll(tmp.path());
+        let snap_after_b = qbook.snapshot();
+        assert_eq!(snap_after_b.watermark_minute, Some(601));
+        let (_, key_after_b) = build_minute_context(
+            &[MinutePeriod::M1],
+            MinuteBasisInput { mode: MinuteBarMode::Confirmed, session: MinuteSession::Open, today, previous_day: Some(prev), now },
+            live,
+            empty_closed,
+            Some(snap_after_b),
+            Vec::new(),
+        );
+        assert_ne!(key_after_a, key_after_b);
+        assert_eq!(KRX_SESSION_END_MINUTE, quote_cell::SCREENER_QUOTE_MAX_MINUTE);
     }
 }
