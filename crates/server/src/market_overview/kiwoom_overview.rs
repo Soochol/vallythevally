@@ -4,7 +4,8 @@ use domain::{KstDate, KstTime, StockCode, Symbol};
 use futures::future::BoxFuture;
 
 use crate::api::{self, Market};
-use crate::kiwoom::api::{AllIndices, IndexDailyChart, InstitutionForeignStreak, ListedMarket, MarketRequest, ProgramTrendByDay, ProgramTrendByMinute, SectorInvestorNet, StockForeignHoldings, StockInvestorNetShares, StockProgramDaily};
+use crate::investor_days::{InvestorDay, InvestorUnit};
+use crate::kiwoom::api::{AllIndices, IndexDailyChart, InstitutionForeignStreak, ListedMarket, MarketRequest, ProgramTrendByDay, ProgramTrendByMinute, SectorInvestorNet, StockForeignHoldings, StockInvestorDays, StockProgramDaily};
 use crate::kiwoom::market_source::KiwoomPages;
 use crate::kiwoom::wire::{DayPage, IndexBreadthRow, InstitutionForeignStreakRow, ProgramNetMillionWon, StreakColumns, index_trade_days};
 use crate::market_source::{
@@ -204,8 +205,28 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
         })
     }
 
-    fn stock_investors(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::InvestorNetSharesDay>, SourceError>> {
-        Box::pin(async move { self.walk(&StockInvestorNetShares::new(code, now.kst_date()), code, range, priority).await })
+    fn stock_investor_days(&self, code: StockCode, unit: InvestorUnit, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<InvestorDay>, SourceError>> {
+        Box::pin(async move {
+            let today = now.kst_date();
+            if range.from() > today {
+                return Ok(api::DayHistory {
+                    symbol: api::SymbolCode(Symbol::Stock(code).as_wire()),
+                    from: api::KstDate(range.from()),
+                    to: api::KstDate(range.to()),
+                    coverage: api::RangeCoverage::WholeRange,
+                    days: Vec::new(),
+                    source: crate::api::Broker::Kiwoom,
+                    skipped_days: Vec::new(),
+                    undated_rows: Vec::new(),
+                    estimated_days: None,
+                });
+            }
+            let anchor = range.to().min(today);
+            match self.walk(&StockInvestorDays::new(code, anchor, unit), code, range, priority).await {
+                Err(SourceError::UnknownSymbol) if anchor < today => self.walk(&StockInvestorDays::new(code, today, unit), code, range, priority).await,
+                result => result,
+            }
+        })
     }
 
     fn foreign_holdings(&self, code: StockCode, range: DayRange, _now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::ForeignHoldingDay>, SourceError>> {
