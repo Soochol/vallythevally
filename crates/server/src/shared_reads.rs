@@ -208,13 +208,23 @@ impl CollectedFirst {
 
     fn collected_today(&self, key: domain::SeriesKey, base: domain::KstDate) -> Option<Vec<crate::market_source::PeriodBar>> {
         key.period.minutes()?;
-        let (domain::Feed::Stock(code, venue), true) = (key.feed, base == self.clock.now().kst_date()) else { return None };
-        let (minute_venue, open_minute) = match venue {
-            domain::Venue::Krx => (crate::shared_data::MinuteVenue::Krx, KRX_OPEN_MINUTE),
-            domain::Venue::Nxt => (crate::shared_data::MinuteVenue::Nxt, NXT_OPEN_MINUTE),
-            domain::Venue::Combined => (crate::shared_data::MinuteVenue::Combined, KRX_OPEN_MINUTE),
+        if base != self.clock.now().kst_date() {
+            return None;
+        }
+        let (series, open_minute) = match key.feed {
+            domain::Feed::Stock(code, venue) => {
+                let (minute_venue, open_minute) = match venue {
+                    domain::Venue::Krx => (crate::shared_data::MinuteVenue::Krx, KRX_OPEN_MINUTE),
+                    domain::Venue::Nxt => (crate::shared_data::MinuteVenue::Nxt, NXT_OPEN_MINUTE),
+                    domain::Venue::Combined => (crate::shared_data::MinuteVenue::Combined, KRX_OPEN_MINUTE),
+                };
+                (crate::shared_data::MinuteSeries { symbol: code.as_str().to_owned(), instrument: crate::shared_data::MinuteInstrument::Stock, venue: Some(minute_venue) }, open_minute)
+            }
+            domain::Feed::Index(code) => (
+                crate::shared_data::MinuteSeries { symbol: code.as_str().to_owned(), instrument: crate::shared_data::MinuteInstrument::Index, venue: None },
+                KRX_OPEN_MINUTE,
+            ),
         };
-        let series = crate::shared_data::MinuteSeries { symbol: code.as_str().to_owned(), instrument: crate::shared_data::MinuteInstrument::Stock, venue: Some(minute_venue) };
         let minutes = self.shared.minutes.bars_unless_busy(base, &series)?;
         if minutes.first().is_none_or(|first| first.minute > open_minute) {
             return None;
@@ -614,5 +624,72 @@ pub async fn keep_bars_fresh(bars: std::sync::Arc<BarService>, clock: crate::clo
                 reset_at = crate::clock::next_daily(clock.now(), DAILY_RESET_AT);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use domain::{Feed, IndexCode, KstDate, Period, SeriesKey};
+
+    use super::*;
+    use crate::bars::BarError;
+    use crate::kiwoom::api::{IndexDailyChart, IndexMinuteChart};
+    use crate::kiwoom::rest::testing::FakeTransport;
+    use crate::kiwoom::wire::{ChartRows, IndexDailyChartResponse, IndexMinuteChartResponse, parse_chart};
+    use crate::market_source::MarketSource;
+    use crate::symbols::SymbolDirectory;
+
+    fn fixture(name: &str) -> String {
+        let path = format!("{}/tests/fixtures/kiwoom/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    #[tokio::test]
+    async fn kospi200_bar_service_check_accepts_known_and_rejects_unknown() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| unreachable!()));
+        let clock = crate::clock::Clock::fake(crate::clock::kst(KstDate::new(2026, 11, 9).unwrap(), 9, 0, 0));
+        let auth = crate::kiwoom::auth::KiwoomAuth::new(crate::config::Secret::new("k".into()), crate::config::Secret::new("s".into()), None);
+        let source: Arc<dyn MarketSource> = KiwoomRest::new(Arc::new(fake), auth, clock.clone()).into();
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(Vec::new()));
+        let bars = BarService::new(source, symbols, clock);
+        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::M1 }).await, Ok(()));
+        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::Day }).await, Ok(()));
+        let unknown = IndexCode::parse("999").unwrap();
+        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(unknown), period: Period::M1 }).await, Err(BarError::UnknownSymbol));
+        assert_eq!(bars.check(SeriesKey { feed: Feed::Index(unknown), period: Period::Day }).await, Err(BarError::UnknownSymbol));
+    }
+
+    #[test]
+    fn kospi200_chart_requests_serialize_expected_payloads() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        assert_eq!(
+            serde_json::to_value(IndexMinuteChart::new(IndexCode::KOSPI200, Period::M1, day).unwrap()).unwrap(),
+            serde_json::json!({"inds_cd": "201", "tic_scope": "1", "base_dt": "20261109"}),
+        );
+        assert_eq!(
+            serde_json::to_value(IndexDailyChart::new(IndexCode::KOSPI200, day)).unwrap(),
+            serde_json::json!({"inds_cd": "201", "base_dt": "20261109"}),
+        );
+    }
+
+    #[test]
+    fn kospi200_chart_fixtures_parse_into_ascending_rows() {
+        let minute_body: IndexMinuteChartResponse = serde_json::from_str(&fixture("ka20005_201_1")).unwrap();
+        let ChartRows::Rows(minute_bars) = parse_chart(minute_body, Period::M1).unwrap() else {
+            panic!("ka20005_201_1 parsed as UnknownSymbol");
+        };
+        assert!(!minute_bars.is_empty());
+        assert!(minute_bars.windows(2).all(|w| w[0].bucket.start() < w[1].bucket.start()));
+
+        let daily_body: IndexDailyChartResponse = serde_json::from_str(&fixture("ka20006_201")).unwrap();
+        let ChartRows::Rows(daily_bars) = parse_chart(daily_body, Period::Day).unwrap() else {
+            panic!("ka20006_201 parsed as UnknownSymbol");
+        };
+        assert!(!daily_bars.is_empty());
+        assert!(daily_bars.windows(2).all(|w| w[0].bucket.start() < w[1].bucket.start()));
     }
 }

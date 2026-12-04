@@ -1443,7 +1443,7 @@ mod tests {
             ("q=00593&kind=preferred", vec!["005935"]),
             ("q=00593&market=kospi&kind=preferred", vec!["005935"]),
             ("q=00593&market=kosdaq&kind=preferred", vec![]),
-            ("q=IDX:&kind=index", vec!["IDX:101", "IDX:001"]),
+            ("q=IDX:&kind=index", vec!["IDX:101", "IDX:001", "IDX:201"]),
             ("q=IDX:&market=kosdaq&kind=index", vec!["IDX:101"]),
             ("q=00593&kind=etf", vec![]),
             ("q=00593&kind=reit", vec![]),

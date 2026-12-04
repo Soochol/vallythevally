@@ -1,0 +1,102 @@
+{
+ "_source": "synthetic KOSPI200 (201) daily index bars matching ka20006_001.json schema",
+ "_headers": {
+  "cont-yn": "Y",
+  "next-key": "20120261015"
+ },
+ "inds_cd": "201",
+ "return_code": 0,
+ "return_msg": "정상적으로 처리되었습니다",
+ "inds_dt_pole_qry": [
+  {
+   "cur_prc": "68245",
+   "dt": "20261106",
+   "high_pric": "68610",
+   "low_pric": "67780",
+   "open_pric": "67950",
+   "trde_prica": "16420850",
+   "trde_qty": "148920"
+  },
+  {
+   "cur_prc": "67833",
+   "dt": "20261105",
+   "high_pric": "68420",
+   "low_pric": "67610",
+   "open_pric": "68310",
+   "trde_prica": "14210340",
+   "trde_qty": "131450"
+  },
+  {
+   "cur_prc": "68190",
+   "dt": "20261104",
+   "high_pric": "68740",
+   "low_pric": "67890",
+   "open_pric": "68520",
+   "trde_prica": "15108920",
+   "trde_qty": "138200"
+  },
+  {
+   "cur_prc": "68450",
+   "dt": "20261103",
+   "high_pric": "68820",
+   "low_pric": "68110",
+   "open_pric": "68280",
+   "trde_prica": "12980450",
+   "trde_qty": "119600"
+  },
+  {
+   "cur_prc": "68210",
+   "dt": "20261102",
+   "high_pric": "68590",
+   "low_pric": "67740",
+   "open_pric": "67860",
+   "trde_prica": "13450210",
+   "trde_qty": "124100"
+  },
+  {
+   "cur_prc": "67790",
+   "dt": "20261030",
+   "high_pric": "68150",
+   "low_pric": "67420",
+   "open_pric": "68010",
+   "trde_prica": "14780600",
+   "trde_qty": "135800"
+  },
+  {
+   "cur_prc": "68120",
+   "dt": "20261029",
+   "high_pric": "68640",
+   "low_pric": "67910",
+   "open_pric": "68350",
+   "trde_prica": "15890120",
+   "trde_qty": "142300"
+  },
+  {
+   "cur_prc": "68380",
+   "dt": "20261028",
+   "high_pric": "68550",
+   "low_pric": "67690",
+   "open_pric": "67810",
+   "trde_prica": "13920740",
+   "trde_qty": "128900"
+  },
+  {
+   "cur_prc": "67740",
+   "dt": "20261027",
+   "high_pric": "68090",
+   "low_pric": "67510",
+   "open_pric": "67680",
+   "trde_prica": "11850320",
+   "trde_qty": "112400"
+  },
+  {
+   "cur_prc": "67580",
+   "dt": "20261026",
+   "high_pric": "67940",
+   "low_pric": "67290",
+   "open_pric": "67410",
+   "trde_prica": "11240980",
+   "trde_qty": "108700"
+  }
+ ]
+}

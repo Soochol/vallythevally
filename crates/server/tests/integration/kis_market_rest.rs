@@ -305,7 +305,7 @@ async fn a_failed_or_short_master_keeps_the_previous_list_and_logs_a_warning() {
     let source: &dyn MarketSource = rig.market.as_ref();
     symbols.refresh(source, Priority::Background).await.unwrap();
     let before = symbols.updates().borrow().clone().unwrap();
-    assert_eq!(before.len(), 9, "종목 7개와 지수 둘");
+    assert_eq!(before.len(), 10, "종목 7개와 지수 셋");
     assert!(rig.market.list_outage().is_none());
 
     master.fail();

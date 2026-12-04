@@ -7,7 +7,7 @@ import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS, type WindowKind } from "../../lay
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { CommandIcon, SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndexIntradayIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
 import { RAIL_PAGES } from "../page-rail/pages";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { openIndicatorAdd } from "../indicator-command/open";
@@ -43,7 +43,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
 const WINDOW_ICONS: Record<WindowKind, CommandIcon> = {
   chart: ChartIcon, watchlist: ListIcon, screener: FunnelIcon, indicators: IndicatorIcon, trades: TradesIcon,
   book: BookIcon, program: ProgramIcon, brokers: BrokersIcon, order: OrderIcon, ranking: RankingIcon, premarket: PreMarketIcon,
-  scanner: RankingIcon, themes: ListIcon, tape_matrix: BookIcon, whale: WhaleIcon, similar: SimilarIcon,
+  scanner: RankingIcon, themes: ListIcon, tape_matrix: BookIcon, whale: WhaleIcon, similar: SimilarIcon, index_intraday: IndexIntradayIcon,
 };
 
 const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;

@@ -1,0 +1,92 @@
+import { expect, test } from "vitest";
+import type { Bar } from "../../api/generated/Bar";
+import type { BarsPage } from "../../api/generated/BarsPage";
+import type { Quote } from "../../api/generated/Quote";
+import { kstDay } from "../../lib/kst";
+import { buildIntradaySeries, formatMinuteClock, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
+
+const kstSec = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
+
+const bar = (iso: string, c: number, o = c): Bar => ({ t: kstSec(iso), o, h: c, l: c, c, v: 100 });
+
+const page = (bars: Bar[], current: Bar | null = null): BarsPage => ({
+  symbol: "IDX:001",
+  venue: null,
+  period: "1m",
+  bars,
+  current,
+  nextBefore: null,
+  seq: null,
+});
+
+test("기준값은 실시간 시세가 있으면 price - change를 우선하고 없으면 직전 일봉 종가를 쓴다", () => {
+  const day = kstDay(kstSec("2026-12-04T09:00:00"));
+  const daily = [bar("2026-12-02T00:00:00", 2600), bar("2026-12-03T00:00:00", 2650), bar("2026-12-04T00:00:00", 2660)];
+  expect(pickBaseClose(daily, day, null)).toBe(2650);
+
+  const liveQuote: Quote = {
+    symbol: "IDX:001",
+    price: 2676.5,
+    change: 24.5,
+    changeRate: 0.92,
+    volume: 1000,
+    t: kstSec("2026-12-04T10:15:00"),
+    source: "realtime",
+    venue: null,
+  };
+  expect(pickBaseClose(daily, day, liveQuote)).toBe(2652);
+});
+
+test("실시간 시세가 같은 분이면 마지막 점을 덮고 다음 분이면 새 점을 추가한다", () => {
+  const minutePage = page([
+    bar("2026-12-04T09:00:00", 2650),
+    bar("2026-12-04T09:01:00", 2663.25),
+  ]);
+  const dailyPage = page([bar("2026-12-03T00:00:00", 2650)]);
+
+  const sameMinQuote: Quote = {
+    symbol: "IDX:001",
+    price: 2676.5,
+    change: 26.5,
+    changeRate: 1,
+    volume: 1200,
+    t: kstSec("2026-12-04T09:01:40"),
+    source: "realtime",
+    venue: null,
+  };
+  const updated = buildIntradaySeries(minutePage, dailyPage, sameMinQuote)!;
+  expect(updated.points).toHaveLength(2);
+  expect(updated.lastPct).toBeCloseTo(1, 5);
+
+  const nextMinQuote: Quote = {
+    ...sameMinQuote,
+    price: 2689.75,
+    change: 39.75,
+    t: kstSec("2026-12-04T09:02:05"),
+  };
+  const appended = buildIntradaySeries(minutePage, dailyPage, nextMinQuote)!;
+  expect(appended.points).toHaveLength(3);
+  expect(appended.points.at(-1)!.minute).toBe(9 * 60 + 2);
+  expect(appended.lastPct).toBeCloseTo(1.5, 5);
+});
+
+test("관측일 경계는 한국 시각 07:45를 기준으로 날이 바뀐다", () => {
+  expect(observationDay(Date.parse("2026-12-04T07:44:59+09:00"))).toBe(kstDay(kstSec("2026-12-03T12:00:00")));
+  expect(observationDay(Date.parse("2026-12-04T07:45:00+09:00"))).toBe(kstDay(kstSec("2026-12-04T12:00:00")));
+});
+
+test("시각·부호 서식과 최근 점 조회가 정확하다", () => {
+  expect(kstMinuteOfDay(kstSec("2026-12-04T08:45:00"))).toBe(525);
+  expect(formatMinuteClock(540)).toBe("09:00");
+  expect(formatMinuteClock(945)).toBe("15:45");
+  expect(formatSignedPct(0.421)).toBe("+0.42%");
+  expect(formatSignedPct(-1.2)).toBe("-1.20%");
+  expect(formatSignedPct(-0.0001)).toBe("0.00%");
+
+  const pts = [
+    { minute: 540, close: 100, change: 0, pct: 0 },
+    { minute: 545, close: 101, change: 1, pct: 1 },
+  ];
+  expect(pointAtOrBefore(pts, 543)?.minute).toBe(540);
+  expect(pointAtOrBefore(pts, 545)?.minute).toBe(545);
+});

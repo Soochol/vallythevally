@@ -396,3 +396,13 @@ Esc는 팝오버에서는 닫기만 하고, 차트 우측 패널에서는 지표
 - `prefers-reduced-motion: reduce`이면 스크롤 구동을 붙이지 않고 `data-step`도 없다. 고정 구간이 없어(`position: static`) 네 장이 문서 흐름에 차례로 놓여 모두 투명도 1로 보이고, 차트 선은 다 그려져 있고(`stroke-dashoffset: 0`), 진행 막대와 "스크롤" 안내는 그리지 않는다.
 - 휴대폰 폭(390)에서도 같은 구성이다. 큰 제목은 `--fs-display`가 줄어 화면 폭 안에 들어오고 가로 스크롤이 없다. 로그인 창은 `Popover`가 화면 안으로 맞춘다.
 - 새 글자 크기 토큰: `--fs-display`(큰 제목, clamp 34~88px), `--fs-title`(띠 제목, 26~40px), `--fs-lead`(본문, 15~19px). Tailwind에는 `text-display`, `text-title`, `text-lead`로 잇는다. 글꼴은 Pretendard 하나이고 외부 글꼴을 쓰지 않는다. 랜딩 CSS는 색 값을 직접 쓰지 않고 토큰만 쓴다.
+
+## 지수 당일 창
+
+`features/index-intraday/`가 당일 주요 지수의 전일 종가 대비 등락률을 시간축 위에 겹쳐 그린다(`WindowContent::IndexIntraday`, 종류 `index_intraday`, `minSize` 300×180, `home: "side"`, `link: "sends"`).
+
+- 구성: 24px(`--win-colhead-h`) 칩 머리 줄과 남은 높이 전체를 채우는 풀블리드 SVG 그래프다. 머리 줄에는 시리즈별 `Chip`(선 견본·이름·등락률), 직전 거래일 배지(`Badge tone="warning"`), `LiveStatus`, ⚙ 설정 단추를 둔다. 창 폭이 W3(480px) 미만이면 칩 이름과 HUD 가격을 숨기고, W2(360px) 미만이면 직전 거래일 배지와 잠긴 칩을 숨긴다.
+- 기본 시리즈는 코스피(`IDX:001`, `--ind-1`)·코스닥(`IDX:101`, `--ind-3`)·코스피200(`IDX:201`, `--ind-2`) 셋이다. 코스피200 선물(`--ind-4`, 점선 6-3)은 공급원이 없을 때 잠긴 채 `"선물은 한투 공급원이 필요합니다"` 사유를 보인다. 칩이나 오른쪽 끝 값 태그를 두 번 누르면 연동된 차트에 해당 지수를 보낸다.
+- 오른쪽 끝 값 태그는 `placeEndTags`로 세로 겹침을 피하고 2px 넘게 밀리면 지시선으로 잇는다. 창 폭이 420px 미만이면 왼쪽 Y축 숫자를 숨기고, 포인터를 올리면 머리 줄이 시각·시리즈별 등락률·지수·전일대비 HUD로 바뀐다. 툴팁은 창 폭 520px 이상에서만 띄운다.
+- ⚙ 설정 `Popover`는 차트 보조지표(`MaLinesEditor`·`IndicatorSettingsForm`)와 같은 `.ma-line`·`.ma-dot`·`ColorTable`·`ColorDialog` 부품으로 시리즈별 선 색(`ind-1`..`ind-12` 및 `#rrggbb`)과 선 굵기(`1`·`2`·`3`·`4`px)를 즉시 반영·저장하고 기본값 복원을 제공한다. 시간축(정규 09:00~15:30 · 확장 08:45~15:45), Y축(대칭 · 타이트), 보기(겹쳐 보기 · 2×2)는 `Segmented`로 고르며 기본값과 같은 설정은 저장에서 생략한다.
+- 자료는 기존 `/api/bars`(1m·D)와 `quoteBook` 실시간 감시를 합친다. 실시간 틱은 `requestAnimationFrame`으로 프레임당 한 번만 그리고, 오늘 분봉이 비고 직전 거래일 분봉만 있으면 그 그래프와 `직전 거래일 MM-DD` 배지를 보인다.
