@@ -223,7 +223,7 @@ test("스윙·분석 틀의 모든 창이 공개 모드에서 오류 없이 뜬�
   await expect(page.getByTestId("investors-row").first()).toBeVisible();
   await expect(page.getByTestId("investors-error")).toHaveCount(0);
   await expect(page.getByText("키움")).toBeVisible();
-  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("key-gate")).toHaveCount(0);
   assertPublicOnlyCalls(scenario);
 });
 
@@ -245,7 +245,7 @@ test("시황·관찰 틀의 모든 창이 공개 모드에서 오류 없이 뜬�
   await expect(windowHeaderById(page, "watchlist")).toBeVisible();
   await expect(page.locator("[data-index-intraday-window]")).toBeVisible();
   await expect(page.getByTestId("theme-row-100")).toBeVisible();
-  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("key-gate")).toHaveCount(0);
   assertPublicOnlyCalls(scenario);
 });
 
