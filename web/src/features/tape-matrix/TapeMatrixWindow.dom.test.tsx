@@ -2,7 +2,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { WindowId } from "../../layout/kinds";
+import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { type WindowId, windowId } from "../../layout/kinds";
+import { useLayoutStore } from "../../stores/layout";
+import { quoteBook } from "../../stores/realtime";
+import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
 import type { BookFeed } from "../book/useBookFeed";
@@ -18,9 +22,11 @@ vi.mock("../book/useBookFeed", () => ({
         book: EMPTY_BOOK,
         afterHours: null,
         lastPrice: null,
+        lastPriceAt: null,
         previousClose: null,
         dayPrices: { open: null, high: null, low: null },
         connected: true,
+        downReason: null,
         rejected: null,
         snapshotFailed: false,
         retry: () => {},
@@ -39,22 +45,8 @@ import { saveTapeMatrixConfig, TapeMatrixWindow } from "./TapeMatrixWindow";
 
 const winId = "tm-dom" as WindowId;
 
-beforeEach(() => {
-  installDomShims();
-  feeds.clear();
-  feedEnabled.clear();
-  localStorage.clear();
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-resetDomAfterEach();
-
-test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구독 거절·대기 상태를 각각 구분해 표시한다", () => {
-  const retry = vi.fn();
-  const base: BookFeed = {
+function makeBookFeed(overrides: Partial<BookFeed> = {}): BookFeed {
+  return {
     book: EMPTY_BOOK,
     afterHours: null,
     lastPrice: null,
@@ -65,8 +57,48 @@ test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구�
     downReason: null,
     rejected: null,
     snapshotFailed: false,
-    retry,
+    retry: () => {},
+    ...overrides,
   };
+}
+
+function tenLevelBook(basePrice: number, count = 10, expected: { price: number; qty: number } | null = null): BookFeed["book"] {
+  const asks = Array.from({ length: count }, (_, i) => ({ price: basePrice + (i + 1) * 100, quantity: (i + 1) * 100, change: 0 }));
+  const bids = Array.from({ length: count }, (_, i) => ({ price: basePrice - i * 100, quantity: (i + 1) * 120, change: 0 }));
+  return {
+    phase: "live",
+    view: {
+      t: 1,
+      asks,
+      bids,
+      totalAsk: asks.reduce((sum, l) => sum + l.quantity, 0),
+      totalBid: bids.reduce((sum, l) => sum + l.quantity, 0),
+      expected,
+    },
+  };
+}
+
+const EMPTY_WATCH_QUOTE = { quote: undefined, limited: false, stale: false } as const;
+
+beforeEach(() => {
+  installDomShims();
+  feeds.clear();
+  feedEnabled.clear();
+  localStorage.clear();
+  vi.spyOn(quoteBook, "lease").mockImplementation(() => () => {});
+  vi.spyOn(quoteBook, "subscribe").mockImplementation(() => () => {});
+  vi.spyOn(quoteBook, "get").mockImplementation(() => EMPTY_WATCH_QUOTE);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+resetDomAfterEach();
+
+test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구독 거절·대기 상태를 각각 구분해 표시한다", () => {
+  const retry = vi.fn();
+  const base = makeBookFeed({ retry });
   feeds.set("005930", { ...base, snapshotFailed: true });
   feeds.set("000660", { ...base, connected: false });
   feeds.set("035420", { ...base, rejected: "kiwoom_unavailable" });
@@ -92,34 +124,11 @@ test("호가 미니 그리드 카드는 스냅숏 실패·실시간 끊김·구�
 });
 
 test("호가 미니 그리드 카드는 connection_limit 끊김 시 전용 안내 문구를 표시한다", () => {
-  const retry = vi.fn();
-  const base: BookFeed = {
-    book: EMPTY_BOOK,
-    afterHours: null,
-    lastPrice: null,
-    lastPriceAt: null,
-    previousClose: null,
-    dayPrices: { open: null, high: null, low: null },
-    connected: false,
-    downReason: "connection_limit",
-    rejected: null,
-    snapshotFailed: false,
-    retry,
-  };
+  const base = makeBookFeed({ connected: false, downReason: "connection_limit" });
   feeds.set("005930", base);
   feeds.set("000660", {
     ...base,
-    book: {
-      phase: "live",
-      view: {
-        t: 1,
-        asks: [{ price: 70_100, quantity: 10, change: 0 }],
-        bids: [{ price: 70_000, quantity: 20, change: 0 }],
-        totalAsk: 10,
-        totalBid: 20,
-        expected: null,
-      },
-    },
+    book: tenLevelBook(70_000, 1),
   });
 
   saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930", "000660"] });
@@ -135,35 +144,16 @@ test("호가 미니 그리드 카드는 connection_limit 끊김 시 전용 안�
 });
 
 test("호가 미니 그리드 카드는 거절과 끊김이 겹쳐도 거절 안내만 보이고 상한 배너를 함께 띄우지 않는다", () => {
-  const retry = vi.fn();
-  const base: BookFeed = {
-    book: EMPTY_BOOK,
-    afterHours: null,
-    lastPrice: null,
-    lastPriceAt: null,
-    previousClose: null,
-    dayPrices: { open: null, high: null, low: null },
+  const base = makeBookFeed({
     connected: false,
     downReason: "connection_limit",
     rejected: "unknown_symbol",
-    snapshotFailed: false,
-    retry,
-  };
+  });
   feeds.set("005930", base);
   feeds.set("000660", {
     ...base,
     rejected: "realtime_limit",
-    book: {
-      phase: "live",
-      view: {
-        t: 1,
-        asks: [{ price: 70_100, quantity: 10, change: 0 }],
-        bids: [{ price: 70_000, quantity: 20, change: 0 }],
-        totalAsk: 10,
-        totalBid: 20,
-        expected: null,
-      },
-    },
+    book: tenLevelBook(70_000, 1),
   });
 
   saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930", "000660"] });
@@ -248,4 +238,113 @@ test("종목명으로 추가할 때 useSymbolSearch 캐시 객체와 키 충돌 
     expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
   });
   expect(qc.getQueryData(["symbols", "SK하이닉스", undefined, undefined])).toEqual(cachedSearch);
+});
+
+test("10단 데이터에서 depth=10이면 20행, depth=5면 10행을 그리고 현재가·예상체결·단일가 빈 행을 표시한다", () => {
+  feeds.set(
+    "005930",
+    makeBookFeed({
+      lastPrice: 70_000,
+      previousClose: 69_000,
+      book: tenLevelBook(70_000, 10, { price: 70_200, qty: 1500 }),
+    }),
+  );
+  feeds.set(
+    "000660",
+    makeBookFeed({
+      lastPrice: 180_000,
+      previousClose: 179_000,
+      book: tenLevelBook(180_000, 3),
+    }),
+  );
+
+  saveTapeMatrixConfig(winId, { cols: "2", depth: "10", symbols: ["005930", "000660"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  const card10 = screen.getByTestId("tape-card-005930");
+  expect(card10.querySelectorAll(".tm-lvl")).toHaveLength(20);
+  expect(card10.querySelectorAll(".tm-lvl[data-current]")).toHaveLength(1);
+  expect(card10.querySelectorAll(".tm-lvl[data-expected]")).toHaveLength(1);
+  expect(screen.getByTestId("tape-expected-005930").textContent).toContain("70,200");
+
+  const callAuctionCard = screen.getByTestId("tape-card-000660");
+  expect(callAuctionCard.querySelectorAll(".tm-lvl")).toHaveLength(20);
+  expect(callAuctionCard.querySelectorAll(".tm-lvl[data-empty]")).toHaveLength(14);
+  unmount();
+
+  saveTapeMatrixConfig(winId, { cols: "2", depth: "5", symbols: ["005930"] });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByTestId("tape-card-005930").querySelectorAll(".tm-lvl")).toHaveLength(10);
+});
+
+test("연동 색이 없는 창에서 카드를 누르면 활성 차트에 종목을 연다", async () => {
+  const chartId = windowId("chart-active");
+  const matrixId = windowId("tm-unlinked");
+  useLayoutStore.setState((state) => ({
+    ...state,
+    layout: {
+      ...state.layout,
+      windows: [
+        { id: chartId, link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: matrixId, link: null, kind: "tape_matrix" },
+      ],
+    },
+  }));
+  useSelectionStore.setState({ activeCell: chartId });
+  saveTapeMatrixConfig(matrixId, { cols: "2", symbols: ["000660"] });
+  feeds.set("000660", makeBookFeed({ lastPrice: 185_000, previousClose: 180_000, book: tenLevelBook(185_000, 5) }));
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={matrixId} />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(screen.getByTestId("tape-card-000660"));
+  await waitFor(() => {
+    const chart = useLayoutStore.getState().layout.windows.find((w) => w.id === chartId);
+    expect(chart && chart.kind === "chart" ? chart.symbol : null).toBe("000660");
+  });
+});
+
+test("카드 현재가는 quoteBook 실시간 시세를 우선 사용한다", () => {
+  const liveQuote = {
+    quote: {
+      symbol: "005930",
+      price: 72_500,
+      change: 1_500,
+      changeRate: 2.11,
+      volume: 1_000_000,
+      t: 1_764_200_000,
+      source: "realtime" as const,
+      venue: "combined" as const,
+    },
+    limited: false,
+    stale: false,
+  };
+  vi.mocked(quoteBook.get).mockImplementation((code) => (code === "005930" ? liveQuote : EMPTY_WATCH_QUOTE));
+  feeds.set("005930", makeBookFeed({ lastPrice: 70_000, previousClose: 69_000, book: tenLevelBook(72_500, 5) }));
+  saveTapeMatrixConfig(winId, { cols: "2", depth: "5", symbols: ["005930"] });
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  const card = screen.getByTestId("tape-card-005930");
+  expect(card.querySelector(".tm-card-price")?.textContent).toBe("72,500");
+  expect(card.querySelector(".tm-card-rate")?.textContent).toBe("+2.11%");
+  expect(quoteBook.lease).toHaveBeenCalledWith(["005930"]);
 });
