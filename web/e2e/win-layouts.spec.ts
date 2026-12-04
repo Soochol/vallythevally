@@ -475,3 +475,52 @@ test("연결 없이 기본 화면으로 열면 레이아웃 메뉴가 비활성�
   await expect(trigger(page)).toBeDisabled();
   await expect(page.getByRole("status").filter({ hasText: "서버에 연결하지 못해 기본 화면으로 열었습니다" }).first()).toBeVisible();
 });
+
+test("다른 레이아웃을 가리키거나 포커스하면 구성 미리보기를 한 번 받아 캐시한다", async ({ page, scenario }) => {
+  const base = scenario.documents.layout();
+  const otherId = "01900000-0000-7000-8000-0000000000c1";
+  const otherLayout: Layout = {
+    ...base,
+    id: otherId,
+    name: "스캘핑",
+    windows: [
+      ...base.windows.filter((window) => window.kind === "chart"),
+      { id: "book", kind: "book", link: null },
+      { id: "trades", kind: "trades", link: null },
+      { id: "whale", kind: "whale", link: null },
+    ],
+    placement: { v: 1, dock: null, canvas: null },
+    revision: 2,
+  };
+  scenario.documents.saveLayout(otherLayout);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const previewRequests = () => scenario.requests.filter((request) => request.method() === "GET" && new URL(request.url()).pathname === `/api/layouts/${otherId}`);
+  const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname === `/api/layouts/${otherId}`);
+
+  await trigger(page).click();
+  const preview = menu(page).locator("[data-layout-preview]");
+  await expect(preview).toContainText("기본");
+  await expect(preview).toContainText("창 3");
+  expect(previewRequests()).toHaveLength(0);
+
+  await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
+  await expect(preview).toContainText("스캘핑");
+  await expect(preview).not.toContainText("창 4");
+  await held.received;
+  held.reply({ body: scenario.documents.layout(otherId) });
+
+  await expect(preview).toContainText("창 4");
+  await expect(preview).toContainText("10호가");
+  await expect(preview).toContainText("고래 체결");
+  expect(previewRequests()).toHaveLength(1);
+
+  await listGroup(page).getByRole("menuitemradio", { name: "기본", exact: true }).hover();
+  await expect(preview).toContainText("창 3");
+
+  await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
+  await expect(preview).toContainText("창 4");
+  await expect(preview).toContainText("고래 체결");
+  expect(previewRequests()).toHaveLength(1);
+});

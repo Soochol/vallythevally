@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
@@ -7,6 +7,7 @@ import { Popover } from "../overlay/Popover";
 import { rovingTarget } from "../ui/roving";
 import { layoutCommands, useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
+import { useHoveredLayoutPreview } from "./layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
 import { useOverlapCount } from "./useOverlapCount";
 
@@ -47,6 +48,15 @@ export function WorkspaceMenu() {
   const saveFailed = layoutSave.kind === "failed" || persistPhase.kind === "offline";
   const menuOpen = surface.kind === "menu" && (!busy || surface.naming !== null);
   const naming = surface.kind === "menu" ? surface.naming : null;
+  const [previewId, setPreviewId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) setPreviewId(null);
+  }, [menuOpen]);
+
+  const effectivePreviewId = menuOpen ? (previewId ?? layout.id) : layout.id;
+  const previewSummary = layouts.find((entry) => entry.id === effectivePreviewId) ?? null;
+  const remotePreview = useHoveredLayoutPreview({ active: menuOpen, target: previewSummary, currentId: layout.id });
 
   useLayoutEffect(() => {
     if (!focus || busy || offline) return;
@@ -233,6 +243,8 @@ export function WorkspaceMenu() {
                     aria-label={entry.name}
                     className="ws-row"
                     disabled={busy}
+                    onMouseEnter={() => setPreviewId(entry.id)}
+                    onFocus={() => setPreviewId(entry.id)}
                     onClick={() => { void layoutMenu.select(entry.id); }}
                   >
                     <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
@@ -242,15 +254,27 @@ export function WorkspaceMenu() {
                 );
               })}
             </div>
-            <LayoutPreview
-              name={layout.name}
-              updatedLabel={currentUpdatedLabel}
-              windows={layout.windows}
-              placement={layout.placement}
-              mode={layoutMode}
-              canvasArea={canvasArea}
-              density={density}
-            />
+            {previewSummary && previewSummary.id !== layout.id ? (
+              <LayoutPreview
+                name={previewSummary.name}
+                updatedLabel={formatLayoutUpdatedAt(previewSummary.updatedAt, nowSec)}
+                windows={remotePreview?.windows}
+                placement={remotePreview?.placement}
+                mode={layoutMode}
+                canvasArea={canvasArea}
+                density={density}
+              />
+            ) : (
+              <LayoutPreview
+                name={layout.name}
+                updatedLabel={currentUpdatedLabel}
+                windows={layout.windows}
+                placement={layout.placement}
+                mode={layoutMode}
+                canvasArea={canvasArea}
+                density={density}
+              />
+            )}
           </div>
           <div className="ws-foot" role="group" aria-label="배치">
             <span className="ws-foot-title">배치</span>
