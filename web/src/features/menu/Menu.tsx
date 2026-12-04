@@ -1,13 +1,16 @@
-import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
+import { type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { Popover } from "../overlay/Popover";
 import { menuIndex, type Placement } from "../overlay/position";
 import { CheckIcon } from "../icons";
 import { Kbd } from "../ui/Kbd";
+import { isGridDirection, nextGridCell } from "./menuGrid";
+
+export type MenuSelectEvent = ReactMouseEvent<HTMLButtonElement>;
 
 export type MenuItem =
-  | { kind: "radio"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(): void }
-  | { kind: "check"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(): void }
-  | { kind: "action"; label: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; disabledReason?: string; danger?: boolean; keepOpen?: boolean; onSelect(): void }
+  | { kind: "radio"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
+  | { kind: "check"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
+  | { kind: "action"; label: string; icon?: ReactNode; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -53,11 +56,24 @@ interface Props {
   placement?: Placement;
   style?: React.CSSProperties;
   filter?: MenuFilter;
+  columns?: number;
   header?: ReactNode;
   children?: ReactNode;
 }
 
-export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, style, filter, header, children }: Props) {
+function dispatchMenuClick(button: HTMLButtonElement | undefined, source: React.KeyboardEvent) {
+  if (!button || button.disabled) return;
+  button.dispatchEvent(new MouseEvent("click", {
+    bubbles: true,
+    cancelable: true,
+    shiftKey: source.shiftKey,
+    ctrlKey: source.ctrlKey,
+    altKey: source.altKey,
+    metaKey: source.metaKey,
+  }));
+}
+
+export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, style, filter, columns, header, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const fallbackFocusTarget = useRef<HTMLElement | null>(point
@@ -67,12 +83,15 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
   const panelRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const gridRows = useRef<(HTMLButtonElement | null)[][]>([]);
   const typed = useRef({ text: "", at: 0 });
+  const gridCols = columns && columns > 1 ? Math.floor(columns) : 1;
+  const isGrid = gridCols > 1;
   const focusable = () => buttons.current.filter((b): b is HTMLButtonElement => b !== null && !b.disabled);
 
   const afterKeepOpen = (clicked: HTMLButtonElement) => {
     queueMicrotask(() => {
-      if (clicked.isConnected) return;
+      if (clicked.isConnected && !clicked.disabled) return;
       const panel = panelRef.current;
       if (!panel) return;
       const active = document.activeElement;
@@ -104,10 +123,20 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
     if (e.nativeEvent.isComposing) return;
     if (typing && e.key === "Enter") {
       e.preventDefault();
-      all[0]?.click();
+      dispatchMenuClick(all[0], e);
+    } else if (!typing && !inExtraControl && e.key === "Enter" && e.shiftKey && i >= 0) {
+      e.preventDefault();
+      dispatchMenuClick(all[i], e);
     } else if (inExtraControl && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       (e.key === "ArrowDown" ? (filterInputRef.current ?? all[0]) : all.at(-1))?.focus();
+    } else if (!inExtraControl && isGrid && isGridDirection(e.key) && !(typing && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) {
+      e.preventDefault();
+      const enabledGrid = gridRows.current.map((row) => row.map((button) => (button !== null && !button.disabled ? button : null)));
+      const active = i >= 0 ? all[i] ?? null : null;
+      const step = nextGridCell(enabledGrid, active, e.key, { wrapVertical: !filter });
+      if (step.kind === "cell") step.cell.focus();
+      else if (step.kind === "before-start") filterInputRef.current?.focus();
     } else if (!inExtraControl && (["ArrowDown", "ArrowUp"].includes(e.key) || (!typing && ["Home", "End"].includes(e.key)))) {
       e.preventDefault();
       all[menuIndex(all.map((b) => b.textContent ?? ""), i, typing && i < 0 && e.key === "ArrowUp" ? "End" : e.key)]?.focus();
@@ -138,7 +167,79 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
   };
 
   buttons.current = [];
+  gridRows.current = [];
+  let nextFlatIndex = 0;
+  let currentRunRow: (HTMLButtonElement | null)[] | null = null;
+  let currentRunCol = 0;
+
+  const registerTopLevel = (): ((el: HTMLButtonElement | null) => void) => {
+    const flatIndex = nextFlatIndex++;
+    if (!isGrid) {
+      return (el) => {
+        buttons.current[flatIndex] = el;
+      };
+    }
+    if (!currentRunRow || currentRunCol >= gridCols) {
+      currentRunRow = new Array<HTMLButtonElement | null>(gridCols).fill(null);
+      gridRows.current.push(currentRunRow);
+      currentRunCol = 0;
+    }
+    const targetRow = currentRunRow;
+    const targetCol = currentRunCol++;
+    return (el) => {
+      buttons.current[flatIndex] = el;
+      targetRow[targetCol] = el;
+    };
+  };
+
+  const registerGroupEntry = (entryIndex: number, groupRowStart: number): ((el: HTMLButtonElement | null) => void) => {
+    const flatIndex = nextFlatIndex++;
+    if (!isGrid) {
+      return (el) => {
+        buttons.current[flatIndex] = el;
+      };
+    }
+    const rowIndex = groupRowStart + Math.floor(entryIndex / gridCols);
+    const colIndex = entryIndex % gridCols;
+    let targetRow = gridRows.current[rowIndex];
+    if (!targetRow) {
+      targetRow = new Array<HTMLButtonElement | null>(gridCols).fill(null);
+      gridRows.current[rowIndex] = targetRow;
+    }
+    const row = targetRow;
+    return (el) => {
+      buttons.current[flatIndex] = el;
+      row[colIndex] = el;
+    };
+  };
+
   const nextKey = makeKeyFactory();
+  const renderedItems = items.map((item) => {
+    const key = itemKey(item, nextKey);
+    if (item.kind === "separator") {
+      currentRunRow = null;
+      currentRunCol = 0;
+      return <div key={key} role="separator" className={`my-1 border-t border-line ${isGrid ? "col-span-full" : ""}`} />;
+    }
+    if (item.kind === "heading") {
+      currentRunRow = null;
+      currentRunCol = 0;
+      return (
+        <div key={key} role="presentation" className={`px-2 pb-0.5 pt-1 text-xs text-text-3 ${isGrid ? "col-span-full" : ""}`}>
+          {item.label}
+        </div>
+      );
+    }
+    if (item.kind === "group") {
+      currentRunRow = null;
+      currentRunCol = 0;
+      const groupRowStart = gridRows.current.length;
+      const registers = item.items.map((_, index) => registerGroupEntry(index, groupRowStart));
+      return <MenuGroup key={key} item={item} columns={gridCols} onClose={onClose} onAfterKeepOpen={afterKeepOpen} registers={registers} />;
+    }
+    return <MenuButton key={key} item={item} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={registerTopLevel()} />;
+  });
+
   return (
     <Popover
       id={id}
@@ -157,20 +258,11 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
     >
       {header}
       {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
-      {items.map((item) => {
-        const key = itemKey(item, nextKey);
-        if (item.kind === "separator") return <div key={key} role="separator" className="my-1 border-t border-line" />;
-        if (item.kind === "heading") {
-          return (
-            <div key={key} role="presentation" className="px-2 pb-0.5 pt-1 text-xs text-text-3">
-              {item.label}
-            </div>
-          );
-        }
-        const register = (el: HTMLButtonElement | null) => buttons.current.push(el);
-        if (item.kind === "group") return <MenuGroup key={key} item={item} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={register} />;
-        return <MenuButton key={key} item={item} onClose={onClose} onAfterKeepOpen={afterKeepOpen} register={register} />;
-      })}
+      {isGrid ? (
+        <div data-menu-grid="" className="grid gap-x-1" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
+          {renderedItems}
+        </div>
+      ) : renderedItems}
       {children}
     </Popover>
   );
@@ -183,19 +275,25 @@ function MenuFilterInput({ filter, inputRef }: { filter: MenuFilter; inputRef: R
     className="mb-1 h-8 flex-none rounded-m border border-line bg-transparent px-2 text-s text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
 }
 
-function MenuGroup({ item, onClose, onAfterKeepOpen, register }: { item: Extract<MenuItem, { kind: "group" }>; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; register(el: HTMLButtonElement | null): void }) {
+function MenuGroup({ item, columns, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
   const labelId = useId();
   const nextKey = makeKeyFactory();
+  const isGrid = columns > 1;
+  const entries = item.items.map((entry, index) => (
+    <MenuButton key={itemKey(entry, nextKey)} item={entry} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={registers[index] ?? (() => {})} />
+  ));
   return (
-    <div role="group" className="flex flex-col" {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
+    <div role="group" className={`flex flex-col ${isGrid ? "col-span-full" : ""}`} {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
       {item.labelShown && (
-        <div id={labelId} className="px-2 pb-0.5 pt-1 text-xs text-text-3">
+        <div id={labelId} data-menu-group-label="" className="px-2 pb-0.5 pt-1 text-xs text-text-3">
           {item.label}
         </div>
       )}
-      {item.items.map((entry) => (
-        <MenuButton key={itemKey(entry, nextKey)} item={entry} onClose={onClose} onAfterKeepOpen={onAfterKeepOpen} register={register} />
-      ))}
+      {isGrid ? (
+        <div data-menu-grid="" className="grid gap-x-1" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          {entries}
+        </div>
+      ) : entries}
     </div>
   );
 }
@@ -205,6 +303,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
   const labelId = useId();
   const reasonId = useId();
   const reason = item.kind === "action" && item.disabled ? item.disabledReason : undefined;
+  const title = item.kind === "action" && item.title ? item.title : item.disabled && item.hint ? item.hint : undefined;
   return (
     <button
       ref={register}
@@ -215,13 +314,14 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
       aria-labelledby={reason ? labelId : undefined}
       aria-describedby={reason ? reasonId : undefined}
       data-option-value={checkable ? item.value : undefined}
-      title={item.disabled && item.hint ? item.hint : undefined}
+      title={title}
       disabled={item.disabled}
       className={`group flex min-h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
       onClick={(e) => {
-        const keepOpen = item.kind === "check" || (item.kind === "action" && item.keepOpen);
+        const keepOpen = item.kind === "check"
+          || (item.kind === "action" && (typeof item.keepOpen === "function" ? item.keepOpen(e) : Boolean(item.keepOpen)));
         const button = e.currentTarget;
-        item.onSelect();
+        item.onSelect(e);
         if (keepOpen) onAfterKeepOpen(button);
         else onClose(true);
       }}
@@ -232,6 +332,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
         <span id={labelId} className="truncate group-disabled:text-text-3">{item.label}</span>
         {reason && <span id={reasonId} className="whitespace-normal text-xs text-text-2">{reason}</span>}
       </span>
+      {item.kind === "action" && item.meta}
       {"hint" in item && item.hint && <span className="ml-auto pl-4 text-xs text-text-2">{item.hint}</span>}
       {item.shortcut && <Kbd className={"hint" in item && item.hint ? "" : "ml-auto"} aria-hidden="true">{item.shortcut}</Kbd>}
     </button>
