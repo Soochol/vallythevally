@@ -2,6 +2,8 @@ pub mod active;
 pub mod control;
 mod error;
 mod feature;
+#[path = "futures.rs"]
+mod index_futures;
 mod generation;
 mod kiwoom_handle;
 pub mod link;
@@ -22,6 +24,7 @@ use futures::future::BoxFuture;
 
 pub use error::{SourceError, SourceFailure};
 pub use feature::{MarketFeature, MarketFeatures};
+pub use index_futures::{FuturesFlowSource, FuturesNet, IndexFutures};
 pub use generation::{GenerationScoped, GenerationTicket, SourceGeneration};
 pub use kiwoom_handle::KiwoomHandle;
 pub use overview::*;
