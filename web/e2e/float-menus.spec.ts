@@ -43,9 +43,13 @@ test("차트 우클릭은 헤더·커서 액션·시점·이미지 순서로 보
   await expect(chartMenu(page)).toContainText("드로잉 1개");
   await expect(chartMenu(page).getByRole("menuitem", { name: /일봉 드로잉 모두 지우기/ })).toBeEnabled();
   await chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+  const singleGroupPicker = page.getByRole("menu", { name: /관심종목에 넣기$/ });
+  await expect(singleGroupPicker).toBeVisible();
+  await singleGroupPicker.getByRole("menuitemcheckbox").first().click();
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code='005930']")).toBeVisible();
+  await page.keyboard.press("Escape");
   await openChartMenu(page, 0.4, 0.6);
-  await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toBeDisabled();
+  await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toBeEnabled();
   await chartMenu(page).getByRole("menuitem", { name: /일봉 드로잉 모두 지우기/ }).click();
   await expect.poll(async () => (await drawings(page)).length).toBe(0);
 
@@ -79,6 +83,16 @@ test("활성 관심종목에 그룹이 2개 이상이면 차트 우클릭 관심
     ["반도체", ["000660"]],
     ["AI", ["005930"]],
   ]);
+  await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.map((g) => [g.name, g.symbols])).toEqual([
+    ["반도체", ["000660"]],
+    ["AI", []],
+  ]);
+  await picker.getByRole("menuitemcheckbox", { name: /^AI/ }).click();
+  await picker.getByRole("button", { name: /뒤로/ }).click();
+  await expect(chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ })).toBeVisible();
+  await chartMenu(page).getByRole("menuitem", { name: /관심종목에 넣기/ }).click();
+  await expect(picker).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
 
