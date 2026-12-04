@@ -350,13 +350,14 @@ impl BacktestService {
         V: Send + Sync + 'static,
         F: FnOnce(Option<Arc<CachedRun>>, &(dyn Fn() -> Option<Stop> + Sync)) -> Result<(V, Option<CachedRun>), ApiFailure> + Send + 'static,
     {
+        let lane_key = format!("{}:{}", job.owner, job.kind);
         if let Some(cached) = cache.get(&job.key) {
             if job.cancel_on_hit {
-                self.lanes.cancel_if_present(job.owner);
+                self.lanes.cancel_if_present(&lane_key);
             }
             return Ok((cached, true));
         }
-        let ticket = self.lanes.enter(job.owner);
+        let ticket = self.lanes.enter(&lane_key);
         let _turn = ticket.wait_turn().await;
         if ticket.is_cancelled() {
             return Err(stopped(Stop::Cancelled, self.time_limit));
@@ -395,7 +396,7 @@ impl BacktestService {
         let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
         let limit = self.time_limit;
         let (result, cached) = self
-            .run_cached(&self.cache, CachedJob { key, owner, cancel_on_hit: true, label: "백테스트" }, move |_, stop| {
+            .run_cached(&self.cache, CachedJob { key, owner, cancel_on_hit: true, kind: "run", label: "백테스트" }, move |_, stop| {
                 compute_with_cache(&edition, &strategy, stop).map(|(r, c)| (r, Some(c))).map_err(|stop| stopped(stop, limit))
             })
             .await?;
@@ -407,7 +408,7 @@ impl BacktestService {
         let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
         let limit = self.time_limit;
         let (result, _) = self
-            .run_cached(&self.verdicts, CachedJob { key, owner, cancel_on_hit: false, label: "백테스트 판정" }, move |recent, stop| {
+            .run_cached(&self.verdicts, CachedJob { key, owner, cancel_on_hit: false, kind: "verdict", label: "백테스트 판정" }, move |recent, stop| {
                 verdict::compute(&edition, &strategy, recent.as_deref(), stop).map_err(|err| match err {
                     verdict::VerdictError::Stopped(stop) => stopped(stop, limit),
                     verdict::VerdictError::Unsplittable => ApiFailure::bad_request("표본 안·밖 구간을 나눌 수 없습니다. `holdout(...)` 기준일이나 기간을 확인하세요"),
@@ -422,7 +423,7 @@ impl BacktestService {
         let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
         let limit = self.time_limit;
         let (result, _) = self
-            .run_cached(&self.candidates, CachedJob { key, owner, cancel_on_hit: false, label: "오늘 후보" }, move |recent, stop| {
+            .run_cached(&self.candidates, CachedJob { key, owner, cancel_on_hit: false, kind: "candidates", label: "오늘 후보" }, move |recent, stop| {
                 candidates::compute(&edition, &strategy, recent.as_deref(), stop).map(|c| (c, None)).map_err(|stop| stopped(stop, limit))
             })
             .await?;
@@ -434,6 +435,7 @@ struct CachedJob<'a> {
     key: Key,
     owner: &'a str,
     cancel_on_hit: bool,
+    kind: &'static str,
     label: &'static str,
 }
 
@@ -1286,7 +1288,7 @@ pub(crate) mod tests {
             let (service, edition) = (service.clone(), edition.clone());
             async move { service.run(edition, request(SOURCE), "same").await }
         });
-        let lane = service.lane("same");
+        let lane = service.lane("same:run");
         let older_flag = loop {
             if let Some(flag) = locked(&lane.current).clone() {
                 break flag;
@@ -1307,6 +1309,35 @@ pub(crate) mod tests {
         assert_eq!(service.cached_count(), 1, "취소한 실행은 캐시에 넣지 않는다");
         let again = done(service.run(edition, request(SOURCE), "other").await.unwrap());
         assert!(!again.1, "취소된 코드는 캐시에 없어 다시 계산한다");
+    }
+
+    #[tokio::test]
+    async fn a_candidates_request_does_not_cancel_a_waiting_verdict_of_the_same_owner() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 200);
+        let (_dir, store) = market(8, &days);
+        let edition = edition(&store);
+        let service = Arc::new(BacktestService::new(1, TIME_LIMIT));
+        let held = service.permits.acquire().await.unwrap();
+        let verdict = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.verdict(edition, request(SOURCE), "same").await }
+        });
+        let verdict_lane = service.lane("same:verdict");
+        while locked(&verdict_lane.current).is_none() {
+            tokio::task::yield_now().await;
+        }
+        let candidates = tokio::spawn({
+            let (service, edition) = (service.clone(), edition.clone());
+            async move { service.candidates(edition, request(SOURCE), "same").await }
+        });
+        let candidate_lane = service.lane("same:candidates");
+        while locked(&candidate_lane.current).is_none() {
+            tokio::task::yield_now().await;
+        }
+        assert!(!locked(&verdict_lane.current).as_ref().unwrap().load(Ordering::SeqCst), "후보 요청이 판정을 취소하면 안 된다");
+        drop(held);
+        assert!(verdict.await.unwrap().is_ok());
+        assert!(candidates.await.unwrap().is_ok());
     }
 
     #[tokio::test]

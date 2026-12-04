@@ -1226,6 +1226,24 @@ test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식
   await expect(trades.locator("tbody tr").first()).toHaveAttribute("aria-selected", "true");
 });
 
+test("판정 계산이 다른 요청에 밀려 409로 취소되면 한 번 다시 요청해 판정 띠를 채운다", async ({ page, scenario }) => {
+  const verdictCalls: BacktestRequest[] = [];
+  scenario.on("/api/backtest/verdict", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    verdictCalls.push(body);
+    if (verdictCalls.length === 1) {
+      return { status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 이 실행을 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } };
+    }
+    return { body: verdictAnswer(body.source) };
+  });
+  scenario.on("/api/backtest/run", (request: Request) => ({ body: answer((request.postDataJSON() as BacktestRequest).source) }));
+  await page.goto("/backtest");
+  const verdict = page.getByRole("region", { name: "판정 띠" });
+  await expect(verdict).toHaveAttribute("data-light", /^(ok|warn|bad)$/);
+  await expect(verdict.locator("[data-signal]")).toHaveCount(6);
+  expect(verdictCalls.length).toBe(2);
+});
+
 test("미리 돌리기가 한 번 실패한 템플릿은 갤러리를 다시 열면 다시 돌린다", async ({ page, scenario }) => {
   serveVerdict(scenario);
   let refused = 0;
