@@ -357,10 +357,10 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(4);
 
     await layoutButton(page).click();
-    await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장…", exact: true }).click();
-    const saveAsDialog = page.getByRole("dialog", { name: "새 이름으로 저장", exact: true });
-    await saveAsDialog.getByRole("textbox", { name: "레이아웃 이름" }).fill("복제본");
-    await saveAsDialog.getByRole("button", { name: "저장", exact: true }).click();
+    await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+    await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("복제본");
+    await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
+    await expect(layoutMenu(page)).toBeHidden();
     await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복제본");
     await pollSaved(() => {
       const copy = scenario.documents.layoutSummaries().find((item) => item.name === "복제본");

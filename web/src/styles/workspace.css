@@ -220,9 +220,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ws-add:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:var(--size-1); }
 @media (width < 80rem) { .ws-add { padding-inline:var(--size-6); } }
 @media (prefers-reduced-motion: reduce) { .ws-add { transition:none; } }
-.ui-popover.window-palette[role=menu] { width:min(452px, calc(100vw - var(--size-16))); max-width:calc(100vw - var(--size-16)); padding:var(--size-4); background:var(--glass); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); }
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-popover.window-palette[role=menu] { background:var(--glass-solid); } }
-@media (prefers-reduced-transparency: reduce) { .ui-popover.window-palette[role=menu] { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
+.ui-popover.window-palette[role=menu] { width:min(452px, calc(100vw - var(--size-16))); max-width:calc(100vw - var(--size-16)); padding:var(--size-4); }
 .window-palette-target { display:flex; align-items:center; gap:var(--size-6); padding:var(--size-4) var(--size-8) var(--size-6); color:var(--text-2); font-size:var(--fs-xs); font-weight:600; }
 .window-palette [data-menu-filter] { margin:var(--size-2) var(--size-2) var(--size-4); height:var(--size-32); border:0; border-bottom:var(--size-1) solid var(--line-strong); border-radius:0; padding-inline:var(--size-8); font-size:var(--fs-b); }
 .window-palette [data-menu-filter]:focus { border-bottom-color:var(--accent); }
