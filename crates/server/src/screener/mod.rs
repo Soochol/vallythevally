@@ -1,5 +1,7 @@
 mod engine;
 mod exact;
+pub mod feed;
+pub mod follow;
 mod indicator;
 mod line;
 mod live;
@@ -10,10 +12,12 @@ pub mod minute;
 pub mod period;
 mod rules;
 mod shared;
+pub mod status_file;
 pub mod store;
 pub mod summary;
 pub mod to_code;
-mod update;
+pub mod update;
+pub mod writer;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,7 +29,7 @@ use axum::body::Body;
 use axum::extract::{Extension, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
-use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
 
 use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
@@ -48,11 +52,13 @@ use minute::{
     minute_session,
 };
 pub(crate) use rules::{Invalid, RunnableScreen, parse_screen};
-pub use shared::ReuseCounts;
+pub use shared::{ReuseCounts, detect_snapshot_adjustments, detect_snapshot_resolved_mismatches, snapshot_row_to_day_quote};
+pub use writer::{WriterError, acquire_writer_lock, writer_held_elsewhere, writer_lock_path};
 use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
 use store::{Listed, RefetchMismatchRecord, Store, StoreError};
-use update::UpdateKind;
+use feed::{CalendarUse, KiwoomFeed, calendar_last_before, calendar_need_day, calendar_target, fetch_or_cached_calendar};
+use update::{UpdateKind, refill_listing_from_feed};
 
 fn effective_micro_keys(uses_micro: bool, micro_live: Option<&Arc<DailyMicroLive>>, daily_micro_stamp: u64) -> (Option<MicroLiveVersion>, u64) {
     if !uses_micro {
@@ -61,8 +67,8 @@ fn effective_micro_keys(uses_micro: bool, micro_live: Option<&Arc<DailyMicroLive
     (micro_live.map(|live| live.version), daily_micro_stamp)
 }
 
-const CALENDAR_DAYS: usize = 10;
-const CALENDAR_FRESH_SECS: i64 = 5 * 60;
+pub(super) const CALENDAR_DAYS: usize = 10;
+pub(super) const CALENDAR_FRESH_SECS: i64 = 5 * 60;
 const CALENDAR_REFRESH: Duration = Duration::from_secs(CALENDAR_FRESH_SECS as u64);
 const AUTO_REFETCH_MAX_SYMBOLS: usize = 20;
 const AUTO_REFETCH_COOLDOWN_SECS: i64 = 60;
@@ -92,6 +98,7 @@ struct AutoRefetchGuard {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AutoRefetchBlock {
     PublicListener,
+    CopyMode,
     NoKiwoomKey,
     AuthBlocked,
     FullRefetchPending,
@@ -115,12 +122,6 @@ enum Run {
     Failed { progress: Progress, error: ApiErrorBody },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CalendarUse {
-    Status,
-    Update,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Observation {
     Current,
@@ -129,20 +130,20 @@ enum Observation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CalendarSource {
+pub(super) enum CalendarSource {
     Broker,
     LocalFallback,
 }
 
-struct Calendar {
-    fetched_at: KstTime,
-    days: Vec<KstDate>,
-    source: CalendarSource,
+pub(super) struct Calendar {
+    pub(super) fetched_at: KstTime,
+    pub(super) days: Vec<KstDate>,
+    pub(super) source: CalendarSource,
 }
 
 impl Calendar {
     fn last_before(&self, day: KstDate) -> Option<KstDate> {
-        self.days.iter().rev().find(|d| **d < day).copied()
+        calendar_last_before(&self.days, day)
     }
 
     fn observation(&self, now: KstTime) -> Observation {
@@ -160,13 +161,11 @@ impl Calendar {
     }
 
     fn need_day(&self, now: KstTime) -> Option<KstDate> {
-        self.last_before(now.kst_date())
+        calendar_need_day(&self.days, now)
     }
 
     fn target(&self, now: KstTime) -> Option<KstDate> {
-        let today = now.kst_date();
-        let today_confirmed = self.days.last() == Some(&today) && Period::Day.bucket(KstTime::from_kst_civil(today, TimeOfDay::MIDNIGHT)).is_confirmed_at(now);
-        if today_confirmed { Some(today) } else { self.need_day(now) }
+        calendar_target(&self.days, now)
     }
 }
 
@@ -253,8 +252,9 @@ pub struct Screener {
     auto_refetch: Mutex<AutoRefetchGuard>,
     next_run: AtomicU64,
     recents_started: AtomicU64,
-    calendar: tokio::sync::Mutex<Option<Arc<Calendar>>>,
+    calendar: Arc<tokio::sync::Mutex<Option<Arc<Calendar>>>>,
     copy_path: OnceLock<PathBuf>,
+    writer: writer::WriterSeat,
     judge_permits: Arc<tokio::sync::Semaphore>,
 }
 
@@ -283,10 +283,19 @@ impl Screener {
             auto_refetch: Mutex::new(AutoRefetchGuard::default()),
             next_run: AtomicU64::new(1),
             recents_started: AtomicU64::new(0),
-            calendar: tokio::sync::Mutex::new(None),
+            calendar: Arc::new(tokio::sync::Mutex::new(None)),
             copy_path: OnceLock::new(),
+            writer: writer::WriterSeat::default(),
             judge_permits: Arc::new(tokio::sync::Semaphore::new(default_judge_permits())),
         }
+    }
+
+    pub fn is_copy_mode(&self) -> bool {
+        self.store.is_read_only()
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.store.is_configured()
     }
 
     fn run(&self) -> MutexGuard<'_, Run> {
@@ -303,6 +312,9 @@ impl Screener {
     }
 
     pub(crate) async fn current_edition(&self) -> Result<Arc<memory::Edition>, ApiFailure> {
+        if !self.is_configured() {
+            return Err(self.not_configured());
+        }
         let generation = self.with_store(|store| Ok(store.generation())).await?;
         let edition = self.memory.edition_for(&self.store, generation).await?;
         if edition.last_day().is_none() {
@@ -424,6 +436,9 @@ impl Screener {
     }
 
     pub fn warm_memory(self: &Arc<Self>) {
+        if !self.is_configured() {
+            return;
+        }
         let me = self.clone();
         tokio::spawn(async move {
             let generation = match me.with_store(|store| Ok(store.generation())).await {
@@ -465,6 +480,9 @@ impl Screener {
         from: Option<KstDate>,
         to: Option<KstDate>,
     ) -> Result<(bool, Vec<store::DailyMicroProgramRow>), StoreError> {
+        if !self.is_configured() {
+            return Ok((false, Vec::new()));
+        }
         let shared_dir = self.daily_micro_dir.get().cloned();
         self.with_store(move |store| {
             if let Some(shared_dir) = shared_dir {
@@ -483,6 +501,9 @@ impl Screener {
     }
 
     fn start_kind(self: &Arc<Self>, kind: UpdateKind, origin: UpdateOrigin, initial_total: u32) -> bool {
+        if !self.may_write() {
+            return false;
+        }
         let mut run = self.run();
         if matches!(*run, Run::Running { .. }) {
             return false;
@@ -544,6 +565,9 @@ impl Screener {
     }
 
     pub async fn update_if_behind(self: &Arc<Self>) {
+        if self.is_copy_mode() || !self.is_configured() {
+            return;
+        }
         let calendar = match self.calendar(CalendarUse::Update).await {
             Ok(c) => c,
             Err(e) => {
@@ -631,6 +655,9 @@ impl Screener {
         if from_shared_data_only {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::PublicListener);
         }
+        if self.is_copy_mode() {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::CopyMode);
+        }
         if full_refetch_pending {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::FullRefetchPending);
         }
@@ -698,11 +725,8 @@ impl Screener {
         }
     }
 
-    async fn fetch_calendar(&self, priority: Priority) -> Result<Arc<Calendar>, BarError> {
-        let now = self.clock.now();
-        let page = self.bars.page_with(SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day }, None, CALENDAR_DAYS, priority).await?;
-        let days = page.bars.iter().map(|b| b.bucket).chain(page.current.map(|c| c.bucket)).map(|b| b.start().kst_date()).collect();
-        Ok(Arc::new(Calendar { fetched_at: now, days, source: CalendarSource::Broker }))
+    pub(super) fn kiwoom_feed(&self) -> KiwoomFeed {
+        KiwoomFeed::new(self.kiwoom.clone(), self.bars.clone(), self.symbols.clone(), self.clock.clone(), self.calendar.clone())
     }
 
     async fn derive_local_calendar(&self) -> Result<Option<Arc<Calendar>>, StoreError> {
@@ -752,19 +776,7 @@ impl Screener {
     }
 
     async fn calendar(&self, using: CalendarUse) -> Result<Arc<Calendar>, BarError> {
-        if using == CalendarUse::Update {
-            let calendar = self.fetch_calendar(Priority::Background).await?;
-            *self.calendar.lock().await = Some(calendar.clone());
-            return Ok(calendar);
-        }
-        let mut cached = self.calendar.lock().await;
-        let now = self.clock.now();
-        if let Some(c) = cached.as_ref().filter(|c| c.source == CalendarSource::Broker && c.fetched_at.kst_date() == now.kst_date() && now.unix() - c.fetched_at.unix() < CALENDAR_FRESH_SECS) {
-            return Ok(c.clone());
-        }
-        let calendar = self.fetch_calendar(Priority::Screen).await?;
-        *cached = Some(calendar.clone());
-        Ok(calendar)
+        fetch_or_cached_calendar(&self.bars, &self.clock, &self.calendar, using).await
     }
 
     pub async fn status(&self) -> Result<ScreenerStatus, StoreError> {
@@ -786,7 +798,9 @@ impl Screener {
         let now = self.clock.now();
         let today = now.kst_date();
         let refetch_summary = self.with_store(Store::refetch_summary).await?;
-        let (update, auto_retry_at) = {
+        let (update, auto_retry_at) = if self.is_copy_mode() {
+            (None, None)
+        } else {
             let run = self.run();
             let mut guard = self.auto_refetch();
             let update = match &*run {
@@ -807,7 +821,7 @@ impl Screener {
             (update, auto_retry_at)
         };
         let mut summary = self.with_store(Store::summary).await?;
-        if summary.listing_lost {
+        if !self.is_copy_mode() && summary.listing_lost {
             let current = self.symbols.updates().borrow().clone();
             if let Some(directory) = current
                 && self.with_store(move |s| s.fill_lost_listing(directory.screener_listing())).await? == Listed::Filled
@@ -815,13 +829,21 @@ impl Screener {
                 summary = self.with_store(Store::summary).await?;
             }
         }
+        let need_day = calendar.as_ref().and_then(|c| c.need_day(now));
+        let writer = if self.is_copy_mode() {
+            let copy_path = self.store.path().to_path_buf();
+            let file = tokio::task::spawn_blocking(move || status_file::read_status_file(&copy_path)).await.ok().flatten();
+            Some(status_file::resolve_writer_status(file.as_ref(), summary.last_day, need_day, now))
+        } else {
+            None
+        };
         let persistent_mismatch_count = refetch_summary.persistent_mismatches.len() as u32;
         let persistent_mismatches = refetch_summary.persistent_mismatches.into_iter().take(PERSISTENT_MISMATCH_LIST_LIMIT).map(mismatch_view).collect();
         let pending_count = refetch_summary.pending_codes.len() as u32;
         let pending_sample = refetch_summary.pending_codes.into_iter().take(REFETCH_SAMPLE_LIMIT).map(|c| SymbolCode(c.as_str().to_owned())).collect();
         Ok(ScreenerStatus {
             last_day: summary.last_day.map(api::KstDate),
-            need_day: calendar.as_ref().and_then(|c| c.need_day(now)).map(api::KstDate),
+            need_day: need_day.map(api::KstDate),
             today_available: calendar.as_ref().and_then(|c| c.target(now)) == Some(today) && summary.last_day < Some(today),
             full_history: FullHistory { done: summary.complete, total: summary.listed },
             unconfirmed: summary.unconfirmed,
@@ -834,18 +856,22 @@ impl Screener {
                 persistent_mismatches,
                 persistent_mismatch_count,
             },
+            writer,
         })
     }
 
     async fn refill_listing(&self) -> Result<Listed, BarError> {
-        if !self.with_store(Store::listing_lost).await? {
+        if self.is_copy_mode() || !self.is_configured() {
             return Ok(Listed::Present);
         }
-        let directory = self.symbols.ready(&self.kiwoom.rest()?).await?;
-        Ok(self.with_store(move |s| s.fill_lost_listing(directory.screener_listing())).await?)
+        let feed = self.kiwoom_feed();
+        refill_listing_from_feed(&self.store, &feed).await
     }
 
     async fn run_screen(self: &Arc<Self>, screen: RunnableScreen, keys: ScreenKeys, from_shared_data_only: bool) -> Result<ScreenerResult, ApiFailure> {
+        if !self.is_configured() {
+            return Err(self.not_configured());
+        }
         let now = self.clock.now();
         let calendar = if from_shared_data_only {
             self.public_calendar().await?.ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "서버가 아직 거래일 달력을 받지 못했습니다"))?
@@ -853,7 +879,7 @@ impl Screener {
             self.calendar(CalendarUse::Status).await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?
         };
         let need_day = calendar.need_day(now);
-        if !from_shared_data_only {
+        if !from_shared_data_only && !self.is_copy_mode() {
             self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
         }
         self.recents_started_outside_recent()?;
@@ -1073,6 +1099,9 @@ impl Screener {
         from_shared_data_only: bool,
         guard: Option<Arc<dyn LiveAdmit>>,
     ) -> Result<ScreenerLive, LiveFailure> {
+        if !self.is_configured() {
+            return Err(self.not_configured().into());
+        }
         let now = self.clock.now();
         if let Some(ref admit) = guard
             && let Err(retry_at) = admit.admit_screen(live::screen_hash(&keys.full), now.unix())
@@ -1149,7 +1178,7 @@ impl Screener {
             }
             return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
         }
-        if !from_shared_data_only {
+        if !from_shared_data_only && !self.is_copy_mode() {
             self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
         }
         if !self.store.is_read_only()
@@ -1232,7 +1261,7 @@ impl Screener {
                 return Ok(ScreenerLive { token: known.expect("parsed token came from known"), cadence, next_check_at, result: None });
             }
         }
-        if !from_shared_data_only {
+        if !from_shared_data_only && !self.is_copy_mode() {
             self.refill_listing().await.map_err(|e| Lookup::ScreenerRun.failure(e, now))?;
         }
         self.ingest_daily_micro_and_sync_copy().await?;
@@ -1443,6 +1472,15 @@ impl Screener {
         Ok(())
     }
 
+    fn not_configured(&self) -> ApiFailure {
+        let message = if self.is_copy_mode() {
+            "스크리너 저장소 사본이 아직 준비되지 않았습니다"
+        } else {
+            "다른 프로세스가 스크리너 저장소에 쓰고 있어 저장소를 열지 않았습니다"
+        };
+        ApiFailure::screener_not_ready(ApiErrorReason::NotConfigured, message)
+    }
+
     fn recents_started_outside_recent(&self) -> Result<u64, ApiFailure> {
         let run = self.run();
         if matches!(&*run, Run::Running { progress, .. } if progress.phase == UpdatePhase::Recent) {
@@ -1450,6 +1488,10 @@ impl Screener {
         }
         Ok(self.recents_started.load(Ordering::SeqCst))
     }
+}
+
+fn writer_elsewhere(message: impl Into<String>) -> ApiFailure {
+    ApiFailure::screener_not_ready(ApiErrorReason::WriterElsewhere, message)
 }
 
 pub(super) fn data_changed(message: impl Into<String>) -> ApiFailure {
@@ -1491,6 +1533,10 @@ fn refetch_required(codes: &[StockCode], block: AutoRefetchBlock) -> ApiFailure 
         AutoRefetchBlock::PublicListener => ApiFailure::screener_not_ready(
             ApiErrorReason::RefetchRequired,
             format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 공용 서버에서는 자동으로 업데이트하지 않으므로 운영자 업데이트가 끝난 뒤 다시 실행하세요"),
+        ),
+        AutoRefetchBlock::CopyMode => ApiFailure::screener_not_ready(
+            ApiErrorReason::RefetchRequired,
+            format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 사본 모드에서는 서버가 자동으로 업데이트하지 않으므로 수집기 데몬이 끝난 뒤 다시 실행하세요"),
         ),
         AutoRefetchBlock::NoKiwoomKey => ApiFailure::screener_not_ready(
             ApiErrorReason::RefetchRequired,
@@ -1575,7 +1621,14 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {
     let request: ScreenerUpdateRequest = read_json(body, JSON_LIMIT, "업데이트 본문").await?;
+    if st.screener.is_copy_mode() {
+        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 실행할 수 없습니다. 수집기 데몬이 갱신합니다"));
+    }
     refuse_without_kiwoom_key(&st)?;
+    st.screener.claim_writer().map_err(|error| writer_elsewhere(error.to_string()))?;
+    if !st.screener.is_configured() {
+        return Err(st.screener.not_configured());
+    }
     st.screener.start(request.full);
     Ok(Json(st.screener.status().await?))
 }
@@ -1595,11 +1648,20 @@ fn refuse_without_kiwoom_key(st: &AppState) -> Result<(), ApiFailure> {
 }
 
 async fn cancel_update(State(st): State<Arc<AppState>>) -> Result<Json<ScreenerStatus>, ApiFailure> {
+    if st.screener.is_copy_mode() {
+        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 취소할 수 없습니다"));
+    }
+    if !st.screener.is_configured() {
+        return Err(st.screener.not_configured());
+    }
     st.screener.cancel();
     Ok(Json(st.screener.status().await?))
 }
 
 async fn status(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>) -> Result<Json<ScreenerStatus>, ApiFailure> {
+    if !st.screener.is_configured() {
+        return Err(st.screener.not_configured());
+    }
     Ok(Json(st.screener.status_for(public.is_some()).await?))
 }
 
@@ -1639,7 +1701,7 @@ impl Screener {
     }
 
     pub async fn export_copy(self: &Arc<Self>) {
-        if self.copy_path.get().is_none() {
+        if self.is_copy_mode() || !self.is_configured() || self.copy_path.get().is_none() {
             return;
         }
         self.ingest_daily_micro_best_effort().await;
@@ -1674,6 +1736,9 @@ impl Screener {
     }
 
     pub async fn shared_status(&self) -> Result<ScreenerStatus, ApiFailure> {
+        if !self.is_configured() {
+            return Err(self.not_configured());
+        }
         Ok(self.status_for(true).await?)
     }
 }

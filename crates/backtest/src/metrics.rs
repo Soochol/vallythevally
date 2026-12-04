@@ -282,14 +282,27 @@ pub fn metrics(simulation: &Simulation, capital: f64, periods_per_year: f64, dep
     }
 }
 
+fn position_realized_dates(trades: &[Trade]) -> HashMap<(&str, Date), Date> {
+    let mut dates: HashMap<(&str, Date), Date> = HashMap::with_capacity(trades.len());
+    for trade in trades {
+        let realized = trade.exit_date.unwrap_or(trade.entry_date);
+        dates.entry((trade.code.as_str(), trade.entry_date)).and_modify(|d| *d = (*d).max(realized)).or_insert(realized);
+    }
+    dates
+}
+
 pub fn segment(simulation: &Simulation, capital: f64, periods_per_year: f64, from: Option<Date>, to: Option<Date>) -> Metrics {
     let start = from.map_or(0, |f| simulation.dates.partition_point(|d| *d < f));
     let end = to.map_or(simulation.dates.len(), |t| simulation.dates.partition_point(|d| *d < t)).max(start);
     let seg_capital = if start == 0 { capital } else { simulation.equity[start - 1] };
+    let realized = position_realized_dates(&simulation.trades);
     let trades: Vec<Trade> = simulation
         .trades
         .iter()
-        .filter(|t| from.is_none_or(|f| t.entry_date >= f) && to.is_none_or(|end_d| t.entry_date < end_d))
+        .filter(|t| {
+            let at = realized[&(t.code.as_str(), t.entry_date)];
+            from.is_none_or(|f| at >= f) && to.is_none_or(|end_d| at < end_d)
+        })
         .cloned()
         .collect();
     let sliced = Simulation {

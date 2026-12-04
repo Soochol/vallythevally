@@ -3783,6 +3783,24 @@ pub struct RefetchStatus {
     pub persistent_mismatch_count: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenerWriterState {
+    Ready,
+    Stale,
+    Updating,
+    Failed,
+    NotRunning,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenerWriterStatus {
+    #[ts(inline)]
+    pub state: ScreenerWriterState,
+    pub at: Option<UnixSeconds>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -3795,6 +3813,9 @@ pub struct ScreenerStatus {
     pub update: Option<ScreenerUpdate>,
     #[serde(default)]
     pub refetch: RefetchStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, inline)]
+    pub writer: Option<ScreenerWriterStatus>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -3855,6 +3876,8 @@ pub enum ApiErrorReason {
     AccountChanged,
     UnsupportedBySource,
     MinuteUnavailable,
+    WriterElsewhere,
+    NotConfigured,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -5047,6 +5070,7 @@ mod tests {
             unconfirmed: 3,
             update: Some(ScreenerUpdate { phase: UpdatePhase::Recent, done: 12, total: 3960, error: None, full: false, origin: UpdateOrigin::Manual }),
             refetch: RefetchStatus::default(),
+            writer: None,
         };
         assert_eq!(
             serde_json::to_value(&status).unwrap(),
@@ -5054,6 +5078,22 @@ mod tests {
                    "update": {"phase": "recent", "done": 12, "total": 3960, "error": null, "full": false, "origin": "manual"},
                    "refetch": {"pendingCount": 0, "pendingSample": [], "fullRefetchPending": false, "autoRetryAt": null, "persistentMismatches": [], "persistentMismatchCount": 0}})
         );
+        let copy_status = ScreenerStatus {
+            writer: Some(ScreenerWriterStatus { state: ScreenerWriterState::NotRunning, at: Some(UnixSeconds(1_796_260_800)) }),
+            ..status.clone()
+        };
+        let copy_json = serde_json::to_value(&copy_status).unwrap();
+        assert_eq!(copy_json["writer"], json!({"state": "not_running", "at": 1_796_260_800}));
+        assert_eq!(serde_json::from_value::<ScreenerStatus>(copy_json).unwrap(), copy_status);
+        for (state, wire) in [
+            (ScreenerWriterState::Ready, "ready"),
+            (ScreenerWriterState::Stale, "stale"),
+            (ScreenerWriterState::Updating, "updating"),
+            (ScreenerWriterState::Failed, "failed"),
+            (ScreenerWriterState::NotRunning, "not_running"),
+        ] {
+            assert_eq!(serde_json::to_value(state).unwrap(), json!(wire));
+        }
         assert_eq!(serde_json::from_value::<ScreenerUpdateRequest>(json!({"full": true})).unwrap(), ScreenerUpdateRequest { full: true });
         for bad in ["20261110", "2026-1-10", "2026-02-30", "2026-11-10T00:00"] {
             assert!(serde_json::from_value::<KstDate>(json!(bad)).is_err(), "{bad}");

@@ -514,6 +514,14 @@ impl Edition {
         self.generation
     }
 
+    pub fn full_refetch(&self) -> bool {
+        self.full_refetch
+    }
+
+    pub fn pending_refetch_count(&self) -> usize {
+        self.pending_refetch.len()
+    }
+
     pub fn last_day(&self) -> Option<KstDate> {
         self.last_day
     }

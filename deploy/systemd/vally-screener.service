@@ -1,0 +1,21 @@
+[Unit]
+Description=Vally 스크리너 저장소 갱신 (collector screener run)
+PartOf=vally-collector.service
+After=vally-collector.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=RUST_LOG=info
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/collector screener run --db %h/vally-data/server/screener.duckdb --copy %h/vally-data/server/screener-copy.duckdb --data %h/vally-data/hoga
+ExecStopPost=/bin/sh -c 'test "$SERVICE_RESULT" = success || exec %h/.local/bin/vally-collector-alert-telegram "[P1 장애] vally-screener 비정상 종료 | 스크리너 저장소 갱신이 중단됐습니다 | 조치: journalctl --user -u vally-screener -n 50"'
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

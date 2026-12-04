@@ -28,6 +28,7 @@ import {
   formatPendingSample,
   hasCalendarConditions,
   hasMinuteConditions,
+  hasPendingRefetch,
   hasQuoteTotalsConditions,
   hasQuoteWallConditions,
   isUpdating,
@@ -133,7 +134,8 @@ function useMenuToggle() {
 }
 
 export function ScreenerBadge({ id }: { id: WindowId | null }) {
-  const updating = isUpdating(useStoreStatus(RAIL_POLL_MS).data);
+  const status = useStoreStatus(RAIL_POLL_MS).data;
+  const updating = isUpdating(status) || status?.writer?.state === "updating";
   const shown = shownResult(useScreenEditing(id).view.chosen?.run ?? null)?.rows.length;
   if (updating) {
     return (
@@ -330,7 +332,8 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
   useMountedWindow(id);
   useResultKeys({ rows: filteredRows, active, onSelect: selectByKey, onRun: toggleLive }, () => ownsKeys(id));
   useEffect(() => dropPendingOpen, []);
-  const band = status !== undefined && showsUpdateBand(status);
+  const copyMode = status?.writer !== undefined;
+  const band = status !== undefined && (copyMode || showsUpdateBand(status));
   const offline = useFeedBeforeConnect() !== null;
   const resultFilter: ResultFilterState = {
     query: filterText,
@@ -351,7 +354,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
-          {band && <UpdateBand status={status} />}
+          {band && (status.writer ? <WriterBand status={status} writer={status.writer} /> : <UpdateBand status={status} />)}
           {chosen && desktop ? (
             <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} menu={(screenItems) => <PanelMenu screen={screen} rows={activeFilteredRows} status={status} lead={screenItems} alertControl={alertMenuControl} />} editing={editing} onEditingChange={setEditing} onRun={toggleLive} runControl={desktopRunControl} />
           ) : chosen ? (
@@ -533,6 +536,7 @@ function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: 
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const publicMode = usePublicMode();
+  const copyMode = status?.writer !== undefined;
   const reload = async () => {
     if (await confirmAction(FULL_RELOAD_CONFIRM, { action: "전체 다시 받기" })) void start(true).catch(showUpdateCommandError);
   };
@@ -552,6 +556,18 @@ function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: 
         },
       ]
     : [];
+  const reloadItems: MenuItem[] = copyMode
+    ? []
+    : [
+        { kind: "separator" },
+        {
+          kind: "action",
+          label: "전체 다시 받기…",
+          hint: waiting?.from ?? (publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined),
+          disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom || publicMode,
+          onSelect: reload,
+        },
+      ];
   const items: MenuItem[] = [
     ...(lead.length ? [...lead, { kind: "separator" } satisfies MenuItem] : []),
     ...minuteItems,
@@ -559,22 +575,22 @@ function PanelMenu({ screen, rows, status, lead = [], alertControl }: { screen: 
     { kind: "action", label: "그룹 선택해 보내기…", icon: <PlusIcon />, hint: "▸", disabled: nothing, keepOpen: true, onSelect: () => setStep("groups") },
     ...newList,
     ...alertItems,
-    { kind: "separator" },
-    {
-      kind: "action",
-      label: "전체 다시 받기…",
-      hint: waiting?.from ?? (publicMode ? PUBLIC_UPDATE_TOOLTIP : needsKiwoom ? SCREENER_REFRESH_TOOLTIP : undefined),
-      disabled: isUpdating(status) || waiting !== null || offline || needsKiwoom || publicMode,
-      onSelect: reload,
-    },
+    ...reloadItems,
   ];
+  const menuTitle = copyMode
+    ? lead.length
+      ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기"
+      : "관심종목으로 보내기"
+    : lead.length
+      ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기, 전체 다시 받기"
+      : "관심종목으로 보내기, 전체 다시 받기";
   return (
     <div ref={root} className="relative flex-none">
       <button
         ref={button}
         type="button"
         className="icon-btn phone:h-11 phone:w-11"
-        title={lead.length ? "조건식 저장·이름 바꾸기, 관심종목으로 보내기, 전체 다시 받기" : "관심종목으로 보내기, 전체 다시 받기"}
+        title={menuTitle}
         aria-label={PANEL_MENU}
         aria-haspopup="menu"
         aria-expanded={step !== null}
@@ -723,6 +739,7 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, l
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
   const publicMode = usePublicMode();
+  const copyMode = status?.writer !== undefined;
   const result = shownResult(run);
   const storeVersion = useScreenerStore((s) => s.storeVersion);
   const minuteRerun = useMinuteConfirmRerun(result, screen.minuteBars ?? "confirmed");
@@ -788,15 +805,17 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, l
             <span className="block font-[600] text-warning">확정 이력 확인이 필요합니다</span>
             <span className="block text-xs text-text-2">{message} {KEPT_RESULT}</span>
           </span>
-          <button
-            type="button"
-            className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
-            disabled={cannotManualUpdate || failure.error.manualActionRequired}
-            title={manualUpdateTitle}
-            onClick={startManualUpdate}
-          >
-            지금 업데이트
-          </button>
+          {!copyMode && (
+            <button
+              type="button"
+              className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+              disabled={cannotManualUpdate || failure.error.manualActionRequired}
+              title={manualUpdateTitle}
+              onClick={startManualUpdate}
+            >
+              지금 업데이트
+            </button>
+          )}
         </div>
       );
     }
@@ -868,15 +887,17 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, l
             title="확정 이력 확인이 필요합니다"
             tone="warning"
             action={
-              <button
-                type="button"
-                className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
-                disabled={cannotManualUpdate || failure.error.manualActionRequired}
-                title={manualUpdateTitle}
-                onClick={startManualUpdate}
-              >
-                지금 업데이트
-              </button>
+              copyMode ? undefined : (
+                <button
+                  type="button"
+                  className="btn-primary btn-sm flex-none phone:h-11 phone:min-w-11"
+                  disabled={cannotManualUpdate || failure.error.manualActionRequired}
+                  title={manualUpdateTitle}
+                  onClick={startManualUpdate}
+                >
+                  지금 업데이트
+                </button>
+              )
             }
           >
             {message}
@@ -895,7 +916,12 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, l
   }
   if (run?.kind === "running") return <div className="min-h-0 flex-1 overflow-y-auto"><FirstRun universe={status?.fullHistory.total ?? null} /></div>;
   const { title, body } = NOT_RUN[block ?? "ready"];
-  return <div className="min-h-0 flex-1 overflow-y-auto">{topLiveStatus}<StatePanel title={title}>{block === null && !desktop ? "행을 누르면 차트에서 엽니다" : body}</StatePanel></div>;
+  const copyModeBody = copyMode && (block === "empty" || block === "missing_day" || block === "refetch_pending")
+    ? "수집기 데몬이 자료를 갱신하면 실행할 수 있습니다."
+    : block === null && !desktop
+      ? "행을 누르면 차트에서 엽니다"
+      : body;
+  return <div className="min-h-0 flex-1 overflow-y-auto">{topLiveStatus}<StatePanel title={title}>{copyModeBody}</StatePanel></div>;
 }
 
 function FirstRun({ universe }: { universe: number | null }) {
@@ -1176,6 +1202,114 @@ function StatusErrorBand({ message, onRetry }: { message: string; onRetry(): voi
 }
 
 const todayNote = (status: ScreenerStatus) => (todayConfirmed(status) ? "오늘 자료까지 받습니다." : "당일 봉은 20:00 뒤에 받습니다.");
+
+type ScreenerWriter = NonNullable<ScreenerStatus["writer"]>;
+
+function WriterBand({ status, writer }: { status: ScreenerStatus; writer: ScreenerWriter }) {
+  const reference = status.needDay ?? status.lastDay;
+  const stored = status.lastDay && reference ? `${dayLabel(status.lastDay, reference)}까지 있습니다.` : "받은 자료가 없습니다.";
+  const stamp = writer.at !== null ? formatKstHm(writer.at) : null;
+  const frame = "flex-none border-b border-line bg-surface px-3 py-2.5";
+
+  if (writer.state === "updating") {
+    return (
+      <section aria-label="업데이트" role="status" data-writer-state="updating" className={frame}>
+        <div className="flex items-center gap-2">
+          <span className="text-accent">
+            <SpinnerIcon />
+          </span>
+          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬 업데이트 중</span>
+          <span className="flex-1" />
+          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+          {stored} 수집기 데몬이 자료를 갱신하고 있습니다. 끝나면 사본이 자동으로 반영됩니다.
+        </p>
+      </section>
+    );
+  }
+
+  if (writer.state === "failed") {
+    return (
+      <section aria-label="업데이트" role="alert" data-writer-state="failed" className={frame}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="conn-dot" data-tone="red" />
+          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬 업데이트가 멈췄습니다</span>
+          <span className="flex-1" />
+          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+          {stored} 수집기 데몬에서 오류가 발생했습니다. 서버에서 수집기 상태를 확인하세요.
+        </p>
+      </section>
+    );
+  }
+
+  if (writer.state === "not_running") {
+    return (
+      <section aria-label="업데이트" role="alert" data-writer-state="not_running" className={frame}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="conn-dot" data-tone="red" />
+          <span className="min-w-0 truncate text-s font-[600]">수집기 데몬이 응답하지 않습니다</span>
+          <span className="flex-1" />
+          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+          {stored} 상태 응답이 2분 넘게 끊겼습니다. 서버에서 수집기 데몬을 확인하세요.
+        </p>
+      </section>
+    );
+  }
+
+  if (writer.state === "stale") {
+    const title = status.lastDay === null
+      ? "아직 받은 KRX 일봉이 없습니다"
+      : hasPendingRefetch(status)
+        ? "수정 이력 확인 대기 중"
+        : "수집기 자료가 최신이 아닙니다";
+    const needText = status.needDay !== null ? ` ${dayLabel(status.needDay, status.needDay)} 자료가 필요합니다.` : "";
+    return (
+      <section aria-label="업데이트" role="status" data-writer-state="stale" className={frame}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="conn-dot" data-tone="amber" />
+          <span className="min-w-0 truncate text-s font-[600]">{title}</span>
+          <span className="flex-1" />
+          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+          {stored}{needText} 수집기 데몬이 갱신을 마치면 자동으로 반영됩니다.
+        </p>
+      </section>
+    );
+  }
+
+  if (hasPendingRefetch(status)) {
+    return (
+      <section aria-label="업데이트" role="status" data-writer-state="ready" className={frame}>
+        <div className="flex items-center gap-2">
+          <span aria-hidden="true" className="conn-dot" data-tone="amber" />
+          <span className="min-w-0 truncate text-s font-[600]">수정 이력 확인 대기 중</span>
+          <span className="flex-1" />
+          {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+        </div>
+        <p className="mt-1.5 text-xs leading-[1.45] text-text-2">
+          {stored} 수집기 데몬이 수정 이력을 확인하면 자동으로 반영됩니다.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="업데이트" data-writer-state="ready" className="flex flex-none items-center gap-2 border-b border-line bg-surface px-3 py-1.5">
+      <span aria-hidden="true" className="conn-dot" data-tone="mint" />
+      <span className="min-w-0 truncate text-xs text-text-2">
+        수집기 최신{status.lastDay && reference ? ` · ${dayLabel(status.lastDay, reference)}까지` : ""}
+      </span>
+      <span className="flex-1" />
+      {stamp && <span className="flex-none text-xs tabular-nums text-text-2">{stamp}</span>}
+    </section>
+  );
+}
 
 function UpdateBand({ status }: { status: ScreenerStatus }) {
   const { start, cancel } = useUpdateCommands();

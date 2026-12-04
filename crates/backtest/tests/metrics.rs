@@ -168,3 +168,46 @@ fn segments_compose_back_to_the_full_simulation_metrics() {
     assert_eq!(backtest::Holdout::From(day(1, 2)).split_index(&sim.dates), None);
     assert_eq!(backtest::Holdout::From(day(3, 1)).split_index(&sim.dates), None);
 }
+
+#[test]
+fn in_sample_segment_never_leaks_future_exit_pnl_from_boundary_straddling_positions() {
+    let split = day(2, 3);
+    let trades = vec![
+        trade("IN1", day(1, 2), Some(day(1, 3)), 1_000.0, 1_100.0),
+        trade("IN2", day(1, 3), Some(day(1, 4)), 1_000.0, 1_050.0),
+        trade("STRADDLE", day(1, 3), Some(day(2, 4)), 1_000.0, 200.0),
+        trade("PARTIAL", day(1, 2), Some(day(1, 4)), 500.0, 550.0),
+        trade("PARTIAL", day(1, 2), Some(day(2, 5)), 500.0, 1_500.0),
+        trade("OOS", day(2, 3), Some(day(2, 5)), 1_000.0, 1_200.0),
+    ];
+    let sim = Simulation {
+        dates: vec![day(1, 2), day(1, 3), day(1, 4), day(2, 3), day(2, 4), day(2, 5)],
+        equity: vec![10_000.0, 10_200.0, 10_300.0, 10_500.0, 10_000.0, 11_200.0],
+        cash: vec![8_000.0, 7_000.0, 8_000.0, 7_500.0, 8_500.0, 11_200.0],
+        holdings: vec![2, 3, 2, 3, 2, 0],
+        trades,
+    };
+    let full = measure(&sim, 10_000.0);
+    let in_sample = backtest::metrics::segment(&sim, 10_000.0, 252.0, None, Some(split));
+    let out_of_sample = backtest::metrics::segment(&sim, 10_000.0, 252.0, Some(split), None);
+
+    assert_eq!(in_sample.trades, 2);
+    assert_eq!(in_sample.positions, 2);
+    assert!(close(in_sample.win_rate, 1.0));
+    assert!(close(in_sample.position_win_rate, 1.0));
+    assert!(close(in_sample.expectancy, 75.0));
+    assert!(close(in_sample.best_trade, 0.1));
+    assert!(close(in_sample.worst_trade, 0.05));
+    let is_mean: f64 = 0.075;
+    let is_std = ((0.1 - is_mean).powi(2) + (0.05 - is_mean).powi(2)).sqrt();
+    assert!(close(in_sample.sqn, 2f64.sqrt() * is_mean / is_std));
+
+    assert_eq!(out_of_sample.trades, 4);
+    assert_eq!(out_of_sample.positions, 3);
+    assert!(close(out_of_sample.best_trade, 1.05));
+    assert!(close(out_of_sample.worst_trade, -0.8));
+
+    assert_eq!(in_sample.trades + out_of_sample.trades, full.trades);
+    assert_eq!(in_sample.open_trades + out_of_sample.open_trades, full.open_trades);
+    assert_eq!(in_sample.positions + out_of_sample.positions, full.positions);
+}

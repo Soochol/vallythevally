@@ -383,6 +383,9 @@ impl Link {
             return;
         }
         let Some(market) = &self.0.market else { return };
+        if market.screener.is_copy_mode() || !market.screener.is_configured() {
+            return;
+        }
         let screener = market.screener.clone();
         let update_on_start = market.update_on_start;
         tokio::spawn(async move {

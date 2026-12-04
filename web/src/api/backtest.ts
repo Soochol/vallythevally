@@ -1,7 +1,9 @@
+import type { BacktestCandidates } from "./generated/BacktestCandidates";
 import type { BacktestRequest } from "./generated/BacktestRequest";
 import type { BacktestResponse } from "./generated/BacktestResponse";
 import type { BacktestTrace } from "./generated/BacktestTrace";
 import type { BacktestTraceRequest } from "./generated/BacktestTraceRequest";
+import type { BacktestVerdict } from "./generated/BacktestVerdict";
 import type { BacktestVi } from "./generated/BacktestVi";
 import type { SweepEvent } from "./generated/SweepEvent";
 import type { SweepRequest } from "./generated/SweepRequest";
@@ -9,6 +11,12 @@ import { getJson, postStream, sendJson } from "./http";
 
 export const runBacktest = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestResponse> =>
   sendJson<BacktestResponse>("POST", "/api/backtest/run", JSON.stringify(request), { signal });
+
+export const fetchBacktestVerdict = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestVerdict> =>
+  sendJson<BacktestVerdict>("POST", "/api/backtest/verdict", JSON.stringify(request), { signal });
+
+export const fetchBacktestCandidates = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestCandidates> =>
+  sendJson<BacktestCandidates>("POST", "/api/backtest/candidates", JSON.stringify(request), { signal });
 
 export const fetchBacktestTrace = (request: BacktestTraceRequest, signal: AbortSignal): Promise<BacktestTrace> =>
   sendJson<BacktestTrace>("POST", "/api/backtest/trace", JSON.stringify(request), { signal });
