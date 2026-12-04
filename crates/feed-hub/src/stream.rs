@@ -89,7 +89,7 @@ impl StreamState {
         match channel {
             FeedChannel::Trades => StreamState::Append(AppendState::Trades(AppendBuffer::default())),
             FeedChannel::Program => StreamState::Append(AppendState::Program(AppendBuffer::default())),
-            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours => StreamState::Latest { value: None, pending: false },
+            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Whales => StreamState::Latest { value: None, pending: false },
             FeedChannel::Bars => StreamState::Bars { bars: BTreeMap::new(), covered_from_ms: None, pending: BTreeMap::new() },
             FeedChannel::Vi => StreamState::RowSet { rows: BTreeMap::new(), pending: BTreeMap::new(), reset: false },
         }

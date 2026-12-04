@@ -3,8 +3,9 @@ use crate::wire::{DecodeError, EncodeError, Reader, Writer};
 use super::{
     AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BROKER_TRAILER_BYTES, BookLevel, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, ExpectedFill, FEED_FRAME_VERSION,
     FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedHeader, FeedVenue, FrameKind, INDEX_BODY_BYTES, IndexState, MAX_BOOK_LEVELS, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES,
-    MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MINUTE_BAR_BYTES, MinuteBar, MinuteBars, PROGRAM_ROW_BYTES, PrintVenue, ProgramRow,
-    QUOTE_BODY_BYTES, QuoteState, Sequence, StreamKey, SymbolId, TRADE_PRINT_BYTES, TradePrint, TradeSide, VI_CODE_BYTES, VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow,
+    MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, MINUTE_BAR_BYTES,
+    MinuteBar, MinuteBars, PROGRAM_ROW_BYTES, PrintVenue, ProgramRow, QUOTE_BODY_BYTES, QuoteState, Sequence, StreamKey, SymbolId, TRADE_PRINT_BYTES, TradePrint, TradeSide, VI_CODE_BYTES,
+    VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow, WHALE_CODE_BYTES, WHALE_ROW_BYTES, WHALE_SUMMARY_ROW_BYTES, WhaleFrame, WhaleRow, WhaleSide, WhaleSummaryRow,
 };
 
 const VI_FLAG_TRIGGER_PRICE: u8 = 1 << 0;
@@ -58,6 +59,7 @@ impl FeedFrame {
                 }
                 FeedBody::AfterHours(_) => AFTER_HOURS_BODY_BYTES,
                 FeedBody::Vi(vi) => 1 + 2 + vi.rows.len() * VI_ROW_BYTES,
+                FeedBody::Whales(whales) => 1 + 4 + 2 + whales.events.len() * WHALE_ROW_BYTES + 2 + whales.summaries.len() * WHALE_SUMMARY_ROW_BYTES,
             }
     }
 
@@ -181,6 +183,32 @@ impl FeedFrame {
                     w.u32(row.base.unwrap_or(0));
                     w.i64(row.triggered_at_ms.unwrap_or(0));
                     w.i64(row.released_at_ms.unwrap_or(0));
+                }
+            }
+            FeedBody::Whales(whales) => {
+                w.u8(u8::from(whales.reset));
+                w.u32(whales.watched_count);
+                w.u16(whales.events.len() as u16);
+                for event in &whales.events {
+                    w.u64(event.id);
+                    w.i64(event.at);
+                    w.bytes(event.code.as_bytes());
+                    w.u8(event.side.wire());
+                    w.u32(event.price);
+                    w.u64(event.quantity);
+                    w.i64(event.amount_won);
+                }
+                w.u16(whales.summaries.len() as u16);
+                for summary in &whales.summaries {
+                    w.bytes(summary.code.as_bytes());
+                    w.u32(summary.buy_count);
+                    w.u32(summary.sell_count);
+                    w.i64(summary.buy_won);
+                    w.i64(summary.sell_won);
+                    w.i64(summary.max_buy_won);
+                    w.i64(summary.max_sell_won);
+                    w.u32(summary.last_price);
+                    w.i64(summary.last_at);
                 }
             }
         }
@@ -375,6 +403,57 @@ impl FeedFrame {
                 }
                 FeedBody::Vi(ViFrame { reset, rows })
             }
+            FeedChannel::Whales => {
+                let reset = read_bool(&mut r, "reset")?;
+                let watched_count = r.u32()?;
+                let event_count = usize::from(r.u16()?);
+                if event_count > MAX_WHALE_EVENTS_PER_FRAME {
+                    return Err(DecodeError::TooMany { field: "whaleEvents", count: event_count, max: MAX_WHALE_EVENTS_PER_FRAME });
+                }
+                if r.remaining() < event_count * WHALE_ROW_BYTES + 2 {
+                    return Err(DecodeError::Truncated);
+                }
+                let mut events = Vec::with_capacity(event_count);
+                for _ in 0..event_count {
+                    let id = r.u64()?;
+                    let at = r.i64()?;
+                    let code_bytes = r.array::<WHALE_CODE_BYTES>()?;
+                    if !code_bytes.is_ascii() {
+                        return Err(DecodeError::BadText { field: "whaleCode" });
+                    }
+                    let code = std::str::from_utf8(&code_bytes).map_err(|_| DecodeError::BadText { field: "whaleCode" })?.to_owned();
+                    let side = WhaleSide::from_wire(r.u8()?)?;
+                    let price = r.u32()?;
+                    let quantity = r.u64()?;
+                    let amount_won = r.i64()?;
+                    events.push(WhaleRow { id, at, code, side, price, quantity, amount_won });
+                }
+                let summary_count = usize::from(r.u16()?);
+                if summary_count > MAX_WHALE_SUMMARIES_PER_FRAME {
+                    return Err(DecodeError::TooMany { field: "whaleSummaries", count: summary_count, max: MAX_WHALE_SUMMARIES_PER_FRAME });
+                }
+                if r.remaining() < summary_count * WHALE_SUMMARY_ROW_BYTES {
+                    return Err(DecodeError::Truncated);
+                }
+                let mut summaries = Vec::with_capacity(summary_count);
+                for _ in 0..summary_count {
+                    let code_bytes = r.array::<WHALE_CODE_BYTES>()?;
+                    if !code_bytes.is_ascii() {
+                        return Err(DecodeError::BadText { field: "whaleCode" });
+                    }
+                    let code = std::str::from_utf8(&code_bytes).map_err(|_| DecodeError::BadText { field: "whaleCode" })?.to_owned();
+                    let buy_count = r.u32()?;
+                    let sell_count = r.u32()?;
+                    let buy_won = r.i64()?;
+                    let sell_won = r.i64()?;
+                    let max_buy_won = r.i64()?;
+                    let max_sell_won = r.i64()?;
+                    let last_price = r.u32()?;
+                    let last_at = r.i64()?;
+                    summaries.push(WhaleSummaryRow { code, buy_count, sell_count, buy_won, sell_won, max_buy_won, max_sell_won, last_price, last_at });
+                }
+                FeedBody::Whales(WhaleFrame { reset, watched_count, events, summaries })
+            }
         };
         r.finish()?;
         Ok(FeedFrame { kind: header.kind, venue: header.key.venue, symbol: header.key.symbol, sequence: header.sequence, body })
@@ -410,6 +489,21 @@ impl FeedFrame {
                 for row in &vi.rows {
                     if row.code.len() != VI_CODE_BYTES || !row.code.is_ascii() {
                         return Err(EncodeError::BadText { field: "viCode" });
+                    }
+                }
+                Ok(())
+            }
+            FeedBody::Whales(whales) => {
+                check("whaleEvents", whales.events.len(), MAX_WHALE_EVENTS_PER_FRAME)?;
+                check("whaleSummaries", whales.summaries.len(), MAX_WHALE_SUMMARIES_PER_FRAME)?;
+                for event in &whales.events {
+                    if event.code.len() != WHALE_CODE_BYTES || !event.code.is_ascii() {
+                        return Err(EncodeError::BadText { field: "whaleCode" });
+                    }
+                }
+                for summary in &whales.summaries {
+                    if summary.code.len() != WHALE_CODE_BYTES || !summary.code.is_ascii() {
+                        return Err(EncodeError::BadText { field: "whaleCode" });
                     }
                 }
                 Ok(())

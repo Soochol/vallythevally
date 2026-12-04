@@ -122,6 +122,7 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
     case "quote":
     case "brokers":
     case "after_hours":
+    case "whales":
       return body;
     default: {
       const exhaustive: never = body;
