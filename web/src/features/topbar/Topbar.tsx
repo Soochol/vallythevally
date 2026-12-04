@@ -13,6 +13,7 @@ import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
 import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { ReplayMorph, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { TopbarClock } from "./TopbarClock";
 
 export function Topbar() {
@@ -74,6 +75,8 @@ export function Topbar() {
       <div className="topbar-zone" data-zone="workspace">
         <WorkspaceMenu />
         <AddWindowMenu />
+        <span className="tb-sep" />
+        <AccountMenuButton />
       </div>
     </header>
   );
