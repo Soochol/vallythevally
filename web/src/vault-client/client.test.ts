@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { VaultClient, type VaultWindow } from "./client";
+import { manageVaultUrl } from "./KeyConnectPanel";
 import { vaultLocation } from "./config";
 
 const ORIGIN = "https://vault.example";
@@ -34,10 +35,23 @@ test("changed 이벤트는 reason에 따라 key_saved와 key_removed 구독자�
   expect(removed).toEqual([1]);
 });
 
-test("금고 주소는 https이거나 loopback의 http만 받는다", () => {
+test("금고 주소는 https이거나 loopback의 http만 받고 manage 모드 쿼리를 붙일 수 있다", () => {
   expect(vaultLocation("https://vault.tikk.trading/vault.html")).toEqual({ url: "https://vault.tikk.trading/vault.html", origin: "https://vault.tikk.trading" });
   expect(vaultLocation("http://127.0.0.1:9/vault.html")?.origin).toBe("http://127.0.0.1:9");
+  expect(manageVaultUrl("https://vault.tikk.trading/vault.html")).toBe("https://vault.tikk.trading/vault.html?mode=manage");
   for (const bad of [null, "", "x", "http://vault.tikk.trading/vault.html", "javascript:alert(1)"]) expect(vaultLocation(bad)).toBeNull();
+});
+
+test("prompt 이벤트는 신뢰 출처·창의 boolean open만 전달한다", () => {
+  const vault: VaultWindow = { postMessage: () => {} };
+  const client = new VaultClient(() => vault, ORIGIN);
+  const prompts: boolean[] = [];
+  client.onPrompt((open) => prompts.push(open));
+  client.receive({ origin: "https://evil.example", source: vault as unknown as MessageEventSource, data: { type: "prompt", open: true } });
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "prompt", open: "yes" } });
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "prompt", open: true } });
+  client.receive({ origin: ORIGIN, source: vault as unknown as MessageEventSource, data: { type: "prompt", open: false } });
+  expect(prompts).toEqual([true, false]);
 });
 
 describe("키 삭제 뒤 임대 끝내기", () => {

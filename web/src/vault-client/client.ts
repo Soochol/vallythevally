@@ -14,6 +14,7 @@ export class VaultClient {
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
   private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
   private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly promptWatchers = new Set<(open: boolean) => void>();
 
   constructor(
     private readonly target: () => VaultWindow | null,
@@ -32,6 +33,12 @@ export class VaultClient {
     if (reply.type === "changed") {
       const watchers = reply.reason === "key_saved" ? this.keySavedWatchers : this.keyRemovedWatchers;
       for (const watcher of watchers) watcher(reply.status);
+      return;
+    }
+    if (reply.type === "prompt") {
+      if (typeof reply.open === "boolean") {
+        for (const watcher of this.promptWatchers) watcher(reply.open);
+      }
       return;
     }
     if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed") return;
@@ -54,6 +61,11 @@ export class VaultClient {
   onReady(watcher: (status: VaultStatus) => void): () => void {
     this.readyWatchers.add(watcher);
     return () => this.readyWatchers.delete(watcher);
+  }
+
+  onPrompt(watcher: (open: boolean) => void): () => void {
+    this.promptWatchers.add(watcher);
+    return () => this.promptWatchers.delete(watcher);
   }
 
   request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
