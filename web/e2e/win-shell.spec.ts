@@ -118,7 +118,7 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
     await expect(chartMenu).toBeVisible();
   };
   await countDrawings(await boxOf(first));
-  await expect(chartMenu).toContainText("드로잉 0개");
+  await expect(chartMenu).not.toContainText(/드로잉/);
   await page.keyboard.press("Escape");
   await expect(chartMenu).toHaveCount(0);
   const area = await boxOf(second);
@@ -145,7 +145,7 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await expect(chartMenu).toContainText("드로잉 2개");
   await page.keyboard.press("Escape");
   await countDrawings(await boxOf(first));
-  await expect(chartMenu).toContainText("드로잉 0개");
+  await expect(chartMenu).not.toContainText(/드로잉/);
   await page.keyboard.press("Escape");
 
   await windowHeaderById(page, "cell-0").locator(".window-title").click();
