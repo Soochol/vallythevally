@@ -7,6 +7,7 @@ import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { answer } from "./fixtures/backtest-data";
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -52,7 +53,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
 });
 
 const documentWrites = (scenario: Scenario) => scenario.requests.filter((r) => r.method() !== "GET").map((r) => `${r.method()} ${pathOf(r)}`);
-const watchlistSymbols = (scenario: Scenario) => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[] }[] }).lists[0]!.symbols;
+const watchlistSymbols = (scenario: Scenario) => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { groups: { symbols: string[] }[] }[] }).lists[0]!.groups.flatMap((group) => group.symbols);
 
 test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
@@ -201,7 +202,7 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await expect(dlg).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
@@ -371,7 +372,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 
     await expect(windowHeaderById(page, winId).locator(".link-dot")).toHaveAccessibleName("연동 색: A");
   }
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("tab", { name: /^일반/ })).toHaveAttribute("aria-selected", "true");

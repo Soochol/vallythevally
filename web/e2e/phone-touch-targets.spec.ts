@@ -67,7 +67,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
       return;
     case "system-settings":
-      await openPhoneMoreItem(page, "시스템 설정");
+      await openPhoneMoreItem(page, "증권사 · 계좌");
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
       return;
   }

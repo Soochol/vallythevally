@@ -40,9 +40,10 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     tradesMinAmount: "all",
     keepDateOnPeriodChange: false,
     crosshairSync: DEFAULT_UI_PREFS.crosshairSync,
+    profile: DEFAULT_UI_PREFS.profile,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {

@@ -6,6 +6,7 @@ import { installFrameProbe } from "./frame-probe";
 import { parseChartSettings } from "../src/chart/settings";
 import { type Scenario, barTimes, cell, chartOf, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 import { addTyped, closeAdd, detailRegion, kindOption, openAdd, rightPanel } from "./indicator-ui";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -772,7 +773,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
 
   await expect.poll(async () => (await legendContrast()).fg).toBe("rgb(246, 227, 160)");
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const sysDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await sysDialog.getByRole("tab", { name: /^일반/ }).click();
   await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
@@ -789,7 +790,7 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await expect(panel.getByText(/테마 대비 자동 보정 표시/)).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await sysDialog.getByRole("tab", { name: /^일반/ }).click();
   await sysDialog.getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "다크", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

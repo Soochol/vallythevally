@@ -4,6 +4,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
+import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -259,15 +260,15 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
   await page.evaluate(() => { document.documentElement.dataset.style = "glass"; });
   const glassRaised = await resolvedRaised();
 
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
-  await rail.getByRole("button", { name: "단축키", exact: true }).click();
+  await accountMenuButton(page).click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
   expect(await bg(hotkeys)).toBe(glassRaised);
   await page.keyboard.press("Escape");
   await expect(hotkeys).toBeHidden();
 
-  await rail.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   const system = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(system).toBeVisible();
   expect(await bg(system)).toBe(glassRaised);

@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY, densityStep, type Density } from "../src/persist/density";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { openPhoneMoreItem } from "./phone";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -45,7 +46,7 @@ async function open(page: Page) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
 }
 
@@ -297,8 +298,7 @@ test.describe("360px 모바일 폭", () => {
     seed(scenario);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await openPhoneMoreItem(page, "시스템 설정");
-    await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+    await openPhoneMoreItem(page, "일반 · 화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();
     await setDensity(page, "max");
