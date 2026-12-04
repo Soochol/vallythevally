@@ -1,0 +1,519 @@
+import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { IndexArrangement } from "../../api/generated/IndexArrangement";
+import type { IndexScale } from "../../api/generated/IndexScale";
+import type { IndexSeries } from "../../api/generated/IndexSeries";
+import type { IndexSpan } from "../../api/generated/IndexSpan";
+import { indicatorCssColor } from "../../chart/indicators/kinds";
+import { CLOSING_AUCTION_START, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, type NumericRange } from "./axis";
+import { placeEndTags } from "./endTags";
+import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
+import { INDEX_SERIES_META, type IndexLineWidth, type IndexSeriesColor } from "./series";
+
+export interface PlotSeriesEntry {
+  readonly id: IndexSeries;
+  readonly data: SeriesIntradayData;
+  readonly color: IndexSeriesColor;
+  readonly width: IndexLineWidth;
+}
+
+interface IntradayPlotProps {
+  readonly entries: readonly PlotSeriesEntry[];
+  readonly span: IndexSpan;
+  readonly scale: IndexScale;
+  readonly arrangement: IndexArrangement;
+  readonly chartBg: string;
+  readonly hoverMinute: number | null;
+  onHoverMinute(minute: number | null): void;
+  onSendSymbol(series: IndexSeries): void;
+}
+
+const END_TAG_WIDTH = 56;
+const END_TAG_HEIGHT = 18;
+const Y_AXIS_WIDTH = 46;
+const X_AXIS_HEIGHT = 20;
+const PAD_TOP = 8;
+const PAD_LEFT_COMPACT = 6;
+const HIDE_Y_AXIS_WIDTH = 420;
+const SHOW_TOOLTIP_WIDTH = 520;
+
+function formatYTick(v: number): string {
+  const abs = Math.abs(v);
+  const digits = abs < 0.25 && abs > 0 ? 2 : abs % 1 === 0 ? 0 : 1;
+  const text = `${abs.toFixed(digits)}%`;
+  if (v > 0) return `+${text}`;
+  if (v < 0) return `-${text}`;
+  return "0%";
+}
+
+function tickColor(v: number): string {
+  if (v > 0) return "var(--up)";
+  if (v < 0) return "var(--down)";
+  return "var(--text-3)";
+}
+
+function buildLinePath(
+  points: readonly { readonly minute: number; readonly pct: number }[],
+  xOf: (m: number) => number,
+  yOf: (p: number) => number,
+): string {
+  if (points.length === 0) return "";
+  let d = "";
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i]!;
+    const x = xOf(pt.minute).toFixed(1);
+    const y = yOf(pt.pct).toFixed(1);
+    d += i === 0 ? `M${x} ${y}` : `L${x} ${y}`;
+  }
+  return d;
+}
+
+export function IntradayPlot({
+  entries,
+  span,
+  scale,
+  arrangement,
+  chartBg,
+  hoverMinute,
+  onHoverMinute,
+  onSendSymbol,
+}: IntradayPlotProps) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 480, height: 220 });
+  const [pointerPos, setPointerPos] = useState<{ x: number; y: number } | null>(null);
+  const hatchId = useId();
+
+  useEffect(() => {
+    const node = wrapRef.current;
+    if (!node) return;
+    const measure = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setSize((prev) =>
+          Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: Math.floor(rect.width), height: Math.floor(rect.height) },
+        );
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const allMinutes = useMemo(() => {
+    const out: number[] = [];
+    for (const entry of entries) {
+      for (const pt of entry.data.points) out.push(pt.minute);
+    }
+    return out;
+  }, [entries]);
+
+  const allPcts = useMemo(() => {
+    const out: number[] = [];
+    for (const entry of entries) {
+      for (const pt of entry.data.points) out.push(pt.pct);
+    }
+    return out;
+  }, [entries]);
+
+  const timeDomain = useMemo(() => computeTimeDomain(span, allMinutes), [span, allMinutes]);
+  const yDomain = useMemo(() => computeYDomain(scale, allPcts), [scale, allPcts]);
+
+  if (arrangement === "grid") {
+    return (
+      <div ref={wrapRef} className="idx-grid" data-arrangement="grid">
+        {entries.map((entry) => (
+          <MiniSeriesPlot
+            key={entry.id}
+            entry={entry}
+            timeDomain={timeDomain}
+            yDomain={yDomain}
+            chartBg={chartBg}
+            onSendSymbol={onSendSymbol}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  const showYAxis = size.width >= HIDE_Y_AXIS_WIDTH;
+  const padLeft = showYAxis ? Y_AXIS_WIDTH : PAD_LEFT_COMPACT;
+  const padRight = END_TAG_WIDTH + 6;
+  const plotLeft = padLeft;
+  const plotRight = Math.max(plotLeft + 20, size.width - padRight);
+  const plotTop = PAD_TOP;
+  const plotBottom = Math.max(plotTop + 20, size.height - X_AXIS_HEIGHT);
+  const plotWidth = plotRight - plotLeft;
+  const plotHeight = plotBottom - plotTop;
+
+  const xSpan = Math.max(1, timeDomain.max - timeDomain.min);
+  const ySpan = Math.max(0.0001, yDomain.max - yDomain.min);
+  const xOf = (minute: number) => plotLeft + ((minute - timeDomain.min) / xSpan) * plotWidth;
+  const yOf = (pct: number) => plotBottom - ((pct - yDomain.min) / ySpan) * plotHeight;
+
+  const xTicks = computeTimeTicks(timeDomain, plotWidth);
+  const yTicks = computeYTicks(yDomain);
+  const zeroY = yOf(0);
+
+  const placedTags = placeEndTags(
+    entries.map((entry) => ({ id: entry.id, targetY: yOf(entry.data.lastPct) })),
+    plotTop,
+    plotBottom,
+    END_TAG_HEIGHT,
+    2,
+  );
+  const tagById = new Map(placedTags.map((tag) => [tag.id, tag]));
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    if (x < plotLeft || x > plotRight || y < plotTop || y > plotBottom) {
+      onHoverMinute(null);
+      setPointerPos(null);
+      return;
+    }
+    const ratio = (x - plotLeft) / plotWidth;
+    const minute = Math.round(timeDomain.min + ratio * xSpan);
+    onHoverMinute(minute);
+    setPointerPos({ x, y });
+  };
+
+  const onPointerLeave = () => {
+    onHoverMinute(null);
+    setPointerPos(null);
+  };
+
+  const hoveredRows =
+    hoverMinute === null
+      ? []
+      : entries
+          .map((entry) => {
+            const pt = pointAtOrBefore(entry.data.points, hoverMinute);
+            return pt ? { entry, pt } : null;
+          })
+          .filter((item): item is { entry: PlotSeriesEntry; pt: NonNullable<ReturnType<typeof pointAtOrBefore>> } => item !== null);
+
+  const showFloatingTooltip = size.width >= SHOW_TOOLTIP_WIDTH && hoverMinute !== null && pointerPos !== null && hoveredRows.length > 0;
+  const tooltipLeft = pointerPos
+    ? pointerPos.x > plotLeft + plotWidth * 0.62
+      ? Math.max(plotLeft + 4, pointerPos.x - 196)
+      : Math.min(plotRight - 190, pointerPos.x + 12)
+    : 0;
+  const tooltipTop = pointerPos ? Math.max(plotTop + 4, Math.min(plotBottom - 90, pointerPos.y - 12)) : 0;
+
+  return (
+    <div
+      ref={wrapRef}
+      className="idx-plot-wrap"
+      data-arrangement="overlay"
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
+    >
+      <svg
+        className="idx-svg"
+        width={size.width}
+        height={size.height}
+        viewBox={`0 0 ${size.width} ${size.height}`}
+        role="img"
+        aria-label="지수 당일 등락률 그래프"
+      >
+        <defs>
+          <pattern id={hatchId} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="6" stroke="var(--text-3)" strokeWidth="1" opacity="0.22" />
+          </pattern>
+        </defs>
+
+        {timeDomain.min < REGULAR_START && (
+          <g>
+            <rect
+              x={xOf(timeDomain.min)}
+              y={plotTop}
+              width={Math.max(0, xOf(REGULAR_START) - xOf(timeDomain.min))}
+              height={plotHeight}
+              fill="var(--ind-4)"
+              opacity="0.07"
+            />
+            {plotWidth >= 360 && (
+              <text x={xOf(timeDomain.min) + 3} y={plotTop + 11} className="idx-band-label">
+                선물 선행
+              </text>
+            )}
+          </g>
+        )}
+
+        {CLOSING_AUCTION_START < timeDomain.max && REGULAR_END > timeDomain.min && (
+          <rect
+            x={xOf(Math.max(timeDomain.min, CLOSING_AUCTION_START))}
+            y={plotTop}
+            width={Math.max(0, xOf(Math.min(timeDomain.max, REGULAR_END)) - xOf(Math.max(timeDomain.min, CLOSING_AUCTION_START)))}
+            height={plotHeight}
+            fill={`url(#${hatchId})`}
+          />
+        )}
+
+        {timeDomain.max > REGULAR_END && (
+          <g>
+            <rect
+              x={xOf(REGULAR_END)}
+              y={plotTop}
+              width={Math.max(0, xOf(timeDomain.max) - xOf(REGULAR_END))}
+              height={plotHeight}
+              fill="var(--ind-4)"
+              opacity="0.07"
+            />
+          </g>
+        )}
+
+        {yTicks.map((tick) => {
+          const y = yOf(tick);
+          const isZero = tick === 0;
+          return (
+            <g key={tick}>
+              <line
+                x1={plotLeft}
+                x2={plotRight}
+                y1={y}
+                y2={y}
+                stroke={isZero ? "var(--line-strong)" : "var(--grid-h)"}
+                strokeWidth={1}
+                strokeDasharray={isZero ? "4 3" : undefined}
+              />
+              {showYAxis && (
+                <text x={plotLeft - 6} y={y + 3.5} textAnchor="end" className="idx-axis-text" fill={tickColor(tick)}>
+                  {formatYTick(tick)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {xTicks.map((minute, index) => {
+          const x = xOf(minute);
+          const label = formatMinuteClock(minute);
+          const anchor = index === 0 ? "start" : index === xTicks.length - 1 ? "end" : "middle";
+          return (
+            <g key={minute}>
+              <line x1={x} x2={x} y1={plotTop} y2={plotBottom} stroke="var(--grid)" strokeWidth={1} />
+              <text
+                x={x}
+                y={size.height - 5}
+                textAnchor={anchor}
+                className="idx-axis-text"
+                fill="var(--text-3)"
+                data-time-tick={label}
+              >
+                {label}
+              </text>
+            </g>
+          );
+        })}
+
+        {zeroY >= plotTop && zeroY <= plotBottom && (
+          <line
+            x1={plotLeft}
+            x2={plotRight}
+            y1={zeroY}
+            y2={zeroY}
+            stroke="var(--line-strong)"
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+        )}
+
+        {entries.map((entry) => {
+          const meta = INDEX_SERIES_META[entry.id];
+          const cssColor = indicatorCssColor(entry.color, chartBg);
+          const points = decimatePoints(entry.data.points, Math.max(80, Math.floor(plotWidth)));
+          const d = buildLinePath(points, xOf, yOf);
+          return (
+            <path
+              key={entry.id}
+              d={d}
+              fill="none"
+              stroke={cssColor}
+              strokeWidth={entry.width}
+              strokeDasharray={meta.dashed ? "6 3" : undefined}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              data-series-line={entry.id}
+              data-series-color={entry.color}
+              data-series-width={String(entry.width)}
+            />
+          );
+        })}
+
+        {hoverMinute !== null && (
+          <g pointerEvents="none">
+            <line
+              x1={xOf(hoverMinute)}
+              x2={xOf(hoverMinute)}
+              y1={plotTop}
+              y2={plotBottom}
+              stroke="var(--crosshair)"
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            {hoveredRows.map(({ entry, pt }) => {
+              const cssColor = indicatorCssColor(entry.color, chartBg);
+              return (
+                <circle
+                  key={entry.id}
+                  cx={xOf(pt.minute)}
+                  cy={yOf(pt.pct)}
+                  r={Math.max(3, entry.width + 1)}
+                  fill={cssColor}
+                  stroke="var(--surface)"
+                  strokeWidth={1.5}
+                />
+              );
+            })}
+          </g>
+        )}
+
+        {entries.map((entry) => {
+          const tag = tagById.get(entry.id);
+          if (!tag) return null;
+          const cssColor = indicatorCssColor(entry.color, chartBg);
+          const tagX = plotRight + 4;
+          const tagTop = Math.round(tag.y - END_TAG_HEIGHT / 2);
+          const lastPoint = entry.data.points.at(-1);
+          const endX = lastPoint ? xOf(lastPoint.minute) : plotRight;
+          const label = formatSignedPct(entry.data.lastPct);
+          return (
+            <g
+              key={entry.id}
+              className="idx-end-tag"
+              data-end-tag={entry.id}
+              data-tag-top={String(tagTop)}
+              data-tag-height={String(END_TAG_HEIGHT)}
+              data-value={label}
+              onDoubleClick={() => onSendSymbol(entry.id)}
+            >
+              {tag.leader && (
+                <line
+                  x1={endX}
+                  y1={tag.targetY}
+                  x2={tagX}
+                  y2={tag.y}
+                  stroke={cssColor}
+                  strokeWidth={1}
+                  opacity="0.7"
+                />
+              )}
+              <rect x={tagX} y={tagTop} width={END_TAG_WIDTH - 2} height={END_TAG_HEIGHT} rx={3} fill={cssColor} />
+              <text x={tagX + (END_TAG_WIDTH - 2) / 2} y={tagTop + 12.5} textAnchor="middle" className="idx-end-tag-text">
+                {label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+
+      {showFloatingTooltip && (
+        <div
+          className="idx-tooltip"
+          style={{ left: tooltipLeft, top: tooltipTop }}
+          data-testid="idx-tooltip"
+        >
+          <div className="idx-tooltip-time">{formatMinuteClock(hoverMinute)}</div>
+          {hoveredRows.map(({ entry, pt }) => {
+            const meta = INDEX_SERIES_META[entry.id];
+            const cssColor = indicatorCssColor(entry.color, chartBg);
+            return (
+              <div key={entry.id} className="idx-tooltip-row">
+                <span className="idx-tooltip-name">
+                  <i
+                    className="idx-swatch"
+                    style={{
+                      borderTopColor: cssColor,
+                      borderTopWidth: entry.width,
+                      borderTopStyle: meta.dashed ? "dashed" : "solid",
+                    }}
+                  />
+                  {meta.name}
+                </span>
+                <span className="idx-tooltip-val" data-sign={pt.pct > 0 ? "up" : pt.pct < 0 ? "down" : "flat"}>
+                  {formatSignedPct(pt.pct)}
+                </span>
+                <span className="idx-tooltip-price">
+                  {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MiniSeriesPlot({
+  entry,
+  timeDomain,
+  yDomain,
+  chartBg,
+  onSendSymbol,
+}: {
+  readonly entry: PlotSeriesEntry;
+  readonly timeDomain: NumericRange;
+  readonly yDomain: NumericRange;
+  readonly chartBg: string;
+  onSendSymbol(series: IndexSeries): void;
+}) {
+  const meta = INDEX_SERIES_META[entry.id];
+  const cssColor = indicatorCssColor(entry.color, chartBg);
+  const w = 220;
+  const h = 92;
+  const padX = 6;
+  const padY = 8;
+  const xSpan = Math.max(1, timeDomain.max - timeDomain.min);
+  const ySpan = Math.max(0.0001, yDomain.max - yDomain.min);
+  const xOf = (m: number) => padX + ((m - timeDomain.min) / xSpan) * (w - padX * 2);
+  const yOf = (p: number) => h - padY - ((p - yDomain.min) / ySpan) * (h - padY * 2);
+  const zeroY = yOf(0);
+  const d = buildLinePath(entry.data.points, xOf, yOf);
+  const sign = entry.data.lastPct > 0 ? "up" : entry.data.lastPct < 0 ? "down" : "flat";
+
+  return (
+    <div
+      className="idx-grid-cell"
+      data-grid-series={entry.id}
+      onDoubleClick={() => onSendSymbol(entry.id)}
+    >
+      <div className="idx-grid-cell-head">
+        <span className="idx-grid-cell-name">
+          <i
+            className="idx-swatch"
+            style={{
+              borderTopColor: cssColor,
+              borderTopWidth: entry.width,
+              borderTopStyle: meta.dashed ? "dashed" : "solid",
+            }}
+          />
+          {meta.name}
+        </span>
+        <span className="idx-grid-cell-pct" data-sign={sign}>
+          {formatSignedPct(entry.data.lastPct)}
+        </span>
+      </div>
+      <svg className="idx-grid-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+        <line x1={padX} x2={w - padX} y1={zeroY} y2={zeroY} stroke="var(--line-strong)" strokeWidth={1} strokeDasharray="3 3" />
+        <path
+          d={d}
+          fill="none"
+          stroke={cssColor}
+          strokeWidth={entry.width}
+          strokeDasharray={meta.dashed ? "6 3" : undefined}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+          data-series-line={entry.id}
+          data-series-color={entry.color}
+          data-series-width={String(entry.width)}
+        />
+      </svg>
+    </div>
+  );
+}
