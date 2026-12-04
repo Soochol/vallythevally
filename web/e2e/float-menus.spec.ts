@@ -123,13 +123,13 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
 test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두고 바로 적용하며 숨기고 지운다", async ({ page }, info) => {
   await open(page);
   await openAdd(page);
-  await page.keyboard.type("이평 20");
+  await page.keyboard.type("이평 9");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await cell(page).getByRole("button", { name: "이동평균 단순 20 설정 열기", exact: true }).click();
+  await cell(page).getByRole("button", { name: "이동평균 단순 9 설정 열기", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
-  await settings.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
+  await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
   await expect(settings.getByRole("group", { name: "색상표" })).toHaveCount(0);
   await settings.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(settings.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
@@ -138,14 +138,14 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   await expect(mint).toHaveAttribute("aria-pressed", "true");
   await expect(settings.getByRole("group", { name: "선 색", exact: true })).toContainText("#5FCDB8");
   await settings.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
-  await settings.locator('input[data-field="period"]').fill("60");
-  await expect(cell(page).getByRole("button", { name: "이동평균 단순 60 설정 열기", exact: true })).toBeVisible();
+  await settings.locator('input[data-field="period"]').last().fill("25");
+  await expect(cell(page).getByRole("button", { name: "이동평균 단순 25 설정 열기", exact: true })).toBeVisible();
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-indicator-settings.png") });
   expect(await page.getByRole("dialog").count()).toBe(0);
 
-  await settings.getByRole("button", { name: "지표 숨기기", exact: true }).click();
+  await settings.getByRole("button", { name: "지표 숨기기", exact: true }).last().click();
   await expect(settings.getByRole("button", { name: "지표 보이기", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await settings.getByRole("button", { name: "지표 지우기", exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(cell(page).getByRole("button", { name: /이동평균 단순 \d+ 설정/ })).toHaveCount(0);
+  await settings.getByRole("button", { name: "지표 지우기", exact: true }).last().click();
+  await expect(settings.getByRole("button", { name: "이동평균 25 색·굵기", exact: true })).toHaveCount(0);
+  await expect(cell(page).getByRole("button", { name: "이동평균 단순 25 설정 열기", exact: true })).toHaveCount(0);
 });
