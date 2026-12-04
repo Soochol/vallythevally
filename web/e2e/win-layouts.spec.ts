@@ -233,6 +233,8 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowUp");
+  await expect(menu(page).getByRole("menuitem", { name: "기본", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
@@ -252,16 +254,9 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(menu(page)).toBeHidden();
-  const chip = topbar(page).getByRole("button", { name: "겹침 1, 가지런히", exact: true });
-  await expect(chip).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(chip).toHaveCount(0);
-  await trigger(page).focus();
-  await page.keyboard.press("Enter");
-  await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
+  const openWindows = topbar(page).getByRole("button", { name: /^열린 창 \d+/ });
   await expect(menu(page)).toBeHidden();
-  await expect(topbar(page).getByRole("button", { name: "창 더하기", exact: true })).toBeFocused();
+  await expect(openWindows).toBeFocused();
 });
 
 const SECOND_LAYOUT = "01900000-0000-7000-8000-0000000000b1";
@@ -295,6 +290,8 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await page.keyboard.press("ArrowDown");
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(item("기본")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
     await page.keyboard.press("ArrowDown");
@@ -306,6 +303,8 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   }
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(item("기본")).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(list("복기")).toBeFocused();
 });

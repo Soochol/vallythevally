@@ -113,7 +113,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
     window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 2, pointerType: "touch", button: 0, buttons: 0, clientX: startX, clientY: destY }));
   }, targetY);
 
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["035420", "005930", "000660"]);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["035420", "005930", "000660"]);
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 });
@@ -133,7 +133,7 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
   const addDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(addDialog).toBeVisible();
   const input = addDialog.getByRole("combobox", { name: "지표·비교 찾기" });
-  await input.fill("이평 20");
+  await input.fill("이평 9");
   await input.press("Enter");
   await page.keyboard.press("Escape");
 
@@ -142,7 +142,7 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
     expect((await foldBtn.first().boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     await foldBtn.first().click();
   }
-  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 20" });
+  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" });
   await expect(maRow).toBeVisible();
   const maBox = (await maRow.boundingBox())!;
   expect(maBox.height).toBeGreaterThanOrEqual(43.5);

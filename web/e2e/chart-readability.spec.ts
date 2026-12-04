@@ -78,7 +78,7 @@ async function geometry(page: Page) {
       const price = legend?.querySelector("[data-price-row]");
       const ohlc = legend?.querySelector("[data-ohlc]");
       const head = legend?.firstElementChild;
-      const volume = body?.querySelector("[data-indicator-row]");
+      const volume = [...(body?.querySelectorAll("[data-indicator-row]") ?? [])].find((row) => row.textContent?.includes("거래량"));
       if (!body || !legend || !head || !price || !ohlc || !volume) throw new Error("차트의 정보 행이 없습니다");
       const panes = chart.panes().map((pane) => {
         const element = pane.getHTMLElement();
@@ -231,7 +231,7 @@ test("compact controls support hover, keyboard, venue, settings, collapse, toolb
   await expectDesktopVenue(page, "KRX");
   await pickDesktopVenue(page, "통합");
   await settle(page, 4);
-  const volume = current.locator("[data-indicator-row]");
+  const volume = current.locator("[data-indicator-row]").filter({ hasText: "거래량" });
   await volume.hover();
   const hide = volume.getByRole("button", { name: "거래량 숨기기", exact: true });
   await expect(hide).toHaveCSS("opacity", "1");

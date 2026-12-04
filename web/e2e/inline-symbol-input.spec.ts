@@ -415,7 +415,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   });
   const lists = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
-    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: [], groups: [{ id: "g1", name: "관찰", symbols: [] }] } : list)),
+    lists: lists.lists.map((list, i) => (i === 0 ? { ...list, symbols: [], groups: [{ id: "g1", name: "관찰", symbols: [] }, { id: "g2", name: "보조", symbols: [] }] } : list)),
     revision: lists.revision + 1,
   });
 
