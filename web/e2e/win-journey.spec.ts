@@ -18,7 +18,9 @@ const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 
 const layoutButton = (page: Page) => topbar(page).getByRole("button", { name: /^레이아웃:/ });
 const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const arrangeGroup = (page: Page) => layoutMenu(page).getByRole("group", { name: "배치", exact: true });
-const overlapChip = (page: Page) => topbar(page).getByRole("button", { name: /^겹침 \d+, 가지런히$/ });
+const openWindowsChip = (page: Page) => topbar(page).getByRole("button", { name: /^열린 창 \d+/ });
+const openWindowsMenu = (page: Page) => page.getByRole("dialog", { name: "열린 창", exact: true });
+const tidyButton = (page: Page) => openWindowsMenu(page).getByRole("button", { name: /^가지런히 놓기/ });
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const placement = (scenario: Scenario, id = DEFAULT_LAYOUT_ID) => parsePlacement(scenario.documents.layout(id).placement);
@@ -138,9 +140,13 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
   const source = await boxOf(head(page, "cell-0"));
   await drag(page, head(page, first.id), { x: source.x + 100, y: source.y + 60 });
-  await expect(overlapChip(page)).toHaveCount(1);
-  await overlapChip(page).click();
-  await expect(overlapChip(page)).toHaveCount(0);
+  await openWindowsChip(page).click();
+  await expect(tidyButton(page)).toContainText(/겹침 \d+/);
+  await tidyButton(page).click();
+  await expect(openWindowsMenu(page)).toBeHidden();
+  await openWindowsChip(page).click();
+  await expect(tidyButton(page)).not.toContainText("겹침");
+  await page.keyboard.press("Escape");
   await pollSaved(() => placement(scenario).canvas).not.toBeNull();
   await layoutButton(page).click();
   await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();

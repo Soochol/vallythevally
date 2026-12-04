@@ -8,6 +8,7 @@ import { useLayoutStore, windowName, type WindowState } from "../../stores/layou
 import { touchWindow } from "../../stores/activeWindow";
 import { ladderDensity, useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
+import { useMaximizeRelease } from "./canvasRelease";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
 import type { FrameBindings } from "./WindowFrame";
@@ -110,6 +111,8 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
   }, [canvas, session, topology, area.w, area.h, maximization, windows]);
 
   useEffect(() => { setMaximization(null); }, [session, topology]);
+  const releaseRevision = useMaximizeRelease((s) => s.revision);
+  useEffect(() => { setMaximization(null); }, [releaseRevision]);
 
   const choose = (window: WindowState) => {
     touchWindow(window.id);

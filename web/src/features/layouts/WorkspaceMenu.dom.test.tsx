@@ -63,7 +63,7 @@ test("레이아웃 팝오버 배치 묶음은 도킹 전환과 도킹 전용 항
   expect(menu.contains(document.activeElement)).toBe(true);
 });
 
-test("겹친 창이 있으면 겹침 칩을 보이고 한 번 누르면 가지런히 놓아 칩이 사라진다", () => {
+test("겹친 창이 있으면 상단 바에는 겹침 칩이 없고 메뉴의 가지런히 옆에 겹침 수를 보인다", async () => {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     placement: {
@@ -81,10 +81,13 @@ test("겹친 창이 있으면 겹침 칩을 보이고 한 번 누르면 가지�
   });
 
   render(<WorkspaceMenu />);
-  const chip = screen.getByRole("button", { name: "겹침 1, 가지런히" });
-  expect(chip.textContent).toBe("겹침 1");
-  fireEvent.click(chip);
   expect(screen.queryByRole("button", { name: /^겹침 \d+, 가지런히$/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  const tidy = within(menu).getByRole("menuitem", { name: /^가지런히/ });
+  expect(tidy.textContent).toContain("겹침 1");
+  fireEvent.click(tidy);
+  expect(useLayoutStore.getState().layout.placement.canvas).not.toBeNull();
 });
 
 test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지런히는 닫는다", async () => {

@@ -166,18 +166,6 @@ export function WorkspaceMenu() {
         <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />
         <ChevronIcon size={12} />
       </button>
-      {overlaps > 0 && (
-        <button
-          type="button"
-          className="ws-pill-chip"
-          aria-label={`겹침 ${overlaps}, 가지런히`}
-          title="가지런히 놓기"
-          disabled={busy}
-          onClick={() => layoutCommands.resetPlacement()}
-        >
-          겹침 {overlaps}
-        </button>
-      )}
       {menuOpen && (
         <Popover
           panelRef={panel}
