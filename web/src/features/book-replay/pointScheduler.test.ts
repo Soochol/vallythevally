@@ -1,7 +1,9 @@
-import { describe, expect, test } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { barInterval, type BarInterval } from "../../chart/crosshairSync";
-import type { PointedReplay } from "../../stores/bookReplay";
-import { createReplayPointScheduler, type PointSchedulerTimers } from "./pointScheduler";
+import { windowId } from "../../layout/kinds";
+import { type PointedReplay, useBookReplayStore } from "../../stores/bookReplay";
+import { createReplayPointScheduler, type PointSchedulerTimers, replayPointScheduler } from "./pointScheduler";
 
 const NINE = Date.UTC(2026, 10, 23, 0, 0, 0) / 1000;
 const barAt = (minuteOffset: number): BarInterval => barInterval(NINE + minuteOffset * 60, "1m");
@@ -131,5 +133,39 @@ describe("createReplayPointScheduler", () => {
     scheduler.cancel();
     clock.stepFrame(100);
     expect(calls).toEqual([barAt(0).start, barAt(0).start]);
+  });
+});
+
+describe("replayPointScheduler store subscription", () => {
+  afterEach(() => {
+    replayPointScheduler.cancel();
+    useBookReplayStore.getState().clear();
+    vi.useRealTimers();
+  });
+
+  test("does not cancel a pending first-frame commit when setHovered or clearHovered fires while pointed is null", () => {
+    vi.useFakeTimers();
+    const cellA = windowId("cell-0");
+    useBookReplayStore.getState().clear();
+    expect(useBookReplayStore.getState().pointed).toBeNull();
+
+    replayPointScheduler.push("005930", barAt(0), 71_200, cellA);
+    useBookReplayStore.getState().setHovered({ cellId: cellA, symbol: "005930", bar: barAt(1), close: 71_300 });
+    replayPointScheduler.push("005930", barAt(1), 71_300, cellA);
+    useBookReplayStore.getState().clearHovered(cellA);
+    expect(useBookReplayStore.getState().pointed).toBeNull();
+
+    vi.advanceTimersByTime(32);
+    expect(useBookReplayStore.getState().pointed).toEqual({
+      symbol: "005930",
+      bar: barAt(1),
+      close: 71_300,
+    });
+    expect(useBookReplayStore.getState().pointedCellId).toBe(cellA);
+
+    replayPointScheduler.push("005930", barAt(2), 71_400, cellA);
+    useBookReplayStore.getState().clear();
+    vi.advanceTimersByTime(100);
+    expect(useBookReplayStore.getState().pointed).toBeNull();
   });
 });

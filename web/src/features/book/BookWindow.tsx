@@ -21,6 +21,7 @@ import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessio
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useRowsPerSide, visibleLadderRows } from "./useRowsPerSide";
@@ -38,6 +39,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const rowHeightPx = ladderRowHeightPx(resolvedLadderDensity);
   const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx);
   const market = useLadderMarket(code, pager, skipSpreadGap, id);
+  const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
   const { feed, replay, totals, view, liveView, trades } = market;
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const afterHours = totals.source === "afterHours";
@@ -134,7 +136,12 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
           </>
         )}
       />
-      <BookStatusBar feed={feedStatus} replay={replay} replayEnabled={market.replayEnabled} />
+      <BookStatusBar
+        feed={feedStatus}
+        replay={replay}
+        replayEnabled={market.replayEnabled}
+        liveNotice={otherLinkTickReplay ? "실시간 · 다른 연동 색에서 틱 복기 중" : null}
+      />
     </div>
   );
 }
