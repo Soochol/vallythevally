@@ -36,6 +36,12 @@ export class PublicDocuments {
     return this.read(kind, id)?.body;
   }
 
+  omit(kind: DocumentKind, id = "main"): void {
+    const key = `${kind}/${id}`;
+    this.seeded.add(key);
+    this.stored.delete(key);
+  }
+
   private store(kind: DocumentKind, id: string, version: number, body: unknown, deleted = false): StoredDocument {
     const document: StoredDocument = { kind, id, version, deleted, body, updatedAtMs: this.now() };
     this.stored.set(`${kind}/${id}`, document);

@@ -3,6 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
+import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/features/watch/packs";
 import { cell, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
@@ -241,7 +242,7 @@ test("시황·관찰 틀의 모든 창이 공개 모드에서 오류 없이 뜬�
   await expect(windowHeaderById(page, "ranking")).toBeVisible();
   await expect(windowHeaderById(page, "watchlist")).toBeVisible();
   await expect(page.locator("[data-index-intraday-window]")).toBeVisible();
-  await expect(page.getByText("반도체")).toBeVisible();
+  await expect(page.getByTestId("theme-row-100")).toBeVisible();
   await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
   assertPublicOnlyCalls(scenario);
 });
@@ -259,4 +260,63 @@ test("1280px와 390px에서 가로 넘침이 없다", async ({ page, scenario })
   await expect(page.locator("body")).toBeVisible();
   const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(mobileOverflow).toBeLessThanOrEqual(0);
+});
+
+test("관심종목 문서가 없는 계정은 시총 대표 10종목을 보여 주고 PUT을 보내지 않는다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  scenario.publicMode.documents.omit("watchlists");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const watchlist = page.getByRole("complementary", { name: "관심종목" });
+  const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
+  await expect.poll(codes).toEqual([...DEFAULT_WATCH_PACK.codes]);
+
+  const watchPuts = scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r) === "/v1/documents/watchlists/main");
+  expect(watchPuts).toEqual([]);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("기본 관심종목에서 한 종목을 지우면 9종목이 저장되고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  scenario.publicMode.documents.omit("watchlists");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  const watchlist = page.getByRole("complementary", { name: "관심종목" });
+  const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
+  await expect.poll(codes).toEqual([...DEFAULT_WATCH_PACK.codes]);
+
+  await watchlist.locator('li[data-code="005930"] [data-main]').press("Delete");
+  const expected = DEFAULT_WATCH_PACK.codes.slice(1);
+  await expect.poll(codes).toEqual([...expected]);
+  await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[] }[] } | undefined)?.lists[0]?.symbols).toEqual([...expected]);
+
+  await page.reload();
+  await expect.poll(codes).toEqual([...expected]);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이고 누르면 테마 그룹이 들어간다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  scenario.documents.saveWatchlists({ revision: 5, lists: [{ id: "empty-list", name: "기본", symbols: [], groups: [] }] });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  const watchlist = page.getByRole("complementary", { name: "관심종목" });
+  const packGroup = watchlist.getByRole("group", { name: "관심종목 묶음 넣기" });
+  await expect(packGroup).toBeVisible();
+
+  const semi = THEME_WATCH_PACKS.find((pack) => pack.id === "semi")!;
+  await packGroup.locator('button[data-watch-pack="semi"]').click();
+
+  const codes = () => watchlist.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-code")));
+  await expect.poll(codes).toEqual([...semi.codes]);
+  await expect(watchlist.getByText("반도체")).toBeVisible();
+  await pollSaved(() => (scenario.publicMode.documents.body("watchlists", "main") as { lists: { symbols: string[]; groups: { name: string }[] }[] } | undefined)?.lists[0]).toMatchObject({
+    symbols: [...semi.codes],
+    groups: [{ name: "반도체" }],
+  });
+  assertPublicOnlyCalls(scenario);
 });
