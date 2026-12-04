@@ -1,5 +1,6 @@
 mod engine;
 mod exact;
+pub mod feed;
 mod indicator;
 mod line;
 mod live;
@@ -13,7 +14,7 @@ mod shared;
 pub mod store;
 pub mod summary;
 pub mod to_code;
-mod update;
+pub mod update;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,7 +26,7 @@ use axum::body::Body;
 use axum::extract::{Extension, State};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
-use domain::{Feed, IndexCode, KstDate, KstTime, Period, SeriesKey, StockCode, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, Period, StockCode, TimeOfDay, Weekday};
 
 use crate::api::{self, ApiErrorBody, ApiErrorReason, FullHistory, LiveToken, RefetchMismatch, RefetchStatus, Screen, ScreenerLive, ScreenerLiveRequest, ScreenerResult, ScreenerStatus, ScreenerUpdate, ScreenerUpdateRequest, SymbolCode, UpdateOrigin, UpdatePhase};
 use crate::bars::{BarError, BarService};
@@ -52,10 +53,11 @@ pub use shared::ReuseCounts;
 use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
 use store::{Listed, RefetchMismatchRecord, Store, StoreError};
-use update::UpdateKind;
+use feed::{CalendarUse, KiwoomFeed, calendar_last_before, calendar_need_day, calendar_target, fetch_or_cached_calendar};
+use update::{UpdateKind, refill_listing_from_feed};
 
-const CALENDAR_DAYS: usize = 10;
-const CALENDAR_FRESH_SECS: i64 = 5 * 60;
+pub(super) const CALENDAR_DAYS: usize = 10;
+pub(super) const CALENDAR_FRESH_SECS: i64 = 5 * 60;
 const CALENDAR_REFRESH: Duration = Duration::from_secs(CALENDAR_FRESH_SECS as u64);
 const AUTO_REFETCH_MAX_SYMBOLS: usize = 20;
 const AUTO_REFETCH_COOLDOWN_SECS: i64 = 60;
@@ -108,12 +110,6 @@ enum Run {
     Failed { progress: Progress, error: ApiErrorBody },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CalendarUse {
-    Status,
-    Update,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Observation {
     Current,
@@ -122,20 +118,20 @@ enum Observation {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CalendarSource {
+pub(super) enum CalendarSource {
     Broker,
     LocalFallback,
 }
 
-struct Calendar {
-    fetched_at: KstTime,
-    days: Vec<KstDate>,
-    source: CalendarSource,
+pub(super) struct Calendar {
+    pub(super) fetched_at: KstTime,
+    pub(super) days: Vec<KstDate>,
+    pub(super) source: CalendarSource,
 }
 
 impl Calendar {
     fn last_before(&self, day: KstDate) -> Option<KstDate> {
-        self.days.iter().rev().find(|d| **d < day).copied()
+        calendar_last_before(&self.days, day)
     }
 
     fn observation(&self, now: KstTime) -> Observation {
@@ -153,13 +149,11 @@ impl Calendar {
     }
 
     fn need_day(&self, now: KstTime) -> Option<KstDate> {
-        self.last_before(now.kst_date())
+        calendar_need_day(&self.days, now)
     }
 
     fn target(&self, now: KstTime) -> Option<KstDate> {
-        let today = now.kst_date();
-        let today_confirmed = self.days.last() == Some(&today) && Period::Day.bucket(KstTime::from_kst_civil(today, TimeOfDay::MIDNIGHT)).is_confirmed_at(now);
-        if today_confirmed { Some(today) } else { self.need_day(now) }
+        calendar_target(&self.days, now)
     }
 }
 
@@ -246,7 +240,7 @@ pub struct Screener {
     auto_refetch: Mutex<AutoRefetchGuard>,
     next_run: AtomicU64,
     recents_started: AtomicU64,
-    calendar: tokio::sync::Mutex<Option<Arc<Calendar>>>,
+    calendar: Arc<tokio::sync::Mutex<Option<Arc<Calendar>>>>,
     copy_path: OnceLock<PathBuf>,
     judge_permits: Arc<tokio::sync::Semaphore>,
 }
@@ -276,7 +270,7 @@ impl Screener {
             auto_refetch: Mutex::new(AutoRefetchGuard::default()),
             next_run: AtomicU64::new(1),
             recents_started: AtomicU64::new(0),
-            calendar: tokio::sync::Mutex::new(None),
+            calendar: Arc::new(tokio::sync::Mutex::new(None)),
             copy_path: OnceLock::new(),
             judge_permits: Arc::new(tokio::sync::Semaphore::new(default_judge_permits())),
         }
@@ -691,11 +685,8 @@ impl Screener {
         }
     }
 
-    async fn fetch_calendar(&self, priority: Priority) -> Result<Arc<Calendar>, BarError> {
-        let now = self.clock.now();
-        let page = self.bars.page_with(SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day }, None, CALENDAR_DAYS, priority).await?;
-        let days = page.bars.iter().map(|b| b.bucket).chain(page.current.map(|c| c.bucket)).map(|b| b.start().kst_date()).collect();
-        Ok(Arc::new(Calendar { fetched_at: now, days, source: CalendarSource::Broker }))
+    pub(super) fn kiwoom_feed(&self) -> KiwoomFeed {
+        KiwoomFeed::new(self.kiwoom.clone(), self.bars.clone(), self.symbols.clone(), self.clock.clone(), self.calendar.clone())
     }
 
     async fn derive_local_calendar(&self) -> Result<Option<Arc<Calendar>>, StoreError> {
@@ -745,19 +736,7 @@ impl Screener {
     }
 
     async fn calendar(&self, using: CalendarUse) -> Result<Arc<Calendar>, BarError> {
-        if using == CalendarUse::Update {
-            let calendar = self.fetch_calendar(Priority::Background).await?;
-            *self.calendar.lock().await = Some(calendar.clone());
-            return Ok(calendar);
-        }
-        let mut cached = self.calendar.lock().await;
-        let now = self.clock.now();
-        if let Some(c) = cached.as_ref().filter(|c| c.source == CalendarSource::Broker && c.fetched_at.kst_date() == now.kst_date() && now.unix() - c.fetched_at.unix() < CALENDAR_FRESH_SECS) {
-            return Ok(c.clone());
-        }
-        let calendar = self.fetch_calendar(Priority::Screen).await?;
-        *cached = Some(calendar.clone());
-        Ok(calendar)
+        fetch_or_cached_calendar(&self.bars, &self.clock, &self.calendar, using).await
     }
 
     pub async fn status(&self) -> Result<ScreenerStatus, StoreError> {
@@ -831,11 +810,8 @@ impl Screener {
     }
 
     async fn refill_listing(&self) -> Result<Listed, BarError> {
-        if !self.with_store(Store::listing_lost).await? {
-            return Ok(Listed::Present);
-        }
-        let directory = self.symbols.ready(&self.kiwoom.rest()?).await?;
-        Ok(self.with_store(move |s| s.fill_lost_listing(directory.screener_listing())).await?)
+        let feed = self.kiwoom_feed();
+        refill_listing_from_feed(&self.store, &feed).await
     }
 
     async fn run_screen(self: &Arc<Self>, screen: RunnableScreen, keys: ScreenKeys, from_shared_data_only: bool) -> Result<ScreenerResult, ApiFailure> {
