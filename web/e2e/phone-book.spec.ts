@@ -1,9 +1,14 @@
 import type { Locator } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
+import type { BookReplayTrades } from "../src/api/generated/BookReplayTrades";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
+import { toChartTime } from "../src/chart/time";
+import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -292,4 +297,118 @@ test.describe("모바일 장전 동시호가 열 머리 슬롯 통합", () => {
     await dialog.getByRole("tab", { name: "체결", exact: true }).click();
     await expect(dialog.getByTestId("order-auction-top")).toHaveCount(0);
   });
+});
+
+test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 시트가 과거 호가·체결과 상태 띠를 보인다", async ({ page, scenario }) => {
+  await page.addInitScript(installChartProbe);
+  const midnight = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
+  const at = (hour: number, minute: number) => midnight + hour * 3600 + minute * 60;
+  const bars: Bar[] = Array.from({ length: 12 }, (_, i) => ({
+    t: at(9, i * 5),
+    o: 71_000 + i * 50,
+    h: 71_300 + i * 50,
+    l: 70_900 + i * 50,
+    c: 71_200 + i * 50,
+    v: 1_000 + i * 10,
+  }));
+  const replayDay: BookReplayDay = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: 70_000,
+    covered: [[540, 560]],
+    books: [
+      {
+        minute: 540,
+        asks: [
+          [71_200, 120],
+          [71_300, 230],
+        ],
+        bids: [
+          [71_100, 150],
+          [71_000, 260],
+        ],
+        totalAsk: 1_200,
+        totalBid: 2_400,
+      },
+    ],
+    trades: [[540, 32_420, 71_200, 25]],
+  };
+  const replayTrades: BookReplayTrades = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: 70_000,
+    venue: "combined",
+    gaps: [],
+    cumVolume: 25,
+    cumBuyQty: 25,
+    cumSellQty: 0,
+    strength: 100,
+    trades: [{ secondOfDay: 32_420, price: 71_200, quantity: 25, side: "buy", venue: "krx" }],
+  };
+
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    windows: [
+      {
+        id: "cell-0",
+        link: "a",
+        kind: "chart",
+        symbol: CODE,
+        venue: "combined",
+        period: "5m",
+        chartSettings: { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 25 },
+      },
+    ],
+    placement: { v: 1, dock: { root: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" }, floats: [] }, canvas: null },
+    revision: layout.revision + 1,
+  });
+  scenario.reply((url) => url.pathname === "/api/bars", {
+    body: { symbol: CODE, venue: "combined", period: "5m", bars, current: null, nextBefore: at(8, 55), seq: null },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(80_000) });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
+    body: { symbol: CODE, venue: "combined", trades: sampleTrades(80_000), skippedRows: 0 },
+  });
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: replayDay });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, { body: replayTrades });
+
+  await page.goto("/");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+
+  await page.getByTestId("phone-replay-toggle").click();
+  const phoneToolbar = page.getByRole("toolbar", { name: "호가 복기 툴바" });
+  await expect(phoneToolbar).toBeVisible();
+
+  const barPos = await page.evaluate((t) => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    const x = probe.chart.timeScale().timeToCoordinate(t);
+    const box = probe.chart.chartElement().getBoundingClientRect();
+    if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("봉이 차트 화면 밖입니다");
+    return { x: box.x + x, y: box.y + box.height * 0.5 };
+  }, toChartTime(at(9, 0)));
+  await page.mouse.move(barPos.x, barPos.y);
+  await expect(phoneToolbar.getByTestId("tick-replay-clock")).toHaveText("09:00:00");
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("phone-book-body")).toHaveAttribute("data-replay", "past");
+  await expect(dialog.getByTestId("replay-strip")).toContainText("수집 호가 · 11/09 09:04:59");
+  await expect(dialog.getByTestId("phone-book-ladder")).toContainText("71,200");
+  await expect(dialog.getByTestId("phone-book-totals")).toContainText("1,200");
+  await expect(dialog.getByTestId("phone-book-totals")).toContainText("2,400");
+  await expectNoHorizontalScroll(page);
+
+  await dialog.getByRole("tab", { name: "체결", exact: true }).click();
+  await expect(dialog.getByTestId("phone-book-trades")).toContainText("71,200");
+  await expect(dialog.getByTestId("replay-strip")).toContainText("수집 체결 · 11/09 09:04:59");
+
+  await dialog.getByRole("button", { name: "호가 닫기", exact: true }).click();
+  await expect(dialog).toBeHidden();
 });

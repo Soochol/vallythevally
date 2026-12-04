@@ -16,6 +16,7 @@ import { useBookReplayStore } from "../../stores/bookReplay";
 import { useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
+import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -82,6 +83,8 @@ function TradesProbe({ cursor, venue = "combined", minWon = 0 }: { cursor: Works
 afterEach(() => {
   vi.useRealTimers();
   useBookReplayStore.getState().clear();
+  useTickReplayStore.getState().stop();
+  useTickReplayStore.setState({ playbackPrefs: DEFAULT_PLAYBACK_PREFS });
   useServerClock.setState({ serverTimeOrigin: null });
   marketSocket.stop();
 });
@@ -868,5 +871,66 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
     vi.unstubAllGlobals();
   }
 
+  view.client.clear();
+});
+
+test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10호가창은 실시간을 유지하면서 하단에 안내를 표시한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-25T10:00:00+09:00"));
+  setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-a"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-b"), link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("book-a"), link: "a", kind: "book" },
+        { id: windowId("book-b"), link: "b", kind: "book" },
+      ],
+    },
+  }));
+
+  const view = renderWithProviders(
+    <>
+      <BookWindow id={windowId("book-a")} />
+      <BookWindow id={windowId("book-b")} />
+    </>,
+  );
+
+  await waitFor(() => expect(screen.getAllByTestId("price-ladder")).toHaveLength(2));
+  const windows = screen.getAllByTestId("book-window");
+  const bookA = windows[0]!;
+  const bookB = windows[1]!;
+  expect(bookB.querySelector('[data-testid="replay-strip"]')).toBeNull();
+
+  await act(async () => {
+    useTickReplayStore.getState().start({
+      cellId: windowId("cell-a"),
+      symbol: CODE,
+      link: "a",
+      date: "20261125",
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+  });
+
+  await waitFor(() => {
+    expect(bookA.getAttribute("data-replay")).toBe("none");
+    expect(bookB.getAttribute("data-replay")).toBeNull();
+    const stripB = bookB.querySelector('[data-testid="replay-strip"]');
+    expect(stripB?.getAttribute("data-kind")).toBe("live");
+    expect(stripB?.getAttribute("data-tone")).toBe("info");
+    expect(stripB?.textContent).toBe("실시간 · 다른 연동 색에서 틱 복기 중");
+  });
+  expect(bookB.querySelector('[data-testid="price-ladder"]')).not.toBeNull();
+
+  await act(async () => {
+    useTickReplayStore.getState().stop();
+  });
+
+  await waitFor(() => {
+    expect(bookB.querySelector('[data-testid="replay-strip"]')).toBeNull();
+  });
   view.client.clear();
 });
