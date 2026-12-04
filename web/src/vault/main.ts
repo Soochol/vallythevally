@@ -54,6 +54,7 @@ class Vault {
     private readonly config: VaultConfig,
     private readonly store: VaultStore,
     private readonly root: HTMLElement,
+    private readonly manageMode = false,
   ) {}
 
   async start(): Promise<void> {
@@ -70,9 +71,9 @@ class Vault {
     this.root.dataset.view = view;
     const isList = view === "list";
     const isSync = view === "sync";
-    this.heading.hidden = !isList;
-    this.lead.hidden = !isList;
-    this.formWrap.hidden = isSync;
+    this.heading.hidden = this.manageMode || !isList;
+    this.lead.hidden = this.manageMode || !isList;
+    this.formWrap.hidden = this.manageMode || isSync;
     this.updateListVisibility();
   }
 
@@ -179,6 +180,7 @@ class Vault {
         this.prompt.hidden = true;
         this.prompt.replaceChildren();
         this.cancelPrompt = null;
+        this.reply({ type: "prompt", open: false });
         resolve(result);
       };
       this.cancelPrompt = () => finish({ kind: "cancelled" });
@@ -223,6 +225,7 @@ class Vault {
         : element("p", {}, "다른 기기에서 정한 동기화 비밀번호를 넣으세요. 틀려도 서버에는 아무것도 보내지 않습니다.");
       this.prompt.replaceChildren(element("h2", {}, mode === "seal" ? "키 암호화 서버 저장" : "저장된 키 불러오기"), warnings, form);
       this.prompt.hidden = false;
+      this.reply({ type: "prompt", open: true });
       password.focus();
     });
   }
@@ -274,6 +277,11 @@ class Vault {
   }
 
   private render(): void {
+    if (this.manageMode) {
+      this.root.dataset.mode = "manage";
+      this.root.replaceChildren(this.list, this.prompt, this.note);
+      return;
+    }
     const broker = element("select", { name: "broker", ariaLabel: "증권사" }, element("option", { value: "kiwoom" }, "키움"), element("option", { value: "kis" }, "한국투자"));
     const label = element("input", { name: "label", maxLength: LABEL_MAX, autocomplete: "off", ariaLabel: "키 이름", placeholder: "키움 1 (비우면 자동 지정)" });
     const appKey = element("input", { name: "appKey", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "앱키" });
@@ -440,7 +448,8 @@ async function main(): Promise<void> {
     root.textContent = "금고는 tikk 앱 화면 안에서만 엽니다.";
     return;
   }
-  await new Vault(config, await VaultStore.open(), root).start();
+  const manageMode = new URLSearchParams(location.search).get("mode") === "manage";
+  await new Vault(config, await VaultStore.open(), root, manageMode).start();
 }
 
 void main();

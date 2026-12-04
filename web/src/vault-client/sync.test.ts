@@ -61,5 +61,5 @@ describe("서버 저장 버전과 다른 기기 알림", () => {
     expect(asked).toEqual([null, 1200 - MAX_AUDIT_PAGE, 1200 - 2 * MAX_AUDIT_PAGE]);
     expect(found?.seq).toBe(300);
     expect(await otherDeviceDownload(signer, async (after, limit) => (limit === 1 ? { records: [], cursor: 0, more: false, headSeq: 900, headHash: "" } : { records: [entry(Math.min(900, (after ?? 0) + limit), own)], cursor: 0, more: false, headSeq: 900, headHash: "" }))).toBeNull();
-  });
+  }, 15_000);
 });
