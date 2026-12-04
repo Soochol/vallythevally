@@ -71,6 +71,24 @@
   border-color: var(--accent);
 }
 
+.bt-template-upcoming {
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.bt-template-upcoming:hover,
+.bt-template-upcoming:focus-visible {
+  border-color: var(--line);
+}
+
+.bt-template-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+  width: 100%;
+}
+
 .bt-template-card b {
   color: var(--text);
 }

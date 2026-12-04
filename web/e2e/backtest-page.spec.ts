@@ -763,6 +763,8 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·�
   await expect(table.getByRole("button", { name: "신고가 봉 수 60, 거래대금 배수 2: 25.0%" })).toBeVisible();
   await expect(table.locator("td[data-best]")).toHaveText("25.0%");
   await expect(panel.getByLabel("감도 판정")).toHaveText("봉우리: 가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 이 값에 맞춘 과최적화일 수 있습니다.");
+  await expect(page.getByRole("region", { name: "판정 신호" }).locator('li[data-signal="terrain"]')).toHaveAttribute("data-tone", "bad");
+  await expect(page.getByRole("region", { name: "2×2 판정 지도" }).locator("[data-quadrant][data-active]")).toHaveCount(1);
   await panel.getByLabel("지표").selectOption("sharpe");
   await expect(table.locator("td[data-best]")).toHaveText("2.50");
   await table.getByRole("button", { name: "신고가 봉 수 70, 거래대금 배수 2.5: 0.40" }).click();
@@ -1074,16 +1076,18 @@ test("?를 누르면 백테스트 단축키 판을 연다", async ({ page, scena
   await expect(sheet).toHaveCount(0);
 });
 
-test("템플릿 갤러리는 여섯 갈래 열두 전략을 미리 돌린 곡선과 함께 보이고, 고르면 코드를 바꾸며 되돌릴 수 있다", async ({ page, scenario }) => {
+test("템플릿 갤러리는 여덟 갈래 24종 전략과 Phase 2 예고 카드를 보이고, 고르면 코드를 바꾸며 되돌릴 수 있다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
   const before = await readCode(page);
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
   const gallery = page.getByRole("dialog", { name: "템플릿" });
-  await expect(gallery.getByRole("region")).toHaveCount(6);
-  await expect(gallery.getByRole("button", { name: /템플릿 쓰기$/ })).toHaveCount(12);
-  await expect(gallery.locator(".bt-template-spark")).toHaveCount(10);
+  await expect(gallery.getByRole("region")).toHaveCount(8);
+  await expect(gallery.getByRole("button", { name: /템플릿 쓰기$/ })).toHaveCount(24);
+  await expect(gallery.locator('li[data-phase="2"]')).toHaveCount(4);
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(21);
   await expect(gallery.locator('[data-template="minute-range"]')).toContainText("분봉은 고른 뒤 왼쪽 레일에서");
+  await expect(gallery.locator('[data-template="program-turn"]')).toContainText("program_net");
   expect(seen.filter((source) => source.includes('strategy("이동평균 골든크로스"'))).toHaveLength(1);
   await gallery.getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
   await expect(gallery).toHaveCount(0);
@@ -1092,15 +1096,19 @@ test("템플릿 갤러리는 여섯 갈래 열두 전략을 미리 돌린 곡선
   await expectCode(page).toBe(before);
 });
 
-test("판정 띠는 신뢰도 등급과 신호를 보이고, 검증 열기를 누르면 검증 탭의 신뢰도 점검으로 간다", async ({ page, scenario }) => {
+test("판정 띠는 6개 신호와 근사 배지를 보이고, 검증 열기를 누르면 신호·2×2 지도·자료 한계·다음 걸음을 보인다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   const verdict = page.getByRole("region", { name: "판정 띠" });
-  await expect(verdict).toHaveAttribute("data-grade", "주의");
-  await expect(verdict).toHaveAttribute("data-light", "warn");
-  await expect(verdict).toContainText("신뢰도 주의");
+  await expect(verdict).toHaveAttribute("data-light", /^(ok|warn|bad)$/);
+  await expect(verdict.locator("[data-signal]")).toHaveCount(6);
+  await expect(verdict.locator('[data-signal="oos"]')).toContainText("근사");
+  await expect(verdict.locator('[data-signal="cost"]')).toContainText("근사");
   await verdict.getByRole("button", { name: "검증 열기" }).click();
   await expect(resultTab(page, "검증")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("region", { name: "판정 신호" }).locator("li[data-signal]")).toHaveCount(6);
+  await expect(page.getByRole("region", { name: "2×2 판정 지도" }).locator("[data-quadrant]")).toHaveCount(4);
+  await expect(page.getByRole("region", { name: "다음 걸음" }).locator("li[data-step]")).toHaveCount(3);
   const panel = page.getByRole("region", { name: "신뢰도 점검" });
   const survivors = panel.locator('li[data-check="survivors"]');
   await expect(survivors).toContainText("결과가 기우는 쪽: 실제보다 좋게");
@@ -1153,11 +1161,11 @@ test("미리 돌리기가 한 번 실패한 템플릿은 갤러리를 다시 열
   const open = page.getByRole("button", { name: "템플릿", exact: true });
   await open.click();
   const gallery = page.getByRole("dialog", { name: "템플릿" });
-  await expect(gallery.locator(".bt-template-spark")).toHaveCount(9);
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(20);
   await expect(gallery.locator('[data-template="golden-cross"]')).toContainText("미리 돌리지 못했습니다");
   await gallery.getByRole("button", { name: "닫기" }).click();
   await open.click();
-  await expect(gallery.locator(".bt-template-spark")).toHaveCount(10);
+  await expect(gallery.locator(".bt-template-spark")).toHaveCount(21);
 });
 
 test("자동 완성 목록이 열린 채 Ctrl+Enter를 누르면 코드는 그대로 두고 바로 계산만 한다", async ({ page, scenario }) => {
@@ -1252,7 +1260,7 @@ test("코드를 고친 직후 갤러리를 열면 편집기 계산이 끝난 뒤
   const runs = seen.length;
   await writeCode(page, `${await readCode(page)}\nedited = 1\n`);
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(21);
   expect(seen[runs]).toContain("edited = 1");
   expect(seen.slice(runs + 1).every((source) => !source.includes("edited = 1"))).toBe(true);
 });
@@ -1280,7 +1288,7 @@ test("오류를 고친 직후 갤러리를 열어도 고친 코드의 계산이 
   const runs = seen.length;
   await writeCode(page, `${good}fixed = 1\n`);
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(21);
   expect(seen[runs]).toContain("fixed = 1");
 });
 
@@ -1432,7 +1440,7 @@ test("수동 실행에서 오류를 고치면 오류 알약과 이전 결과 안
   await writeCode(page, `${good}edited = 1\n`);
   await expect(pill).toHaveText("고친 코드 계산 전");
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(21);
   for (const release of held) release();
 });
 
@@ -1603,7 +1611,7 @@ test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 
   await run.getByRole("button", { name: "취소" }).click();
   await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
   await page.getByRole("button", { name: "템플릿", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(10);
+  await expect(page.getByRole("dialog", { name: "템플릿" }).locator(".bt-template-spark")).toHaveCount(21);
   for (const release of held) release();
 });
 

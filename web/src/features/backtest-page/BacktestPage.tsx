@@ -26,13 +26,15 @@ import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf, newId } from "./drawer";
 import { runBacktest } from "../../api/backtest";
 import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
-import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun, type VerdictLight } from "./runs";
+import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun } from "./runs";
+import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip } from "./VerdictPanel";
+import { judgeV1, type TerrainSummary } from "./verdict";
 import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
-import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, VerdictStrip, ViewSwitch, WindowReturns } from "./Workbench";
-import { BADGE_LABEL, checksOf, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, trustGrade, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, ViewSwitch, WindowReturns } from "./Workbench";
+import { BADGE_LABEL, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
 import { KeySheet, TemplateGallery } from "./Guides";
@@ -499,8 +501,10 @@ export function BacktestPage() {
   const pinnable = run.result !== null && run.resultSource === source && !drawerRunning;
   const activeName = nameOf(source);
   const currentFingerprint = useMemo(() => codeFingerprint(source), [source]);
+  const [sweepTerrain, setSweepTerrain] = useState<{ source: string; summary: TerrainSummary } | null>(null);
+  const terrain = sweepTerrain?.source === source ? sweepTerrain.summary : null;
   const result = run.result;
-  const checks = useMemo(() => (result ? checksOf(result) : null), [result]);
+  const verdictReport = useMemo(() => (result ? judgeV1(result, terrain) : null), [result, terrain]);
   useEffect(() => {
     let alive = true;
     runStore.list(activeName).then(
@@ -543,8 +547,6 @@ export function BacktestPage() {
   };
   const recordCurrent = () => {
     if (!pinnable || !run.result) return;
-    const grade = checks ? trustGrade(checks) : "좋음";
-    const verdict: VerdictLight = grade === "좋음" ? "ok" : grade === "주의" ? "warn" : "bad";
     const entry = buildRun({
       id: newId(),
       seq: nextSeq(runs),
@@ -552,7 +554,7 @@ export function BacktestPage() {
       source,
       located: current ? run.located : null,
       result: run.result,
-      verdict,
+      verdict: verdictReport?.light ?? "ok",
     });
     void runStore.save(entry).then(setRuns);
   };
@@ -786,7 +788,7 @@ export function BacktestPage() {
               <Splitter split={layout.split} container={splitBox} onSplit={(split) => setLayout((now) => ({ ...now, split }))} />
               <section className="bt-result-pane" aria-label="백테스트 결과">
                 <div className="bt-result-head" ref={head}>
-                  {checks && <VerdictStrip checks={checks} stale={stale} onOpenVerify={() => setResultTab("verify")} />}
+                  {verdictReport && <VerdictStrip report={verdictReport} stale={stale} onOpenVerify={() => setResultTab("verify")} />}
                   {result && (
                     <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
                       <Kpis result={result} base={kpiBase} />
@@ -846,14 +848,17 @@ export function BacktestPage() {
                       )}
                     </TabPanel>
                     <TabPanel idPrefix="bt-result" id="verify" active={resultTab === "verify"}>
-                      {result && checks ? (
+                      {result && verdictReport ? (
                         <>
-                          <CheckList checks={checks} />
+                          <VerdictSignalsPanel report={verdictReport} />
+                          <VerdictQuadrantMap report={verdictReport} />
+                          <CheckList checks={verdictReport.limits} />
                           {run.located && !minute && (
                             <SweepPanel
                               source={source}
                               params={run.located.params}
                               current={current}
+                              onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
                               onApply={(x, y) => {
                                 if (!run.located) return;
                                 const moved = setParamValue(run.located, x.id, x.value);
@@ -862,6 +867,7 @@ export function BacktestPage() {
                             />
                           )}
                           <WindowReturns windows={windows} benchName={result.benchmark?.name ?? null} />
+                          <NextStepsPanel report={verdictReport} />
                         </>
                       ) : (
                         <Waiting minute={minute} />

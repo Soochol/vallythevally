@@ -6,7 +6,7 @@ import { keyParts } from "../hotkey-sheet/sheetRows";
 import { Kbd } from "../ui/Kbd";
 import { direction, formatPercent } from "./compare";
 import { BACKTEST_KEYS } from "./keys";
-import { GROUP_LABEL, isMinute, TEMPLATES, type Template, type TemplateGroup } from "./templates";
+import { GROUP_LABEL, isMinute, PHASE2_TEMPLATES, TEMPLATES, type Template, type TemplateGroup } from "./templates";
 import "./guides.css";
 
 interface Preview {
@@ -116,6 +116,25 @@ export function TemplateGallery({ busy, generation, onPick, onClose }: { busy: b
                     </span>
                     <span className="bt-template-preview">
                       <PreviewOf template={template} preview={freshFor(template.id, generation)} failed={failed.has(template.id)} busy={busy} />
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {PHASE2_TEMPLATES.filter((t) => t.group === group).map((upcoming) => (
+                <li key={upcoming.id} data-template={upcoming.id} data-phase="2">
+                  <button type="button" className="bt-template-card bt-template-upcoming" disabled aria-label={`${upcoming.name} (${upcoming.stage} 예정)`}>
+                    <span className="bt-template-title-row">
+                      <b>{upcoming.name}</b>
+                      <span className="bt-stage-badge">{upcoming.stage}</span>
+                    </span>
+                    <span>{upcoming.summary}</span>
+                    <span className="bt-template-functions">
+                      {upcoming.series.map((name) => (
+                        <code key={name}>{name}</code>
+                      ))}
+                    </span>
+                    <span className="bt-template-preview">
+                      <span className="bt-muted">{upcoming.stage} 계열이 들어오면 열립니다.</span>
                     </span>
                   </button>
                 </li>

@@ -4,7 +4,7 @@ import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { DialogFrame } from "../dialog/DialogParts";
 import { benchmarkGroup } from "./benchmark";
 import { direction, metricGroups } from "./compare";
-import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, trustGrade, type Check, type LayoutMode, type NarrowView, type WindowReturn } from "./workbench";
+import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type LayoutMode, type NarrowView, type WindowReturn } from "./workbench";
 
 interface TabBarProps<T extends string> {
   label: string;
@@ -174,46 +174,10 @@ export function MetricsDrawer({ metrics, benchmark, onClose }: { metrics: Backte
 
 const TONE_LABEL: Record<Check["tone"], string> = { ok: "좋음", caution: "주의", info: "정보" };
 
-const GRADE_LIGHT = { 좋음: "ok", 주의: "warn", 약함: "bad" } as const;
-
-export function VerdictStrip({ checks, stale, onOpenVerify }: { checks: Check[]; stale: boolean; onOpenVerify: () => void }) {
-  const grade = trustGrade(checks);
-  const light = GRADE_LIGHT[grade];
-  const cautions = checks.filter((check) => check.tone === "caution");
-  const summary = cautions.length > 0 ? cautions.map((check) => `${check.title} 주의`).join(" · ") : "기본 신뢰도 점검을 통과했습니다.";
-  return (
-    <section className="bt-verdict" aria-label="판정 띠" data-light={light} data-grade={grade} data-stale={stale ? "" : undefined}>
-      <div className="bt-verdict-lamp" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="bt-verdict-main">
-        <div className="bt-verdict-head">
-          <strong>신뢰도 {grade}</strong>
-          <span className="bt-verdict-summary">{summary}</span>
-        </div>
-        <div className="bt-verdict-sigs">
-          {checks.map((check) => (
-            <button key={check.key} type="button" className="bt-verdict-sig" data-tone={check.tone} title={check.text} onClick={onOpenVerify}>
-              <span className="bt-dot" data-tone={check.tone} aria-hidden="true" />
-              <span>{check.title}</span>
-              <b>{TONE_LABEL[check.tone]}</b>
-            </button>
-          ))}
-        </div>
-      </div>
-      <button type="button" className="bt-tool" onClick={onOpenVerify}>
-        검증 열기
-      </button>
-    </section>
-  );
-}
-
 export function CheckList({ checks }: { checks: Check[] }) {
   return (
     <section className="bt-section" aria-label="신뢰도 점검">
-      <h2 className="bt-section-title">신뢰도 점검</h2>
+      <h2 className="bt-section-title">자료 한계 · 신뢰도 점검</h2>
       <ul className="bt-checks">
         {checks.map((check) => (
           <li key={check.key} data-check={check.key} data-tone={check.tone}>
