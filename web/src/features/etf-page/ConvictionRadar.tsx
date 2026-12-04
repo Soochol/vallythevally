@@ -153,12 +153,7 @@ export function ConvictionRadar({
     if (event.pointerType === "mouse" && event.button === 0) {
       const [x, y] = pointOf(event);
       setDrag({ startX: x, startY: y, curX: x, curY: y, active: false });
-      if (typeof event.currentTarget.setPointerCapture === "function") {
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-        }
-      }
+      event.currentTarget.setPointerCapture?.(event.pointerId);
     }
   };
 

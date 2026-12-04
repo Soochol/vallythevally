@@ -647,3 +647,40 @@ test("인스펙터 4칸 통계·전→후 비중 막대·순위표 검색·행 �
   expect(screen.getByRole("heading", { name: "동시 매집 순위 · 1 / 2종목" })).toBeTruthy();
   client.clear();
 });
+
+test("핵심 컨빅션 Top 5 카드 줄이 상위 5종목을 표시하고 선택·호버·필터와 연동된다", async () => {
+  const rows = Array.from({ length: 7 }, (_, index) => ({
+    code: String(300000 + index).padStart(6, "0"),
+    name: `핵심종목${index + 1}`,
+    buyingEtfCount: 10 - index,
+    addedEtfCount: index === 0 ? 2 : 0,
+    increasedEtfCount: 10 - index - (index === 0 ? 2 : 0),
+    sellingEtfCount: 0,
+    removedEtfCount: 0,
+    decreasedEtfCount: 0,
+    medianRealChange: 0.2 - index * 0.02,
+    ma: { ma20: "above" as const, ma60: "above" as const, ma120: "above" as const },
+    contributors: [
+      { fundCode: "444200", fundName: "KODEX AI반도체", style: "active" as const, kind: index === 0 ? ("added" as const) : ("increased" as const), realChange: index === 0 ? null : 0.2, beforeWeightBps: index === 0 ? null : 100, afterWeightBps: 150 },
+    ],
+  }));
+
+  const { client } = renderEtf("/etf", { accumulation: { ...ACCUMULATION, rows } });
+  const strip = await screen.findByRole("group", { name: "핵심 컨빅션 Top 5" });
+  const cards = within(strip).getAllByRole("button");
+  expect(cards).toHaveLength(5);
+  expect(cards[0]!.textContent).toContain("핵심종목1");
+  expect(cards[4]!.textContent).toContain("핵심종목5");
+
+  fireEvent.mouseEnter(cards[1]!);
+  const radar = screen.getByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(radar.querySelector('[data-bubble-code="300001"]')?.getAttribute("data-hovered")).toBe("true");
+
+  fireEvent.click(cards[1]!);
+  expect(cards[1]!.getAttribute("aria-pressed")).toBe("true");
+  expect(await screen.findByRole("region", { name: "핵심종목2 매집 ETF 목록" })).toBeTruthy();
+
+  fireEvent.click(within(screen.getByRole("group", { name: "동시 매집 필터" })).getByRole("button", { name: "신규 편입 포함" }));
+  expect(within(screen.getByRole("group", { name: "핵심 컨빅션 Top 5" })).getAllByRole("button")).toHaveLength(1);
+  client.clear();
+});

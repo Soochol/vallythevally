@@ -352,6 +352,26 @@
 .etf-controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-10); }
 .etf-controls-sep { width: var(--size-1); height: var(--size-16); background: var(--line-strong); flex: none; }
 .etf-controls-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.etf-acc-spot { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--size-8); min-width: 0; }
+.etf-acc-spot-card { display: flex; flex-direction: column; gap: var(--size-4); min-width: 0; padding: var(--size-8) var(--size-10); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); text-align: left; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.etf-acc-spot-card:hover, .etf-acc-spot-card[data-hovered="true"] { border-color: var(--line-strong); background: var(--hover); }
+.etf-acc-spot-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset var(--size-2) 0 0 var(--accent); }
+.etf-acc-spot-top { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4); min-width: 0; }
+.etf-acc-spot-rank { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.etf-acc-spot-name { color: var(--text-name); font-size: var(--fs-m); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etf-acc-spot-metric { display: flex; align-items: baseline; justify-content: space-between; gap: var(--size-6); }
+.etf-acc-spot-metric strong { color: var(--text); font-size: var(--fs-l); font-weight: 700; line-height: 1.1; }
+.etf-acc-spot-metric small { margin-left: var(--size-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; }
+.etf-acc-spot-change { font-size: var(--fs-s); font-weight: 600; }
+.etf-acc-spot-change[data-direction="up"] { color: var(--up); }
+.etf-acc-spot-change[data-direction="down"] { color: var(--down); }
+.etf-acc-spot-strip { display: flex; gap: var(--size-2); height: var(--size-4); }
+.etf-acc-spot-strip i { flex: 1; border-radius: var(--r-s); background: var(--series-1); }
+.etf-acc-spot-strip i[data-kind="added"] { background: var(--etf-kind-added); }
+.etf-acc-spot-strip i[data-kind="increased"] { background: var(--etf-kind-increased); }
+.etf-acc-spot-strip i[data-kind="removed"] { background: var(--etf-kind-removed); }
+.etf-acc-spot-strip i[data-kind="decreased"] { background: var(--etf-kind-decreased); }
+.etf-acc-spot-sub { display: flex; align-items: center; gap: var(--size-6); }
 .etf-acc-split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "radar table" "detail table"; grid-template-rows: auto 1fr; gap: var(--size-12); align-items: start; }
 .etf-acc-split[data-empty="true"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "table"; grid-template-rows: auto; }
 .etf-acc-radar { grid-area: radar; gap: var(--size-6); }
@@ -519,6 +539,8 @@
 }
 
 @container etf-main (width < 56.25rem) {
+  .etf-acc-spot { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(var(--size-168), 44%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--size-4); }
+  .etf-acc-spot-card { scroll-snap-align: start; }
   .etf-acc-split { grid-template-columns: minmax(0, 1fr); grid-template-areas: "radar" "detail" "table"; grid-template-rows: auto; }
   .etf-acc-detail[data-empty="true"] { display: none; }
   .etf-acc-col-act { display: table-cell; }

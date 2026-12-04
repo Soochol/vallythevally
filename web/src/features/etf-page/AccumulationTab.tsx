@@ -203,6 +203,79 @@ function RadarKpiStrip({
   return <KpiStrip label={copy.kpiLabel} cells={cells} />;
 }
 
+function TopConvictionStrip({
+  rows,
+  direction,
+  expanded,
+  hovered,
+  onToggle,
+  onHoverChange,
+}: {
+  rows: readonly EtfAccumulationRow[];
+  direction: EtfAccumulationDirection;
+  expanded: string | null;
+  hovered: string | null;
+  onToggle: (code: string) => void;
+  onHoverChange: (code: string | null) => void;
+}) {
+  const copy = DIRECTION_COPY[direction];
+  const top5 = rows.slice(0, 5);
+  if (top5.length === 0) return null;
+
+  return (
+    <div className="etf-acc-spot etf-card-wide" role="group" aria-label="핵심 컨빅션 Top 5">
+      {top5.map((row, index) => {
+        const count = rowEtfCount(row, direction);
+        const edge = rowEdgeCount(row, direction);
+        const selected = expanded === row.code;
+        const isHovered = hovered === row.code;
+        return (
+          <button
+            key={row.code}
+            type="button"
+            className="etf-acc-spot-card"
+            data-code={row.code}
+            data-hovered={isHovered ? "true" : undefined}
+            aria-pressed={selected}
+            onClick={() => onToggle(row.code)}
+            onMouseEnter={() => onHoverChange(row.code)}
+            onMouseLeave={() => onHoverChange(null)}
+          >
+            <span className="etf-acc-spot-top">
+              <span className="etf-acc-spot-rank">핵심 컨빅션 {index + 1}</span>
+              {edge > 0 && (
+                <span className={direction === "sell" ? "etf-acc-removed" : "etf-acc-added"}>
+                  {copy.edgeLabel} {edge}
+                </span>
+              )}
+            </span>
+            <span className="etf-acc-spot-name">{row.name}</span>
+            <span className="etf-acc-spot-metric">
+              <strong className="etf-num">
+                {count}
+                <small>개 ETF</small>
+              </strong>
+              <span className="etf-num etf-acc-spot-change" data-direction={direction === "buy" ? "up" : "down"}>
+                {row.medianRealChange === null ? copy.radarNullTick : formatMedianRealChange(row.medianRealChange)}
+              </span>
+            </span>
+            {row.contributors.length > 0 && (
+              <span className="etf-acc-spot-strip" aria-hidden="true">
+                {row.contributors.slice(0, 12).map((contributor) => (
+                  <i key={contributor.fundCode} data-kind={contributor.kind} />
+                ))}
+              </span>
+            )}
+            <span className="etf-acc-spot-sub">
+              <MaMarks ma={row.ma} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ContributorsSection({
   id,
   row,
@@ -794,6 +867,14 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
       ) : (
         <>
           <RadarKpiStrip rows={query.data.rows} direction={direction} />
+          <TopConvictionStrip
+            rows={filteredRows}
+            direction={direction}
+            expanded={activeExpanded}
+            hovered={hoveredCode}
+            onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
+            onHoverChange={setHoveredCode}
+          />
           <div
             className="etf-acc-split etf-card-wide"
             data-empty={filteredRows.length === 0 ? "true" : undefined}

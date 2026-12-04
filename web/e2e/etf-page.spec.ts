@@ -787,6 +787,15 @@ test.describe("1280×900 컨빅션 레이더 v2", () => {
 
     const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
     await expect(radarSection).toBeVisible();
+    const top5Strip = page.getByRole("group", { name: "핵심 컨빅션 Top 5" });
+    await expect(top5Strip.getByRole("button")).toHaveCount(5);
+    const secondTopCard = top5Strip.getByRole("button").nth(1);
+    await secondTopCard.click();
+    await expect(secondTopCard).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: `${data236.rows[1]!.name} 매집 ETF 목록` })).toBeVisible();
+    await secondTopCard.click();
+    await expect(secondTopCard).toHaveAttribute("aria-pressed", "false");
+
     const bubbles = radarSection.locator(".etf-radar-bubble");
     await expect(bubbles).toHaveCount(20);
 
@@ -969,6 +978,7 @@ test.describe("390px", () => {
 
     scenario.reply("/api/etf/accumulation", { body: syntheticBuyAccumulation236() });
     await page.goto("/etf?tab=accumulation");
+    await expect(page.getByRole("group", { name: "핵심 컨빅션 Top 5" }).getByRole("button")).toHaveCount(5);
     const radar236 = page.getByRole("region", { name: "컨빅션 버블 레이더" });
     await expect(radar236.locator(".etf-radar-bubble")).toHaveCount(20);
     const labelBoxes = await radar236.locator(".etf-radar-label").evaluateAll((nodes) =>
