@@ -3770,6 +3770,8 @@ pub enum ApiErrorReason {
     AccountChanged,
     UnsupportedBySource,
     MinuteUnavailable,
+    WriterElsewhere,
+    NotConfigured,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

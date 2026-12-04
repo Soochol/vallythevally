@@ -373,6 +373,9 @@ impl<'a> UpdateRunner<'a> {
 
 impl Screener {
     pub async fn fill_lost_listing(self: &Arc<Self>) {
+        if self.is_copy_mode() || !self.is_configured() {
+            return;
+        }
         let outcome = self.refill_listing().await;
         self.warm_memory();
         match outcome {

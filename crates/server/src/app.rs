@@ -18,7 +18,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use crate::account::{AccountState, AccountStateFile};
 use crate::bars::BarService;
 use crate::clock::{Clock, next_daily};
-use crate::config::Config;
+use crate::config::{Config, ScreenerMode};
 use crate::db::AppDb;
 use crate::http::{AppState, Shutdown, base_router};
 use crate::instance::InstanceLock;
@@ -360,21 +360,54 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         }
     };
     tracing::info!(path = %config.db_path.display(), "사용자 자료 DB를 열었습니다");
-    let screener_path = config.screener_db_path.clone();
     let duckdb_threads = config.duckdb_threads;
     let dispatcher = tracing::dispatcher::get_default(Clone::clone);
-    let screener_store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_with_threads(&screener_path, duckdb_threads))).await {
-        Ok(Ok(store)) => store,
-        Ok(Err(e)) => {
-            tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 열 수 없습니다");
-            return Err(StartFailure);
+    let screener_store = match config.screener_mode {
+        ScreenerMode::Writer => {
+            if let Some(error) = crate::screener::writer_held_elsewhere(&config.screener_db_path) {
+                tracing::warn!(path = %config.screener_db_path.display(), %error, "다른 프로세스가 스크리너 저장소 쓰기 잠금을 쥐고 있어 저장소를 열지 않고 시작합니다");
+                Store::pending_writer(config.screener_db_path.clone(), duckdb_threads)
+            } else {
+                let screener_path = config.screener_db_path.clone();
+                let store = match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_with_threads(&screener_path, duckdb_threads))).await {
+                    Ok(Ok(store)) => store,
+                    Ok(Err(e)) => {
+                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 열 수 없습니다");
+                        return Err(StartFailure);
+                    }
+                    Err(e) => {
+                        tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 여는 작업이 끝나지 못했습니다");
+                        return Err(StartFailure);
+                    }
+                };
+                tracing::info!(path = %config.screener_db_path.display(), "스크리너 저장소를 열었습니다");
+                store
+            }
         }
-        Err(e) => {
-            tracing::error!(path = %config.screener_db_path.display(), error = %e, "스크리너 저장소를 여는 작업이 끝나지 못했습니다");
-            return Err(StartFailure);
-        }
+        ScreenerMode::Copy => match &config.screener_copy_path {
+            Some(copy_path) => {
+                let open_path = copy_path.clone();
+                match tokio::task::spawn_blocking(move || tracing::dispatcher::with_default(&dispatcher, || Store::open_read_only_with_threads(&open_path, duckdb_threads))).await {
+                    Ok(Ok(store)) => {
+                        tracing::info!(path = %copy_path.display(), "스크리너 저장소 사본을 읽기 전용으로 열었습니다");
+                        store
+                    }
+                    Ok(Err(e)) => {
+                        tracing::warn!(path = %copy_path.display(), error = %e, "스크리너 저장소 사본을 열지 못해 사본이 준비될 때까지 스크리너를 끕니다");
+                        Store::pending_read_only(copy_path.clone(), duckdb_threads)
+                    }
+                    Err(e) => {
+                        tracing::warn!(path = %copy_path.display(), error = %e, "스크리너 저장소 사본을 여는 작업이 끝나지 못해 스크리너를 끕니다");
+                        Store::pending_read_only(copy_path.clone(), duckdb_threads)
+                    }
+                }
+            }
+            None => {
+                tracing::warn!("VALLY_SCREENER_MODE=copy인데 VALLY_SCREENER_COPY_PATH가 없어 스크리너를 끕니다");
+                Store::pending_read_only(std::path::PathBuf::new(), duckdb_threads)
+            }
+        },
     };
-    tracing::info!(path = %config.screener_db_path.display(), "스크리너 저장소를 열었습니다");
     let listener = match TcpListener::bind(config.bind.socket_addr()).await {
         Ok(l) => l,
         Err(e) => {
@@ -468,7 +501,8 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     if let Some(factory) = kis_factory {
         system = system.with_kis(factory);
     }
-    let state = application_with_system(ApplicationInputs { rest: rest.clone(), clock: clock.clone(), symbols: symbols.clone(), db, screener_store, stream, static_dir: config.static_dir.clone(), screener_update_on_connect: config.screener_update_on_start }, system);
+    let screener_update_on_connect = config.screener_mode == ScreenerMode::Writer && config.screener_update_on_start;
+    let state = application_with_system(ApplicationInputs { rest: rest.clone(), clock: clock.clone(), symbols: symbols.clone(), db, screener_store, stream, static_dir: config.static_dir.clone(), screener_update_on_connect }, system);
     state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
     state.system.bound(bound_addr);
     state.market_control.sync().await;
@@ -501,9 +535,18 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         state.screener.read_daily_micro(shared_dir.to_path_buf());
     }
     if let Some(copy) = &config.screener_copy_path {
-        state.screener.copy_after_updates(copy.clone());
-        let screener = state.screener.clone();
-        tokio::spawn(async move { screener.export_copy().await });
+        match config.screener_mode {
+            ScreenerMode::Writer => {
+                state.screener.copy_after_updates(copy.clone());
+                if state.screener.is_configured() {
+                    let screener = state.screener.clone();
+                    tokio::spawn(async move { screener.export_copy().await });
+                }
+            }
+            ScreenerMode::Copy => {
+                crate::screener::follow::spawn_default_copy_watcher(state.screener.clone(), copy.clone());
+            }
+        }
     }
     if let Some(shared) = &config.shared_data {
         state.shared_data.limit_snapshot_age(config.screener_snapshot_stale_limit);
@@ -661,5 +704,108 @@ mod tests {
         assert!(logs.contains("키움 WebSocket 상태"), "로그는 그대로 남는다");
         assert!(!logs.contains(TOKEN), "평문 토큰");
         assert!(!logs.contains(&hex), "16진 토큰");
+    }
+
+    async fn json_reply(started: &Started, mut req: axum::http::Request<axum::body::Body>) -> (u16, serde_json::Value) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let host = started.listener.local_addr().unwrap().to_string();
+        req.headers_mut().insert(axum::http::header::HOST, axum::http::HeaderValue::from_str(&host).unwrap());
+        let resp = started.router.clone().oneshot(req).await.unwrap();
+        let status = resp.status().as_u16();
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    fn test_config(dir: &std::path::Path, extra: &[(&str, String)]) -> Config {
+        let mut vars = std::collections::BTreeMap::from([
+            ("VALLY_KIWOOM_APP_KEY".to_owned(), "FAKE-KEY".to_owned()),
+            ("VALLY_KIWOOM_APP_SECRET".to_owned(), "FAKE-SECRET".to_owned()),
+            ("VALLY_KIWOOM_BASE_URL".to_owned(), "http://127.0.0.1:1".to_owned()),
+            ("VALLY_KIWOOM_WS_URL".to_owned(), "ws://127.0.0.1:1".to_owned()),
+            ("VALLY_BIND".to_owned(), "127.0.0.1:0".to_owned()),
+            ("VALLY_DB_PATH".to_owned(), dir.join("user.db").to_string_lossy().into_owned()),
+            ("VALLY_SCREENER_DB_PATH".to_owned(), dir.join("screener.duckdb").to_string_lossy().into_owned()),
+            ("VALLY_LOCK_PATH".to_owned(), dir.join("server.lock").to_string_lossy().into_owned()),
+            ("VALLY_TOKEN_PATH".to_owned(), dir.join("token.json").to_string_lossy().into_owned()),
+            ("VALLY_KIWOOM_KEY_PATH".to_owned(), dir.join("kiwoom-key.json").to_string_lossy().into_owned()),
+            ("VALLY_CLOCK_START".to_owned(), "20261106203000".to_owned()),
+            ("VALLY_SCREENER_UPDATE_ON_START".to_owned(), "off".to_owned()),
+        ]);
+        for (k, v) in extra {
+            vars.insert((*k).to_owned(), v.clone());
+        }
+        let lock = || Ok(dir.join("server.lock"));
+        let token = || Ok(dir.join("token.json"));
+        let key = || Ok(dir.join("kiwoom-key.json"));
+        let account = || Ok(dir.join("account.json"));
+        Config::from_vars(vars, std::collections::BTreeMap::new(), lock, token, key, account).unwrap().0
+    }
+
+    fn detached_adapters() -> Adapters {
+        let transport = Arc::new(FakeTransport::new(Duration::ZERO, |_| panic!("시험은 키움을 부르지 않는다")));
+        let (_tx, rx) = tokio::sync::mpsc::channel(1);
+        Adapters { kiwoom: Arc::new(transport), kis: None, kis_feed: None, stream: StreamSource::Detached(rx), kiwoom_spacing: Some(Duration::from_millis(1)) }
+    }
+
+    #[tokio::test]
+    async fn writer_mode_boots_without_opening_store_and_refuses_update_when_writer_lock_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let _external = crate::screener::acquire_writer_lock(&db).unwrap();
+        let config = test_config(dir.path(), &[]);
+        let lock = InstanceLock::acquire(&config.lock_path).unwrap();
+        let started = start(&config, &lock, detached_adapters()).await.unwrap();
+
+        assert!(!db.exists(), "다른 프로세스가 쓰기 잠금을 쥐고 있으면 screener.duckdb를 열거나 만들지 않는다");
+        assert!(!started.state.screener.is_configured());
+        let (status, body) = json_reply(
+            &started,
+            axum::http::Request::post("/api/screener/update")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"full":false}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((status, body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (409, Some("screener_not_ready"), Some("writer_elsewhere")), "{body}");
+    }
+
+    #[tokio::test]
+    async fn copy_mode_never_creates_writer_db_disables_update_and_reports_not_configured_without_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let copy = dir.path().join("screener-copy.duckdb");
+        let config = test_config(
+            dir.path(),
+            &[
+                ("VALLY_SCREENER_MODE", "copy".to_owned()),
+                ("VALLY_SCREENER_COPY_PATH", copy.to_string_lossy().into_owned()),
+            ],
+        );
+        let lock = InstanceLock::acquire(&config.lock_path).unwrap();
+        let started = start(&config, &lock, detached_adapters()).await.unwrap();
+
+        assert!(!db.exists(), "사본 모드는 screener.duckdb를 만들지 않는다");
+        assert!(started.state.screener.is_copy_mode());
+        assert!(!started.state.screener.is_configured());
+
+        let (status, body) = json_reply(&started, axum::http::Request::get("/api/screener/status").body(axum::body::Body::empty()).unwrap()).await;
+        assert_eq!((status, body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (409, Some("screener_not_ready"), Some("not_configured")), "{body}");
+
+        let (status, body) = json_reply(
+            &started,
+            axum::http::Request::post("/api/screener/update")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"full":false}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((status, body["error"]["reason"].as_str()), (409, Some("writer_elsewhere")), "{body}");
+
+        let (status, body) = json_reply(&started, axum::http::Request::post("/api/screener/update/cancel").body(axum::body::Body::empty()).unwrap()).await;
+        assert_eq!((status, body["error"]["reason"].as_str()), (409, Some("writer_elsewhere")), "{body}");
+
+        started.state.screener.fill_lost_listing().await;
+        assert!(!db.exists());
     }
 }

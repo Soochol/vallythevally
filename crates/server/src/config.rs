@@ -178,6 +178,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_DB_PATH",
     "VALLY_SCREENER_DB_PATH",
     "VALLY_SCREENER_COPY_PATH",
+    "VALLY_SCREENER_MODE",
     "VALLY_SCREENER_UPDATE_ON_START",
     "VALLY_SCREENER_SNAPSHOT_STALE_SECS",
     "VALLY_LOCK_PATH",
@@ -217,6 +218,13 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_HTTP_SLOW_MS",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScreenerMode {
+    #[default]
+    Writer,
+    Copy,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub kiwoom_environment: KiwoomEnvironment,
@@ -240,6 +248,7 @@ pub struct Config {
     pub db_path: PathBuf,
     pub screener_db_path: PathBuf,
     pub screener_copy_path: Option<PathBuf>,
+    pub screener_mode: ScreenerMode,
     pub screener_update_on_start: bool,
     pub screener_snapshot_stale_limit: Duration,
     pub log_filter: String,
@@ -425,7 +434,7 @@ impl Config {
     }
 
     /// 파일 값 위에 프로세스 값을 덮어 설정을 만든다.
-    fn from_vars(
+    pub(crate) fn from_vars(
         file: BTreeMap<String, String>,
         process: BTreeMap<String, String>,
         default_lock: impl FnOnce() -> Result<PathBuf, ConfigError>,
@@ -586,6 +595,11 @@ impl Config {
             static_dir: PathBuf::from(vars.get("VALLY_STATIC_DIR").map_or("web/dist", String::as_str)),
             screener_db_path: PathBuf::from(vars.get("VALLY_SCREENER_DB_PATH").map_or(default_screener_db, String::as_str)),
             screener_copy_path: vars.get("VALLY_SCREENER_COPY_PATH").filter(|value| !value.is_empty()).map(PathBuf::from),
+            screener_mode: match vars.get("VALLY_SCREENER_MODE").filter(|value| !value.is_empty()).map(String::as_str) {
+                None | Some("writer") => ScreenerMode::Writer,
+                Some("copy") => ScreenerMode::Copy,
+                Some(other) => return Err(ConfigError(format!("VALLY_SCREENER_MODE는 writer나 copy입니다: {other}"))),
+            },
             screener_update_on_start: match vars.get("VALLY_SCREENER_UPDATE_ON_START").map(String::as_str) {
                 None => !mock,
                 Some("on") => true,
@@ -1175,6 +1189,20 @@ mod tests {
         assert!(start("on").unwrap().0.screener_update_on_start);
         assert!(!start("off").unwrap().0.screener_update_on_start);
         assert!(start("no").is_err());
+    }
+
+    #[test]
+    fn screener_mode_defaults_to_writer_and_accepts_copy() {
+        let mode = |value: Option<&str>| {
+            let mut pairs = vec![("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
+            pairs.extend(value.map(|v| ("VALLY_SCREENER_MODE", v)));
+            Config::from_vars(vars(&pairs), vars(&REAL), lock, token, key, account).map(|(config, _)| config.screener_mode)
+        };
+        assert_eq!(mode(None).unwrap(), ScreenerMode::Writer);
+        assert_eq!(mode(Some("")).unwrap(), ScreenerMode::Writer);
+        assert_eq!(mode(Some("writer")).unwrap(), ScreenerMode::Writer);
+        assert_eq!(mode(Some("copy")).unwrap(), ScreenerMode::Copy);
+        assert!(mode(Some("reader")).is_err());
     }
 
     #[test]
