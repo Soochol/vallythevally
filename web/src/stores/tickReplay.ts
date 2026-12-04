@@ -3,7 +3,7 @@ import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
 import type { WindowId } from "../layout/kinds";
-import { replayPointScheduler } from "../features/book-replay/pointScheduler";
+import { clearBookReplayPointing } from "../features/book-replay/pointScheduler";
 import {
   DEFAULT_SKIP_IDLE_MS,
   type PlaybackMode,
@@ -178,9 +178,8 @@ function sameControl(a: ReplayEngineControlState, b: ReplayEngineControlState): 
 }
 
 function clearBookReplayForTickReplay(): void {
-  replayPointScheduler.cancel();
   useUiStore.getState().setBookReplay(false);
-  useBookReplayStore.getState().clear();
+  clearBookReplayPointing();
 }
 
 export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
