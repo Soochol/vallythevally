@@ -366,3 +366,35 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 
   ).toEqual({ style: "bento", theme: "light", density: "micro" });
   listenerOnlyForbidden(scenario);
 });
+
+test("공개 모드에서 고래 창은 원천 미연결 시 무한 로딩 대신 안내를 보이고 /api/ws를 열지 않는다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "whale", link: "a", kind: "whale" },
+  ];
+  const group = (id: string, tab: string) => ({ kind: "group" as const, id, tabs: [tab], active: tab });
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: {
+      v: 1,
+      dock: {
+        root: { kind: "split", dir: "row", ratio: 0.5, first: group("g1", "cell-0"), second: group("g2", "whale") },
+        floats: [],
+      },
+      canvas: null,
+    },
+    revision: layout.revision + 1,
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  const win = page.getByTestId("whale-window");
+  await expect(win).toBeVisible();
+  await expect(win.getByRole("status", { name: "고래 체결을 불러오는 중" })).toHaveCount(0);
+  await expect(win).toContainText("고래 체결 원천이 연결되지 않았습니다");
+  listenerOnlyForbidden(scenario);
+});

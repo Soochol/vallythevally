@@ -28,10 +28,60 @@ pub enum CollectorPollOutcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CollectorLinksState {
+pub enum CollectorLinksState {
     Absent,
     Live,
     Down,
+}
+
+#[derive(Debug)]
+pub struct CollectorTailPoll {
+    pub poll: WhaleDayPoll,
+    pub links_state: CollectorLinksState,
+    pub active: bool,
+}
+
+pub struct CollectorWhaleTail {
+    shared_dir: PathBuf,
+    day: KstDate,
+    link_stale_timeout: Duration,
+    tailer: WhaleDayTailer,
+    links_probe: CollectorLinksProbe,
+}
+
+impl CollectorWhaleTail {
+    pub fn new(shared_dir: PathBuf, day: KstDate, link_stale_timeout: Duration) -> CollectorWhaleTail {
+        let day_str = day.yyyymmdd();
+        CollectorWhaleTail {
+            tailer: WhaleDayTailer::new(whales_day_dir(&shared_dir, &day_str)),
+            links_probe: CollectorLinksProbe::new(flow_links_dir(&shared_dir, &day_str)),
+            shared_dir,
+            day,
+            link_stale_timeout,
+        }
+    }
+
+    pub fn shared_dir(&self) -> &Path {
+        &self.shared_dir
+    }
+
+    pub fn day(&self) -> KstDate {
+        self.day
+    }
+
+    pub fn reset_day(&mut self, day: KstDate) {
+        self.day = day;
+        let day_str = day.yyyymmdd();
+        self.tailer = WhaleDayTailer::new(whales_day_dir(&self.shared_dir, &day_str));
+        self.links_probe = CollectorLinksProbe::new(flow_links_dir(&self.shared_dir, &day_str));
+    }
+
+    pub fn poll(&mut self, now: KstTime) -> CollectorTailPoll {
+        let poll = self.tailer.poll();
+        let links_state = self.links_probe.poll(now, self.link_stale_timeout);
+        let active = collector_is_active(links_state, poll.files_present);
+        CollectorTailPoll { poll, links_state, active }
+    }
 }
 
 struct CachedLinkFile {
@@ -124,13 +174,11 @@ fn collector_is_active(links_state: CollectorLinksState, files_present: usize) -
 }
 
 pub struct WhaleSourceState {
-    shared_dir: Option<PathBuf>,
     local_dir: PathBuf,
     active_day: KstDate,
     collector_active: bool,
     link_stale_timeout: Duration,
-    tailer: Option<WhaleDayTailer>,
-    links_probe: Option<CollectorLinksProbe>,
+    collector: Option<CollectorWhaleTail>,
     local_writer: Option<(KstDate, WhaleLogWriter)>,
     local_pruned_day: Option<KstDate>,
 }
@@ -141,17 +189,13 @@ impl WhaleSourceState {
     }
 
     pub fn with_link_stale_timeout(shared_dir: Option<PathBuf>, local_dir: PathBuf, active_day: KstDate, link_stale_timeout: Duration) -> WhaleSourceState {
-        let day_str = active_day.yyyymmdd();
-        let tailer = shared_dir.as_ref().map(|dir| WhaleDayTailer::new(whales_day_dir(dir, &day_str)));
-        let links_probe = shared_dir.as_ref().map(|dir| CollectorLinksProbe::new(flow_links_dir(dir, &day_str)));
+        let collector = shared_dir.map(|dir| CollectorWhaleTail::new(dir, active_day, link_stale_timeout));
         WhaleSourceState {
-            shared_dir,
             local_dir,
             active_day,
             collector_active: false,
             link_stale_timeout,
-            tailer,
-            links_probe,
+            collector,
             local_writer: None,
             local_pruned_day: None,
         }
@@ -177,48 +221,35 @@ impl WhaleSourceState {
         };
         let mut collector = Vec::new();
         let mut collector_active = false;
-        if let Some(tailer) = &mut self.tailer {
-            let poll = tailer.poll();
-            let links_state = self
-                .links_probe
-                .as_mut()
-                .map_or(CollectorLinksState::Absent, |probe| probe.poll(now, self.link_stale_timeout));
-            collector_active = collector_is_active(links_state, poll.files_present);
+        if let Some(tail) = &mut self.collector {
+            let result = tail.poll(now);
+            collector_active = result.active;
             self.collector_active = collector_active;
-            collector = poll.records;
+            collector = result.poll.records;
         }
         InitialWhaleRestore { local, collector, collector_active }
     }
 
     pub fn poll_collector(&mut self, shared_dir_now: Option<&Path>, now: KstTime) -> CollectorPollOutcome {
         match shared_dir_now {
-            Some(dir) if self.shared_dir.as_deref() != Some(dir) => {
-                let day_str = self.active_day.yyyymmdd();
-                self.shared_dir = Some(dir.to_path_buf());
-                self.tailer = Some(WhaleDayTailer::new(whales_day_dir(dir, &day_str)));
-                self.links_probe = Some(CollectorLinksProbe::new(flow_links_dir(dir, &day_str)));
+            Some(dir) if self.collector.as_ref().map(CollectorWhaleTail::shared_dir) != Some(dir) => {
+                self.collector = Some(CollectorWhaleTail::new(dir.to_path_buf(), self.active_day, self.link_stale_timeout));
             }
-            None if self.shared_dir.is_some() => {
-                self.shared_dir = None;
-                self.tailer = None;
-                self.links_probe = None;
+            None if self.collector.is_some() => {
+                self.collector = None;
             }
             _ => {}
         }
-        let Some(tailer) = self.tailer.as_mut() else {
+        let Some(tail) = self.collector.as_mut() else {
             if self.collector_active {
                 self.collector_active = false;
                 return CollectorPollOutcome::Demoted;
             }
             return CollectorPollOutcome::Idle;
         };
-        let poll = tailer.poll();
-        let links_state = self
-            .links_probe
-            .as_mut()
-            .map_or(CollectorLinksState::Absent, |probe| probe.poll(now, self.link_stale_timeout));
-        let should_be_active = collector_is_active(links_state, poll.files_present);
-        if !poll.records.is_empty() {
+        let result = tail.poll(now);
+        let should_be_active = result.active;
+        if !result.poll.records.is_empty() {
             if should_be_active {
                 self.collector_active = true;
                 if let Some((_, writer)) = self.local_writer.take() {
@@ -227,7 +258,7 @@ impl WhaleSourceState {
             } else {
                 self.collector_active = false;
             }
-            return CollectorPollOutcome::Batch { poll, collector_active: should_be_active };
+            return CollectorPollOutcome::Batch { poll: result.poll, collector_active: should_be_active };
         }
         if should_be_active && !self.collector_active {
             self.collector_active = true;
@@ -273,11 +304,10 @@ impl WhaleSourceState {
             let _ = writer.sync();
         }
         if let Some(dir) = shared_dir_now {
-            self.shared_dir = Some(dir.to_path_buf());
+            self.collector = Some(CollectorWhaleTail::new(dir.to_path_buf(), new_day, self.link_stale_timeout));
+        } else if let Some(tail) = self.collector.as_mut() {
+            tail.reset_day(new_day);
         }
-        let day_str = new_day.yyyymmdd();
-        self.tailer = self.shared_dir.as_ref().map(|dir| WhaleDayTailer::new(whales_day_dir(dir, &day_str)));
-        self.links_probe = self.shared_dir.as_ref().map(|dir| CollectorLinksProbe::new(flow_links_dir(dir, &day_str)));
         self.prune_local_if_needed(new_day);
         true
     }

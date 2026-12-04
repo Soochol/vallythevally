@@ -12,6 +12,9 @@ import type { TradeSide } from "../api/generated/contract/TradeSide";
 import type { ViDirection } from "../api/generated/contract/ViDirection";
 import type { ViMarket } from "../api/generated/contract/ViMarket";
 import type { ViRow } from "../api/generated/contract/ViRow";
+import type { WhaleRow } from "../api/generated/contract/WhaleRow";
+import type { WhaleSide } from "../api/generated/contract/WhaleSide";
+import type { WhaleSummaryRow } from "../api/generated/contract/WhaleSummaryRow";
 
 export const FEED_FRAME_VERSION = 2;
 export const FEED_HEADER_BYTES = 16;
@@ -26,6 +29,12 @@ export const MAX_BROKER_NAME_BYTES = 48;
 export const MAX_VI_ROWS_PER_FRAME = 4096;
 export const VI_CODE_BYTES = 6;
 export const VI_STREAM_SYMBOL = "VI:ALL";
+export const MAX_WHALE_EVENTS_PER_FRAME = 4096;
+export const MAX_WHALE_SUMMARIES_PER_FRAME = 4096;
+export const WHALE_CODE_BYTES = 6;
+export const WHALE_ROW_BYTES = 43;
+export const WHALE_SUMMARY_ROW_BYTES = 58;
+export const WHALE_STREAM_SYMBOL = "WHALE:ALL";
 
 const TRADE_PRINT_BYTES = 18;
 const EXPECTED_FILL_BYTES = 13;
@@ -45,12 +54,13 @@ const VI_FLAG_RELEASED_AT_MS = 1 << 3;
 const VI_FLAGS_MASK = 0x0f;
 
 const KINDS: readonly FrameKind[] = ["snapshot", "delta"];
-const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi"];
+const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi", "whales"];
 const VENUES: readonly FeedVenue[] = ["combined", "krx", "nxt"];
 const SIDES: readonly TradeSide[] = ["unknown", "buy", "sell"];
 const PRINT_VENUES: readonly PrintVenue[] = ["unknown", "krx", "nxt"];
 const VI_MARKETS: readonly ViMarket[] = ["krx", "nxt"];
 const VI_DIRECTIONS: readonly (ViDirection | null)[] = [null, "up", "down"];
+const WHALE_SIDES: readonly WhaleSide[] = ["buy", "sell"];
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const UTF8_ENCODER = new TextEncoder();
@@ -280,6 +290,41 @@ function readBody(r: Reader, channel: FeedChannel): FeedBody {
       }
       return { channel, data: { reset, rows } };
     }
+    case "whales": {
+      const reset = r.bool("reset");
+      const watchedCount = r.u32();
+      const eventCount = r.u16();
+      if (eventCount > MAX_WHALE_EVENTS_PER_FRAME) throw new FrameDecodeError(`고래 이벤트 ${eventCount}건은 상한을 넘는다`);
+      if (r.remaining() < eventCount * WHALE_ROW_BYTES + 2) throw new FrameDecodeError("프레임이 잘렸다");
+      const events: WhaleRow[] = [];
+      for (let i = 0; i < eventCount; i++) {
+        const id = r.u64();
+        const at = r.i64();
+        const code = decodeAscii(r.bytes(WHALE_CODE_BYTES), "whaleCode");
+        const side = tag(WHALE_SIDES, r.u8(), 1, "whaleSide");
+        const price = r.u32();
+        const quantity = r.u64();
+        const amountWon = r.i64();
+        events.push({ id, at, code, side, price, quantity, amountWon });
+      }
+      const summaryCount = r.u16();
+      if (summaryCount > MAX_WHALE_SUMMARIES_PER_FRAME) throw new FrameDecodeError(`고래 요약 ${summaryCount}건은 상한을 넘는다`);
+      if (r.remaining() < summaryCount * WHALE_SUMMARY_ROW_BYTES) throw new FrameDecodeError("프레임이 잘렸다");
+      const summaries: WhaleSummaryRow[] = [];
+      for (let i = 0; i < summaryCount; i++) {
+        const code = decodeAscii(r.bytes(WHALE_CODE_BYTES), "whaleCode");
+        const buyCount = r.u32();
+        const sellCount = r.u32();
+        const buyWon = r.i64();
+        const sellWon = r.i64();
+        const maxBuyWon = r.i64();
+        const maxSellWon = r.i64();
+        const lastPrice = r.u32();
+        const lastAt = r.i64();
+        summaries.push({ code, buyCount, sellCount, buyWon, sellWon, maxBuyWon, maxSellWon, lastPrice, lastAt });
+      }
+      return { channel, data: { reset, watchedCount, events, summaries } };
+    }
     default: {
       const exhaustive: never = channel;
       return exhaustive;
@@ -312,6 +357,16 @@ type EncodedBrokerRow = {
 type EncodedViRow = {
   readonly code: Uint8Array;
   readonly row: ViRow;
+};
+
+type EncodedWhaleRow = {
+  readonly code: Uint8Array;
+  readonly row: WhaleRow;
+};
+
+type EncodedWhaleSummaryRow = {
+  readonly code: Uint8Array;
+  readonly row: WhaleSummaryRow;
 };
 
 class Writer {
@@ -377,6 +432,22 @@ function encodeViRows(rows: readonly ViRow[]): EncodedViRow[] {
     if (code.length !== VI_CODE_BYTES || !isAsciiBytes(code)) throw new FrameEncodeError("viCode의 글자 형식이 틀렸다");
     return { code, row };
   });
+}
+
+function encodeWhaleCode(code: string): Uint8Array {
+  const bytes = UTF8_ENCODER.encode(code);
+  if (bytes.length !== WHALE_CODE_BYTES || !isAsciiBytes(bytes)) throw new FrameEncodeError("whaleCode의 글자 형식이 틀렸다");
+  return bytes;
+}
+
+function encodeWhaleRows(rows: readonly WhaleRow[]): EncodedWhaleRow[] {
+  if (rows.length > MAX_WHALE_EVENTS_PER_FRAME) throw new FrameEncodeError(`whaleEvents가 상한 ${MAX_WHALE_EVENTS_PER_FRAME}개를 넘는다`);
+  return rows.map((row) => ({ code: encodeWhaleCode(row.code), row }));
+}
+
+function encodeWhaleSummaries(rows: readonly WhaleSummaryRow[]): EncodedWhaleSummaryRow[] {
+  if (rows.length > MAX_WHALE_SUMMARIES_PER_FRAME) throw new FrameEncodeError(`whaleSummaries가 상한 ${MAX_WHALE_SUMMARIES_PER_FRAME}개를 넘는다`);
+  return rows.map((row) => ({ code: encodeWhaleCode(row.code), row }));
 }
 
 function prepareBody(body: FeedBody): { readonly size: number; readonly write: (w: Writer) => void } {
@@ -550,6 +621,40 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
             w.u32(row.base ?? 0);
             w.i64(row.triggeredAtMs ?? 0);
             w.i64(row.releasedAtMs ?? 0);
+          }
+        },
+      };
+    }
+    case "whales": {
+      const whales = body.data;
+      const events = encodeWhaleRows(whales.events);
+      const summaries = encodeWhaleSummaries(whales.summaries);
+      return {
+        size: 9 + events.length * WHALE_ROW_BYTES + summaries.length * WHALE_SUMMARY_ROW_BYTES,
+        write: (w) => {
+          w.u8(whales.reset ? 1 : 0);
+          w.u32(whales.watchedCount);
+          w.u16(events.length);
+          for (const { code, row } of events) {
+            w.u64(row.id);
+            w.i64(row.at);
+            w.bytes(code);
+            w.u8(tagIndex(WHALE_SIDES, row.side, 1, "whaleSide"));
+            w.u32(row.price);
+            w.u64(row.quantity);
+            w.i64(row.amountWon);
+          }
+          w.u16(summaries.length);
+          for (const { code, row } of summaries) {
+            w.bytes(code);
+            w.u32(row.buyCount);
+            w.u32(row.sellCount);
+            w.i64(row.buyWon);
+            w.i64(row.sellWon);
+            w.i64(row.maxBuyWon);
+            w.i64(row.maxSellWon);
+            w.u32(row.lastPrice);
+            w.i64(row.lastAt);
           }
         },
       };

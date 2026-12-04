@@ -7,6 +7,7 @@ import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { hubWatchRoute } from "../feed/quotes";
 import { startHubFeed } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
+import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import type { HubFeed } from "../feed/client";
@@ -54,11 +55,36 @@ export function bindPublicViRoute(
   });
 }
 
+export function bindPublicWhaleRoute(
+  socket: Pick<MarketSocket, "routeWhales">,
+  feed: Pick<HubFeed, "subscribe"> | null,
+  account: AccountStatusSource,
+): () => void {
+  const apply = (status: AccountStatus | null) => {
+    if (status?.state === "signed_in") {
+      socket.routeWhales(feed ? hubWhaleRoute(feed) : null, "no_source");
+      return;
+    }
+    socket.routeWhales(null, "signed_out");
+  };
+  let lastState = account.getState().status?.state ?? null;
+  apply(account.getState().status);
+  return account.subscribe((state) => {
+    const nextState = state.status?.state ?? null;
+    if (nextState === lastState) return;
+    lastState = nextState;
+    apply(state.status);
+  });
+}
+
 let stopPublicViGate: (() => void) | null = null;
+let stopPublicWhaleGate: (() => void) | null = null;
 
 export function startRealtime(mode: ServerModeKind): void {
   stopPublicViGate?.();
   stopPublicViGate = null;
+  stopPublicWhaleGate?.();
+  stopPublicWhaleGate = null;
   if (mode === "local") return marketSocket.start();
   marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
   marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, restFeedRoute()));
@@ -66,6 +92,7 @@ export function startRealtime(mode: ServerModeKind): void {
   marketSocket.routeWatch(hubFeed ? hubWatchRoute(hubFeed, restWatch) : restWatch);
   marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
   stopPublicViGate = bindPublicViRoute(marketSocket, hubFeed, useAccountStore);
+  stopPublicWhaleGate = bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore);
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages });

@@ -1,5 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { WhaleSocketEvent } from "../api/socket";
+import type { ClientMessage } from "../api/generated/ClientMessage";
+import type { ServerMessage } from "../api/generated/ServerMessage";
+import { MarketSocket, type TransportEvents, type WhaleSocketEvent } from "../api/socket";
 import { createWhaleClearCutoff, isWhaleEventAfterCutoff } from "../features/whale/whaleModel";
 import { WhaleBook } from "./whaleBook";
 
@@ -248,4 +250,188 @@ test("로컬→수집기 승격으로 ID가 커지거나 재시작 후 snapMaxId
   expect(afterRestart.events.filter((ev) => isWhaleEventAfterCutoff(ev, afterRestart.epoch, cutoff2))).toEqual([]);
 
   unsub();
+});
+
+test("WhaleBook은 뒤섞인 순서의 whale_tick을 (at desc, id desc)로 병합하고 중복 id를 제거한다", () => {
+  const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
+  const book = new WhaleBook({
+    subscribeWhales: (cb) => {
+      stream.emit = cb;
+      return () => {
+        stream.emit = null;
+      };
+    },
+  });
+  const unsub = book.subscribe(() => {});
+
+  const makeSummary = (at: number) => ({
+    symbol: "005930",
+    buyCount: 1,
+    sellCount: 0,
+    buyWon: 150_000_000,
+    sellWon: 0,
+    netWon: 150_000_000,
+    maxBuyWon: 150_000_000,
+    maxSellWon: 0,
+    lastPrice: 78_000,
+    lastAt: at,
+  });
+
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 2_731,
+    events: [
+      { id: 5, at: 1_764_205_100, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+      { id: 10, at: 1_764_205_200, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+    ],
+    summaries: [makeSummary(1_764_205_200)],
+  });
+
+  expect(book.getSnapshot().events.map((ev) => ev.id)).toEqual([10, 5]);
+
+  const ticks = [
+    { id: 11, at: 1_764_205_150 },
+    { id: 10, at: 1_764_205_200 },
+    { id: 9, at: 1_764_205_150 },
+    { id: 13, at: 1_764_205_210 },
+    { id: 12, at: 1_764_205_150 },
+  ];
+  for (const tick of ticks) {
+    stream.emit?.({
+      type: "whale_tick",
+      watchedCount: 2_731,
+      event: { id: tick.id, at: tick.at, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+      summary: makeSummary(tick.at),
+    });
+  }
+
+  expect(book.getSnapshot().events.map((ev) => ev.id)).toEqual([13, 10, 12, 11, 9, 5]);
+  unsub();
+});
+
+test("WhaleBook은 whale_unavailable 사유별 가용성 전이를 처리하고 interrupted에서는 기존 행을 유지한다", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+    frames.push(cb);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+
+  const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
+  const book = new WhaleBook({
+    subscribeWhales: (cb) => {
+      stream.emit = cb;
+      return () => {
+        stream.emit = null;
+      };
+    },
+  });
+  const unsub = book.subscribe(() => {});
+
+  expect(book.getSnapshot().initialized).toBe(false);
+  expect(book.getSnapshot().availability).toBe("ready");
+
+  stream.emit?.({ type: "whale_unavailable", reason: "signed_out" });
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "signed_out", watchedCount: 0 });
+
+  stream.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 2_731,
+    events: [
+      { id: 1, at: 1_764_205_200, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+    ],
+    summaries: [
+      { symbol: "005930", buyCount: 1, sellCount: 0, buyWon: 156_000_000, sellWon: 0, netWon: 156_000_000, maxBuyWon: 156_000_000, maxSellWon: 0, lastPrice: 78_000, lastAt: 1_764_205_200 },
+    ],
+  });
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "ready", watchedCount: 2_731 });
+
+  stream.emit?.({
+    type: "whale_tick",
+    watchedCount: 2_731,
+    event: { id: 2, at: 1_764_205_210, symbol: "000660", side: "sell", price: 200_000, quantity: 1_000, amountWon: 200_000_000 },
+    summary: { symbol: "000660", buyCount: 0, sellCount: 1, buyWon: 0, sellWon: 200_000_000, netWon: -200_000_000, maxBuyWon: 0, maxSellWon: 200_000_000, lastPrice: 200_000, lastAt: 1_764_205_210 },
+  });
+  stream.emit?.({ type: "whale_unavailable", reason: "interrupted" });
+  expect(book.getSnapshot().availability).toBe("interrupted");
+  expect(book.getSnapshot().events.map((ev) => ev.id)).toEqual([2, 1]);
+  expect(book.getSnapshot().watchedCount).toBe(2_731);
+
+  stream.emit?.({ type: "whale_restored" });
+  expect(book.getSnapshot().availability).toBe("ready");
+  expect(book.getSnapshot().events.map((ev) => ev.id)).toEqual([2, 1]);
+
+  stream.emit?.({ type: "whale_unavailable", reason: "no_source" });
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "no_source", watchedCount: 0 });
+  expect(book.getSnapshot().events).toEqual([]);
+  expect(book.getSnapshot().summaries.size).toBe(0);
+
+  unsub();
+});
+
+test("MarketSocket.routeWhales와 무소켓 공개 모드는 경로 부재 시 whale_unavailable을 내고 경로 장착 시 허브 이벤트를 전달한다", () => {
+  const sent: ClientMessage[] = [];
+  const server: { events: TransportEvents | null } = { events: null };
+  const socket = new MarketSocket({
+    url: () => "ws://test/api/ws",
+    connect: (_url, on) => {
+      server.events = on;
+      return {
+        send: (text) => { sent.push(JSON.parse(text) as ClientMessage); },
+        close: () => {},
+      };
+    },
+  });
+  const book = new WhaleBook(socket);
+
+  socket.serveWithoutSocket(1_795_000_000);
+  const unsub = book.subscribe(() => {});
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "no_source" });
+  expect(sent).toEqual([]);
+
+  socket.routeWhales(null, "signed_out");
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "signed_out" });
+
+  const route: { emit: ((event: WhaleSocketEvent) => void) | null } = { emit: null };
+  let starts = 0;
+  let stops = 0;
+  socket.routeWhales({
+    subscribe: (emit) => {
+      starts += 1;
+      route.emit = emit;
+      return () => { stops += 1; };
+    },
+  });
+  expect(starts).toBe(1);
+
+  route.emit?.({
+    type: "whale_snapshot",
+    watchedCount: 2_731,
+    events: [
+      { id: 1, at: 1_764_205_200, symbol: "005930", side: "buy", price: 78_000, quantity: 2_000, amountWon: 156_000_000 },
+    ],
+    summaries: [],
+  });
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "ready", watchedCount: 2_731 });
+  expect(book.getSnapshot().events).toHaveLength(1);
+
+  unsub();
+  expect(stops).toBe(1);
+
+  const unsub2 = book.subscribe(() => {});
+  expect(starts).toBe(2);
+  socket.routeWhales(null, "signed_out");
+  expect(stops).toBe(2);
+  expect(book.getSnapshot()).toMatchObject({ initialized: true, availability: "signed_out" });
+  unsub2();
+
+  socket.start();
+  const hello: ServerMessage = { type: "hello", protocol: 1, serverTime: 1_000, status: { realtime: "live", since: 1_000, backfilling: false } };
+  server.events?.message(JSON.stringify(hello));
+  const localBook = new WhaleBook(socket);
+  const unsubLocal = localBook.subscribe(() => {});
+  expect(localBook.getSnapshot().initialized).toBe(false);
+  expect(sent).toEqual([{ type: "subscribe_whales" }]);
+  unsubLocal();
+  expect(sent).toEqual([{ type: "subscribe_whales" }, { type: "unsubscribe_whales" }]);
 });
