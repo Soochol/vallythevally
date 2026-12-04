@@ -43,11 +43,11 @@ impl Directory {
         Directory { screener_listing, ..self }
     }
 
-    /// 코스피·코스닥 지수 두 개는 언제나 넣는다.
     pub fn build(stocks: Vec<SymbolInfo>) -> Directory {
         let fixed = [
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSPI), name: "코스피".into(), kind: SymbolKind::Index, market: Market::Kospi, nxt_enabled: false },
             SymbolInfo { symbol: Symbol::Index(IndexCode::KOSDAQ), name: "코스닥".into(), kind: SymbolKind::Index, market: Market::Kosdaq, nxt_enabled: false },
+            SymbolInfo { symbol: Symbol::Index(IndexCode::KOSPI200), name: "코스피200".into(), kind: SymbolKind::Index, market: Market::Kospi, nxt_enabled: false },
         ];
         let mut dir = Directory { entries: Vec::new(), by_symbol: HashMap::new(), stock_count: 0, screener_listing: Vec::new() };
         for info in fixed.into_iter().chain(stocks) {
@@ -290,13 +290,24 @@ mod tests {
             (" Na ver ", &["035420"]),
             ("lg", &["003550", "034220"]),
             ("리츠", &["0030R0"]),
-            ("코스", &["IDX:101", "IDX:001"]),
+            ("코스", &["IDX:101", "IDX:001", "IDX:201"]),
+            ("코스피200", &["IDX:201"]),
             ("IDX:001", &["IDX:001"]),
+            ("IDX:201", &["IDX:201"]),
             ("없는종목", &[]),
         ];
         for (q, want) in cases {
             assert_eq!(codes(q), *want, "q={q:?}");
         }
+    }
+
+    #[test]
+    fn built_directory_registers_kospi200_index() {
+        let info = Directory::build(Vec::new()).get(Symbol::Index(IndexCode::KOSPI200)).unwrap().clone();
+        assert_eq!(info.name, "코스피200");
+        assert_eq!(info.kind, SymbolKind::Index);
+        assert_eq!(info.market, Market::Kospi);
+        assert!(!info.nxt_enabled);
     }
 
     #[test]
@@ -388,7 +399,7 @@ mod tests {
         let symbols = SymbolDirectory::default();
         symbols.refresh(&rest, Priority::Screen).await.unwrap();
         let d = symbols.ready(&rest).await.unwrap();
-        assert_eq!(d.len(), 2 + 15 + 11 + 5, "ETN·인프라·뮤추얼펀드 다섯 행도 든다");
+        assert_eq!(d.len(), 3 + 15 + 11 + 5, "ETN·인프라·뮤추얼펀드 다섯 행도 든다");
         assert_eq!(d.search("맥쿼리인프라", SearchFilter::default())[0].symbol.as_wire(), "088980");
         let etn = d.search("레버리지", SearchFilter { kind: Some(SymbolKind::Etn), ..SearchFilter::default() });
         assert!(!etn.is_empty() && etn.iter().all(|i| i.kind == SymbolKind::Etn), "{etn:?}");
@@ -399,7 +410,7 @@ mod tests {
         assert_eq!(d.screener_listing().len(), 15 + 11 + 5, "검색 목록에 든 주식이 모두 스크리너 목록에 든다");
         down.store(true, Ordering::SeqCst);
         assert!(symbols.refresh(&rest, Priority::Background).await.is_err());
-        assert_eq!(symbols.ready(&rest).await.unwrap().len(), 33, "실패하면 이전 목록을 쓴다");
+        assert_eq!(symbols.ready(&rest).await.unwrap().len(), 34, "실패하면 이전 목록을 쓴다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -415,7 +426,7 @@ mod tests {
         };
         tokio::time::sleep(Duration::from_secs(3)).await;
         symbols.replace(dir());
-        assert_eq!(early.await.unwrap(), Ok(17));
+        assert_eq!(early.await.unwrap(), Ok(18));
 
         let empty = SymbolDirectory::default();
         let started = tokio::time::Instant::now();

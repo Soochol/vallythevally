@@ -48,13 +48,13 @@ impl fmt::Debug for StockCode {
     }
 }
 
-/// 키움 업종코드 3자리. 코스피 "001", 코스닥 "101".
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct IndexCode([u8; 3]);
 
 impl IndexCode {
     pub const KOSPI: IndexCode = IndexCode(*b"001");
     pub const KOSDAQ: IndexCode = IndexCode(*b"101");
+    pub const KOSPI200: IndexCode = IndexCode(*b"201");
 
     pub fn parse(s: &str) -> Result<Self, SymbolError> {
         let bytes: [u8; 3] = s
@@ -217,10 +217,12 @@ mod tests {
 
     #[test]
     fn symbol_wire_round_trips() {
-        for s in ["005930", "IDX:001", "IDX:101", "03481K"] {
+        for s in ["005930", "IDX:001", "IDX:101", "IDX:201", "03481K"] {
             assert_eq!(Symbol::parse(s).unwrap().as_wire(), s);
         }
         assert_eq!(Symbol::parse("IDX:001").unwrap(), Symbol::Index(IndexCode::KOSPI));
+        assert_eq!(Symbol::parse("IDX:201").unwrap(), Symbol::Index(IndexCode::KOSPI200));
+        assert_eq!(IndexCode::KOSPI200.as_str(), "201");
         for bad in ["IDX:", "IDX:01", "IDX:ABC", "idx:001", "IDX:0001"] {
             assert!(Symbol::parse(bad).is_err(), "{bad}");
         }

@@ -502,6 +502,10 @@ fn collected(minute: u16, open: f64, high: f64, low: f64, close: f64, volume: i6
     json!({"symbol": "005930", "instrument": "stock", "venue": "combined", "minute": minute, "open": open, "high": high, "low": low, "close": close, "volume": volume, "value": 0, "trades": 1, "firstSec": 0, "lastSec": 59})
 }
 
+fn collected_index(symbol: &str, minute: u16, open: f64, high: f64, low: f64, close: f64, volume: i64) -> Value {
+    json!({"symbol": symbol, "instrument": "index", "minute": minute, "open": open, "high": high, "low": low, "close": close, "volume": volume, "value": 0, "trades": 1, "firstSec": 0, "lastSec": 59})
+}
+
 fn write_minutes(dir: &Path, lines: &[Value]) {
     let path = server::shared_data::minute_path(dir, DAY, "collect-01");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -613,6 +617,107 @@ async fn reaching_before_today_follows_broker_pages_that_hold_only_today() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(closes(&page), vec![(at("20261106", 15, 28).unix(), 598.0), (at("20261106", 15, 29).unix(), 599.0), (at(DAY, 9, 0).unix(), 695.0), (at(DAY, 9, 1).unix(), 705.0)]);
     assert_eq!(broker.calls().iter().map(|(_, _, cursor)| cursor.clone()).collect::<Vec<_>>(), vec![None, Some("2".to_owned()), Some("4".to_owned())]);
+}
+
+#[tokio::test]
+async fn kospi200_symbol_is_served_from_the_collector_dictionary() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    h.refresh().await;
+    let (status, info) = h.get("/api/symbols/IDX:201").await;
+    assert_eq!(status, 200, "{info}");
+    assert_eq!(info["code"], "IDX:201");
+    assert_eq!(info["name"], "코스피200");
+    assert_eq!(info["kind"], "index");
+    assert_eq!(info["market"], "kospi");
+}
+
+#[tokio::test]
+async fn todays_index_minutes_come_from_the_collector_fold_and_stitch_older_broker_bars() {
+    let broker = FakeBroker::with(vec![(domain::Period::M1, at("20261106", 15, 29), 680), (domain::Period::M1, at(DAY, 9, 58), 1)]);
+    let h = with_broker(broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[
+        collected_index("201", 540, 681.0, 682.0, 680.5, 681.25, 10),
+        collected_index("201", 595, 682.0, 683.0, 681.5, 682.5, 3),
+        collected_index("201", 597, 682.5, 684.5, 682.0, 683.1, 4),
+        collected_index("201", 598, 683.1, 684.2, 682.8, 684.0, 5),
+        collected_index("201", 599, 684.0, 684.1, 681.2, 683.75, 6),
+    ]);
+    h.refresh().await;
+
+    let (status, page) = h.get("/api/bars?symbol=IDX:201&period=1m&limit=2").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 57).unix(), 683.1), (at(DAY, 9, 58).unix(), 684.0)]);
+    assert_eq!(page["current"]["c"], 683.75);
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+
+    let (status, folded) = h.get("/api/bars?symbol=IDX:201&period=5m&limit=1").await;
+    assert_eq!(status, 200, "{folded}");
+    assert_eq!(folded["current"], json!({"t": at(DAY, 9, 55).unix(), "o": 682.0, "h": 684.5, "l": 681.2, "c": 683.75, "v": 18}));
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+
+    let (status, stitched) = h.get("/api/bars?symbol=IDX:201&period=1m&limit=10").await;
+    assert_eq!(status, 200, "{stitched}");
+    assert_eq!(closes(&stitched), vec![
+        (at("20261106", 15, 29).unix(), 680.0),
+        (at(DAY, 9, 0).unix(), 681.25),
+        (at(DAY, 9, 55).unix(), 682.5),
+        (at(DAY, 9, 57).unix(), 683.1),
+        (at(DAY, 9, 58).unix(), 684.0),
+    ]);
+    assert_eq!(stitched["current"]["t"], at(DAY, 9, 59).unix());
+    assert_eq!(broker.calls(), vec![(domain::Period::M1, KstDate::parse_yyyymmdd(DAY).unwrap().to_string(), None)]);
+    assert_eq!(stitched["nextBefore"], Value::Null);
+}
+
+#[tokio::test]
+async fn index_minutes_fall_back_to_the_broker_when_incomplete_broken_missing_daily_or_past() {
+    let after_open_broker = FakeBroker::with(vec![(domain::Period::M1, at(DAY, 9, 0), 679), (domain::Period::M1, at(DAY, 9, 58), 681)]);
+    let h = with_broker(after_open_broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected_index("201", 541, 681.0, 682.0, 680.5, 681.5, 3), collected_index("201", 598, 681.5, 683.0, 681.0, 682.5, 4)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=IDX:201&period=1m&limit=2").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 0).unix(), 679.0), (at(DAY, 9, 58).unix(), 681.0)]);
+    assert_eq!(after_open_broker.calls().len(), 1);
+
+    let broken_broker = FakeBroker::with(vec![(domain::Period::M1, at(DAY, 9, 58), 685)]);
+    let h = with_broker(broken_broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected_index("201", 540, 681.0, 682.0, 680.5, 681.5, 3), collected_index("201", 598, 682.0, 680.0, 681.0, 681.5, 4)]);
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=IDX:201&period=1m&limit=1").await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(closes(&page), vec![(at(DAY, 9, 58).unix(), 685.0)]);
+    assert_eq!(broken_broker.calls().len(), 1);
+
+    let fallback_broker = FakeBroker::with(vec![
+        (domain::Period::Day, at("20261105", 0, 0), 675),
+        (domain::Period::Day, at("20261106", 0, 0), 682),
+        (domain::Period::M1, at("20261106", 15, 29), 682),
+        (domain::Period::M1, at(DAY, 9, 58), 686),
+    ]);
+    let h = with_broker(fallback_broker.clone());
+    write_symbols(h.shared());
+    write_minutes(h.shared(), &[collected_index("001", 540, 2500.0, 2510.0, 2495.0, 2505.0, 10), collected(540, 690.0, 700.0, 680.0, 695.0, 9)]);
+    h.refresh().await;
+
+    let (status, missing_page) = h.get("/api/bars?symbol=IDX:201&period=1m&limit=1").await;
+    assert_eq!(status, 200, "{missing_page}");
+    assert_eq!(closes(&missing_page), vec![(at(DAY, 9, 58).unix(), 686.0)]);
+
+    let (status, daily_page) = h.get("/api/bars?symbol=IDX:201&period=D").await;
+    assert_eq!(status, 200, "{daily_page}");
+    assert_eq!(closes(&daily_page), vec![(at("20261105", 0, 0).unix(), 675.0), (at("20261106", 0, 0).unix(), 682.0)]);
+
+    let (status, jump_page) = h.get("/api/bars/jump?symbol=IDX:201&period=1m&date=2026-11-06").await;
+    assert_eq!(status, 200, "{jump_page}");
+    assert_eq!(jump_page["date"], "2026-11-06");
+    assert!(closes(&jump_page).contains(&(at("20261106", 15, 29).unix(), 682.0)), "{jump_page}");
+    assert_eq!(fallback_broker.calls().len(), 3);
+    assert!(fallback_broker.calls().iter().all(|(_, _, cursor)| cursor.is_none()), "{:?}", fallback_broker.calls());
 }
 
 #[tokio::test]
