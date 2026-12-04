@@ -436,6 +436,7 @@ function patternSummary(document: StoredDocument): SimilarPatternSummary | null 
   if (!isRecord(document.body)) return null;
   const body = document.body as unknown as SimilarPatternInput;
   const { ref } = body;
+  if (typeof body.name !== "string" || !isRecord(ref) || !Array.isArray(body.bookmarks) || !Array.isArray(body.snapshot)) return null;
   return {
     id: document.id,
     name: body.name,

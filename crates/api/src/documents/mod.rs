@@ -70,6 +70,9 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     if let (DocumentKind::HeatmapThemes, Mutation::Put { body, .. }) = (kind, &mutation) {
         verified_heatmap_themes(body)?;
     }
+    if let (DocumentKind::SimilarPatterns, Mutation::Put { body, .. }) = (kind, &mutation) {
+        verified_similar_pattern(body)?;
+    }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
@@ -111,6 +114,16 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
     }
     let key = state.store.device_key(account, signed.device_key).await?.ok_or_else(ApiError::device_key_required)?;
     signed.verify(&key).map_err(refuse)
+}
+
+fn verified_similar_pattern(body: &serde_json::Value) -> Result<(), ApiError> {
+    let shaped = body.as_object().is_some_and(|fields| {
+        let text = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_string);
+        let list = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_array);
+        let object = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_object);
+        text("name") && text("memo") && list("tags") && object("ref") && object("filters") && list("bookmarks") && list("snapshot")
+    });
+    if shaped { Ok(()) } else { Err(ApiError::invalid_request("유사 패턴 형식이 맞지 않습니다")) }
 }
 
 fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {

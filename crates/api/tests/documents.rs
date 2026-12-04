@@ -374,12 +374,29 @@ async fn personal_heatmap_themes_put_validates_theme_rules() {
     assert_eq!(cleared.version, 2);
 }
 
+fn similar_pattern(id: &str) -> serde_json::Value {
+    json!({"id": id, "name": "눌림", "memo": "", "tags": [], "ref": {"code": "005930", "name": "삼성전자"}, "filters": {}, "bookmarks": [], "snapshot": [], "savedLastDay": null, "revision": 5})
+}
+
+#[tokio::test]
+async fn a_similar_pattern_with_a_wrong_shaped_body_is_refused_while_the_full_shape_is_kept() {
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice").await;
+    for bad in [json!({"id": "p1", "name": "눌림", "revision": 5}), json!("text"), json!([]), json!({"name": "x", "memo": "", "tags": "no", "ref": {}, "filters": {}, "bookmarks": [], "snapshot": []})] {
+        assert_eq!(error_code(put(&mut alice, "/v1/documents/similar_patterns/p1", 0, bad).await).await, (400, "invalid_request".to_owned()));
+    }
+    let listed: Vec<StoredDocument> = get(&mut alice, "/v1/documents/similar_patterns").await.json().await.unwrap();
+    assert!(listed.is_empty());
+    let pattern = similar_pattern("p1");
+    assert_eq!(written(put(&mut alice, "/v1/documents/similar_patterns/p1", 0, pattern.clone()).await).await.body, Some(pattern));
+}
+
 #[tokio::test]
 async fn similar_patterns_are_per_account_documents_with_their_own_id_size_and_count_rules() {
     let harness = Harness::start().await;
     let mut alice = harness.login("google", "alice").await;
     let mut bob = harness.login("naver", "bob").await;
-    let pattern = json!({"id": "p1", "name": "눌림", "revision": 5});
+    let pattern = similar_pattern("p1");
 
     let first = written(put(&mut alice, "/v1/documents/similar_patterns/p1", 0, pattern.clone()).await).await;
     assert_eq!((first.kind, first.version, first.body), (DocumentKind::SimilarPatterns, 1, Some(pattern.clone())));
@@ -408,7 +425,7 @@ async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and
     let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "patterns", 0, 10).await.unwrap() else { panic!() };
     let put_new = |id: String, read_version: i64| {
         let store = store.clone();
-        async move { store.mutate_document(account, DocumentKind::SimilarPatterns, &id, Mutation::Put { read_version, body: json!({"id": id}) }, 0).await.unwrap() }
+        async move { store.mutate_document(account, DocumentKind::SimilarPatterns, &id, Mutation::Put { read_version, body: similar_pattern(&id) }, 0).await.unwrap() }
     };
     for index in 0..MAX_SIMILAR_PATTERNS {
         assert!(matches!(put_new(format!("p{index}"), 0).await, DocumentOutcome::Written(_)), "{index}");
