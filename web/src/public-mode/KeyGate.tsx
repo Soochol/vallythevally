@@ -28,8 +28,10 @@ export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVaul
   return "connect";
 }
 
-export function isKeyGated(kind: WindowKind, publicMode: boolean): boolean {
-  return publicMode && (KEY_GATED_KINDS.has(kind) || !canCreateWindow(kind));
+export function isKeyGated(kind: WindowKind, publicMode: boolean, gatewayOpen = false): boolean {
+  if (!publicMode) return false;
+  if (KEY_GATED_KINDS.has(kind)) return !gatewayOpen;
+  return !canCreateWindow(kind);
 }
 
 export function useGatewayOpen(enabled = true): boolean {
@@ -52,7 +54,9 @@ export function useGatewayOpen(enabled = true): boolean {
 }
 
 export function useIsKeyGated(kind: WindowKind): boolean {
-  return isKeyGated(kind, usePublicMode());
+  const publicMode = usePublicMode();
+  const gatewayOpen = useGatewayOpen(publicMode && KEY_GATED_KINDS.has(kind));
+  return isKeyGated(kind, publicMode, gatewayOpen);
 }
 
 export interface KeyGateProps {

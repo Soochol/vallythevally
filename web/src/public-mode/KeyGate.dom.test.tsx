@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
+import { useKiwoomKeys } from "../api/system";
 import { writeWizardProgress } from "../features/key-wizard/flow";
 import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 import * as ticketModule from "../feed/ticket";
@@ -11,7 +12,7 @@ import * as gatewayStart from "../gateway/start";
 import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
-import { isKeyGated, KeyGate, keyGateActionState } from "./KeyGate";
+import { isKeyGated, KeyGate, keyGateActionState, useIsKeyGated } from "./KeyGate";
 import { useServerModeStore } from "./serverMode";
 
 const ACCOUNT_ID = "user-gate-1";
@@ -88,8 +89,36 @@ test("keyGateActionState와 isKeyGated는 진행·원격 금고·모드에 따�
   expect(keyGateActionState({ ipConfirmedAt: null, storageChosen: "local" }, false)).toBe("resume");
   expect(keyGateActionState({ ipConfirmedAt: 100, storageChosen: "local" }, true)).toBe("restore");
   expect(isKeyGated("order", true)).toBe(true);
+  expect(isKeyGated("order", true, true)).toBe(false);
   expect(isKeyGated("order", false)).toBe(false);
   expect(isKeyGated("chart", true)).toBe(false);
+});
+
+test("useIsKeyGated는 공개 모드 주문 창을 게이트웨이 연결 상태에 따라 잠그거나 푼다", () => {
+  const emit = stubGatewayLink("closed");
+  function Probe() {
+    const gated = useIsKeyGated("order");
+    return <span data-testid="probe">{gated ? "locked" : "open"}</span>;
+  }
+  const { client } = renderWithProviders(<Probe />);
+  expect(screen.getByTestId("probe").textContent).toBe("locked");
+  emit("open");
+  expect(screen.getByTestId("probe").textContent).toBe("open");
+  emit("closed");
+  expect(screen.getByTestId("probe").textContent).toBe("locked");
+  client.clear();
+});
+
+test("useKiwoomKeys는 공개 모드에서 /api/system/kiwoom/keys를 호출하지 않는다", () => {
+  const api = stubFetch(() => ({ body: { keys: [], limit: 5, keyFileProblem: null } }));
+  function Probe() {
+    const keys = useKiwoomKeys(5000);
+    return <span data-testid="keys-status">{keys.fetchStatus}</span>;
+  }
+  const { client } = renderWithProviders(<Probe />);
+  expect(screen.getByTestId("keys-status").textContent).toBe("idle");
+  expect(api.callsTo("GET", "/api/system/kiwoom/keys")).toHaveLength(0);
+  client.clear();
 });
 
 test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 마법사 스토어가 열린다", () => {

@@ -4,7 +4,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, typ
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
-import { showGatewayMeta } from "./fixtures/gateway";
+import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 
 test.use({ clockStart: "20261109100000" });
@@ -288,6 +288,39 @@ test("주문 창과 매매 복기의 키 안내 카드에서 마법사를 열어
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
   listenerOnlyForbidden(scenario);
+});
+
+test("게이트웨이 연결이 열리면 공개 모드 주문 창 본체가 열리고 계좌를 게이트웨이로 읽으며 연결이 끊기면 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
+  const gateway = await FakeGateway.start();
+  gateway.orderSwitch = false;
+  try {
+    scenario.publicMode.enable(SESSION);
+    await showGatewayMeta(context, gateway.url);
+    await gateway.routeApi(context);
+    marketWindowsLayout(scenario);
+    scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
+      body: { symbol: "005930", asks: [{ price: 70_100, quantity: 10 }], bids: [{ price: 70_000, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+    }));
+    scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } }));
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.goto("/");
+
+    const orderWindow = page.getByTestId("order-window");
+    await expect(orderWindow).toBeVisible();
+    await expect(page.getByTestId("key-gate")).toHaveCount(0);
+    await expect.poll(() => gateway.calls("accounts").length).toBeGreaterThan(0);
+    await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
+    listenerOnlyForbidden(scenario);
+
+    await gateway.close();
+    await expect(page.getByTestId("key-gate")).toHaveCount(1);
+    await expect(page.getByTestId("order-window")).toHaveCount(0);
+    listenerOnlyForbidden(scenario);
+  } finally {
+    await gateway.close();
+  }
 });
 
 test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {

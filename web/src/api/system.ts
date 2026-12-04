@@ -1,6 +1,6 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { isPublicMode } from "../public-mode/serverMode";
+import { isPublicMode, usePublicMode } from "../public-mode/serverMode";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "./generated/MarketSourceStatus";
@@ -82,7 +82,8 @@ const KEYS = `${KIWOOM}/keys`;
 const keyPath = (keyId: string, tail = "") => `${KEYS}/${encodeURIComponent(keyId)}${tail}`;
 
 export function useKiwoomKeys(refreshMs: number) {
-  return useQuery({ queryKey: KIWOOM_KEYS_QUERY_KEY, queryFn: ({ signal }) => getJson<KiwoomKeyList>(KEYS, signal), refetchInterval: refreshMs, staleTime: 0 });
+  const publicMode = usePublicMode();
+  return useQuery({ queryKey: KIWOOM_KEYS_QUERY_KEY, queryFn: ({ signal }) => getJson<KiwoomKeyList>(KEYS, signal), enabled: !publicMode, refetchInterval: refreshMs, staleTime: 0 });
 }
 export async function storeKiwoomKeys(queryClient: QueryClient, list: KiwoomKeyList): Promise<void> {
   await queryClient.cancelQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
