@@ -9,7 +9,7 @@ import { toWireWindow } from "../../persist/layoutWire";
 import { restoreLayout } from "../../persist/restore";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
-import { createLayoutCommands, layoutNameProblem, useLayoutsStore } from "./controller";
+import { createLayoutCommands, layoutNameProblem, nextPresetLayoutName, useLayoutsStore } from "./controller";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
@@ -390,4 +390,63 @@ test("새 이름 저장은 거래원 전체 보기 범위를 새 레이아웃 ID
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("nextPresetLayoutName은 이름이 겹치면 숫자를 붙인다", () => {
+  expect(nextPresetLayoutName("단타", [{ id: "1", name: "기본", updatedAt: 0 }])).toBe("단타");
+  expect(nextPresetLayoutName("기본", [{ id: "1", name: "기본", updatedAt: 0 }])).toBe("기본 2");
+  expect(
+    nextPresetLayoutName("기본", [
+      { id: "1", name: "기본", updatedAt: 0 },
+      { id: "2", name: "기본 2", updatedAt: 0 },
+    ]),
+  ).toBe("기본 3");
+});
+
+test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 바꾸지 않는다", async () => {
+  const created: LayoutInput[] = [];
+  useLayoutsStore.setState({ phase: "ready", layouts: [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] });
+  const commands = setup({
+    uuid: () => "preset-scalp",
+    put: async (value) => {
+      created.push(value);
+      return { ...value, updatedAt: 100 };
+    },
+    list: async () => [
+      { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
+      { id: "preset-scalp", name: "단타", updatedAt: 100 },
+    ],
+  });
+
+  await commands.createFromPreset("scalp");
+
+  expect(created).toHaveLength(1);
+  expect(created[0]?.id).toBe("preset-scalp");
+  expect(created[0]?.name).toBe("단타");
+  expect(created[0]?.windows.map((window) => window.kind)).toEqual(["chart", "book", "trades", "watchlist", "ranking"]);
+  expect(install).toHaveBeenCalledOnce();
+  expect(install.mock.calls[0]![0].layout.id).toBe("preset-scalp");
+  expect(sent).toHaveLength(0);
+  expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
+  expect(useLayoutsStore.getState().layouts.map((layout) => layout.name)).toEqual(["기본", "단타"]);
+});
+
+test("createFromPreset은 같은 이름의 레이아웃이 있으면 숫자를 붙인다", async () => {
+  const created: LayoutInput[] = [];
+  useLayoutsStore.setState({ phase: "ready", layouts: [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] });
+  const commands = setup({
+    uuid: () => "preset-default-2",
+    put: async (value) => {
+      created.push(value);
+      return { ...value, updatedAt: 100 };
+    },
+    list: async () => [
+      { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
+      { id: "preset-default-2", name: "기본 2", updatedAt: 100 },
+    ],
+  });
+
+  await commands.createFromPreset("default");
+
+  expect(created[0]?.name).toBe("기본 2");
 });

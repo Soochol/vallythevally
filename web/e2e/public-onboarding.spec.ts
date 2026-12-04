@@ -1,0 +1,262 @@
+import type { Page } from "@playwright/test";
+import type { Bar } from "../src/api/generated/Bar";
+import type { BarsPage } from "../src/api/generated/BarsPage";
+import type { BrokerDay } from "../src/api/generated/BrokerDay";
+import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
+import { cell, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import type { PublicSession } from "./fixtures/public-mode-data";
+import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+
+test.use({ clockStart: "20261109100000" });
+
+const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
+const pathOf = (request: { url(): string }) => new URL(request.url()).pathname;
+
+function assertPublicOnlyCalls(scenario: Scenario) {
+  const forbidden = scenario.requests
+    .map(pathOf)
+    .filter((p) => p.startsWith("/api/system/") || p.startsWith("/api/account") || p.startsWith("/api/trading/") || p.startsWith("/api/accumulate"));
+  expect(forbidden).toEqual([]);
+  expect(scenario.live.opened).toBe(0);
+}
+
+function registerPublicMarketFixtures(scenario: Scenario) {
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/order-book",
+    () => ({
+      body: {
+        symbol: "005930",
+        asks: [{ price: 70_100, quantity: 120 }],
+        bids: [{ price: 70_000, quantity: 240 }],
+        totalAskQuantity: 120,
+        totalBidQuantity: 240,
+        afterHoursAskQuantity: null,
+        afterHoursBidQuantity: null,
+        bookTime: "100000",
+        expected: null,
+      },
+    }),
+  );
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/trades",
+    () => ({
+      body: {
+        symbol: "005930",
+        venue: "combined",
+        trades: [{ time: "09:59:50", price: 70_000, quantity: 15, exchange: null }],
+        skippedRows: 0,
+      },
+    }),
+  );
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/fundamentals",
+    () => ({ body: { symbol: "005930", upperLimit: null, lowerLimit: null } }),
+  );
+  serveRankings(scenario, { rows: () => rankingRows(15), pageSize: 15 });
+
+  scenario.on(
+    (url) => /^\/api\/symbols\/[^/]+\/investor-days$/.test(url.pathname),
+    (request) => {
+      const url = new URL(request.url());
+      const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "005930");
+      const from = url.searchParams.get("from") ?? "2026-08-11";
+      const to = url.searchParams.get("to") ?? "2026-11-09";
+      const unit = url.searchParams.get("unit") === "shares" ? "shares" : "amount";
+      const body: InvestorDayHistory = {
+        unit,
+        symbol,
+        from,
+        to,
+        coverage: { kind: "whole_range" },
+        days: [
+          {
+            day: "2026-11-09",
+            closeWon: 70_000,
+            changeRateBp: 120,
+            volume: 500_000,
+            turnoverMillionWon: 35_000,
+            individual: -200,
+            foreign: 300,
+            institution: -100,
+            financialInvestment: -50,
+            insurance: 0,
+            investmentTrust: 0,
+            otherFinancial: 0,
+            bank: 0,
+            pensionFund: -50,
+            privateFund: 0,
+            government: 0,
+            otherCorporation: 0,
+            domesticForeign: 0,
+          },
+        ],
+        source: "kiwoom",
+        skippedDays: [],
+        undatedRows: [],
+      };
+      return { body };
+    },
+  );
+
+  const brokerTime = Date.parse("2026-11-09T09:55:00+09:00") / 1000;
+  scenario.on(
+    (url) => /^\/api\/symbols\/[^/]+\/brokers$/.test(url.pathname),
+    () => ({
+      body: {
+        symbol: "005930",
+        date: "20261109",
+        source: "store",
+        snapshots: [
+          {
+            t: brokerTime,
+            buys: [{ code: "151", name: "키움", qty: 400, qtyChange: 100 }],
+            sells: [{ code: "141", name: "삼성", qty: 250, qtyChange: 50 }],
+          },
+        ],
+        gaps: [],
+        live: true,
+        cursor: "1",
+        reset: true,
+      } satisfies BrokerDay,
+    }),
+  );
+  scenario.on(
+    (url) => /^\/api\/symbols\/[^/]+\/brokers\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: ["20261109"] } }),
+  );
+
+  const indexSeries: Record<string, { base: number; pcts: number[] }> = {
+    "IDX:001": { base: 2650, pcts: [0, 0.2, 0.4] },
+    "IDX:101": { base: 730, pcts: [0, 0.15, 0.35] },
+    "IDX:201": { base: 352, pcts: [0, 0.18, 0.38] },
+  };
+  const kstSec = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
+  scenario.on(
+    (url) => url.pathname === "/api/bars" && (url.searchParams.get("symbol") ?? "") in indexSeries,
+    (request) => {
+      const url = new URL(request.url());
+      const symbol = url.searchParams.get("symbol")!;
+      const period = url.searchParams.get("period") === "1m" ? "1m" : "D";
+      const spec = indexSeries[symbol]!;
+      const bars: Bar[] = period === "1m"
+        ? spec.pcts.map((pct, index) => {
+            const c = Number((spec.base * (1 + pct / 100)).toFixed(2));
+            const mm = String(index * 15).padStart(2, "0");
+            return { t: kstSec(`2026-11-09T09:${mm}:00`), o: c, h: c, l: c, c, v: 1000 };
+          })
+        : [{ t: kstSec("2026-11-06T00:00:00"), o: spec.base, h: spec.base, l: spec.base, c: spec.base, v: 50_000 }];
+      const body: BarsPage = { symbol, venue: null, period, bars, current: null, nextBefore: null, seq: null };
+      return { body };
+    },
+  );
+
+  scenario.on("/api/kiwoom-themes", () => ({
+    body: {
+      periodDays: 1,
+      fetchedAt: 1_764_200_000,
+      themes: [{ code: "100", name: "반도체", changeRate: 3.1, stockCount: 10, rising: 8, falling: 2 }],
+      pages: 1,
+      complete: true,
+      skipped: 0,
+    },
+  }));
+}
+
+async function openLayoutMenu(page: Page) {
+  await page.locator("[data-layout-trigger]").click();
+  const menu = page.getByRole("menu", { name: "레이아웃" });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+test("레이아웃 메뉴에서 틀로 새 레이아웃을 만들면 목록이 2개가 되고 기본은 그대로다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  registerPublicMarketFixtures(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await openLayoutMenu(page);
+  const presetGroup = menu.getByRole("group", { name: "틀에서 새로 만들기" });
+  const scalpItem = presetGroup.getByRole("menuitem", { name: "단타" });
+  await scalpItem.hover();
+  await expect(menu.locator("[data-layout-preview]")).toContainText("단타");
+  await expect(menu.locator("[data-layout-preview]")).toContainText("10호가");
+
+  await scalpItem.click();
+  await expect(page.locator("[data-layout-trigger]")).toContainText("단타");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(windowHeaderById(page, "book")).toBeVisible();
+  await expect(windowHeaderById(page, "trades")).toBeVisible();
+  await expect(windowHeaderById(page, "ranking")).toBeVisible();
+
+  const reopened = await openLayoutMenu(page);
+  const savedRows = reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio");
+  await expect(savedRows).toHaveCount(2);
+  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본" })).toBeVisible();
+  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "단타" })).toHaveAttribute("aria-checked", "true");
+
+  await pollSaved(() => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/layouts/")).length).toBeGreaterThanOrEqual(1);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("스윙·분석 틀의 모든 창이 공개 모드에서 오류 없이 뜬다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  registerPublicMarketFixtures(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await openLayoutMenu(page);
+  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "스윙·분석" }).click();
+
+  await expect(page.locator("[data-layout-trigger]")).toContainText("스윙·분석");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(windowHeaderById(page, "investors")).toBeVisible();
+  await expect(windowHeaderById(page, "brokers")).toBeVisible();
+  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
+  await expect(windowHeaderById(page, "screener")).toBeVisible();
+  await expect(page.getByTestId("investors-window")).toBeVisible();
+  await expect(page.getByTestId("investors-row").first()).toBeVisible();
+  await expect(page.getByTestId("investors-error")).toHaveCount(0);
+  await expect(page.getByText("키움")).toBeVisible();
+  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("시황·관찰 틀의 모든 창이 공개 모드에서 오류 없이 뜬다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  registerPublicMarketFixtures(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await openLayoutMenu(page);
+  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "시황·관찰" }).click();
+
+  await expect(page.locator("[data-layout-trigger]")).toContainText("시황·관찰");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(windowHeaderById(page, "index-intraday")).toBeVisible();
+  await expect(windowHeaderById(page, "themes")).toBeVisible();
+  await expect(windowHeaderById(page, "ranking")).toBeVisible();
+  await expect(windowHeaderById(page, "watchlist")).toBeVisible();
+  await expect(page.locator("[data-index-intraday-window]")).toBeVisible();
+  await expect(page.getByText("반도체")).toBeVisible();
+  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("1280px와 390px에서 가로 넘침이 없다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  registerPublicMarketFixtures(scenario);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(desktopOverflow).toBeLessThanOrEqual(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("body")).toBeVisible();
+  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(mobileOverflow).toBeLessThanOrEqual(0);
+});

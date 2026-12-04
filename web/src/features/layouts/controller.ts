@@ -7,6 +7,7 @@ import { ApiRequestError, deleteJson, putJson } from "../../api/http";
 import { fetchLayout, fetchLayouts, layoutPath } from "../../api/userData";
 import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
+import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
 import { layoutAutosave } from "../../persist/autosave";
 import { clearBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { clearGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
@@ -35,6 +36,19 @@ export function layoutNameProblem(input: string, layouts: readonly LayoutSummary
   if ([...name].length < 1 || [...name].length > 20) return "레이아웃 이름은 앞뒤 공백을 빼고 1~20자여야 합니다";
   if (layouts.some((layout) => layout.id !== ownId && layout.name === name)) return "같은 이름의 레이아웃이 있습니다";
   return null;
+}
+
+export function nextPresetLayoutName(baseName: string, layouts: readonly LayoutSummary[]): string {
+  const taken = new Set(layouts.map((layout) => layout.name));
+  const trimmed = baseName.trim();
+  if (!taken.has(trimmed)) return trimmed;
+  for (let suffix = 2; suffix < 1000; suffix++) {
+    const tail = ` ${suffix}`;
+    const head = [...trimmed].slice(0, 20 - [...tail].length).join("");
+    const candidate = `${head}${tail}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return trimmed;
 }
 
 export const showLayoutError = (error: unknown) => useSelectionStore.getState().showToast(error instanceof Error ? error.message : String(error));
@@ -136,6 +150,19 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
         await saver.saveAndSuspend();
         writeGroupSymbols(next.layout, snapshotGroupSymbols);
         writeBrokerBoardScopes({ ...snapshot, id: next.layout.id });
+        deps.install(next);
+      } finally { await afterMutation(); }
+    }),
+    createFromPreset: (presetId: LayoutPresetId) => run(async () => {
+      const preset = presetById(presetId);
+      const nextName = nextPresetLayoutName(preset.name, useLayoutsStore.getState().layouts);
+      const saver = layoutAutosave().savers.layout;
+      await saver.save();
+      const draft = layoutFromPreset(preset, deps.uuid(), nextName);
+      const saved = await deps.put({ ...draft, windows: draft.windows.map(toWireWindow), revision: Date.now() });
+      try {
+        const next = await deps.restore(saved);
+        await saver.saveAndSuspend();
         deps.install(next);
       } finally { await afterMutation(); }
     }),

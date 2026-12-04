@@ -126,3 +126,29 @@ test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지�
   fireEvent.click(within(arrangeGroup).getByRole("menuitem", { name: /^가지런히/ }));
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
+
+test("틀에서 새로 만들기 묶음에 틀 4종이 보이고 호버 시 미리보기가 바뀐다", async () => {
+  render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  const presetGroup = within(menu).getByRole("group", { name: "틀에서 새로 만들기" });
+  const presetItems = within(presetGroup).getAllByRole("menuitem");
+  expect(presetItems.map((item) => item.getAttribute("data-preset-id"))).toEqual(["default", "scalp", "swing", "market"]);
+
+  const preview = menu.querySelector("[data-layout-preview]");
+  expect(preview?.textContent).toContain("기본");
+
+  fireEvent.mouseEnter(presetItems[1]!);
+  expect(preview?.textContent).toContain("단타");
+  expect(preview?.textContent).toContain("10호가");
+  expect(preview?.textContent).toContain("체결");
+
+  const listGroup = within(menu).getByRole("group", { name: "레이아웃 목록" });
+  const currentRow = within(listGroup).getByRole("menuitemradio", { name: "기본" });
+  currentRow.focus();
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(presetItems[0]);
+
+  fireEvent.keyDown(menu, { key: "1" });
+  expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
+});

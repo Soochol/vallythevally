@@ -92,7 +92,7 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
 
 const isRetiredWindow = (w: unknown): boolean => isFields(w) && w.kind === RETIRED_WINDOW_KIND;
 
-function readDraftWindows(draft: unknown): LayoutWindow[] | null {
+export function readDraftWindows(draft: unknown): LayoutWindow[] | null {
   const raw = Array.isArray(draft) ? draft.filter((w) => !isRetiredWindow(w)) : draft;
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_WINDOWS || !raw.every(isDraftWindow)) return null;
   if (new Set(raw.map((w) => w.id)).size !== raw.length) return null;

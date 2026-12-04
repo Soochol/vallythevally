@@ -1,0 +1,41 @@
+import { expect, test } from "vitest";
+import { toWireWindow } from "../persist/layoutWire";
+import { readDraftWindows } from "../persist/restore";
+import { WINDOW_KINDS, type WindowKind } from "./kinds";
+import { parsePlacement } from "./placement";
+import { LAYOUT_PRESETS, layoutFromPreset, presetById } from "./presets";
+
+test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", () => {
+  expect(LAYOUT_PRESETS.map((preset) => preset.id)).toEqual(["default", "scalp", "swing", "market"]);
+  for (const preset of LAYOUT_PRESETS) {
+    const chartCount = preset.windows.filter((window) => window.kind === "chart").length;
+    expect(chartCount).toBeGreaterThanOrEqual(1);
+    expect(preset.windows.some((window) => window.kind === "order")).toBe(false);
+
+    const ids = preset.windows.map((window) => window.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const counts = new Map<WindowKind, number>();
+    for (const window of preset.windows) counts.set(window.kind, (counts.get(window.kind) ?? 0) + 1);
+    for (const [kind, count] of counts) {
+      expect(count).toBeLessThanOrEqual(WINDOW_KINDS[kind].maxCount);
+    }
+
+    const wireWindows = preset.windows.map(toWireWindow);
+    expect(readDraftWindows(wireWindows)).not.toBeNull();
+
+    const parsed = parsePlacement(preset.placement);
+    expect(parsed.dock).not.toBeNull();
+    expect(parsed.canvas).not.toBeNull();
+    expect(parsed.canvas?.order).toEqual(ids);
+  }
+});
+
+test("layoutFromPreset은 틀과 독립된 사본을 만든다", () => {
+  const swing = presetById("swing");
+  const copy = layoutFromPreset(swing, "custom-id", "스윙·분석");
+  expect(copy.id).toBe("custom-id");
+  expect(copy.name).toBe("스윙·분석");
+  expect(copy.windows).not.toBe(swing.windows);
+  expect(copy.placement).not.toBe(swing.placement);
+});
