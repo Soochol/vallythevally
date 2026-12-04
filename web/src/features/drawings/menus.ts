@@ -14,7 +14,6 @@ import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
 import { type TickReplayStart, useTickReplayStore } from "../../stores/tickReplay";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
@@ -134,34 +133,21 @@ function chartItems(
   surface: DrawingSurface,
   at: ScreenPoint,
   tickReplay: TickReplayMenuContext | null,
-  onOpenWatchPicker?: () => void,
+  onOpenWatchPicker: () => void,
 ): MenuItem[] {
   const view = surface.host.view(); const point = surface.pointAt(at);
   if (!view || !point) return [];
   const keys = currentActionKeys();
-  const toast = useSelectionStore.getState().showToast;
   const lists = useWatchlistStore.getState().lists;
   const watchlist = activeWatchlist(lists, useUiStore.getState().prefs.activeWatchlistId);
-  const openGroupPicker = watchlist.groups.length > 1 && onOpenWatchPicker !== undefined;
-  const watchAction: MenuItem = openGroupPicker
-    ? {
-      kind: "action",
-      label: "관심종목에 넣기",
-      icon: createElement(PlusIcon),
-      hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
-      keepOpen: true,
-      onSelect: onOpenWatchPicker,
-    }
-    : {
-      kind: "action",
-      label: "관심종목에 넣기",
-      icon: createElement(PlusIcon),
-      disabled: watchlist.symbols.includes(view.symbol),
-      onSelect: () => {
-        useWatchlistStore.getState().add(watchlist.id, view.symbol);
-        toast(`${watchlist.name}에 넣었습니다`);
-      },
-    };
+  const watchAction: MenuItem = {
+    kind: "action",
+    label: "관심종목에 넣기",
+    icon: createElement(PlusIcon),
+    hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
+    keepOpen: true,
+    onSelect: onOpenWatchPicker,
+  };
   const barTime = surface.barTimeAt(at);
   const timeActions: MenuItem[] = [
     ...pastViewItems(surface, view.period, barTime),
@@ -187,7 +173,7 @@ export function drawingMenu(
   more = false,
   toggleMore: () => void = () => {},
   tickReplay: TickReplayMenuContext | null = null,
-  onOpenWatchPicker?: () => void,
+  onOpenWatchPicker: () => void = () => {},
 ): MenuItem[] {
   const session = useDrawingSession.getState(); const prefs = useUiStore.getState().prefs.drawing;
   const selected = surface.selected();
