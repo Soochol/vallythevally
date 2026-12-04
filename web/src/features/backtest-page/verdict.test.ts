@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { judgeV1, terrainOfSweep, VERDICT_THRESHOLDS } from "./verdict";
+import type { BacktestVerdict } from "../../api/generated/BacktestVerdict";
+import { judgeVerdict, terrainOfNeighbors, terrainOfSweep, VERDICT_THRESHOLDS } from "./verdict";
 
 const BASE_METRICS: BacktestResult["metrics"] = {
   startEquity: 100_000_000,
@@ -131,9 +132,43 @@ test("문턱값 표는 계획서 기준값으로 고정돼 있다", () => {
   });
 });
 
-test("6개 신호가 모두 좋음이면 생존 편향이 있어도 신호등은 통과이고 자료 한계에 따로 적는다", () => {
+test("서버 판정이 있으면 근사 배지 없이 실제 holdout·비용 2배·둘레 8칸을 반영한다", () => {
+  const neighborMetrics = (cagr: number): BacktestResult["metrics"] => ({ ...BASE_METRICS, cagr });
+  const serverVerdict: BacktestVerdict = {
+    splitDay: "2024-06-03",
+    inSample: { ...BASE_METRICS, cagr: 0.26, maxDrawdown: 0.09, trades: 84 },
+    outOfSample: { ...BASE_METRICS, cagr: 0.21, maxDrawdown: 0.11, trades: 36 },
+    stressed: { ...BASE_METRICS, cagr: 0.22, maxDrawdown: 0.12 },
+    neighbors: [
+      { dx: -1, dy: -1, inSample: neighborMetrics(0.24) },
+      { dx: 0, dy: -1, inSample: neighborMetrics(0.25) },
+      { dx: 1, dy: -1, inSample: neighborMetrics(0.23) },
+      { dx: -1, dy: 0, inSample: neighborMetrics(0.25) },
+      { dx: 1, dy: 0, inSample: neighborMetrics(0.24) },
+      { dx: -1, dy: 1, inSample: neighborMetrics(0.22) },
+      { dx: 0, dy: 1, inSample: neighborMetrics(0.25) },
+      { dx: 1, dy: 1, inSample: neighborMetrics(0.10) },
+    ],
+  };
+  const report = judgeVerdict(makeResult(), { status: "ready", data: serverVerdict });
+  expect(report.light).toBe("ok");
+  expect(report.quadrant?.kind).toBe("edge");
+  expect(report.segment?.splitDate).toBe("2024-06-03");
+  expect(report.neighbors).toHaveLength(9);
+  expect(report.signals.every((s) => !s.approximate)).toBe(true);
+  expect(report.signals.find((s) => s.key === "oos")?.detail).toContain("2024-06-03 분할");
+  expect(report.signals.find((s) => s.key === "cost")?.detail).toContain("비용·슬리피지 2배");
+  expect(report.signals.find((s) => s.key === "terrain")?.value).toBe("고원 88%");
+  expect(report.limits.some((c) => c.key === "survivors")).toBe(true);
+
+  const flat = terrainOfNeighbors(serverVerdict.inSample, serverVerdict.neighbors);
+  expect(flat?.closeCount).toBe(7);
+  expect(flat?.neighborCount).toBe(8);
+});
+
+test("분봉(서버 판정 없음)에서는 6개 신호가 모두 좋음이면 통과이고 근사 배지를 단다", () => {
   const terrain = { plateauShare: 0.875, closeCount: 7, neighborCount: 8, bestLabel: "n 60 · mult 2" };
-  const report = judgeV1(makeResult(), terrain);
+  const report = judgeVerdict(makeResult(), null, terrain);
   expect(report.light).toBe("ok");
   expect(report.quadrant?.kind).toBe("edge");
   expect(report.signals.map((s) => [s.key, s.tone])).toEqual([
@@ -150,20 +185,49 @@ test("6개 신호가 모두 좋음이면 생존 편향이 있어도 신호등은
   expect(report.limits.some((c) => c.key === "survivors")).toBe(true);
 });
 
+test("지수 결측(regime 전부 0)이나 거래 0건은 하락장 회피 좋음으로 오판하지 않고 확인 전으로 표시한다", () => {
+  const missingRegime = makeColumns(120, Array(120).fill(500_000));
+  missingRegime.regime = Array(120).fill(0);
+  const missingReport = judgeVerdict(makeResult({ columns: missingRegime }));
+  const missingBear = missingReport.signals.find((s) => s.key === "bear");
+  expect(missingBear?.tone).toBe("pending");
+  expect(missingBear?.value).toBe("지수 결측");
+  expect(missingBear?.ratio).toBeNull();
+
+  const emptyCols = makeColumns(0, []);
+  const emptyReport = judgeVerdict(makeResult({ columns: emptyCols }));
+  const emptyBear = emptyReport.signals.find((s) => s.key === "bear");
+  expect(emptyBear?.tone).toBe("pending");
+  expect(emptyBear?.value).toBe("거래 없음");
+  expect(emptyBear?.ratio).toBeNull();
+
+  const bullOnly = makeColumns(120, Array(120).fill(500_000));
+  bullOnly.regime = Array(120).fill(1);
+  const avoidedBear = judgeVerdict(makeResult({ columns: bullOnly })).signals.find((s) => s.key === "bear");
+  expect(avoidedBear?.tone).toBe("ok");
+  expect(avoidedBear?.value).toBe("하락장 0건");
+
+  const mixedUnknown = makeColumns(120, Array(120).fill(500_000));
+  mixedUnknown.regime = Array.from({ length: 120 }, (_, i) => (i < 10 ? 0 : 1));
+  const mixedBear = judgeVerdict(makeResult({ columns: mixedUnknown })).signals.find((s) => s.key === "bear");
+  expect(mixedBear?.tone).toBe("ok");
+  expect(mixedBear?.detail).toContain("장세 미확인 10건 제외");
+});
+
 test("표본 크기·수익 쏠림·하락장 방어는 문턱값에 따라 좋음·주의·위험으로 갈린다", () => {
-  const warnSample = judgeV1(makeResult({ columns: makeColumns(50, Array(50).fill(500_000)) }));
+  const warnSample = judgeVerdict(makeResult({ columns: makeColumns(50, Array(50).fill(500_000)) }));
   expect(warnSample.signals.find((s) => s.key === "sample")?.tone).toBe("warn");
   expect(warnSample.light).toBe("warn");
 
-  const badSample = judgeV1(makeResult({ columns: makeColumns(12, Array(12).fill(500_000)) }));
+  const badSample = judgeVerdict(makeResult({ columns: makeColumns(12, Array(12).fill(500_000)) }));
   expect(badSample.signals.find((s) => s.key === "sample")?.tone).toBe("bad");
   expect(badSample.light).toBe("bad");
 
   const concentrated = Array.from({ length: 120 }, (_, i) => (i < 5 ? 10_000_000 : 100_000));
-  const badFocus = judgeV1(makeResult({ columns: makeColumns(120, concentrated) }));
+  const badFocus = judgeVerdict(makeResult({ columns: makeColumns(120, concentrated) }));
   expect(badFocus.signals.find((s) => s.key === "focus")?.tone).toBe("bad");
 
-  const badBear = judgeV1(makeResult({ columns: makeColumns(120, Array(120).fill(500_000), -1_000_000) }));
+  const badBear = judgeVerdict(makeResult({ columns: makeColumns(120, Array(120).fill(500_000), -1_000_000) }));
   expect(badBear.signals.find((s) => s.key === "bear")?.tone).toBe("bad");
 });
 
@@ -175,11 +239,11 @@ test("2×2 판정 지도는 표본 밖 유지와 파라미터 지형을 네 칸�
   const collapsedGhost = collapsedEquity.map((p) => ({ ...p }));
   const collapsed = makeResult({ equity: collapsedEquity, ghost: collapsedGhost });
 
-  expect(judgeV1(makeResult(), flat).quadrant?.kind).toBe("edge");
-  expect(judgeV1(makeResult(), cliff).quadrant?.kind).toBe("lucky");
-  expect(judgeV1(collapsed, flat).quadrant?.kind).toBe("regime");
-  expect(judgeV1(collapsed, cliff).quadrant?.kind).toBe("overfit");
-  expect(judgeV1(makeResult(), null).quadrant).toBeNull();
+  expect(judgeVerdict(makeResult(), null, flat).quadrant?.kind).toBe("edge");
+  expect(judgeVerdict(makeResult(), null, cliff).quadrant?.kind).toBe("lucky");
+  expect(judgeVerdict(collapsed, null, flat).quadrant?.kind).toBe("regime");
+  expect(judgeVerdict(collapsed, null, cliff).quadrant?.kind).toBe("overfit");
+  expect(judgeVerdict(makeResult(), null, null).quadrant).toBeNull();
 });
 
 test("스윕 격자에서 둘레 고원 비율을 계산한다", () => {

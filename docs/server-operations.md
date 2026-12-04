@@ -154,6 +154,24 @@ systemctl --user is-active vally-financials.service
 - 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-financials.service`다. 수집은 일지로 이어진다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-financials.service`로 이유를 본다.
 
+### 스크리너 유닛 첫 설치
+
+스크리너 저장소(`screener.duckdb`)는 수집기의 별도 프로세스 `collector screener run`이 갱신하고 사본(`screener-copy.duckdb`)을 내보낸다([수집기 문서](hoga-collector.md#스크리너-프로세스), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). `collector-install`은 이미 설치된 유닛만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 감독 데몬에 `--query-pool`이 켜져 있고 `vally-server`가 사본 모드(`VALLY_SCREENER_MODE=copy`)로 전환된 상태여야 한다("스크리너 수집 전환" 5단계).
+
+```sh
+cp ~/apps/vallythevally/deploy/systemd/vally-screener.service ~/.config/systemd/user/
+systemd-analyze --user verify ~/.config/systemd/user/vally-screener.service
+systemctl --user daemon-reload
+systemctl --user enable --now vally-screener.service
+systemctl --user is-active vally-screener.service
+~/.local/bin/collector screener status
+```
+
+- 첫 설치 뒤에는 `orch deploy`의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 값을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-screener.service`의 드롭인에 둔다.
+- 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-screener.service`다. 갱신은 목표일 비교와 재조회 큐로 이어진다.
+- 종료 코드 2(인수 오류, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-screener.service`로 이유를 본다.
+
 ### tailscale serve
 
 serve 설정은 전환 순서의 마지막에 한다. 명령과 확인은 다음과 같다.
@@ -493,6 +511,96 @@ systemctl --user start vally-server.service
 
 ```sh
 printf 'OPENDART_API_KEY=%s\n' "$(cat ~/.config/vally/opendart-key)" >> ~/.config/vally/server.env
+```
+
+## 스크리너 수집 전환
+
+스크리너 저장소 갱신과 사본 내보내기를 `vally-server`에서 수집기의 `vally-screener.service`로 옮기는 절차다([플랜](plans/screener-collector.md), [ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. 전환 중 갱신이 비는 창은 5단계와 6단계 사이의 몇 분이며, `tikk-api`는 그동안 같은 사본을 무중단으로 읽는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
+
+아래에서 `~/vally-data/server`는 서버 PC의 스크리너 DB 폴더(`/home/server/vally-data/server`)이고, 서버 주소는 `http://127.0.0.1:8080`이다.
+
+1. **전제를 확인한다.** 감독 데몬의 조회 풀(`--query-pool`) 차선이 건강한지, 공용 `snapshot-krx` 판이 쓰이고 있는지, `vally-server`의 `VALLY_SCREENER_COPY_PATH`와 `tikk-api`의 `TIKK_API_SCREENER_DB`가 모두 `/home/server/vally-data/server/screener-copy.duckdb`로 맞는지 확인한다.
+
+   ```sh
+   ~/.local/bin/collector status
+   ls -lt ~/vally-data/hoga/shared/snapshot-krx* | head -n 5
+   systemctl --user cat vally-server.service | grep -E 'VALLY_SCREENER_(COPY_PATH|MODE)'
+   systemctl --user cat tikk-api.service | grep 'TIKK_API_SCREENER_DB'
+   ```
+
+2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본 `writer` 모드이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-screener.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
+
+   ```sh
+   ls ~/.local/bin/collector.next
+   ~/.local/bin/collector screener status; echo "종료 코드 $?"
+   ```
+
+   첫 명령은 파일이 없다고 나와야 하고, 둘째는 스크리너 프로세스가 꺼져 있다는 메시지와 0이 아닌 종료 코드를 내야 한다.
+
+3. **전환 전 상태를 저장한다.** 7단계에서 대조할 상태와 고정 조건식 3개의 실행 결과를 저장한다.
+
+   ```sh
+   mkdir -p ~/screener-before
+   curl -sS http://127.0.0.1:8080/api/screener/status > ~/screener-before/status.json
+   for id in 1 2 3; do
+       curl -sS -X POST http://127.0.0.1:8080/api/screener/run \
+           -H 'content-type: application/json' \
+           -d @"~/screener-before/query-$id.json" > ~/screener-before/run-$id.json
+   done
+   ```
+
+4. **사본을 확보한다.** 장 마감 뒤 그날 갱신이 끝나고 사본이 최신인지 확인한다. 사본 경로가 빠져 있으면 드롭인에 `VALLY_SCREENER_COPY_PATH=/home/server/vally-data/server/screener-copy.duckdb`를 넣고 `vally-server`를 재시작해 시작 시 내보내기가 끝나기를 기다린다.
+
+   ```sh
+   ls -lh ~/vally-data/server/screener.duckdb ~/vally-data/server/screener-copy.duckdb
+   ```
+
+5. **서버를 사본 모드로 바꾼다.** 드롭인에 `VALLY_SCREENER_MODE=copy`를 넣고 `vally-server`를 재시작한다. 서버는 `screener.duckdb` 읽기·쓰기 잠금을 놓고 사본만 읽기 전용으로 연다.
+
+   ```sh
+   mkdir -p ~/.config/systemd/user/vally-server.service.d
+   printf '[Service]\nEnvironment=VALLY_SCREENER_MODE=copy\n' > ~/.config/systemd/user/vally-server.service.d/screener-copy.conf
+   systemctl --user daemon-reload
+   systemctl --user restart vally-server.service
+   systemctl --user is-active vally-server.service
+   ```
+
+6. **스크리너 유닛을 설치하고 켠다.** "스크리너 유닛 첫 설치" 절차를 따른다. `collector screener status`가 `idle`이고 `lastDay`가 `~/screener-before/status.json`의 값과 같아야 한다.
+
+7. **한 번 돌려 보고 대조한다.** 수동 1회 실행으로 내보내기, 사본 재열기, 결과 일치를 확인한다.
+
+   ```sh
+   ~/.local/bin/collector screener start
+   ~/.local/bin/collector screener status --json
+   ```
+
+   `idle`로 돌아오고 `lastExport.at`이 바뀐 뒤 60초 안에 `vally-server`와 `tikk-api` 저널에 사본 재열기 로그가 남는지 본다. 그다음 3단계 응답과 `status.lastDay` 및 조건식 결과 행 집합이 같은지 대조한다.
+
+   ```sh
+   curl -sS http://127.0.0.1:8080/api/screener/status | jq '{lastDay, writer}'
+   jq '{lastDay}' ~/screener-before/status.json
+   for id in 1 2 3; do
+       curl -sS -X POST http://127.0.0.1:8080/api/screener/run \
+           -H 'content-type: application/json' \
+           -d @"~/screener-before/query-$id.json" \
+           | jq -S '[.rows[].code] | sort' \
+           | cmp - <(jq -S '[.rows[].code] | sort' ~/screener-before/run-$id.json) \
+           && echo "같음 query-$id"
+   done
+   ```
+
+8. **다음 관측일 자동 갱신을 확인한다.** 마감 뒤 `snapshot-krx` 마감 판이 올라오면 자동 갱신과 내보내기가 돌고 텔레그램 경보가 없는지, 웹 스크리너 패널이 갱신 단추 대신 `ready` 상태를 보이는지 확인한다. 첫 주에는 `lastExport.millis`·`bytes`와 갱신 중 조회 풀 `/api/bars` p95 지연을 함께 기록한다. 확인이 끝나면 `~/screener-before`를 지운다.
+
+### 스크리너 수집 전환 되돌리기
+
+어느 단계에서든 1분 안에 되돌릴 수 있다. 스크리너 유닛을 멈추고 서버의 사본 모드 드롭인을 지운 뒤 `vally-server`를 재시작한다. 데몬이 쓴 파일이 같은 `~/vally-data/server/screener.duckdb`이므로 자료가 갈라지지 않으며, 서버가 쓰기와 사본 내보내기를 다시 맡는다.
+
+```sh
+systemctl --user disable --now vally-screener.service
+rm ~/.config/systemd/user/vally-server.service.d/screener-copy.conf
+systemctl --user daemon-reload
+systemctl --user restart vally-server.service
+systemctl --user is-active vally-server.service
 ```
 
 ## 시세 공급원 바꾸기

@@ -3,5 +3,6 @@ import type { FullHistory } from "./FullHistory";
 import type { KstDate } from "./KstDate";
 import type { RefetchStatus } from "./RefetchStatus";
 import type { ScreenerUpdate } from "./ScreenerUpdate";
+import type { UnixSeconds } from "./UnixSeconds";
 
-export type ScreenerStatus = { lastDay: KstDate | null, needDay: KstDate | null, todayAvailable: boolean, fullHistory: FullHistory, unconfirmed: number, update: ScreenerUpdate | null, refetch: RefetchStatus, };
+export type ScreenerStatus = { lastDay: KstDate | null, needDay: KstDate | null, todayAvailable: boolean, fullHistory: FullHistory, unconfirmed: number, update: ScreenerUpdate | null, refetch: RefetchStatus, writer?: { state: "ready" | "stale" | "updating" | "failed" | "not_running", at: UnixSeconds | null, }, };

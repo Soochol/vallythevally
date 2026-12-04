@@ -27,6 +27,9 @@ use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneHealth, Lane
 use crate::shared::{AssignedJob, JobLoop, JobName, LoopStats, Market, Slice};
 use crate::supervise::{StatusSocket, rest_base_url};
 
+mod screener_answer;
+pub mod screener_wire;
+
 pub const QUERY_POOL_NAME: &str = "query-pool";
 const TOKEN_FILE_POLL: Duration = Duration::from_secs(1);
 const STATS_EVERY: Duration = Duration::from_secs(60);
@@ -43,6 +46,7 @@ pub struct Answer {
 struct Prepared {
     reads: Arc<Reads>,
     config: ReadsConfig,
+    pool: Arc<RestPool>,
 }
 
 impl Prepared {
@@ -51,11 +55,11 @@ impl Prepared {
         let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         reads.refresh(shared_dir).await;
-        Ok(Prepared { reads, config })
+        Ok(Prepared { reads, config, pool: pool.clone() })
     }
 
     fn start(self) -> (Vec<JoinHandle<()>>, Router) {
-        (self.reads.start(&self.config), self.reads.router(None))
+        (self.reads.start(&self.config), self.reads.router(None).merge(screener_answer::router(self.pool)))
     }
 }
 

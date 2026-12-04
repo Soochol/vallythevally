@@ -1,16 +1,14 @@
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use backtest::{BacktestError, Market, Strategy};
 use script::graph::ParamId;
-use script::plan::ParamSet;
 use script::program::Param;
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::backtest_input::{Prepared, compute_signals};
 use crate::backtest_run::{BacktestMetrics, CachedRun, EditionBars, metrics_of, narrowed_rules};
-use crate::backtest_sweep::{SWEEP_BATCH, axis_values};
+use crate::backtest_sweep::{Cell, SWEEP_BATCH, SweepSegment, axis_values, round6, run_batch};
 use crate::compute_gate::{Stop, locked};
 use crate::screener::memory::Edition;
 
@@ -44,16 +42,6 @@ struct NeighborSpec {
     dx: i8,
     dy: i8,
     overrides: Vec<(ParamId, f64)>,
-    rules: backtest::Rules,
-}
-
-struct SignalGroup {
-    params: Vec<(ParamId, f64)>,
-    indices: Vec<usize>,
-}
-
-fn round6(value: f64) -> f64 {
-    (value * 1e6).round() / 1e6
 }
 
 fn step_of(param: &Param) -> f64 {
@@ -109,22 +97,11 @@ fn neighbor_specs(strategy: &Strategy) -> Vec<NeighborSpec> {
         if let Some(v) = vy {
             overrides[1].1 = v;
         }
-        if let Ok(rules) = strategy.rules_with_params(&overrides) {
-            specs.push(NeighborSpec { dx, dy, overrides, rules });
+        if strategy.rules_with_params(&overrides).is_ok() {
+            specs.push(NeighborSpec { dx, dy, overrides });
         }
     }
     specs
-}
-
-fn signal_key(overrides: &[(ParamId, f64)], base: &[f64], signal_params: ParamSet) -> Vec<u64> {
-    signal_params
-        .ids()
-        .map(|id| {
-            let v = overrides.iter().rev().find(|(p, _)| *p == id).map_or(base[usize::from(id.0)], |(_, v)| *v);
-            let normalized = if v == 0.0 { 0.0 } else { v };
-            normalized.to_bits()
-        })
-        .collect()
 }
 
 fn markets_borrowing<'e, 's>(prepared: &'e Prepared<'e>, signals: &'s [(usize, backtest::Signals)]) -> Vec<Market<EditionBars<'e>, &'s backtest::Signals>> {
@@ -157,15 +134,10 @@ pub(crate) fn simulate_raw_ref(rules: &backtest::Rules, prepared: &Prepared<'_>,
     }
 }
 
-fn simulate_neighbor(edition: &Edition, prepared: &Prepared<'_>, spec: &NeighborSpec, signals: &[(usize, backtest::Signals)], series_used: &std::collections::BTreeSet<script::builtins::SeriesField>, split_day: backtest::Date, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestNeighbor, Stop> {
-    let nr = narrowed_rules(edition, &spec.rules, series_used);
-    let r = nr.as_ref().unwrap_or(&spec.rules);
-    let sim = simulate_raw_ref(r, prepared, signals, should_stop)?;
-    let seg = backtest::metrics::segment(&sim, r.capital, r.periods_per_year(), None, Some(split_day));
-    Ok(BacktestNeighbor { dx: spec.dx, dy: spec.dy, in_sample: metrics_of(&seg) })
-}
-
 pub(crate) fn compute(edition: &Edition, strategy: &Strategy, cached: Option<&CachedRun>, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<(BacktestVerdict, Option<CachedRun>), VerdictError> {
+    if let Some(stop) = should_stop() {
+        return Err(VerdictError::Stopped(stop));
+    }
     let series_used = strategy.program().series_used();
     let narrowed = narrowed_rules(edition, strategy.rules(), &series_used);
     let rules = narrowed.as_ref().unwrap_or(strategy.rules());
@@ -185,106 +157,21 @@ pub(crate) fn compute(edition: &Edition, strategy: &Strategy, cached: Option<&Ca
     let in_sample = metrics_of(&backtest::metrics::segment(&active.simulation, rules.capital, rules.periods_per_year(), None, Some(split_day)));
     let out_of_sample = metrics_of(&backtest::metrics::segment(&active.simulation, rules.capital, rules.periods_per_year(), Some(split_day), None));
 
+    let stressed_rule = backtest::stressed_rules(rules);
+    let stressed_sim = simulate_raw_ref(&stressed_rule, &prepared, &active.signals, should_stop).map_err(VerdictError::Stopped)?;
+    let stressed = metrics_of(&backtest::metrics::segment(&stressed_sim, stressed_rule.capital, stressed_rule.periods_per_year(), None, None));
+
     let specs = neighbor_specs(strategy);
-    let base_values = strategy.param_values();
-    let sig_params = strategy.signal_params();
-    let base_key = signal_key(&[], &base_values, sig_params);
-    let mut same_indices: Vec<usize> = Vec::new();
-    let mut group_map: HashMap<Vec<u64>, usize> = HashMap::new();
-    let mut diff_groups: Vec<SignalGroup> = Vec::new();
-    for (idx, spec) in specs.iter().enumerate() {
-        let key = signal_key(&spec.overrides, &base_values, sig_params);
-        if key == base_key {
-            same_indices.push(idx);
-        } else if let Some(&slot) = group_map.get(&key) {
-            diff_groups[slot].indices.push(idx);
-        } else {
-            group_map.insert(key, diff_groups.len());
-            diff_groups.push(SignalGroup { params: spec.overrides.clone(), indices: vec![idx] });
+    let mut neighbor_results: Vec<BacktestNeighbor> = Vec::with_capacity(specs.len());
+    for chunk in specs.chunks(SWEEP_BATCH) {
+        let batch: Vec<Cell> = chunk.iter().enumerate().map(|(i, spec)| Cell { x: i, y: 0, params: spec.overrides.clone() }).collect();
+        let outcomes = run_batch(edition, strategy.program(), &batch, SweepSegment::InSample, should_stop).map_err(VerdictError::Stopped)?;
+        for (spec, outcome) in chunk.iter().zip(outcomes) {
+            if let Ok(in_sample) = outcome {
+                neighbor_results.push(BacktestNeighbor { dx: spec.dx, dy: spec.dy, in_sample });
+            }
         }
     }
-
-    let stressed_rule = backtest::stressed_rules(rules);
-    let mut neighbor_results: Vec<BacktestNeighbor> = Vec::with_capacity(specs.len());
-    let (stressed, same_outcomes, diff_outcomes) = std::thread::scope(|scope| {
-        let stress_handle = scope.spawn(|| {
-            let sim = simulate_raw_ref(&stressed_rule, &prepared, &active.signals, should_stop)?;
-            Ok::<BacktestMetrics, Stop>(metrics_of(&backtest::metrics::segment(&sim, stressed_rule.capital, stressed_rule.periods_per_year(), None, None)))
-        });
-        let same_handles: Vec<_> = same_indices
-            .iter()
-            .map(|&idx| {
-                let (spec, prepared, signals, series_used) = (&specs[idx], &prepared, &active.signals, &series_used);
-                scope.spawn(move || simulate_neighbor(edition, prepared, spec, signals, series_used, split_day, should_stop))
-            })
-            .collect();
-        let diff_handle = scope.spawn(|| -> Result<Vec<BacktestNeighbor>, Stop> {
-            let mut out = Vec::new();
-            if diff_groups.is_empty() {
-                return Ok(out);
-            }
-            if strategy.has_cross() {
-                for group in &diff_groups {
-                    let Ok(rep) = Strategy::with_params(strategy.program().clone(), &group.params) else { continue };
-                    let signals = compute_signals(&prepared, &rep, should_stop)?;
-                    let outcomes: Vec<Result<BacktestNeighbor, Stop>> = std::thread::scope(|inner| {
-                        let handles: Vec<_> = group
-                            .indices
-                            .iter()
-                            .map(|&idx| {
-                                let (spec, prepared, signals, series_used) = (&specs[idx], &prepared, &signals, &series_used);
-                                inner.spawn(move || simulate_neighbor(edition, prepared, spec, signals, series_used, split_day, should_stop))
-                            })
-                            .collect();
-                        handles.into_iter().map(|h| h.join().unwrap_or(Err(Stop::Cancelled))).collect()
-                    });
-                    for outcome in outcomes {
-                        out.push(outcome?);
-                    }
-                }
-            } else {
-                for chunk in diff_groups.chunks(SWEEP_BATCH) {
-                    let batch_params: Vec<Vec<(ParamId, f64)>> = chunk.iter().map(|g| g.params.clone()).collect();
-                    let swept: Vec<(usize, Vec<Result<backtest::Signals, backtest::StrategyError>>)> = crate::backtest_input::parallel(&prepared.stocks, should_stop, |s| {
-                        let data = prepared.data(s);
-                        (s, strategy.sweep_signals(&prepared.stock(s, &data), &data.frames(), &batch_params))
-                    })?;
-                    let mut per_group: Vec<Vec<(usize, backtest::Signals)>> = chunk.iter().map(|_| Vec::with_capacity(swept.len())).collect();
-                    for (s, outcomes) in swept {
-                        for (slot, outcome) in outcomes.into_iter().enumerate() {
-                            if let Ok(sig) = outcome {
-                                per_group[slot].push((s, sig));
-                            }
-                        }
-                    }
-                    let outcomes: Vec<Result<BacktestNeighbor, Stop>> = std::thread::scope(|inner| {
-                        let mut handles = Vec::new();
-                        for (slot, group) in chunk.iter().enumerate() {
-                            let signals = &per_group[slot];
-                            for &idx in &group.indices {
-                                let (spec, prepared, series_used) = (&specs[idx], &prepared, &series_used);
-                                handles.push(inner.spawn(move || simulate_neighbor(edition, prepared, spec, signals, series_used, split_day, should_stop)));
-                            }
-                        }
-                        handles.into_iter().map(|h| h.join().unwrap_or(Err(Stop::Cancelled))).collect()
-                    });
-                    for outcome in outcomes {
-                        out.push(outcome?);
-                    }
-                }
-            }
-            Ok(out)
-        });
-        let stressed = stress_handle.join().unwrap_or(Err(Stop::Cancelled));
-        let same: Vec<Result<BacktestNeighbor, Stop>> = same_handles.into_iter().map(|h| h.join().unwrap_or(Err(Stop::Cancelled))).collect();
-        let diff = diff_handle.join().unwrap_or(Err(Stop::Cancelled));
-        (stressed, same, diff)
-    });
-    let stressed = stressed.map_err(VerdictError::Stopped)?;
-    for outcome in same_outcomes {
-        neighbor_results.push(outcome.map_err(VerdictError::Stopped)?);
-    }
-    neighbor_results.extend(diff_outcomes.map_err(VerdictError::Stopped)?);
 
     neighbor_results.sort_by_key(|n| (n.dy, n.dx));
     Ok((BacktestVerdict { split_day: split_day.to_string(), in_sample, out_of_sample, stressed, neighbors: neighbor_results }, fresh))

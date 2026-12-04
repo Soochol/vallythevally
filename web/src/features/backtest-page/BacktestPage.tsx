@@ -24,11 +24,12 @@ import { kpiChanges, kpis } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import { nameOf, newId } from "./drawer";
-import { runBacktest } from "../../api/backtest";
+import { fetchBacktestCandidates, fetchBacktestVerdict, runBacktest } from "../../api/backtest";
+import { ApiRequestError } from "../../api/http";
 import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
 import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun } from "./runs";
-import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip } from "./VerdictPanel";
-import { judgeV1, type TerrainSummary } from "./verdict";
+import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip, type CandidatesState } from "./VerdictPanel";
+import { judgeVerdict, type ServerVerdictState, type TerrainSummary } from "./verdict";
 import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
@@ -504,7 +505,61 @@ export function BacktestPage() {
   const [sweepTerrain, setSweepTerrain] = useState<{ source: string; summary: TerrainSummary } | null>(null);
   const terrain = sweepTerrain?.source === source ? sweepTerrain.summary : null;
   const result = run.result;
-  const verdictReport = useMemo(() => (result ? judgeV1(result, terrain) : null), [result, terrain]);
+  const [verdictSession] = useState(newId);
+  const [candidatesSession] = useState(newId);
+  const verdictSource = !minute && run.result !== null ? run.resultSource : null;
+  const verdictGeneration = !minute && run.result !== null ? run.result.generation : null;
+  const [verdictFetch, setVerdictFetch] = useState<{ source: string; generation: number; state: ServerVerdictState } | null>(null);
+  useEffect(() => {
+    if (verdictSource === null || verdictGeneration === null) return;
+    const controller = new AbortController();
+    fetchBacktestVerdict({ source: verdictSource, params: [], session: verdictSession }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setVerdictFetch({ source: verdictSource, generation: verdictGeneration, state: { status: "ready", data } });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = error instanceof ApiRequestError ? error.message : "판정을 계산하지 못했습니다";
+        setVerdictFetch({ source: verdictSource, generation: verdictGeneration, state: { status: "error", message } });
+      });
+    return () => controller.abort();
+  }, [verdictSource, verdictGeneration, verdictSession]);
+  const serverVerdict: ServerVerdictState | null = useMemo(() => {
+    if (verdictSource === null || verdictGeneration === null) return null;
+    if (verdictFetch && verdictFetch.source === verdictSource && verdictFetch.generation === verdictGeneration) return verdictFetch.state;
+    return { status: "loading" };
+  }, [verdictSource, verdictGeneration, verdictFetch]);
+  const [candidatesFetch, setCandidatesFetch] = useState<{ source: string; generation: number; state: CandidatesState } | null>(null);
+  const candidatesAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => candidatesAbort.current?.abort(), []);
+  const candidatesState: CandidatesState = useMemo(() => {
+    if (verdictGeneration === null || !candidatesFetch) return { status: "idle" };
+    if (candidatesFetch.source !== source || candidatesFetch.generation !== verdictGeneration) return { status: "idle" };
+    return candidatesFetch.state;
+  }, [verdictGeneration, candidatesFetch, source]);
+  const loadCandidates = () => {
+    if (verdictGeneration === null || !current) return;
+    candidatesAbort.current?.abort();
+    const controller = new AbortController();
+    candidatesAbort.current = controller;
+    const targetSource = source;
+    const generation = verdictGeneration;
+    setCandidatesFetch({ source: targetSource, generation, state: { status: "loading" } });
+    fetchBacktestCandidates({ source: targetSource, params: [], session: candidatesSession }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setCandidatesFetch({ source: targetSource, generation, state: { status: "ready", data } });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = error instanceof ApiRequestError ? error.message : "최근 진입 후보를 불러오지 못했습니다";
+        setCandidatesFetch({ source: targetSource, generation, state: { status: "error", message } });
+      });
+  };
+  const closeCandidates = () => {
+    candidatesAbort.current?.abort();
+    setCandidatesFetch(null);
+  };
+  const verdictReport = useMemo(() => (result ? judgeVerdict(result, serverVerdict, terrain) : null), [result, serverVerdict, terrain]);
   useEffect(() => {
     let alive = true;
     runStore.list(activeName).then(
@@ -867,7 +922,14 @@ export function BacktestPage() {
                             />
                           )}
                           <WindowReturns windows={windows} benchName={result.benchmark?.name ?? null} />
-                          <NextStepsPanel report={verdictReport} />
+                          <NextStepsPanel
+                            report={verdictReport}
+                            minute={minute}
+                            current={current}
+                            candidates={candidatesState}
+                            onLoadCandidates={loadCandidates}
+                            onCloseCandidates={closeCandidates}
+                          />
                         </>
                       ) : (
                         <Waiting minute={minute} />

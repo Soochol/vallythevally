@@ -784,6 +784,14 @@ _Avoid_: 캐시 버전, 리비전, 스냅샷 타임스탬프
 `POST /api/screener/live`가 돌려주는 `자료세대.결과행지문` 형식 문자열(`LiveToken`). 다음 요청의 `known`에 실어 보내면 자료 세대나 결과 행이 같을 때 결과 본문을 생략한다.
 _Avoid_: ETag, 커서, 폴링 ID
 
+**스크리너 쓰는 쪽**:
+스크리너 저장소(`screener.duckdb`)를 읽기·쓰기로 열고 일봉 갱신, 수정주가 재조회, `daily_micro` 적재, 사본 내보내기(`screener-copy.duckdb`)를 맡는 단일 프로세스. 운영 환경에서는 수집기 프로세스 `collector screener run`(`vally-screener.service`)이고, 저장소 옆 `<DB 경로>.writer.lock`과 DuckDB 파일 잠금으로 한 번에 하나만 쓴다([ADR 0075](docs/adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+_Avoid_: 스크리너 워커, 스크리너 수집 서버
+
+**스크리너 사본 모드**:
+`vally-server`가 `VALLY_SCREENER_MODE=copy`로 떠서 운영 저장소(`screener.duckdb`)를 열지 않고 `VALLY_SCREENER_COPY_PATH`의 읽기 전용 사본만 60초 감시 루프로 따라 읽는 동작 방식. 링크 연결 자동 갱신, `/api/screener/update`·`/api/screener/cancel`, 실행 중 자동 재조회를 끄고 사본 옆 `screener-copy.status.json`으로 쓰는 쪽 상태만 보인다([ADR 0075](docs/adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+_Avoid_: 읽기 전용 스크리너, 팔로워 모드
+
 ## 알림
 
 **알림**:
@@ -1065,8 +1073,28 @@ _Avoid_: 체결 모델, 필 규칙, 주문 규칙
 _Avoid_: 이상 곡선, 이론 수익, 백테스트 곡선
 
 **감도 지도**:
-**파라미터** 두 개를 가로·세로 축으로 두고 칸마다 그 값으로 돌린 **백테스트**의 성과 지표 하나를 색으로 칠한 격자. 칸을 누르면 코드의 두 파라미터 값이 바뀐다. 넓게 좋은 고원인지 한 칸만 좋은 봉우리인지 보는 데 쓴다.
+**파라미터** 두 개를 가로·세로 축으로 두고 칸마다 그 값으로 돌린 **백테스트**의 **검증 구간** 성과 지표 하나를 색으로 칠한 격자(`POST /api/backtest/sweep`, `segment: "in_sample"`). 칸을 누르면 코드의 두 파라미터 값이 바뀐다. 넓게 좋은 고원인지 한 칸만 좋은 봉우리인지 보는 데 쓰며, **봉인 구간**은 쓰지 않는다.
 _Avoid_: 히트맵(시장 히트맵 페이지와 헷갈린다), 최적화 표, 그리드 서치
+
+**백테스트 스튜디오**:
+`/backtest` **페이지**의 3단 작업대(왼쪽 스튜디오 레일·가운데 전략 코드 편집과 파라미터 독·오른쪽 **전략 판정** 띠와 성과·거래·검증 탭). 2단 포커스 배치에서는 레일을 접는다.
+_Avoid_: 백테스트 대시보드, 에디터 화면
+
+**전략 판정**:
+**백테스트** 결과와 서버 판정(`POST /api/backtest/verdict`)을 바탕으로 전략의 신뢰도를 통과·보류·불가 신호등과 여섯 신호(표본 밖 유지·파라미터 지형·비용 내성·표본 크기·수익 쏠림·하락장 방어)로 요약하는 판단. 관측일의 종목 단계를 가리키는 **판정**과 다르다.
+_Avoid_: 판정(종목 판정과 헷갈린다), 점수, 등급
+
+**검증 구간**:
+**봉인 구간** 기준일(`splitDay`) 앞쪽의 과거 구간(`in_sample`). **파라미터** 조절과 **감도 지도**·둘레 8칸 계산은 이 구간에서만 수행해 봉인 구간 누수를 막는다.
+_Avoid_: 학습 구간, 훈련 구간, IS
+
+**봉인 구간**:
+**전략 코드**의 `holdout(...)`(생략 시 마지막 30% 봉)으로 떼어 둔 뒤쪽 구간(`out_of_sample`). 파라미터 선택과 **감도 지도**에서 제외하고 **전략 판정**의 표본 밖 유지력 확인에만 쓴다. 기준일 전에 진입해 기준일 이후에 청산된 포지션의 손익은 **검증 구간**에 섞지 않는다.
+_Avoid_: 테스트 구간, OOS, 홀드아웃
+
+**최근 진입 후보**:
+시뮬레이션을 돌리지 않고 마지막 봉에서 진입 **신호**가 참이고 `universe(where=)`를 통과한 종목을 `rank` 순으로 최대 50건 추린 읽기 전용 목록(`POST /api/backtest/candidates`). 주문을 내지 않는다.
+_Avoid_: 추천 종목, 매수 신호 목록, 종목 픽
 
 **오프라인 해석기**:
 자주 쓰는 한국어 표현을 규칙으로 읽어 **전략 코드** 줄을 넣고·바꾸고·빼는 브라우저 안 해석기. 네트워크와 LLM 없이 돌고, 못 읽은 부분만 LLM으로 넘긴다([ADR 0063](docs/adr/0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md)).

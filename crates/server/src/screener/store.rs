@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::num::NonZeroU64;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume};
@@ -15,6 +16,7 @@ use crate::kiwoom::wire::{MillionWon, ScreenerListing};
 use crate::shared_data::{MicroLiveRow, daily_micro_dir};
 
 const SCHEMA_VERSION: i32 = 11;
+const PREVIOUS_READ_ONLY_SCHEMA_VERSION: i32 = SCHEMA_VERSION - 1;
 const BEFORE_MINUTE_ADJUSTMENTS: i32 = 10;
 const MINUTE_ADJUSTMENTS: &str = "CREATE TABLE IF NOT EXISTS minute_adjustments (code VARCHAR PRIMARY KEY, cutoff_day DATE NOT NULL);";
 const BEFORE_INDEX_DAILY: i32 = 9;
@@ -198,10 +200,28 @@ pub(super) fn exclusion_mask(kinds: &[ExcludeKind]) -> u16 {
 }
 
 pub struct Store {
-    conn: Mutex<Connection>,
+    path: PathBuf,
+    conn: Mutex<Option<Connection>>,
+    configured: AtomicBool,
     generation: AtomicU64,
     read_only: bool,
     duckdb_threads: usize,
+}
+
+struct ConnGuard<'a>(MutexGuard<'a, Option<Connection>>);
+
+impl Deref for ConnGuard<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.0.as_ref().expect("열린 저장소 연결")
+    }
+}
+
+impl DerefMut for ConnGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.0.as_mut().expect("열린 저장소 연결")
+    }
 }
 
 fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, StoreError> {
@@ -212,8 +232,8 @@ fn connect_read_only(path: &Path, duckdb_threads: usize) -> Result<Connection, S
     let config = Config::default().access_mode(AccessMode::ReadOnly)?.enable_autoload_extension(false)?.threads(threads as i64)?;
     let conn = Connection::open_with_flags(path, config).map_err(|e| StoreError(format!("{}를 읽기 전용 DuckDB로 열 수 없습니다: {e}", path.display())))?;
     match stored_version(&conn)? {
-        Some(SCHEMA_VERSION) => Ok(conn),
-        other => Err(StoreError(format!("{}의 스키마 버전({other:?})이 이 판({SCHEMA_VERSION})과 달라 열지 않습니다", path.display()))),
+        Some(v) if v == SCHEMA_VERSION || v == PREVIOUS_READ_ONLY_SCHEMA_VERSION => Ok(conn),
+        other => Err(StoreError(format!("{}의 스키마 버전({other:?})이 지원하는 판({PREVIOUS_READ_ONLY_SCHEMA_VERSION}..={SCHEMA_VERSION})과 달라 열지 않습니다", path.display()))),
     }
 }
 
@@ -260,7 +280,7 @@ impl Store {
             None if table_count(&conn)? == 0 => create(conn)?,
             None => return Err(StoreError(format!("{}는 스크리너 저장소가 아닌 DuckDB 파일입니다. VALLY_SCREENER_DB_PATH를 다른 경로로 주세요", path.display()))),
         };
-        Ok(Store { conn: Mutex::new(conn), generation: AtomicU64::new(0), read_only: false, duckdb_threads })
+        Ok(Store { path: path.to_path_buf(), conn: Mutex::new(Some(conn)), configured: AtomicBool::new(true), generation: AtomicU64::new(0), read_only: false, duckdb_threads })
     }
 
     pub fn open_read_only(path: &Path) -> Result<Store, StoreError> {
@@ -269,7 +289,25 @@ impl Store {
 
     pub fn open_read_only_with_threads(path: &Path, duckdb_threads: usize) -> Result<Store, StoreError> {
         let duckdb_threads = crate::config::normalize_duckdb_threads(duckdb_threads);
-        Ok(Store { conn: Mutex::new(connect_read_only(path, duckdb_threads)?), generation: AtomicU64::new(0), read_only: true, duckdb_threads })
+        Ok(Store { path: path.to_path_buf(), conn: Mutex::new(Some(connect_read_only(path, duckdb_threads)?)), configured: AtomicBool::new(true), generation: AtomicU64::new(0), read_only: true, duckdb_threads })
+    }
+
+    pub fn pending_read_only(path: PathBuf, duckdb_threads: usize) -> Store {
+        let duckdb_threads = crate::config::normalize_duckdb_threads(duckdb_threads);
+        Store { path, conn: Mutex::new(None), configured: AtomicBool::new(false), generation: AtomicU64::new(0), read_only: true, duckdb_threads }
+    }
+
+    pub fn pending_writer(path: PathBuf, duckdb_threads: usize) -> Store {
+        let duckdb_threads = crate::config::normalize_duckdb_threads(duckdb_threads);
+        Store { path, conn: Mutex::new(None), configured: AtomicBool::new(false), generation: AtomicU64::new(0), read_only: false, duckdb_threads }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn is_configured(&self) -> bool {
+        self.configured.load(Ordering::SeqCst)
     }
 
     pub fn duckdb_threads(&self) -> usize {
@@ -282,8 +320,9 @@ impl Store {
 
     pub fn reopen_read_only(&self, path: &Path) -> Result<(), StoreError> {
         let fresh = connect_read_only(path, self.duckdb_threads)?;
-        let mut conn = self.conn();
-        *conn = fresh;
+        let mut conn = self.conn.lock().expect("스크리너 저장소 잠금");
+        *conn = Some(fresh);
+        self.configured.store(true, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
@@ -299,19 +338,28 @@ impl Store {
         }
         let quoted = staging.to_str().ok_or_else(|| StoreError(format!("{}는 UTF-8 경로가 아닙니다", staging.display())))?.replace('\'', "''");
         {
-            let conn = self.conn();
+            let conn = self.open_conn()?;
             let source: String = conn.query_row("SELECT current_database()", [], |row| row.get(0))?;
             conn.execute_batch(&format!("ATTACH '{quoted}' AS screener_copy; COPY FROM DATABASE \"{}\" TO screener_copy; DETACH screener_copy;", source.replace('"', "\"\"")))?;
         }
         std::fs::rename(&staging, target).map_err(|e| StoreError(format!("{}를 {}로 옮길 수 없습니다: {e}", staging.display(), target.display())))
     }
 
-    fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().expect("스크리너 저장소 잠금")
+    fn open_conn(&self) -> Result<ConnGuard<'_>, StoreError> {
+        let guard = self.conn.lock().expect("스크리너 저장소 잠금");
+        if guard.is_none() {
+            return Err(StoreError("스크리너 저장소가 아직 열리지 않았습니다".into()));
+        }
+        Ok(ConnGuard(guard))
+    }
+
+    #[cfg(test)]
+    fn conn(&self) -> ConnGuard<'_> {
+        self.open_conn().expect("스크리너 저장소 연결")
     }
 
     pub fn generation(&self) -> u64 {
-        let _conn = self.conn();
+        let _conn = self.conn.lock().expect("스크리너 저장소 잠금");
         self.generation.load(Ordering::SeqCst)
     }
 
@@ -320,19 +368,19 @@ impl Store {
     }
 
     pub(super) fn collection_targets(&self) -> Result<(u64, Vec<StockCode>), StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare("SELECT code FROM listed ORDER BY code")?;
         let codes = stmt.query_map([], |row| row.get::<_, String>(0))?.map(|row| stock_code(&row?)).collect::<Result<Vec<_>, _>>()?;
         Ok((self.generation.load(Ordering::SeqCst), codes))
     }
 
     pub(super) fn reader_at_generation(&self) -> Result<(u64, Connection), StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         Ok((self.generation.load(Ordering::SeqCst), conn.try_clone()?))
     }
 
     pub fn summary(&self) -> Result<Summary, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let last_day = conn.query_row("SELECT last_day FROM store_meta", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of);
         let (listed, complete, unconfirmed) = conn.query_row(
             &format!(
@@ -348,7 +396,7 @@ impl Store {
     }
 
     pub fn replace_listing(&self, listing: &[ScreenerListing]) -> Result<(), StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM listed", [])?;
         append_listing(&tx, listing)?;
@@ -361,11 +409,11 @@ impl Store {
     }
 
     pub fn listing_lost(&self) -> Result<bool, StoreError> {
-        Ok(self.conn().query_row(&format!("SELECT {LISTING_LOST}"), [], |row| row.get(0))?)
+        Ok(self.open_conn()?.query_row(&format!("SELECT {LISTING_LOST}"), [], |row| row.get(0))?)
     }
 
     pub fn fill_lost_listing(&self, listing: &[ScreenerListing]) -> Result<Listed, StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         let lost: bool = tx.query_row(&format!("SELECT {LISTING_LOST}"), [], |row| row.get(0))?;
         let listed = match (lost, listing.is_empty()) {
@@ -385,7 +433,7 @@ impl Store {
     }
 
     pub fn tails(&self) -> Result<Vec<Tail>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare(
             "SELECT listed.code, listed.listed_on, last.day, last.close FROM listed
              LEFT JOIN (SELECT code, max(day) AS day, arg_max(close, day) AS close FROM daily GROUP BY code) AS last USING (code)
@@ -404,7 +452,7 @@ impl Store {
     }
 
     pub fn listed_meta(&self) -> Result<Vec<ListedMeta>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let etf_etn_mask = exclusion_mask(&[ExcludeKind::Etf, ExcludeKind::Etn]);
         let mut stmt = conn.prepare("SELECT code, name, market, listed_shares, excludable_as FROM listed ORDER BY code")?;
         let rows = stmt.query_map([], |row| {
@@ -424,7 +472,7 @@ impl Store {
     }
 
     pub fn daily_codes(&self) -> Result<Vec<StockCode>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare("SELECT DISTINCT code FROM daily ORDER BY code")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|row| stock_code(&row?)).collect()
@@ -434,7 +482,7 @@ impl Store {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let Some(latest_day) = anchored_latest_day(&conn)? else {
             return Ok(Vec::new());
         };
@@ -446,7 +494,7 @@ impl Store {
     }
 
     pub fn recent_closes(&self, codes: &[StockCode], count: usize) -> Result<RecentCloses, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let latest_day = anchored_latest_day(&conn)?;
         let mut closes = HashMap::new();
         let Some(latest_day) = latest_day else { return Ok(RecentCloses { latest_day, closes }) };
@@ -488,7 +536,7 @@ impl Store {
     }
 
     pub fn recent_dated_closes(&self, codes: &[StockCode], count: usize) -> Result<RecentDatedCloses, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let latest_day = anchored_latest_day(&conn)?;
         let mut closes = HashMap::new();
         let Some(latest_day) = latest_day else { return Ok(RecentDatedCloses { latest_day, closes }) };
@@ -523,7 +571,7 @@ impl Store {
     }
 
     pub fn bars_from(&self, code: StockCode, from: KstDate) -> Result<Vec<DayBar>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare("SELECT day, open, high, low, close, volume, traded_million_won FROM daily WHERE code = ? AND day >= ? ORDER BY day")?;
         let rows = stmt.query_map(params![code.as_str(), date_value(from)], |row| {
             Ok((row.get::<_, i32>(0)?, [row.get::<_, u64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?], row.get::<_, u64>(5)?, row.get::<_, u64>(6)?))
@@ -537,7 +585,7 @@ impl Store {
     }
 
     pub fn write(&self, writes: &[Write]) -> Result<(), StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         for w in writes {
             let (code, bars) = match w {
@@ -572,11 +620,11 @@ impl Store {
     }
 
     pub fn calendar_last_day(&self) -> Result<Option<KstDate>, StoreError> {
-        Ok(self.conn().query_row("SELECT max(day) FROM calendar", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of))
+        Ok(self.open_conn()?.query_row("SELECT max(day) FROM calendar", [], |row| row.get::<_, Option<i32>>(0))?.map(date_of))
     }
 
     pub fn extend_calendar(&self, days: &[KstDate]) -> Result<(), StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         {
             let mut appender = tx.appender("calendar")?;
@@ -591,7 +639,7 @@ impl Store {
     }
 
     pub fn index_last_day(&self, index_code: &str) -> Result<Option<KstDate>, StoreError> {
-        let day: Option<i32> = self.conn().query_row("SELECT max(day) FROM index_daily WHERE index_code = ?", params![index_code], |row| row.get(0))?;
+        let day: Option<i32> = self.open_conn()?.query_row("SELECT max(day) FROM index_daily WHERE index_code = ?", params![index_code], |row| row.get(0))?;
         Ok(day.map(date_of))
     }
 
@@ -599,7 +647,7 @@ impl Store {
         if days.is_empty() {
             return Ok(());
         }
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         let first = days.iter().map(|(day, _)| *day).min().expect("비어 있지 않다");
         let last = days.iter().map(|(day, _)| *day).max().expect("비어 있지 않다");
@@ -618,14 +666,14 @@ impl Store {
     }
 
     pub fn set_last_day(&self, day: KstDate) -> Result<(), StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         conn.execute("UPDATE store_meta SET last_day = ?", params![date_value(day)])?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn mark_refetch(&self) -> Result<(), StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         let running: bool = tx.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
         if !running {
@@ -637,8 +685,8 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn require_refetch(&self, requests: &[RefetchRequest], expected_generation: Option<u64>) -> Result<bool, StoreError> {
-        let mut conn = self.conn();
+    pub fn require_refetch(&self, requests: &[RefetchRequest], expected_generation: Option<u64>) -> Result<bool, StoreError> {
+        let mut conn = self.open_conn()?;
         if expected_generation.is_some_and(|expected| expected != self.generation.load(Ordering::SeqCst)) {
             return Ok(false);
         }
@@ -663,11 +711,11 @@ impl Store {
         Ok(true)
     }
 
-    pub(super) fn clear_mismatches(&self, codes: &[StockCode], expected_generation: Option<u64>) -> Result<bool, StoreError> {
+    pub fn clear_mismatches(&self, codes: &[StockCode], expected_generation: Option<u64>) -> Result<bool, StoreError> {
         if self.read_only {
             return Ok(false);
         }
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         if expected_generation.is_some_and(|expected| expected != self.generation.load(Ordering::SeqCst)) {
             return Ok(false);
         }
@@ -700,7 +748,7 @@ impl Store {
             }
             _ => None,
         };
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM daily WHERE code = ?", params![code.as_str()])?;
         {
@@ -739,7 +787,7 @@ impl Store {
     }
 
     pub(super) fn finish_refetch_attempt(&self, code: StockCode) -> Result<(), StoreError> {
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM refetch_checks WHERE code = ?", params![code.as_str()])?;
         tx.execute("DELETE FROM refetch_mismatches WHERE code = ?", params![code.as_str()])?;
@@ -749,14 +797,14 @@ impl Store {
     }
 
     pub fn end_full_refetch(&self) -> Result<(), StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         conn.execute("UPDATE store_meta SET full_refetch = false", [])?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub(super) fn refetch_queue(&self, include_mismatches: bool) -> Result<Vec<RefetchTarget>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let sql = if include_mismatches {
             "SELECT code, observed_day, base_centi FROM (
                  SELECT rc.code, rc.observed_day, rc.base_centi FROM refetch_checks AS rc JOIN listed USING (code)
@@ -775,8 +823,8 @@ impl Store {
         .collect()
     }
 
-    pub(super) fn refetch_summary(&self) -> Result<RefetchSummary, StoreError> {
-        let conn = self.conn();
+    pub fn refetch_summary(&self) -> Result<RefetchSummary, StoreError> {
+        let conn = self.open_conn()?;
         let full_refetch: bool = conn.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
         let pending_codes = {
             let mut stmt = conn.prepare("SELECT rc.code FROM refetch_checks AS rc JOIN listed USING (code) ORDER BY rc.code")?;
@@ -788,7 +836,7 @@ impl Store {
     }
 
     pub fn backfill_queue(&self, target: KstDate) -> Result<Vec<StockCode>, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare(
             "SELECT listed.code FROM listed LEFT JOIN history USING (code)
              WHERE NOT coalesce(listed.listed_on > ?, false)
@@ -807,7 +855,7 @@ impl Store {
         let files = list_daily_micro_parquet_files(shared_dir)?;
         let present_dates: HashSet<i32> = files.iter().map(|(date, ..)| *date).collect();
 
-        let mut conn = self.conn();
+        let mut conn = self.open_conn()?;
         let existing = load_daily_micro_files(&conn)?;
         let mut removed: Vec<i32> = existing.keys().copied().filter(|date| !present_dates.contains(date)).collect();
         removed.sort_unstable();
@@ -873,7 +921,7 @@ impl Store {
             return Ok(days_list.iter().map(|&days| (days, HashMap::new())).collect());
         }
         let as_of_date = yyyymmdd(as_of);
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let (ignored_db_dates, changed_parquets) = if self.read_only
             && let Some(dir) = shared_dir
         {
@@ -1025,7 +1073,7 @@ impl Store {
         }
         let from_int = from.map_or(i32::MIN, yyyymmdd);
         let to_int = to.map_or(i32::MAX, yyyymmdd);
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         let mut stmt = conn.prepare(
             "SELECT date, COALESCE(program_net_won, 0), COALESCE(program_share_bps, 0)
              FROM daily_micro
@@ -1047,7 +1095,7 @@ impl Store {
     }
 
     pub fn has_daily_micro_for_symbol(&self, code: StockCode) -> Result<bool, StoreError> {
-        let conn = self.conn();
+        let conn = self.open_conn()?;
         Ok(conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM daily_micro WHERE symbol = ?)",
             params![code.as_str()],
@@ -1264,7 +1312,15 @@ fn upgrade_refetch_metadata_in_tx(tx: &Transaction) -> Result<(), StoreError> {
     Ok(())
 }
 
+fn table_exists(conn: &Connection, name: &str) -> Result<bool, StoreError> {
+    let count: i64 = conn.query_row("SELECT count(*) FROM information_schema.tables WHERE table_name = ?", params![name], |row| row.get(0))?;
+    Ok(count > 0)
+}
+
 pub(super) fn load_minute_cutoffs(conn: &Connection) -> Result<HashMap<StockCode, KstDate>, StoreError> {
+    if !table_exists(conn, "minute_adjustments")? {
+        return Ok(HashMap::new());
+    }
     let mut stmt = conn.prepare("SELECT code, cutoff_day FROM minute_adjustments")?;
     let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)))?;
     let mut map = HashMap::new();
@@ -1776,5 +1832,44 @@ mod read_only_copy_tests {
         reader.reopen_read_only(&copy).unwrap();
         let reopened_threads: i64 = reader.conn().query_row("SELECT CAST(current_setting('threads') AS BIGINT)", [], |row| row.get(0)).unwrap();
         assert_eq!(reopened_threads, 3);
+    }
+
+    #[test]
+    fn previous_schema_version_copy_opens_read_only_and_loads_edition() {
+        let dir = tempfile::tempdir().unwrap();
+        let (operator, code, bar) = filled(&dir.path().join("screener.duckdb"));
+        operator.set_last_day(bar.day).unwrap();
+        operator.conn().execute_batch(&format!("DROP TABLE minute_adjustments; UPDATE store_meta SET schema_version = {PREVIOUS_READ_ONLY_SCHEMA_VERSION}")).unwrap();
+        let copy = dir.path().join("prev-copy.duckdb");
+        operator.export_copy(&copy).unwrap();
+
+        let reader = Store::open_read_only(&copy).unwrap();
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar]);
+        let edition = crate::screener::memory::Edition::load(&reader).unwrap();
+        assert_eq!(edition.last_day(), Some(bar.day));
+
+        operator.conn().execute_batch(&format!("UPDATE store_meta SET schema_version = {}", PREVIOUS_READ_ONLY_SCHEMA_VERSION - 1)).unwrap();
+        let too_old = dir.path().join("older-copy.duckdb");
+        operator.export_copy(&too_old).unwrap();
+        assert!(Store::open_read_only(&too_old).is_err());
+    }
+
+    #[test]
+    fn pending_read_only_store_becomes_configured_when_copy_arrives() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("later-copy.duckdb");
+        let reader = Store::pending_read_only(copy.clone(), 2);
+        assert!(reader.is_read_only());
+        assert!(!reader.is_configured());
+        assert!(reader.summary().is_err());
+        assert!(!copy.exists());
+
+        let (operator, code, bar) = filled(&dir.path().join("screener.duckdb"));
+        operator.export_copy(&copy).unwrap();
+        let before = reader.generation();
+        reader.reopen_read_only(&copy).unwrap();
+        assert!(reader.is_configured());
+        assert!(reader.generation() > before);
+        assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar]);
     }
 }

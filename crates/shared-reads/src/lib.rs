@@ -23,7 +23,7 @@ use server::symbols::{Directory, SymbolDirectory};
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
 pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
 pub const ETF_RELOAD: Duration = Duration::from_secs(30 * 60);
-pub const COPY_WATCH: Duration = Duration::from_secs(60);
+pub use server::screener::follow::COPY_WATCH;
 
 mod query;
 
@@ -192,30 +192,7 @@ impl Reads {
         let settings = SharedDataSettings { dir: config.shared_dir.clone(), poll: config.poll };
         let reads = self.clone();
         if let (Some(screener), Some(path)) = (self.screener.clone(), config.screener_db.clone()) {
-            screener.warm_memory();
-            tasks.push(tokio::spawn(async move {
-                let stamp = |path: &std::path::Path| std::fs::metadata(path).ok().map(|meta| (meta.len(), meta.modified().ok()));
-                let mut seen = stamp(&path);
-                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + COPY_WATCH, COPY_WATCH);
-                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                loop {
-                    tick.tick().await;
-                    let now = stamp(&path);
-                    if now.is_none() || now == seen {
-                        continue;
-                    }
-                    let (reopened, target) = (screener.clone(), path.clone());
-                    match tokio::task::spawn_blocking(move || reopened.reopen_copy(&target)).await {
-                        Ok(Ok(())) => {
-                            seen = now;
-                            tracing::info!("스크리너 저장소 사본이 바뀌어 다시 열었다");
-                            screener.warm_memory();
-                        }
-                        Ok(Err(error)) => tracing::warn!(%error, "바뀐 스크리너 저장소 사본을 다시 열지 못했다"),
-                        Err(error) => tracing::warn!(%error, "스크리너 저장소 사본을 다시 여는 작업이 멈췄다"),
-                    }
-                }
-            }));
+            tasks.push(server::screener::follow::spawn_copy_watcher(screener, path, COPY_WATCH));
         }
         if let Some(market) = &self.market {
             tasks.push(tokio::spawn(reads::keep_bars_fresh(market.bars(), self.clock.clone())));

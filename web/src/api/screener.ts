@@ -41,7 +41,10 @@ export const screenerStatusQuery = (pollWhileUpdatingMs: number) =>
   queryOptions({
     queryKey: STATUS_KEY,
     queryFn: ({ signal }) => getJson<ScreenerStatus>("/api/screener/status", signal),
-    refetchInterval: (query) => (isUpdating(query.state.data) ? pollWhileUpdatingMs : msUntilStatusTurns(Date.now())),
+    refetchInterval: (query) =>
+      isUpdating(query.state.data) || query.state.data?.writer?.state === "updating"
+        ? pollWhileUpdatingMs
+        : msUntilStatusTurns(Date.now()),
     refetchOnWindowFocus: true,
   });
 
