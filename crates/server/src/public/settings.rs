@@ -42,6 +42,7 @@ pub const KEYS: &[&str] = &[
     "VALLY_PUBLIC_ANON_IN_FLIGHT",
     "VALLY_PUBLIC_REQUEST_TIMEOUT_SECS",
     "VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE",
+    "VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE",
     "VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE",
     "VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT",
     "VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS",
@@ -194,6 +195,7 @@ pub struct Limits {
     pub anon_in_flight: usize,
     pub request_timeout: Duration,
     pub screener_account_per_minute: u32,
+    pub pattern_similar_account_per_minute: u32,
     pub screener_live_judges_per_minute: u32,
     pub screener_live_screens_per_account: usize,
     pub screener_status_cache: Duration,
@@ -249,6 +251,7 @@ impl Limits {
             anon_in_flight: r.number("VALLY_PUBLIC_ANON_IN_FLIGHT", 16)?,
             request_timeout: Duration::from_secs(r.number("VALLY_PUBLIC_REQUEST_TIMEOUT_SECS", 60)?),
             screener_account_per_minute: r.number("VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE", 2)?,
+            pattern_similar_account_per_minute: r.number("VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE", 8)?,
             screener_live_judges_per_minute: r.number("VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE", 12)?,
             screener_live_screens_per_account: r.number("VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT", 4)?,
             screener_status_cache: Duration::from_secs(r.number("VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS", 2)?),
@@ -356,6 +359,7 @@ mod tests {
         assert_eq!((l.account_rate, l.account_burst, l.light_cost, l.total_rate, l.total_burst, l.anon_rate, l.anon_burst), (20.0, 100.0, 0.1, 200.0, 400.0, 5.0, 20.0));
         assert_eq!((l.login_per_minute, l.login_per_ip_per_minute, l.max_in_flight, l.account_in_flight, l.anon_in_flight, l.request_timeout), (30, 10, 64, 8, 16, Duration::from_secs(60)));
         assert!(l.client_ip_header.is_none());
+        assert_eq!(l.pattern_similar_account_per_minute, 8);
         assert_eq!((l.screener_account_per_minute, l.screener_live_judges_per_minute, l.screener_live_screens_per_account, l.screener_status_cache), (2, 12, 4, Duration::from_secs(2)));
         assert_eq!(settings.account.0.max_accounts, 100);
     }
@@ -386,6 +390,7 @@ mod tests {
             ("VALLY_PUBLIC_MAX_IN_FLIGHT", "-1"),
             ("VALLY_PUBLIC_REQUEST_TIMEOUT_SECS", "0"),
             ("VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE", "0"),
+            ("VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE", "0"),
             ("VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE", "0"),
             ("VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT", "0"),
             ("VALLY_PUBLIC_ACCOUNT_LIMIT", "0"),

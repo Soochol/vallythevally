@@ -87,6 +87,7 @@ pub struct Reads {
     financials: Option<Arc<Financials>>,
     catalog: CatalogStore,
     screener: Option<Arc<Screener>>,
+    pattern: Arc<server::pattern_run::PatternService>,
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
     quotes: Arc<MarketReads>,
@@ -190,7 +191,7 @@ impl Reads {
         let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -311,6 +312,11 @@ impl Reads {
                     .route("/api/screener/run", post(run_screen).layer(DefaultBodyLimit::disable()))
                     .route("/api/screener/live", post(live_screen).layer(DefaultBodyLimit::disable()))
                     .with_state(screener.clone()),
+            );
+            router = router.merge(
+                Router::new()
+                    .route("/api/patterns/similar", post(similar_patterns).layer(DefaultBodyLimit::disable()))
+                    .with_state(PatternState { screener: screener.clone(), service: self.pattern.clone() }),
             );
         }
         let backtest_vi = Router::new().route("/api/backtest/vi", get(backtest_vi)).with_state(self.collected.clone());
@@ -474,6 +480,19 @@ async fn live_screen(State(screener): State<Arc<Screener>>, body: Body) -> Respo
     };
     match screener.live_shared(&request).await {
         Ok(reply) => Json(reply).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+#[derive(Clone)]
+struct PatternState {
+    screener: Arc<Screener>,
+    service: Arc<server::pattern_run::PatternService>,
+}
+
+async fn similar_patterns(State(state): State<PatternState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    match reads::search_similar_patterns(&state.service, &state.screener, &account.0.to_base64url(), body).await {
+        Ok(found) => found.into_response(),
         Err(failure) => failure.into_response(),
     }
 }

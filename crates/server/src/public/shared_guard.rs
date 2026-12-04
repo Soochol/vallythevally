@@ -33,9 +33,11 @@ impl Cached {
 pub(crate) struct SharedGuard {
     status_cache_secs: i64,
     screener_account_per_minute: u32,
+    pattern_similar_per_minute: u32,
     screener_live_judges_per_minute: u32,
     screener_live_screens_per_account: usize,
     screener_account: PerAccount<MinuteWindow>,
+    pattern_similar_account: PerAccount<MinuteWindow>,
     screener_live_judges: PerAccount<MinuteWindow>,
     screener_live_screens: PerAccount<ActiveScreens>,
     status_cache: Mutex<Option<Cached>>,
@@ -46,9 +48,11 @@ impl SharedGuard {
         SharedGuard {
             status_cache_secs: limits.screener_status_cache.as_secs() as i64,
             screener_account_per_minute: limits.screener_account_per_minute,
+            pattern_similar_per_minute: limits.pattern_similar_account_per_minute,
             screener_live_judges_per_minute: limits.screener_live_judges_per_minute,
             screener_live_screens_per_account: limits.screener_live_screens_per_account,
             screener_account: PerAccount::default(),
+            pattern_similar_account: PerAccount::default(),
             screener_live_judges: PerAccount::default(),
             screener_live_screens: PerAccount::default(),
             status_cache: Mutex::new(None),
@@ -57,6 +61,10 @@ impl SharedGuard {
 
     fn screener_runs(&self, account: &str, now: i64) -> Result<(), i64> {
         self.screener_account.with(account, MinuteWindow::default, |window| window.admit(self.screener_account_per_minute, now))
+    }
+
+    fn pattern_similar(&self, account: &str, now: i64) -> Result<(), i64> {
+        self.pattern_similar_account.with(account, MinuteWindow::default, |window| window.admit(self.pattern_similar_per_minute, now))
     }
 
     fn screener_live_screen(&self, account: &str, screen_hash: u64, now: i64) -> Result<(), i64> {
@@ -188,6 +196,15 @@ pub(super) async fn screener(State(runtime): State<Arc<Runtime>>, request: Reque
         (Method::GET, "/api/screener/status") => screener_status(runtime, request, next).await,
         _ => errors::not_found(),
     }
+}
+
+pub(super) async fn pattern_similar(State(runtime): State<Arc<Runtime>>, request: Request, next: Next) -> Response {
+    let now = runtime.clock.now().unix();
+    let Some(account) = request.extensions().get::<super::Principal>().map(|p| p.key.clone()) else { return errors::signed_out() };
+    if let Err(retry_at) = runtime.guard.pattern_similar(&account, now) {
+        return errors::too_many(now, retry_at);
+    }
+    next.run(request).await
 }
 
 pub(super) async fn financial_reads(request: Request, next: Next) -> Response {

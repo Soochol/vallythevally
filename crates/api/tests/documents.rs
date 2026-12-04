@@ -4,7 +4,7 @@ use common::{Browser, Device, Harness};
 use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId, SignedAccumulateRule};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
 use contract::{Broker, SymbolCode};
-use contract::documents::{MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
+use contract::documents::{MAX_ACCOUNT_DOCUMENTS, MAX_SIMILAR_PATTERNS, DocumentChange, DocumentChanges, DocumentConflict, DocumentKind, StoredDocument};
 use contract::session::ApiErrorBody;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -405,4 +405,53 @@ async fn strategies_are_per_account_documents_that_check_their_shape_and_stop_at
     let removed = alice.send(Method::DELETE, "/v1/documents/strategies/n1", &json!({"readVersion": 1}).to_string()).await;
     assert_eq!(removed.status(), 200);
     written(put(&mut alice, "/v1/documents/strategies/over", 0, strategy("over", 1)).await).await;
+}
+
+#[tokio::test]
+async fn similar_patterns_are_per_account_documents_with_their_own_id_size_and_count_rules() {
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice").await;
+    let mut bob = harness.login("naver", "bob").await;
+    let pattern = json!({"id": "p1", "name": "눌림", "revision": 5});
+
+    let first = written(put(&mut alice, "/v1/documents/similar_patterns/p1", 0, pattern.clone()).await).await;
+    assert_eq!((first.kind, first.version, first.body), (DocumentKind::SimilarPatterns, 1, Some(pattern.clone())));
+    let listed: Vec<StoredDocument> = get(&mut alice, "/v1/documents/similar_patterns").await.json().await.unwrap();
+    assert_eq!(listed.iter().map(|document| document.id.as_str()).collect::<Vec<_>>(), ["p1"]);
+    assert_eq!(error_code(get(&mut bob, "/v1/documents/similar_patterns/p1").await).await, (404, "document_not_found".to_owned()));
+    let none: Vec<StoredDocument> = get(&mut bob, "/v1/documents/similar_patterns").await.json().await.unwrap();
+    assert!(none.is_empty());
+
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/similar_patterns/bad%20id", 0, pattern.clone()).await).await, (400, "invalid_request".to_owned()));
+    let too_big = json!({"memo": "x".repeat(DocumentKind::SimilarPatterns.body_limit())});
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/similar_patterns/big", 0, too_big).await).await.0, 400);
+
+    let removed = alice.send(Method::DELETE, "/v1/documents/similar_patterns/p1", r#"{"readVersion":1}"#).await;
+    assert!(written(removed).await.deleted);
+    let after: Vec<StoredDocument> = get(&mut alice, "/v1/documents/similar_patterns").await.json().await.unwrap();
+    assert!(after.is_empty());
+}
+
+#[tokio::test]
+async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and_freed_slots_reopen() {
+    use api::documents::Mutation;
+    use api::store::{AccountSlot, DocumentOutcome};
+    use contract::session::LoginProvider;
+    let store = common::fresh_store().await;
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "patterns", 0, 10).await.unwrap() else { panic!() };
+    let put_new = |id: String, read_version: i64| {
+        let store = store.clone();
+        async move { store.mutate_document(account, DocumentKind::SimilarPatterns, &id, Mutation::Put { read_version, body: json!({"id": id}) }, 0).await.unwrap() }
+    };
+    for index in 0..MAX_SIMILAR_PATTERNS {
+        assert!(matches!(put_new(format!("p{index}"), 0).await, DocumentOutcome::Written(_)), "{index}");
+    }
+    assert!(matches!(put_new("one-more".to_owned(), 0).await, DocumentOutcome::Invalid(_)));
+    assert!(matches!(put_new("p0".to_owned(), 1).await, DocumentOutcome::Written(_)), "이미 있는 패턴은 고쳐 쓸 수 있다");
+    let freed = store.mutate_document(account, DocumentKind::SimilarPatterns, "p1", Mutation::Delete { read_version: 1 }, 0).await.unwrap();
+    assert!(matches!(freed, DocumentOutcome::Written(_)));
+    assert!(matches!(put_new("one-more".to_owned(), 0).await, DocumentOutcome::Written(_)));
+    assert!(matches!(put_new("p1".to_owned(), 2).await, DocumentOutcome::Invalid(_)), "지운 패턴을 되살리는 것도 상한을 센다");
+    let layout = store.mutate_document(account, DocumentKind::Layouts, "home", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert!(matches!(layout, DocumentOutcome::Written(_)), "다른 종류는 이 상한과 무관하다");
 }

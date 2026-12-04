@@ -761,6 +761,18 @@ fn heatmap_themes_is_a_singleton_document_that_holds_the_largest_theme_set() {
     assert!(kind.body_limit() >= setup::HEATMAP_THEMES_LIMIT, "{} < {}", kind.body_limit(), setup::HEATMAP_THEMES_LIMIT);
 }
 
+#[test]
+fn similar_patterns_are_documents_keyed_by_pattern_id_under_the_setup_limits() {
+    use contract::documents::{DocumentKind, MAX_SIMILAR_PATTERNS};
+    let kind = DocumentKind::SimilarPatterns;
+    assert_eq!(DocumentKind::parse("similar_patterns"), Some(kind));
+    assert_eq!(kind.wire_name(), "similar_patterns");
+    assert!(kind.accepts_id("p-1_A") && !kind.accepts_id("main/x") && !kind.accepts_id("bad id") && !kind.accepts_id("") && !kind.accepts_id(&"a".repeat(65)));
+    assert_eq!(kind.body_limit(), setup::SIMILAR_PATTERN_LIMIT);
+    assert_eq!((kind.max_live_documents(), MAX_SIMILAR_PATTERNS), (Some(setup::MAX_SIMILAR_PATTERNS), setup::MAX_SIMILAR_PATTERNS));
+    assert_eq!(DocumentKind::Layouts.max_live_documents(), None);
+}
+
 fn accumulate_rule(id: &str) -> contract::accumulate::AccumulateRule {
     use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulateRule, AccumulateRuleId};
     AccumulateRule {
@@ -825,7 +837,7 @@ fn strategies_are_documents_keyed_by_a_short_id_with_a_count_cap() {
     assert_eq!(DocumentKind::parse("strategies"), Some(kind));
     assert!(kind.accepts_id("S1_a-b") && !kind.accepts_id("main x") && !kind.accepts_id(&"a".repeat(65)) && !kind.accepts_id(""));
     assert!(kind.body_limit() > 64 * 1024, "코드 64KB와 JSON 겹따옴표를 담는다");
-    assert_eq!((kind.max_live(), DocumentKind::Layouts.max_live()), (Some(MAX_STRATEGIES), None));
+    assert_eq!((kind.max_live_documents(), DocumentKind::Layouts.max_live_documents()), (Some(MAX_STRATEGIES), None));
 }
 
 #[test]

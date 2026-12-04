@@ -58,6 +58,7 @@
 | 설정 | 기본값 | 뜻 |
 |---|---|---|
 | `VALLY_PUBLIC_SCREENER_ACCOUNT_PER_MINUTE` | 2 | 계정당 스크리너 1회 실행(`/api/screener/run`). 넘으면 `429` |
+| `VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE` | 8 | 계정당 유사 패턴 검색(`/api/patterns/similar`). 전 종목 계산이라 따로 센다. 넘으면 `429` |
 | `VALLY_PUBLIC_SCREENER_LIVE_JUDGES_PER_MINUTE` | 12 | 계정당 판정을 일으킨 스크리너 자동 갱신(`/api/screener/live`). 자료 세대가 같아 `unchanged`이거나 다른 요청의 판정 결과를 공유하면 세지 않는다. 넘으면 `429` |
 | `VALLY_PUBLIC_SCREENER_LIVE_SCREENS_PER_ACCOUNT` | 4 | 계정당 최근 60초 안에 자동 갱신할 수 있는 서로 다른 조건식 수. 넘으면 `429` |
 | `VALLY_PUBLIC_SCREENER_STATUS_CACHE_SECS` | 2 | 스크리너 상태 공용 캐시 |

@@ -21,6 +21,12 @@
 - 로그인하지 않은 사용자는 브라우저 `localStorage`를 대체 저장소로 쓰고, 로그인하면 계정으로 한 번에 옮길 수 있다.
 - `DocumentKind`는 닫혀 있고 이전 계정 서버는 모르는 종류를 거절한다. 계정 서버를 먼저 배포하고 커넥터·서버를 뒤에 배포한다. 종류 개수를 고정한 시험은 여덟으로 바뀐다.
 
+## 멀티유저 연결(2026-12-05)
+
+- 검색 `POST /api/patterns/similar`는 공용 읽기(`shared-reads`)에 스크리너 사본과 함께 마운트한다. 소유자는 계정(`ReadAccount`)이라 계정마다 취소 레인이 갈리고, 동시 4건(`CONCURRENT_RUNS`)·인덱스 직렬 생성·5초 한도는 그대로다.
+- 전 종목 계산이라 `api`의 `read_limit.rs`에 읽기 묶음 `PatternSearch`를 따로 둔다. 계정마다 몰아 4건, 분당 8건씩 채우고 넘으면 `429 kiwoom_unavailable`(`rate_limited`, `Retry-After`, `retryAt`)이다. 공개 리스너는 `Bundle::PatternSimilar`와 `VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE`(기본 8)로 같은 한도를 건다.
+- 저장 패턴은 계정 서버 `DocumentKind::SimilarPatterns`(`similar_patterns`)다. id는 레이아웃과 같은 규칙, 본문은 64KB, 살아 있는 문서는 계정당 200개(`MAX_SIMILAR_PATTERNS`)까지다. 지운 문서를 되살릴 때도 센다. 마이그레이션 `0011_similar_patterns.sql`이 `documents_kind_check`를 넓힌다. 웹 공개 모드는 `/api/setup/similar-patterns`를 `/v1/documents/similar_patterns` 어댑터로 잇는다.
+
 ## 버린 안
 
 - **연동 차트를 따라 자동 재검색.** 사례를 보려고 차트를 옮기거나 다른 종목을 잠깐 확인하는 순간 검색 목록과 커서가 사라진다.
