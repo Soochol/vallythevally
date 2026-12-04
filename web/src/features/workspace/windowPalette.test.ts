@@ -16,7 +16,18 @@ describe("windowPalette", () => {
     expect(matchesWindowKind("whale", "ㄱㄹㅊㄱ")).toBe(true);
     expect(matchesWindowKind("tape_matrix", "호가미니")).toBe(true);
     expect(matchesWindowKind("watchlist", "WATCH")).toBe(true);
+    expect(matchesWindowKind("investors", "수급")).toBe(true);
+    expect(matchesWindowKind("investors", "ㅅㄱ")).toBe(true);
+    expect(matchesWindowKind("investors", "외국인")).toBe(true);
+    expect(matchesWindowKind("investors", "ㅇㄱㅇ")).toBe(true);
     expect(matchesWindowKind("chart", "ㅎㄱ")).toBe(false);
+    expect(matchesWindowKind("chart", "수급")).toBe(false);
+  });
+
+  test("별칭 검색으로 일별 투자자 창을 찾는다", () => {
+    expect(filterWindowKindGroups("수급")).toEqual([
+      { family: "flow", label: "수급", kinds: ["investors"] },
+    ]);
   });
 
   test("검색 결과에 맞는 묶음만 남기고 없으면 빈 배열을 돌려준다", () => {

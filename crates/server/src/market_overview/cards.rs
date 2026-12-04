@@ -4,22 +4,30 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::Json;
-use domain::{KstTime, Symbol, SymbolKind};
+use domain::{KstDate, KstTime, Symbol, SymbolKind, TimeOfDay};
 
 use super::dto::*;
-use super::overview_source;
+use super::futures_days::{FuturesDayRecord, ledger_path, read_records};
 use super::samples::{Sample, SampleValue};
-use super::shared;
 use super::session::{observation_day, phase};
+use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost};
-use crate::api::{self, ApiErrorBody, Broker, Market};
+use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, overview_source};
+use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
-use crate::market_source::{GenerationTicket, IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay};
+use crate::market_source::{GenerationTicket, IndexFutures, IndexLevel, MarketIndexSnapshot, OverviewSource, Priority, SectorFlow, SourceError, StreakColumn, StreakRow, StreakSide, TradingDay};
 
 const DEFAULT_PERIOD: MarketOverviewPeriod = MarketOverviewPeriod::Days20;
+const FUTURES_INTRADAY_START: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
+    Some(time) => time,
+    None => unreachable!(),
+};
+const FUTURES_INTRADAY_END: TimeOfDay = match TimeOfDay::hms(15, 45, 0) {
+    Some(time) => time,
+    None => unreachable!(),
+};
 
 pub struct CardEnv<'a> {
     pub source: &'a dyn OverviewSource,
@@ -27,6 +35,7 @@ pub struct CardEnv<'a> {
     pub clock: &'a Clock,
     pub priority: Priority,
     pub book: &'a MarketOverview,
+    pub futures_days: Option<&'a [FuturesDayRecord]>,
 }
 
 pub type StreakFilter<'a> = Result<&'a (dyn Fn(&StreakRow) -> bool + Sync), ApiErrorBody>;
@@ -91,8 +100,27 @@ fn part<T>(result: Result<T, ApiErrorBody>) -> MarketOverviewPart<T> {
     }
 }
 
-fn env_of<'a>(st: &'a AppState, picked: &'a crate::market_source::route::Picked<dyn OverviewSource>) -> CardEnv<'a> {
-    CardEnv { source: picked.source.as_ref(), broker: picked.broker, clock: &st.clock, priority: Priority::Screen, book: &st.market_overview }
+fn env_of<'a>(st: &'a AppState, picked: &'a crate::market_source::route::Picked<dyn OverviewSource>, futures_days: Option<&'a [FuturesDayRecord]>) -> CardEnv<'a> {
+    CardEnv { source: picked.source.as_ref(), broker: picked.broker, clock: &st.clock, priority: Priority::Screen, book: &st.market_overview, futures_days }
+}
+
+fn unsupported_futures_error() -> ApiErrorBody {
+    ApiErrorBody {
+        code: ApiErrorCode::BadRequest,
+        message: "지수선물 수급은 한투 연결과 일별 원장이 준비돼야 볼 수 있습니다".to_owned(),
+        reason: Some(ApiErrorReason::UnsupportedBySource),
+        retry_at: None,
+        manual_action_required: false,
+    }
+}
+
+fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>> {
+    if st.shared_data.is_enabled() {
+        return st.shared_data.futures_days.current();
+    }
+    futures_flow_source(st)?;
+    let root = st.market_overview.futures_days_root()?;
+    read_records(&ledger_path(&root)).ok().flatten().map(|(rows, _)| Arc::new(rows))
 }
 
 pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
@@ -101,7 +129,7 @@ pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(index_card(&env_of(&st, &picked), params.market).await))
+    Ok(Json(index_card(&env_of(&st, &picked, None), params.market).await))
 }
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
@@ -172,7 +200,7 @@ pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Quer
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(sectors_card(&env_of(&st, &picked), params.market).await))
+    Ok(Json(sectors_card(&env_of(&st, &picked, None), params.market).await))
 }
 
 pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSectorsCard {
@@ -206,7 +234,7 @@ pub async fn turnover(State(st): State<Arc<AppState>>, policy: SourcePolicy, Que
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(turnover_card(&env_of(&st, &picked), params.market, params.period).await))
+    Ok(Json(turnover_card(&env_of(&st, &picked, None), params.market, params.period).await))
 }
 
 pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod) -> MarketOverviewTurnoverCard {
@@ -221,14 +249,53 @@ pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(q
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(flow_card(&env_of(&st, &picked), params.market, params.period).await))
+    let loaded_futures = local_futures_days(&st);
+    Ok(Json(flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice)), params.market, params.period).await))
+}
+
+fn build_futures_flow(records: Option<&[FuturesDayRecord]>, trading_dates: Option<&[KstDate]>, period: MarketOverviewPeriod) -> MarketOverviewPart<MarketOverviewFuturesFlow> {
+    let Some(records) = records else {
+        return MarketOverviewPart::Failed { error: unsupported_futures_error() };
+    };
+    let kospi_records: Vec<&FuturesDayRecord> = records.iter().filter(|r| r.index == IndexFutures::Kospi200).collect();
+    let matched: Vec<MarketOverviewFuturesDay> = match trading_dates {
+        Some(dates) => dates
+            .iter()
+            .filter_map(|date| kospi_records.iter().find(|r| r.day.0 == *date))
+            .map(|r| futures_day_dto(r))
+            .collect(),
+        None => {
+            let keep = kospi_records.len().saturating_sub(period.days());
+            kospi_records[keep..].iter().map(|r| futures_day_dto(r)).collect()
+        }
+    };
+    let coverage_days = matched.len() as u32;
+    MarketOverviewPart::Ok { value: MarketOverviewFuturesFlow { index: IndexFutures::Kospi200, days: matched, coverage_days } }
+}
+
+fn futures_day_dto(r: &FuturesDayRecord) -> MarketOverviewFuturesDay {
+    MarketOverviewFuturesDay {
+        date: r.day,
+        individual_eok: r.individual_million_won as f64 / MILLION_WON_PER_EOK,
+        foreign_eok: r.foreign_million_won as f64 / MILLION_WON_PER_EOK,
+        institution_eok: r.institution_million_won as f64 / MILLION_WON_PER_EOK,
+        individual_contracts: r.individual_contracts,
+        foreign_contracts: r.foreign_contracts,
+        institution_contracts: r.institution_contracts,
+    }
 }
 
 pub async fn flow_card(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod) -> MarketOverviewFlowCard {
     let (mut investor_answers, mut program_answers) = (Answers::new(env.broker), Answers::new(env.broker));
     let (investors, program) = tokio::join!(investor_days(env, market, period, &mut investor_answers), program_days(env, market, period, &mut program_answers));
+    let trading_dates: Option<Vec<KstDate>> = match (&investors, &program) {
+        (Ok(rows), _) => Some(rows.iter().map(|r| r.date.0).collect()),
+        (Err(_), Ok(rows)) => Some(rows.iter().map(|r| r.date.0).collect()),
+        (Err(_), Err(_)) => None,
+    };
+    let futures = Some(build_futures_flow(env.futures_days, trading_dates.as_deref(), period));
     let latest = investor_answers.latest.max(program_answers.latest);
-    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env.clock, market), period, investors: part(investors), program: part(program) }
+    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env.clock, market), period, investors: part(investors), program: part(program), futures }
 }
 
 async fn investor_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod, answers: &mut Answers) -> Result<Vec<MarketOverviewInvestorDay>, ApiErrorBody> {
@@ -260,12 +327,46 @@ async fn program_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
 fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint> {
     let mut points: BTreeMap<i64, MarketOverviewIntradayPoint> = BTreeMap::new();
     for sample in samples {
-        let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint { at: api::UnixSeconds(sample.at), individual_eok: None, foreign_eok: None, institution_eok: None, program_eok: None });
+        if let SampleValue::Futures { index, .. } = &sample.value {
+            let time = KstTime::from_unix(sample.at).kst_time_of_day();
+            if *index != IndexFutures::Kospi200 || !(FUTURES_INTRADAY_START..=FUTURES_INTRADAY_END).contains(&time) {
+                continue;
+            }
+        }
+        let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint {
+            at: api::UnixSeconds(sample.at),
+            individual_eok: None,
+            foreign_eok: None,
+            institution_eok: None,
+            program_eok: None,
+            futures_individual_eok: None,
+            futures_foreign_eok: None,
+            futures_institution_eok: None,
+            futures_individual_contracts: None,
+            futures_foreign_contracts: None,
+            futures_institution_contracts: None,
+        });
         match &sample.value {
             SampleValue::Investors { individual_eok, foreign_eok, institution_eok } => {
                 (point.individual_eok, point.foreign_eok, point.institution_eok) = (Some(*individual_eok), Some(*foreign_eok), Some(*institution_eok));
             }
             SampleValue::Program { total_million_won, .. } => point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK),
+            SampleValue::Futures {
+                individual_million_won,
+                foreign_million_won,
+                institution_million_won,
+                individual_contracts,
+                foreign_contracts,
+                institution_contracts,
+                ..
+            } => {
+                point.futures_individual_eok = Some(*individual_million_won as f64 / MILLION_WON_PER_EOK);
+                point.futures_foreign_eok = Some(*foreign_million_won as f64 / MILLION_WON_PER_EOK);
+                point.futures_institution_eok = Some(*institution_million_won as f64 / MILLION_WON_PER_EOK);
+                point.futures_individual_contracts = *individual_contracts;
+                point.futures_foreign_contracts = *foreign_contracts;
+                point.futures_institution_contracts = *institution_contracts;
+            }
         }
     }
     points.into_values().collect()
@@ -343,7 +444,7 @@ pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Quer
         Ok(_) => Ok(&shown),
         Err(error) => Err(error.clone()),
     };
-    Ok(Json(streaks_card(&env_of(&st, &picked), params.market, filter).await))
+    Ok(Json(streaks_card(&env_of(&st, &picked, None), params.market, filter).await))
 }
 
 pub async fn streaks_card(env: &CardEnv<'_>, market: Market, shown: StreakFilter<'_>) -> MarketOverviewStreaksCard {

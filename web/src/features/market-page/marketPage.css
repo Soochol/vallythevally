@@ -174,7 +174,9 @@
 .mk-swatch[data-series="foreign"] { border-top-color: var(--series-2); }
 .mk-swatch[data-series="institution"] { border-top-color: var(--series-4); }
 .mk-swatch[data-series="program"] { border-top-color: var(--series-6); border-top-style: dashed; }
+.mk-swatch[data-futures="true"] { border-top-style: dotted; border-top-width: var(--size-2); }
 .mk-bars { display: flex; flex-direction: column; justify-content: center; flex: 1; gap: var(--size-8); min-height: var(--mk-skeleton-flow-bars); margin: 0; padding: 0; list-style: none; }
+.mk-bars-fut { min-height: 0; flex: none; }
 .mk-bar-row { display: grid; grid-template-columns: var(--size-84) minmax(0, 1fr) var(--size-84); align-items: center; gap: var(--size-8); font-size: var(--fs-s); }
 .mk-bar-label { display: inline-flex; align-items: center; white-space: nowrap; }
 .mk-bar-track { position: relative; height: var(--size-4); background: var(--line); }
@@ -182,11 +184,25 @@
 .mk-bar-track i { position: absolute; top: 0; bottom: 0; }
 .mk-bar-track i[data-side="up"] { background: var(--up); }
 .mk-bar-track i[data-side="down"] { background: var(--down); }
+.mk-bar-track i[data-futures="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 var(--size-3), var(--bg) var(--size-3) var(--size-4)); }
 .mk-bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+.mk-flow-fut { display: flex; flex-direction: column; gap: var(--size-8); padding-top: var(--size-10); border-top: var(--size-1) dashed var(--line); }
+.mk-fut-sync { display: inline-flex; align-items: center; padding: var(--size-1) var(--size-8); border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mk-fut-sync[data-state="sync"] { background: var(--success-soft); color: var(--success); }
+.mk-fut-sync[data-state="split"] { background: var(--warning-soft); color: var(--warning); }
+.mk-fut-sync[data-state="none"] { background: var(--hover); color: var(--text-3); }
+.mk-mini-seg { display: inline-flex; margin-left: auto; border: var(--size-1) solid var(--line); border-radius: var(--r-s); overflow: hidden; }
+.mk-mini-seg button { appearance: none; border: 0; background: transparent; color: var(--text-2); padding: var(--size-2) var(--size-8); font-size: var(--fs-xs); font-weight: 500; cursor: pointer; }
+.mk-mini-seg button + button { border-left: var(--size-1) solid var(--line); }
+.mk-mini-seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.mk-mini-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mk-fut-fold { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--size-4); padding: var(--size-10); border: var(--size-1) dashed var(--line); border-radius: var(--r-m); color: var(--text-3); font-size: var(--fs-s); }
+.mk-fut-link { appearance: none; border: 0; background: transparent; color: var(--text); font-size: var(--fs-s); font-weight: 600; text-decoration: underline; cursor: pointer; padding: 0; }
 .mk-lines { display: grid; flex: 1; grid-template-columns: var(--size-48) minmax(0, 1fr) var(--size-84); grid-template-rows: minmax(var(--size-120), 1fr) auto auto; column-gap: var(--size-6); row-gap: var(--size-4); min-height: var(--mk-skeleton-flow-lines); }
 .mk-lines-yaxis { display: flex; flex-direction: column; justify-content: space-between; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); text-align: right; font-variant-numeric: tabular-nums; }
 .mk-lines-body { position: relative; min-height: var(--size-120); }
 .mk-lines-plot { position: absolute; inset: 0; width: 100%; height: 100%; border: var(--mk-well-line); border-radius: var(--r-m); background: var(--mk-well); }
+.mk-lines-ext { fill: var(--hover); }
 .mk-lines-grid { stroke: var(--line); stroke-width: 1; }
 .mk-lines-zero { stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mk-line { fill: none; stroke-width: 1.5; }
@@ -194,16 +210,19 @@
 .mk-line[data-subject="foreign"] { stroke: var(--series-2); }
 .mk-line[data-subject="institution"] { stroke: var(--series-4); }
 .mk-line[data-subject="program"] { stroke: var(--series-6); stroke-dasharray: 4 3; }
+.mk-line[data-subject="futuresForeign"] { stroke: var(--series-2); stroke-width: 2.4; stroke-dasharray: 1.5 2.5; stroke-linecap: round; }
 .mk-lines-pointer { position: absolute; inset: 0; }
 .mk-lines-cursor { position: absolute; top: 0; bottom: 0; width: var(--size-1); background: var(--crosshair); pointer-events: none; }
 .mk-lines-tip { position: absolute; top: var(--size-4); z-index: 1; display: grid; gap: var(--size-2); padding: var(--size-6) var(--size-8); border: var(--size-1) solid var(--line-strong); border-radius: var(--r-m); background: var(--overlay); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; transform: translateX(var(--size-8)); font-variant-numeric: tabular-nums; }
 .mk-lines-tip[data-side="left"] { transform: translateX(calc(-100% - var(--size-8))); }
+.mk-lines-tip-sep { width: 100%; margin: var(--size-2) 0; border: 0; border-top: var(--size-1) solid var(--line); }
 .mk-lines-ends { position: relative; margin: 0; padding: 0; list-style: none; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .mk-lines-ends li { position: absolute; left: 0; white-space: nowrap; transform: translateY(-50%); }
 .mk-lines-ends li[data-subject="individual"] { color: var(--series-1); }
 .mk-lines-ends li[data-subject="foreign"] { color: var(--series-2); }
 .mk-lines-ends li[data-subject="institution"] { color: var(--series-4); }
 .mk-lines-ends li[data-subject="program"] { color: var(--series-6); }
+.mk-lines-ends li[data-subject="futuresForeign"] { color: var(--series-2); }
 .mk-lines-xaxis { display: flex; grid-column: 2; justify-content: space-between; margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .mk-legend { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: var(--size-10); margin: var(--size-4) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); }
 .mk-map { position: relative; flex: 1 1 auto; width: 100%; min-height: var(--size-460); border-radius: var(--r-m); overflow: hidden; background: var(--mk-well); }
@@ -458,6 +477,10 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
 .mk-dna-track i { position: absolute; top: var(--size-1); bottom: var(--size-1); border-radius: var(--r-s); background: var(--text-3); }
 .mk-dna-track i[data-side="up"] { background: var(--up); }
 .mk-dna-track i[data-side="down"] { background: var(--down); }
+.mk-dna-track i[data-futures="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 var(--size-3), var(--bg) var(--size-3) var(--size-4)); }
+.mk-dna-fut { display: flex; flex-direction: column; gap: var(--size-4); padding-top: var(--size-6); border-top: var(--size-1) dashed var(--line); }
+.mk-dna-fut-head { display: flex; justify-content: space-between; gap: var(--size-4); color: var(--text-3); font-size: var(--fs-xs); }
+.mk-dna-fut-na { padding: var(--size-4) var(--size-6); border-radius: var(--r-s); background-image: repeating-linear-gradient(135deg, transparent 0 var(--size-5), var(--line-subtle) var(--size-5) var(--size-6)); color: var(--text-3); font-size: var(--fs-xs); }
 .mk-dna-val { text-align: right; color: var(--text-2); }
 .mk-dna-samples { margin-top: auto; color: var(--text-3); font-size: var(--fs-xs); }
 .mk-book-wrap { display: flex; flex-direction: column; gap: var(--size-10); flex: 1; min-width: 0; }
@@ -600,6 +623,7 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
   .mk-hist-btn { min-width: var(--touch-min); min-height: var(--touch-min); }
   .mk-attr-row, .mk-book-row, .mk-book-leader-row, .mk-disc-row, .mk-sector-quick-row, .mk-rrg-chip { min-height: var(--touch-min); }
   .mk-rrg-filter-btn, .mk-disc-chip, .mk-leader-chip { height: auto; min-height: var(--touch-min); min-width: var(--touch-min); padding-inline: var(--size-10); }
+  .mk-mini-seg button, .mk-fut-link { min-height: var(--touch-min); min-width: var(--touch-min); }
   .mk-page .btn-sm, .mk-page .ui-chip { height: auto; min-height: var(--touch-min); min-width: var(--touch-min); padding-inline: var(--size-12); }
   .mk-tabs { overflow-x: auto; scrollbar-width: none; gap: var(--size-6); padding-inline: 0; }
   .mk-tabs button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); }

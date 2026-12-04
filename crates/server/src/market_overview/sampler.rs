@@ -5,14 +5,15 @@ use domain::{KstTime, TimeOfDay};
 
 use super::cards::capture_intraday_flow_snapshots;
 use super::derived::capture_derived_snapshots;
-use super::overview_source;
+use super::futures_days::{FuturesDayRecord, ledger_path, record_day};
 use super::pro::capture_pro_snapshots;
 use super::samples::{Sample, SampleValue};
-use super::session::{SAMPLE_INTERVAL_SECS, is_sampling_minute, minute_floor, observation_day};
+use super::session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day};
 use super::snapshot_store::SNAPSHOT_SAVE_INTERVAL_SECS;
+use super::{futures_flow_source, overview_source};
 use crate::api::Market;
 use crate::http::AppState;
-use crate::market_source::{IntradayProgram, InvestorNetEok, OverviewSource, Priority};
+use crate::market_source::{FuturesFlowSource, FuturesNet, IndexFutures, IntradayProgram, InvestorNetEok, OverviewSource, Priority};
 
 const MARKETS: [Market; 2] = [Market::Kospi, Market::Kosdaq];
 const MILLION_WON_PER_EOK: f64 = 100.0;
@@ -64,6 +65,8 @@ async fn run_snapshot_saver(st: Arc<AppState>) {
 }
 
 async fn run(st: Arc<AppState>, dir: PathBuf) {
+    let futures_root = dir.parent().unwrap_or(&dir).to_path_buf();
+    st.market_overview.set_futures_days_root(futures_root.clone());
     st.market_overview.samples.open(dir, st.clock.now()).await;
     loop {
         st.clock.sleep_until(KstTime::from_unix(minute_floor(st.clock.now()).unix() + SAMPLE_INTERVAL_SECS)).await;
@@ -73,13 +76,33 @@ async fn run(st: Arc<AppState>, dir: PathBuf) {
             continue;
         }
         let mark = minute_floor(now);
-        if is_sampling_minute(mark) && overview_source(&st).source.is_open() {
-            tokio::join!(
-                take(&st, Market::Kospi, mark, now, Kind::Investors),
-                take(&st, Market::Kospi, mark, now, Kind::Program),
-                take(&st, Market::Kosdaq, mark, now, Kind::Investors),
-                take(&st, Market::Kosdaq, mark, now, Kind::Program),
-            );
+        let spot_active = is_sampling_minute(mark) && overview_source(&st).source.is_open();
+        let futures_source = futures_flow_source(&st).filter(|source| source.is_open());
+        let futures_active = is_futures_sampling_minute(mark) && futures_source.is_some();
+        tokio::join!(
+            async {
+                if spot_active {
+                    tokio::join!(
+                        take(&st, Market::Kospi, mark, now, Kind::Investors),
+                        take(&st, Market::Kospi, mark, now, Kind::Program),
+                        take(&st, Market::Kosdaq, mark, now, Kind::Investors),
+                        take(&st, Market::Kosdaq, mark, now, Kind::Program),
+                    );
+                }
+            },
+            async {
+                if futures_active && let Some(source) = futures_source.as_deref() {
+                    take_futures(&st, source, mark, now).await;
+                }
+            }
+        );
+        if is_futures_close_confirm_minute(mark)
+            && futures_source.is_some()
+            && let Some(sample) = st.market_overview.samples.latest_futures(now, IndexFutures::Kospi200)
+            && let Some(record) = FuturesDayRecord::from_sample(observation_day(now), &sample)
+            && let Err(e) = record_day(&ledger_path(&futures_root), record)
+        {
+            tracing::error!(error = %e, "지수선물 일별 원장을 쓰지 못했습니다");
         }
     }
 }
@@ -88,6 +111,13 @@ async fn run(st: Arc<AppState>, dir: PathBuf) {
 enum Kind {
     Investors,
     Program,
+}
+
+async fn take_futures(st: &AppState, source: &dyn FuturesFlowSource, mark: KstTime, now: KstTime) {
+    let started = st.market_overview.samples.ticket();
+    if let Some(value) = futures(source, IndexFutures::Kospi200).await {
+        st.market_overview.samples.record(now, Sample { at: mark.unix(), received_at: st.clock.now().unix(), market: Market::Kospi, value }, started).await;
+    }
 }
 
 async fn take(st: &AppState, market: Market, mark: KstTime, now: KstTime, kind: Kind) {
@@ -130,6 +160,33 @@ pub async fn program(source: &dyn OverviewSource, market: Market, now: KstTime) 
         }),
         Err(e) => {
             tracing::warn!(?market, reason = %e, "장중 프로그램 매매 표본을 받지 못했습니다. 이 분의 표본은 비웁니다");
+            None
+        }
+    }
+}
+
+pub async fn futures(source: &dyn FuturesFlowSource, index: IndexFutures) -> Option<SampleValue> {
+    match source.intraday_futures(index, Priority::Background).await {
+        Ok(net) => net.map(
+            |FuturesNet {
+                 individual_million_won,
+                 foreign_million_won,
+                 institution_million_won,
+                 individual_contracts,
+                 foreign_contracts,
+                 institution_contracts,
+             }| SampleValue::Futures {
+                index,
+                individual_million_won,
+                foreign_million_won,
+                institution_million_won,
+                individual_contracts,
+                foreign_contracts,
+                institution_contracts,
+            },
+        ),
+        Err(e) => {
+            tracing::warn!(?index, reason = %e, "장중 지수선물 투자자 표본을 받지 못했습니다. 이 분의 표본은 비웁니다");
             None
         }
     }

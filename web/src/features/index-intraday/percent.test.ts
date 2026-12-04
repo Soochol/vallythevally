@@ -3,7 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Quote } from "../../api/generated/Quote";
 import { kstDay } from "../../lib/kst";
-import { buildIntradaySeries, formatMinuteClock, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
+import { accumulateLiveQuote, buildIntradaySeries, formatMinuteClock, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
 
 const kstSec = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -68,6 +68,40 @@ test("실시간 시세가 같은 분이면 마지막 점을 덮고 다음 분이
   expect(appended.points).toHaveLength(3);
   expect(appended.points.at(-1)!.minute).toBe(9 * 60 + 2);
   expect(appended.lastPct).toBeCloseTo(1.5, 5);
+});
+
+test("여러 분에 걸친 실시간 시세를 누적하면 중간 분 포인트가 보존되고 같은 분은 최신가로 갱신된다", () => {
+  const minutePage = page([
+    bar("2026-12-04T09:00:00", 2650),
+    bar("2026-12-04T10:00:00", 2660),
+  ]);
+  const dailyPage = page([bar("2026-12-03T00:00:00", 2650)]);
+  const quoteAt = (iso: string, price: number): Quote => ({
+    symbol: "IDX:001",
+    price,
+    change: price - 2650,
+    changeRate: ((price - 2650) / 2650) * 100,
+    volume: 1000,
+    t: kstSec(iso),
+    source: "realtime",
+    venue: null,
+  });
+
+  let live = accumulateLiveQuote(undefined, quoteAt("2026-12-04T10:01:05", 2665));
+  live = accumulateLiveQuote(live, quoteAt("2026-12-04T10:01:45", 2670));
+  live = accumulateLiveQuote(live, quoteAt("2026-12-04T10:02:10", 2685));
+  live = accumulateLiveQuote(live, quoteAt("2026-12-04T10:03:30", 2658));
+  live = accumulateLiveQuote(live, quoteAt("2026-12-04T11:30:00", 2675));
+
+  const series = buildIntradaySeries(minutePage, dailyPage, live)!;
+  expect(series.points.map((pt) => [pt.minute, pt.close])).toEqual([
+    [9 * 60, 2650],
+    [10 * 60, 2660],
+    [10 * 60 + 1, 2670],
+    [10 * 60 + 2, 2685],
+    [10 * 60 + 3, 2658],
+    [11 * 60 + 30, 2675],
+  ]);
 });
 
 test("관측일 경계는 한국 시각 07:45를 기준으로 날이 바뀐다", () => {

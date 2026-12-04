@@ -4,6 +4,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, typ
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 
 test.use({ clockStart: "20261109100000" });
@@ -41,7 +42,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
   await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   expect(scenario.requests.map(pathOf)).toContain("/api/bars");
-  await expect(page.getByTestId("public-unavailable")).toHaveCount(0);
+  await expect(page.getByTestId("key-gate")).toHaveCount(0);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
@@ -107,7 +108,7 @@ function marketWindowsLayout(scenario: Scenario) {
   });
 }
 
-test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 주문 창만 잠긴다", async ({ page, scenario }) => {
+test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 주문 창은 키 안내 카드를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   let bid = 70_000;
   scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
@@ -121,9 +122,9 @@ test("차트·호가·체결 창은 /api/ws 없이 REST를 되풀이해 읽고 �
   await page.goto("/");
 
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByTestId("public-unavailable")).toHaveCount(1);
-  await expect(page.getByTestId("public-unavailable")).toContainText("주문·계좌 연결은 준비 중입니다");
-  await expect(page.getByTestId("public-unavailable")).toContainText("고래");
+  await expect(page.getByTestId("key-gate")).toHaveCount(1);
+  await expect(page.getByTestId("key-gate")).toContainText("주문하려면 증권사 키를 연결하세요");
+  await expect(page.getByTestId("key-gate").getByRole("button", { name: "키 연결하기" })).toBeVisible();
   await expect(page.getByTestId("book-window")).toContainText("70,000");
   await expect(page.getByTestId("trade-row")).toHaveCount(1);
 
@@ -175,27 +176,14 @@ test("모으기 규칙은 기기 키로 서명해 accumulate_rules 문서에 두
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법사가 자동으로 열리고 출구 IP·금고 키 저장·보관·연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   const gateway = await SyntheticGateway.install(context, appOrigin);
-  await context.addInitScript((gwUrl: string) => {
+  await showGatewayMeta(context, `wss://${new URL(GATEWAY_ORIGIN).host}/v1/gateway`);
+  await context.addInitScript(() => {
     sessionStorage.setItem("vv.login-started", "1");
-    const add = () => {
-      if (!document.head) return false;
-      if (!document.querySelector('meta[name="tikk-gw"]')) {
-        const meta = document.createElement("meta");
-        meta.name = "tikk-gw";
-        meta.content = gwUrl;
-        document.head.append(meta);
-      }
-      return true;
-    };
-    if (!add()) {
-      const observer = new MutationObserver(() => { if (add()) observer.disconnect(); });
-      observer.observe(document, { childList: true, subtree: true });
-    }
-  }, `wss://${new URL(GATEWAY_ORIGIN).host}/v1/gateway`);
+  });
 
   await context.route(`${GATEWAY_ORIGIN}/v1/gateway-egress`, (route) =>
     route.fulfill({
@@ -207,7 +195,15 @@ test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법�
   );
 
   await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
+  await expect(dlg).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
+  await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
   await expect(dlg).toContainText("203.0.113.24");
@@ -237,6 +233,94 @@ test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법�
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
+  listenerOnlyForbidden(scenario);
+});
+
+test("주문 창과 매매 복기의 키 안내 카드에서 마법사를 열어 4단계 연결 테스트까지 마칠 수 있다", async ({ page, context, scenario }) => {
+  const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
+  scenario.publicMode.enable(SESSION);
+  marketWindowsLayout(scenario);
+  scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
+    body: { symbol: "005930", asks: [{ price: 70_100, quantity: 10 }], bids: [{ price: 70_000, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+  }));
+  scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } }));
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+  const gateway = await SyntheticGateway.install(context, appOrigin);
+  await showGatewayMeta(context, `wss://${new URL(GATEWAY_ORIGIN).host}/v1/gateway`);
+
+  await context.route(`${GATEWAY_ORIGIN}/v1/gateway-egress`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ips: ["203.0.113.24"], assignment: "register_all" }),
+      headers: { "access-control-allow-origin": appOrigin, vary: "Origin" },
+    }),
+  );
+
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/journal");
+  const journalGate = page.getByTestId("journal-page").getByTestId("key-gate");
+  await expect(journalGate).toContainText("체결 이력은 증권사 키를 연결하면 보입니다");
+  await expect(journalGate.getByRole("button", { name: "키 연결하기" })).toBeVisible();
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const orderGate = page.getByTestId("key-gate");
+  await expect(orderGate).toContainText("주문하려면 증권사 키를 연결하세요");
+  await orderGate.getByRole("button", { name: "키 연결하기" }).click();
+
+  const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
+  await dlg.getByRole("button", { name: "다음" }).click();
+
+  const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
+  await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-02");
+  await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-02");
+  await frame.getByRole("button", { name: "키 저장" }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
+
+  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  expect(gateway.received).toHaveLength(1);
+  await dlg.getByRole("button", { name: "완료" }).click();
+  await expect(dlg).toHaveCount(0);
+  listenerOnlyForbidden(scenario);
+});
+
+test("게이트웨이 연결이 열리면 공개 모드 주문 창 본체가 열리고 계좌를 게이트웨이로 읽으며 연결이 끊기면 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
+  const gateway = await FakeGateway.start();
+  gateway.orderSwitch = false;
+  try {
+    scenario.publicMode.enable(SESSION);
+    await showGatewayMeta(context, gateway.url);
+    await gateway.routeApi(context);
+    marketWindowsLayout(scenario);
+    scenario.on((url) => url.pathname === "/api/symbols/005930/order-book", () => ({
+      body: { symbol: "005930", asks: [{ price: 70_100, quantity: 10 }], bids: [{ price: 70_000, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null },
+    }));
+    scenario.on((url) => url.pathname === "/api/symbols/005930/trades", () => ({ body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } }));
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", { body: { symbol: "005930", upperLimit: null, lowerLimit: null } });
+
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.goto("/");
+
+    const orderWindow = page.getByTestId("order-window");
+    await expect(orderWindow).toBeVisible();
+    await expect(page.getByTestId("key-gate")).toHaveCount(0);
+    await expect.poll(() => gateway.calls("accounts").length).toBeGreaterThan(0);
+    await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
+    listenerOnlyForbidden(scenario);
+
+    await gateway.close();
+    await expect(page.getByTestId("key-gate")).toHaveCount(1);
+    await expect(page.getByTestId("order-window")).toHaveCount(0);
+    listenerOnlyForbidden(scenario);
+  } finally {
+    await gateway.close();
+  }
 });
 
 test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {

@@ -889,3 +889,41 @@ async fn kis_index_chart_calendar_stops_when_more_is_true_without_progress_or_em
         assert!(calls <= 4, "empty_followup={empty_followup} calls={calls}");
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn kospi200_index_bars_request_kis_code_2001_for_minute_and_daily() {
+    let day = friday_morning().kst_date();
+    let rig = rig_at(friday_morning(), synthetic_master(), move |sent| {
+        assert_eq!(sent.get("FID_COND_MRKT_DIV_CODE"), "U");
+        assert_eq!(sent.get("FID_INPUT_ISCD"), "2001");
+        if sent.path == KisApiId::IndexChart.path() {
+            let row = |date: &str, close: &str| format!(r#"{{"stck_bsop_date":"{date}","bstp_nmix_prpr":"{close}","bstp_nmix_oprc":"{close}","bstp_nmix_hgpr":"{close}","bstp_nmix_lwpr":"{close}","acml_vol":"500"}}"#);
+            return ok_more(format!(r#"{{"rt_cd":"0","output2":[{},{}]}}"#, row("20261120", "355.40"), row("20261119", "352.10")), false);
+        }
+        let row = |m: u32, close: &str| format!(r#"{{"stck_bsop_date":"{}","stck_cntg_hour":"09{m:02}00","bstp_nmix_prpr":"{close}","bstp_nmix_oprc":"{close}","bstp_nmix_hgpr":"{close}","bstp_nmix_lwpr":"{close}","cntg_vol":"10"}}"#, day.yyyymmdd());
+        ok_more(format!(r#"{{"rt_cd":"0","output2":[{},{}]}}"#, row(1, "355.40"), row(0, "354.80")), false)
+    });
+    let symbols = ready_directory(&rig.market).await;
+    let market = Arc::try_unwrap(rig.market).ok().expect("한 곳에서만 쓴다");
+    let transport = rig.transport.clone();
+    let service = BarService::new(market, symbols, rig.clock.clone());
+
+    let minute_key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::M1 };
+    let minute_page = service.page(minute_key, None, 100).await.unwrap();
+    assert_eq!(minute_page.bars.len(), 2);
+    assert_eq!(minute_page.bars[0].ohlcv.close().centi(), 35_480);
+    assert_eq!(minute_page.bars[1].ohlcv.close().centi(), 35_540);
+
+    let daily_key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI200), period: Period::Day };
+    let daily_page = service.page(daily_key, None, 10).await.unwrap();
+    assert_eq!(daily_page.bars.len(), 1);
+    assert_eq!(daily_page.bars[0].ohlcv.close().centi(), 35_210);
+    assert_eq!(daily_page.current.as_ref().unwrap().ohlcv.close().centi(), 35_540);
+
+    let minute_sent = transport.sent_to(KisApiId::IndexMinuteChart);
+    assert_eq!(minute_sent.len(), 1);
+    assert_eq!(minute_sent[0].get("FID_INPUT_ISCD"), "2001");
+    let daily_sent = transport.sent_to(KisApiId::IndexChart);
+    assert_eq!(daily_sent.len(), 1);
+    assert_eq!(daily_sent[0].get("FID_INPUT_ISCD"), "2001");
+}

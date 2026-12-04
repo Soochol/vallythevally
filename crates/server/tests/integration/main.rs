@@ -52,6 +52,7 @@ mod kiwoom_keys;
 mod kiwoom_link;
 mod kiwoom_themes;
 mod kiwoom_transport;
+mod market_disclosures;
 mod market_overview;
 mod market_overview_derived;
 mod market_overview_events;

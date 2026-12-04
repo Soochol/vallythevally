@@ -34,7 +34,7 @@ use crate::http::PublicRoute;
 use crate::http::{ApiFailure, AppState, Lookup};
 use crate::kiwoom::api::ApiId;
 use crate::market_source::{KiwoomHandle, Priority, SourceFailure};
-use crate::shared_data::{DailyMicroLive, MicroLiveCache, daily_micro_dir_fingerprint, kst_date_yyyymmdd};
+use crate::shared_data::{DailyMicroLive, MicroLiveCache, MicroLiveVersion, daily_micro_dir_fingerprint, kst_date_yyyymmdd};
 use crate::symbols::SymbolDirectory;
 use crate::setup_documents::parse_stored_screen;
 use crate::user_routes::read_json;
@@ -53,6 +53,13 @@ use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
 use store::{Listed, RefetchMismatchRecord, Store, StoreError};
 use update::UpdateKind;
+
+fn effective_micro_keys(uses_micro: bool, micro_live: Option<&Arc<DailyMicroLive>>, daily_micro_stamp: u64) -> (Option<MicroLiveVersion>, u64) {
+    if !uses_micro {
+        return (None, 0);
+    }
+    (micro_live.map(|live| live.version), daily_micro_stamp)
+}
 
 const CALENDAR_DAYS: usize = 10;
 const CALENDAR_FRESH_SECS: i64 = 5 * 60;
@@ -1027,11 +1034,13 @@ impl Screener {
         }
         let (minute_ctx, minute_key) = self.build_minute_basis(&screen, shared, now, observation, need_day).await?;
         let basis = CollectionBasis { generation, update_epoch };
-        let micro_live_version = micro_live.as_ref().map(|live| live.version);
-        let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, daily_micro_stamp);
+        let uses_micro = !screen.micros.is_empty();
+        let (micro_live_version, effective_daily_micro_stamp) = effective_micro_keys(uses_micro, micro_live.as_ref(), daily_micro_stamp);
+        let version = DataVersion::for_shared(basis, now.kst_date(), observation, snapshot.id(), minute_key, micro_live_version, effective_daily_micro_stamp);
         let result_key = ResultKey::new(keys.full, version.clone());
         let slot = shared.slot(result_key.clone());
         let mut judged_here = false;
+        let slot_micro_live = uses_micro.then(|| micro_live.clone()).flatten();
         let result = slot
             .get_or_try_init(|| async {
                 judged_here = true;
@@ -1041,7 +1050,7 @@ impl Screener {
                         &snapshot,
                         keys.bar,
                         &version,
-                        SharedJudging { screen, edition: edition.clone(), calendar, need_day, now, basis, from_shared_data_only, minute: minute_ctx, micro_live },
+                        SharedJudging { screen, edition: edition.clone(), calendar, need_day, now, basis, from_shared_data_only, minute: minute_ctx, micro_live: slot_micro_live },
                     )
                     .await?;
                 let shared_result = SharedResult::new(judged);
@@ -1050,7 +1059,10 @@ impl Screener {
             })
             .await?;
         shared.count(judged_here);
-        Ok(ScreenerResult::clone(&result.result))
+        if uses_micro {
+            return Ok(ScreenerResult::clone(&result.result));
+        }
+        self.overlay_micro_if_needed(result.result.clone(), &edition, now, basis, micro_live).await
     }
 
     async fn live_screen(
@@ -1117,8 +1129,7 @@ impl Screener {
         }
         let (minute_ctx, minute_key) = self.build_minute_basis(&screen, shared, now, observation, need_day).await?;
         let uses_micro = !screen.micros.is_empty();
-        let micro_live_version = uses_micro.then(|| micro_live.as_ref().map(|live| live.version)).flatten();
-        let effective_daily_micro_stamp = if uses_micro { daily_micro_stamp } else { 0 };
+        let (micro_live_version, effective_daily_micro_stamp) = effective_micro_keys(uses_micro, micro_live.as_ref(), daily_micro_stamp);
         let (cadence, next_check_at) = live::schedule_shared(observation, now, snapshot.id(), micro_live_version, uses_micro, minute_ctx.as_ref(), screen.has_calendar_lines());
         let hint_basis = CollectionBasis { generation: self.generation_hint(), update_epoch };
         let hint_version = DataVersion::for_shared(
@@ -1156,6 +1167,7 @@ impl Screener {
         let result_key = ResultKey::new(keys.full, version.clone());
         let slot = shared.slot(result_key.clone());
         let mut judged_here = false;
+        let slot_micro_live = uses_micro.then(|| micro_live.clone()).flatten();
         let shared_result = slot
             .get_or_try_init(|| async {
                 if let Some(ref admit) = guard
@@ -1171,7 +1183,7 @@ impl Screener {
                         &snapshot,
                         keys.bar,
                         &version,
-                        SharedJudging { screen, edition: edition.clone(), calendar, need_day, now, basis, from_shared_data_only, minute: minute_ctx, micro_live },
+                        SharedJudging { screen, edition: edition.clone(), calendar, need_day, now, basis, from_shared_data_only, minute: minute_ctx, micro_live: slot_micro_live },
                     )
                     .await?;
                 let wrapped = SharedResult::new(judged);
@@ -1183,8 +1195,15 @@ impl Screener {
         if let Some(ref admit) = guard {
             admit.record(if judged_here { LiveOutcomeKind::Judged } else { LiveOutcomeKind::Shared });
         }
-        let token = live::format_token(data_fp, shared_result.rows_hash);
-        let result = parsed_known.is_none_or(|parsed| parsed.rows != shared_result.rows_hash).then(|| ScreenerResult::clone(&shared_result.result));
+        if uses_micro {
+            let token = live::format_token(data_fp, shared_result.rows_hash);
+            let result = parsed_known.is_none_or(|parsed| parsed.rows != shared_result.rows_hash).then(|| ScreenerResult::clone(&shared_result.result));
+            return Ok(ScreenerLive { token, cadence, next_check_at, result });
+        }
+        let overlaid = self.overlay_micro_if_needed(shared_result.result.clone(), &edition, now, basis, micro_live).await?;
+        let rows_hash = live::rows_fingerprint(&overlaid);
+        let token = live::format_token(data_fp, rows_hash);
+        let result = parsed_known.is_none_or(|parsed| parsed.rows != rows_hash).then_some(overlaid);
         Ok(ScreenerLive { token, cadence, next_check_at, result })
     }
 
@@ -1240,6 +1259,23 @@ impl Screener {
         let token = live::format_token(version.fingerprint(), rows_hash);
         let result = parsed_known.is_none_or(|parsed| parsed.rows != rows_hash).then_some(judged);
         Ok(ScreenerLive { token, cadence, next_check_at, result })
+    }
+
+    async fn overlay_micro_if_needed(
+        self: &Arc<Self>,
+        base: Arc<ScreenerResult>,
+        edition: &Edition,
+        now: KstTime,
+        basis: CollectionBasis,
+        micro_live: Option<Arc<DailyMicroLive>>,
+    ) -> Result<ScreenerResult, ApiFailure> {
+        let has_live = micro_live
+            .as_deref()
+            .is_some_and(|live| base.as_of.0 == now.kst_date() && live.version.date == kst_date_yyyymmdd(base.as_of.0));
+        if base.rows.is_empty() || (!edition.has_daily_micro() && self.daily_micro_dir.get().is_none() && !has_live) {
+            return Ok(ScreenerResult::clone(&base));
+        }
+        self.filter_micro_stage(MicroFiltering { base, micros: Vec::new(), now, basis, micro_live }).await
     }
 
     async fn filter_micro_stage(self: &Arc<Self>, filtering: MicroFiltering) -> Result<ScreenerResult, ApiFailure> {

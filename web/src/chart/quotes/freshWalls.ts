@@ -112,16 +112,17 @@ export class FreshWallBook {
 
   constructor(private readonly maxDates = FRESH_WALL_MAX_CACHED_DATES) {}
 
-  replaceDay(date: string, spans: readonly FreshWallSpan[], keepDates?: ReadonlySet<string>): void {
+  replaceDay(date: string, spans: readonly FreshWallSpan[], keepDates?: ReadonlySet<string>): string[] {
     const fetched = spans.map((span) => bandOf(span.wall, span.endedMs, span.points));
     const liveOnly = (this.byDate.get(date) ?? []).filter((band) => !fetched.some((other) => sameWall(band, other)));
     this.byDate.delete(date);
     this.byDate.set(date, [...fetched, ...liveOnly]);
-    this.prune(keepDates);
+    const evicted = this.prune(keepDates);
     this.sorted = null;
+    return evicted;
   }
 
-  applyChange(change: FreshWallChange, keepDates?: ReadonlySet<string>): void {
+  applyChange(change: FreshWallChange, keepDates?: ReadonlySet<string>): string[] {
     const date = kstYyyymmdd(change.wall.bornMs);
     const list = this.byDate.get(date) ?? [];
     const index = list.findIndex((band) => sameWall(band, change.wall));
@@ -138,8 +139,9 @@ export class FreshWallBook {
     else list.push(next);
     this.byDate.delete(date);
     this.byDate.set(date, list);
-    this.prune(keepDates);
+    const evicted = this.prune(keepDates);
     this.sorted = null;
+    return evicted;
   }
 
   touchDates(dates: readonly string[]): void {

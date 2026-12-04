@@ -46,6 +46,29 @@
 - 같은 실행 주체(공개 리스너는 계정, 운영자 리스너는 `session`, 없으면 운영자 하나)의 새 요청은 이전 실행을 멈추고 그 뒤에 돈다. 연결이 끊긴 요청도 멈춘다. 멈춘 실행과 한도로 멈춘 실행은 캐시에 넣지 않는다.
 - 실행 한 건의 시간 한도는 10초다. 넘으면 그 실행만 멈춘다.
 
+## 판정 `POST /api/backtest/verdict`
+
+전략의 표본 밖 유지력, 비용 2배 내성, 파라미터 둘레 지형을 한 번에 낸다.
+
+- 요청: `BacktestRequest`(`source`, `params`, `session`). 실행 자리·시간 한도(10초)·멈춤 규칙·공개 리스너 관문은 `/api/backtest/run`과 같다. 코드 오류·분봉 전략·구간 분할 불가(`holdout` 기준일이 기간 밖이거나 봉이 2개 미만)는 400 `bad_request`다.
+- 응답 `BacktestVerdict`:
+  - `splitDay`: 봉인 구간이 시작하는 날짜(`YYYY-MM-DD`). 코드의 `holdout(pct)` 또는 `holdout(from="YYYY-MM-DD")`를 따르며, 생략하면 마지막 30%(봉 수 기준)를 쓴다.
+  - `inSample`, `outOfSample`: 같은 `Simulation`을 `splitDay` 앞·뒤로 잘라 추가 시뮬레이션 없이 낸 `BacktestMetrics`.
+  - `stressed`: 같은 신호를 재사용해 수수료와 슬리피지를 2배로 올려 한 번 더 시뮬레이션한 `BacktestMetrics`.
+  - `neighbors`: 앞의 `param` 한두 개의 현재 값 둘레 칸(`dx`, `dy` ∈ `{-1, 0, 1}`, `(0, 0)` 제외, 최대 8칸)을 `SWEEP_BATCH = 4` 묶음으로 돌려 낸 검증 구간(`inSample`) 지표 배열(`BacktestNeighbor { dx, dy, inSample }`).
+- 최근 실행 캐시에 신호와 시뮬레이션을 함께 두어(최대 2건) `/run` 직후 `/verdict`가 신호를 재사용한다. 판정 결과 자체도 `(정규 표현 SHA-256, 세대)`로 64건까지 캐시한다.
+
+## 오늘 후보 `POST /api/backtest/candidates`
+
+시뮬레이션을 돌리지 않고 신호만 계산해, 마지막 봉에서 진입 신호가 참이고 `universe(where=)`를 지난 종목을 `rank` 내림차순(동점은 종목코드 오름차순)으로 최대 50건 낸다.
+
+- 요청: `BacktestRequest`(`source`, `params`, `session`). 코드 오류·분봉 전략은 400 `bad_request`이고, 공개 리스너 관문·실행 자리·시간 한도(10초)는 `/api/backtest/run`과 같다.
+- 응답 `BacktestCandidates`:
+  - `day`: 마지막 봉의 날짜(`YYYY-MM-DD`, 판에 해당 주기 봉이 없으면 `null`).
+  - `generation`: 계산에 쓴 스크리너 저장소 세대.
+  - `candidates`: `BacktestCandidate[]`(`code`, `name`, `rank`). `rank`를 쓰지 않았거나 그 봉 값이 유한수가 아니면 `null`이다.
+- 최근 실행 캐시에 같은 `(정규 표현 SHA-256, 세대)`의 신호가 있으면 재계산 없이 추출한다. 후보 결과도 64건까지 캐시한다.
+
 ## 타점 `POST /api/backtest/trace`
 
 거래 내역의 한 줄을 누르면 화면이 그 종목의 봉과 `plot` 계열을 받아 타점 차트를 그린다.
@@ -128,7 +151,7 @@
 
 `param` 한두 개의 값을 격자로 바꿔 가며 같은 코드를 돌리고 칸마다 지표를 흘려 보낸다. `crates/server/src/backtest_sweep.rs`가 맡는다.
 
-- 본문: `SweepRequest { source, x, y?, session? }`. `x`, `y`는 `param`의 순번이다. 둘이 같거나 코드에 없으면 400이다. 코드 오류도 400이다.
+- 본문: `SweepRequest { source, x, y?, session?, segment? }`. `x`, `y`는 `param`의 순번이다. 둘이 같거나 코드에 없으면 400이다. 코드 오류도 400이다. `segment`는 `"all"`(기본) 또는 `"in_sample"`이다. `"in_sample"`이면 코드의 `holdout(...)`(생략 시 기본 30%)으로 나눈 검증 구간 지표만 계산한다.
 - 축 값
   - `step`이 있으면 그 간격, 없으면 최소~최대를 11칸으로 나눈다. 정수 `param`은 정수만 쓴다.
   - 한 축이 15칸을 넘으면 양 끝을 포함해 고르게 15칸을 고른다. 칸은 최대 225개다.
@@ -142,7 +165,7 @@
   - `param`이 바뀌면 그 `param`에 달린 식만 다시 계산하고 나머지 식은 다시 쓴다(`Plan::dependents`, `Strategy::sweep_signals`).
   - 종목은 병렬로 나눠 계산하고, 칸마다 시뮬레이션도 병렬이다.
   - 횡단면 순위(`rank_top`·`rank_pct`)가 든 코드는 칸마다 순위를 다시 내야 하므로 칸마다 전체 실행으로 돌린다.
-- 칸의 지표는 같은 값으로 `/api/backtest/run`을 돌린 지표와 같다(`backtest_sweep::tests::every_sweep_cell_equals_a_single_run_with_the_same_values`).
+- 칸의 지표는 `segment: "all"`일 때 같은 값으로 `/api/backtest/run`을 돌린 지표와 같고(`backtest_sweep::tests::every_sweep_cell_equals_a_single_run_with_the_same_values`), `segment: "in_sample"`일 때 `/api/backtest/verdict`의 `inSample`과 같다(`backtest_sweep::tests::in_sample_sweep_cell_equals_verdict_in_sample`).
 - 실행 자리: 묶음마다 백테스트 실행 자리(동시 2)를 얻고 돌려준다. 그래서 긴 스윕도 단일 실행을 오래 막지 않는다.
 - 멈춤
   - 연결이 끊기거나(화면의 "취소"), 같은 실행 주체의 새 스윕이 오면 멈춘다. 이때 지금 묶음 안에서도 종목 사이·시뮬레이션 봉 사이에서 멈추고, 남은 칸은 계산하지 않는다.

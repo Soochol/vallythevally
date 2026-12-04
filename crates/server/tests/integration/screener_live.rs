@@ -988,3 +988,263 @@ async fn live_minute_quote_screen_waits_for_watermark_and_leaves_non_quote_scree
     assert_eq!(q2_body["result"]["rows"][0]["symbol"], "005930");
     assert_eq!(q2_body["result"]["minuteBasis"]["quoteWatermark"], json!(friday(10, 4, 0)));
 }
+
+#[tokio::test]
+async fn late_arriving_quote_cell_in_same_confirmed_minute_does_not_reuse_stale_result_key() {
+    let site = LiveSite::start("20261106100115", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let day = KstDate::new(2026, 11, 6).unwrap();
+    let date = day.yyyymmdd();
+    let t0 = friday(10, 1, 15);
+    site.write_krx_snapshot(t0, t0, 10_500).await;
+
+    let samsung = StockCode::parse("005930").unwrap();
+    let hynix = StockCode::parse("000660").unwrap();
+    let bar_1m = |symbol: &str, minute: u16, close: f64| MinuteBar {
+        symbol: symbol.to_owned(),
+        instrument: MinuteInstrument::Stock,
+        venue: Some(MinuteVenue::Krx),
+        minute,
+        open: close - 500.0,
+        high: close + 100.0,
+        low: close - 600.0,
+        close,
+        volume: 100,
+        value: (close as i64) * 100,
+        trades: 1,
+        first_sec: u32::from(minute) * 60,
+        last_sec: u32::from(minute) * 60 + 50,
+    };
+    let mut s_bars = BTreeMap::new();
+    s_bars.insert(600, bar_1m("005930", 600, 10_500.0));
+    let mut h_bars = BTreeMap::new();
+    h_bars.insert(600, bar_1m("000660", 600, 10_500.0));
+    site.state.shared_data.minutes.publish_krx_bars(day, [(samsung, s_bars), (hynix, h_bars)]);
+
+    let mut qwriter = server::shared_data::LiveQuoteCellWriter::open(&site.shared, &date, "k1", t0).unwrap();
+    qwriter
+        .append_cell(
+            "005930",
+            600,
+            600 * 60 + 50,
+            server::shared_data::QuoteCell {
+                ask_price_won: 10_500,
+                ask_qty: 20_000,
+                bid_price_won: 9_800,
+                bid_qty: 20_000,
+                tot_ask: 30_000,
+                tot_bid: 90_000,
+            },
+        )
+        .unwrap();
+    site.state.shared_data.poll_once(&site.shared).await;
+
+    let alice = site.login("alice").await;
+    let quote_wall = json!({
+        "id": "QWALL-1M",
+        "name": "호가벽 1분봉",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "confirmed",
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "1m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    });
+
+    let first = site.post_live(&alice, &quote_wall, None).await;
+    assert_eq!(first.status, 200, "{}", first.text());
+    let first_body = first.json();
+    let first_rows = first_body["result"]["rows"].as_array().unwrap();
+    assert_eq!(first_rows.len(), 1);
+    assert_eq!(first_rows[0]["symbol"], "005930");
+    let token_after_a = first_body["token"].as_str().unwrap().to_owned();
+
+    qwriter
+        .append_cell(
+            "000660",
+            600,
+            600 * 60 + 55,
+            server::shared_data::QuoteCell {
+                ask_price_won: 10_500,
+                ask_qty: 25_000,
+                bid_price_won: 9_800,
+                bid_qty: 20_000,
+                tot_ask: 35_000,
+                tot_bid: 80_000,
+            },
+        )
+        .unwrap();
+    site.state.shared_data.poll_once(&site.shared).await;
+
+    let second = site.post_live(&alice, &quote_wall, Some(&token_after_a)).await;
+    assert_eq!(second.status, 200, "{}", second.text());
+    let second_body = second.json();
+    assert!(!second_body["result"].is_null());
+    let mut symbols: Vec<&str> = second_body["result"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["symbol"].as_str().unwrap())
+        .collect();
+    symbols.sort_unstable();
+    assert_eq!(symbols, vec!["000660", "005930"]);
+}
+
+#[tokio::test]
+async fn run_screen_and_live_share_result_key_for_non_micro_screen_across_micro_ticks() {
+    let site = LiveSite::start("20261106100000", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let t0 = friday(10, 0, 0);
+    site.write_krx_snapshot(t0, t0 + 1, 120).await;
+    site.write_micro_live_rows(t0 * 1_000, 200_000_000, 50_000_000).await;
+    let alice = site.login("alice").await;
+
+    let bar_only = screen_with_min_close("BAR-SHARED", 100.0);
+    let run1 = site.operator_post_json("/api/screener/run", &bar_only).await;
+    assert_eq!(run1.status, 200, "{}", run1.text());
+    let counts1 = site.state.screener.result_reuse().unwrap();
+    assert_eq!(counts1.misses, 1);
+    assert_eq!(counts1.hits, 0);
+
+    let live1 = site.post_live(&alice, &bar_only, None).await;
+    assert_eq!(live1.status, 200, "{}", live1.text());
+    let counts2 = site.state.screener.result_reuse().unwrap();
+    assert_eq!(counts2.misses, 1);
+    assert_eq!(counts2.hits, 1);
+
+    site.state.clock.jump(5);
+    let t1 = friday(10, 0, 5);
+    site.write_micro_live_rows(t1 * 1_000, 200_000_000, 300_000_000).await;
+
+    let run2 = site.operator_post_json("/api/screener/run", &bar_only).await;
+    assert_eq!(run2.status, 200, "{}", run2.text());
+    let counts3 = site.state.screener.result_reuse().unwrap();
+    assert_eq!(counts3.misses, 1);
+    assert_eq!(counts3.hits, 2);
+}
+
+#[tokio::test]
+async fn unsealed_minute_in_feed_is_held_until_sealed_minute_advances() {
+    let site = LiveSite::start("20261106100115", &[]).await;
+    site.fill_screener_store().await;
+    site.load_symbols();
+    let day = KstDate::new(2026, 11, 6).unwrap();
+    let date = day.yyyymmdd();
+    let t0 = friday(10, 1, 15);
+    site.write_krx_snapshot(t0, t0, 10_500).await;
+
+    let samsung = StockCode::parse("005930").unwrap();
+    let hynix = StockCode::parse("000660").unwrap();
+    let bar_1m = |symbol: &str, minute: u16, close: f64| MinuteBar {
+        symbol: symbol.to_owned(),
+        instrument: MinuteInstrument::Stock,
+        venue: Some(MinuteVenue::Krx),
+        minute,
+        open: close - 500.0,
+        high: close + 100.0,
+        low: close - 600.0,
+        close,
+        volume: 100,
+        value: (close as i64) * 100,
+        trades: 1,
+        first_sec: u32::from(minute) * 60,
+        last_sec: u32::from(minute) * 60 + 50,
+    };
+    let mut s_bars = BTreeMap::new();
+    s_bars.insert(600, bar_1m("005930", 600, 10_500.0));
+    let mut h_bars = BTreeMap::new();
+    h_bars.insert(600, bar_1m("000660", 600, 10_500.0));
+    site.state.shared_data.minutes.publish_krx_bars(day, [(samsung, s_bars), (hynix, h_bars)]);
+
+    let mut qwriter = server::shared_data::LiveQuoteCellWriter::open(&site.shared, &date, "k1", t0).unwrap();
+    qwriter
+        .append_cell(
+            "005930",
+            600,
+            600 * 60 + 50,
+            server::shared_data::QuoteCell {
+                ask_price_won: 10_500,
+                ask_qty: 20_000,
+                bid_price_won: 9_800,
+                bid_qty: 20_000,
+                tot_ask: 30_000,
+                tot_bid: 90_000,
+            },
+        )
+        .unwrap();
+    qwriter
+        .write_current(
+            &server::shared_data::CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(599) },
+            t0,
+        )
+        .unwrap();
+    site.state.shared_data.poll_once(&site.shared).await;
+
+    let alice = site.login("alice").await;
+    let quote_wall = json!({
+        "id": "QWALL-SEAL",
+        "name": "호가벽 봉인 확인",
+        "markets": [],
+        "exclude": [],
+        "minuteBars": "confirmed",
+        "conditions": [{
+            "kind": "quote_wall",
+            "period": "1m",
+            "recentBars": 1,
+            "side": "ask",
+            "basis": "same",
+            "test": "fresh_reach",
+            "minWallWon": 100_000_000
+        }]
+    });
+
+    let before = site.post_live(&alice, &quote_wall, None).await;
+    assert_eq!(before.status, 200, "{}", before.text());
+    let before_body = before.json();
+    assert_eq!(before_body["result"]["rows"].as_array().unwrap().len(), 0);
+    assert_eq!(before_body["nextCheckAt"], json!(t0 + 2));
+    let token_before = before_body["token"].as_str().unwrap().to_owned();
+
+    qwriter
+        .append_cell(
+            "000660",
+            600,
+            600 * 60 + 55,
+            server::shared_data::QuoteCell {
+                ask_price_won: 10_500,
+                ask_qty: 25_000,
+                bid_price_won: 9_800,
+                bid_qty: 20_000,
+                tot_ask: 35_000,
+                tot_bid: 80_000,
+            },
+        )
+        .unwrap();
+    qwriter
+        .write_current(
+            &server::shared_data::CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(600) },
+            t0 + 2,
+        )
+        .unwrap();
+    site.state.shared_data.poll_once(&site.shared).await;
+
+    let after = site.post_live(&alice, &quote_wall, Some(&token_before)).await;
+    assert_eq!(after.status, 200, "{}", after.text());
+    let after_body = after.json();
+    let mut symbols: Vec<&str> = after_body["result"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["symbol"].as_str().unwrap())
+        .collect();
+    symbols.sort_unstable();
+    assert_eq!(symbols, vec!["000660", "005930"]);
+}

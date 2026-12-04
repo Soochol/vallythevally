@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
-import type { ScriptAnalysis, ScriptEntry } from "../../wasm/script/script";
-import { formatNumber, highlightLine, locate, periodIn, PERIODS, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, type Located, type PeriodCode } from "./codeText";
-import { accept, caretPosition, nameAt, prefixAt } from "./completion";
+import type { ScriptAnalysis } from "../../wasm/script/script";
+import { formatNumber, locate, periodIn, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "./codeText";
+import { CodeEditor } from "./CodeEditor";
 import { useLanguageService, type LanguageService } from "./languageService";
 import { TracePanel, TradesTable, useTradeSelection } from "./BacktestDetails";
 import { ALL, curvesOf, focusFits, inMonth, monthOf, type Focus } from "./curves";
@@ -20,22 +20,27 @@ import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { kpiChanges, kpis, metricRows, type Pinned } from "./compare";
+import { kpiChanges, kpis } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
-import { nameOf } from "./drawer";
+import { nameOf, newId } from "./drawer";
+import { runBacktest } from "../../api/backtest";
+import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
+import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun } from "./runs";
+import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip } from "./VerdictPanel";
+import { judgeV1, type TerrainSummary } from "./verdict";
 import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
-import { CheckList, MetricSheet, ModeSwitch, Splitter, TabBar, TabPanel, ViewSwitch } from "./Workbench";
-import { BADGE_LABEL, checksOf, GUIDE_STEPS, PARAMS_IN_STRIP, readAutoRun, RUN_LIMIT_MS, WIDE_MIN, writeAutoRun, readGuideDone, readLayout, writeGuideDone, resultTabs, editorTabAfter, writeLayout, type EditorTab, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, ViewSwitch, WindowReturns } from "./Workbench";
+import { BADGE_LABEL, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
-import { FirstGuide, KeySheet, TemplateGallery, TrustButton, TrustDialog } from "./Guides";
+import { KeySheet, TemplateGallery } from "./Guides";
 import { keyAction, keysBlocked } from "./keys";
+import { GROUP_LABEL, TEMPLATES } from "./templates";
 import "./backtestPage.css";
-
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   blocked: "막힘",
@@ -46,154 +51,45 @@ const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
   not_yet: "아직 지원 안 함",
 };
 
-interface EditorProps {
-  source: string;
-  onChange: (next: string) => void;
-  diagnostics: ReadonlyArray<{ line: number }>;
-  service: LanguageService | null;
-  onCaret: (caret: number) => void;
-  completions: ScriptEntry[];
-  active: number;
-  onCompletions: (items: ScriptEntry[], active: number) => void;
-}
-
-function CodeEditor({ source, onChange, diagnostics, service, onCaret, completions, active, onCompletions }: EditorProps) {
-  const highlight = useRef<HTMLPreElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const [scroll, setScroll] = useState({ top: 0, left: 0 });
-  const lines = useMemo(() => source.split("\n"), [source]);
-  const errorLines = useMemo(() => new Set(diagnostics.map((d) => d.line)), [diagnostics]);
-  const caret = input.current?.selectionStart ?? 0;
-  const at = caretPosition(source, caret);
-  const open = completions.length > 0;
-  const place = (next: string, position: number) => {
-    onChange(next);
-    onCaret(position);
-    requestAnimationFrame(() => input.current?.setSelectionRange(position, position));
-  };
-  const take = (entry: ScriptEntry) => {
-    const done = accept(source, input.current?.selectionStart ?? caret, entry);
-    onCompletions([], 0);
-    place(done.source, done.caret);
-  };
-  const sync = (event: UIEvent<HTMLTextAreaElement>) => {
-    const { scrollTop, scrollLeft } = event.currentTarget;
-    if (highlight.current) {
-      highlight.current.scrollTop = scrollTop;
-      highlight.current.scrollLeft = scrollLeft;
-    }
-    setScroll({ top: scrollTop, left: scrollLeft });
-  };
+function EditorStatusLine({ source, diagnostics, analysis, readbackOpen, onToggleReadback, service, onFormat }: { source: string; diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">>; analysis: ScriptAnalysis | null; readbackOpen: boolean; onToggleReadback: () => void; service: LanguageService | null; onFormat: () => void }) {
+  const lineCount = source.split("\n").length;
+  const firstError = diagnostics[0];
+  const firstSummary = analysis?.ok ? analysis.summary[0]?.text ?? "" : "";
   return (
-    <div className="bt-editor">
-      <pre ref={highlight} className="bt-code bt-code-view" aria-hidden="true">
-        {lines.map((line, index) => (
-          <div key={index} className="bt-line" data-error={errorLines.has(index + 1) ? "" : undefined}>
-            <span className="bt-gutter">{index + 1}</span>
-            <span className="bt-text">
-              {highlightLine(line).map((token, k) => (
-                <span key={k} className={`bt-tok-${token.kind}`}>
-                  {token.text}
-                </span>
-              ))}
-              {"\n"}
-            </span>
-          </div>
-        ))}
-      </pre>
-      <textarea
-        ref={input}
-        className="bt-code bt-code-input"
-        aria-label="전략 코드"
-        aria-autocomplete="list"
-        aria-controls={open ? "bt-completions" : undefined}
-        aria-activedescendant={open ? `bt-completion-${active}` : undefined}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        autoComplete="off"
-        wrap="off"
-        value={source}
-        onChange={(event) => {
-          const next = event.target.value;
-          const position = event.target.selectionStart;
-          onChange(next);
-          onCaret(position);
-          const typed = (event.nativeEvent as InputEvent).inputType === "insertText";
-          const prefix = prefixAt(next, position);
-          onCompletions(service && typed && prefix.length > 0 ? service.complete(next, prefix) : [], 0);
-        }}
-        onSelect={(event) => onCaret(event.currentTarget.selectionStart)}
-        onBlur={() => onCompletions([], 0)}
-        onScroll={sync}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented) return;
-          if (open) {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const step = event.key === "ArrowDown" ? 1 : completions.length - 1;
-              onCompletions(completions, (active + step) % completions.length);
-              return;
-            }
-            if (event.key === "Enter" || event.key === "Tab") {
-              event.preventDefault();
-              take(completions[active]!);
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              onCompletions([], 0);
-              return;
-            }
-          }
-          if (event.key !== "Tab") return;
-          event.preventDefault();
-          const { selectionStart, selectionEnd } = event.currentTarget;
-          place(`${source.slice(0, selectionStart)}    ${source.slice(selectionEnd)}`, selectionStart + 4);
-        }}
-      />
-      {open && (
-        <ul
-          id="bt-completions"
-          role="listbox"
-          aria-label="자동 완성"
-          className="bt-completions"
-          style={{ top: `calc(${at.line} * 1.6em + var(--size-8) - ${scroll.top}px)`, left: `calc(var(--size-48) + ${at.col}ch - ${scroll.left}px)` }}
-        >
-          {completions.map((entry, index) => (
-            <li
-              key={entry.name}
-              id={`bt-completion-${index}`}
-              role="option"
-              aria-selected={index === active}
-              data-kind={entry.kind}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                take(entry);
-              }}
-            >
-              <span className="bt-completion-name">{entry.name}</span>
-              <span className="bt-completion-sig">{entry.signature}</span>
-            </li>
-          ))}
-        </ul>
+    <div className="bt-editor-status">
+      <div className="bt-status-line" data-error={firstError ? "" : undefined}>
+        <span className="bt-dot" data-tone={firstError ? "bad" : "ok"} aria-hidden="true" />
+        <span className="bt-status-text bt-num">
+          {firstError ? (
+            <>
+              오류 {diagnostics.length}건 · {firstError.line}줄 {firstError.col}칸 {firstError.message}
+            </>
+          ) : (
+            <>
+              오류 없음 · {lineCount}줄{firstSummary ? ` · ${firstSummary}` : ""}
+            </>
+          )}
+        </span>
+        <div className="bt-status-actions">
+          <button type="button" className="bt-tool" aria-expanded={readbackOpen} disabled={!analysis?.ok} onClick={onToggleReadback}>
+            읽은 대로
+          </button>
+          <button type="button" className="bt-tool" disabled={!service} onClick={onFormat}>
+            서식 맞추기
+          </button>
+        </div>
+      </div>
+      {diagnostics.length > 0 && (
+        <div className="bt-status-drawer">
+          <Diagnostics diagnostics={diagnostics} />
+        </div>
+      )}
+      {diagnostics.length === 0 && readbackOpen && (
+        <div className="bt-status-drawer">
+          <ReadBack analysis={analysis} />
+        </div>
       )}
     </div>
-  );
-}
-
-function Description({ entry }: { entry: ScriptEntry | null }) {
-  return (
-    <section className="bt-describe" aria-label="함수 설명" aria-live="polite">
-      {entry ? (
-        <>
-          <code className="bt-num">{entry.signature}</code>
-          <span>{entry.doc}</span>
-        </>
-      ) : (
-        <span className="bt-muted">커서를 이름에 두면 설명이 나옵니다. 글자를 치면 자동 완성이 뜹니다.</span>
-      )}
-    </section>
   );
 }
 
@@ -265,44 +161,51 @@ function ParamNumber({ name, value, low, high, step, disabled, onCommit }: { nam
   );
 }
 
-function ParamStrip({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
-  const [open, setOpen] = useState(false);
+function ParamDock({ located, startedFrom, current, onSet }: { located: Located | null; startedFrom: Located | null; current: boolean; onSet: (id: number, value: number) => void }) {
   const keyOf = (param: Located["params"][number]) => `${param.id}|${param.name ?? ""}|${param.low}|${param.high}`;
   const defaults = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
-  if (!located || located.params.length === 0) return <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>;
-  const hidden = located.params.length - PARAMS_IN_STRIP;
-  const shown = open ? located.params : located.params.slice(0, PARAMS_IN_STRIP);
   return (
-    <div className="bt-params" role="group" aria-label="파라미터">
-      {hidden > 0 && (
-        <button type="button" className="bt-tool bt-params-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "접기" : `${hidden}개 더`}
-        </button>
+    <section className="bt-dock" aria-label="파라미터 독">
+      <div className="bt-dock-head">
+        <h2>파라미터</h2>
+        <span className="bt-dock-tag">param() ↔ 조절기</span>
+      </div>
+      {!located || located.params.length === 0 ? (
+        <p className="bt-muted bt-params-empty">숫자를 param(기본값, 최소, 최대)로 쓰면 조절기가 생깁니다.</p>
+      ) : (
+        <div className="bt-params" role="group" aria-label="파라미터">
+          {located.params.map((param, index) => {
+            const name = param.label ?? param.name ?? `param ${param.id + 1}`;
+            const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
+            const initial = defaults.get(keyOf(param)) ?? param.value;
+            const axis = index === 0 ? "X" : index === 1 ? "Y" : null;
+            return (
+              <div key={param.id} className="bt-param">
+                {axis && (
+                  <span className="bt-param-axis" data-axis={axis} title={`스윕 ${axis}축`}>
+                    {axis}
+                  </span>
+                )}
+                <span className="bt-param-name">{name}</span>
+                <input
+                  type="range"
+                  aria-label={name}
+                  title={`두 번 누르면 처음 값 ${formatNumber(initial)}으로`}
+                  min={param.low}
+                  max={param.high}
+                  step={step}
+                  value={param.value}
+                  disabled={!current}
+                  onChange={(event) => onSet(param.id, Number(event.target.value))}
+                  onDoubleClick={() => onSet(param.id, initial)}
+                />
+                <ParamNumber name={name} value={param.value} low={param.low} high={param.high} step={step} disabled={!current} onCommit={(value) => onSet(param.id, value)} />
+              </div>
+            );
+          })}
+        </div>
       )}
-      {shown.map((param) => {
-        const name = param.label ?? param.name ?? `param ${param.id + 1}`;
-        const step = param.step ?? (Number.isInteger(param.low) && Number.isInteger(param.high) && Number.isInteger(param.value) ? 1 : (param.high - param.low) / 100);
-        const initial = defaults.get(keyOf(param)) ?? param.value;
-        return (
-          <div key={param.id} className="bt-param">
-            <span className="bt-param-name">{name}</span>
-            <input
-              type="range"
-              aria-label={name}
-              title={`두 번 누르면 처음 값 ${formatNumber(initial)}으로`}
-              min={param.low}
-              max={param.high}
-              step={step}
-              value={param.value}
-              disabled={!current}
-              onChange={(event) => onSet(param.id, Number(event.target.value))}
-              onDoubleClick={() => onSet(param.id, initial)}
-            />
-            <ParamNumber name={name} value={param.value} low={param.low} high={param.high} step={step} disabled={!current} onCommit={(value) => onSet(param.id, value)} />
-          </div>
-        );
-      })}
-    </div>
+    </section>
   );
 }
 
@@ -310,7 +213,7 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
   const active = periodIn(located);
   return (
     <div className="bt-periods" role="group" aria-label="봉 주기">
-      {PERIODS.map(({ code, label }) => (
+      {TOOLBAR_PERIODS.map(({ code, label }) => (
         <button key={code} type="button" aria-pressed={active === code} disabled={!current} onClick={() => onSet(code)}>
           {label}
         </button>
@@ -356,67 +259,28 @@ function Versus({ benchmark, stale }: { benchmark: BacktestBenchmark; stale: boo
   );
 }
 
-function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: BacktestResult; onUnpin: () => void }) {
-  const rows = metricRows(pinned.result.metrics, result.metrics);
-  return (
-    <section className="bt-compare" aria-label="A 대 B">
-      <div className="bt-compare-head">
-        <h2 className="bt-section-title">A 대 B</h2>
-        <button type="button" className="bt-tool" onClick={onUnpin}>
-          고정 풀기
-        </button>
-      </div>
-      <div className="bt-compare-scroll">
-        <table className="bt-compare-table" aria-label="A 대 B 지표">
-          <thead>
-            <tr>
-              <th scope="col">지표</th>
-              <th scope="col">A {pinned.name}</th>
-              <th scope="col">B 지금</th>
-              <th scope="col">B − A</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key} data-metric={row.key}>
-                <th scope="row">{row.label}</th>
-                <td className="bt-num">{row.a}</td>
-                <td className="bt-num">{row.b}</td>
-                <td className="bt-num" data-verdict={row.verdict ?? undefined}>
-                  {row.diff}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  );
-}
-
-
 function Status({ phase, result, failure }: { phase: string; result: BacktestResult | null; failure: string | null }) {
   if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
   if (!result) return <p className="bt-muted" role="status">코드를 고치면 바로 다시 계산합니다.</p>;
   return (
     <>
-    <p className="bt-muted bt-num" role="status" data-phase={phase}>
-      {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"}
-      {result.survivorsOnly && (
-        <span className="bt-survivors" title="상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.">
-          {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
-        </span>
+      <p className="bt-muted bt-num" role="status" data-phase={phase}>
+        {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"}
+        {result.survivorsOnly && (
+          <span className="bt-survivors" title="상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.">
+            {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
+          </span>
+        )}
+      </p>
+      {result.badges.length > 0 && (
+        <ul className="bt-badges" aria-label="계열 배지">
+          {result.badges.map((badge) => (
+            <li key={badge.series} className="bt-series-badge" data-kind={badge.kind} title={badge.message}>
+              <b>{BADGE_LABEL[badge.kind]}</b> {badge.series}
+            </li>
+          ))}
+        </ul>
       )}
-    </p>
-    {result.badges.length > 0 && (
-      <ul className="bt-badges" aria-label="계열 배지">
-        {result.badges.map((badge) => (
-          <li key={badge.series} className="bt-series-badge" data-kind={badge.kind} title={badge.message}>
-            <b>{BADGE_LABEL[badge.kind]}</b> {badge.series}
-          </li>
-        ))}
-      </ul>
-    )}
     </>
   );
 }
@@ -509,6 +373,29 @@ function SpanPicker({ located, current, today, onSet }: { located: Located | nul
   );
 }
 
+function RailLibrary({ activeName, onPick, onOpenGallery }: { activeName: string; onPick: (source: string) => void; onOpenGallery: () => void }) {
+  return (
+    <section className="bt-rail-section" aria-label="라이브러리">
+      <div className="bt-rail-head">
+        <h2>라이브러리</h2>
+        <button type="button" className="bt-rail-mini" onClick={onOpenGallery}>
+          전체
+        </button>
+      </div>
+      <ul className="bt-rail-lib">
+        {TEMPLATES.map((template) => (
+          <li key={template.id}>
+            <button type="button" className="bt-rail-item" aria-current={activeName === template.name ? "true" : undefined} onClick={() => onPick(template.source)}>
+              <span className="bt-rail-group">{GROUP_LABEL[template.group]}</span>
+              <span className="bt-rail-name">{template.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const HISTORY = 30;
 
 const MINUTE_CODES_KEY = "vally.backtest.minuteCodes";
@@ -566,15 +453,9 @@ export function BacktestPage() {
   const run = minute
     ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, adopt: (_: Located) => undefined }
     : server;
-  const [caret, setCaret] = useState(0);
-  const [completion, setCompletion] = useState<{ items: ScriptEntry[]; active: number }>({ items: [], active: 0 });
   useEffect(() => writeDraft(source), [source]);
-  const described = useMemo(() => {
-    const chosen = completion.items[completion.active];
-    if (chosen) return chosen;
-    const name = nameAt(source, caret);
-    return name && service ? service.describe(source, name) : null;
-  }, [completion, source, caret, service]);
+  const [readbackOpen, setReadbackOpen] = useState(false);
+  const [formatTick, setFormatTick] = useState(0);
   const current = run.located !== null && run.located.source === source;
   const [tunedFrom, setTunedFrom] = useState<{ metrics: BacktestMetrics | null; located: Located } | null>(null);
   const kpiBase = tunedFrom?.metrics ?? null;
@@ -608,22 +489,37 @@ export function BacktestPage() {
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const stale = run.phase === "invalid" && run.result !== null && (minute || !server.pending);
   const { selected, select } = useTradeSelection(run.result);
-  const [pinned, setPinned] = useState<Pinned | null>(null);
+  const runStore = useMemo(() => getRunStore(), []);
+  const [compareSession] = useState(newId);
+  const [runs, setRuns] = useState<ExperimentRun[]>([]);
+  const [compareTarget, setCompareTarget] = useState<RunCompareTarget | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
+  const [openedRun, setOpenedRun] = useState<{ source: string; generation: number; seq: number } | null>(null);
+  const compareAbort = useRef<AbortController | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
   const [drawerRunning, setDrawerRunning] = useState(false);
   const pinnable = run.result !== null && run.resultSource === source && !drawerRunning;
-  const [layout, setLayout] = useState<Layout>(() => (readGuideDone() ? readLayout() : { ...readLayout(), mode: "write" }));
-  const [guideStep, setGuideStep] = useState<number | null>(() => (readGuideDone() ? null : 0));
-  const [view, setView] = useState<NarrowView>(() => (readGuideDone() ? "result" : "code"));
-  const [resultTab, setResultTab] = useState<ResultTab>("overview");
-  const [editorTab, setEditorTab] = useState<EditorTab>("readback");
-  const hasErrors = diagnostics.length > 0;
-  const [hadErrors, setHadErrors] = useState(hasErrors);
-  if (hadErrors !== hasErrors) {
-    setHadErrors(hasErrors);
-    setEditorTab(editorTabAfter(editorTab, hadErrors, hasErrors));
-  }
-  const bench = useRef<HTMLDivElement>(null);
+  const activeName = nameOf(source);
+  const currentFingerprint = useMemo(() => codeFingerprint(source), [source]);
+  const [sweepTerrain, setSweepTerrain] = useState<{ source: string; summary: TerrainSummary } | null>(null);
+  const terrain = sweepTerrain?.source === source ? sweepTerrain.summary : null;
+  const result = run.result;
+  const verdictReport = useMemo(() => (result ? judgeV1(result, terrain) : null), [result, terrain]);
+  useEffect(() => {
+    let alive = true;
+    runStore.list(activeName).then(
+      (listed) => alive && setRuns(listed),
+      () => alive && setRuns([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [runStore, activeName]);
+  useEffect(() => () => compareAbort.current?.abort(), []);
+  const [layout, setLayout] = useState<Layout>(readLayout);
+  const [view, setView] = useState<NarrowView>("result");
+  const [resultTab, setResultTab] = useState<ResultTab>("perf");
+  const splitBox = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = head.current;
@@ -634,37 +530,89 @@ export function BacktestPage() {
     return () => observer.disconnect();
   }, []);
   const shell = useRef<HTMLDivElement>(null);
-  const focusBeforeAnalyze = useRef<HTMLElement | null>(null);
   useEffect(() => writeLayout(layout), [layout]);
-  useEffect(() => {
-    if (layout.mode === "analyze") return;
-    const target = focusBeforeAnalyze.current;
-    focusBeforeAnalyze.current = null;
-    if (target?.isConnected && document.activeElement === document.body) target.focus();
-  }, [layout.mode]);
-  const [dialog, setDialog] = useState<"templates" | "trust" | "keys" | null>(null);
+  const [dialog, setDialog] = useState<"templates" | "metrics" | "keys" | null>(null);
   const saver = useRef<(() => void) | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
   const [tradeView, setTradeView] = useState<TradeView>(DEFAULT_VIEW);
-  const goGuide = (step: number) => {
-    setGuideStep(step);
-    if (GUIDE_STEPS[step]?.target === "code") {
-      setLayout((now) => ({ ...now, mode: "write" }));
-      setView("code");
-    } else setView("result");
-  };
   const openHotkeySheet = useSelectionStore((s) => s.openHotkeySheet);
-  const closeGuide = () => {
-    setGuideStep(null);
-    writeGuideDone();
-  };
   const pin = () => {
-    if (pinnable && run.result) setPinned({ name: nameOf(source), result: run.result });
+    if (!pinnable || !run.result) return;
+    setCompareTarget({
+      name: activeName,
+      source,
+      params: extractRunParams(current ? run.located : null, run.result),
+      result: run.result,
+    });
+  };
+  const recordCurrent = () => {
+    if (!pinnable || !run.result) return;
+    const entry = buildRun({
+      id: newId(),
+      seq: nextSeq(runs),
+      strategyKey: activeName,
+      source,
+      located: current ? run.located : null,
+      result: run.result,
+      verdict: verdictReport?.light ?? "ok",
+    });
+    void runStore.save(entry).then(setRuns);
+  };
+  const selectCompareRun = async (item: ExperimentRun) => {
+    compareAbort.current?.abort();
+    const label = `#${item.seq} ${item.memo || item.name}`;
+    if (item.source === source && run.result && run.resultSource === source) {
+      setCompareTarget({ name: label, source: item.source, params: item.params, result: run.result, runId: item.id, seq: item.seq });
+      setResultTab("perf");
+      return;
+    }
+    const controller = new AbortController();
+    compareAbort.current = controller;
+    setCompareBusy(true);
+    try {
+      const response = await runBacktest({ source: item.source, params: [], session: compareSession }, controller.signal);
+      if (controller.signal.aborted || response.kind !== "done") return;
+      setCompareTarget({ name: label, source: item.source, params: item.params, result: response.result, runId: item.id, seq: item.seq });
+      setResultTab("perf");
+    } catch {
+      return;
+    } finally {
+      if (compareAbort.current === controller) setCompareBusy(false);
+    }
+  };
+  const toggleCompare = () => {
+    if (compareTarget) {
+      setCompareTarget(null);
+      return;
+    }
+    const candidate = runs.find((r) => r.fingerprint !== currentFingerprint) ?? runs[0];
+    if (candidate) void selectCompareRun(candidate);
+  };
+  const openRun = (item: ExperimentRun) => {
+    setOpenedRun({ source: item.source, generation: item.generation, seq: item.seq });
+    replace(item.source);
+  };
+  const updateRunMemo = (id: string, memo: string) => {
+    void runStore.updateMemo(id, memo).then(() => {
+      setRuns((prev) => prev.map((r) => (r.id === id ? { ...r, memo } : r)));
+      setCompareTarget((prev) => {
+        if (!prev || prev.runId !== id) return prev;
+        const found = runs.find((r) => r.id === id);
+        if (!found) return prev;
+        return { ...prev, name: `#${found.seq} ${memo || found.name}` };
+      });
+    });
+  };
+  const removeRun = (id: string) => {
+    void runStore.remove(id).then(() => {
+      setRuns((prev) => prev.filter((r) => r.id !== id));
+      setCompareTarget((prev) => (prev?.runId === id ? null : prev));
+    });
   };
   const format = () => {
+    setFormatTick((n) => n + 1);
     const formatted = service?.format(source);
     if (!formatted?.ok || formatted.text === source) return;
-    setCompletion({ items: [], active: 0 });
     replace(formatted.text);
   };
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -681,15 +629,16 @@ export function BacktestPage() {
         case "run":
           return minute ? undefined : server.runNow();
         case "mode":
-          if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) focusBeforeAnalyze.current = document.activeElement;
-          return setLayout((now) => ({ ...now, mode: now.mode === "write" ? "analyze" : "write" }));
+          return setLayout((now) => ({ ...now, mode: now.mode === "studio" ? "focus" : "studio" }));
         case "speak":
-          setLayout((now) => ({ ...now, mode: "write" }));
           setView("code");
           return requestAnimationFrame(() => shell.current?.querySelector<HTMLElement>(".bt-speech-input")?.focus());
-        case "tab":
+        case "tab": {
+          const picked = RESULT_TABS[action.index];
+          if (!picked) return;
           setView("result");
-          return setResultTab(resultTabs(minute)[action.index]!.id);
+          return setResultTab(picked.id);
+        }
         case "format":
           return format();
         case "pin":
@@ -708,173 +657,226 @@ export function BacktestPage() {
     window.addEventListener("keydown", listen, true);
     return () => window.removeEventListener("keydown", listen, true);
   }, []);
-  const editorTabs: Array<{ id: EditorTab; label: string }> = [
-    { id: "readback", label: "읽은 대로" },
-    { id: "errors", label: diagnostics.length > 0 ? `오류 ${diagnostics.length}` : "오류" },
-    { id: "help", label: "도움" },
-  ];
-  const result = run.result;
-  const checks = useMemo(() => (result ? checksOf(result) : null), [result]);
-  const curves = useMemo(() => (result ? curvesOf(result, pinned) : null), [result, pinned]);
-  const [fittedFor, setFittedFor] = useState({ result, pinned });
-  if (fittedFor.result !== result || fittedFor.pinned !== pinned) {
-    setFittedFor({ result, pinned });
+  const resultTabs = useMemo(
+    () =>
+      RESULT_TABS.map((tab) => ({
+        id: tab.id,
+        label: (
+          <>
+            {tab.label}
+            <span className="bt-tab-q" aria-hidden="true">
+              {tab.question}
+            </span>
+          </>
+        ),
+      })),
+    [],
+  );
+  const windows = useMemo(() => (result ? windowReturns(result) : []), [result]);
+  const curves = useMemo(() => (result ? curvesOf(result, compareTarget) : null), [result, compareTarget]);
+  const currentParams = useMemo(() => (result ? extractRunParams(current ? run.located : null, result) : []), [result, current, run.located]);
+  const generationNotice = openedRun && source === openedRun.source && result && run.resultSource === openedRun.source && generationChanged(openedRun, result) ? "자료가 바뀌어 다시 계산했습니다" : null;
+  const [fittedFor, setFittedFor] = useState({ result, compareTarget });
+  if (fittedFor.result !== result || fittedFor.compareTarget !== compareTarget) {
+    setFittedFor({ result, compareTarget });
     if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
   }
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
-        <div className="bt-bench" data-mode={layout.mode} data-view={view} data-guide={guideStep === null ? undefined : GUIDE_STEPS[guideStep]?.target} style={{ "--bt-code-share": `${(layout.split * 100).toFixed(1)}%` } as CSSProperties}>
+        <div className="bt-bench" data-layout={layout.mode} data-view={view} style={{ "--bt-code-share": `${(layout.split * 100).toFixed(1)}%` } as CSSProperties}>
           <div className="bt-command" role="group" aria-label="명령 띠">
             <button type="button" className="bt-tool" onClick={() => setDialog("templates")}>
               템플릿
             </button>
-            <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} onRunning={setDrawerRunning} saver={saver} />
             <PeriodButtons located={run.located} current={current} onSet={(code) => run.located && edit(setPeriod(run.located, code))} />
             <SpanPicker located={run.located} current={current} today={kstToday(Date.now())} onSet={(start) => run.located && edit(setStart(run.located, start))} />
             <div className="bt-command-status">
-              <RunPill run={minute ? { phase: run.phase, result: run.result, cached: false, pending: false, cancelled: false, startedAt: null } : server} auto={auto} minute={minute} onAuto={(next) => {
+              <RunPill
+                run={minute ? { phase: run.phase, result: run.result, cached: false, pending: false, cancelled: false, startedAt: null } : server}
+                auto={auto}
+                minute={minute}
+                onAuto={(next) => {
                   setAuto(next);
                   if (next && server.pending && server.phase !== "running") server.runNow();
-                }} onRun={server.runNow} onCancel={server.cancel} />
+                }}
+                onRun={server.runNow}
+                onCancel={server.cancel}
+              />
               <Status phase={run.phase} result={run.result} failure={minute || !server.pending ? run.failure : null} />
             </div>
-            {checks && <TrustButton checks={checks} onOpen={() => setDialog("trust")} />}
             <button type="button" className="bt-tool" aria-label="단축키" title="단축키 (?)" onClick={() => setDialog("keys")}>
               ?
             </button>
-            <ModeSwitch mode={layout.mode} onMode={(mode) => setLayout((now) => ({ ...now, mode }))} />
+            <LayoutSwitch mode={layout.mode} onMode={(mode) => setLayout((now) => ({ ...now, mode }))} />
             <ViewSwitch view={view} onView={setView} />
           </div>
-          {guideStep !== null && <FirstGuide step={guideStep} onStep={goGuide} onClose={closeGuide} />}
-          <div className="bt-page" ref={bench}>
-            <section className="bt-code-pane" aria-label="전략 코드 편집">
-              {incoming && (
-                <p className="bt-banner bt-banner-warning" role="status">
-                  조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
-                </p>
-              )}
-              <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
-              <CodeEditor
+          <div className="bt-studio">
+            <aside className="bt-rail" aria-label="스튜디오 레일">
+              <StrategyDrawer
                 source={source}
-                onChange={(text) => {
-                  forgetTuning();
-                  setSource(text);
-                }}
-                diagnostics={diagnostics}
-                service={service}
-                onCaret={setCaret}
-                completions={completion.items}
-                active={completion.active}
-                onCompletions={(items, active) => setCompletion({ items, active })}
+                result={run.resultSource === source ? run.result : null}
+                onOpen={replace}
+                onPin={(name, pinnedResult, pinnedSource) =>
+                  setCompareTarget({
+                    name,
+                    source: pinnedSource,
+                    params: extractRunParams(null, pinnedResult),
+                    result: pinnedResult,
+                  })
+                }
+                onRunning={setDrawerRunning}
+                saver={saver}
               />
-              <div className="bt-editor-foot">
-                <div className="bt-editor-tabs">
-                  <TabBar label="편집기 아래" idPrefix="bt-editor" tabs={editorTabs} active={editorTab} onPick={setEditorTab} />
-                  <button type="button" className="bt-tool" disabled={!service} onClick={format}>
-                    서식 맞추기
-                  </button>
-                </div>
-                <TabPanel idPrefix="bt-editor" id="readback" active={editorTab === "readback"}>
-                  <ReadBack analysis={analysis} />
-                </TabPanel>
-                <TabPanel idPrefix="bt-editor" id="errors" active={editorTab === "errors"}>
-                  <Diagnostics diagnostics={diagnostics} />
-                </TabPanel>
-                <TabPanel idPrefix="bt-editor" id="help" active={editorTab === "help"}>
-                  <Description entry={described} />
-                </TabPanel>
-              </div>
-            </section>
-            <Splitter split={layout.split} container={bench} onSplit={(split) => setLayout((now) => ({ ...now, split }))} />
-            <section className="bt-result-pane" aria-label="백테스트 결과">
-              <div className="bt-result-head" ref={head}>
-                {result && (
-                  <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
-                    <Kpis result={result} base={kpiBase} />
-                    <div className="bt-pin-actions">
-                      <button type="button" className="bt-tool" aria-controls="bt-result-panel-analysis" onClick={() => setResultTab("analysis")}>
-                        지표 더 보기
-                      </button>
-                      <button type="button" className="bt-tool" disabled={!pinnable} onClick={pin} title="지금 결과를 A로 고정하고 이후 편집과 비교">
-                        A로 고정
-                      </button>
-                    </div>
-                  </div>
-                )}
-                {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
-                <ParamStrip located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
-              </div>
-              <div className="bt-result-body">
-                {stale && (
-                  <p className="bt-banner bt-banner-warning" role="note">
-                    코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
+              {plan && (
+                <MinutePanel
+                  plan={plan}
+                  codesText={codesText}
+                  onCodes={setCodesText}
+                  loading={minuteRun.loading}
+                  progress={minuteRun.progress}
+                  fresh={minuteRun.fresh}
+                  onLoad={minuteRun.load}
+                  onCancel={minuteRun.cancel}
+                />
+              )}
+              <RunHistoryRail
+                runs={runs}
+                currentFingerprint={currentFingerprint}
+                canRecord={pinnable}
+                comparing={compareTarget !== null}
+                comparedRunId={compareTarget?.runId ?? null}
+                compareBusy={compareBusy}
+                onRecord={recordCurrent}
+                onToggleCompare={toggleCompare}
+                onSelectCompare={(item) => void selectCompareRun(item)}
+                onOpen={openRun}
+                onMemo={updateRunMemo}
+                onRemove={removeRun}
+              />
+              <RailLibrary activeName={activeName} onPick={replace} onOpenGallery={() => setDialog("templates")} />
+            </aside>
+            <div className="bt-page" ref={splitBox}>
+              <section className="bt-code-pane" aria-label="전략 코드 편집">
+                {incoming && (
+                  <p className="bt-banner bt-banner-warning" role="status">
+                    조건식 「{incoming.name}」에서 열었습니다.{incoming.unsupported.length > 0 ? ` 옮기지 못한 것: ${incoming.unsupported.join(" / ")}` : ""}
                   </p>
                 )}
-                <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs(minute)} active={resultTab} onPick={setResultTab} />
-                <div className="bt-result" data-stale={stale ? "" : undefined}>
-                  <TabPanel idPrefix="bt-result" id="overview" active={resultTab === "overview"}>
-                    {result && curves ? (
-                      <>
-                        {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
-                        <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
-                        <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
-                      </>
-                    ) : (
-                      <Waiting minute={minute} />
-                    )}
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"} className="bt-trades-split">
-                    {result ? <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} view={tradeView} onView={setTradeView} /> : <Waiting minute={minute} />}
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-result" id="analysis" active={resultTab === "analysis"}>
-                    {result ? (
-                      <>
-                        <TradeDiagnostics columns={result.columns} onPick={(index) => pickFromChart(result, index)} />
-                        {pickNote?.result === result && (
-                          <p className="bt-banner bt-banner-info" role="status">
-                            {pickNote.text}
-                          </p>
-                        )}
-                        <MetricSheet metrics={result.metrics} benchmark={result.benchmark} />
-                      </>
-                    ) : (
-                      <Waiting minute={minute} />
-                    )}
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-result" id="tuning" active={resultTab === "tuning"}>
-                    {plan && (
-                      <MinutePanel
-                        plan={plan}
-                        codesText={codesText}
-                        onCodes={setCodesText}
-                        loading={minuteRun.loading}
-                        progress={minuteRun.progress}
-                        fresh={minuteRun.fresh}
-                        onLoad={minuteRun.load}
-                        onCancel={minuteRun.cancel}
-                      />
-                    )}
-                    {run.located && !minute && (
-                      <SweepPanel
-                        source={source}
-                        params={run.located.params}
-                        current={current}
-                        onApply={(x, y) => {
-                          if (!run.located) return;
-                          const moved = setParamValue(run.located, x.id, x.value);
-                          edit(y ? setParamValue(moved, y.id, y.value) : moved);
-                        }}
-                      />
-                    )}
-                    {!plan && !run.located && <p className="bt-muted">코드를 한 번 돌리면 감도 지도를 쓸 수 있습니다.</p>}
-                  </TabPanel>
-                  <TabPanel idPrefix="bt-result" id="checks" active={resultTab === "checks"}>
-                    {checks ? <CheckList checks={checks} /> : <Waiting minute={minute} />}
-                  </TabPanel>
+                <SpeechPanel source={source} canUndo={history.length > 0} onApply={replace} onUndo={undo} />
+                <CodeEditor
+                  source={source}
+                  onChange={(text) => {
+                    forgetTuning();
+                    setSource(text);
+                  }}
+                  diagnostics={diagnostics}
+                  service={service}
+                  formatTick={formatTick}
+                />
+                <EditorStatusLine
+                  source={source}
+                  diagnostics={diagnostics}
+                  analysis={analysis}
+                  readbackOpen={readbackOpen}
+                  onToggleReadback={() => setReadbackOpen((open) => !open)}
+                  service={service}
+                  onFormat={format}
+                />
+                <ParamDock located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
+              </section>
+              <Splitter split={layout.split} container={splitBox} onSplit={(split) => setLayout((now) => ({ ...now, split }))} />
+              <section className="bt-result-pane" aria-label="백테스트 결과">
+                <div className="bt-result-head" ref={head}>
+                  {verdictReport && <VerdictStrip report={verdictReport} stale={stale} onOpenVerify={() => setResultTab("verify")} />}
+                  {result && (
+                    <div className="bt-pin-row" data-stale={stale ? "" : undefined}>
+                      <Kpis result={result} base={kpiBase} />
+                      <div className="bt-pin-actions">
+                        <button type="button" className="bt-tool" disabled={!pinnable} onClick={pin} title="지금 결과를 A로 고정하고 이후 편집과 비교">
+                          A로 고정
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {result?.benchmark && <Versus benchmark={result.benchmark} stale={stale} />}
                 </div>
-              </div>
-            </section>
+                <div className="bt-result-body">
+                  {stale && (
+                    <p className="bt-banner bt-banner-warning" role="note">
+                      코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
+                    </p>
+                  )}
+                  {generationNotice && (
+                    <p className="bt-banner bt-banner-info" role="status">
+                      {generationNotice}
+                    </p>
+                  )}
+                  <div className="bt-result-tabs-row">
+                    <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs} active={resultTab} onPick={setResultTab} />
+                    <button type="button" className="bt-tool" disabled={!result} onClick={() => setDialog("metrics")}>
+                      전체 지표
+                    </button>
+                  </div>
+                  <div className="bt-result" data-stale={stale ? "" : undefined}>
+                    <TabPanel idPrefix="bt-result" id="perf" active={resultTab === "perf"}>
+                      {result && curves ? (
+                        <>
+                          {compareTarget && <RunDiffPanel target={compareTarget} result={result} currentSource={source} currentParams={currentParams} onClose={() => setCompareTarget(null)} />}
+                          <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
+                          <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
+                        </>
+                      ) : (
+                        <Waiting minute={minute} />
+                      )}
+                    </TabPanel>
+                    <TabPanel idPrefix="bt-result" id="trades" active={resultTab === "trades"}>
+                      {result ? (
+                        <>
+                          <div className="bt-trades-split">
+                            <TradesTab result={result} minute={minute} source={run.resultSource} selected={selected} onSelect={select} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} view={tradeView} onView={setTradeView} />
+                          </div>
+                          {pickNote?.result === result && (
+                            <p className="bt-banner bt-banner-info" role="status">
+                              {pickNote.text}
+                            </p>
+                          )}
+                          <TradeDiagnostics columns={result.columns} onPick={(index) => pickFromChart(result, index)} />
+                        </>
+                      ) : (
+                        <Waiting minute={minute} />
+                      )}
+                    </TabPanel>
+                    <TabPanel idPrefix="bt-result" id="verify" active={resultTab === "verify"}>
+                      {result && verdictReport ? (
+                        <>
+                          <VerdictSignalsPanel report={verdictReport} />
+                          <VerdictQuadrantMap report={verdictReport} />
+                          <CheckList checks={verdictReport.limits} />
+                          {run.located && !minute && (
+                            <SweepPanel
+                              source={source}
+                              params={run.located.params}
+                              current={current}
+                              onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
+                              onApply={(x, y) => {
+                                if (!run.located) return;
+                                const moved = setParamValue(run.located, x.id, x.value);
+                                edit(y ? setParamValue(moved, y.id, y.value) : moved);
+                              }}
+                            />
+                          )}
+                          <WindowReturns windows={windows} benchName={result.benchmark?.name ?? null} />
+                          <NextStepsPanel report={verdictReport} />
+                        </>
+                      ) : (
+                        <Waiting minute={minute} />
+                      )}
+                    </TabPanel>
+                  </div>
+                </div>
+              </section>
+            </div>
           </div>
         </div>
       </div>
@@ -889,13 +891,9 @@ export function BacktestPage() {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "trust" && checks && <TrustDialog checks={checks} onClose={() => setDialog(null)} />}
+      {dialog === "metrics" && result && <MetricsDrawer metrics={result.metrics} benchmark={result.benchmark} onClose={() => setDialog(null)} />}
       {dialog === "keys" && (
         <KeySheet
-          onGuide={() => {
-            setDialog(null);
-            goGuide(0);
-          }}
           onAllKeys={() => {
             setDialog(null);
             openHotkeySheet();
@@ -908,7 +906,7 @@ export function BacktestPage() {
 }
 
 function Waiting({ minute }: { minute: boolean }) {
-  return <p className="bt-muted">{minute ? "분봉 전략은 자료 탭에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
+  return <p className="bt-muted">{minute ? "분봉 전략은 왼쪽 레일에서 분봉을 받으면 돌아갑니다." : "결과가 나오면 여기에 보입니다."}</p>;
 }
 
 function TradesTab({ result, minute, source, selected, onSelect, month, onClearMonth, stepper, view: chosen, onView }: { result: BacktestResult; minute: boolean; source: string | null; selected: BacktestTrade | null; onSelect: (trade: BacktestTrade) => void; month: string | null; onClearMonth: () => void; stepper: RefObject<((by: 1 | -1) => void) | null>; view: TradeView; onView: (view: TradeView) => void }) {

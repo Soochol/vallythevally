@@ -132,3 +132,39 @@ fn a_flat_index_is_neither_above_nor_below_its_mean_and_the_window_follows_the_b
     assert_eq!(backtest::metrics::regime_window(52.0), 25);
     assert_eq!(backtest::metrics::regime_window(1.0), 2);
 }
+
+#[test]
+fn segments_compose_back_to_the_full_simulation_metrics() {
+    let trades = vec![
+        trade("A", day(1, 2), Some(day(1, 3)), 1_000.0, 1_100.0),
+        trade("B", day(1, 3), Some(day(2, 3)), 1_000.0, 900.0),
+        trade("C", day(2, 3), Some(day(2, 4)), 1_000.0, 1_250.0),
+        trade("C", day(2, 3), Some(day(2, 5)), 1_000.0, 1_150.0),
+        trade("D", day(2, 5), None, 500.0, 0.0),
+    ];
+    let sim = Simulation {
+        dates: vec![day(1, 2), day(1, 3), day(1, 4), day(2, 3), day(2, 4), day(2, 5)],
+        equity: vec![10_000.0, 10_500.0, 10_200.0, 11_000.0, 11_400.0, 11_800.0],
+        cash: vec![9_000.0, 8_500.0, 9_200.0, 9_000.0, 10_400.0, 11_300.0],
+        holdings: vec![1, 1, 1, 2, 1, 1],
+        trades,
+    };
+    let full = measure(&sim, 10_000.0);
+    let whole_segment = backtest::metrics::segment(&sim, 10_000.0, 252.0, None, None);
+    assert_eq!(whole_segment, full);
+    let split = day(2, 3);
+    let in_sample = backtest::metrics::segment(&sim, 10_000.0, 252.0, None, Some(split));
+    let out_of_sample = backtest::metrics::segment(&sim, 10_000.0, 252.0, Some(split), None);
+    let composed_return = (1.0 + in_sample.total_return) * (1.0 + out_of_sample.total_return) - 1.0;
+    assert!((composed_return - full.total_return).abs() < 1e-12);
+    assert_eq!(in_sample.start_equity, full.start_equity);
+    assert_eq!(out_of_sample.start_equity, in_sample.end_equity);
+    assert_eq!(out_of_sample.end_equity, full.end_equity);
+    assert_eq!(in_sample.trades + out_of_sample.trades, full.trades);
+    assert_eq!(in_sample.open_trades + out_of_sample.open_trades, full.open_trades);
+    assert_eq!(in_sample.positions + out_of_sample.positions, full.positions);
+    assert_eq!(backtest::Holdout::Percent(0.5).split_index(&sim.dates), Some(3));
+    assert_eq!(backtest::Holdout::From(day(2, 3)).split_index(&sim.dates), Some(3));
+    assert_eq!(backtest::Holdout::From(day(1, 2)).split_index(&sim.dates), None);
+    assert_eq!(backtest::Holdout::From(day(3, 1)).split_index(&sim.dates), None);
+}

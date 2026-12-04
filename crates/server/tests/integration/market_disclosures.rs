@@ -1,0 +1,547 @@
+use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroU64;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{Path as RoutePath, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use domain::{KstDate, KstTime, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
+use serde_json::{Value, json};
+use server::api::Market;
+use server::clock::Clock;
+use server::config::Secret;
+use server::financials::Financials;
+use server::financials::client::{Client, MARKET_DISCLOSURE_TYPES};
+use server::financials::market_disclosures::{
+    MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS, MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS, MarketDisclosureSchedule, is_intraday, next_poll_at, sync_once,
+};
+use server::financials::model::{Company, Failure, Security};
+use server::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
+use server::market_overview::derived::StockCatalog;
+use server::market_overview::disclosures::build_disclosure_radar;
+use server::market_overview::{MarketOverviewDisclosureCategory, MarketOverviewScope};
+use server::screener::store::ListedMeta;
+use sqlx::{Connection, sqlite::SqliteConnectOptions};
+use tokio::sync::watch;
+
+const TEST_KEY: &str = "synthetic-market-disclosures-key";
+
+fn day(y: i32, m: u8, d: u8) -> KstDate {
+    KstDate::new(y, m, d).unwrap()
+}
+
+fn at(d: KstDate, h: u32, m: u32, s: u32) -> KstTime {
+    KstTime::from_kst_civil(d, TimeOfDay::hms(h, m, s).unwrap())
+}
+
+#[derive(Default)]
+struct FakeOpenDartState {
+    requests: Vec<(String, BTreeMap<String, String>)>,
+    pages: BTreeMap<(String, u64), Value>,
+    fail_once_key: Option<(String, u64)>,
+    force_status: Option<StatusCode>,
+    force_dart_status: Option<String>,
+}
+
+struct FakeOpenDart {
+    url: String,
+    state: Arc<Mutex<FakeOpenDartState>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for FakeOpenDart {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl FakeOpenDart {
+    async fn start() -> Self {
+        let state = Arc::new(Mutex::new(FakeOpenDartState::default()));
+        let router = Router::new().route("/api/{endpoint}", get(handle_dart)).with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        Self { url, state, task }
+    }
+
+    fn client(&self) -> Client {
+        Client::with_spacing(Secret::new(TEST_KEY.into()), self.url.clone(), self.url.clone(), Duration::from_millis(1)).unwrap()
+    }
+
+    fn set_page(&self, pblntf_ty: &str, page_no: u64, body: Value) {
+        self.state.lock().unwrap().pages.insert((pblntf_ty.to_owned(), page_no), body);
+    }
+
+    fn clear_pages(&self) {
+        self.state.lock().unwrap().pages.clear();
+    }
+
+    fn requests(&self) -> Vec<(String, BTreeMap<String, String>)> {
+        self.state.lock().unwrap().requests.clone()
+    }
+}
+
+async fn handle_dart(
+    State(state): State<Arc<Mutex<FakeOpenDartState>>>,
+    RoutePath(endpoint): RoutePath<String>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> Response {
+    let mut guard = state.lock().unwrap();
+    guard.requests.push((endpoint.clone(), params.clone()));
+    if params.get("crtfc_key").map(String::as_str) != Some(TEST_KEY) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if let Some(status) = guard.force_status {
+        return status.into_response();
+    }
+    if let Some(dart_status) = guard.force_dart_status.clone() {
+        return axum::Json(json!({"status": dart_status, "message": "forced"})).into_response();
+    }
+    if endpoint != "list.json" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let ty = params.get("pblntf_ty").cloned().unwrap_or_default();
+    let page = params.get("page_no").and_then(|v| v.parse::<u64>().ok()).unwrap_or(1);
+    if guard.fail_once_key.as_ref() == Some(&(ty.clone(), page)) {
+        guard.fail_once_key = None;
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let body = guard
+        .pages
+        .get(&(ty, page))
+        .cloned()
+        .unwrap_or_else(|| json!({"status": "013", "message": "조회된 데이타가 없습니다."}));
+    axum::Json(body).into_response()
+}
+
+fn dart_item(rcept_no: &str, rcept_dt: &str, corp_code: &str, stock_code: &str, corp_name: &str, report_nm: &str, rm: &str) -> Value {
+    json!({
+        "rcept_no": rcept_no,
+        "rcept_dt": rcept_dt,
+        "corp_code": corp_code,
+        "stock_code": stock_code,
+        "corp_name": corp_name,
+        "report_nm": report_nm,
+        "flr_nm": corp_name,
+        "rm": rm
+    })
+}
+
+#[tokio::test]
+async fn market_disclosures_client_paginates_b_i_c_e_handles_013_filters_unlisted_and_retries() {
+    let dart = FakeOpenDart::start().await;
+    dart.set_page(
+        "B",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 2,
+            "list": [
+                dart_item("20261109000001", "20261109", "00126380", "005930", "삼성전자", "자기주식취득결정", "유"),
+                dart_item("20261109000002", "20261109", "00999999", " ", "비상장법인", "유상증자결정", "")
+            ]
+        }),
+    );
+    dart.set_page(
+        "B",
+        2,
+        json!({
+            "status": "000",
+            "page_no": 2,
+            "total_page": 2,
+            "list": [
+                dart_item("20261109000003", "20261109", "01139266", "247540", "에코프로비엠", "전환사채권발행결정", "코")
+            ]
+        }),
+    );
+    dart.set_page(
+        "I",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261109000004", "20261109", "00126380", "005930", "삼성전자", "단일판매ㆍ공급계약체결", "유")
+            ]
+        }),
+    );
+    dart.set_page(
+        "E",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261109000005", "20261109", "00164779", "000660", "SK하이닉스", "연결재무제표기준영업(잠정)실적", "유"),
+                dart_item("20261109000006", "20261109", "00888888", "", "비상장기타", "단일판매ㆍ공급계약체결", "")
+            ]
+        }),
+    );
+    dart.state.lock().unwrap().fail_once_key = Some(("I".into(), 1));
+
+    let client = dart.client();
+    let rows = client.market_disclosures("20261026", "20261109", 1_794_186_000).await.unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|row| !row.stock_code.is_empty()));
+    let by_receipt: HashMap<&str, &MarketDisclosure> = rows.iter().map(|row| (row.rcept_no.as_str(), row)).collect();
+    assert_eq!(by_receipt["20261109000001"].pblntf_ty, "B");
+    assert_eq!(by_receipt["20261109000001"].stock_code, "005930");
+    assert_eq!(by_receipt["20261109000003"].pblntf_ty, "B");
+    assert_eq!(by_receipt["20261109000003"].stock_code, "247540");
+    assert_eq!(by_receipt["20261109000004"].pblntf_ty, "I");
+    assert_eq!(by_receipt["20261109000005"].pblntf_ty, "E");
+
+    let requests = dart.requests();
+    assert!(requests.iter().all(|(endpoint, params)| {
+        endpoint == "list.json"
+            && !params.contains_key("corp_code")
+            && params.get("bgn_de").map(String::as_str) == Some("20261026")
+            && params.get("end_de").map(String::as_str) == Some("20261109")
+            && params.get("page_count").map(String::as_str) == Some("100")
+    }));
+    let queried_types: Vec<&str> = requests.iter().filter_map(|(_, p)| p.get("pblntf_ty").map(String::as_str)).collect();
+    for expected in MARKET_DISCLOSURE_TYPES {
+        assert!(queried_types.contains(&expected), "missing type {expected} in {queried_types:?}");
+    }
+
+    dart.state.lock().unwrap().force_dart_status = Some("020".into());
+    assert_eq!(client.market_disclosures("20261109", "20261109", 1_794_186_000).await, Err(Failure::RateLimited));
+    dart.state.lock().unwrap().force_dart_status = Some("010".into());
+    assert_eq!(client.market_disclosures("20261109", "20261109", 1_794_186_000).await, Err(Failure::Authentication));
+    dart.state.lock().unwrap().force_dart_status = None;
+    dart.state.lock().unwrap().force_status = Some(StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(client.market_disclosures("20261109", "20261109", 1_794_186_000).await, Err(Failure::RateLimited));
+    dart.state.lock().unwrap().force_status = Some(StatusCode::UNAUTHORIZED);
+    assert_eq!(client.market_disclosures("20261109", "20261109", 1_794_186_000).await, Err(Failure::Authentication));
+}
+
+#[tokio::test]
+async fn backfill_incremental_idempotency_and_30_day_rolling_prune_work_with_fake_clock() {
+    let dart = FakeOpenDart::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("financials.db");
+    let store = Store::open_for_collection(&db_path).await.unwrap();
+    let client = dart.client();
+    let today = day(2026, 11, 9);
+    let clock = Clock::frozen(at(today, 9, 0, 0));
+    let schedule = MarketDisclosureSchedule::default();
+
+    dart.set_page(
+        "I",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261028000010", "20261028", "00126380", "005930", "삼성전자", "단일판매ㆍ공급계약체결", "유"),
+                dart_item("20261109000020", "20261109", "01139266", "247540", "에코프로비엠", "자기주식취득결정", "코")
+            ]
+        }),
+    );
+
+    dart.state.lock().unwrap().force_status = Some(StatusCode::UNAUTHORIZED);
+    assert_eq!(sync_once(&client, &store, &clock, schedule).await, Err(Failure::Authentication));
+    assert_eq!(store.market_disclosures_meta().await.unwrap().unwrap().backfilled_through, None);
+    dart.state.lock().unwrap().force_status = None;
+
+    let first = sync_once(&client, &store, &clock, schedule).await.unwrap();
+    assert!(first.is_backfill);
+    assert_eq!(first.bgn_de, "20261026");
+    assert_eq!(first.end_de, "20261109");
+    assert_eq!(first.upserted, 2);
+    assert_eq!(first.pruned, 0);
+    let meta1 = store.market_disclosures_meta().await.unwrap().unwrap();
+    assert_eq!(meta1.backfilled_through.as_deref(), Some("20261109"));
+    assert_eq!(meta1.revision, 1);
+
+    clock.jump(MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS);
+    let second = sync_once(&client, &store, &clock, schedule).await.unwrap();
+    assert!(!second.is_backfill);
+    assert_eq!(second.bgn_de, "20261108");
+    assert_eq!(second.end_de, "20261109");
+    assert_eq!(second.upserted, 0);
+    assert_eq!(second.pruned, 0);
+    let meta2 = store.market_disclosures_meta().await.unwrap().unwrap();
+    assert_eq!(meta2.revision, 1);
+    assert_eq!(store.market_disclosures().await.unwrap().len(), 2);
+
+    clock.jump(20 * 86_400);
+    dart.clear_pages();
+    dart.set_page(
+        "B",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261129000030", "20261129", "00164779", "000660", "SK하이닉스", "유상증자결정", "유")
+            ]
+        }),
+    );
+    let third = sync_once(&client, &store, &clock, schedule).await.unwrap();
+    assert!(!third.is_backfill);
+    assert_eq!(third.end_de, "20261129");
+    assert_eq!(third.upserted, 1);
+    assert_eq!(third.pruned, 1);
+    let remaining = store.market_disclosures().await.unwrap();
+    let receipts: Vec<&str> = remaining.iter().map(|r| r.rcept_no.as_str()).collect();
+    assert_eq!(receipts, vec!["20261129000030", "20261109000020"]);
+    assert_eq!(store.market_disclosures_meta().await.unwrap().unwrap().revision, 2);
+}
+
+#[tokio::test]
+async fn schedule_and_polling_loop_follow_intraday_offhours_intervals_with_fake_clock() {
+    let today = day(2026, 11, 9);
+    let schedule = MarketDisclosureSchedule::default();
+
+    assert!(is_intraday(at(today, 7, 0, 0)));
+    assert!(is_intraday(at(today, 19, 59, 59)));
+    assert!(!is_intraday(at(today, 6, 59, 59)));
+    assert!(!is_intraday(at(today, 20, 0, 0)));
+    assert_eq!(
+        next_poll_at(at(today, 9, 0, 0), schedule),
+        at(today, 9, 0, 0).plus_secs(MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS)
+    );
+    assert_eq!(
+        next_poll_at(at(today, 20, 0, 0), schedule),
+        at(today, 20, 0, 0).plus_secs(MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS)
+    );
+    assert_eq!(next_poll_at(at(today, 6, 45, 0), schedule), at(today, 7, 0, 0));
+
+    let dart = FakeOpenDart::start().await;
+    dart.set_page(
+        "I",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261109000001", "20261109", "00126380", "005930", "삼성전자", "단일판매ㆍ공급계약체결", "유")
+            ]
+        }),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("financials.db");
+    let store = Store::open_for_collection(&db_path).await.unwrap();
+    let clock = Clock::frozen(at(today, 19, 58, 0));
+    let service = Financials::new(Some(dart.client()), store.clone(), clock.clone());
+    let (tx, rx) = watch::channel(Some(vec![SymbolInfo {
+        symbol: Symbol::Stock(StockCode::parse("005930").unwrap()),
+        name: "삼성전자".into(),
+        kind: SymbolKind::Common,
+        market: domain::Market::Kospi,
+        nxt_enabled: false,
+    }]));
+    let task = service.start_market_disclosures_with_schedule(rx, schedule);
+
+    let wait_polled_at = |expected_ts: i64| {
+        let store = store.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if store.market_disclosures_meta().await.unwrap().and_then(|m| m.last_polled_at) == Some(expected_ts) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+
+    wait_polled_at(at(today, 19, 58, 0).unix()).await;
+    assert_eq!(dart.requests().len(), 4);
+    assert_eq!(store.market_disclosures().await.unwrap().len(), 1);
+
+    clock.jump(MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS - 1);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(dart.requests().len(), 4);
+
+    clock.jump(1);
+    wait_polled_at(at(today, 20, 3, 0).unix()).await;
+    assert_eq!(dart.requests().len(), 8);
+
+    clock.jump(MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(dart.requests().len(), 8);
+
+    clock.jump(MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS - MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS);
+    wait_polled_at(at(today, 20, 33, 0).unix()).await;
+    assert_eq!(dart.requests().len(), 12);
+
+    drop(tx);
+    task.abort();
+}
+
+#[tokio::test]
+async fn end_to_end_radar_classifies_four_categories_dedupes_preferred_filters_scope_and_30_days() {
+    let dart = FakeOpenDart::start().await;
+    let today = day(2026, 11, 9);
+    let inside_30d = today.add_days(-MARKET_DISCLOSURE_RETENTION_DAYS).yyyymmdd();
+    let outside_30d = today.add_days(-(MARKET_DISCLOSURE_RETENTION_DAYS + 1)).yyyymmdd();
+
+    dart.set_page(
+        "I",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261109000101", "20261109", "00126380", "005930", "삼성전자", "단일판매ㆍ공급계약체결", "유")
+            ]
+        }),
+    );
+    dart.set_page(
+        "B",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261108000102", "20261108", "00126380", "005930", "삼성전자", "자기주식취득결정", "유"),
+                dart_item("20261107000103", "20261107", "01139266", "247540", "에코프로비엠", "전환사채권발행결정", "코")
+            ]
+        }),
+    );
+    dart.set_page(
+        "E",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 1,
+            "list": [
+                dart_item("20261010000104", &inside_30d, "00164779", "000660", "SK하이닉스", "연결재무제표기준영업(잠정)실적", "유"),
+                dart_item("20261009000105", &outside_30d, "00164779", "000660", "SK하이닉스", "단일판매ㆍ공급계약체결", "유")
+            ]
+        }),
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("financials.db");
+    let store = Store::open_for_collection(&db_path).await.unwrap();
+    for (stock, name) in [("005930", "삼성전자"), ("005935", "삼성전자우")] {
+        store
+            .save_security(&Security {
+                stock_code: stock.into(),
+                company: Company { corp_code: "00126380".into(), name: name.into(), fiscal_month: Some(12) },
+                share_class: None,
+                share_class_reason: None,
+                evidence: "test".into(),
+            })
+            .await
+            .unwrap();
+    }
+
+    let clock = Clock::frozen(at(today, 10, 0, 0));
+    sync_once(&dart.client(), &store, &clock, MarketDisclosureSchedule::default()).await.unwrap();
+
+    let mut rows = store.market_disclosures().await.unwrap();
+    assert_eq!(rows.len(), 4);
+    rows.push(MarketDisclosure {
+        rcept_no: "20261009000999".into(),
+        rcept_dt: outside_30d,
+        corp_code: "00164779".into(),
+        stock_code: "000660".into(),
+        corp_name: "SK하이닉스".into(),
+        report_nm: "단일판매ㆍ공급계약체결".into(),
+        pblntf_ty: "I".into(),
+        flr_nm: "SK하이닉스".into(),
+        rm: "유".into(),
+        fetched_at: clock.now().unix(),
+    });
+
+    let catalog = StockCatalog::from_listed(&[
+        ListedMeta {
+            code: StockCode::parse("005930").unwrap(),
+            name: "삼성전자".into(),
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+            is_etf_etn: false,
+        },
+        ListedMeta {
+            code: StockCode::parse("005935").unwrap(),
+            name: "삼성전자우".into(),
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(500_000),
+            is_etf_etn: false,
+        },
+        ListedMeta {
+            code: StockCode::parse("000660").unwrap(),
+            name: "SK하이닉스".into(),
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+            is_etf_etn: false,
+        },
+        ListedMeta {
+            code: StockCode::parse("247540").unwrap(),
+            name: "에코프로비엠".into(),
+            market: Market::Kosdaq,
+            listed_shares: NonZeroU64::new(1_000_000),
+            is_etf_etn: false,
+        },
+    ]);
+    let rates = HashMap::from([(StockCode::parse("005930").unwrap(), 2.5)]);
+
+    let all = build_disclosure_radar(Some(&rows), today, MarketOverviewScope::All, &catalog, &rates).unwrap();
+    assert_eq!(all.total_matched, 4);
+    assert_eq!(all.counts.contract, 1);
+    assert_eq!(all.counts.shareholder, 1);
+    assert_eq!(all.counts.earnings, 1);
+    assert_eq!(all.counts.capital, 1);
+    assert!(all.items.iter().all(|item| item.code.0 != "005935"));
+    assert!(all.items.iter().all(|item| item.receipt_no != "20261009000999"));
+    assert_eq!(all.items[0].category, MarketOverviewDisclosureCategory::Contract);
+    assert_eq!(all.items[0].change_rate, Some(2.5));
+
+    let kospi = build_disclosure_radar(Some(&rows), today, MarketOverviewScope::Kospi, &catalog, &rates).unwrap();
+    assert_eq!(kospi.total_matched, 3);
+    assert_eq!(kospi.counts.capital, 0);
+
+    let kosdaq = build_disclosure_radar(Some(&rows), today, MarketOverviewScope::Kosdaq, &catalog, &rates).unwrap();
+    assert_eq!(kosdaq.total_matched, 1);
+    assert_eq!(kosdaq.counts.capital, 1);
+    assert_eq!(kosdaq.items[0].code.0, "247540");
+}
+
+#[tokio::test]
+async fn legacy_read_only_financials_db_without_market_disclosures_table_degrades_gracefully() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("legacy-financials.db");
+    let mut conn = sqlx::SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&db_path).create_if_missing(true))
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE securities (stock_code TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE companies (corp_code TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+
+    let ro = Store::open_read_only(&db_path).await.unwrap().unwrap();
+    assert_eq!(ro.market_disclosures_revision().await.unwrap(), None);
+    assert_eq!(ro.market_disclosures_meta().await.unwrap(), None);
+    let (rows, rev) = ro.market_disclosures_with_meta().await.unwrap();
+    assert!(rows.is_empty());
+    assert_eq!(rev, None);
+
+    let radar = build_disclosure_radar(Some(&rows), day(2026, 11, 9), MarketOverviewScope::All, &StockCatalog::default(), &HashMap::new());
+    assert!(radar.is_none());
+}

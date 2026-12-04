@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use domain::{StockCode, Symbol};
+use domain::{KstDate, StockCode, Symbol};
 
 use super::derived::StockCatalog;
 use super::dto::{
@@ -11,10 +11,9 @@ use super::dto::{
     MarketOverviewScope,
 };
 use crate::api::SymbolCode;
-use crate::financials::store::{SecurityDisclosures, Store};
+use crate::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
 
 const MAX_DISCLOSURES: usize = 30;
-const LEGACY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 const CONTRACT_KEYWORDS: [&str; 5] = ["단일판매", "공급계약", "수주", "기술이전", "라이선스"];
 const SHAREHOLDER_KEYWORDS: [&str; 7] = ["자기주식", "자사주", "소각", "배당", "현금배당", "주식배당", "무상증자"];
 const EARNINGS_KEYWORDS: [&str; 4] = ["잠정실적", "영업(잠정)실적", "매출액또는손익구조", "실적"];
@@ -41,7 +40,8 @@ pub fn classify_report(report_name: &str) -> Option<MarketOverviewDisclosureCate
 }
 
 pub fn build_disclosure_radar(
-    records: Option<&[SecurityDisclosures]>,
+    records: Option<&[MarketDisclosure]>,
+    today: KstDate,
     scope: MarketOverviewScope,
     catalog: &StockCatalog,
     live_rates: &HashMap<StockCode, f64>,
@@ -50,51 +50,52 @@ pub fn build_disclosure_radar(
     if records.is_empty() {
         return None;
     }
+    let cutoff = today.add_days(-MARKET_DISCLOSURE_RETENTION_DAYS).yyyymmdd();
     let mut counts = MarketOverviewDisclosureCounts { contract: 0, shareholder: 0, earnings: 0, capital: 0 };
     let mut items = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    for entry in records {
-        let Ok(code) = StockCode::parse(&entry.stock_code) else { continue };
+    let mut seen: HashSet<String> = HashSet::new();
+    for row in records {
+        let receipt_date = row.rcept_dt.trim();
+        if receipt_date.len() != 8 || !receipt_date.bytes().all(|b| b.is_ascii_digit()) || receipt_date < cutoff.as_str() {
+            continue;
+        }
+        let Ok(code) = StockCode::parse(row.stock_code.trim()) else { continue };
         if !catalog.includes_stock(code, scope) {
             continue;
         }
-        let name = if !entry.company_name.is_empty() {
-            entry.company_name.clone()
+        let report_name = row.report_nm.trim();
+        let Some(category) = classify_report(report_name) else { continue };
+        let receipt_no = row.rcept_no.trim().to_owned();
+        if !receipt_no.is_empty() && !seen.insert(receipt_no.clone()) {
+            continue;
+        }
+        match category {
+            MarketOverviewDisclosureCategory::Contract => counts.contract += 1,
+            MarketOverviewDisclosureCategory::Shareholder => counts.shareholder += 1,
+            MarketOverviewDisclosureCategory::Earnings => counts.earnings += 1,
+            MarketOverviewDisclosureCategory::Capital => counts.capital += 1,
+        }
+        let corp_name = row.corp_name.trim();
+        let name = if !corp_name.is_empty() {
+            corp_name.to_owned()
         } else {
             catalog.names.get(&code).cloned().unwrap_or_else(|| code.as_str().to_owned())
         };
         let market = catalog.markets.get(&code).copied();
         let change_rate = live_rates.get(&code).copied().filter(|r| r.is_finite());
         let wire_code = SymbolCode(Symbol::Stock(code).as_wire());
-        for row in &entry.disclosures {
-            let report_name = row.get("report_nm").map(String::as_str).unwrap_or("").trim();
-            let Some(category) = classify_report(report_name) else { continue };
-            let receipt_no = row.get("rcept_no").map(String::as_str).unwrap_or("").trim().to_owned();
-            if !receipt_no.is_empty() && !seen.insert((wire_code.0.clone(), receipt_no.clone())) {
-                continue;
-            }
-            match category {
-                MarketOverviewDisclosureCategory::Contract => counts.contract += 1,
-                MarketOverviewDisclosureCategory::Shareholder => counts.shareholder += 1,
-                MarketOverviewDisclosureCategory::Earnings => counts.earnings += 1,
-                MarketOverviewDisclosureCategory::Capital => counts.capital += 1,
-            }
-            let receipt_date = row.get("rcept_dt").map(String::as_str).unwrap_or("").trim().to_owned();
-            let filer = row.get("flr_nm").map(String::as_str).unwrap_or("").trim().to_owned();
-            let remarks = row.get("rm").map(String::as_str).unwrap_or("").trim().to_owned();
-            items.push(MarketOverviewDisclosureItem {
-                code: wire_code.clone(),
-                name: name.clone(),
-                market,
-                category,
-                report_name: report_name.to_owned(),
-                receipt_no,
-                receipt_date,
-                filer,
-                remarks,
-                change_rate,
-            });
-        }
+        items.push(MarketOverviewDisclosureItem {
+            code: wire_code,
+            name,
+            market,
+            category,
+            report_name: report_name.to_owned(),
+            receipt_no,
+            receipt_date: receipt_date.to_owned(),
+            filer: row.flr_nm.trim().to_owned(),
+            remarks: row.rm.trim().to_owned(),
+            change_rate,
+        });
     }
     let total_matched = counts.contract + counts.shareholder + counts.earnings + counts.capital;
     items.sort_by(|a, b| {
@@ -152,8 +153,7 @@ async fn db_stamp(path: &Path) -> Option<DbStamp> {
 struct CachedDisclosures {
     stamp: DbStamp,
     revision: Option<i64>,
-    loaded_at: Instant,
-    rows: Arc<Vec<SecurityDisclosures>>,
+    rows: Arc<Vec<MarketDisclosure>>,
 }
 
 struct OpenStore {
@@ -175,17 +175,10 @@ impl DisclosureCache {
         *self.store.lock().expect("공시 저장소 잠금") = None;
     }
 
-    fn fast_hit(&self, stamp: &DbStamp) -> Option<Arc<Vec<SecurityDisclosures>>> {
+    fn fast_hit(&self, stamp: &DbStamp) -> Option<Arc<Vec<MarketDisclosure>>> {
         let guard = self.cached.lock().expect("공시 캐시 잠금");
         let entry = guard.as_ref()?;
         if entry.stamp == *stamp {
-            return Some(entry.rows.clone());
-        }
-        if entry.stamp.path == stamp.path
-            && entry.stamp.main.identity == stamp.main.identity
-            && entry.revision.is_none()
-            && entry.loaded_at.elapsed() < LEGACY_REFRESH_COOLDOWN
-        {
             return Some(entry.rows.clone());
         }
         None
@@ -214,7 +207,7 @@ impl DisclosureCache {
         Some(store)
     }
 
-    pub(crate) async fn load(&self, path: &Path) -> Option<Arc<Vec<SecurityDisclosures>>> {
+    pub(crate) async fn load(&self, path: &Path) -> Option<Arc<Vec<MarketDisclosure>>> {
         let initial_stamp = db_stamp(path).await?;
         if let Some(rows) = self.fast_hit(&initial_stamp) {
             return Some(rows);
@@ -230,20 +223,19 @@ impl DisclosureCache {
             guard
                 .as_ref()
                 .filter(|entry| entry.stamp.path == stamp.path && entry.stamp.main.identity == stamp.main.identity)
-                .and_then(|entry| entry.revision)
+                .map(|entry| entry.revision)
         };
         if let Some(known_rev) = cached_rev
-            && let Ok(Some(current_rev)) = store.disclosures_revision().await
+            && let Ok(current_rev) = store.market_disclosures_revision().await
             && current_rev == known_rev
         {
             let mut guard = self.cached.lock().expect("공시 캐시 잠금");
             if let Some(entry) = guard.as_mut() {
                 entry.stamp = stamp;
-                entry.loaded_at = Instant::now();
                 return Some(entry.rows.clone());
             }
         }
-        let (rows, revision) = match store.all_security_disclosures_with_meta().await {
+        let (rows, revision) = match store.market_disclosures_with_meta().await {
             Ok((rows, revision)) => (Arc::new(rows), revision),
             Err(error) => {
                 tracing::warn!(path = %path.display(), ?error, "공시 레이더용 공시 목록을 읽지 못했습니다");
@@ -257,7 +249,6 @@ impl DisclosureCache {
         *self.cached.lock().expect("공시 캐시 잠금") = Some(CachedDisclosures {
             stamp,
             revision,
-            loaded_at: Instant::now(),
             rows: rows.clone(),
         });
         Some(rows)

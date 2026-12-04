@@ -1,7 +1,7 @@
 use crate::ast::{BinaryOp, CompareOp};
 use crate::builtins::{Builtin, SeriesField};
 use crate::graph::{ExprId, Graph, Node, number_text};
-use crate::program::{Action, Period, Program, Sizing};
+use crate::program::{Action, Holdout, Period, Program, Sizing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryLine {
@@ -261,13 +261,14 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 }
             }
             Action::Plot { value: shown, label } => format!("표시: {}을 「{label}」로 그린다.", phrases.phrase(*shown)),
-            Action::Fills { volume_share, price_limits, halted } => {
+            Action::Fills { volume_share, price_limits, halted, tick } => {
                 let on = |id: &ExprId| phrases.graph.constant(*id).is_some_and(|v| v != 0.0);
                 format!(
-                    "체결 제약: 그 봉 거래량의 {}%까지 산다{}{}.",
+                    "체결 제약: 그 봉 거래량의 {}%까지 산다{}{}{}.",
                     value(*volume_share),
                     if on(price_limits) { ", 상·하한가에 갇힌 봉에서는 사고팔지 않는다" } else { "" },
-                    if on(halted) { ", 거래량 0 봉에서는 체결하지 않는다" } else { "" }
+                    if on(halted) { ", 거래량 0 봉에서는 체결하지 않는다" } else { "" },
+                    if on(tick) { ", 호가단위로 맞춰 체결한다" } else { "" }
                 )
             }
             Action::AddPosition { when, size, max_adds } => format!("추가 매수: 보유 중 {}이면 다음 봉 시가에 첫 진입 수량의 {}%를 더 산다. 최대 {}번.", phrases.phrase(*when), phrases.graph.constant(*size).map_or_else(|| "?".into(), |v| number_text(v * 100.0)), value(*max_adds)),
@@ -279,6 +280,8 @@ pub fn summarize(program: &Program) -> Vec<SummaryLine> {
                 };
                 format!("리밸런싱: {every} 마지막 봉에 {}이 아닌 보유 종목을 다음 봉 시가에 팔고, 새로 사는 것도 그날만 한다.", phrases.phrase(*hold))
             }
+            Action::Holdout(Holdout::Percent(pct)) => format!("표본 밖 검증: 마지막 {}% 구간을 봉인한다.", value(*pct)),
+            Action::Holdout(Holdout::From(from)) => format!("표본 밖 검증: {from}부터 봉인한다."),
             Action::Universe { markets, exclude, filter } => {
                 let markets = markets.iter().map(|m| if m == "kospi" { "코스피" } else { "코스닥" }).collect::<Vec<_>>().join("·");
                 let excluded = if exclude.is_empty() { String::new() } else { format!(", {} 제외", exclude.join("·")) };

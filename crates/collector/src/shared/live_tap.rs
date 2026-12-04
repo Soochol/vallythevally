@@ -378,7 +378,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
     let now_ms = wall_clock.now_ms();
     let (trade_feed, trade_worker, standalone_whales) = match (config.minutes, config.trades, config.whales) {
         (Some(minutes), Some(trades), whales) => {
-            let (feed, task) = spawn_combined_trade(minutes, trades, whales, wall_clock, now_ms);
+            let (feed, task) = spawn_combined_trade(minutes, trades, whales, wall_clock.clone(), now_ms);
             (Some(TradeLaneFeed::Combined(feed)), Some(TradeLaneWorker::Combined(task)), None)
         }
         (Some(minutes), None, whales) => {
@@ -386,7 +386,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
             (Some(TradeLaneFeed::Minutes(feed)), Some(TradeLaneWorker::Minutes(worker)), whales)
         }
         (None, Some(trades), whales) => {
-            let (feed, worker) = trade_minute::spawn(trades, wall_clock);
+            let (feed, worker) = trade_minute::spawn(trades, wall_clock.clone());
             (Some(TradeLaneFeed::Trades(feed)), Some(TradeLaneWorker::Trades(worker)), whales)
         }
         (None, None, whales) => (None, None, whales),
@@ -400,7 +400,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
     };
     let (quote_feed, quote_worker) = match config.quotes {
         Some(shared_dir) => {
-            let (feed, worker) = quotes::spawn(shared_dir, key, now_ms);
+            let (feed, worker) = quotes::spawn_with_clock(shared_dir, key, wall_clock.clone());
             (Some(feed), Some(worker))
         }
         None => (None, None),

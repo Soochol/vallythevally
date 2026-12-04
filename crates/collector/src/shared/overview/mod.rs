@@ -6,7 +6,7 @@ use serde_json::Value;
 use server::api::{ApiErrorBody, ApiErrorCode, Broker as ApiBroker, Market as ApiMarket};
 use server::kis::overview::{KisOverview, SUPPORTED_OVERVIEW_FEATURES};
 use server::market_overview::{
-    CardEnv, KiwoomOverview, MarketOverview, MarketOverviewPeriod, StreakFilter, flow_card, index_card, sectors_card, streaks_card, turnover_card,
+    CardEnv, KiwoomOverview, MarketOverview, MarketOverviewPeriod, StreakFilter, flow_card, index_card, ledger_path, read_records, sectors_card, streaks_card, turnover_card,
 };
 use server::market_source::{KiwoomHandle, OverviewFeature, OverviewFeatures, OverviewSource, Priority, StreakRow};
 use server::shared_data::{Broker, CardValue, MadeCard};
@@ -147,7 +147,19 @@ impl SharedJob for OverviewJob {
             if mine.is_empty() {
                 return Ok(());
             }
-            let env = CardEnv { source: source.as_ref(), broker: api_broker(broker), clock: call.clock, priority: Priority::Background, book: &self.book };
+            let futures_days = call
+                .peers
+                .contains(&Broker::Kis)
+                .then(|| read_records(&ledger_path(call.shared_dir)).ok().flatten().map(|(rows, _)| rows))
+                .flatten();
+            let env = CardEnv {
+                source: source.as_ref(),
+                broker: api_broker(broker),
+                clock: call.clock,
+                priority: Priority::Background,
+                book: &self.book,
+                futures_days: futures_days.as_deref(),
+            };
             let listing = match mine.iter().any(|(_, card)| *card == Card::Streaks) {
                 true => Some(exchange_traded_codes(call.shared_dir, call.observation_date)),
                 false => None,

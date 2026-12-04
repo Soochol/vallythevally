@@ -5,6 +5,7 @@ import type { MarketOverviewRrgPoint } from "../../api/generated/MarketOverviewR
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
 import type { MarketOverviewSessionWindow } from "../../api/generated/MarketOverviewSessionWindow";
+import type { MarketOverviewSessionWindowId } from "../../api/generated/MarketOverviewSessionWindowId";
 import { MINUS } from "../../lib/format";
 
 const whole = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
@@ -130,6 +131,31 @@ export function sessionBarPercent(deltaEok: number, maxAbs: number): number {
   if (!Number.isFinite(deltaEok) || maxAbs <= 0) return 0;
   const raw = (Math.abs(deltaEok) / maxAbs) * 100;
   return Math.min(100, Math.max(deltaEok === 0 ? 0 : 4, raw));
+}
+
+export const SESSION_FUTURES_SUBJECTS = [
+  { key: "foreignDeltaEok", id: "foreign", label: "선물·외" },
+] as const;
+
+export type SessionFuturesSubjectKey = (typeof SESSION_FUTURES_SUBJECTS)[number]["key"];
+
+export function sessionFuturesMaxAbsEok(windows: readonly MarketOverviewSessionWindow[]): number {
+  let maxAbs = 0;
+  for (const window of windows) {
+    const futures = window.futures;
+    if (futures === undefined || !futures.traded) continue;
+    for (const subject of SESSION_FUTURES_SUBJECTS) {
+      const value = Math.abs(futures[subject.key]);
+      if (Number.isFinite(value) && value > maxAbs) maxAbs = value;
+    }
+  }
+  return maxAbs > 0 ? maxAbs : 1;
+}
+
+export function sessionFuturesWindowNote(id: MarketOverviewSessionWindowId): string {
+  if (id === "nxtPre") return "선물 08:45–";
+  if (id === "krxClose") return "선물 ~15:45";
+  return "";
 }
 
 export function orderbookPressureOf(

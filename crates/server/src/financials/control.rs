@@ -190,6 +190,20 @@ impl UpdateControl {
 
     pub(super) fn enable_automatic(&self) { self.automatic.store(true, Ordering::SeqCst); }
 
+    pub(super) fn is_paused(&self) -> bool { self.signal.is_paused() }
+
+    pub(super) async fn market_disclosures_held(&self, store: Result<&Store, Failure>) -> bool {
+        if self.signal.is_paused() {
+            return true;
+        }
+        let control = ControlState::read(store).await;
+        match control.hold() {
+            Some(Hold::Paused) => true,
+            Some(Hold::Stopped(stop)) => !stop.opens_by(self.clock.now()),
+            None => false,
+        }
+    }
+
     pub(super) async fn finished(&self) { self.finished.notified().await }
 
     pub(super) async fn begin_company(&self, corp: &str) {

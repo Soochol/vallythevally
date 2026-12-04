@@ -28,8 +28,9 @@ test("조건식 메뉴의 백테스트로 열기는 변환 코드를 백테스�
   await expect(page).toHaveURL(/\/backtest$/);
   expect(sent[0]).toMatchObject({ name: "신고가 돌파", conditions: SCREEN.conditions });
   const code = page.getByRole("textbox", { name: "전략 코드" });
-  await expect(code).toHaveValue(CONVERTED.source);
+  const readCode = () => code.evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
+  await expect.poll(readCode).toBe(CONVERTED.source);
   await expect(page.getByRole("status").filter({ hasText: "조건식 「신고가 돌파」에서 열었습니다." })).toContainText("시가총액 조건은");
   await page.getByRole("button", { name: "되돌리기" }).click();
-  await expect(code).toHaveValue(/^strategy\("60일 신고가 돌파"/);
+  await expect.poll(readCode).toMatch(/^strategy\("60일 신고가 돌파"/);
 });

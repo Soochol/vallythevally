@@ -3,8 +3,8 @@ use std::fmt;
 
 use script::exec::{Bars, Column, Evaluation, ExecError};
 use script::graph::{ExprId, ParamId};
-use script::plan::{CrossKind, CrossNode, Plan};
-use script::program::{Action, Benchmark, Every, Period, Program, Sizing};
+use script::plan::{CrossKind, CrossNode, ParamSet, Plan};
+use script::program::{Action, Benchmark, Every, Holdout as ScriptHoldout, Period, Program, Sizing};
 
 use crate::input::{Date, Stock};
 
@@ -27,11 +27,12 @@ pub struct Fills {
     pub volume_share: f64,
     pub price_limits: bool,
     pub halted: bool,
+    pub tick: bool,
 }
 
 impl Fills {
-    pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true };
-    pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true };
+    pub const DEFAULT: Fills = Fills { volume_share: 0.05, price_limits: true, halted: true, tick: true };
+    pub const NONE: Fills = Fills { volume_share: f64::INFINITY, price_limits: false, halted: true, tick: false };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,6 +60,36 @@ impl Costs {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Holdout {
+    Percent(f64),
+    From(Date),
+}
+
+impl Holdout {
+    pub const DEFAULT: Holdout = Holdout::Percent(0.30);
+
+    pub fn split_index(self, dates: &[Date]) -> Option<usize> {
+        if dates.len() < 2 {
+            return None;
+        }
+        match self {
+            Holdout::Percent(fraction) => {
+                if !(fraction > 0.0 && fraction < 1.0) {
+                    return None;
+                }
+                let oos = ((dates.len() as f64) * fraction).round() as usize;
+                let oos = oos.clamp(1, dates.len() - 1);
+                Some(dates.len() - oos)
+            }
+            Holdout::From(from) => {
+                let split = dates.partition_point(|d| d.day_only() < from);
+                (split > 0 && split < dates.len()).then_some(split)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rules {
     pub name: String,
@@ -78,6 +109,7 @@ pub struct Rules {
     pub rebalance: Option<Every>,
     pub fills: Fills,
     pub benchmark: Option<Benchmark>,
+    pub holdout: Option<Holdout>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +154,10 @@ impl Rules {
             Some(universe) if !universe.markets.is_empty() && universe.markets.iter().all(|m| m == "kosdaq") => Benchmark::Kosdaq,
             _ => Benchmark::Kospi,
         })
+    }
+
+    pub fn effective_holdout(&self) -> Holdout {
+        self.holdout.unwrap_or(Holdout::DEFAULT)
     }
 }
 
@@ -203,6 +239,156 @@ fn prepared<'p, 'b>(program: &'p Program, plan: &'p Plan, bars: Bars<'b>, frames
     Ok(evaluation)
 }
 
+struct Extracted {
+    rules: Rules,
+    entry: ExprId,
+    rank: Option<ExprId>,
+    exits: Vec<(ExprId, Option<String>)>,
+    filter: Option<ExprId>,
+    add_when: Option<ExprId>,
+    sizing: Option<ExprId>,
+    hold: Option<ExprId>,
+}
+
+fn extract_rules(program: &Program, plan: &Plan, params: &[(ParamId, f64)]) -> Result<Extracted, StrategyError> {
+    let empty: [f64; 0] = [];
+    let bars = Bars::new(&empty, &empty, &empty, &empty, &empty, &empty)?;
+    let mut scalars = prepared(program, plan, bars, &[], params)?;
+    scalars.run_scalars()?;
+    let number = |id: ExprId| match scalars.column(id) {
+        Some(Column::Number(v)) => *v,
+        Some(Column::Bool(b)) => f64::from(u8::from(*b)),
+        _ => f64::NAN,
+    };
+    let mut rules = Rules {
+        name: String::new(),
+        period: Period::Day,
+        start: None,
+        end: None,
+        capital: 1e8,
+        max_positions: 10,
+        size: Size::Equal,
+        stop_loss: None,
+        take_profit: Vec::new(),
+        trailing_stop: None,
+        time_stop: None,
+        costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: None },
+        universe: None,
+        add: None,
+        rebalance: None,
+        fills: Fills::DEFAULT,
+        benchmark: None,
+        holdout: None,
+    };
+    let mut filter = None;
+    let (mut add_when, mut sizing, mut hold) = (None, None, None);
+    let mut entry = None;
+    let mut rank = None;
+    let mut exits = Vec::new();
+    let percent = |what: &'static str, value: f64| if value.is_finite() && value > 0.0 && value <= 100.0 { Ok(value / 100.0) } else { Err(StrategyError::BadValue { what, value }) };
+    for at in &program.actions {
+        match &at.action {
+            Action::Strategy { name, period, start, end, capital, benchmark } => {
+                rules.benchmark = *benchmark;
+                rules.name = name.clone();
+                rules.period = *period;
+                rules.start = start.as_deref().and_then(Date::parse);
+                rules.end = end.as_deref().and_then(Date::parse);
+                rules.capital = number(*capital);
+            }
+            Action::Buy { when, rank: order, max_positions, size } => {
+                entry = Some(*when);
+                rank = *order;
+                let positions = number(*max_positions);
+                if !(positions.fract() == 0.0 && positions >= 1.0) {
+                    return Err(StrategyError::BadValue { what: "`max_positions`", value: positions });
+                }
+                rules.max_positions = positions as usize;
+                rules.size = match size {
+                    Sizing::Equal => Size::Equal,
+                    Sizing::Fraction(f) => {
+                        let f = number(*f);
+                        if !(f > 0.0 && f <= 1.0) {
+                            return Err(StrategyError::BadValue { what: "`size`", value: f });
+                        }
+                        Size::Fraction(f)
+                    }
+                    Sizing::Risk { pct, per_share } => {
+                        sizing = Some(*per_share);
+                        Size::Risk(percent("`size_risk`의 `risk_pct`", number(*pct))?)
+                    }
+                    Sizing::Volatility { target, volatility } => {
+                        sizing = Some(*volatility);
+                        Size::Volatility(percent("`size_volatility`의 `target`", number(*target)).or_else(|_| {
+                            let t = number(*target);
+                            if t.is_finite() && t > 0.0 { Ok(t / 100.0) } else { Err(StrategyError::BadValue { what: "`size_volatility`의 `target`", value: t }) }
+                        })?)
+                    }
+                };
+            }
+            Action::Sell { when, label } => exits.push((*when, label.clone())),
+            Action::StopLoss { pct } => rules.stop_loss = Some(percent("`stop_loss`", number(*pct))?),
+            Action::TakeProfit { pct, portion } => {
+                let level = percent("`take_profit`", number(*pct))?;
+                let portion = number(*portion);
+                if !(portion > 0.0 && portion <= 1.0) {
+                    return Err(StrategyError::BadValue { what: "`take_profit`의 `portion`", value: portion });
+                }
+                rules.take_profit.push(TakeLevel { pct: level, portion });
+                rules.take_profit.sort_by(|a, b| a.pct.total_cmp(&b.pct));
+            }
+            Action::TrailingStop { pct } => rules.trailing_stop = Some(percent("`trailing_stop`", number(*pct))?),
+            Action::TimeStop { bars } => {
+                let bars = number(*bars);
+                if !(bars.fract() == 0.0 && bars >= 1.0) {
+                    return Err(StrategyError::BadValue { what: "`time_stop`", value: bars });
+                }
+                rules.time_stop = Some(bars as usize);
+            }
+            Action::Costs { commission, slippage, tax } => {
+                rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: tax.map(|t| number(t) / 100.0) };
+            }
+            Action::Plot { .. } => {}
+            Action::AddPosition { when, size, max_adds } => {
+                let (size, adds) = (number(*size), number(*max_adds));
+                if !(size > 0.0 && size.is_finite() && adds.fract() == 0.0 && adds >= 1.0) {
+                    return Err(StrategyError::BadValue { what: "`add_position`", value: size });
+                }
+                add_when = Some(*when);
+                rules.add = Some(AddRule { size, max_adds: adds as usize });
+            }
+            Action::Fills { volume_share, price_limits, halted, tick } => {
+                rules.fills = Fills { volume_share: percent("`fills`의 `volume_share`", number(*volume_share))?, price_limits: number(*price_limits) != 0.0, halted: number(*halted) != 0.0, tick: number(*tick) != 0.0 };
+            }
+            Action::Rebalance { every, hold: keep } => {
+                rules.rebalance = Some(*every);
+                hold = Some(*keep);
+            }
+            Action::Universe { markets, exclude, filter: condition } => {
+                rules.universe = Some(Universe { markets: markets.clone(), exclude: exclude.clone() });
+                filter = *condition;
+            }
+            Action::Holdout(holdout) => {
+                rules.holdout = Some(match holdout {
+                    ScriptHoldout::Percent(pct) => {
+                        let value = number(*pct);
+                        if !(value.is_finite() && value > 0.0 && value < 100.0) {
+                            return Err(StrategyError::BadValue { what: "`holdout`", value });
+                        }
+                        Holdout::Percent(value / 100.0)
+                    }
+                    ScriptHoldout::From(text) => Holdout::From(Date::parse(text).ok_or(StrategyError::BadValue { what: "`holdout`", value: f64::NAN })?),
+                });
+            }
+        }
+    }
+    if !(rules.capital.is_finite() && rules.capital > 0.0) {
+        return Err(StrategyError::BadValue { what: "`capital`", value: rules.capital });
+    }
+    let entry = entry.ok_or(StrategyError::NoBuy)?;
+    Ok(Extracted { rules, entry, rank, exits, filter, add_when, sizing, hold })
+}
+
 impl Strategy {
     pub fn new(program: Program) -> Result<Strategy, StrategyError> {
         Strategy::with_params(program, &[])
@@ -210,131 +396,26 @@ impl Strategy {
 
     pub fn with_params(program: Program, params: &[(ParamId, f64)]) -> Result<Strategy, StrategyError> {
         let plan = Plan::new(&program);
-        let empty: [f64; 0] = [];
-        let bars = Bars::new(&empty, &empty, &empty, &empty, &empty, &empty)?;
-        let mut scalars = prepared(&program, &plan, bars, &[], params)?;
-        scalars.run_scalars()?;
-        let number = |id: ExprId| match scalars.column(id) {
-            Some(Column::Number(v)) => *v,
-            Some(Column::Bool(b)) => f64::from(u8::from(*b)),
-            _ => f64::NAN,
-        };
-        let mut rules = Rules {
-            name: String::new(),
-            period: Period::Day,
-            start: None,
-            end: None,
-            capital: 1e8,
-            max_positions: 10,
-            size: Size::Equal,
-            stop_loss: None,
-            take_profit: Vec::new(),
-            trailing_stop: None,
-            time_stop: None,
-            costs: Costs { commission: 0.015 / 100.0, slippage: 0.1 / 100.0, tax: None },
-            universe: None,
-            add: None,
-            rebalance: None,
-            fills: Fills::DEFAULT,
-            benchmark: None,
-        };
-        let mut filter = None;
-        let (mut add_when, mut sizing, mut hold) = (None, None, None);
-        let mut entry = None;
-        let mut rank = None;
-        let mut exits = Vec::new();
-        let percent = |what: &'static str, value: f64| if value.is_finite() && value > 0.0 && value <= 100.0 { Ok(value / 100.0) } else { Err(StrategyError::BadValue { what, value }) };
-        for at in &program.actions {
-            match &at.action {
-                Action::Strategy { name, period, start, end, capital, benchmark } => {
-                    rules.benchmark = *benchmark;
-                    rules.name = name.clone();
-                    rules.period = *period;
-                    rules.start = start.as_deref().and_then(Date::parse);
-                    rules.end = end.as_deref().and_then(Date::parse);
-                    rules.capital = number(*capital);
-                }
-                Action::Buy { when, rank: order, max_positions, size } => {
-                    entry = Some(*when);
-                    rank = *order;
-                    let positions = number(*max_positions);
-                    if !(positions.fract() == 0.0 && positions >= 1.0) {
-                        return Err(StrategyError::BadValue { what: "`max_positions`", value: positions });
-                    }
-                    rules.max_positions = positions as usize;
-                    rules.size = match size {
-                        Sizing::Equal => Size::Equal,
-                        Sizing::Fraction(f) => {
-                            let f = number(*f);
-                            if !(f > 0.0 && f <= 1.0) {
-                                return Err(StrategyError::BadValue { what: "`size`", value: f });
-                            }
-                            Size::Fraction(f)
-                        }
-                        Sizing::Risk { pct, per_share } => {
-                            sizing = Some(*per_share);
-                            Size::Risk(percent("`size_risk`의 `risk_pct`", number(*pct))?)
-                        }
-                        Sizing::Volatility { target, volatility } => {
-                            sizing = Some(*volatility);
-                            Size::Volatility(percent("`size_volatility`의 `target`", number(*target)).or_else(|_| {
-                                let t = number(*target);
-                                if t.is_finite() && t > 0.0 { Ok(t / 100.0) } else { Err(StrategyError::BadValue { what: "`size_volatility`의 `target`", value: t }) }
-                            })?)
-                        }
-                    };
-                }
-                Action::Sell { when, label } => exits.push((*when, label.clone())),
-                Action::StopLoss { pct } => rules.stop_loss = Some(percent("`stop_loss`", number(*pct))?),
-                Action::TakeProfit { pct, portion } => {
-                    let level = percent("`take_profit`", number(*pct))?;
-                    let portion = number(*portion);
-                    if !(portion > 0.0 && portion <= 1.0) {
-                        return Err(StrategyError::BadValue { what: "`take_profit`의 `portion`", value: portion });
-                    }
-                    rules.take_profit.push(TakeLevel { pct: level, portion });
-                    rules.take_profit.sort_by(|a, b| a.pct.total_cmp(&b.pct));
-                }
-                Action::TrailingStop { pct } => rules.trailing_stop = Some(percent("`trailing_stop`", number(*pct))?),
-                Action::TimeStop { bars } => {
-                    let bars = number(*bars);
-                    if !(bars.fract() == 0.0 && bars >= 1.0) {
-                        return Err(StrategyError::BadValue { what: "`time_stop`", value: bars });
-                    }
-                    rules.time_stop = Some(bars as usize);
-                }
-                Action::Costs { commission, slippage, tax } => {
-                    rules.costs = Costs { commission: number(*commission) / 100.0, slippage: number(*slippage) / 100.0, tax: tax.map(|t| number(t) / 100.0) };
-                }
-                Action::Plot { .. } => {}
-                Action::AddPosition { when, size, max_adds } => {
-                    let (size, adds) = (number(*size), number(*max_adds));
-                    if !(size > 0.0 && size.is_finite() && adds.fract() == 0.0 && adds >= 1.0) {
-                        return Err(StrategyError::BadValue { what: "`add_position`", value: size });
-                    }
-                    add_when = Some(*when);
-                    rules.add = Some(AddRule { size, max_adds: adds as usize });
-                }
-                Action::Fills { volume_share, price_limits, halted } => {
-                    rules.fills = Fills { volume_share: percent("`fills`의 `volume_share`", number(*volume_share))?, price_limits: number(*price_limits) != 0.0, halted: number(*halted) != 0.0 };
-                }
-                Action::Rebalance { every, hold: keep } => {
-                    rules.rebalance = Some(*every);
-                    hold = Some(*keep);
-                }
-                Action::Universe { markets, exclude, filter: condition } => {
-                    rules.universe = Some(Universe { markets: markets.clone(), exclude: exclude.clone() });
-                    filter = *condition;
-                }
-            }
-        }
-        if !(rules.capital.is_finite() && rules.capital > 0.0) {
-            return Err(StrategyError::BadValue { what: "`capital`", value: rules.capital });
-        }
-        let entry = entry.ok_or(StrategyError::NoBuy)?;
-        drop(scalars);
+        let extracted = extract_rules(&program, &plan, params)?;
         let cross = plan.cross_nodes(&program);
-        Ok(Strategy { program, plan, params: params.to_vec(), rules, entry, rank, exits, filter, cross, add_when, sizing, hold })
+        Ok(Strategy {
+            program,
+            plan,
+            params: params.to_vec(),
+            rules: extracted.rules,
+            entry: extracted.entry,
+            rank: extracted.rank,
+            exits: extracted.exits,
+            filter: extracted.filter,
+            cross,
+            add_when: extracted.add_when,
+            sizing: extracted.sizing,
+            hold: extracted.hold,
+        })
+    }
+
+    pub fn rules_with_params(&self, params: &[(ParamId, f64)]) -> Result<Rules, StrategyError> {
+        Ok(extract_rules(&self.program, &self.plan, params)?.rules)
     }
 
     pub fn canonical(&self) -> String {
@@ -369,6 +450,14 @@ impl Strategy {
 
     pub fn has_cross(&self) -> bool {
         !self.cross.is_empty()
+    }
+
+    pub fn signal_params(&self) -> ParamSet {
+        let mut set = self.plan.depends_on(self.entry);
+        for id in self.rank.into_iter().chain(self.exits.iter().map(|(id, _)| *id)).chain(self.filter).chain(self.add_when).chain(self.sizing).chain(self.hold) {
+            set = set.union(self.plan.depends_on(id));
+        }
+        set
     }
 
     pub fn cross_nodes(&self) -> &[CrossNode] {

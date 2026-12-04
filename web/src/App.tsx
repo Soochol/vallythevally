@@ -36,6 +36,7 @@ import { SearchDialog } from "./features/search/SearchDialog";
 import { ShellBanner } from "./features/status/ShellBanner";
 import { StatusBar } from "./features/status/StatusBar";
 import { Toast } from "./features/toast/Toast";
+import { CoachTourHost } from "./features/coach/CoachTour";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
@@ -181,6 +182,7 @@ function ChartScreen({ page }: { page: PageId }) {
       <SystemSettingsDialog />
       <SetupChangedNotice />
       <Toast />
+      <CoachTourHost page={page} />
       <ConfirmHost />
       <TooltipHost />
     </div>

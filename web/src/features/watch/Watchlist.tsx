@@ -35,6 +35,8 @@ import { LIST_COLUMN_GAP } from "../list/listRow";
 import { columnTemplate, type WatchVariant } from "./columns";
 import { GroupHead, UngroupedHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
+import { sendSymbolsToNewWatchGroup, sendSymbolsToWatchGroup } from "./membershipActions";
+import { WATCH_PACKS } from "./packs";
 import { WatchColumnPicker } from "./WatchColumnPicker";
 import { WatchRow, WatchRowMenu, type WatchRowMenuState } from "./WatchRow";
 import { type NewGroupSlotOver, type NewGroupSlotProps, useWatchDrag } from "./useWatchDrag";
@@ -698,6 +700,23 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
               <Kbd>/</Kbd> 또는 <Kbd>Ctrl</Kbd> <Kbd>K</Kbd>로 종목을 찾을 수 있습니다
             </p>
             <button type="button" className="btn-primary mt-3" onClick={putSymbols}>종목 넣기</button>
+            <div className="mt-4 flex flex-wrap justify-center gap-1.5" role="group" aria-label="관심종목 묶음 넣기">
+              {WATCH_PACKS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  data-watch-pack={pack.id}
+                  className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-text-2 transition-colors hover:border-[var(--line-strong)] hover:bg-[var(--hover)] hover:text-text"
+                  onClick={() => {
+                    const existing = list.groups.find((group) => group.name === pack.name);
+                    if (existing) sendSymbolsToWatchGroup(list.id, existing.id, pack.codes);
+                    else sendSymbolsToNewWatchGroup(list.id, pack.name, pack.codes);
+                  }}
+                >
+                  + {pack.name} {pack.codes.length}
+                </button>
+              ))}
+            </div>
           </EmptyState>
         )}
         <div

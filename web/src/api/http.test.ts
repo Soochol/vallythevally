@@ -141,3 +141,11 @@ test("deleteJson은 JSON Content-Type과 전달한 헤더·옵션을 함께 보�
     headers: { Accept: "application/json", "Content-Type": "application/json", "X-Custom": "1" },
   });
 });
+
+test("JSON이 아닌 429·503 응답도 일시 오류 코드와 사유를 보존한다", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("too many", { status: 429 })));
+  await expect(getJson("/api/quotes/fresh-walls")).rejects.toMatchObject({ code: "internal", reason: "rate_limited" });
+
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("unavailable", { status: 503 })));
+  await expect(getJson("/api/quotes/fresh-walls")).rejects.toMatchObject({ code: "collector_unavailable" });
+});

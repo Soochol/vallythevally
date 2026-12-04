@@ -1134,6 +1134,7 @@ async fn quote_wall_and_quote_totals_run_over_shared_data_with_watermark_current
                         QuoteCell { ask_price_won: 21_000, ask_qty: 10_000, bid_price_won: 20_400, bid_qty: 10_000, tot_ask: 15_000, tot_bid: 90_000 },
                     ),
                 )]),
+                sealed_minute: None,
             },
             now_101015.unix(),
         )

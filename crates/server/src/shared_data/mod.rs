@@ -53,7 +53,7 @@ pub use rankings::{
     default_rankings, part_path, read_own_part, to_api_broker,
 };
 pub use write::{FeedWriter, write_snapshot, write_snapshot_at};
-pub use overview::{CardSlot, CardValue, DaySamples, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, SampleBoard};
+pub use overview::{CardSlot, CardValue, DaySamples, FuturesDaysBoard, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, SampleBoard};
 pub use symbol_flow::{
     FLOW_FORMAT_VERSION, FlowBlock, FlowCursor, FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, SYMBOL_FLOW_FOLDER, complete_jsonl_prefix, flow_folder, flow_links_dir,
     flow_links_path, flow_path, read_flow_links,
@@ -202,6 +202,7 @@ pub struct SharedData {
     snapshot_stale_limit: OnceLock<Duration>,
     pub rankings: RankingsBoard,
     pub market_samples: SampleBoard,
+    pub futures_days: FuturesDaysBoard,
     pub daily_micro_stamp: DailyMicroStamp,
 }
 
@@ -222,6 +223,7 @@ impl SharedData {
             minutes: MinuteBook::new(),
             quote_cells: QuoteCellBook::new(),
             market_samples: SampleBoard::new(),
+            futures_days: FuturesDaysBoard::new(),
             daily_micro_stamp: DailyMicroStamp::new(),
             dir: OnceLock::new(),
             snapshot_stale_limit: OnceLock::new(),
@@ -338,6 +340,7 @@ impl SharedData {
             data.market_overview.poll(&dir);
             data.symbols.poll(&dir);
             data.market_samples.poll(&dir);
+            data.futures_days.poll(&dir);
             data.minutes.poll(&dir);
             data.quote_cells.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
@@ -363,6 +366,7 @@ impl SharedData {
             data.kiwoom_themes.poll(&dir);
             data.minutes.poll(&dir);
             data.market_samples.poll(&dir);
+            data.futures_days.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
         })
         .await
@@ -386,7 +390,7 @@ impl SharedData {
             DataKind::QuoteMinutes => 0,
             DataKind::TradeMinute => 0,
             DataKind::MinuteClosed => 0,
-            DataKind::QuoteCellLive => 0,
+            DataKind::QuoteCellLive => self.quote_cells.errors(),
             DataKind::Symbols => self.symbols.errors(),
         }
     }
@@ -463,5 +467,37 @@ mod collector_paths_tests {
         assert!(!data.is_ready(DataKind::SnapshotKrx));
         assert!(!data.snapshot_ready(Venue::Krx));
         assert!(!data.market_samples_ready_for(day));
+    }
+
+    #[tokio::test]
+    async fn quote_cell_live_errors_are_exposed_through_shared_data_error_count() {
+        let tmp = tempfile::tempdir().unwrap();
+        let date = "20261203";
+        let day = KstDate::new(2026, 12, 3).unwrap();
+        let feed_path = live_quote_cell_feed_path(tmp.path(), date, "k1");
+        let mut writer = LiveQuoteCellWriter::open(tmp.path(), date, "k1", 100).unwrap();
+        writer
+            .append_cell(
+                "005930",
+                540,
+                540 * 60 + 40,
+                QuoteCell { ask_price_won: 70_000, ask_qty: 1_000, bid_price_won: 69_900, bid_qty: 1_000, tot_ask: 5_000, tot_bid: 5_000 },
+            )
+            .unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&feed_path).unwrap();
+            writeln!(f, "{{broken-line").unwrap();
+        }
+        let bad_header_path = live_quote_cell_feed_path(tmp.path(), date, "k2");
+        let bad_header = Header::new(DataKind::Minute, day, 100, 100, Vec::new());
+        let mut bad_bytes = serde_json::to_vec(&bad_header).unwrap();
+        bad_bytes.push(b'\n');
+        std::fs::write(&bad_header_path, bad_bytes).unwrap();
+
+        let data = SharedData::new();
+        data.enable(tmp.path().to_path_buf());
+        data.poll_once(tmp.path()).await;
+        assert_eq!(data.error_count(DataKind::QuoteCellLive), 2);
     }
 }

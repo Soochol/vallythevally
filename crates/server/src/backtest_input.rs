@@ -19,6 +19,7 @@ pub(crate) struct Prepared<'e> {
     pub(crate) codes: Vec<String>,
     pub(crate) stocks: Vec<usize>,
     pub(crate) sale_taxed: Vec<bool>,
+    pub(crate) boards: Vec<backtest::Board>,
     base_last: Vec<KstDate>,
     higher: Vec<Higher<'e>>,
 }
@@ -140,8 +141,15 @@ pub(crate) fn prepare<'e>(edition: &'e Edition, strategy: &Strategy) -> Option<P
     }
     let exempt = (1u16 << ExcludeKind::Etf as u16) | (1u16 << ExcludeKind::Etn as u16);
     let sale_taxed = (0..codes.len()).map(|s| edition.stock_kind(s).is_none_or(|(_, kinds)| kinds & exempt == 0)).collect();
+    let boards = (0..codes.len())
+        .map(|s| match edition.stock_kind(s) {
+            Some((_, kinds)) if kinds & exempt != 0 => backtest::Board::Etf,
+            Some((Market::Kosdaq, _)) => backtest::Board::Kosdaq,
+            _ => backtest::Board::Kospi,
+        })
+        .collect();
     let market_needed = strategy.program().series_used().iter().any(|f| f.is_market());
-    Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, base_last, higher })
+    Some(Prepared { edition, market_needed, bars, calendar, codes, stocks, sale_taxed, boards, base_last, higher })
 }
 
 fn index_closes(edition: &Edition, code: IndexCode, last: &[KstDate], cells: impl IntoIterator<Item = usize>) -> Vec<f64> {
@@ -284,6 +292,18 @@ pub(crate) fn cross_columns(prepared: &Prepared, strategy: &Strategy, should_sto
     Ok(per_stock)
 }
 
+pub(crate) fn compute_signals(prepared: &Prepared<'_>, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<Vec<(usize, backtest::Signals)>, Stop> {
+    let provided = if strategy.has_cross() { Some(cross_columns(prepared, strategy, should_stop)?) } else { None };
+    let order: Vec<usize> = (0..prepared.stocks.len()).collect();
+    let signals: Vec<(usize, Result<backtest::Signals, backtest::StrategyError>)> = parallel(&order, should_stop, |i| {
+        let s = prepared.stocks[i];
+        let data = prepared.data(s);
+        let cross = provided.as_ref().map_or(&[][..], |p| p[i].as_slice());
+        (s, strategy.signals_in(&prepared.stock(s, &data), &data.frames(), cross))
+    })?;
+    Ok(signals.into_iter().filter_map(|(s, out)| out.ok().map(|sig| (s, sig))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU64;
@@ -391,7 +411,7 @@ mod tests {
         let source = "k = param(2, 1, 3, step=1)\nbuy(when=rank_top(roc(close, 10), k), rank=roc(close, 10))\ntime_stop(5)\n";
         let program = script::compile(source).unwrap();
         let (_, _, cells) = crate::backtest_sweep::cells(&program, 0, None).unwrap();
-        let outcomes = crate::backtest_sweep::run_batch(&edition, &program, &cells, &never).unwrap();
+        let outcomes = crate::backtest_sweep::run_batch(&edition, &program, &cells, crate::backtest_sweep::SweepSegment::All, &never).unwrap();
         for (cell, outcome) in cells.iter().zip(outcomes) {
             let single = compute(&edition, &Strategy::with_params(program.clone(), &cell.params).unwrap(), &never).unwrap();
             assert_eq!(outcome.unwrap(), single.metrics);

@@ -62,4 +62,14 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
       expect(updatedGroup?.tabs).toContain(window.id);
     }
   });
+
+  test("별칭 수급을 입력하면 일별 투자자 항목을 보인다", () => {
+    render(<AddWindowMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+    const filter = within(menu).getByRole("textbox", { name: "창 종류 찾기" });
+
+    fireEvent.change(filter, { target: { value: "수급" } });
+    expect(within(menu).getByRole("menuitem", { name: /^일별 투자자/ })).toBeTruthy();
+  });
 });

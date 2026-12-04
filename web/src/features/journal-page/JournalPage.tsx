@@ -7,7 +7,7 @@ import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
-import { PublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { KeyGate } from "../../public-mode/KeyGate";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
@@ -220,8 +220,8 @@ export function JournalPage() {
     <PageFrame title={pageTitle} fullWidth hideLinkColorPicker>
       <div className="jrn-root" data-testid="journal-page">
         {publicMode ? (
-          <div className="jrn-state-wrap">
-            <PublicUnavailable />
+          <div className="jrn-state-wrap" data-testid="public-unavailable">
+            <KeyGate title="체결 이력은 증권사 키를 연결하면 보입니다" description="내 계좌의 체결을 읽어 복기 화면을 만듭니다." />
           </div>
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">
