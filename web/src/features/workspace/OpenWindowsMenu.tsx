@@ -7,8 +7,8 @@ import { CloseIcon, DockIcon, Icon, PinIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";
-import { LAST_CHART_REASON } from "./manage";
-import { closeOpenWindow, focusOpenWindow, openWindowsLabel, statusLabel, toggleOpenWindowPin, useOpenWindowDetails, useOpenWindows, type OpenWindowRow } from "./openWindows";
+import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { focusOpenWindow, openWindowsLabel, statusLabel, toggleOpenWindowPin, useOpenWindowDetails, useOpenWindows, type OpenWindowRow } from "./openWindows";
 import { matchesWindowKind } from "./windowPalette";
 
 const SEARCH_THRESHOLD = 8;
@@ -35,7 +35,7 @@ export function OpenWindowsMenu() {
   const lastChart = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
   const warned = view.warnedCount > 0;
   const searchable = view.rows.length >= SEARCH_THRESHOLD;
-  const rows = view.rows.filter((row) => matches(row, details.get(row.id)?.subtitle ?? "", query));
+  const rows = view.rows.filter((row) => matches(row, details.get(row.id) ?? "", query));
   const hint = view.mode === "dock" ? "눌러서 탭 이동" : "눌러서 맨 위로";
 
   const close = () => {
@@ -100,8 +100,8 @@ export function OpenWindowsMenu() {
           )}
           <ul className="ow-list">
             {rows.map((row) => {
-              const Icon = KIND_ICONS[row.kind];
-              const detail = details.get(row.id);
+              const KindIcon = KIND_ICONS[row.kind];
+              const subtitle = details.get(row.id);
               const status = statusLabel(row);
               const closeBlocked = row.kind === "chart" && lastChart;
               return (
@@ -116,13 +116,13 @@ export function OpenWindowsMenu() {
                       if (!event.shiftKey) close();
                     }}
                   >
-                    <Icon size={14} />
+                    <KindIcon size={14} />
                     <span className="ow-text">
                       <span className="ow-name">
                         {row.name}
                         {row.alwaysOnTop && <span className="ow-pinned">항상 위</span>}
                       </span>
-                      {detail?.subtitle && <span className="ow-sub">{detail.subtitle}</span>}
+                      {subtitle && <span className="ow-sub">{subtitle}</span>}
                     </span>
                     {status && <span className="ow-tag" data-status={row.status}>{status}</span>}
                     {row.link !== null && <span className="ow-link" data-link={row.link} aria-hidden="true" />}
@@ -146,7 +146,7 @@ export function OpenWindowsMenu() {
                       aria-label={`${row.name} 닫기`}
                       title={closeBlocked ? LAST_CHART_REASON : "닫기"}
                       disabled={closeBlocked}
-                      onClick={() => closeOpenWindow(row)}
+                      onClick={() => closeWindow(row.id, row.name)}
                     >
                       <CloseIcon size={13} />
                     </button>

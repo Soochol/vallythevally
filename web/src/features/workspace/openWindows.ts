@@ -12,7 +12,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore, useLadderDensity } from "../../stores/ui";
 import { releaseMaximization } from "./canvasRelease";
 import { focusWithoutActivation } from "./focus";
-import { closeWindow } from "./manage";
 
 export const COVERED_WARNING_FRACTION = 0.5;
 const FULLY_COVERED_FRACTION = 0.99;
@@ -135,9 +134,7 @@ export function useOpenWindows(): OpenWindowsView {
   );
 }
 
-export type OpenWindowDetail = { symbol: string | null; subtitle: string };
-
-export function useOpenWindowDetails(rows: readonly OpenWindowRow[], enabled: boolean): ReadonlyMap<WindowId, OpenWindowDetail> {
+export function useOpenWindowDetails(rows: readonly OpenWindowRow[], enabled: boolean): ReadonlyMap<WindowId, string> {
   const layout = useLayoutStore((s) => s.layout);
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -153,7 +150,7 @@ export function useOpenWindowDetails(rows: readonly OpenWindowRow[], enabled: bo
       const window = layout.windows.find((w) => w.id === row.id);
       const period = window?.kind === "chart" ? PERIOD_LABEL[window.period] : null;
       const parts = [code ? (names.get(code) ?? code) : null, period].filter((part) => part !== null);
-      return [row.id, { symbol: code, subtitle: parts.join(" · ") }];
+      return [row.id, parts.join(" · ")];
     }));
   }, [rows, symbols, infos, layout.windows]);
 }
@@ -228,6 +225,3 @@ export function toggleOpenWindowPin(id: WindowId) {
   state.commitCanvas({ session: state.session, expected, next: toggleAlwaysOnTop(expected, id) });
 }
 
-export function closeOpenWindow(window: OpenWindowRow): boolean {
-  return closeWindow(window.id, window.name);
-}
