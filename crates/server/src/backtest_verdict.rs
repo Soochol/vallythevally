@@ -8,7 +8,7 @@ use script::program::Param;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::backtest_input::Prepared;
+use crate::backtest_input::{Prepared, compute_signals};
 use crate::backtest_run::{BacktestMetrics, CachedRun, EditionBars, metrics_of, narrowed_rules};
 use crate::backtest_sweep::{SWEEP_BATCH, axis_values};
 use crate::compute_gate::{Stop, locked};
@@ -141,7 +141,7 @@ fn markets_borrowing<'e, 's>(prepared: &'e Prepared<'e>, signals: &'s [(usize, b
         .collect()
 }
 
-fn simulate_raw_ref(rules: &backtest::Rules, prepared: &Prepared<'_>, signals: &[(usize, backtest::Signals)], should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<backtest::Simulation, Stop> {
+pub(crate) fn simulate_raw_ref(rules: &backtest::Rules, prepared: &Prepared<'_>, signals: &[(usize, backtest::Signals)], should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<backtest::Simulation, Stop> {
     let stop_reason = Mutex::new(None);
     let mut markets = markets_borrowing(prepared, signals);
     match backtest::simulate_raw(rules, &prepared.calendar, &mut markets, &|| match should_stop() {
@@ -163,18 +163,6 @@ fn simulate_neighbor(edition: &Edition, prepared: &Prepared<'_>, spec: &Neighbor
     let sim = simulate_raw_ref(r, prepared, signals, should_stop)?;
     let seg = backtest::metrics::segment(&sim, r.capital, r.periods_per_year(), None, Some(split_day));
     Ok(BacktestNeighbor { dx: spec.dx, dy: spec.dy, in_sample: metrics_of(&seg) })
-}
-
-fn compute_signals(prepared: &Prepared<'_>, strategy: &Strategy, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<Vec<(usize, backtest::Signals)>, Stop> {
-    let provided = if strategy.has_cross() { Some(crate::backtest_input::cross_columns(prepared, strategy, should_stop)?) } else { None };
-    let order: Vec<usize> = (0..prepared.stocks.len()).collect();
-    let signals: Vec<(usize, Result<backtest::Signals, backtest::StrategyError>)> = crate::backtest_input::parallel(&order, should_stop, |i| {
-        let s = prepared.stocks[i];
-        let data = prepared.data(s);
-        let cross = provided.as_ref().map_or(&[][..], |p| p[i].as_slice());
-        (s, strategy.signals_in(&prepared.stock(s, &data), &data.frames(), cross))
-    })?;
-    Ok(signals.into_iter().filter_map(|(s, out)| out.ok().map(|sig| (s, sig))).collect())
 }
 
 pub(crate) fn compute(edition: &Edition, strategy: &Strategy, cached: Option<&CachedRun>, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<(BacktestVerdict, Option<CachedRun>), VerdictError> {
