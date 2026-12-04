@@ -333,7 +333,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
         {reason && <span id={reasonId} className="whitespace-normal text-xs text-text-2">{reason}</span>}
       </span>
       {item.kind === "action" && item.meta}
-      {"hint" in item && item.hint && <span className="ml-auto pl-4 text-xs text-text-2">{item.hint}</span>}
+      {"hint" in item && item.hint && <span data-menu-hint="" className="ml-auto pl-4 text-xs text-text-2">{item.hint}</span>}
       {item.shortcut && <Kbd className={"hint" in item && item.hint ? "" : "ml-auto"} aria-hidden="true">{item.shortcut}</Kbd>}
     </button>
   );
