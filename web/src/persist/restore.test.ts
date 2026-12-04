@@ -575,3 +575,31 @@ test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에�
   expect(readDraftWindows([cell({}), { id: "tm-dup", link: null, kind: "tape_matrix", symbols: ["005930", "005930"] }])).toBeNull();
   expect(readDraftWindows([cell({}), { id: "tm-cols", link: null, kind: "tape_matrix", cols: "9" }])).toBeNull();
 });
+
+function stubLocalStorage(initial: Record<string, string>): Map<string, string> {
+  const store = new Map(Object.entries(initial));
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+  });
+  return store;
+}
+
+test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 옛 키를 지운다", async () => {
+  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
+  const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix" } as LayoutWindow, ...SIDE_WINDOWS] };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ cols: "3", symbols: ["000660"] });
+  expect(store.has("vally:tape-matrix:tm1")).toBe(false);
+  vi.unstubAllGlobals();
+});
+
+test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는다", async () => {
+  const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
+  const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix", symbols: ["005930"] } as LayoutWindow, ...SIDE_WINDOWS] };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ symbols: ["005930"] });
+  expect(store.has("vally:tape-matrix:tm1")).toBe(true);
+  vi.unstubAllGlobals();
+});
