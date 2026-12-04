@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { contrastOf, contrastRatio, inkAndFill, over, resolveColors } from "./contrast";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE } from "./phone";
 
 test.use(PHONE);
@@ -162,6 +163,9 @@ const THEME_COMBOS = [
 
 test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 대비가 기준을 지킨다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
+    body: { symbol: "005930", upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
+  });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: sampleBook("005930", 70_000) });
   await page.goto("/?symbol=005930");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
