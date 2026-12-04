@@ -225,7 +225,7 @@ export function MarketPage() {
           <MarketSection section={FLOW_SECTION} onVisibleChange={handleVisibleChange}>
             {(inView) => (
               <>
-                <FlowCard scope={scope} market={activeMarket} period={period} enabled={connected && inView} />
+                <FlowCard scope={scope} market={activeMarket} period={period} onScopeChange={(next) => change({ scope: next })} enabled={connected && inView} />
                 <SessionDnaCard scope={scope} enabled={connected && inView} />
                 <BrokerBookCard scope={scope} enabled={connected && inView} />
               </>

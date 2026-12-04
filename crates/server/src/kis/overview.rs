@@ -545,18 +545,21 @@ struct IndexChartRow {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct InvestorFlowBody {
+pub(super) struct InvestorFlowBody {
     #[serde(deserialize_with = "one_or_many")]
-    output: Vec<InvestorFlowRow>,
+    pub(super) output: Vec<InvestorFlowRow>,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct InvestorFlowRow {
-    stck_bsop_date: String,
-    prsn_ntby_tr_pbmn: String,
-    frgn_ntby_tr_pbmn: String,
-    orgn_ntby_tr_pbmn: String,
+pub(super) struct InvestorFlowRow {
+    pub(super) stck_bsop_date: String,
+    pub(super) prsn_ntby_tr_pbmn: String,
+    pub(super) frgn_ntby_tr_pbmn: String,
+    pub(super) orgn_ntby_tr_pbmn: String,
+    pub(super) prsn_ntby_qty: String,
+    pub(super) frgn_ntby_qty: String,
+    pub(super) orgn_ntby_qty: String,
 }
 
 impl InvestorFlowRow {

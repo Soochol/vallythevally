@@ -3,6 +3,7 @@ use ts_rs::TS;
 
 use crate::api::{ApiErrorBody, Broker, KstDate, Market, SymbolCode, UnixSeconds, ViDirection};
 use crate::kiwoom_themes::KiwoomTheme;
+use crate::market_source::IndexFutures;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -163,11 +164,42 @@ pub struct MarketOverviewProgramDay {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewFuturesDay {
+    pub date: KstDate,
+    pub individual_eok: f64,
+    pub foreign_eok: f64,
+    pub institution_eok: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub individual_contracts: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub foreign_contracts: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub institution_contracts: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketOverviewFuturesFlow {
+    pub index: IndexFutures,
+    pub days: Vec<MarketOverviewFuturesDay>,
+    pub coverage_days: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewFlowCard {
     pub context: MarketOverviewContext,
     pub period: MarketOverviewPeriod,
     pub investors: MarketOverviewPart<Vec<MarketOverviewInvestorDay>>,
     pub program: MarketOverviewPart<Vec<MarketOverviewProgramDay>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures: Option<MarketOverviewPart<MarketOverviewFuturesFlow>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -179,6 +211,24 @@ pub struct MarketOverviewIntradayPoint {
     pub foreign_eok: Option<i64>,
     pub institution_eok: Option<i64>,
     pub program_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_individual_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_foreign_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_institution_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub futures_individual_contracts: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub futures_foreign_contracts: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub futures_institution_contracts: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -423,6 +473,17 @@ pub enum MarketOverviewSessionWindowId {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewSessionFutures {
+    pub individual_delta_eok: f64,
+    pub foreign_delta_eok: f64,
+    pub institution_delta_eok: f64,
+    pub sample_count: u32,
+    pub traded: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewSessionWindow {
     pub id: MarketOverviewSessionWindowId,
     pub label: String,
@@ -432,6 +493,9 @@ pub struct MarketOverviewSessionWindow {
     pub individual_delta_eok: f64,
     pub program_delta_eok: f64,
     pub sample_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures: Option<MarketOverviewSessionFutures>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

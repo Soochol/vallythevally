@@ -7,7 +7,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::session::observation_day;
 use crate::api::Market;
-use crate::market_source::{GenerationTicket, SourceGeneration};
+use crate::market_source::{GenerationTicket, IndexFutures, SourceGeneration};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -20,11 +20,26 @@ pub enum SampleValue {
         non_arbitrage_million_won: Option<i64>,
         total_million_won: i64,
     },
+    Futures {
+        index: IndexFutures,
+        individual_million_won: i64,
+        foreign_million_won: i64,
+        institution_million_won: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        individual_contracts: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        foreign_contracts: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        institution_contracts: Option<i64>,
+    },
 }
 
 impl SampleValue {
     fn same_kind(&self, other: &SampleValue) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(other)
+        match (self, other) {
+            (SampleValue::Futures { index: a, .. }, SampleValue::Futures { index: b, .. }) => a == b,
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
     }
 }
 
@@ -126,6 +141,19 @@ impl SampleBook {
         samples.sort_by_key(|s| s.at);
         samples
     }
+
+    pub fn latest_futures(&self, now: KstTime, index: IndexFutures) -> Option<Sample> {
+        let today = self.today.lock().expect("표본 잠금");
+        if today.day != Some(observation_day(now)) {
+            return None;
+        }
+        today
+            .samples
+            .iter()
+            .filter(|s| matches!(s.value, SampleValue::Futures { index: found, .. } if found == index))
+            .max_by_key(|s| s.at)
+            .cloned()
+    }
 }
 
 async fn remove_days_before(dir: &Path, day: KstDate) {
@@ -200,5 +228,51 @@ mod tests {
         assert_eq!(old.value, SampleValue::Program { arbitrage_million_won: Some(1), non_arbitrage_million_won: Some(2), total_million_won: 3 });
         let split_less: Sample = serde_json::from_str(r#"{"at":60,"received_at":61,"market":"kospi","value":{"kind":"program","total_million_won":3}}"#).unwrap();
         assert_eq!(split_less.value, SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 3 });
+    }
+
+    #[test]
+    fn futures_line_roundtrips_with_and_without_contracts_and_keeps_legacy_lines_readable() {
+        let with_contracts = Sample {
+            at: 120,
+            received_at: 121,
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won: -243_000,
+                foreign_million_won: 385_000,
+                institution_million_won: -142_000,
+                individual_contracts: Some(-2271),
+                foreign_contracts: Some(3598),
+                institution_contracts: Some(-1327),
+            },
+        };
+        let encoded = serde_json::to_string(&with_contracts).unwrap();
+        let decoded: Sample = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, with_contracts);
+        assert_eq!(serde_json::to_value(&with_contracts).unwrap()["value"]["kind"], json!("futures"));
+
+        let without_contracts = Sample {
+            at: 180,
+            received_at: 181,
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won: -100,
+                foreign_million_won: 200,
+                institution_million_won: -100,
+                individual_contracts: None,
+                foreign_contracts: None,
+                institution_contracts: None,
+            },
+        };
+        let value = serde_json::to_value(&without_contracts).unwrap();
+        assert!(value["value"].get("individual_contracts").is_none());
+        assert!(value["value"].get("foreign_contracts").is_none());
+        assert!(value["value"].get("institution_contracts").is_none());
+        let decoded_without: Sample = serde_json::from_value(value).unwrap();
+        assert_eq!(decoded_without, without_contracts);
+
+        let legacy_investors: Sample = serde_json::from_str(r#"{"at":60,"received_at":61,"market":"kospi","value":{"kind":"investors","individual_eok":-10,"foreign_eok":20,"institution_eok":-10}}"#).unwrap();
+        assert_eq!(legacy_investors.value, SampleValue::Investors { individual_eok: -10, foreign_eok: 20, institution_eok: -10 });
     }
 }

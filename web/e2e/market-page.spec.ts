@@ -1244,3 +1244,143 @@ test.describe("시장 종합 레이아웃", () => {
     await expectNoHorizontalScroll(page);
   });
 });
+
+function flowWithFutures(market: "kospi" | "kosdaq") {
+  const base = marketOverviewBaseline(new URL(`http://host/api/market-overview/flow?market=${market}&period=20`), "GET")!.body as Record<string, unknown>;
+  return {
+    ...base,
+    futures: {
+      status: "ok",
+      value: {
+        index: "kospi200",
+        coverageDays: 3,
+        days: [
+          { date: "2026-12-02", individualEok: -400, foreignEok: 900, institutionEok: -500, individualContracts: -380, foreignContracts: 840, institutionContracts: -460 },
+          { date: "2026-12-03", individualEok: 100, foreignEok: -250, institutionEok: 150, individualContracts: 95, foreignContracts: -230, institutionContracts: 135 },
+          { date: "2026-12-04", individualEok: -200, foreignEok: 650, institutionEok: -450, individualContracts: -185, foreignContracts: 610, institutionContracts: -425 },
+        ],
+      },
+    },
+  };
+}
+
+function intradayWithFutures() {
+  const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow/intraday?market=kospi"), "GET")!.body as {
+    context: Record<string, unknown>;
+    points: Array<Record<string, unknown>>;
+  };
+  const dayStart = Math.floor(Date.UTC(2026, 11, 4, 0, 0, 0) / 1000) - 9 * 3600;
+  const points: Array<Record<string, unknown>> = [
+    { at: dayStart + 525 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -40, futuresForeignEok: 120, futuresInstitutionEok: -80 },
+  ];
+  for (let idx = 0; idx < 35; idx += 1) {
+    const minute = 540 + idx * 10;
+    points.push({
+      at: dayStart + minute * 60,
+      individualEok: -idx * 15,
+      foreignEok: idx * 20,
+      institutionEok: -idx * 5,
+      programEok: idx * 12,
+      futuresIndividualEok: -idx * 12,
+      futuresForeignEok: 120 + idx * 25,
+      futuresInstitutionEok: -idx * 13,
+    });
+  }
+  points.push(
+    { at: dayStart + 930 * 60, individualEok: -550, foreignEok: 720, institutionEok: -170, programEok: 450, futuresIndividualEok: -480, futuresForeignEok: 1020, futuresInstitutionEok: -540 },
+    { at: dayStart + 945 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
+  );
+  return { ...base, points };
+}
+
+test.describe("지수선물 수급 (FlowCard 안 B)", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("코스피에서 선물 콤팩트 구역·원장 배지·동조 칩·단위 전환·선물 겹치기와 툴팁이 동작한다", async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: flowWithFutures("kospi") });
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayWithFutures() });
+
+    await page.goto("/market");
+    const flow = await revealCard(page, "누가 사고 파나");
+    const futSection = flow.getByTestId("futures-section");
+    await expect(futSection).toBeVisible();
+    await expect(futSection).toContainText("원장 3/20일");
+    await expect(futSection.getByTestId("futures-sync")).toHaveAttribute("data-state", "sync");
+    await expect(futSection.getByTestId("futures-sync")).toContainText("동조");
+    await expect(futSection.getByRole("list", { name: "선물 주체별 순매수 막대" }).locator("li")).toHaveCount(3);
+    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,300억");
+
+    const unitGroup = futSection.getByRole("group", { name: "선물 단위" });
+    const overlayGroup = flow.getByRole("group", { name: "선물 겹치기" });
+    await unitGroup.getByRole("button", { name: "계약" }).click();
+    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,220계약");
+    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeDisabled();
+
+    await unitGroup.getByRole("button", { name: "억원" }).click();
+    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeEnabled();
+    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("09:00");
+    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:30");
+
+    await overlayGroup.getByRole("button", { name: "선물 겹치기" }).click();
+    await expect(flow.locator('.mk-line[data-subject="futuresForeign"]')).toHaveAttribute("d", /^M/);
+    await expect(flow.locator(".mk-lines-ext")).toHaveCount(2);
+    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("08:45");
+    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:45");
+    await expect(flow.getByRole("list", { name: "누적선 범례" })).toContainText("선물 외국인");
+
+    const pointer = flow.getByTestId("flow-pointer");
+    await pointer.scrollIntoViewIfNeeded();
+    const box = (await pointer.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(pointer.getByRole("tooltip")).toContainText("선물 외국인");
+  });
+
+  test("한투 미연결 응답에서는 오류 상자 없이 선물 구역을 접고 머리 배지만 보인다", async ({ page, scenario }) => {
+    const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow", {
+      body: {
+        ...base,
+        futures: {
+          status: "failed",
+          error: {
+            code: "bad_request",
+            message: "지수선물 수급은 한투 연결과 일별 원장이 준비돼야 볼 수 있습니다",
+            reason: "unsupported_by_source",
+            retryAt: null,
+            manualActionRequired: false,
+          },
+        },
+      },
+    });
+
+    await page.goto("/market");
+    const flow = await revealCard(page, "누가 사고 파나");
+    await expect(flow.locator(".mk-card-basis")).toContainText("지수선물: 한투 연결 시");
+    await expect(flow.getByTestId("futures-section")).toHaveCount(0);
+    await expect(flow.getByRole("alert")).toHaveCount(0);
+  });
+
+  test("코스닥에서는 선물 구역을 접고 코스피로 보기 단추로 코스피 범위로 전환한다", async ({ page, scenario }) => {
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kosdaq",
+      { body: flowWithFutures("kosdaq") },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi",
+      { body: flowWithFutures("kospi") },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+      { body: intradayWithFutures() },
+    );
+
+    await page.goto("/market?scope=kosdaq");
+    const flow = await revealCard(page, "누가 사고 파나");
+    await expect(flow.getByTestId("futures-section")).toHaveCount(0);
+    const note = flow.getByTestId("futures-kosdaq-note");
+    await expect(note).toContainText("지수선물은 코스피200 기준입니다");
+    await note.getByRole("button", { name: "코스피로 보기" }).click();
+    await expect(page).toHaveURL(/scope=kospi/);
+    await expect(flow.getByTestId("futures-section")).toBeVisible();
+  });
+});
