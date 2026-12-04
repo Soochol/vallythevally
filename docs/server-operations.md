@@ -598,10 +598,13 @@ printf 'OPENDART_API_KEY=%s\n' "$(cat ~/.config/vally/opendart-key)" >> ~/.confi
 ```sh
 systemctl --user disable --now vally-screener.service
 rm ~/.config/systemd/user/vally-server.service.d/screener-copy.conf
+rm -f ~/vally-data/server/screener-copy.status.json
 systemctl --user daemon-reload
 systemctl --user restart vally-server.service
 systemctl --user is-active vally-server.service
 ```
+
+데몬이 남긴 상태 파일(`screener-copy.status.json`)이 있어야 사본을 읽는 서버가 상태의 `writer`를 싣는다. 파일이 없으면 `writer`를 싣지 않아 화면에 수집기 데몬 경고가 뜨지 않는다. 되돌린 뒤에도 파일이 남으면 하트비트가 낡아 `tikk-api` 사용자에게 응답 없음 배너가 계속 뜨므로 위 `rm -f`로 지운다.
 
 ## 시세 공급원 바꾸기
 
