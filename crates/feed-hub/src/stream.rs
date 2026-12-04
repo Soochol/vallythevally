@@ -1,11 +1,17 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 
 use axum::body::Bytes;
 use contract::feed::{
-    FeedBody, FeedChannel, FeedFrame, FrameKind, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MinuteBar, MinuteBars, ProgramRow, Sequence, StreamKey,
-    TradePrint, ViFrame, ViMarket, ViRow,
+    FeedBody, FeedChannel, FeedFrame, FrameKind, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME,
+    MAX_WHALE_SUMMARIES_PER_FRAME, MinuteBar, MinuteBars, ProgramRow, Sequence, StreamKey, TradePrint, ViFrame, ViMarket, ViRow, WhaleFrame, WhaleRow, WhaleSummaryRow,
 };
 use contract::ingest::MarketData;
+
+const WHALE_MAX_EVENTS: usize = 2_000;
+const WHALE_SNAPSHOT_RECENT_CAP: usize = 1_000;
+const WHALE_SNAPSHOT_LARGE_MIN_WON: i64 = 100_000_000;
+const WHALE_SNAPSHOT_LARGE_CAP: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
@@ -65,6 +71,79 @@ fn latest_body(data: MarketData) -> Option<FeedBody> {
     }
 }
 
+fn whale_order(row: &WhaleRow) -> (Reverse<i64>, Reverse<u64>) {
+    (Reverse(row.at), Reverse(row.id))
+}
+
+fn tiered_cap_whales(events: &mut Vec<WhaleRow>) {
+    if events.len() <= WHALE_MAX_EVENTS {
+        return;
+    }
+    let recent_end = WHALE_SNAPSHOT_RECENT_CAP.min(events.len());
+    let mut older_large = Vec::with_capacity(WHALE_SNAPSHOT_LARGE_CAP);
+    for (index, event) in events.iter().enumerate().skip(recent_end) {
+        if event.amount_won >= WHALE_SNAPSHOT_LARGE_MIN_WON {
+            older_large.push(index);
+            if older_large.len() == WHALE_SNAPSHOT_LARGE_CAP {
+                break;
+            }
+        }
+    }
+    let fill_needed = WHALE_MAX_EVENTS.saturating_sub(recent_end + older_large.len());
+    let mut filler = Vec::with_capacity(fill_needed);
+    if fill_needed > 0 {
+        for (index, event) in events.iter().enumerate().skip(recent_end) {
+            if event.amount_won < WHALE_SNAPSHOT_LARGE_MIN_WON {
+                filler.push(index);
+                if filler.len() == fill_needed {
+                    break;
+                }
+            }
+        }
+    }
+    let mut keep = Vec::with_capacity(recent_end + older_large.len() + filler.len());
+    keep.extend(0..recent_end);
+    let mut large_pos = 0usize;
+    let mut fill_pos = 0usize;
+    while large_pos < older_large.len() && fill_pos < filler.len() {
+        if older_large[large_pos] < filler[fill_pos] {
+            keep.push(older_large[large_pos]);
+            large_pos += 1;
+        } else {
+            keep.push(filler[fill_pos]);
+            fill_pos += 1;
+        }
+    }
+    keep.extend_from_slice(&older_large[large_pos..]);
+    keep.extend_from_slice(&filler[fill_pos..]);
+    let mut kept = vec![false; events.len()];
+    for index in keep {
+        kept[index] = true;
+    }
+    let mut cursor = 0usize;
+    events.retain(|_| {
+        let take = kept[cursor];
+        cursor += 1;
+        take
+    });
+}
+
+fn chunk_whale_frames(reset: bool, watched_count: u32, events: Vec<WhaleRow>, summaries: Vec<WhaleSummaryRow>) -> Vec<FeedBody> {
+    let mut event_chunks: VecDeque<Vec<WhaleRow>> = events.chunks(MAX_WHALE_EVENTS_PER_FRAME).map(<[WhaleRow]>::to_vec).collect();
+    let mut summary_chunks: VecDeque<Vec<WhaleSummaryRow>> = summaries.chunks(MAX_WHALE_SUMMARIES_PER_FRAME).map(<[WhaleSummaryRow]>::to_vec).collect();
+    let total = event_chunks.len().max(summary_chunks.len()).max(1);
+    (0..total)
+        .map(|index| {
+            FeedBody::Whales(WhaleFrame {
+                reset: reset && index == 0,
+                watched_count,
+                events: event_chunks.pop_front().unwrap_or_default(),
+                summaries: summary_chunks.pop_front().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 enum StreamState {
     Append(AppendState),
@@ -82,6 +161,15 @@ enum StreamState {
         pending: BTreeMap<(String, ViMarket), ViRow>,
         reset: bool,
     },
+    WhaleSet {
+        watched_count: u32,
+        events: Vec<WhaleRow>,
+        summaries: BTreeMap<String, WhaleSummaryRow>,
+        pending_events: Vec<WhaleRow>,
+        pending_summaries: BTreeMap<String, WhaleSummaryRow>,
+        pending_reset: bool,
+        dirty: bool,
+    },
 }
 
 impl StreamState {
@@ -89,17 +177,30 @@ impl StreamState {
         match channel {
             FeedChannel::Trades => StreamState::Append(AppendState::Trades(AppendBuffer::default())),
             FeedChannel::Program => StreamState::Append(AppendState::Program(AppendBuffer::default())),
-            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Whales => StreamState::Latest { value: None, pending: false },
+            FeedChannel::Book | FeedChannel::Quote | FeedChannel::Index | FeedChannel::Brokers | FeedChannel::AfterHours => StreamState::Latest { value: None, pending: false },
             FeedChannel::Bars => StreamState::Bars { bars: BTreeMap::new(), covered_from_ms: None, pending: BTreeMap::new() },
             FeedChannel::Vi => StreamState::RowSet { rows: BTreeMap::new(), pending: BTreeMap::new(), reset: false },
+            FeedChannel::Whales => StreamState::WhaleSet {
+                watched_count: 0,
+                events: Vec::new(),
+                summaries: BTreeMap::new(),
+                pending_events: Vec::new(),
+                pending_summaries: BTreeMap::new(),
+                pending_reset: false,
+                dirty: false,
+            },
         }
     }
 
     fn delivery(&self) -> Delivery {
         match self {
-            StreamState::Append(_) | StreamState::Bars { .. } | StreamState::RowSet { .. } => Delivery::Ring,
+            StreamState::Append(_) | StreamState::Bars { .. } | StreamState::RowSet { .. } | StreamState::WhaleSet { .. } => Delivery::Ring,
             StreamState::Latest { .. } => Delivery::Latest,
         }
+    }
+
+    fn caches_snapshot(&self) -> bool {
+        matches!(self, StreamState::RowSet { .. } | StreamState::WhaleSet { .. })
     }
 
     fn absorb(&mut self, data: MarketData) {
@@ -138,6 +239,51 @@ impl StreamState {
                     pending.insert(row_key, row);
                 }
             }
+            (
+                StreamState::WhaleSet {
+                    watched_count: stored_watched,
+                    events: stored_events,
+                    summaries: stored_summaries,
+                    pending_events,
+                    pending_summaries,
+                    pending_reset,
+                    dirty,
+                },
+                MarketData::Whales { reset, watched_count, events, summaries },
+            ) => {
+                if reset {
+                    stored_events.clear();
+                    stored_summaries.clear();
+                    pending_events.clear();
+                    pending_summaries.clear();
+                    *pending_reset = true;
+                    *dirty = true;
+                }
+                if *stored_watched != watched_count {
+                    *stored_watched = watched_count;
+                    *dirty = true;
+                }
+                if !events.is_empty() {
+                    *dirty = true;
+                    for event in events {
+                        let key = whale_order(&event);
+                        match stored_events.binary_search_by_key(&key, whale_order) {
+                            Ok(pos) => stored_events[pos] = event.clone(),
+                            Err(pos) => stored_events.insert(pos, event.clone()),
+                        }
+                        pending_events.push(event);
+                    }
+                    tiered_cap_whales(stored_events);
+                }
+                if !summaries.is_empty() {
+                    *dirty = true;
+                    for summary in summaries {
+                        let code = summary.code.clone();
+                        stored_summaries.insert(code.clone(), summary.clone());
+                        pending_summaries.insert(code, summary);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -168,6 +314,16 @@ impl StreamState {
                 let changed: Vec<ViRow> = std::mem::take(pending).into_values().collect();
                 changed.chunks(MAX_VI_ROWS_PER_FRAME).enumerate().map(|(index, chunk)| FeedBody::Vi(ViFrame { reset: reset && index == 0, rows: chunk.to_vec() })).collect()
             }
+            StreamState::WhaleSet { watched_count, pending_events, pending_summaries, pending_reset, dirty, .. } => {
+                let reset = std::mem::take(pending_reset);
+                let changed = std::mem::take(dirty);
+                if !reset && !changed && pending_events.is_empty() && pending_summaries.is_empty() {
+                    return Vec::new();
+                }
+                let events = std::mem::take(pending_events);
+                let summaries: Vec<WhaleSummaryRow> = std::mem::take(pending_summaries).into_values().collect();
+                chunk_whale_frames(reset, *watched_count, events, summaries)
+            }
         }
     }
 
@@ -187,6 +343,9 @@ impl StreamState {
                 let all: Vec<ViRow> = rows.values().cloned().collect();
                 all.chunks(MAX_VI_ROWS_PER_FRAME).enumerate().map(|(index, chunk)| FeedBody::Vi(ViFrame { reset: index == 0, rows: chunk.to_vec() })).collect()
             }
+            StreamState::WhaleSet { watched_count, events, summaries, .. } => {
+                chunk_whale_frames(true, *watched_count, events.clone(), summaries.values().cloned().collect())
+            }
         }
     }
 }
@@ -199,6 +358,8 @@ pub struct Stream {
     seq: Sequence,
     ring: VecDeque<(Sequence, Bytes)>,
     state: StreamState,
+    snapshot_cache: Option<(Sequence, Vec<Bytes>)>,
+    snapshot_encodes: u64,
 }
 
 fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -> Bytes {
@@ -208,7 +369,16 @@ fn encode(key: StreamKey, kind: FrameKind, sequence: Sequence, body: FeedBody) -
 
 impl Stream {
     pub fn new(channel: FeedChannel, epoch: u64) -> Stream {
-        Stream { epoch, watchers: 0, idle_flushes: 0, seq: Sequence::default(), ring: VecDeque::new(), state: StreamState::for_channel(channel) }
+        Stream {
+            epoch,
+            watchers: 0,
+            idle_flushes: 0,
+            seq: Sequence::default(),
+            ring: VecDeque::new(),
+            state: StreamState::for_channel(channel),
+            snapshot_cache: None,
+            snapshot_encodes: 0,
+        }
     }
 
     pub fn epoch(&self) -> u64 {
@@ -246,6 +416,7 @@ impl Stream {
 
     fn push_frame(&mut self, key: StreamKey, body: FeedBody, ring_frames: usize) {
         self.seq = self.seq.next().expect("순번은 u64를 넘지 않는다");
+        self.snapshot_cache = None;
         let bytes = encode(key, FrameKind::Delta, self.seq, body);
         self.ring.push_back((self.seq, bytes));
         while self.ring.len() > ring_frames {
@@ -262,11 +433,26 @@ impl Stream {
         changed
     }
 
-    pub fn snapshot(&self, key: StreamKey) -> Vec<Bytes> {
+    pub fn snapshot(&mut self, key: StreamKey) -> Vec<Bytes> {
         if !self.has_data() {
             return Vec::new();
         }
-        self.state.snapshot_bodies().into_iter().map(|body| encode(key, FrameKind::Snapshot, self.seq, body)).collect()
+        if self.state.caches_snapshot()
+            && let Some((cached_seq, frames)) = &self.snapshot_cache
+            && *cached_seq == self.seq
+        {
+            return frames.clone();
+        }
+        self.snapshot_encodes += 1;
+        let frames: Vec<Bytes> = self.state.snapshot_bodies().into_iter().map(|body| encode(key, FrameKind::Snapshot, self.seq, body)).collect();
+        if self.state.caches_snapshot() {
+            self.snapshot_cache = Some((self.seq, frames.clone()));
+        }
+        frames
+    }
+
+    pub fn snapshot_encodes(&self) -> u64 {
+        self.snapshot_encodes
     }
 
     pub fn latest(&self) -> Option<Bytes> {

@@ -763,6 +763,9 @@ fn supported_stream_allowlist_covers_all_channels_and_venues() {
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:001")));
     assert!(feed_hub::is_supported_stream(FeedChannel::Index, FeedVenue::Combined, &code("IDX:101")));
     assert!(feed_hub::is_supported_stream(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)));
+    assert!(feed_hub::is_supported_stream(FeedChannel::Whales, FeedVenue::Combined, &code(WHALE_STREAM_SYMBOL)));
+    assert!(!feed_hub::is_supported_stream(FeedChannel::Whales, FeedVenue::Krx, &code(WHALE_STREAM_SYMBOL)));
+    assert!(!feed_hub::is_supported_stream(FeedChannel::Whales, FeedVenue::Combined, &code("005930")));
 }
 
 #[test]
@@ -801,4 +804,264 @@ fn vi_stream_survives_idle_eviction_and_keeps_earlier_rows_in_snapshot() {
     let combined = frames(drain(&after_delta));
     assert_eq!(combined.len(), 1);
     assert_eq!(combined[0].body, FeedBody::Vi(ViFrame { reset: true, rows: vec![second, first] }));
+}
+
+fn whale_row(id: u64, at: i64, symbol: &str, side: WhaleSide, amount_won: i64) -> WhaleRow {
+    WhaleRow { id, at, code: symbol.to_owned(), side, price: 70_000, quantity: (amount_won / 70_000) as u64, amount_won }
+}
+
+fn whale_summary(symbol: &str, buy_count: u32, buy_won: i64, last_at: i64) -> WhaleSummaryRow {
+    WhaleSummaryRow {
+        code: symbol.to_owned(),
+        buy_count,
+        sell_count: 0,
+        buy_won,
+        sell_won: 0,
+        max_buy_won: buy_won,
+        max_sell_won: 0,
+        last_price: 70_000,
+        last_at,
+    }
+}
+
+fn whale_frames_of(frames: &[FeedFrame]) -> Vec<(FrameKind, Sequence, WhaleFrame)> {
+    frames
+        .iter()
+        .filter_map(|frame| if let FeedBody::Whales(whales) = &frame.body { Some((frame.kind, frame.sequence, whales.clone())) } else { None })
+        .collect()
+}
+
+fn whale_config() -> HubConfig {
+    HubConfig { whales_enabled: true, ..config() }
+}
+
+#[test]
+fn whale_set_delivers_snapshot_deltas_resume_and_out_of_order_sorting() {
+    let mut hub = Hub::new(HubConfig { ring_frames: 2, ..whale_config() });
+    let live = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    let Seen::Control(FeedServerMessage::Subscribed { epoch, .. }) = drain(&live).remove(0) else { panic!() };
+
+    let e1 = whale_row(1, 1_795_000_100, "005930", WhaleSide::Buy, 120_000_000);
+    let s1 = whale_summary("005930", 1, 120_000_000, 1_795_000_100);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: 2_650, events: vec![e1.clone()], summaries: vec![s1.clone()] } });
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&live))),
+        vec![(FrameKind::Snapshot, Sequence(1), WhaleFrame { reset: true, watched_count: 2_650, events: vec![e1.clone()], summaries: vec![s1.clone()] })]
+    );
+
+    let e2_earlier = whale_row(2, 1_795_000_050, "000660", WhaleSide::Sell, 50_000_000);
+    let s2 = whale_summary("000660", 1, 50_000_000, 1_795_000_050);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: false, watched_count: 2_650, events: vec![e2_earlier.clone()], summaries: vec![s2.clone()] } });
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&live))),
+        vec![(FrameKind::Delta, Sequence(2), WhaleFrame { reset: false, watched_count: 2_650, events: vec![e2_earlier.clone()], summaries: vec![s2.clone()] })]
+    );
+
+    let e3_same_at_higher_id = whale_row(3, 1_795_000_100, "035420", WhaleSide::Buy, 80_000_000);
+    let s3 = whale_summary("035420", 1, 80_000_000, 1_795_000_100);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: false, watched_count: 2_650, events: vec![e3_same_at_higher_id.clone()], summaries: vec![s3.clone()] } });
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&live))),
+        vec![(FrameKind::Delta, Sequence(3), WhaleFrame { reset: false, watched_count: 2_650, events: vec![e3_same_at_higher_id.clone()], summaries: vec![s3.clone()] })]
+    );
+
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    drain(&late);
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&late))),
+        vec![(
+            FrameKind::Snapshot,
+            Sequence(3),
+            WhaleFrame { reset: true, watched_count: 2_650, events: vec![e3_same_at_higher_id.clone(), e1.clone(), e2_earlier.clone()], summaries: vec![s2.clone(), s1.clone(), s3.clone()] }
+        )]
+    );
+
+    let resumed_in_ring = connected(&mut hub, 3);
+    hub.client_message(ConnId(3), resume(FeedChannel::Whales, WHALE_STREAM_SYMBOL, Some(2), epoch));
+    drain(&resumed_in_ring);
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&resumed_in_ring))),
+        vec![(FrameKind::Delta, Sequence(3), WhaleFrame { reset: false, watched_count: 2_650, events: vec![e3_same_at_higher_id.clone()], summaries: vec![s3.clone()] })]
+    );
+
+    let resumed_past_ring = connected(&mut hub, 4);
+    hub.client_message(ConnId(4), resume(FeedChannel::Whales, WHALE_STREAM_SYMBOL, Some(0), epoch));
+    drain(&resumed_past_ring);
+    hub.flush();
+    let past = whale_frames_of(&frames(drain(&resumed_past_ring)));
+    assert_eq!(past.len(), 1);
+    assert_eq!((past[0].0, past[0].1, past[0].2.reset), (FrameKind::Snapshot, Sequence(3), true));
+    assert_eq!(past[0].2.events, vec![e3_same_at_higher_id, e1, e2_earlier]);
+
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: 2_660, events: vec![], summaries: vec![] } });
+    hub.flush();
+    let empty_delta = whale_frames_of(&frames(drain(&live)));
+    assert_eq!(empty_delta, vec![(FrameKind::Delta, Sequence(4), WhaleFrame { reset: true, watched_count: 2_660, events: vec![], summaries: vec![] })]);
+
+    let after_empty_reset = connected(&mut hub, 5);
+    hub.client_message(ConnId(5), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    drain(&after_empty_reset);
+    hub.flush();
+    assert_eq!(
+        whale_frames_of(&frames(drain(&after_empty_reset))),
+        vec![(FrameKind::Snapshot, Sequence(4), WhaleFrame { reset: true, watched_count: 2_660, events: vec![], summaries: vec![] })]
+    );
+}
+
+#[test]
+fn whale_set_applies_tiered_event_cap_while_keeping_all_summaries() {
+    let mut hub = Hub::new(whale_config());
+    let early_large: Vec<WhaleRow> = (1..=50u64).map(|id| whale_row(id, 1_795_000_000 + id as i64, "005930", WhaleSide::Buy, 200_000_000)).collect();
+    let s_large = whale_summary("005930", 50, 50 * 200_000_000, 1_795_000_050);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: 2_000, events: early_large, summaries: vec![s_large.clone()] } });
+    hub.flush();
+
+    let small: Vec<WhaleRow> = (51..=2_150u64).map(|id| whale_row(id, 1_795_000_100 + id as i64, "000660", WhaleSide::Sell, 30_000_000)).collect();
+    let s_small = whale_summary("000660", 2_100, 2_100 * 30_000_000, 1_795_002_250);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: false, watched_count: 2_000, events: small, summaries: vec![s_small.clone()] } });
+    hub.flush();
+
+    let sub = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    drain(&sub);
+    hub.flush();
+    let snap = whale_frames_of(&frames(drain(&sub)));
+    assert_eq!(snap.len(), 1);
+    let (_, _, body) = &snap[0];
+    assert_eq!(body.events.len(), 2_000);
+    assert_eq!(body.events[0].id, 2_150);
+    assert_eq!(body.events.iter().filter(|e| e.amount_won >= 100_000_000).count(), 50);
+    assert!(body.events.windows(2).all(|pair| (pair[0].at, pair[0].id) > (pair[1].at, pair[1].id)));
+    assert_eq!(body.summaries, vec![s_small, s_large]);
+}
+
+#[test]
+fn whale_set_splits_deltas_and_snapshots_over_max_per_frame() {
+    let mut hub = Hub::new(whale_config());
+    let live = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    drain(&live);
+
+    let total = MAX_WHALE_SUMMARIES_PER_FRAME + 4;
+    let summaries: Vec<WhaleSummaryRow> = (0..total).map(|n| whale_summary(&format!("{n:06}"), 1, 50_000_000, 1_795_000_000 + n as i64)).collect();
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: total as u32, events: vec![], summaries: summaries.clone() } });
+    hub.flush();
+
+    let snap = whale_frames_of(&frames(drain(&live)));
+    assert_eq!(snap.len(), 2);
+    assert_eq!((snap[0].0, snap[0].1, snap[0].2.reset, snap[0].2.summaries.len()), (FrameKind::Snapshot, Sequence(2), true, MAX_WHALE_SUMMARIES_PER_FRAME));
+    assert_eq!((snap[1].0, snap[1].1, snap[1].2.reset, snap[1].2.summaries.len()), (FrameKind::Snapshot, Sequence(2), false, 4));
+    let combined_snap: Vec<WhaleSummaryRow> = snap.into_iter().flat_map(|(_, _, frame)| frame.summaries).collect();
+    assert_eq!(combined_snap, summaries);
+
+    let updated: Vec<WhaleSummaryRow> = (0..total).map(|n| whale_summary(&format!("{n:06}"), 2, 100_000_000, 1_795_001_000 + n as i64)).collect();
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: total as u32, events: vec![], summaries: updated.clone() } });
+    hub.flush();
+
+    let deltas = whale_frames_of(&frames(drain(&live)));
+    assert_eq!(deltas.len(), 2);
+    assert_eq!((deltas[0].0, deltas[0].1, deltas[0].2.reset, deltas[0].2.summaries.len()), (FrameKind::Delta, Sequence(3), true, MAX_WHALE_SUMMARIES_PER_FRAME));
+    assert_eq!((deltas[1].0, deltas[1].1, deltas[1].2.reset, deltas[1].2.summaries.len()), (FrameKind::Delta, Sequence(4), false, 4));
+    let combined_deltas: Vec<WhaleSummaryRow> = deltas.into_iter().flat_map(|(_, _, frame)| frame.summaries).collect();
+    assert_eq!(combined_deltas, updated);
+}
+
+#[test]
+fn whale_stream_survives_idle_eviction_and_is_excluded_from_demand() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 300, ..whale_config() });
+    let e1 = whale_row(1, 1_795_000_010, "005930", WhaleSide::Buy, 150_000_000);
+    let s1 = whale_summary("005930", 1, 150_000_000, 1_795_000_010);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: 2_500, events: vec![e1.clone()], summaries: vec![s1.clone()] } });
+    hub.flush();
+
+    for _ in 0..400 {
+        hub.flush();
+    }
+    assert_eq!(hub.streams(), 1);
+
+    let sub = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    assert_eq!(hub.pending_demand(), None);
+    drain(&sub);
+    hub.flush();
+    let got = whale_frames_of(&frames(drain(&sub)));
+    assert_eq!(got, vec![(FrameKind::Snapshot, Sequence(1), WhaleFrame { reset: true, watched_count: 2_500, events: vec![e1], summaries: vec![s1] })]);
+
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    assert_eq!(hub.pending_demand(), Some(BTreeSet::from([DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }])));
+}
+
+#[test]
+fn whales_subscription_is_rejected_when_whales_are_disabled() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    assert_eq!(
+        drain(&outbox),
+        vec![Seen::Control(FeedServerMessage::Rejected {
+            channel: FeedChannel::Whales,
+            venue: FeedVenue::Combined,
+            symbol: code(WHALE_STREAM_SYMBOL),
+            reason: FeedRejectReason::UnsupportedStream,
+        })]
+    );
+    assert_eq!(hub.streams(), 0);
+    assert_eq!(hub.pending_demand(), None);
+}
+
+#[test]
+fn snapshot_bytes_are_cached_per_sequence_for_whales_and_vi() {
+    let mut hub = Hub::new(whale_config());
+    let e1 = whale_row(1, 1_795_000_010, "005930", WhaleSide::Buy, 150_000_000);
+    let s1 = whale_summary("005930", 1, 150_000_000, 1_795_000_010);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: true, watched_count: 2_500, events: vec![e1], summaries: vec![s1] } });
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: true, rows: vec![vi_row("005930", ViMarket::Krx, true)] } });
+    hub.flush();
+
+    let mut outboxes = Vec::new();
+    for id in 1..=100u64 {
+        let outbox = connected(&mut hub, id);
+        hub.client_message(ConnId(id), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+        hub.client_message(ConnId(id), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+        drain(&outbox);
+        outboxes.push(outbox);
+    }
+    hub.flush();
+    for outbox in &outboxes {
+        let got = frames(drain(outbox));
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|frame| frame.kind == FrameKind::Snapshot && frame.sequence == Sequence(1)));
+    }
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Whales, FeedVenue::Combined, &code(WHALE_STREAM_SYMBOL)), 1);
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)), 1);
+
+    let e2 = whale_row(2, 1_795_000_020, "000660", WhaleSide::Sell, 180_000_000);
+    let s2 = whale_summary("000660", 1, 180_000_000, 1_795_000_020);
+    hub.ingest(IngestEvent::Data { data: MarketData::Whales { reset: false, watched_count: 2_500, events: vec![e2], summaries: vec![s2] } });
+    hub.ingest(IngestEvent::Data { data: MarketData::Vi { reset: false, rows: vec![vi_row("000660", ViMarket::Nxt, true)] } });
+    hub.flush();
+
+    let mut second_wave = Vec::new();
+    for id in 101..=150u64 {
+        let outbox = connected(&mut hub, id);
+        hub.client_message(ConnId(id), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+        hub.client_message(ConnId(id), subscribe(FeedChannel::Vi, VI_STREAM_SYMBOL, None));
+        drain(&outbox);
+        second_wave.push(outbox);
+    }
+    hub.flush();
+    for outbox in &second_wave {
+        let got = frames(drain(outbox));
+        assert_eq!(got.len(), 2);
+        assert!(got.iter().all(|frame| frame.kind == FrameKind::Snapshot && frame.sequence == Sequence(2)));
+    }
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Whales, FeedVenue::Combined, &code(WHALE_STREAM_SYMBOL)), 2);
+    assert_eq!(hub.snapshot_encodes(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)), 2);
 }
