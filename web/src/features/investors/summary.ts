@@ -1,6 +1,6 @@
 import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { InvestorPeriod } from "../../api/generated/InvestorPeriod";
-import type { InvestorFieldKey } from "./columns";
+import { ALL_INVESTOR_COLUMNS, type InvestorFieldKey } from "./columns";
 
 export type SummaryActorKey = "individual" | "foreign" | "institution";
 
@@ -54,6 +54,18 @@ export function computeLeadingStreak(
   }
   if (days < STREAK_MIN_DAYS) return null;
   return { direction: positive ? "buy" : "sell", days };
+}
+
+export function computeAllLeadingStreaks(
+  rowsDesc: readonly InvestorDay[],
+): Partial<Record<InvestorFieldKey, ActorStreak>> {
+  const streaks: Partial<Record<InvestorFieldKey, ActorStreak>> = {};
+  for (const col of ALL_INVESTOR_COLUMNS) {
+    if (!col.investorKey) continue;
+    const streak = computeLeadingStreak(rowsDesc, col.investorKey);
+    if (streak !== null) streaks[col.investorKey] = streak;
+  }
+  return streaks;
 }
 
 export function summarizePeriod(

@@ -12,6 +12,7 @@ import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { InvestorsWindow } from "./InvestorsWindow";
+import { applyTodaySnapshot, isKstIntraday, nextChunkParam } from "./useInvestorDays";
 
 resetDomAfterEach();
 
@@ -146,5 +147,85 @@ describe("InvestorsWindow", () => {
     expect(millionBtn.disabled).toBe(true);
     expect(sharesBtn.disabled).toBe(false);
     expect(sharesBtn.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("잠정 행은 점·배경 표식을 보이고 3일 이상 연속 순매수·순매도는 요약과 칸에 강조된다", async () => {
+    vi.spyOn(investorsApi, "fetchInvestorDays").mockImplementation(async (_code, from, to, unit) => ({
+      ...historyOf(
+        [
+          sampleDay("2026-11-04", 1),
+          sampleDay("2026-11-05", 1),
+          sampleDay("2026-11-06", 1),
+          sampleDay("2026-11-09", 2),
+        ],
+        unit,
+        from,
+        to,
+      ),
+      estimatedDays: ["2026-11-09"],
+    }));
+
+    mountWindow();
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId("investors-row")).toHaveLength(4);
+    });
+
+    const rows = screen.getAllByTestId("investors-row");
+    expect(rows[0]?.getAttribute("data-day")).toBe("2026-11-09");
+    expect(rows[0]?.getAttribute("data-estimated")).toBe("true");
+    expect(rows[0]?.querySelector('[data-testid="investors-estimated-dot"]')).toBeTruthy();
+    expect(rows[1]?.getAttribute("data-estimated")).toBeNull();
+
+    const foreignStreak = screen.getByTestId("investors-streak-foreign");
+    expect(foreignStreak.textContent).toBe("4일 연속 순매수");
+    const individualStreak = screen.getByTestId("investors-streak-individual");
+    expect(individualStreak.textContent).toBe("4일 연속 순매도");
+
+    for (const row of rows) {
+      expect(row.querySelector('[data-col="foreign"]')?.getAttribute("data-streak")).toBe("buy");
+      expect(row.querySelector('[data-col="individual"]')?.getAttribute("data-streak")).toBe("sell");
+    }
+  });
+});
+
+describe("live polling helpers", () => {
+  test("isKstIntraday는 평일 09:00~15:30 KST만 참을 반환한다", () => {
+    expect(isKstIntraday(Date.parse("2026-11-09T08:59:00+09:00"))).toBe(false);
+    expect(isKstIntraday(Date.parse("2026-11-09T09:00:00+09:00"))).toBe(true);
+    expect(isKstIntraday(Date.parse("2026-11-09T15:29:00+09:00"))).toBe(true);
+    expect(isKstIntraday(Date.parse("2026-11-09T15:30:00+09:00"))).toBe(false);
+    expect(isKstIntraday(Date.parse("2026-11-07T10:30:00+09:00"))).toBe(false);
+  });
+
+  test("applyTodaySnapshot은 첫 묶음의 오늘 행과 estimatedDays만 덮어쓴다", () => {
+    const page0 = historyOf(
+      [sampleDay("2026-11-06", 1), sampleDay("2026-11-09", 1)],
+      "amount",
+      "2026-08-11",
+      "2026-11-09",
+    );
+    const snapshot: InvestorDayHistory = {
+      ...historyOf([sampleDay("2026-11-09", 5)], "amount", "2026-11-09", "2026-11-09"),
+      estimatedDays: ["2026-11-09"],
+    };
+    const next = applyTodaySnapshot(
+      { pages: [page0], pageParams: [{ from: "2026-08-11", to: "2026-11-09" }] },
+      snapshot,
+      "2026-11-09",
+    );
+    expect(next?.pages[0]?.days).toHaveLength(2);
+    expect(next?.pages[0]?.days[1]?.foreign).toBe(3250);
+    expect(next?.pages[0]?.estimatedDays).toEqual(["2026-11-09"]);
+  });
+
+  test("nextChunkParam은 공용 하한(earliestDay)에 닿으면 더 요청하지 않는다", () => {
+    const pageAtLimit = historyOf(
+      [sampleDay("2025-11-11", 1)],
+      "amount",
+      "2025-11-09",
+      "2026-02-07",
+    );
+    expect(nextChunkParam(pageAtLimit, "2025-11-09")).toBeUndefined();
   });
 });

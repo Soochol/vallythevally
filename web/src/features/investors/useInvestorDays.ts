@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { InvestorDayHistory } from "../../api/generated/InvestorDayHistory";
@@ -8,13 +8,14 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { ApiRequestError } from "../../api/http";
 import { fetchInvestorDays } from "../../api/investors";
-import { kstIsoDate } from "../../lib/kst";
+import { KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
 import { earliestHistoryDay } from "../../public-mode/sharedLimits";
 import { useMarketSourceRevision } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { apiUnitOf } from "./columns";
 
 export const CHUNK_CALENDAR_DAYS = 90;
+export const INTRADAY_POLL_MS = 60_000;
 
 export interface DateChunkParam {
   readonly from: KstDate;
@@ -32,6 +33,14 @@ export function shiftKstDate(isoDate: KstDate, deltaDays: number): KstDate {
   return new Date(utc).toISOString().slice(0, 10);
 }
 
+export function isKstIntraday(nowMs: number): boolean {
+  const kst = new Date(nowMs + KST_OFFSET_SECONDS * 1000);
+  const dow = kst.getUTCDay();
+  if (dow === 0 || dow === 6) return false;
+  const minutes = kst.getUTCHours() * 60 + kst.getUTCMinutes();
+  return minutes >= 9 * 60 && minutes < 15 * 60 + 30;
+}
+
 export function clampFromDate(from: KstDate, earliestDay: KstDate | null): KstDate {
   if (earliestDay !== null && from < earliestDay) return earliestDay;
   return from;
@@ -43,12 +52,43 @@ export function nextChunkParam(
 ): DateChunkParam | undefined {
   if (lastPage.coverage.kind === "kiwoom_starts_later") return undefined;
   if (lastPage.days.length === 0 && lastPage.coverage.kind === "no_readable_dates") return undefined;
-  const oldestDay = lastPage.days[0]?.day ?? lastPage.from;
-  const nextTo = shiftKstDate(oldestDay, -1);
+  if (earliestDay !== null && lastPage.from <= earliestDay) return undefined;
+  const oldestBoundary =
+    lastPage.days[0] !== undefined && lastPage.days[0].day < lastPage.from
+      ? lastPage.days[0].day
+      : lastPage.from;
+  const nextTo = shiftKstDate(oldestBoundary, -1);
   if (earliestDay !== null && nextTo < earliestDay) return undefined;
   const nextFrom = clampFromDate(shiftKstDate(nextTo, -CHUNK_CALENDAR_DAYS), earliestDay);
   if (nextFrom > nextTo) return undefined;
   return { from: nextFrom, to: nextTo };
+}
+
+export function applyTodaySnapshot(
+  current: InfiniteData<InvestorDayHistory, DateChunkParam> | undefined,
+  snapshot: InvestorDayHistory,
+  today: KstDate,
+): InfiniteData<InvestorDayHistory, DateChunkParam> | undefined {
+  if (!current || current.pages.length === 0) return current;
+  const firstPage = current.pages[0]!;
+  const todayRow = snapshot.days.find((d) => d.day === today);
+  const nextDays = todayRow
+    ? [...firstPage.days.filter((d) => d.day !== today), todayRow].sort((a, b) =>
+        a.day.localeCompare(b.day),
+      )
+    : firstPage.days;
+  const todayEstimated = snapshot.estimatedDays?.includes(today) ?? false;
+  const baseEstimated = (firstPage.estimatedDays ?? []).filter((d) => d !== today);
+  const nextEstimated = todayEstimated ? [...baseEstimated, today] : baseEstimated;
+  const updatedFirst: InvestorDayHistory = {
+    ...firstPage,
+    days: nextDays,
+    ...(nextEstimated.length > 0 ? { estimatedDays: nextEstimated } : { estimatedDays: undefined }),
+  };
+  return {
+    ...current,
+    pages: [updatedFirst, ...current.pages.slice(1)],
+  };
 }
 
 export function mergePagesDesc(pages: readonly InvestorDayHistory[]): {
@@ -84,6 +124,19 @@ export function isAmountUnsupportedError(error: unknown): boolean {
   );
 }
 
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState(
+    () => typeof document === "undefined" || document.visibilityState !== "hidden",
+  );
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+  return visible;
+}
+
 export interface UseInvestorDaysResult {
   readonly rows: readonly InvestorDay[];
   readonly estimatedDays: ReadonlySet<KstDate>;
@@ -105,7 +158,10 @@ export function useInvestorDays(
   code: SymbolCode,
   viewUnit: InvestorViewUnit,
   enabled: boolean,
+  windowVisible: boolean,
 ): UseInvestorDaysResult {
+  const queryClient = useQueryClient();
+  const tabVisible = useDocumentVisible();
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const nowMs = serverNow(serverTimeOrigin);
   const today = kstIsoDate(Math.floor(nowMs / 1000));
@@ -117,6 +173,10 @@ export function useInvestorDays(
 
   const effectiveViewUnit: InvestorViewUnit = amountUnsupported ? "shares" : viewUnit;
   const effectiveApiUnit = apiUnitOf(effectiveViewUnit);
+  const queryKey = useMemo(
+    () => ["investor-days", code, effectiveApiUnit, today, sourceRevision] as const,
+    [code, effectiveApiUnit, today, sourceRevision],
+  );
 
   const initialParam = useMemo<DateChunkParam>(
     () => ({
@@ -127,12 +187,12 @@ export function useInvestorDays(
   );
 
   const query = useInfiniteQuery({
-    queryKey: ["investor-days", code, effectiveApiUnit, today, sourceRevision],
+    queryKey,
     initialPageParam: initialParam,
     queryFn: ({ pageParam, signal }) =>
       fetchInvestorDays(code, pageParam.from, pageParam.to, effectiveApiUnit, signal),
     getNextPageParam: (lastPage) => nextChunkParam(lastPage, earliestDay),
-    enabled,
+    enabled: enabled && windowVisible,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
@@ -143,6 +203,37 @@ export function useInvestorDays(
       setUnsupportedRevision(sourceRevision);
     }
   }, [effectiveApiUnit, query.error, sourceRevision]);
+
+  const hasInitialPages = (query.data?.pages.length ?? 0) > 0;
+  const pollActive = enabled && windowVisible && tabVisible && hasInitialPages;
+
+  useEffect(() => {
+    if (!pollActive) return;
+    let activeController: AbortController | null = null;
+    const pollToday = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const currentNow = serverNow(useServerClock.getState().serverTimeOrigin);
+      if (!isKstIntraday(currentNow)) return;
+      if (kstIsoDate(Math.floor(currentNow / 1000)) !== today) return;
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      void fetchInvestorDays(code, today, today, effectiveApiUnit, controller.signal)
+        .then((snapshot) => {
+          if (controller.signal.aborted) return;
+          queryClient.setQueryData<InfiniteData<InvestorDayHistory, DateChunkParam>>(
+            queryKey,
+            (prev) => applyTodaySnapshot(prev, snapshot, today),
+          );
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(pollToday, INTRADAY_POLL_MS);
+    return () => {
+      clearInterval(timer);
+      activeController?.abort();
+    };
+  }, [pollActive, code, today, effectiveApiUnit, queryClient, queryKey]);
 
   const merged = useMemo(
     () => mergePagesDesc(query.data?.pages ?? []),

@@ -4,6 +4,7 @@ import type { InvestorPeriod } from "../../api/generated/InvestorPeriod";
 import type { InvestorPreset } from "../../api/generated/InvestorPreset";
 import type { InvestorView } from "../../api/generated/InvestorView";
 import type { InvestorViewUnit } from "../../api/generated/InvestorViewUnit";
+import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
@@ -17,6 +18,7 @@ import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { ROW_HEIGHT_PX, useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import {
   columnsForPreset,
   formatChangeRateBp,
@@ -30,7 +32,7 @@ import {
   UNIT_SUFFIX,
   valueTone,
 } from "./columns";
-import { summarizePeriod } from "./summary";
+import { computeAllLeadingStreaks, summarizePeriod } from "./summary";
 import { type HistoryEndReason, useInvestorDays } from "./useInvestorDays";
 import "./investors.css";
 
@@ -98,17 +100,33 @@ const SummaryBar = memo(function SummaryBar({
         const tone = valueTone(actor.total);
         const formatted = formatInvestorValue(actor.total, unit);
         const widthPct = `${Math.round(actor.ratio * 50)}%`;
+        const streakLabel =
+          actor.streak === null
+            ? null
+            : `${actor.streak.days}일 연속 ${actor.streak.direction === "buy" ? "순매수" : "순매도"}`;
         return (
           <div
             key={actor.key}
             className="inv-summary-item"
             data-summary-actor={actor.key}
             data-summary-total={actor.total}
-            title={`${actor.label} ${summary.actualDays}일 누적 ${formatted}${suffix}`}
+            title={`${actor.label} ${summary.actualDays}일 누적 ${formatted}${suffix}${streakLabel ? ` · ${streakLabel}` : ""}`}
           >
             <div className="inv-summary-top">
-              <span className="inv-summary-label">
-                {actor.label} {summary.requestedDays}일
+              <span className="inv-summary-meta">
+                <span className="inv-summary-label">
+                  {actor.label} {summary.requestedDays}일
+                </span>
+                {actor.streak !== null && (
+                  <span
+                    className={`inv-summary-streak ${actor.streak.direction === "buy" ? "inv-tone-up" : "inv-tone-down"}`}
+                    data-testid={`investors-streak-${actor.key}`}
+                    data-streak-days={actor.streak.days}
+                    data-streak-dir={actor.streak.direction}
+                  >
+                    {streakLabel}
+                  </span>
+                )}
               </span>
               <span className={`inv-summary-val ${TONE_CLASS[tone]}`}>
                 {formatted}
@@ -130,6 +148,7 @@ const SummaryBar = memo(function SummaryBar({
 
 const InvestorsTable = memo(function InvestorsTable({
   rows,
+  estimatedDays,
   preset,
   unit,
   hasNextPage,
@@ -138,6 +157,7 @@ const InvestorsTable = memo(function InvestorsTable({
   onLoadMore,
 }: {
   readonly rows: readonly InvestorDay[];
+  readonly estimatedDays: ReadonlySet<KstDate>;
   readonly preset: InvestorPreset;
   readonly unit: InvestorViewUnit;
   readonly hasNextPage: boolean;
@@ -150,6 +170,7 @@ const InvestorsTable = memo(function InvestorsTable({
   const columns = useMemo(() => columnsForPreset(resolved), [resolved]);
   const minWidth = useMemo(() => presetMinWidth(resolved, unit), [resolved, unit]);
   const gridTemplate = useMemo(() => gridTemplateFor(columns, unit), [columns, unit]);
+  const streaks = useMemo(() => computeAllLeadingStreaks(rows), [rows]);
 
   const handleScroll = useCallback(() => {
     windowed.onScroll();
@@ -199,62 +220,89 @@ const InvestorsTable = memo(function InvestorsTable({
           ))}
         </div>
         <div ref={windowed.list} style={windowed.spacing}>
-          {visibleRows.map((row) => (
-            <div key={row.day} className="inv-tr" role="row" data-testid="investors-row" data-day={row.day}>
-              {columns.map((col) => {
-                if (col.kind === "date") {
+          {visibleRows.map((row, offset) => {
+            const rowIndex = windowed.range.start + offset;
+            const isEstimated = estimatedDays.has(row.day);
+            return (
+              <div
+                key={row.day}
+                className={`inv-tr${isEstimated ? " inv-row-estimated" : ""}`}
+                role="row"
+                data-testid="investors-row"
+                data-day={row.day}
+                data-estimated={isEstimated ? "true" : undefined}
+              >
+                {columns.map((col) => {
+                  if (col.kind === "date") {
+                    return (
+                      <span
+                        key={col.key}
+                        role="cell"
+                        data-col={col.key}
+                        className="inv-cell inv-cell-day"
+                        title={isEstimated ? `${row.day} (장중 잠정)` : row.day}
+                      >
+                        {isEstimated && (
+                          <span
+                            className="inv-est-dot"
+                            data-testid="investors-estimated-dot"
+                            aria-label="잠정"
+                          />
+                        )}
+                        <span>{formatDayShort(row.day)}</span>
+                      </span>
+                    );
+                  }
+                  if (col.kind === "price") {
+                    return (
+                      <span
+                        key={col.key}
+                        role="cell"
+                        data-col={col.key}
+                        className="inv-cell inv-cell-num"
+                      >
+                        {formatCloseWon(row.closeWon)}
+                      </span>
+                    );
+                  }
+                  if (col.kind === "rate") {
+                    const tone = valueTone(row.changeRateBp);
+                    return (
+                      <span
+                        key={col.key}
+                        role="cell"
+                        data-col={col.key}
+                        className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}`}
+                      >
+                        {formatChangeRateBp(row.changeRateBp, row.closeWon)}
+                      </span>
+                    );
+                  }
+                  const fieldKey = col.investorKey!;
+                  const val = investorFieldValue(row, fieldKey);
+                  const tone = valueTone(val);
+                  const streak = streaks[fieldKey];
+                  const inStreak = streak !== undefined && rowIndex < streak.days;
+                  const streakClass = inStreak
+                    ? streak.direction === "buy"
+                      ? " inv-streak-buy"
+                      : " inv-streak-sell"
+                    : "";
                   return (
                     <span
                       key={col.key}
                       role="cell"
                       data-col={col.key}
-                      className="inv-cell inv-cell-day"
-                      title={row.day}
+                      data-streak={inStreak ? streak.direction : undefined}
+                      className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}${col.groupStart ? " inv-cell-group" : ""}${streakClass}`}
                     >
-                      {formatDayShort(row.day)}
+                      {formatInvestorValue(val, unit)}
                     </span>
                   );
-                }
-                if (col.kind === "price") {
-                  return (
-                    <span
-                      key={col.key}
-                      role="cell"
-                      data-col={col.key}
-                      className="inv-cell inv-cell-num"
-                    >
-                      {formatCloseWon(row.closeWon)}
-                    </span>
-                  );
-                }
-                if (col.kind === "rate") {
-                  const tone = valueTone(row.changeRateBp);
-                  return (
-                    <span
-                      key={col.key}
-                      role="cell"
-                      data-col={col.key}
-                      className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}`}
-                    >
-                      {formatChangeRateBp(row.changeRateBp, row.closeWon)}
-                    </span>
-                  );
-                }
-                const val = investorFieldValue(row, col.investorKey!);
-                const tone = valueTone(val);
-                return (
-                  <span
-                    key={col.key}
-                    role="cell"
-                    data-col={col.key}
-                    className={`inv-cell inv-cell-num ${TONE_CLASS[tone]}${col.groupStart ? " inv-cell-group" : ""}`}
-                  >
-                    {formatInvestorValue(val, unit)}
-                  </span>
-                );
-              })}
-            </div>
-          ))}
+                })}
+              </div>
+            );
+          })}
         </div>
         {footerText !== null && (
           <div className="inv-footer" data-testid="investors-footer">
@@ -277,6 +325,7 @@ function InvestorsStockBody({
   readonly view: InvestorView;
   readonly onUpdateView: (patch: Partial<InvestorView>) => void;
 }) {
+  const windowVisible = useWindowVisible();
   const link = useKiwoomLinkStore((s) => s.status);
   const publicMode = isPublicMode();
   const kiwoomBlocked =
@@ -284,7 +333,7 @@ function InvestorsStockBody({
     link !== null &&
     (link.state === "noKey" || link.state === "disconnected" || link.state === "failed");
 
-  const data = useInvestorDays(code, view.unit, !kiwoomBlocked);
+  const data = useInvestorDays(code, view.unit, !kiwoomBlocked, windowVisible);
   const effectiveUnit = data.effectiveViewUnit;
 
   const controls = (
@@ -350,10 +399,17 @@ function InvestorsStockBody({
       body = <FeedConnectGate testId="investors-connect-gate" message={apiErr.message} />;
     } else {
       body = (
-        <ErrorState
-          message={apiErr?.message ?? "일별 투자자 자료를 불러오지 못했습니다"}
-          retry={data.refetch}
-        />
+        <div
+          className="mw-gate"
+          data-testid="investors-error"
+          data-error-reason={apiErr?.reason ?? undefined}
+          data-retry-at={apiErr?.retryAt ?? undefined}
+        >
+          <ErrorState
+            message={apiErr?.message ?? "일별 투자자 자료를 불러오지 못했습니다"}
+            retry={data.refetch}
+          />
+        </div>
       );
     }
   } else if (data.rows.length === 0) {
@@ -373,6 +429,7 @@ function InvestorsStockBody({
         <SummaryBar rows={data.rows} period={view.period} unit={effectiveUnit} />
         <InvestorsTable
           rows={data.rows}
+          estimatedDays={data.estimatedDays}
           preset={view.preset}
           unit={effectiveUnit}
           hasNextPage={data.hasNextPage}

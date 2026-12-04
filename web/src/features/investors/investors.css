@@ -90,6 +90,19 @@
   white-space: nowrap;
 }
 
+.inv-summary-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.inv-summary-streak {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .inv-summary-label {
   color: var(--text-2);
   font-weight: 500;
@@ -165,6 +178,28 @@
 
 .inv-tr:not(.inv-th):hover {
   background: var(--hover);
+}
+
+.inv-row-estimated {
+  background: var(--warning-soft);
+}
+
+.inv-est-dot {
+  width: var(--size-6);
+  height: var(--size-6);
+  border-radius: var(--r-round);
+  background: var(--warning);
+  flex-shrink: 0;
+}
+
+.inv-streak-buy {
+  box-shadow: inset 2px 0 0 var(--up);
+  background: var(--up-soft);
+}
+
+.inv-streak-sell {
+  box-shadow: inset 2px 0 0 var(--down);
+  background: var(--down-soft);
 }
 
 .inv-th {
