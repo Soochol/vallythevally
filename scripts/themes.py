@@ -101,6 +101,14 @@ class CatalogDiff:
         return result
 
 
+class NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+HTTP_OPENER = request.build_opener(NoRedirect)
+
+
 class Server:
     def __init__(self, base_url, bearer_token=None):
         self.base_url = base_url.rstrip("/")
@@ -113,7 +121,7 @@ class Server:
             headers["Authorization"] = f"Bearer {self.bearer_token}"
         req = request.Request(self.base_url + path, data=data, method=method, headers=headers)
         try:
-            with request.urlopen(req, timeout=30) as response:
+            with HTTP_OPENER.open(req, timeout=30) as response:
                 return response.status, json.loads(response.read() or b"null")
         except error.HTTPError as failure:
             with failure:

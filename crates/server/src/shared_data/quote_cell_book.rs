@@ -8,12 +8,15 @@ use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, StockCode};
 
+use crate::clock::Clock;
 use super::format::{DataKind, FEED_EXTENSION, FORMAT_VERSION, Header, file_identity};
 use super::minute_closed::{ClosedMinutePeriod, KRX_REGULAR_CLOSE_MINUTE, KRX_REGULAR_OPEN_MINUTE, is_krx_regular_minute};
 use super::quote_cell::{
     CurrentQuoteCellEntry, QUOTE_CELL_CURRENT_FILE, QuoteCell, QuoteCellFeedLine, SCREENER_QUOTE_MAX_MINUTE,
-    aggregate_quote_cells, fold_quote_cell, merge_minute_quote_cell, read_live_quote_cell_current,
+    aggregate_quote_cells, fold_quote_cell, merge_minute_quote_cell, read_live_quote_cell_current_envelope,
 };
+
+pub const SILENT_KEY_STALE_SECS: i64 = 180;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KrxStockQuoteCells {
@@ -183,6 +186,7 @@ struct KeyQuoteCells {
     max_finished_sec: Option<u32>,
     sealed_minute: Option<u16>,
     current_stamp: Option<FileStamp>,
+    current_written_at: Option<i64>,
     current: HashMap<StockCode, CurrentQuoteCellEntry>,
     max_current_sec: Option<u32>,
 }
@@ -219,6 +223,7 @@ struct Published {
 }
 
 pub struct QuoteCellBook {
+    clock: Clock,
     reading: Mutex<Reading>,
     published: RwLock<Published>,
     errors: AtomicU64,
@@ -232,7 +237,12 @@ impl Default for QuoteCellBook {
 
 impl QuoteCellBook {
     pub fn new() -> QuoteCellBook {
+        QuoteCellBook::with_clock(Clock::system())
+    }
+
+    pub fn with_clock(clock: Clock) -> QuoteCellBook {
         QuoteCellBook {
+            clock,
             reading: Mutex::new(Reading::default()),
             published: RwLock::new(Published::default()),
             errors: AtomicU64::new(0),
@@ -311,6 +321,10 @@ impl QuoteCellBook {
     }
 
     pub fn poll(&self, dir: &Path) {
+        self.poll_at(dir, self.clock.now().unix());
+    }
+
+    pub fn poll_at(&self, dir: &Path, now_unix: i64) {
         let Some((day, folder)) = newest_day_folder(dir) else { return };
         let mut reading = self.reading.lock().unwrap_or_else(|e| e.into_inner());
         let mut changed: HashSet<StockCode> = HashSet::new();
@@ -341,11 +355,14 @@ impl QuoteCellBook {
             let stamp = FileStamp::of(&current_path);
             if stamp != key_state.current_stamp {
                 key_state.current_stamp = stamp;
+                key_state.current_written_at = None;
                 changed.extend(key_state.current.drain().map(|(code, _)| code));
                 key_state.max_current_sec = None;
                 if stamp.is_some() {
-                    match read_live_quote_cell_current(&current_path) {
-                        Ok(Some(snapshot)) => {
+                    match read_live_quote_cell_current_envelope(&current_path) {
+                        Ok(Some(envelope)) => {
+                            key_state.current_written_at = Some(envelope.header.written_at);
+                            let snapshot = envelope.body;
                             if let Some(sealed) = snapshot.sealed_minute {
                                 let capped = sealed.min(KRX_REGULAR_CLOSE_MINUTE);
                                 key_state.sealed_minute = Some(key_state.sealed_minute.map_or(capped, |prev| prev.max(capped)));
@@ -421,6 +438,14 @@ impl QuoteCellBook {
         }
 
         if changed.is_empty() && !day_changed && !bounds_changed {
+            let watermark_minute = compute_watermark_minute(&reading.keys, now_unix);
+            if watermark_minute > self.published.read().unwrap_or_else(|e| e.into_inner()).watermark_minute {
+                let mut published = self.published.write().unwrap_or_else(|e| e.into_inner());
+                if watermark_minute > published.watermark_minute {
+                    published.generation = published.generation.wrapping_add(1);
+                    published.watermark_minute = watermark_minute;
+                }
+            }
             return;
         }
 
@@ -443,7 +468,7 @@ impl QuoteCellBook {
             })
             .collect();
 
-        let watermark_minute = compute_watermark_minute(&reading.keys);
+        let watermark_minute = compute_watermark_minute(&reading.keys, now_unix);
         let latest_sec = reading
             .keys
             .values()
@@ -507,7 +532,7 @@ fn merged_finished_for_stock(
     merged
 }
 
-fn compute_watermark_minute(keys: &BTreeMap<String, KeyQuoteCells>) -> Option<u16> {
+fn compute_watermark_minute(keys: &BTreeMap<String, KeyQuoteCells>, now_unix: i64) -> Option<u16> {
     let mut stock_latest_minute: HashMap<StockCode, u16> = HashMap::new();
     for key in keys.values() {
         for (&code, minutes) in &key.finished {
@@ -521,13 +546,17 @@ fn compute_watermark_minute(keys: &BTreeMap<String, KeyQuoteCells>) -> Option<u1
     }
     let mut min_watermark: Option<u16> = None;
     for key in keys.values() {
-        let still_active = key.finished.is_empty()
-            || key.finished.iter().any(|(code, minutes)| {
+        let still_active = if key.finished.is_empty() {
+            key.current_written_at
+                .is_some_and(|written_at| now_unix.saturating_sub(written_at) <= SILENT_KEY_STALE_SECS)
+        } else {
+            key.finished.iter().any(|(code, minutes)| {
                 minutes
                     .iter()
                     .next_back()
                     .is_some_and(|(&last_min, _)| stock_latest_minute.get(code).is_none_or(|&global_max| last_min >= global_max))
-            });
+            })
+        };
         if !still_active {
             continue;
         }
@@ -640,7 +669,8 @@ fn read_tail(path: &Path, tail: &mut Tail, errors: &AtomicU64) -> Option<(bool, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared_data::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter};
+    use crate::clock::kst;
+    use crate::shared_data::quote_cell::{CurrentQuoteCells, LiveQuoteCellWriter, read_live_quote_cell_current};
 
     fn day(y: i32, m: u8, d: u8) -> KstDate {
         KstDate::new(y, m, d).unwrap()
@@ -906,7 +936,7 @@ mod tests {
         w2_silent.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(600) }, 200).unwrap();
 
         let book = QuoteCellBook::new();
-        book.poll(dir.path());
+        book.poll_at(dir.path(), 200);
         let s1 = book.snapshot();
         assert_eq!(s1.watermark_minute, Some(600));
         assert_eq!(s1.cell_at(&code_a, 0, 600, false), cell(70_000, 2_000, 69_900, 1_000, 5_000, 4_000));
@@ -914,20 +944,20 @@ mod tests {
 
         w1.append_cell("000660", 600, 600 * 60 + 55, cell(200_000, 3_000, 199_500, 2_000, 9_000, 8_000)).unwrap();
         w1.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(600) }, 205).unwrap();
-        book.poll(dir.path());
+        book.poll_at(dir.path(), 205);
         let s2 = book.snapshot();
         assert_eq!(s2.watermark_minute, Some(601));
         assert_eq!(s2.cell_at(&code_b, 0, 600, false), cell(200_000, 3_000, 199_500, 2_000, 9_000, 8_000));
 
         let mut w3_late = LiveQuoteCellWriter::open(dir.path(), &date, "k3", 210).unwrap();
         w3_late.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(599) }, 210).unwrap();
-        book.poll(dir.path());
+        book.poll_at(dir.path(), 210);
         assert_eq!(book.snapshot().watermark_minute, Some(601));
 
         w1.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(601) }, 265).unwrap();
         w2_silent.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(601) }, 265).unwrap();
         w3_late.write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(601) }, 265).unwrap();
-        book.poll(dir.path());
+        book.poll_at(dir.path(), 265);
         assert_eq!(book.snapshot().watermark_minute, Some(602));
 
         let legacy_dir = tempfile::tempdir().unwrap();
@@ -954,5 +984,56 @@ mod tests {
         let legacy_book = QuoteCellBook::new();
         legacy_book.poll(legacy_dir.path());
         assert_eq!(legacy_book.snapshot().watermark_minute, Some(601));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stale_premarket_silent_key_is_excluded_while_live_silent_key_gates_watermark() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = day(2026, 12, 3);
+        let date = d.yyyymmdd();
+        let clock = Clock::frozen(kst(d, 8, 30, 0));
+        let book = QuoteCellBook::with_clock(clock.clone());
+
+        let mut dead_premarket = LiveQuoteCellWriter::open(dir.path(), &date, "k-dead", clock.now().unix()).unwrap();
+        dead_premarket
+            .write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(508) }, clock.now().unix())
+            .unwrap();
+        book.poll(dir.path());
+        assert_eq!(book.snapshot().watermark_minute, Some(509));
+
+        clock.jump(31 * 60 + 10);
+        let t_0901 = clock.now().unix();
+        let mut active = LiveQuoteCellWriter::open(dir.path(), &date, "k-active", t_0901).unwrap();
+        active.append_cell("005930", 540, 540 * 60 + 50, cell(70_000, 2_000, 69_900, 1_000, 5_000, 4_000)).unwrap();
+        active
+            .write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(540) }, t_0901)
+            .unwrap();
+
+        let mut live_silent = LiveQuoteCellWriter::open(dir.path(), &date, "k-silent", t_0901 - 60).unwrap();
+        live_silent
+            .write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(539) }, t_0901 - 60)
+            .unwrap();
+
+        book.poll(dir.path());
+        assert_eq!(book.snapshot().watermark_minute, Some(540));
+
+        live_silent
+            .write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(540) }, t_0901)
+            .unwrap();
+        book.poll(dir.path());
+        assert_eq!(book.snapshot().watermark_minute, Some(541));
+
+        clock.jump(60);
+        let t_0902 = clock.now().unix();
+        active.append_cell("005930", 541, 541 * 60 + 50, cell(70_100, 2_000, 70_000, 1_000, 5_100, 4_100)).unwrap();
+        active
+            .write_current(&CurrentQuoteCells { cells: BTreeMap::new(), sealed_minute: Some(541) }, t_0902)
+            .unwrap();
+        book.poll(dir.path());
+        assert_eq!(book.snapshot().watermark_minute, Some(541));
+
+        clock.jump(SILENT_KEY_STALE_SECS - 59);
+        book.poll(dir.path());
+        assert_eq!(book.snapshot().watermark_minute, Some(542));
     }
 }

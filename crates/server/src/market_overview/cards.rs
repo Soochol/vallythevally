@@ -7,7 +7,7 @@ use axum::response::Json;
 use domain::{KstDate, KstTime, Symbol, SymbolKind, TimeOfDay};
 
 use super::dto::*;
-use super::futures_days::{FuturesDayRecord, ledger_path, read_records};
+use super::futures_days::FuturesDayRecord;
 use super::samples::{Sample, SampleValue};
 use super::session::{observation_day, phase};
 use super::shared;
@@ -114,13 +114,17 @@ fn unsupported_futures_error() -> ApiErrorBody {
     }
 }
 
-fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>> {
+async fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>> {
     if st.shared_data.is_enabled() {
         return st.shared_data.futures_days.current();
     }
     futures_flow_source(st)?;
     let root = st.market_overview.futures_days_root()?;
-    read_records(&ledger_path(&root)).ok().flatten().map(|(rows, _)| Arc::new(rows))
+    let board = st.market_overview.local_futures_days();
+    if let Err(e) = tokio::task::spawn_blocking(move || board.poll(&root)).await {
+        tracing::error!(error = %e, "지수선물 일별 원장 읽기 작업이 멈췄습니다");
+    }
+    st.market_overview.local_futures_days().current()
 }
 
 pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
@@ -249,7 +253,7 @@ pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(q
         return shared;
     }
     let picked = overview_source(&st);
-    let loaded_futures = local_futures_days(&st);
+    let loaded_futures = local_futures_days(&st).await;
     Ok(Json(flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice)), params.market, params.period).await))
 }
 

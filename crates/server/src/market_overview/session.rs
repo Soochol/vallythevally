@@ -42,8 +42,10 @@ pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
     !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_CLOSE_CONFIRM).contains(&time)
 }
 
-pub fn is_futures_close_confirm_minute(mark: KstTime) -> bool {
-    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && mark.kst_time_of_day() == FUTURES_CLOSE_CONFIRM
+pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
+    let obs = observation_day(mark);
+    !matches!(obs.weekday(), Weekday::Sat | Weekday::Sun)
+        && mark >= KstTime::from_kst_civil(obs, FUTURES_CLOSE_CONFIRM)
 }
 
 pub fn observation_day(now: KstTime) -> KstDate {
@@ -99,10 +101,17 @@ mod tests {
         assert!(!is_futures_sampling_minute(at_time(9, 15, 47, 0)));
         assert!(!is_futures_sampling_minute(at_time(14, 10, 0, 0)));
         assert!(!is_futures_sampling_minute(at_time(15, 10, 0, 0)));
-        assert!(!is_futures_close_confirm_minute(at_time(9, 15, 45, 0)));
-        assert!(is_futures_close_confirm_minute(at_time(9, 15, 46, 0)));
-        assert!(!is_futures_close_confirm_minute(at_time(9, 15, 47, 0)));
-        assert!(!is_futures_close_confirm_minute(at_time(14, 15, 46, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(9, 15, 45, 0)));
+        assert!(is_futures_close_confirm_window(at_time(9, 15, 46, 0)));
+        assert!(is_futures_close_confirm_window(at_time(9, 15, 47, 0)));
+        assert!(is_futures_close_confirm_window(at_time(9, 23, 59, 0)));
+        assert!(is_futures_close_confirm_window(at_time(10, 7, 44, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(10, 7, 45, 0)));
+        assert!(is_futures_close_confirm_window(at_time(14, 7, 44, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(14, 7, 45, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(14, 15, 46, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(15, 15, 46, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(16, 7, 44, 0)));
     }
 
     #[test]

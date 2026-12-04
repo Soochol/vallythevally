@@ -12,13 +12,13 @@ use crate::userdata::{self, wire_name};
 pub const MAX_WINDOWS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Refusal {
+pub enum Refusal {
     Invalid(String),
     TooLarge { what: &'static str, limit: usize },
 }
 
 impl Refusal {
-    pub(crate) fn reason(&self) -> String {
+    pub fn reason(&self) -> String {
         match self {
             Refusal::Invalid(why) => why.clone(),
             Refusal::TooLarge { what, limit } => too_large_text(what, *limit),
@@ -106,37 +106,46 @@ fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Re
     Ok(())
 }
 
-pub(crate) fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
-    if all.themes.len() > MAX_HEATMAP_THEMES {
-        return Err(invalid(format!("테마는 {MAX_HEATMAP_THEMES}개까지입니다: {}개", all.themes.len())));
+pub fn validate_heatmap_themes<'a, S>(themes: impl ExactSizeIterator<Item = (&'a str, &'a str, S)>) -> Result<(), Refusal>
+where
+    S: ExactSizeIterator<Item = &'a str>,
+{
+    if themes.len() > MAX_HEATMAP_THEMES {
+        return Err(invalid(format!("테마는 {MAX_HEATMAP_THEMES}개까지입니다: {}개", themes.len())));
     }
     let (mut ids, mut names) = (HashSet::new(), HashSet::new());
-    for theme in &all.themes {
-        if theme.id.is_empty() || theme.id.len() > MAX_HEATMAP_THEME_ID_BYTES || !ids.insert(theme.id.as_str()) {
-            return Err(invalid(format!("테마 id가 비었거나 길거나 겹칩니다: {}", theme.id)));
+    for (id, raw_name, symbols) in themes {
+        if id.is_empty() || id.len() > MAX_HEATMAP_THEME_ID_BYTES || !ids.insert(id) {
+            return Err(invalid(format!("테마 id가 비었거나 길거나 겹칩니다: {id}")));
         }
-        let name = theme.name.trim();
-        if name.is_empty() || name != theme.name || name.chars().count() > MAX_HEATMAP_THEME_NAME_CHARS {
-            return Err(invalid(format!("테마 이름은 앞뒤 공백 없이 1~{MAX_HEATMAP_THEME_NAME_CHARS}자여야 합니다: {:?}", theme.name)));
+        let name = raw_name.trim();
+        if name.is_empty() || name != raw_name || name.chars().count() > MAX_HEATMAP_THEME_NAME_CHARS {
+            return Err(invalid(format!("테마 이름은 앞뒤 공백 없이 1~{MAX_HEATMAP_THEME_NAME_CHARS}자여야 합니다: {raw_name:?}")));
         }
         if !names.insert(name) {
             return Err(invalid(format!("같은 이름의 테마가 두 개 있습니다: {name}")));
         }
-        if theme.symbols.len() > MAX_HEATMAP_THEME_SYMBOLS {
-            return Err(invalid(format!("테마 {name}의 종목은 {MAX_HEATMAP_THEME_SYMBOLS}개까지입니다: {}개", theme.symbols.len())));
+        if symbols.len() > MAX_HEATMAP_THEME_SYMBOLS {
+            return Err(invalid(format!("테마 {name}의 종목은 {MAX_HEATMAP_THEME_SYMBOLS}개까지입니다: {}개", symbols.len())));
         }
         let mut seen = HashSet::new();
-        for code in &theme.symbols {
-            let symbol = parse_symbol(&code.0)?;
+        for code in symbols {
+            let symbol = parse_symbol(code)?;
             if matches!(symbol, Symbol::Index(_)) {
-                return Err(invalid(format!("테마 {name}에는 지수를 넣을 수 없습니다: {}", code.0)));
+                return Err(invalid(format!("테마 {name}에는 지수를 넣을 수 없습니다: {code}")));
             }
             if !seen.insert(symbol) {
-                return Err(invalid(format!("테마 {name}에 같은 종목이 두 번 있습니다: {}", code.0)));
+                return Err(invalid(format!("테마 {name}에 같은 종목이 두 번 있습니다: {code}")));
             }
         }
     }
     Ok(())
+}
+
+pub fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
+    validate_heatmap_themes(
+        all.themes.iter().map(|theme| (theme.id.as_str(), theme.name.as_str(), theme.symbols.iter().map(|code| code.0.as_str()))),
+    )
 }
 
 const MAX_SCREENS: usize = 50;

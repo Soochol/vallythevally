@@ -76,6 +76,10 @@ async fn heatmap_catalog_publishes_are_serialized_append_only_and_atomic() {
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let update_attempt = sqlx::query("UPDATE heatmap_catalog_versions SET note = 'tampered' WHERE version = 1").execute(&pool).await;
     assert!(update_attempt.is_err(), "heatmap_catalog_versions는 UPDATE를 막아야 한다");
+    let delete_attempt = sqlx::query("DELETE FROM heatmap_catalog_versions WHERE version = 1").execute(&pool).await;
+    assert!(delete_attempt.is_err(), "heatmap_catalog_versions는 DELETE를 막아야 한다");
+    let truncate_attempt = sqlx::query("TRUNCATE TABLE heatmap_catalog_versions").execute(&pool).await;
+    assert!(truncate_attempt.is_err(), "heatmap_catalog_versions는 TRUNCATE를 막아야 한다");
 
     sqlx::query("CREATE FUNCTION fail_catalog_version_insert() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'forced_version_failure'; END; $$ LANGUAGE plpgsql")
         .execute(&pool)
