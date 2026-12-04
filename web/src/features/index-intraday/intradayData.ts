@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchBarsPage } from "../../api/bars";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { buildIntradaySeries, formatMonthDay, observationDay, type SeriesIntradayData } from "./percent";
+import { useWindowVisible } from "../workspace/windowVisibility";
+import { accumulateLiveQuote, buildIntradaySeries, formatMonthDay, observationDay, type LiveMinuteBuckets, type SeriesIntradayData } from "./percent";
 import { INDEX_SERIES_META, isIndexSeries } from "./series";
 
 interface LoadedPages {
@@ -57,10 +57,11 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     [selectedKey],
   );
 
+  const visible = useWindowVisible();
   const [paused, setPaused] = useState(false);
   const [loads, setLoads] = useState<Partial<Record<IndexSeries, SeriesLoadState>>>({});
   const [retrySeq, setRetrySeq] = useState<Partial<Record<IndexSeries, number>>>({});
-  const [quotes, setQuotes] = useState<Partial<Record<IndexSeries, Quote>>>({});
+  const [liveBuckets, setLiveBuckets] = useState<Partial<Record<IndexSeries, LiveMinuteBuckets>>>({});
   const [skeletonReady, setSkeletonReady] = useState(false);
 
   const connection = useRealtimeStore((s) => s.connection);
@@ -69,6 +70,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
 
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
+  const liveAccumRef = useRef<Partial<Record<IndexSeries, LiveMinuteBuckets>>>({});
   const fetchedSeqRef = useRef<Partial<Record<IndexSeries, number>>>({});
   const controllersRef = useRef<Map<IndexSeries, AbortController>>(new Map());
 
@@ -90,6 +92,24 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   }, []);
 
   useEffect(() => {
+    if (!visible) {
+      for (const controller of controllersRef.current.values()) controller.abort();
+      controllersRef.current.clear();
+      fetchedSeqRef.current = {};
+      setLoads((prev) => {
+        let changed = false;
+        const next: Partial<Record<IndexSeries, SeriesLoadState>> = { ...prev };
+        for (const [id, entry] of Object.entries(prev) as [IndexSeries, SeriesLoadState | undefined][]) {
+          if (entry?.loading) {
+            next[id] = { ...entry, loading: false };
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      return;
+    }
+
     const activeSet = new Set(availableSelected);
     for (const [id, controller] of controllersRef.current) {
       if (!activeSet.has(id)) {
@@ -102,6 +122,9 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
           return { ...prev, [id]: { ...current, loading: false } };
         });
       }
+    }
+    for (const id of Object.keys(liveAccumRef.current) as IndexSeries[]) {
+      if (!activeSet.has(id)) delete liveAccumRef.current[id];
     }
 
     for (const id of availableSelected) {
@@ -158,29 +181,20 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
         },
       );
     }
-  }, [availableSelected, retrySeq]);
+  }, [visible, availableSelected, retrySeq]);
 
   useEffect(() => {
-    if (paused || activeSymbols.length === 0) return;
+    if (!visible || paused || activeSymbols.length === 0) return;
     const release = quoteBook.lease(activeSymbols);
 
     let rafId = 0;
+    let dirty = false;
+
     const flush = () => {
       rafId = 0;
-      setQuotes((prev) => {
-        let changed = false;
-        const next: Partial<Record<IndexSeries, Quote>> = { ...prev };
-        for (const id of availableSelected) {
-          const sym = INDEX_SERIES_META[id].symbol;
-          if (sym === null) continue;
-          const q = quoteBook.get(sym).quote;
-          if (q && q !== prev[id]) {
-            next[id] = q;
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
+      if (!dirty) return;
+      dirty = false;
+      setLiveBuckets({ ...liveAccumRef.current });
     };
 
     const scheduleFlush = () => {
@@ -188,26 +202,38 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
       rafId = requestAnimationFrame(flush);
     };
 
+    const record = (id: IndexSeries, sym: SymbolCode) => {
+      const prev = liveAccumRef.current[id];
+      const next = accumulateLiveQuote(prev, quoteBook.get(sym).quote);
+      if (next !== prev) {
+        liveAccumRef.current[id] = next;
+        dirty = true;
+        scheduleFlush();
+      }
+    };
+
     const unsubs = availableSelected.flatMap((id) => {
       const sym = INDEX_SERIES_META[id].symbol;
       if (sym === null) return [];
-      return [quoteBook.subscribe(sym, scheduleFlush)];
+      return [quoteBook.subscribe(sym, () => record(id, sym))];
     });
-    scheduleFlush();
+    for (const id of availableSelected) {
+      const sym = INDEX_SERIES_META[id].symbol;
+      if (sym !== null) record(id, sym);
+    }
 
     return () => {
       release();
       for (const unsub of unsubs) unsub();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [paused, availableSelected, activeSymbols]);
+  }, [visible, paused, availableSelected, activeSymbols]);
 
   const series = useMemo(() => {
     const map: Partial<Record<IndexSeries, SeriesRuntime>> = {};
     for (const id of availableSelected) {
       const load = loads[id];
-      const liveQuote = paused ? null : quotes[id] ?? null;
-      const data = load?.pages ? buildIntradaySeries(load.pages.minute, load.pages.daily, liveQuote) : null;
+      const data = load?.pages ? buildIntradaySeries(load.pages.minute, load.pages.daily, liveBuckets[id] ?? null) : null;
       map[id] = {
         id,
         loading: load ? load.loading : true,
@@ -216,7 +242,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
       };
     }
     return map;
-  }, [availableSelected, loads, quotes, paused]);
+  }, [availableSelected, loads, liveBuckets]);
 
   const anyLoaded = useMemo(
     () => availableSelected.some((id) => series[id]?.data !== null && series[id]?.data !== undefined),
@@ -238,7 +264,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
     return null;
   }, [availableSelected, series]);
 
-  const waitingInitial = availableSelected.length > 0 && !anyLoaded && anyLoading;
+  const waitingInitial = visible && availableSelected.length > 0 && !anyLoaded && anyLoading;
   useEffect(() => {
     if (!waitingInitial) {
       setSkeletonReady(false);

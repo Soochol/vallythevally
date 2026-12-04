@@ -3,13 +3,15 @@ import { FIX_INVALID, type RunOutcome, type ScreenEditing } from "../screener/sc
 import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEditing";
 import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
+import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import type { CommandIcon, SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, BookIcon, BrokersIcon, CameraIcon, ChartIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndexIntradayIcon, IndicatorIcon, InvestorsIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, OrderIcon, PreMarketIcon, ProgramIcon, RankingIcon, SimilarIcon, TradesIcon, UndoIcon, WhaleIcon, WorkspaceIcon } from "../icons";
+import type { SearchCommand } from "../commands/registry";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
 import { RAIL_PAGES } from "../page-rail/pages";
+import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
+import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
 import { openIndicatorAdd } from "../indicator-command/open";
 import { pressScale } from "../indicator-dialog/compareForm";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
@@ -40,16 +42,6 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const WINDOW_ICONS: Record<WindowKind, CommandIcon> = {
-  chart: ChartIcon, watchlist: ListIcon, screener: FunnelIcon, indicators: IndicatorIcon, trades: TradesIcon,
-  book: BookIcon, program: ProgramIcon, brokers: BrokersIcon, order: OrderIcon, ranking: RankingIcon, premarket: PreMarketIcon,
-  scanner: RankingIcon, themes: ListIcon, tape_matrix: BookIcon, whale: WhaleIcon, similar: SimilarIcon, index_intraday: IndexIntradayIcon, investors: InvestorsIcon,
-};
-
-const WINDOW_KEYWORDS: Partial<Record<WindowKind, string>> = {
-  investors: "투자자 수급 기관 외국인",
-};
-
 const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
@@ -57,7 +49,7 @@ const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS
   label: `${WINDOW_KINDS[kind].name} 창 더하기`,
   keywords: WINDOW_KEYWORDS[kind] ? `창 추가 add ${kind} ${WINDOW_KEYWORDS[kind]}` : `창 추가 add ${kind}`,
   group: "window",
-  icon: WINDOW_ICONS[kind],
+  icon: KIND_ICONS[kind],
   run: () => {
     if (addWindow(kind, workspaceRoom()) === null) useSelectionStore.getState().showToast(kind === "chart" ? CHART_LIMIT_REASON : WINDOW_LIMIT_REASON);
   },

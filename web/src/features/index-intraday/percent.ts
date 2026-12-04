@@ -13,6 +13,12 @@ export interface IntradayPoint {
   readonly pct: number;
 }
 
+export interface LiveMinuteBuckets {
+  readonly day: number;
+  readonly byMinute: ReadonlyMap<number, number>;
+  readonly latestQuote: Quote;
+}
+
 export interface SeriesIntradayData {
   readonly day: number;
   readonly dayLabel: string;
@@ -79,10 +85,33 @@ function collectBars(page: BarsPage): Bar[] {
   return combined;
 }
 
+export function accumulateLiveQuote(
+  prev: LiveMinuteBuckets | undefined,
+  quote: Quote | null | undefined,
+): LiveMinuteBuckets | undefined {
+  if (!quote || quote.price <= 0) return prev;
+  const day = kstDay(quote.t);
+  const minute = kstMinuteOfDay(quote.t);
+  if (!prev || day > prev.day) {
+    return { day, byMinute: new Map([[minute, quote.price]]), latestQuote: quote };
+  }
+  if (day < prev.day || quote.t < prev.latestQuote.t) return prev;
+  if (prev.latestQuote === quote && prev.byMinute.get(minute) === quote.price) return prev;
+  const next = new Map(prev.byMinute);
+  next.set(minute, quote.price);
+  return { day, byMinute: next, latestQuote: quote };
+}
+
+function normalizeLive(live: Quote | LiveMinuteBuckets | null | undefined): LiveMinuteBuckets | null {
+  if (!live) return null;
+  if ("byMinute" in live) return live;
+  return accumulateLiveQuote(undefined, live) ?? null;
+}
+
 export function buildIntradaySeries(
   minutePage: BarsPage | null,
   dailyPage: BarsPage | null,
-  quote?: Quote | null,
+  live?: Quote | LiveMinuteBuckets | null,
 ): SeriesIntradayData | null {
   const minuteBars = minutePage ? collectBars(minutePage) : [];
   let targetDay = Number.NEGATIVE_INFINITY;
@@ -90,27 +119,27 @@ export function buildIntradaySeries(
     const d = kstDay(bar.t);
     if (d > targetDay) targetDay = d;
   }
-  const hasUsableQuote = quote !== undefined && quote !== null && quote.price > 0;
-  if (hasUsableQuote) {
-    const quoteDay = kstDay(quote.t);
-    if (quoteDay > targetDay) targetDay = quoteDay;
+  const liveBuckets = normalizeLive(live);
+  if (liveBuckets && liveBuckets.day > targetDay) {
+    targetDay = liveBuckets.day;
   }
   if (!Number.isFinite(targetDay)) return null;
 
   const dayBars = minuteBars.filter((bar) => kstDay(bar.t) === targetDay);
   const dailyBars = dailyPage ? collectBars(dailyPage) : [];
-  const base = pickBaseClose(dailyBars, targetDay, hasUsableQuote ? quote : null);
+  const base = pickBaseClose(dailyBars, targetDay, liveBuckets?.latestQuote ?? null);
   if (base === null || base <= 0) return null;
 
   const byMinute = new Map<number, number>();
   for (const bar of dayBars) {
     if (bar.c > 0) byMinute.set(kstMinuteOfDay(bar.t), bar.c);
   }
-  if (hasUsableQuote && kstDay(quote.t) === targetDay) {
-    const quoteMinute = kstMinuteOfDay(quote.t);
-    const maxExisting = byMinute.size > 0 ? Math.max(...byMinute.keys()) : Number.NEGATIVE_INFINITY;
-    if (quoteMinute >= maxExisting) {
-      byMinute.set(quoteMinute, quote.price);
+  if (liveBuckets && liveBuckets.day === targetDay) {
+    const maxBarMinute = byMinute.size > 0 ? Math.max(...byMinute.keys()) : Number.NEGATIVE_INFINITY;
+    for (const [minute, price] of liveBuckets.byMinute) {
+      if (price > 0 && minute >= maxBarMinute) {
+        byMinute.set(minute, price);
+      }
     }
   }
   if (byMinute.size === 0) return null;

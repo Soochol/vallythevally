@@ -602,3 +602,38 @@ async fn investor_days_marks_today_estimated_during_intraday_while_net_shares_ke
     assert_eq!(api.chain(NET_SHARES).len(), calls_after_days);
     assert!(legacy_resp.get("estimatedDays").is_none(), "{legacy_resp}");
 }
+
+#[tokio::test]
+async fn ka10059_blank_auxiliary_fields_keep_all_days_and_populate_cache() {
+    let api = Api::boot().await;
+    let newest = newest_first(krx::COMMON);
+    let (from, to) = (newest[9], today());
+    let mut page = api.kiwoom_first_page(NET_SHARES, krx::COMMON).await;
+    for row in page[list(NET_SHARES)].as_array_mut().unwrap() {
+        row["flu_rt"] = json!("");
+        row["natfor"] = json!("");
+    }
+    api.fake.respond_with(api_id(NET_SHARES), 200, page);
+
+    let path = format!("/api/symbols/{}/investor-days?from={from}&to={to}&unit=shares", krx::COMMON);
+    let (status, first) = api.get(&path).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["skippedDays"], json!([]), "{first}");
+    let want_net = expected_days(NET_SHARES, krx::COMMON, from, to);
+    let days = first["days"].as_array().unwrap();
+    assert_eq!(days.len(), want_net.len(), "{first}");
+    assert!(days.iter().all(|row| row["changeRateBp"] == json!(0) && row["domesticForeign"] == json!(0)), "{first}");
+    let calls_after_first = api.chain(NET_SHARES).len();
+    assert_eq!(calls_after_first, 1);
+
+    let (status, second) = api.get(&path).await;
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second, first);
+    assert_eq!(api.chain(NET_SHARES).len(), calls_after_first);
+
+    let (status, legacy) = api.history(NET_SHARES, krx::COMMON, from, to).await;
+    assert_eq!(status, 200, "{legacy}");
+    assert_eq!(legacy["skippedDays"], json!([]), "{legacy}");
+    assert_eq!(legacy["days"].as_array().unwrap(), &want_net);
+    assert_eq!(api.chain(NET_SHARES).len(), calls_after_first);
+}
