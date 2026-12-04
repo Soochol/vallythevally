@@ -6,7 +6,7 @@ import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
-import { tradesOf, columnsOf, traceOf, answer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
+import { tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 const readCode = (page: Page) => code(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
