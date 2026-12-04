@@ -49,6 +49,8 @@ struct CatalogRow {
     updated_by: Option<AccountId>,
 }
 
+type DocumentKey = (AccountId, DocumentKind, String);
+
 #[derive(Default)]
 struct Tables {
     pending: HashMap<String, PendingRow>,
@@ -56,7 +58,7 @@ struct Tables {
     accounts: HashMap<AccountId, AccountRow>,
     sessions: HashMap<Vec<u8>, SessionRow>,
     cells: HashMap<AccountId, CellId>,
-    documents: HashMap<(AccountId, DocumentKind, String), DocumentRecord>,
+    documents: HashMap<DocumentKey, DocumentRecord>,
     audit: HashMap<AccountId, Vec<AuditRecord>>,
     device_keys: HashMap<(AccountId, DeviceKeyFingerprint), DevicePublicKey>,
     leases: HashMap<AccountId, StoredLease>,
@@ -369,12 +371,25 @@ impl MemoryStore {
                 return DocumentOutcome::Invalid(KIND_FULL);
             }
         }
-        let Some(owner) = tables.accounts.get_mut(&account) else { return DocumentOutcome::NotFound };
-        let bytes = owner.document_bytes - old_size + row.size;
-        let count = owner.document_count + usize::from(is_new);
+        let Some(owner) = tables.accounts.get(&account) else { return DocumentOutcome::NotFound };
+        let mut bytes = owner.document_bytes - old_size + row.size;
+        let mut count = owner.document_count + usize::from(is_new);
+        let mut purge: Vec<(DocumentKey, usize)> = Vec::new();
+        if is_new && count > MAX_ACCOUNT_DOCUMENTS {
+            let mut tombstones: Vec<(i64, DocumentKey, usize)> =
+                tables.documents.iter().filter(|((owner, _, _), record)| *owner == account && record.row.deleted).map(|(key, record)| (record.seq, key.clone(), record.row.size)).collect();
+            tombstones.sort_by_key(|(seq, _, _)| *seq);
+            purge = tombstones.into_iter().take(count - MAX_ACCOUNT_DOCUMENTS).map(|(_, key, size)| (key, size)).collect();
+            count -= purge.len();
+            bytes = bytes.saturating_sub(purge.iter().map(|(_, size)| size).sum());
+        }
         if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
             return DocumentOutcome::AccountFull;
         }
+        for (key, _) in &purge {
+            tables.documents.remove(key);
+        }
+        let owner = tables.accounts.get_mut(&account).expect("앞에서 확인한 계정");
         owner.document_bytes = bytes;
         owner.document_count = count;
         owner.document_seq += 1;

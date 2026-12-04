@@ -509,8 +509,20 @@ impl PgStore {
             }
         }
         let old_size = current.as_ref().map_or(0, |document| document.row.size);
-        let bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
-        let count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));
+        let mut bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
+        let mut count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));
+        if count > MAX_ACCOUNT_DOCUMENTS && current.is_none() {
+            let excess = i64::try_from(count - MAX_ACCOUNT_DOCUMENTS).unwrap_or(i64::MAX);
+            let purged: Vec<i64> = sqlx::query_scalar(
+                "DELETE FROM documents WHERE (account_id, kind, id) IN (SELECT account_id, kind, id FROM documents WHERE account_id = $1 AND deleted ORDER BY seq LIMIT $2) RETURNING size",
+            )
+            .bind(owner)
+            .bind(excess)
+            .fetch_all(&mut *transaction)
+            .await?;
+            count -= purged.len();
+            bytes = bytes.saturating_sub(purged.iter().map(|size| usize::try_from(*size).unwrap_or(0)).sum());
+        }
         if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
             return Ok(DocumentOutcome::AccountFull);
         }

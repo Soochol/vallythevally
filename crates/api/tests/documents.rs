@@ -260,7 +260,7 @@ async fn a_cursor_past_the_head_still_receives_new_changes() {
 }
 
 #[tokio::test]
-async fn an_account_holds_a_bounded_number_of_document_rows_including_tombstones() {
+async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_stays_bounded() {
     use api::documents::Mutation;
     use api::store::{AccountSlot, DocumentOutcome};
     use contract::session::LoginProvider;
@@ -275,10 +275,12 @@ async fn an_account_holds_a_bounded_number_of_document_rows_including_tombstones
             assert!(matches!(removed, DocumentOutcome::Written(_)));
         }
     }
-    let over = store.mutate_document(account, DocumentKind::Layouts, "one-more", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
-    assert_eq!(over, DocumentOutcome::AccountFull);
-    let reused = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 2, body: json!({}) }, 0).await.unwrap();
-    assert!(matches!(reused, DocumentOutcome::Written(_)));
+    let reclaimed = store.mutate_document(account, DocumentKind::Layouts, "one-more", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert!(matches!(reclaimed, DocumentOutcome::Written(_)), "지운 문서의 자리는 새 문서가 다시 쓴다");
+    assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap(), None);
+    let full = store.mutate_document(account, DocumentKind::Layouts, "another", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert_eq!(full, DocumentOutcome::AccountFull, "살아 있는 문서가 가득 차면 여전히 막는다");
+    assert_eq!(store.documents(account, DocumentKind::Layouts).await.unwrap().len(), MAX_ACCOUNT_DOCUMENTS);
 }
 
 fn rule(id: &str, won: u64, expires_at_ms: i64) -> AccumulateRule {
