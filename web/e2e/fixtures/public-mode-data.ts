@@ -115,6 +115,7 @@ export class PublicMode {
     if (/^\/v1\/session\/[a-z]+\/start$/.test(pathname)) return { body: {} };
     if (this.session === null && pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
     if (this.session === null && pathname.startsWith("/v1/documents")) return failure(401, "unauthorized", "로그인이 필요합니다");
+    if (pathname === "/v1/heatmap/catalog" && method === "GET") return this.session ? { body: { version: 0, updatedAtMs: 0, themes: [] } } : failure(401, "unauthorized", "로그인이 필요합니다");
     const documentReply = this.documents.handle(request);
     if (documentReply) return documentReply;
     if (UNAVAILABLE_API.test(pathname)) return refusal(404, "not_found", "공개 리스너에 없는 경로입니다");

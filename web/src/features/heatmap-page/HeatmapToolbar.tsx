@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
+import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
+import { formatCatalogUpdatedDate, isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import type { TradedState } from "./arrange";
 import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
@@ -22,6 +25,12 @@ interface Props {
   onQueryChange(query: string): void;
   onCreateTheme(name: string): { ok: true; id: string } | { ok: false; problem: string };
   onImportWatchlist(listId: string): string[];
+  catalog?: HeatmapCatalog;
+  catalogUpdated?: boolean;
+  onOpenCatalogImport?(): void;
+  catalogEditor?: boolean;
+  publishCatalogVersion?: number;
+  onOpenCatalogPublish?(): void;
 }
 
 export function Legend({ range }: { range: HeatmapSettings["range"] }) {
@@ -68,7 +77,24 @@ function AddThemePopover({
   themeCount,
   onCreateTheme,
   onImportWatchlist,
-}: Pick<Props, "themeCount" | "onCreateTheme" | "onImportWatchlist"> & { desktop: boolean }) {
+  catalog,
+  catalogUpdated = false,
+  onOpenCatalogImport,
+  catalogEditor = false,
+  publishCatalogVersion,
+  onOpenCatalogPublish,
+}: Pick<
+  Props,
+  | "themeCount"
+  | "onCreateTheme"
+  | "onImportWatchlist"
+  | "catalog"
+  | "catalogUpdated"
+  | "onOpenCatalogImport"
+  | "catalogEditor"
+  | "publishCatalogVersion"
+  | "onOpenCatalogPublish"
+> & { desktop: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -86,6 +112,9 @@ function AddThemePopover({
     setOpen(false);
     setProblem(null);
   };
+
+  const catalogReady = isCatalogAvailable(catalog);
+  const catalogUpdatedDate = catalogReady ? formatCatalogUpdatedDate(catalog.updatedAtMs) : "";
 
   const content = (
     <>
@@ -148,6 +177,52 @@ function AddThemePopover({
           {notices.map((notice) => <li key={notice}>{notice}</li>)}
         </ul>
       )}
+
+      {catalogReady && onOpenCatalogImport && (
+        <>
+          <div className="hm-add-pop-sep" />
+          <div className="hm-add-pop-head">
+            <span className="hm-add-pop-head-label">
+              <b>서버 추천 테마</b>
+              {catalogUpdated && <span className="hm-add-dot" data-catalog-dot="" aria-hidden="true" />}
+            </span>
+            {catalogUpdated && <Badge tone="warning">{catalogUpdatedDate ? `${catalogUpdatedDate} 갱신` : "갱신됨"}</Badge>}
+          </div>
+          <button
+            type="button"
+            className="hm-add-pop-import-btn"
+            onClick={() => {
+              close();
+              onOpenCatalogImport();
+            }}
+          >
+            <span>서버에서 가져오기…</span>
+            <small>{catalog.themes.length}개</small>
+          </button>
+          <p className="hm-add-pop-note">운영자가 고른 묶음을 복사해 옵니다. 가져온 뒤에는 마음대로 고쳐도 서버 추천은 바뀌지 않습니다.</p>
+        </>
+      )}
+
+      {catalogEditor && publishCatalogVersion !== undefined && onOpenCatalogPublish && (
+        <>
+          <div className="hm-add-pop-sep" />
+          <div className="hm-add-pop-head hm-add-pop-op-head">
+            <b>운영자</b>
+          </div>
+          <button
+            type="button"
+            className="hm-add-pop-import-btn"
+            onClick={() => {
+              close();
+              onOpenCatalogPublish();
+            }}
+          >
+            <span>서버 공용 테마로 게시…</span>
+            <small>지금 v{publishCatalogVersion}</small>
+          </button>
+          <p className="hm-add-pop-note">내 히트맵을 추천 테마 다음 버전으로 올립니다. 사용자의 히트맵은 바뀌지 않습니다.</p>
+        </>
+      )}
     </>
   );
 
@@ -159,6 +234,8 @@ function AddThemePopover({
         className="btn-primary btn-sm hm-add-btn"
         aria-haspopup="dialog"
         aria-expanded={open}
+        data-catalog-updated={catalogUpdated ? "true" : undefined}
+        title={catalogUpdated ? "테마 추가 · 추천 테마가 갱신되었습니다" : undefined}
         onClick={() => {
           setOpen((value) => !value);
           setProblem(null);
@@ -167,6 +244,7 @@ function AddThemePopover({
       >
         <PlusIcon size={12} />
         <span>테마 추가</span>
+        {catalogUpdated && <span className="hm-add-dot" data-catalog-dot="" aria-hidden="true" />}
       </button>
       {open && (
         desktop ? (
@@ -281,7 +359,7 @@ function ViewControls({
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -376,7 +454,18 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
             )}
           </>
         )}
-        <AddThemePopover desktop={desktop} themeCount={themeCount} onCreateTheme={onCreateTheme} onImportWatchlist={onImportWatchlist} />
+        <AddThemePopover
+          desktop={desktop}
+          themeCount={themeCount}
+          onCreateTheme={onCreateTheme}
+          onImportWatchlist={onImportWatchlist}
+          catalog={catalog}
+          catalogUpdated={catalogUpdated}
+          onOpenCatalogImport={onOpenCatalogImport}
+          catalogEditor={catalogEditor}
+          publishCatalogVersion={publishCatalogVersion}
+          onOpenCatalogPublish={onOpenCatalogPublish}
+        />
       </div>
     </div>
   );

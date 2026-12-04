@@ -4,7 +4,12 @@ import { beforeEach, expect, test } from "vitest";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { HeatmapThemes } from "../../api/generated/HeatmapThemes";
+import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
+import { useServerModeStore } from "../../public-mode/serverMode";
+import { useSessionCapabilitiesStore } from "../../public-mode/session";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -48,12 +53,36 @@ function boardFrom(doc: HeatmapThemes): HeatmapBoard {
   };
 }
 
-function setupHeatmap(initial: HeatmapThemes = INITIAL_THEMES, options: { rejectPut?: boolean } = {}) {
+function setupHeatmap(
+  initial: HeatmapThemes = INITIAL_THEMES,
+  options: { rejectPut?: boolean; catalog?: HeatmapCatalog | "error" } = {},
+) {
   let doc: HeatmapThemes = structuredClone(initial);
   const puts: HeatmapThemes[] = [];
+  const catalogHits: string[] = [];
   const api = stubFetch(({ method, pathname, url, json }) => {
     if (pathname === "/api/heatmap/board") return { body: boardFrom(doc) };
     if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/v1/heatmap/catalog") {
+      catalogHits.push(method);
+      if (options.catalog === "error") {
+        return { status: 500, body: { code: "internal", message: "카탈로그 오류" } };
+      }
+      return { body: options.catalog ?? { version: 0, updatedAtMs: 0, themes: [] } };
+    }
+    if (pathname === "/v1/documents/heatmap_themes/main") {
+      if (method === "PUT") {
+        const envelope = json() as { body: HeatmapThemes };
+        const body = envelope.body;
+        puts.push(body);
+        if (options.rejectPut) {
+          return { status: 500, body: { code: "internal", message: "서버 저장 거부" } };
+        }
+        doc = structuredClone(body);
+        return { body: { kind: "heatmap_themes", id: "main", version: puts.length + 1, deleted: false, body: doc, updatedAtMs: 1_794_186_000_000 } };
+      }
+      return { body: { kind: "heatmap_themes", id: "main", version: puts.length + 1, deleted: false, body: doc, updatedAtMs: 1_794_186_000_000 } };
+    }
     if (pathname === "/api/heatmap/themes") {
       if (method === "PUT") {
         const body = json() as HeatmapThemes;
@@ -73,18 +102,27 @@ function setupHeatmap(initial: HeatmapThemes = INITIAL_THEMES, options: { reject
       const q = url.searchParams.get("q") ?? "";
       return {
         body: [
+          { code: "005930", name: "삼성전자", market: "kospi", listed: true, kind: "common" },
           { code: "086520", name: "에코프로", market: "kosdaq", listed: true, kind: "stock" },
           { code: "001", name: "코스피 지수", market: "kospi", listed: true, kind: "index" },
         ].filter((s) => s.name.includes(q) || s.code.includes(q)),
       };
     }
+    if (pathname.startsWith("/api/symbols/")) {
+      const code = decodeURIComponent(pathname.slice("/api/symbols/".length));
+      return { body: { code, name: NAMES[code] ?? code, market: "kospi", kind: "common", nxtEnabled: false } };
+    }
     return { body: {} };
   });
 
-  return { api, puts, getDoc: () => doc, setDoc: (next: HeatmapThemes) => { doc = next; } };
+  return { api, puts, catalogHits, getDoc: () => doc, setDoc: (next: HeatmapThemes) => { doc = next; } };
 }
 
 beforeEach(() => {
+  useServerModeStore.setState({ kind: "local" });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+  useAccountStore.setState({ status: null, pushes: 0, loginFailure: null });
+  useUiStore.setState((state) => ({ extra: {}, revision: state.revision }));
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
   useWatchlistStore.setState({
     revision: 10,
@@ -289,4 +327,134 @@ test("테마가 비어 툴바 검색창이 없을 때 / 키를 눌러도 무시�
   window.dispatchEvent(ev);
   expect(ev.defaultPrevented).toBe(false);
   client.clear();
+});
+
+const SAMPLE_CATALOG: HeatmapCatalog = {
+  version: 12,
+  updatedAtMs: Date.parse("2026-12-03T12:00:00+09:00"),
+  themes: [
+    { id: "t-semi", name: "반도체", symbols: ["005930", "000660"] },
+    { id: "t-hold", name: "지주", symbols: ["028260"] },
+    { id: "t-eco", name: "이차전지", symbols: ["086520"] },
+  ],
+};
+
+test("공용 모드 빈 화면은 카탈로그가 있을 때만 추천 카드를 보이고 전체 가져오기가 새 UUID로 저장된다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  const env = setupHeatmap({ revision: 0, themes: [] }, { catalog: SAMPLE_CATALOG });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  const reco = await screen.findByRole("group", { name: "서버 추천 테마" });
+  expect(within(reco).getByText(/3개 · 종목 4 · 12월 3일 갱신/)).toBeTruthy();
+  fireEvent.click(within(reco).getByRole("button", { name: "추천 테마 3개 모두 가져오기" }));
+
+  await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toEqual(["반도체", "지주", "이차전지"]));
+  expect(env.getDoc().themes.map((t) => t.id)).not.toContain("t-semi");
+  view1.client.clear();
+  view1.unmount();
+
+  const envV0 = setupHeatmap({ revision: 0, themes: [] }, { catalog: { version: 0, updatedAtMs: 0, themes: [] } });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByText("테마가 없습니다");
+  await waitFor(() => expect(envV0.catalogHits).toHaveLength(1));
+  expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
+  view2.client.clear();
+  view2.unmount();
+
+  const envErr = setupHeatmap({ revision: 0, themes: [] }, { catalog: "error" });
+  const view3 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByText("테마가 없습니다");
+  await waitFor(() => expect(envErr.catalogHits).toHaveLength(1));
+  expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
+  view3.client.clear();
+});
+
+test("로컬 모드에서는 서버 추천 카탈로그를 호출하지 않고 추천 카드·메뉴를 숨긴다", async () => {
+  useServerModeStore.setState({ kind: "local" });
+  const env = setupHeatmap({ revision: 0, themes: [] }, { catalog: SAMPLE_CATALOG });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByText("테마가 없습니다");
+  expect(env.catalogHits).toEqual([]);
+  expect(screen.queryByRole("group", { name: "서버 추천 테마" })).toBeNull();
+  view1.client.clear();
+  view1.unmount();
+
+  const envNonEmpty = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByRole("region", { name: "반도체 목록" });
+  fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
+  const pop = await screen.findByRole("dialog", { name: "테마 추가" });
+  expect(within(pop).queryByText("서버 추천 테마")).toBeNull();
+  expect(envNonEmpty.catalogHits).toEqual([]);
+  view2.client.clear();
+});
+
+test("공용 모드 사용 중 화면에서 테마 추가 팝오버의 서버 추천 가져오기가 대화상자를 열고 add-new를 적용한다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  await screen.findByRole("region", { name: "반도체 목록" });
+  await waitFor(() => expect(env.catalogHits).toHaveLength(1));
+
+  fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
+  const pop = await screen.findByRole("dialog", { name: "테마 추가" });
+  fireEvent.click(within(pop).getByRole("button", { name: /서버에서 가져오기/ }));
+
+  const dlg = await screen.findByRole("dialog", { name: "서버 추천 테마 가져오기" });
+  expect(within(dlg).getAllByText(/이미 있음 · 건너뜀/)).toHaveLength(2);
+  expect(within(dlg).getByText(/추가 1 · 갱신 0 · 건너뜀 2/)).toBeTruthy();
+
+  fireEvent.click(within(dlg).getByRole("button", { name: "이차전지 종목 보기" }));
+  expect(await within(dlg).findByText("에코프로")).toBeTruthy();
+
+  fireEvent.click(within(dlg).getByRole("button", { name: "3개 가져오기" }));
+  await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toEqual(["반도체", "지주", "이차전지"]));
+  client.clear();
+});
+
+test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화상자를 열면 해제되며, 운영자 칸은 catalogEditor만 본다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  useAccountStore.setState({
+    status: {
+      state: "signed_in",
+      provider: "google",
+      accountId: "acct-op",
+      signedInAt: 100,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    },
+  });
+  useUiStore.setState((state) => ({ extra: { heatmapCatalogSeen: 10 }, revision: state.revision }));
+  const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  await screen.findByRole("region", { name: "반도체 목록" });
+  const addBtn = screen.getByRole("button", { name: /^테마 추가$/ });
+  await waitFor(() => expect(addBtn.getAttribute("data-catalog-updated")).toBe("true"));
+
+  fireEvent.click(addBtn);
+  const pop = await screen.findByRole("dialog", { name: "테마 추가" });
+  expect(within(pop).getByText("12월 3일 갱신")).toBeTruthy();
+  expect(within(pop).queryByText("운영자")).toBeNull();
+  expect(within(pop).queryByRole("button", { name: /서버 공용 테마로 게시/ })).toBeNull();
+
+  fireEvent.click(within(pop).getByRole("button", { name: /서버에서 가져오기/ }));
+  await screen.findByRole("dialog", { name: "서버 추천 테마 가져오기" });
+  expect(useUiStore.getState().extra.heatmapCatalogSeen).toBe(12);
+  expect(addBtn.getAttribute("data-catalog-updated")).toBeNull();
+  view1.client.clear();
+  view1.unmount();
+
+  useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByRole("region", { name: "반도체 목록" });
+  await waitFor(() => expect(env.catalogHits.length).toBeGreaterThanOrEqual(2));
+
+  fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
+  const opPop = await screen.findByRole("dialog", { name: "테마 추가" });
+  expect(within(opPop).getByText("운영자")).toBeTruthy();
+  fireEvent.click(within(opPop).getByRole("button", { name: /서버 공용 테마로 게시/ }));
+  const pubDlg = await screen.findByRole("dialog", { name: "서버 공용 테마로 게시" });
+  expect(within(pubDlg).getByRole("button", { name: "v13로 게시" })).toBeTruthy();
+  view2.client.clear();
 });

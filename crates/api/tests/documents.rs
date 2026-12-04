@@ -43,14 +43,20 @@ async fn one_account_cannot_reach_another_accounts_documents() {
     let harness = Harness::start().await;
     let mut alice = harness.login("google", "alice").await;
     let mut bob = harness.login("naver", "bob").await;
-    let paths = ["/v1/documents/settings/main", "/v1/documents/layouts/home", "/v1/documents/watchlists/main", "/v1/documents/screens/main", "/v1/documents/heatmap_themes/main"];
-    for path in paths {
-        written(put(&mut alice, path, 0, json!({"owner": "alice"})).await).await;
+    let paths = [
+        ("/v1/documents/settings/main", json!({"owner": "alice"})),
+        ("/v1/documents/layouts/home", json!({"owner": "alice"})),
+        ("/v1/documents/watchlists/main", json!({"owner": "alice"})),
+        ("/v1/documents/screens/main", json!({"owner": "alice"})),
+        ("/v1/documents/heatmap_themes/main", json!({"themes": [{"id": "t1", "name": "alice", "symbols": ["005930"]}], "revision": 1})),
+    ];
+    for (path, body) in &paths {
+        written(put(&mut alice, path, 0, body.clone()).await).await;
     }
     let drawing = alice.send(Method::PATCH, "/v1/documents/drawings/005930", &json!({"ops": [{"op": "put", "itemId": "line1", "item": {"owner": "alice"}}]}).to_string()).await;
     assert_eq!(drawing.status(), 200);
 
-    for path in paths.iter().chain(&["/v1/documents/drawings/005930"]) {
+    for path in paths.iter().map(|(path, _)| *path).chain(["/v1/documents/drawings/005930"]) {
         assert_eq!(error_code(get(&mut bob, path).await).await, (404, "document_not_found".to_owned()), "{path}");
     }
     for kind in DocumentKind::ALL {
@@ -336,4 +342,34 @@ async fn a_shutdown_ends_open_event_streams_so_the_server_can_stop() {
     stop.send(true).unwrap();
     while let Ok(Some(_)) = tokio::time::timeout(Duration::from_secs(5), stream.chunk()).await.expect("종료 신호 뒤 5초 안에 스트림이 끝나야 한다") {}
     tokio::time::timeout(Duration::from_secs(5), harness.server).await.expect("열린 스트림이 있어도 서버가 멈춰야 한다").unwrap();
+}
+
+#[tokio::test]
+async fn personal_heatmap_themes_put_validates_theme_rules() {
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "themes-validator").await;
+    let path = "/v1/documents/heatmap_themes/main";
+
+    let valid = json!({"themes": [{"id": "t-1", "name": "반도체", "symbols": ["005930", "000660"]}], "revision": 1});
+    let stored = written(put(&mut alice, path, 0, valid.clone()).await).await;
+    assert_eq!(stored.version, 1);
+
+    let too_many_symbols: Vec<String> = (0..61).map(|i| format!("{i:06}")).collect();
+    let invalid_bodies = [
+        json!({"owner": "alice"}),
+        json!({"themes": [{"id": "t-1", "name": "반도체", "symbols": ["IDX:001"]}], "revision": 2}),
+        json!({"themes": [{"id": "t-1", "name": "반도체", "symbols": ["005930"]}, {"id": "t-2", "name": "반도체", "symbols": ["000660"]}], "revision": 2}),
+        json!({"themes": [{"id": "t-1", "name": "반도체", "symbols": ["005930", "005930"]}], "revision": 2}),
+        json!({"themes": [{"id": "t-1", "name": "초과", "symbols": too_many_symbols}], "revision": 2}),
+    ];
+    for bad in invalid_bodies {
+        let refused = put(&mut alice, path, 1, bad.clone()).await;
+        assert_eq!(error_code(refused).await, (400, "invalid_request".to_owned()), "{bad}");
+    }
+
+    let untouched: StoredDocument = get(&mut alice, path).await.json().await.unwrap();
+    assert_eq!((untouched.version, untouched.body), (1, Some(valid)));
+
+    let cleared = written(put(&mut alice, path, 1, json!({"themes": [], "revision": 2})).await).await;
+    assert_eq!(cleared.version, 2);
 }

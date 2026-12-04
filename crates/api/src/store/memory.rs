@@ -1,4 +1,4 @@
-use super::{SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -6,6 +6,7 @@ use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
+use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
 use std::collections::HashMap;
@@ -43,6 +44,11 @@ struct SessionRow {
     last_refusal_audit_ms: i64,
 }
 
+struct CatalogRow {
+    catalog: HeatmapCatalog,
+    updated_by: Option<AccountId>,
+}
+
 #[derive(Default)]
 struct Tables {
     pending: HashMap<String, PendingRow>,
@@ -57,6 +63,8 @@ struct Tables {
     vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
     runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
     claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
+    heatmap_catalog: Option<CatalogRow>,
+    heatmap_catalog_versions: Vec<CatalogVersionRecord>,
 }
 
 #[derive(Clone)]
@@ -297,6 +305,16 @@ impl MemoryStore {
         tables.vault_blobs.remove(&account);
         tables.runs.retain(|(owner, _, _), _| *owner != account);
         tables.claims.retain(|(owner, _, _), _| *owner != account);
+        if let Some(catalog) = tables.heatmap_catalog.as_mut()
+            && catalog.updated_by == Some(account)
+        {
+            catalog.updated_by = None;
+        }
+        for row in &mut tables.heatmap_catalog_versions {
+            if row.published_by == Some(account) {
+                row.published_by = None;
+            }
+        }
     }
 
     pub fn assigned_cell(&self, account: AccountId) -> Option<CellId> {
@@ -381,12 +399,42 @@ impl MemoryStore {
 
     pub fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
         let mut tables = self.tables();
-        if !tables.accounts.contains_key(&account) {
-            return;
+        append_audit_row(&mut tables, account, at_ms, device_key, event);
+    }
+
+    pub fn heatmap_catalog(&self) -> HeatmapCatalog {
+        self.tables().heatmap_catalog.as_ref().map_or_else(HeatmapCatalog::empty, |row| row.catalog.clone())
+    }
+
+    pub fn publish_heatmap_catalog(&self, base_version: i64, themes: Vec<CatalogTheme>, note: Option<String>, publisher: CatalogPublisher, at_ms: i64) -> CatalogPublishOutcome {
+        let mut tables = self.tables();
+        let current = tables.heatmap_catalog.as_ref().map_or_else(HeatmapCatalog::empty, |row| row.catalog.clone());
+        if current.version != base_version {
+            return CatalogPublishOutcome::Conflict(current);
         }
-        let log = tables.audit.entry(account).or_default();
-        let (prev, seq) = log.last().map_or((AuditHash::GENESIS, 1), |last| (last.hash, last.seq + 1));
-        log.push(AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event }));
+        let next_version = current.version + 1;
+        let diff = catalog_diff_counts(&current.themes, &themes);
+        let published = HeatmapCatalog { version: next_version, updated_at_ms: at_ms, themes: themes.clone() };
+        tables.heatmap_catalog = Some(CatalogRow { catalog: published.clone(), updated_by: publisher.account() });
+        tables.heatmap_catalog_versions.push(CatalogVersionRecord {
+            version: next_version,
+            themes: themes.clone(),
+            published_at_ms: at_ms,
+            published_by: publisher.account(),
+            via: publisher.via(),
+            note,
+            added: i32::from(diff.added),
+            removed: i32::from(diff.removed),
+            changed: i32::from(diff.changed),
+        });
+        if let CatalogPublisher::Session { account, device_key } = publisher {
+            append_audit_row(&mut tables, account, at_ms, device_key, catalog_audit_event(next_version, &themes, diff));
+        }
+        CatalogPublishOutcome::Published(published)
+    }
+
+    pub fn heatmap_catalog_versions(&self) -> Vec<CatalogVersionRecord> {
+        self.tables().heatmap_catalog_versions.clone()
     }
 
     pub fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> AuditPage {
@@ -407,4 +455,13 @@ impl MemoryStore {
             _ => false,
         }
     }
+}
+
+fn append_audit_row(tables: &mut Tables, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
+    if !tables.accounts.contains_key(&account) {
+        return;
+    }
+    let log = tables.audit.entry(account).or_default();
+    let (prev, seq) = log.last().map_or((AuditHash::GENESIS, 1), |last| (last.hash, last.seq + 1));
+    log.push(AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event }));
 }

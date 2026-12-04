@@ -18,6 +18,7 @@
 - [ ] 오프라인 PC에서 루트 키를 만들고 루트 공개키를 금고 설정과 셀 env에 넣었다.
 - [ ] 셀 연결 키·임대 키 인증서의 recipient가 서로 다르고, 만료가 30일 넘게 남았다.
 - [ ] `api`·셀·시세 노드 env가 600이고 `LoadCredential` 경로에 있다. `TIKK_API_INTERNAL_TOKEN`과 `TIKK_GW_INTERNAL_TOKEN`이 같다.
+- [ ] 추천 테마 게시를 쓸 때 `api` env에 `TIKK_API_CATALOG_EDITORS`(계정 ID base64url 쉼표 목록)와 `TIKK_API_CATALOG_TOKEN`(`TIKK_API_INTERNAL_TOKEN`과 다른 32자 이상 전용 토큰)을 넣었다.
 - [ ] `TIKK_API_GATEWAY_INTERNAL_URL`이 루프백 셀 주소(`http://127.0.0.1:8791`)다.
 - [ ] `caddy validate --config deploy/multiuser/Caddyfile`이 통과한다(개발 PC에는 Caddy가 없어 아직 돌리지 않았다).
 - [ ] `systemd-analyze verify`로 세 유닛을 확인했다.

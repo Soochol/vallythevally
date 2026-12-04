@@ -3,10 +3,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import threading
 import time
 import unittest
+from unittest import mock
 from urllib import parse
 
 
@@ -27,10 +29,16 @@ LISTED = [
 
 
 class FakeServer:
-    def __init__(self):
+    def __init__(self, catalog_token=None):
         self.document = {"themes": [], "revision": 0}
+        self.theme_gets = 0
         self.puts = []
         self.before_put = []
+        self.catalog = {"version": 0, "updatedAtMs": 0, "themes": []}
+        self.catalog_token = catalog_token
+        self.catalog_gets = 0
+        self.catalog_puts = []
+        self.before_catalog_put = []
         self.lock = threading.Lock()
         fake = self
 
@@ -46,11 +54,27 @@ class FakeServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def check_catalog_auth(self):
+                if fake.catalog_token is None:
+                    self.reply(404, {"code": "not_found", "message": "카탈로그 경로가 꺼져 있습니다"})
+                    return False
+                if self.headers.get("Authorization") != f"Bearer {fake.catalog_token}":
+                    self.reply(401, {"code": "unauthorized", "message": "카탈로그 인증에 실패했습니다"})
+                    return False
+                return True
+
             def do_GET(self):
                 url = parse.urlsplit(self.path)
                 if url.path == themes.THEMES_PATH:
                     with fake.lock:
+                        fake.theme_gets += 1
                         return self.reply(200, copy.deepcopy(fake.document))
+                if url.path == themes.CATALOG_PATH:
+                    if not self.check_catalog_auth():
+                        return
+                    with fake.lock:
+                        fake.catalog_gets += 1
+                        return self.reply(200, copy.deepcopy(fake.catalog))
                 if url.path == "/api/symbols":
                     query = parse.parse_qs(url.query).get("q", [""])[0]
                     return self.reply(200, [info for info in LISTED if query in info["name"] or query in info["code"]])
@@ -61,7 +85,26 @@ class FakeServer:
                 self.reply(404, {"error": {"code": "not_found", "message": self.path}})
 
             def do_PUT(self):
+                url = parse.urlsplit(self.path)
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if url.path == themes.CATALOG_PATH:
+                    if not self.check_catalog_auth():
+                        return
+                    with fake.lock:
+                        fake.catalog_puts.append(copy.deepcopy(body))
+                        if fake.before_catalog_put:
+                            fake.before_catalog_put.pop(0)(fake.catalog)
+                        if body.get("baseVersion") != fake.catalog["version"]:
+                            return self.reply(409, {"code": "version_conflict", "latest": copy.deepcopy(fake.catalog)})
+                        note = body.get("note")
+                        if note is not None and len(note) > 40:
+                            return self.reply(400, {"code": "invalid_request", "message": "메모는 40자 이하여야 합니다"})
+                        fake.catalog = {
+                            "version": fake.catalog["version"] + 1,
+                            "updatedAtMs": int(time.time() * 1000),
+                            "themes": copy.deepcopy(body["themes"]),
+                        }
+                        return self.reply(200, copy.deepcopy(fake.catalog))
                 with fake.lock:
                     fake.puts.append(copy.deepcopy(body))
                     if fake.before_put:
@@ -85,6 +128,13 @@ class FakeServer:
 
     def seed(self, *named):
         self.document = {"themes": [{"id": f"id-{name}", "name": name, "symbols": list(symbols)} for name, symbols in named], "revision": 5}
+
+    def seed_catalog(self, version, *named):
+        self.catalog = {
+            "version": version,
+            "updatedAtMs": 1_700_000_000_000 + version,
+            "themes": [{"id": f"c-{name}", "name": name, "symbols": list(symbols)} for name, symbols in named],
+        }
 
 
 class ThemesCliTests(unittest.TestCase):
@@ -233,6 +283,260 @@ class ThemesCliTests(unittest.TestCase):
         code, _, err = self.run_cli("list")
         self.assertEqual(code, 2)
         self.assertIn("닿지 못했습니다", err)
+
+
+class CatalogCliTests(unittest.TestCase):
+    TOKEN = "catalog-secret-token-0123456789abcdef"
+
+    def setUp(self):
+        self.source = FakeServer()
+        self.target = FakeServer(catalog_token=self.TOKEN)
+        self.addCleanup(self.source.stop)
+        self.addCleanup(self.target.stop)
+
+    def run_cli(self, *argv, token=TOKEN, with_url=True):
+        out, err = io.StringIO(), io.StringIO()
+        full_argv = (["--url", self.source.url] if with_url else []) + list(argv)
+        env = dict(os.environ)
+        if token is None:
+            env.pop(themes.CATALOG_TOKEN_ENV, None)
+        else:
+            env[themes.CATALOG_TOKEN_ENV] = token
+        with mock.patch.dict(os.environ, env, clear=True):
+            code = themes.main(full_argv, out=out, err=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_catalog_show_handles_empty_v0_populated_vN_json_and_ignores_source_server(self):
+        self.source.stop()
+
+        code, out, err = self.run_cli("catalog", "show", "--to", self.target.url)
+        self.assertEqual((code, out.strip(), err), (0, "게시된 추천 테마가 없습니다 (v0)", ""))
+
+        code, out, _ = self.run_cli("--json", "catalog", "show", "--to", self.target.url)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), self.target.catalog)
+
+        self.target.seed_catalog(3, ("AI 반도체", ["005930", "042700"]), ("금융", ["009150"]))
+        code, out, _ = self.run_cli("catalog", "show", "--to", self.target.url)
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "카탈로그 v3 (2테마, 종목 3개)",
+                "1. AI 반도체 (2종목)",
+                "2. 금융 (1종목)",
+            ],
+        )
+
+        code, out, _ = self.run_cli("--json", "catalog", "show", "--to", self.target.url)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out), self.target.catalog)
+
+        self.target.seed_catalog(4)
+        code, out, _ = self.run_cli("catalog", "show", "--to", self.target.url)
+        self.assertEqual(out.splitlines(), ["카탈로그 v4 (0테마, 종목 0개)", "테마가 없습니다"])
+
+    def test_catalog_diff_reports_added_removed_changed_reordered_and_unchanged_by_name(self):
+        self.target.seed_catalog(
+            2,
+            ("금융", ["009150"]),
+            ("AI 반도체", ["005930", "042700", "403870"]),
+            ("삭제될 테마", ["0158S0"]),
+        )
+        self.source.seed(
+            ("AI 반도체", ["403870", "005930", "005935"]),
+            ("금융", ["009150"]),
+            ("로봇", ["0158S0", "042700"]),
+        )
+
+        code, out, err = self.run_cli("catalog", "diff", "--to", self.target.url)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "+ 추가 1 · - 삭제 1 · ~ 변경 1 (총 3테마, 종목 6개)",
+                "+ 로봇 (종목 2개)",
+                "- 삭제될 테마 (종목 1개)",
+                "~ AI 반도체",
+                "  + 005935",
+                "  - 042700",
+                "  ~ 순서 변경",
+                "~ 테마 순서: AI 반도체 · 금융 · 로봇",
+            ],
+        )
+
+        code, out, _ = self.run_cli("--json", "catalog", "diff", "--to", self.target.url)
+        self.assertEqual(code, 0)
+        answer = json.loads(out)
+        self.assertEqual(answer["version"], 2)
+        self.assertEqual(answer["themes"], 3)
+        self.assertEqual(answer["symbols"], 6)
+        self.assertTrue(answer["hasChanges"])
+        self.assertEqual(
+            answer["diff"],
+            {
+                "added": ["로봇"],
+                "removed": ["삭제될 테마"],
+                "changed": [{"name": "AI 반도체", "plus": ["005935"], "minus": ["042700"], "moved": True}],
+                "reordered": True,
+            },
+        )
+        self.assertEqual(answer["changes"][0], "+ 추가 1 · - 삭제 1 · ~ 변경 1 (총 3테마, 종목 6개)")
+
+        self.target.seed_catalog(
+            5,
+            ("AI 반도체", ["403870", "005930", "005935"]),
+            ("금융", ["009150"]),
+            ("로봇", ["0158S0", "042700"]),
+        )
+        code, out, _ = self.run_cli("catalog", "diff", "--to", self.target.url)
+        self.assertEqual((code, out.strip()), (0, "바뀐 것이 없습니다 (v5, 3테마, 종목 6개)"))
+
+        code, out, _ = self.run_cli("--json", "catalog", "diff", "--to", self.target.url)
+        answer = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertFalse(answer["hasChanges"])
+        self.assertEqual(answer["changes"], [])
+        self.assertEqual(answer["diff"], {"added": [], "removed": [], "changed": [], "reordered": False})
+
+    def test_catalog_publish_seeds_strips_extra_fields_supports_dry_run_unchanged_and_note_validation(self):
+        self.source.document = {
+            "themes": [
+                {"id": "t-aaaa1111bbbb2222", "name": "AI 반도체", "symbols": ["005930", "042700"], "extraField": "strip-me"},
+                {"id": "t-cccc3333dddd4444", "name": "금융", "symbols": ["009150"]},
+            ],
+            "revision": 10,
+        }
+
+        code, out, _ = self.run_cli("catalog", "publish", "--to", self.target.url, "--note", "초기 시드", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("+ 추가 2 · - 삭제 0 · ~ 변경 0 (총 2테마, 종목 3개)", out)
+        self.assertIn("--dry-run이라 게시하지 않았습니다", out)
+        self.assertEqual(self.target.catalog_puts, [])
+
+        code, out, _ = self.run_cli("--json", "catalog", "publish", "--to", self.target.url, "--dry-run")
+        answer = json.loads(out)
+        self.assertEqual((code, answer["result"], answer["version"]), (0, "dry_run", 0))
+        self.assertEqual(self.target.catalog_puts, [])
+
+        code, out, _ = self.run_cli("catalog", "publish", "--to", self.target.url, "--note", "초기 시드")
+        self.assertEqual(code, 0)
+        self.assertIn("게시했습니다(v1)", out)
+        self.assertEqual(len(self.target.catalog_puts), 1)
+        self.assertEqual(
+            self.target.catalog_puts[0],
+            {
+                "baseVersion": 0,
+                "themes": [
+                    {"id": "t-aaaa1111bbbb2222", "name": "AI 반도체", "symbols": ["005930", "042700"]},
+                    {"id": "t-cccc3333dddd4444", "name": "금융", "symbols": ["009150"]},
+                ],
+                "note": "초기 시드",
+            },
+        )
+        self.assertEqual(self.target.catalog["version"], 1)
+
+        code, out, _ = self.run_cli("catalog", "publish", "--to", self.target.url)
+        self.assertEqual((code, out.strip()), (0, "바뀐 것이 없어 게시하지 않았습니다 (v1)"))
+        self.assertEqual(len(self.target.catalog_puts), 1)
+
+        code, out, _ = self.run_cli("--json", "catalog", "publish", "--to", self.target.url)
+        answer = json.loads(out)
+        self.assertEqual((code, answer["result"], answer["version"], answer["changes"]), (0, "unchanged", 1, []))
+        self.assertEqual(len(self.target.catalog_puts), 1)
+
+        self.source.document["themes"][1]["symbols"].append("403870")
+        code, _, err = self.run_cli("catalog", "publish", "--to", self.target.url, "--note", "가" * 41)
+        self.assertEqual(code, 1)
+        self.assertIn("40자 이하", err)
+        self.assertEqual(self.target.catalog["version"], 1)
+
+        code, out, _ = self.run_cli("--json", "catalog", "publish", "--to", self.target.url, "--note", "종목 추가")
+        answer = json.loads(out)
+        self.assertEqual((code, answer["result"], answer["version"]), (0, "published", 2))
+        self.assertEqual(self.target.catalog_puts[-1]["baseVersion"], 1)
+        self.assertEqual(self.target.catalog_puts[-1]["note"], "종목 추가")
+
+    def test_catalog_publish_conflict_rereads_latest_shows_fresh_diff_and_never_retries(self):
+        self.target.seed_catalog(1, ("AI 반도체", ["005930"]))
+        self.source.seed(("AI 반도체", ["005930", "042700"]), ("로봇", ["0158S0"]))
+
+        def concurrent_publish(catalog):
+            catalog["version"] = 2
+            catalog["themes"] = [
+                {"id": "c-AI 반도체", "name": "AI 반도체", "symbols": ["005930", "042700"]},
+                {"id": "c-금융", "name": "금융", "symbols": ["009150"]},
+            ]
+
+        self.target.before_catalog_put.append(concurrent_publish)
+        code, out, err = self.run_cli("catalog", "publish", "--to", self.target.url)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.target.catalog_puts), 1)
+        self.assertEqual(self.target.catalog_gets, 2)
+        self.assertIn("v1 → v2", out)
+        self.assertIn("+ 로봇 (종목 1개)", out)
+        self.assertIn("- 금융 (종목 1개)", out)
+        self.assertNotIn("~ AI 반도체", out)
+        self.assertIn("v1 → v2", err)
+
+        self.target.catalog_puts.clear()
+        self.target.catalog_gets = 0
+        self.target.seed_catalog(2, ("AI 반도체", ["005930"]))
+        self.target.before_catalog_put.append(
+            lambda catalog: catalog.update(
+                {
+                    "version": 3,
+                    "themes": [
+                        {"id": "c-AI 반도체", "name": "AI 반도체", "symbols": ["005930", "042700"]},
+                        {"id": "c-로봇", "name": "로봇", "symbols": ["0158S0"]},
+                    ],
+                }
+            )
+        )
+        code, out, err = self.run_cli("--json", "catalog", "publish", "--to", self.target.url)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.target.catalog_puts), 1)
+        self.assertEqual(self.target.catalog_gets, 2)
+        answer = json.loads(out)
+        self.assertEqual(answer["result"], "conflict")
+        self.assertEqual(answer["baseVersion"], 2)
+        self.assertEqual(answer["version"], 3)
+        self.assertEqual(answer["changes"], [])
+        self.assertIn("v2 → v3", err)
+
+    def test_missing_or_blank_catalog_token_refuses_before_any_http_request(self):
+        for token in (None, "", "   "):
+            for sub in (("catalog", "show", "--to", self.target.url), ("catalog", "diff", "--to", self.target.url), ("catalog", "publish", "--to", self.target.url)):
+                code, out, err = self.run_cli(*sub, token=token)
+                self.assertEqual(code, 1, (token, sub))
+                self.assertEqual(out, "", (token, sub))
+                self.assertIn(themes.CATALOG_TOKEN_ENV, err, (token, sub))
+        self.assertEqual(self.source.theme_gets, 0)
+        self.assertEqual(self.target.catalog_gets, 0)
+        self.assertEqual(self.target.catalog_puts, [])
+
+    def test_invalid_token_disabled_endpoint_and_unreachable_target_never_leak_token(self):
+        wrong_token = "wrong-secret-token-never-print-me"
+        code, out, err = self.run_cli("catalog", "show", "--to", self.target.url, token=wrong_token)
+        self.assertEqual(code, 1)
+        self.assertIn("401", err)
+        self.assertNotIn(wrong_token, out)
+        self.assertNotIn(wrong_token, err)
+
+        disabled = FakeServer(catalog_token=None)
+        self.addCleanup(disabled.stop)
+        code, out, err = self.run_cli("catalog", "show", "--to", disabled.url, token=self.TOKEN)
+        self.assertEqual(code, 1)
+        self.assertIn("404", err)
+        self.assertNotIn(self.TOKEN, out)
+        self.assertNotIn(self.TOKEN, err)
+
+        self.target.stop()
+        code, out, err = self.run_cli("catalog", "show", "--to", self.target.url, token=self.TOKEN)
+        self.assertEqual(code, 2)
+        self.assertIn("닿지 못했습니다", err)
+        self.assertNotIn(self.TOKEN, out)
+        self.assertNotIn(self.TOKEN, err)
 
 
 if __name__ == "__main__":

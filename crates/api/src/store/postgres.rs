@@ -1,4 +1,4 @@
-use super::{SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -6,6 +6,7 @@ use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{ACCOUNT_DOCUMENT_BYTES, MAX_ACCOUNT_DOCUMENTS, DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
+use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, CellId};
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use tokio::sync::broadcast;
 const ACCOUNT_CREATION_LOCK: i64 = 0x7469_6b6b_0001;
 const CELL_ASSIGNMENT_LOCK: i64 = 0x7469_6b6b_0002;
 const PENDING_LOGIN_LOCK: i64 = 0x7469_6b6b_0003;
+const HEATMAP_CATALOG_LOCK: i64 = 0x7469_6b6b_0004;
 const CHANGE_CHANNEL: &str = "tikk_documents";
 const DOCUMENT_COLUMNS: &str = "kind, id, version, deleted, body, size, seq, updated_at_ms";
 
@@ -552,23 +554,92 @@ impl PgStore {
     }
 
     pub async fn append_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
-        let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
-        let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
-        let Some(head) = head else { return Ok(()) };
-        let prev = head.get::<Vec<u8>, _>("audit_head").try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 사슬 머리 길이가 32바이트가 아니다".into()))?;
-        let seq = head.get::<i64, _>("audit_seq") + 1;
-        let record = AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event });
-        sqlx::query("INSERT INTO audit_log (account_id, seq, prev_hash, hash, entry) VALUES ($1, $2, $3, $4, $5)")
-            .bind(owner)
-            .bind(seq)
-            .bind(record.prev_hash.as_bytes().as_slice())
-            .bind(record.hash.as_bytes().as_slice())
-            .bind(&record.entry)
-            .execute(&mut *transaction)
-            .await?;
-        sqlx::query("UPDATE accounts SET audit_seq = $1, audit_head = $2 WHERE id = $3").bind(seq).bind(record.hash.as_bytes().as_slice()).bind(owner).execute(&mut *transaction).await?;
+        append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
         transaction.commit().await
+    }
+
+    pub async fn heatmap_catalog(&self) -> Result<HeatmapCatalog, sqlx::Error> {
+        let row = sqlx::query("SELECT version, body, updated_at_ms FROM heatmap_catalog WHERE singleton = TRUE").fetch_optional(&self.pool).await?;
+        match row {
+            Some(row) => catalog_from_row(&row),
+            None => Ok(HeatmapCatalog::empty()),
+        }
+    }
+
+    pub async fn publish_heatmap_catalog(&self, base_version: i64, themes: Vec<CatalogTheme>, note: Option<String>, publisher: CatalogPublisher, at_ms: i64) -> Result<CatalogPublishOutcome, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(HEATMAP_CATALOG_LOCK).execute(&mut *transaction).await?;
+        let current = match sqlx::query("SELECT version, body, updated_at_ms FROM heatmap_catalog WHERE singleton = TRUE FOR UPDATE").fetch_optional(&mut *transaction).await? {
+            Some(row) => catalog_from_row(&row)?,
+            None => HeatmapCatalog::empty(),
+        };
+        if current.version != base_version {
+            return Ok(CatalogPublishOutcome::Conflict(current));
+        }
+        let next_version = current.version + 1;
+        let diff = catalog_diff_counts(&current.themes, &themes);
+        let body = serde_json::to_string(&themes).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let size = i64::try_from(body.len()).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let actor_account = publisher.account();
+        let actor = actor_account.as_ref().map(|account| account.as_bytes().as_slice());
+        sqlx::query(
+            "INSERT INTO heatmap_catalog (singleton, version, body, size, updated_at_ms, updated_by) VALUES (TRUE, $1, $2, $3, $4, $5) ON CONFLICT (singleton) DO UPDATE SET version = EXCLUDED.version, body = EXCLUDED.body, size = EXCLUDED.size, updated_at_ms = EXCLUDED.updated_at_ms, updated_by = EXCLUDED.updated_by",
+        )
+        .bind(next_version)
+        .bind(&body)
+        .bind(size)
+        .bind(at_ms)
+        .bind(actor)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "INSERT INTO heatmap_catalog_versions (version, body, published_at_ms, published_by, via, note, added, removed, changed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(next_version)
+        .bind(&body)
+        .bind(at_ms)
+        .bind(actor)
+        .bind(publisher.via().as_str())
+        .bind(note.as_deref())
+        .bind(i32::from(diff.added))
+        .bind(i32::from(diff.removed))
+        .bind(i32::from(diff.changed))
+        .execute(&mut *transaction)
+        .await?;
+        if let CatalogPublisher::Session { account, device_key } = publisher {
+            append_audit_in(&mut transaction, account, at_ms, device_key, catalog_audit_event(next_version, &themes, diff)).await?;
+        }
+        transaction.commit().await?;
+        Ok(CatalogPublishOutcome::Published(HeatmapCatalog { version: next_version, updated_at_ms: at_ms, themes }))
+    }
+
+    pub async fn heatmap_catalog_versions(&self) -> Result<Vec<CatalogVersionRecord>, sqlx::Error> {
+        let rows = sqlx::query("SELECT version, body, published_at_ms, published_by, via, note, added, removed, changed FROM heatmap_catalog_versions ORDER BY version ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let body: String = row.get("body");
+                let themes: Vec<CatalogTheme> = serde_json::from_str(&body).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+                let published_by = row
+                    .get::<Option<Vec<u8>>, _>("published_by")
+                    .map(|bytes| account_id(bytes).ok_or_else(|| corrupt("heatmap_catalog_versions.published_by")))
+                    .transpose()?;
+                let via = CatalogPublishVia::parse(row.get::<&str, _>("via")).ok_or_else(|| corrupt("heatmap_catalog_versions.via"))?;
+                Ok(CatalogVersionRecord {
+                    version: row.get("version"),
+                    themes,
+                    published_at_ms: row.get("published_at_ms"),
+                    published_by,
+                    via,
+                    note: row.get("note"),
+                    added: row.get("added"),
+                    removed: row.get("removed"),
+                    changed: row.get("changed"),
+                })
+            })
+            .collect()
     }
 
     pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
@@ -616,4 +687,29 @@ fn vault_blob_view(row: &PgRow) -> Result<contract::vault_blob::VaultBlobView, s
 async fn vault_blob_in(connection: &mut sqlx::PgConnection, account: &[u8]) -> Result<Option<contract::vault_blob::VaultBlobView>, sqlx::Error> {
     let row = sqlx::query("SELECT blob, updated_at_ms FROM vault_blobs WHERE account_id = $1").bind(account).fetch_optional(connection).await?;
     row.as_ref().map(vault_blob_view).transpose()
+}
+
+fn catalog_from_row(row: &PgRow) -> Result<HeatmapCatalog, sqlx::Error> {
+    let body: String = row.get("body");
+    let themes: Vec<CatalogTheme> = serde_json::from_str(&body).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    Ok(HeatmapCatalog { version: row.get("version"), updated_at_ms: row.get("updated_at_ms"), themes })
+}
+
+async fn append_audit_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+    let owner = account.as_bytes().as_slice();
+    let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *connection).await?;
+    let Some(head) = head else { return Ok(()) };
+    let prev = head.get::<Vec<u8>, _>("audit_head").try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 사슬 머리 길이가 32바이트가 아니다".into()))?;
+    let seq = head.get::<i64, _>("audit_seq") + 1;
+    let record = AuditRecord::seal(prev, &AuditEntry { seq, at_ms, device_key, event });
+    sqlx::query("INSERT INTO audit_log (account_id, seq, prev_hash, hash, entry) VALUES ($1, $2, $3, $4, $5)")
+        .bind(owner)
+        .bind(seq)
+        .bind(record.prev_hash.as_bytes().as_slice())
+        .bind(record.hash.as_bytes().as_slice())
+        .bind(&record.entry)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE accounts SET audit_seq = $1, audit_head = $2 WHERE id = $3").bind(seq).bind(record.hash.as_bytes().as_slice()).bind(owner).execute(&mut *connection).await?;
+    Ok(())
 }
