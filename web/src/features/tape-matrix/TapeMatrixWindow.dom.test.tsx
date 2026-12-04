@@ -13,6 +13,7 @@ import type { BookFeed } from "../book/useBookFeed";
 
 const feeds = new Map<string, BookFeed>();
 const feedEnabled = new Map<string, boolean>();
+let searchRows: { code: string; name: string; kind: string; market: string; nxtEnabled: boolean }[] = [];
 
 vi.mock("../book/useBookFeed", () => ({
   useBookFeed: (code: string, _venue: string, _lastTrade: unknown, enabled = true) => {
@@ -37,7 +38,7 @@ vi.mock("../book/useBookFeed", () => ({
 
 vi.mock("../../api/queries", () => ({
   useSymbolInfo: (code: string) => ({ data: { code, name: `종목-${code}` } }),
-  useSymbolSearch: () => ({ data: { rows: [] } }),
+  useSymbolSearch: (q: string) => ({ data: { rows: q ? searchRows : [] }, isFetching: false }),
   symbolInfoQuery: (code: string) => ({ queryKey: ["symbol", code], queryFn: async () => ({ code, name: `종목-${code}` }) }),
 }));
 
@@ -84,7 +85,9 @@ beforeEach(() => {
   installDomShims();
   feeds.clear();
   feedEnabled.clear();
+  searchRows = [];
   localStorage.clear();
+  useSelectionStore.getState().clearToasts();
   vi.spyOn(quoteBook, "lease").mockImplementation(() => () => {});
   vi.spyOn(quoteBook, "subscribe").mockImplementation(() => () => {});
   vi.spyOn(quoteBook, "get").mockImplementation(() => EMPTY_WATCH_QUOTE);
@@ -230,7 +233,8 @@ test("종목명으로 추가할 때 useSymbolSearch 캐시 객체와 키 충돌 
     </QueryClientProvider>,
   );
 
-  const input = screen.getByRole("textbox", { name: "종목코드 추가" });
+  fireEvent.click(screen.getByTestId("tape-add-btn"));
+  const input = screen.getByRole("textbox", { name: "종목 검색" });
   fireEvent.change(input, { target: { value: "SK하이닉스" } });
   fireEvent.submit(input.closest("form")!);
 
@@ -238,6 +242,76 @@ test("종목명으로 추가할 때 useSymbolSearch 캐시 객체와 키 충돌 
     expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
   });
   expect(qc.getQueryData(["symbols", "SK하이닉스", undefined, undefined])).toEqual(cachedSearch);
+});
+
+test("검색 팝오버에서 ↑↓·Enter로 종목을 추가하고 이미 있는 종목·12종목 가득 참을 안내한다", async () => {
+  searchRows = [
+    { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true },
+    { code: "000660", name: "SK하이닉스", kind: "common", market: "kospi", nxtEnabled: true },
+  ];
+  saveTapeMatrixConfig(winId, { cols: "2", symbols: ["005930"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(screen.getByTestId("tape-add-btn"));
+  const input = screen.getByRole("textbox", { name: "종목 검색" });
+  fireEvent.change(input, { target: { value: "삼" } });
+
+  const options = screen.getAllByRole("option");
+  expect(options).toHaveLength(2);
+  expect(options[0]!.textContent).toContain("이미 있음");
+  expect(options[0]!.getAttribute("aria-selected")).toBe("true");
+
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(screen.getAllByRole("option")[1]!.getAttribute("aria-selected")).toBe("true");
+
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => {
+    expect(screen.getByTestId("tape-card-000660")).toBeTruthy();
+  });
+  unmount();
+
+  const fullSymbols = Array.from({ length: 12 }, (_, index) => String(100000 + index));
+  saveTapeMatrixConfig(winId, { cols: "3", symbols: fullSymbols });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByTestId("tape-add-btn"));
+  expect(screen.getByTestId("tape-add-full").textContent).toContain("12종목이 가득 찼습니다");
+});
+
+test("표시 설정 팝오버에서 단수·옵션을 전환하고 전체 비우기 후 되돌리기가 동작한다", () => {
+  feeds.set("005930", makeBookFeed({ lastPrice: 70_000, previousClose: 69_000, book: tenLevelBook(70_000, 10) }));
+  saveTapeMatrixConfig(winId, { cols: "2", depth: "5", symbols: ["005930"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("tape-card-005930").querySelectorAll(".tm-lvl")).toHaveLength(10);
+  fireEvent.click(screen.getByTestId("tape-settings-btn"));
+  const pop = screen.getByTestId("tape-settings-popover");
+  fireEvent.click(pop.querySelector('button[aria-pressed="false"]')!);
+
+  fireEvent.click(screen.getByLabelText("잔량 막대"));
+  expect(screen.getByTestId("tape-card-005930").hasAttribute("data-nobars")).toBe(true);
+
+  fireEvent.click(screen.getByTestId("tape-clear-all-btn"));
+  expect(screen.queryByTestId("tape-card-005930")).toBeNull();
+  const undo = useSelectionStore.getState().toast?.undo;
+  expect(undo?.available()).toBe(true);
+  act(() => {
+    undo!.run();
+  });
+  expect(screen.getByTestId("tape-card-005930")).toBeTruthy();
 });
 
 test("10단 데이터에서 depth=10이면 20행, depth=5면 10행을 그리고 현재가·예상체결·단일가 빈 행을 표시한다", () => {

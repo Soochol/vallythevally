@@ -1,18 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { getJson } from "../../api/http";
-import { symbolInfoQuery, useSymbolSearch } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
-import { isIndexCode, isStockCode } from "../../lib/symbol";
+import { isStockCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
+import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";
-import { Segmented } from "../ui/Segmented";
 import { TapeCard, priceToneClass, tapeRejectedMessage } from "./TapeCard";
 import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
 import {
@@ -24,6 +19,7 @@ import {
   loadTapeMatrixConfig,
   saveTapeMatrixConfig,
 } from "./tapeMatrixConfig";
+import { TapeMatrixToolbar } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
 
 export {
@@ -52,15 +48,7 @@ export function addSymbolToTapeMatrix(id: WindowId, code: SymbolCode): TapeMatri
   return "added";
 }
 
-const COL_PRESETS: readonly { readonly id: GridCols; readonly label: string }[] = [
-  { id: "auto", label: "자동" },
-  { id: "2", label: "2열" },
-  { id: "3", label: "3열" },
-  { id: "4", label: "4열" },
-];
-
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
-  const queryClient = useQueryClient();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
@@ -68,16 +56,52 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const [config, setConfig] = useState<TapeMatrixConfig>(() => loadTapeMatrixConfig(id));
   const symbolsRef = useRef(config.symbols);
   symbolsRef.current = config.symbols;
+  const revisionRef = useRef(0);
+  const undoListenersRef = useRef(new Set<() => void>());
   const bodyRef = useRef<HTMLDivElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [bodySize, setBodySize] = useState({ width: 720, height: 434 });
-  const [draft, setDraft] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const trimmedDraft = draft.trim();
-  const searchQuery = useSymbolSearch(suggestOpen && trimmedDraft.length > 0 ? trimmedDraft : "");
-  const suggestions = (searchQuery.data?.rows ?? [])
-    .filter((row) => !isIndexCode(row.code) && isStockCode(row.code))
-    .slice(0, 6);
+  const [addOpen, setAddOpen] = useState(false);
+
+  const notifyRevision = useCallback(() => {
+    revisionRef.current += 1;
+    for (const listener of undoListenersRef.current) listener();
+  }, []);
+
+  const updateSymbols = useCallback(
+    (updater: (prev: readonly SymbolCode[]) => readonly SymbolCode[]) => {
+      setConfig((prev) => {
+        const next = updater(prev.symbols);
+        if (next === prev.symbols) return prev;
+        return { ...prev, symbols: next };
+      });
+      notifyRevision();
+    },
+    [notifyRevision],
+  );
+
+  const makeSymbolsUndo = useCallback(
+    (previousSymbols: readonly SymbolCode[]): ToastUndo => {
+      const targetRevision = revisionRef.current;
+      let used = false;
+      const available = () => !used && revisionRef.current === targetRevision;
+      return {
+        available,
+        run: () => {
+          if (!available()) return;
+          used = true;
+          updateSymbols(() => previousSymbols);
+        },
+        subscribe: (listener) => {
+          undoListenersRef.current.add(listener);
+          return () => {
+            undoListenersRef.current.delete(listener);
+          };
+        },
+      };
+    },
+    [updateSymbols],
+  );
 
   useEffect(() => {
     saveTapeMatrixConfig(id, config);
@@ -87,16 +111,13 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     tapeMatrixAdders.set(id, (code) => {
       if (symbolsRef.current.includes(code)) return "duplicate";
       if (symbolsRef.current.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
-      setConfig((prev) => {
-        if (prev.symbols.includes(code) || prev.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) return prev;
-        return { ...prev, symbols: [...prev.symbols, code] };
-      });
+      updateSymbols((prev) => (prev.includes(code) || prev.length >= MAX_TAPE_MATRIX_SYMBOLS ? prev : [...prev, code]));
       return "added";
     });
     return () => {
       tapeMatrixAdders.delete(id);
     };
-  }, [id]);
+  }, [id, updateSymbols]);
 
   useEffect(() => dropPendingOpen, []);
 
@@ -132,137 +153,54 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals],
   );
 
-  const appendVerifiedSymbol = (code: SymbolCode, displayName?: string) => {
-    if (config.symbols.includes(code)) {
-      const label = displayName ? `${displayName}(${code})` : code;
-      useSelectionStore.getState().showToast(`${label}는 이미 호가 미니 그리드에 있습니다`);
-      setDraft("");
-      setSuggestOpen(false);
-      return;
-    }
-    if (config.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) {
-      useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
-      setSuggestOpen(false);
-      return;
-    }
-    setConfig((prev) =>
-      prev.symbols.includes(code) || prev.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS
-        ? prev
-        : { ...prev, symbols: [...prev.symbols, code] },
-    );
-    setDraft("");
-    setSuggestOpen(false);
-  };
+  const pickSymbol = useCallback(
+    (code: SymbolCode, displayName?: string): boolean => {
+      if (symbolsRef.current.includes(code)) {
+        const label = displayName ? `${displayName}(${code})` : code;
+        useSelectionStore.getState().showToast(`${label}는 이미 호가 미니 그리드에 있습니다`);
+        return false;
+      }
+      if (symbolsRef.current.length >= MAX_TAPE_MATRIX_SYMBOLS) {
+        useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
+        return false;
+      }
+      updateSymbols((prev) => (prev.includes(code) || prev.length >= MAX_TAPE_MATRIX_SYMBOLS ? prev : [...prev, code]));
+      return true;
+    },
+    [updateSymbols],
+  );
 
-  const addSymbol = async (event: FormEvent) => {
-    event.preventDefault();
-    if (adding) return;
-    const raw = draft.trim();
-    if (raw === "") {
-      useSelectionStore.getState().showToast("종목코드나 종목명을 입력하세요");
-      return;
-    }
-    const upper = raw.toUpperCase();
-    setAdding(true);
-    try {
-      if (isStockCode(upper)) {
-        if (config.symbols.includes(upper)) {
-          useSelectionStore.getState().showToast(`${upper}는 이미 호가 미니 그리드에 있습니다`);
-          setDraft("");
-          setSuggestOpen(false);
-          return;
-        }
-        const info = await queryClient.fetchQuery(symbolInfoQuery(upper));
-        if (isIndexCode(info.code)) {
-          useSelectionStore.getState().showToast("지수는 호가 미니 그리드에 추가할 수 없습니다");
-          return;
-        }
-        appendVerifiedSymbol(info.code, info.name);
-        return;
-      }
-      const rows = await queryClient.fetchQuery({
-        queryKey: ["symbols-exact", raw],
-        queryFn: ({ signal }) => getJson<SymbolInfo[]>(`/api/symbols?q=${encodeURIComponent(raw)}`, signal),
-        staleTime: 60_000,
-      });
-      const match = rows.find((row) => !isIndexCode(row.code) && isStockCode(row.code));
-      if (!match) {
-        useSelectionStore.getState().showToast("맞는 종목을 찾지 못했습니다");
-        return;
-      }
-      appendVerifiedSymbol(match.code, match.name);
-    } catch {
-      useSelectionStore.getState().showToast("없는 종목코드입니다");
-    } finally {
-      setAdding(false);
-    }
-  };
+  const clearAllSymbols = useCallback(() => {
+    const previous = symbolsRef.current;
+    if (previous.length === 0) return;
+    updateSymbols(() => []);
+    useSelectionStore.getState().showToast(`${previous.length}종목을 모두 비웠습니다`, makeSymbolsUndo(previous));
+  }, [makeSymbolsUndo, updateSymbols]);
 
   return (
     <div className="tm-window" data-testid="tape-matrix-window" data-link={windowLink ?? undefined}>
-      <div className="tm-head">
-        <Segmented
-          label="그리드 열 수"
-          mode="pressed"
-          size="xs"
-          value={config.cols}
-          options={COL_PRESETS.map((preset) => {
-            const disabled = preset.id !== "auto" && Number(preset.id) > gridLayout.fitCols;
-            return {
-              value: preset.id,
-              label: preset.label,
-              disabled,
-              title: disabled ? "창이 좁음" : undefined,
-            };
-          })}
-          onChange={(cols) => setConfig((prev) => ({ ...prev, cols }))}
-        />
-        <form className="tm-add-form" onSubmit={(event) => void addSymbol(event)}>
-          <div className="tm-search-wrap">
-            <input
-              type="text"
-              className="tm-input"
-              placeholder="종목명·코드"
-              aria-label="종목코드 추가"
-              value={draft}
-              onFocus={() => setSuggestOpen(true)}
-              onBlur={() => setTimeout(() => setSuggestOpen(false), 120)}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setSuggestOpen(true);
-              }}
-            />
-            {suggestOpen && trimmedDraft.length > 0 && suggestions.length > 0 && (
-              <div className="tm-suggest" role="listbox" aria-label="종목 검색 결과">
-                {suggestions.map((row) => (
-                  <button
-                    key={row.code}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className="tm-suggest-item"
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      appendVerifiedSymbol(row.code, row.name);
-                    }}
-                  >
-                    <span className="tm-suggest-name">{row.name}</span>
-                    <span className="tm-suggest-code">{row.code}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button type="submit" className="tm-add-btn" disabled={adding}>추가</button>
-        </form>
-        <span className="tm-spacer" />
-        <span className="tm-meta">{config.symbols.length}종목 동시 감시</span>
-      </div>
+      <TapeMatrixToolbar
+        config={config}
+        fitCols={gridLayout.fitCols}
+        addOpen={addOpen}
+        addButtonRef={addButtonRef}
+        onToggleAdd={() => setAddOpen((was) => !was)}
+        onCloseAdd={() => setAddOpen(false)}
+        onPickSymbol={pickSymbol}
+        onChangeDepth={(depth) => setConfig((prev) => ({ ...prev, depth }))}
+        onChangeCols={(cols) => setConfig((prev) => ({ ...prev, cols }))}
+        onToggleShow={(key, checked) => setConfig((prev) => ({ ...prev, show: { ...prev.show, [key]: checked } }))}
+        onClearAll={clearAllSymbols}
+      />
       <div ref={bodyRef} className="tm-body">
         {!connected ? (
           <FeedConnectGate message={link?.message} />
         ) : config.symbols.length === 0 ? (
-          <EmptyState title="감시할 종목을 추가해 주세요" />
+          <EmptyState
+            title="감시할 종목이 없습니다"
+            action="종목 추가"
+            onAction={() => setAddOpen(true)}
+          />
         ) : (
           <div
             className="tm-grid"
