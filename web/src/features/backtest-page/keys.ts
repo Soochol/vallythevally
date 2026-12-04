@@ -14,8 +14,8 @@ export interface KeyPress {
 export const BACKTEST_KEYS: ReadonlyArray<{ keys: string[]; name: string }> = [
   { keys: ["Ctrl+Enter"], name: "지금 바로 계산" },
   { keys: ["Ctrl+K"], name: "말로 쓰기 칸으로" },
-  { keys: ["Ctrl+\\"], name: "작성·분석 모드 바꾸기" },
-  { keys: ["Alt+1", "Alt+5"], name: "결과 탭 고르기 (개요·거래·분석·튜닝·검증)" },
+  { keys: ["Ctrl+\\"], name: "3단 스튜디오·2단 포커스 바꾸기" },
+  { keys: ["Alt+1", "Alt+3"], name: "결과 탭 고르기 (성과·거래·검증)" },
   { keys: ["Ctrl+Shift+F"], name: "서식 맞추기" },
   { keys: ["Ctrl+Shift+A"], name: "지금 결과를 A로 고정" },
   { keys: ["J", "K"], name: "거래 탭에서 다음·이전 거래" },
@@ -35,7 +35,7 @@ export function keyAction(press: KeyPress, typing: boolean): KeyAction | null {
     return null;
   }
   if (press.altKey && !command && !press.shiftKey) {
-    const digit = /^Digit([1-5])$/.exec(press.code);
+    const digit = /^Digit([1-3])$/.exec(press.code);
     return digit ? { kind: "tab", index: Number(digit[1]) - 1 } : null;
   }
   if (typing || command || press.altKey) return null;

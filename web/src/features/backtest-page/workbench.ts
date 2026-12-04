@@ -1,12 +1,11 @@
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 
-export type Mode = "write" | "analyze";
+export type LayoutMode = "studio" | "focus";
 export type NarrowView = "code" | "result";
-export type ResultTab = "overview" | "trades" | "analysis" | "tuning" | "checks";
-export type EditorTab = "readback" | "errors" | "help";
+export type ResultTab = "perf" | "trades" | "verify";
 
 export interface Layout {
-  mode: Mode;
+  mode: LayoutMode;
   split: number;
 }
 
@@ -14,20 +13,21 @@ const SPLIT_MIN = 0.25;
 const SPLIT_MAX = 0.7;
 export const SPLIT_STEP = 0.02;
 export const SPLIT_PERCENT = { min: Math.round(SPLIT_MIN * 100), max: Math.round(SPLIT_MAX * 100) };
-export const DEFAULT_LAYOUT: Layout = { mode: "write", split: 0.44 };
-export const PARAMS_IN_STRIP = 4;
+export const DEFAULT_LAYOUT: Layout = { mode: "studio", split: 0.44 };
 
 const LAYOUT_KEY = "vally.backtest.layout";
 
-export function resultTabs(minute: boolean): Array<{ id: ResultTab; label: string }> {
-  return [
-    { id: "overview", label: "개요" },
-    { id: "trades", label: "거래" },
-    { id: "analysis", label: "분석" },
-    { id: "tuning", label: minute ? "자료" : "튜닝" },
-    { id: "checks", label: "검증" },
-  ];
+export interface ResultTabSpec {
+  id: ResultTab;
+  label: string;
+  question: string;
 }
+
+export const RESULT_TABS: ReadonlyArray<ResultTabSpec> = [
+  { id: "perf", label: "성과", question: "벌었나" },
+  { id: "trades", label: "거래", question: "왜 벌고 잃었나" },
+  { id: "verify", label: "검증", question: "믿어도 되나" },
+];
 
 export const clampSplit = (value: number) => (Number.isFinite(value) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, value)) : DEFAULT_LAYOUT.split);
 
@@ -35,7 +35,7 @@ export function parseLayout(text: string | null): Layout {
   if (!text) return DEFAULT_LAYOUT;
   try {
     const raw = JSON.parse(text) as Partial<Layout> | null;
-    return { mode: raw?.mode === "analyze" ? "analyze" : "write", split: clampSplit(typeof raw?.split === "number" ? raw.split : DEFAULT_LAYOUT.split) };
+    return { mode: raw?.mode === "focus" ? "focus" : "studio", split: clampSplit(typeof raw?.split === "number" ? raw.split : DEFAULT_LAYOUT.split) };
   } catch {
     return DEFAULT_LAYOUT;
   }
@@ -46,6 +46,14 @@ export function readLayout(): Layout {
     return parseLayout(window.localStorage.getItem(LAYOUT_KEY));
   } catch {
     return DEFAULT_LAYOUT;
+  }
+}
+
+export function writeLayout(layout: Layout) {
+  try {
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    return;
   }
 }
 
@@ -69,48 +77,7 @@ export function writeAutoRun(auto: boolean) {
 
 export const RUN_LIMIT_MS = 10_000;
 
-const GUIDE_KEY = "vally.backtest.guide";
-
-export type GuideTarget = "code" | "params" | "tabs";
-
-export const GUIDE_STEPS: ReadonlyArray<{ target: GuideTarget; title: string; text: string }> = [
-  { target: "code", title: "코드가 원본입니다", text: "왼쪽 코드가 전략 그 자체입니다. 글자를 고치면 잠시 뒤 다시 계산하고, 저장도 이 코드를 그대로 남깁니다." },
-  { target: "params", title: "조절기는 코드의 숫자를 고칩니다", text: "param(...)으로 적은 숫자가 조절기가 됩니다. 끌면 코드의 숫자가 바뀌고 결과가 따라옵니다." },
-  { target: "tabs", title: "결과는 다섯 탭에 나뉩니다", text: "개요에서 곡선·낙폭·월별을, 거래에서 타점을, 분석·튜닝·검증에서 지표·감도·신뢰도를 봅니다. ?를 누르면 단축키와 이 안내를 다시 볼 수 있습니다." },
-];
-
-export function readGuideDone(): boolean {
-  try {
-    return window.localStorage.getItem(GUIDE_KEY) === "done";
-  } catch {
-    return true;
-  }
-}
-
-export function writeGuideDone() {
-  try {
-    window.localStorage.setItem(GUIDE_KEY, "done");
-  } catch {
-    return;
-  }
-}
-
-export function writeLayout(layout: Layout) {
-  try {
-    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
-  } catch {
-    return;
-  }
-}
-
-export function editorTabAfter(tab: EditorTab, hadErrors: boolean, hasErrors: boolean): EditorTab {
-  if (hasErrors && !hadErrors && tab === "readback") return "errors";
-  if (!hasErrors && hadErrors && tab === "errors") return "readback";
-  return tab;
-}
-
 export const WIDE_MIN = 1000;
-
 
 export interface Check {
   key: string;
@@ -170,4 +137,34 @@ export function checksOf(result: BacktestResult): Check[] {
   const benchmark = result.benchmark;
   const coverage: Check[] = benchmark && result.firstDay !== null && benchmark.fromDay > result.firstDay ? [{ key: "benchmark", tone: "info", title: `벤치마크 ${benchmark.name}`, text: `${benchmark.name} 종가는 ${benchmark.fromDay}부터 있어 그 전은 시작값으로 두고 비교했습니다.`, lean: "앞 구간 비교가 약함", remedy: `strategy(start="${benchmark.fromDay}")로 시작하면 처음부터 지수와 비교합니다.` }] : [];
   return [survivors, ...badges, trades, ...illusion, ...coverage];
+}
+
+export interface WindowReturn {
+  index: number;
+  from: string;
+  to: string;
+  returnPct: number;
+  benchPct: number | null;
+}
+
+export function windowReturns(result: BacktestResult, count = 5): WindowReturn[] {
+  const points = result.equity;
+  if (points.length < 2 || count < 1) return [];
+  const slots = Math.min(count, points.length - 1);
+  const benchByDate = result.benchmark ? new Map(result.benchmark.equity.map((p) => [p.date, p.equity])) : null;
+  const last = points.length - 1;
+  const out: WindowReturn[] = [];
+  for (let k = 0; k < slots; k++) {
+    const start = Math.round((last * k) / slots);
+    const end = Math.round((last * (k + 1)) / slots);
+    if (end <= start) continue;
+    const a = points[start]!;
+    const b = points[end]!;
+    const returnPct = a.equity > 0 ? ((b.equity / a.equity) - 1) * 100 : 0;
+    const ba = benchByDate?.get(a.date);
+    const bb = benchByDate?.get(b.date);
+    const benchPct = ba !== undefined && bb !== undefined && ba > 0 ? ((bb / ba) - 1) * 100 : null;
+    out.push({ index: out.length, from: a.date, to: b.date, returnPct, benchPct });
+  }
+  return out;
 }

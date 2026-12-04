@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { sweepEvents } from "../../api/backtest";
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { SweepAxis } from "../../api/generated/SweepAxis";
 import { ApiRequestError } from "../../api/http";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
+import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   params: BacktestParamSpec[];
   current: boolean;
   onApply: (x: { id: number; value: number }, y: { id: number; value: number } | null) => void;
+  onTerrain?: (terrain: TerrainSummary | null) => void;
 }
 
 interface SweepMap {
@@ -22,7 +24,7 @@ interface SweepMap {
 
 const nameOf = (param: BacktestParamSpec) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
-export function SweepPanel({ source, params, current, onApply }: Props) {
+export function SweepPanel({ source, params, current, onApply, onTerrain }: Props) {
   const [session] = useState(newId);
   const [xId, setXId] = useState<number | null>(null);
   const [yId, setYId] = useState<number | null>(null);
@@ -33,6 +35,14 @@ export function SweepPanel({ source, params, current, onApply }: Props) {
   const [running, setRunning] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
+  const terrain = useMemo(() => (params.length > 0 && map ? terrainOfSweep(map.grid, metric, map.x, map.y) : null), [params.length, map, metric]);
+  const onTerrainRef = useRef(onTerrain);
+  useEffect(() => {
+    onTerrainRef.current = onTerrain;
+  }, [onTerrain]);
+  useEffect(() => {
+    onTerrainRef.current?.(terrain);
+  }, [terrain]);
   const ids = params.map((p) => p.id);
   const x = xId !== null && ids.includes(xId) ? xId : (params[0]?.id ?? null);
   const yFallback = params.find((p) => p.id !== x)?.id ?? null;
