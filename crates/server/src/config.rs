@@ -685,7 +685,7 @@ fn under_mock(path: PathBuf) -> PathBuf {
 }
 
 fn assist_settings(vars: &BTreeMap<String, String>, fake_clock: bool) -> Result<crate::script_assist::AssistSettings, ConfigError> {
-    use crate::script_assist::{AssistSettings, DEFAULT_LIMITS, DEFAULT_MAX_OUTPUT, DEFAULT_MIN_INTERVAL_SECS, DEFAULT_MODEL, OFFICIAL_BASE_URL};
+    use crate::script_assist::{AssistSettings, DEFAULT_ATTEMPT_TIMEOUT_SECS, DEFAULT_LIMITS, DEFAULT_MAX_OUTPUT, DEFAULT_MIN_INTERVAL_SECS, DEFAULT_MODEL, DEFAULT_REQUEST_DEADLINE_SECS, OFFICIAL_BASE_URL};
     let given = |key: &str| vars.get(key).map(|v| v.trim()).filter(|v| !v.is_empty());
     let count = |key: &str, default: u32, lowest: u32| -> Result<u32, ConfigError> {
         match given(key) {
@@ -698,15 +698,16 @@ fn assist_settings(vars: &BTreeMap<String, String>, fake_clock: bool) -> Result<
     if fake_clock && key.is_some() && base_url == OFFICIAL_BASE_URL {
         return Err(ConfigError("VALLY_CLOCK_START는 실제 AI 서버와 함께 쓸 수 없습니다. ANTHROPIC_API_KEY를 비우거나 VALLY_LLM_BASE_URL에 루프백 가짜 서버를 적습니다".into()));
     }
-    let fallbacks = match given("VALLY_LLM_FALLBACKS") {
-        None | Some("default") => true,
-        Some("off") => false,
-        Some(other) => return Err(ConfigError(format!("VALLY_LLM_FALLBACKS는 default나 off입니다: {other}"))),
-    };
     let model = given("VALLY_LLM_MODEL").unwrap_or(DEFAULT_MODEL).to_owned();
     if !model.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.' || b == b'_') {
         return Err(ConfigError(format!("VALLY_LLM_MODEL은 모델 ID입니다: {model}")));
     }
+    let fallbacks = match given("VALLY_LLM_FALLBACKS") {
+        None => crate::script_assist::pricing::supports_fallbacks(&model),
+        Some("default") => true,
+        Some("off") => false,
+        Some(other) => return Err(ConfigError(format!("VALLY_LLM_FALLBACKS는 default나 off입니다: {other}"))),
+    };
     let limits = crate::script_assist::usage::AssistLimits {
         day_calls: count("VALLY_LLM_DAY_CALLS", DEFAULT_LIMITS.day_calls, 0)?,
         month_calls: count("VALLY_LLM_MONTH_CALLS", DEFAULT_LIMITS.month_calls, 0)?,
@@ -715,7 +716,11 @@ fn assist_settings(vars: &BTreeMap<String, String>, fake_clock: bool) -> Result<
     };
     let max_output = count("VALLY_LLM_MAX_OUTPUT", DEFAULT_MAX_OUTPUT, 1)?;
     let min_interval_secs = i64::from(count("VALLY_LLM_MIN_INTERVAL_SECS", u32::try_from(DEFAULT_MIN_INTERVAL_SECS).unwrap_or(5), 0)?);
-    Ok(AssistSettings { key, model, base_url, fallbacks, limits, max_output, min_interval_secs })
+    let attempt_timeout_secs = u64::from(count("VALLY_LLM_ATTEMPT_TIMEOUT_SECS", u32::try_from(DEFAULT_ATTEMPT_TIMEOUT_SECS).unwrap_or(40), 5)?);
+    let request_deadline_secs = u64::from(count("VALLY_LLM_REQUEST_DEADLINE_SECS", u32::try_from(DEFAULT_REQUEST_DEADLINE_SECS).unwrap_or(90), 5)?);
+    let settings = AssistSettings { key, model, base_url, fallbacks, limits, max_output, min_interval_secs, attempt_timeout_secs, request_deadline_secs };
+    settings.validate().map_err(|reason| ConfigError(format!("AI 설정이 올바르지 않습니다: {reason}")))?;
+    Ok(settings)
 }
 
 fn public_or_loopback(key: &str, value: Option<String>, official: &str) -> Result<String, ConfigError> {
@@ -887,7 +892,8 @@ mod tests {
         assert!(warnings.is_empty());
         let assist = &config.assist;
         assert!(assist.key.is_none());
-        assert_eq!((assist.model.as_str(), assist.base_url.as_str(), assist.fallbacks, assist.max_output, assist.min_interval_secs), ("claude-sonnet-5-5", "https://api.anthropic.com", true, 4_000, 5));
+        assert_eq!((assist.model.as_str(), assist.base_url.as_str(), assist.fallbacks, assist.max_output, assist.min_interval_secs), ("claude-haiku-5-5", "https://api.anthropic.com", false, 4_000, 5));
+        assert_eq!((assist.attempt_timeout_secs, assist.request_deadline_secs), (40, 90));
         assert_eq!(assist.limits, crate::script_assist::usage::AssistLimits { day_calls: 30, month_calls: 300, day_tokens: 300_000, month_tokens: 3_000_000 });
         let mut process = vars(&REAL);
         process.extend(vars(&[("ANTHROPIC_API_KEY", "FAKE-anthropic-cfg"), ("VALLY_LLM_MODEL", "claude-haiku-5-5"), ("VALLY_LLM_DAY_CALLS", "10"), ("VALLY_LLM_MONTH_TOKENS", "1_000_000"), ("VALLY_LLM_FALLBACKS", "off")]));
@@ -896,7 +902,22 @@ mod tests {
         assert_eq!((config.assist.model.as_str(), config.assist.limits.day_calls, config.assist.limits.month_tokens, config.assist.fallbacks), ("claude-haiku-5-5", 10, 1_000_000, false));
         assert_eq!(config.assist.key.as_ref().map(|k| k.expose().as_str()), Some("FAKE-anthropic-cfg"));
         assert!(!format!("{config:?}").contains("FAKE-anthropic-cfg"));
-        for (name, value) in [("VALLY_LLM_BASE_URL", "https://example.com"), ("VALLY_LLM_DAY_CALLS", "-1"), ("VALLY_LLM_MAX_OUTPUT", "0"), ("VALLY_LLM_FALLBACKS", "maybe"), ("VALLY_LLM_MODEL", "a b")] {
+        let mut sonnet = vars(&REAL);
+        sonnet.extend(vars(&[("VALLY_LLM_MODEL", "claude-sonnet-5-5")]));
+        let (config, _) = Config::from_vars(file.clone(), sonnet, lock, token, key, account).unwrap();
+        assert!(config.assist.fallbacks, "fallback을 지원하는 모델은 기본으로 켠다");
+        for (name, value) in [
+            ("VALLY_LLM_BASE_URL", "https://example.com"),
+            ("VALLY_LLM_DAY_CALLS", "-1"),
+            ("VALLY_LLM_MAX_OUTPUT", "0"),
+            ("VALLY_LLM_FALLBACKS", "maybe"),
+            ("VALLY_LLM_FALLBACKS", "default"),
+            ("VALLY_LLM_MODEL", "a b"),
+            ("VALLY_LLM_MODEL", "claude-mystery-9"),
+            ("VALLY_LLM_ATTEMPT_TIMEOUT_SECS", "4"),
+            ("VALLY_LLM_REQUEST_DEADLINE_SECS", "96"),
+            ("VALLY_LLM_REQUEST_DEADLINE_SECS", "30"),
+        ] {
             let mut process = vars(&REAL);
             process.insert(name.into(), value.into());
             assert!(Config::from_vars(file.clone(), process, lock, token, key, account).is_err(), "{name}={value}");

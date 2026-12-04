@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { askAssist, fetchAssistStatus } from "../../api/scriptAssist";
 import type { AssistUsage } from "../../api/generated/AssistUsage";
+import type { ScriptAssistStatus } from "../../api/generated/ScriptAssistStatus";
 import type { ScriptAssistResponse } from "../../api/generated/ScriptAssistResponse";
 import { ApiRequestError } from "../../api/http";
 import { diffLines, EDIT_EXAMPLES, EXAMPLES, interpret, type DiffLine, type SpeechMode } from "./offline";
@@ -24,7 +25,7 @@ function aiNote(response: ScriptAssistResponse): string {
     case "failed":
       return `AI가 고치지 못해 코드를 바꾸지 않았습니다: ${response.reason}`;
     case "limited":
-      return `AI에게 묻지 않았습니다: ${response.reason}. ${response.retryAt}부터 다시 물을 수 있습니다`;
+      return `AI에게 묻지 않았습니다: ${response.reason}${response.retryAt === null ? "" : `. ${response.retryAt}부터 다시 물을 수 있습니다`}`;
     case "unavailable":
       return `AI에게 묻지 못했습니다: ${response.reason}`;
   }
@@ -47,7 +48,7 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     fetchAssistStatus(controller.signal)
-      .then((status) => setAssist(status))
+      .then((status: ScriptAssistStatus) => setAssist(status.availability === "disabled" || status.usage === null ? null : { enabled: status.availability === "ready", usage: status.usage }))
       .catch(() => undefined);
     return () => controller.abort();
   }, []);

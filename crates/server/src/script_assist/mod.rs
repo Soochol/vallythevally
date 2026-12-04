@@ -1,16 +1,22 @@
+pub mod ledger;
+pub mod pricing;
 pub mod prompt;
 pub mod provider;
+pub mod sqlite_ledger;
+pub mod stream;
 pub mod usage;
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::State;
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use domain::KstTime;
+use domain::{KstDate, KstTime, TimeOfDay};
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 use ts_rs::TS;
 
 use crate::api;
@@ -19,7 +25,10 @@ use crate::config::Secret;
 use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::user_routes::read_json;
-use provider::{Answer, Provider};
+use ledger::{Admission, AssistLedger, AttemptOutcome, BudgetState, Charge, Hold, LedgerFailure, QuotaKey, QuotaScope, Refusal, ReservationId, Spend};
+use pricing::TokenUse;
+use provider::{Answer, Provider, ProviderFailure, Reply};
+use sqlite_ledger::SqliteLedger;
 use usage::{AssistLimits, AssistUsage};
 
 pub const ATTEMPTS: u32 = 3;
@@ -27,11 +36,15 @@ pub const SENTENCE_LIMIT: usize = 1_000;
 pub const SOURCE_LIMIT: usize = 64 * 1024;
 pub const BODY_LIMIT: usize = SOURCE_LIMIT + 16 * 1024;
 pub const LOCAL_USER: &str = "local";
-pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+pub const DEFAULT_MODEL: &str = pricing::HAIKU_5_5;
 pub const OFFICIAL_BASE_URL: &str = "https://api.anthropic.com";
 pub const DEFAULT_LIMITS: AssistLimits = AssistLimits { day_calls: 30, month_calls: 300, day_tokens: 300_000, month_tokens: 3_000_000 };
 pub const DEFAULT_MAX_OUTPUT: u32 = 4_000;
 pub const DEFAULT_MIN_INTERVAL_SECS: i64 = 5;
+pub const DEFAULT_ATTEMPT_TIMEOUT_SECS: u64 = 40;
+pub const DEFAULT_REQUEST_DEADLINE_SECS: u64 = 90;
+pub const MAX_REQUEST_DEADLINE_SECS: u64 = 95;
+pub const KEEPALIVE: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone)]
 pub struct AssistSettings {
@@ -42,11 +55,41 @@ pub struct AssistSettings {
     pub limits: AssistLimits,
     pub max_output: u32,
     pub min_interval_secs: i64,
+    pub attempt_timeout_secs: u64,
+    pub request_deadline_secs: u64,
 }
 
 impl Default for AssistSettings {
     fn default() -> Self {
-        AssistSettings { key: None, model: DEFAULT_MODEL.into(), base_url: OFFICIAL_BASE_URL.into(), fallbacks: true, limits: DEFAULT_LIMITS, max_output: DEFAULT_MAX_OUTPUT, min_interval_secs: DEFAULT_MIN_INTERVAL_SECS }
+        AssistSettings {
+            key: None,
+            model: DEFAULT_MODEL.into(),
+            base_url: OFFICIAL_BASE_URL.into(),
+            fallbacks: false,
+            limits: DEFAULT_LIMITS,
+            max_output: DEFAULT_MAX_OUTPUT,
+            min_interval_secs: DEFAULT_MIN_INTERVAL_SECS,
+            attempt_timeout_secs: DEFAULT_ATTEMPT_TIMEOUT_SECS,
+            request_deadline_secs: DEFAULT_REQUEST_DEADLINE_SECS,
+        }
+    }
+}
+
+impl AssistSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        if !pricing::known(&self.model) {
+            return Err(format!("{}는 단가표에 없는 모델입니다. 비용을 셀 수 없어 시작하지 않습니다", self.model));
+        }
+        if self.fallbacks && !pricing::supports_fallbacks(&self.model) {
+            return Err(format!("{}는 서버 측 fallback을 지원하지 않습니다. fallbacks를 끄세요", self.model));
+        }
+        if self.attempt_timeout_secs < 5 {
+            return Err("시도 타임아웃은 5초 이상입니다".into());
+        }
+        if self.request_deadline_secs < self.attempt_timeout_secs || self.request_deadline_secs > MAX_REQUEST_DEADLINE_SECS {
+            return Err(format!("요청 마감은 시도 타임아웃 이상 {MAX_REQUEST_DEADLINE_SECS}초 이하입니다"));
+        }
+        Ok(())
     }
 }
 
@@ -67,139 +110,405 @@ pub struct ScriptAssistRequest {
     pub mode: ScriptAssistMode,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RefusalCode {
+    AiDisabled,
+    AiUpstreamPaused,
+    AiBusy,
+    AiInFlight,
+    AiTooSoon,
+    AiQuotaExceeded,
+    AiBudgetExhausted,
+    AiBlocked,
+}
+
+impl RefusalCode {
+    pub fn status(self) -> u16 {
+        match self {
+            RefusalCode::AiDisabled | RefusalCode::AiUpstreamPaused | RefusalCode::AiBusy | RefusalCode::AiBudgetExhausted => 503,
+            RefusalCode::AiInFlight => 409,
+            RefusalCode::AiTooSoon | RefusalCode::AiQuotaExceeded => 429,
+            RefusalCode::AiBlocked => 403,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AssistRefusal {
+    pub code: RefusalCode,
+    pub message: String,
+    pub retry_at: Option<String>,
+    pub scope: Option<QuotaScope>,
+    pub usage: Option<AssistUsage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "stage", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum AssistProgress {
+    Asking { attempt: u32 },
+    Checking { attempt: u32 },
+    Retrying { attempt: u32, errors: u32 },
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export)]
 pub enum ScriptAssistResponse {
     Done { source: String, attempts: u32, usage: AssistUsage },
     Failed { reason: String, attempts: u32, diagnostics: Vec<BacktestDiagnostic>, usage: AssistUsage },
-    Limited { reason: String, retry_at: String, usage: AssistUsage },
+    Limited { code: RefusalCode, reason: String, retry_at: Option<String>, usage: AssistUsage },
     Unavailable { reason: String },
+}
+
+#[derive(Debug, Clone)]
+pub enum AssistEvent {
+    Progress(AssistProgress),
+    Result(ScriptAssistResponse),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Availability {
+    Ready,
+    Disabled,
+    BudgetExhausted,
+    UpstreamPaused,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ScriptAssistStatus {
-    pub enabled: bool,
-    pub usage: AssistUsage,
+    pub availability: Availability,
+    pub usage: Option<AssistUsage>,
+    pub day_reset_at: String,
+    pub month_reset_at: String,
+    pub retry_at: Option<String>,
 }
+
+pub type AssistClock = Arc<dyn Fn() -> KstTime + Send + Sync>;
 
 pub struct AssistService {
     settings: AssistSettings,
     provider: Option<Arc<dyn Provider>>,
     system: String,
-    last_request: Mutex<HashMap<String, i64>>,
 }
 
 #[derive(Default)]
-pub struct AssistSlot(OnceLock<AssistService>);
+pub struct AssistSlot {
+    service: OnceLock<Arc<AssistService>>,
+    ledger: OnceLock<Arc<SqliteLedger>>,
+}
 
 impl AssistSlot {
     pub fn install(&self, service: AssistService) -> bool {
-        self.0.set(service).is_ok()
+        self.service.set(Arc::new(service)).is_ok()
     }
 
-    pub fn service(&self) -> &AssistService {
-        self.0.get_or_init(|| AssistService::new(AssistSettings::default()))
+    pub fn service(&self) -> &Arc<AssistService> {
+        self.service.get_or_init(|| Arc::new(AssistService::new(AssistSettings::default())))
+    }
+
+    pub fn ledger(&self, db: &AppDb) -> Arc<dyn AssistLedger> {
+        let settings = &self.service().settings;
+        let ledger: Arc<SqliteLedger> = self.ledger.get_or_init(|| Arc::new(SqliteLedger::new(db.clone(), settings.limits, settings.min_interval_secs))).clone();
+        ledger
     }
 }
 
-fn failure(error: sqlx::Error) -> ApiFailure {
-    ApiFailure::new(api::ApiErrorCode::Internal, format!("AI 사용량을 읽거나 적지 못했습니다: {error}"))
+fn failure(error: LedgerFailure) -> ApiFailure {
+    ApiFailure::new(api::ApiErrorCode::Internal, error.to_string())
 }
 
-fn retry_label(at: KstTime) -> String {
-    let tod = at.kst_time_of_day().secs();
-    format!("{} {:02}:{:02}", at.kst_date(), tod / 3600, tod / 60 % 60)
+pub fn iso(at: KstTime) -> String {
+    let seconds = at.kst_time_of_day().secs();
+    format!("{}T{:02}:{:02}:{:02}+09:00", at.kst_date(), seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+
+fn midnight(date: KstDate) -> KstTime {
+    KstTime::from_kst_civil(date, TimeOfDay::hms(0, 0, 0).unwrap_or_else(|| TimeOfDay::hms(0, 0, 1).unwrap_or_else(|| unreachable!("자정은 유효한 시각이다"))))
+}
+
+pub fn next_day_start(now: KstTime) -> KstTime {
+    midnight(now.kst_date().add_days(1))
+}
+
+pub fn next_month_start(now: KstTime) -> KstTime {
+    midnight(now.kst_date().first_of_next_month())
+}
+
+pub enum StartFailure {
+    Invalid(String),
+    Refused(AssistRefusal),
+    Ledger(LedgerFailure),
+}
+
+pub struct Started {
+    service: Arc<AssistService>,
+    ledger: Arc<dyn AssistLedger>,
+    key: QuotaKey,
+    request: ScriptAssistRequest,
+    clock: AssistClock,
+    deadline: KstTime,
+    first: Option<(ReservationId, Hold)>,
+}
+
+struct Attempt {
+    reply: Result<Reply, ProviderFailure>,
+    latency_ms: u32,
 }
 
 impl AssistService {
     pub fn new(settings: AssistSettings) -> AssistService {
-        let provider = settings.key.clone().map(|key| Arc::new(provider::Anthropic::new(&settings.base_url, key, settings.fallbacks)) as Arc<dyn Provider>);
+        let provider = settings
+            .key
+            .clone()
+            .map(|key| Arc::new(provider::Anthropic::new(&settings.base_url, key, settings.fallbacks, Duration::from_secs(settings.attempt_timeout_secs))) as Arc<dyn Provider>);
         AssistService::with_provider(settings, provider)
     }
 
     pub fn with_provider(settings: AssistSettings, provider: Option<Arc<dyn Provider>>) -> AssistService {
-        AssistService { settings, provider, system: prompt::system_prompt(), last_request: Mutex::new(HashMap::new()) }
+        AssistService { settings, provider, system: prompt::system_prompt() }
     }
 
     pub fn enabled(&self) -> bool {
         self.provider.is_some()
     }
 
-    pub async fn usage(&self, db: &AppDb, user: &str, now: KstTime) -> Result<AssistUsage, ApiFailure> {
-        let limits = usage::limits_for(db, user, self.settings.limits).await.map_err(failure)?;
-        let spent = usage::spent(db, user, now.kst_date()).await.map_err(failure)?;
-        Ok(AssistUsage { spent, limits })
+    pub fn settings(&self) -> &AssistSettings {
+        &self.settings
     }
 
-    fn claim_turn(&self, user: &str, now: KstTime) -> Option<KstTime> {
-        let mut last = self.last_request.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let earliest = last.get(user).map(|at| at + self.settings.min_interval_secs);
-        if let Some(earliest) = earliest.filter(|&at| at > now.unix()) {
-            return Some(KstTime::from_unix(earliest));
+    pub async fn status(&self, ledger: &dyn AssistLedger, key: &QuotaKey, now: KstTime, upstream_paused_until: Option<KstTime>) -> Result<ScriptAssistStatus, LedgerFailure> {
+        let (day_reset_at, month_reset_at) = (iso(next_day_start(now)), iso(next_month_start(now)));
+        if !self.enabled() {
+            return Ok(ScriptAssistStatus { availability: Availability::Disabled, usage: None, day_reset_at, month_reset_at, retry_at: None });
         }
-        last.insert(user.to_string(), now.unix());
-        None
+        let usage = Some(ledger.usage(key, now).await?);
+        let (availability, retry_at) = match (ledger.budget_state(now).await?, upstream_paused_until) {
+            (BudgetState::Exhausted { retry_at }, _) => (Availability::BudgetExhausted, Some(iso(retry_at))),
+            (BudgetState::Open, Some(until)) => (Availability::UpstreamPaused, Some(iso(until))),
+            (BudgetState::Open, None) => (Availability::Ready, None),
+        };
+        Ok(ScriptAssistStatus { availability, usage, day_reset_at, month_reset_at, retry_at })
     }
 
-    pub async fn assist(&self, db: &AppDb, user: &str, now: impl Fn() -> KstTime, request: &ScriptAssistRequest) -> Result<ScriptAssistResponse, ApiFailure> {
-        let Some(provider) = self.provider.as_ref() else {
-            return Ok(ScriptAssistResponse::Unavailable { reason: "AI 연결이 설정되지 않았습니다".into() });
+    async fn refusal(&self, ledger: &dyn AssistLedger, key: &QuotaKey, now: KstTime, refusal: &Refusal) -> Result<AssistRefusal, LedgerFailure> {
+        let (code, retry_at, scope) = match refusal {
+            Refusal::InFlight => (RefusalCode::AiInFlight, None, None),
+            Refusal::TooSoon { retry_at } => (RefusalCode::AiTooSoon, Some(*retry_at), None),
+            Refusal::Quota { scope, retry_at } => (RefusalCode::AiQuotaExceeded, Some(*retry_at), Some(*scope)),
+            Refusal::Budget { retry_at } => (RefusalCode::AiBudgetExhausted, Some(*retry_at), None),
+            Refusal::Blocked => (RefusalCode::AiBlocked, None, None),
         };
+        let usage = match code {
+            RefusalCode::AiQuotaExceeded | RefusalCode::AiBudgetExhausted | RefusalCode::AiTooSoon => Some(ledger.usage(key, now).await?),
+            _ => None,
+        };
+        let message = match (refusal, &usage) {
+            (Refusal::InFlight, _) => "이미 AI가 답을 쓰는 중입니다. 끝난 뒤 다시 물어 주세요".to_string(),
+            (Refusal::TooSoon { .. }, _) => format!("AI 요청은 {}초에 한 번입니다", self.settings.min_interval_secs),
+            (Refusal::Quota { scope, .. }, Some(usage)) => match scope {
+                QuotaScope::DayCalls => format!("오늘 AI 요청 {}회를 다 썼습니다", usage.limits.day_calls),
+                QuotaScope::DayTokens => format!("오늘 AI 토큰 {}개를 다 썼습니다", usage.limits.day_tokens),
+                QuotaScope::MonthCalls => format!("이번 달 AI 요청 {}회를 다 썼습니다", usage.limits.month_calls),
+                QuotaScope::MonthTokens => format!("이번 달 AI 토큰 {}개를 다 썼습니다", usage.limits.month_tokens),
+            },
+            (Refusal::Quota { .. }, None) => "AI 사용 한도를 다 썼습니다".to_string(),
+            (Refusal::Budget { .. }, _) => "오늘 AI 보조 예산이 다 찼습니다. 내 사용량은 줄지 않았습니다".to_string(),
+            (Refusal::Blocked, _) => "이 계정은 AI 보조를 쓸 수 없습니다".to_string(),
+        };
+        Ok(AssistRefusal { code, message, retry_at: retry_at.map(iso), scope, usage })
+    }
+
+    fn hold_for(&self, current: Option<&str>, sentence: &str, failed: Option<&(String, Vec<String>)>) -> (Hold, serde_json::Value) {
+        let turn = prompt::Turn { current, sentence, failed: failed.map(|(source, errors)| prompt::Failed { source, errors }) };
+        let body = prompt::request_body(&self.settings.model, self.settings.max_output, self.settings.fallbacks, &self.system, &turn);
+        let (tokens, micros) = pricing::hold_for(prompt::user_message(&turn).len(), self.settings.max_output, &self.settings.model, self.settings.fallbacks);
+        (Hold { tokens, micros }, body)
+    }
+
+    pub async fn start(self: &Arc<Self>, ledger: Arc<dyn AssistLedger>, key: QuotaKey, request: ScriptAssistRequest, clock: AssistClock) -> Result<Started, StartFailure> {
+        let now = clock();
+        if !self.enabled() {
+            return Err(StartFailure::Refused(AssistRefusal { code: RefusalCode::AiDisabled, message: "AI 보조가 꺼져 있습니다".into(), retry_at: None, scope: None, usage: None }));
+        }
         let sentence = request.sentence.trim();
         if sentence.is_empty() {
-            return Err(ApiFailure::bad_request("AI에게 보낼 말이 비었습니다"));
+            return Err(StartFailure::Invalid("AI에게 보낼 말이 비었습니다".into()));
         }
         if sentence.chars().count() > SENTENCE_LIMIT {
-            return Err(ApiFailure::bad_request(format!("AI에게 보낼 말은 {SENTENCE_LIMIT}자까지입니다")));
+            return Err(StartFailure::Invalid(format!("AI에게 보낼 말은 {SENTENCE_LIMIT}자까지입니다")));
         }
         if request.source.len() > SOURCE_LIMIT {
-            return Err(ApiFailure::bad_request("코드가 64KB를 넘습니다"));
+            return Err(StartFailure::Invalid("코드가 64KB를 넘습니다".into()));
         }
-        if let Some(until) = self.claim_turn(user, now()) {
-            let usage = self.usage(db, user, now()).await?;
-            return Ok(ScriptAssistResponse::Limited { reason: format!("AI 요청은 {}초에 한 번입니다", self.settings.min_interval_secs), retry_at: retry_label(until), usage });
+        let ledger_failure = StartFailure::Ledger;
+        if let BudgetState::Exhausted { retry_at } = ledger.budget_state(now).await.map_err(ledger_failure)? {
+            let refusal = self.refusal(ledger.as_ref(), &key, now, &Refusal::Budget { retry_at }).await.map_err(StartFailure::Ledger)?;
+            return Err(StartFailure::Refused(refusal));
         }
+        let current = (request.mode == ScriptAssistMode::Edit).then_some(request.source.as_str());
+        let (hold, _) = self.hold_for(current, sentence, None);
+        match ledger.reserve(&key, hold, now).await.map_err(StartFailure::Ledger)? {
+            Admission::Held { reservation, .. } => {
+                let deadline = now.plus_secs(i64::try_from(self.settings.request_deadline_secs).unwrap_or(i64::MAX));
+                Ok(Started { service: self.clone(), ledger, key, request, clock, deadline, first: Some((reservation, hold)) })
+            }
+            Admission::Refused(refusal) => {
+                let refusal = self.refusal(ledger.as_ref(), &key, now, &refusal).await.map_err(StartFailure::Ledger)?;
+                Err(StartFailure::Refused(refusal))
+            }
+        }
+    }
+}
+
+fn spend_of(model: &str, attempt: u32, outcome: AttemptOutcome, result: &Attempt) -> Spend {
+    let attempt_no = u8::try_from(attempt).unwrap_or(3);
+    match &result.reply {
+        Ok(reply) => {
+            let model = reply.model.clone().unwrap_or_else(|| model.to_owned());
+            let micros = pricing::cost_micros(&model, reply.tokens);
+            Spend { model, charge: Charge::Actual { tokens: reply.tokens, micros }, outcome, attempt: attempt_no, latency_ms: result.latency_ms, upstream_status: Some(200) }
+        }
+        Err(ProviderFailure::TimedOut) => Spend { model: model.to_owned(), charge: Charge::AsHeld, outcome: AttemptOutcome::Timeout, attempt: attempt_no, latency_ms: result.latency_ms, upstream_status: None },
+        Err(error) => {
+            let outcome = if outcome == AttemptOutcome::Cancelled { outcome } else { AttemptOutcome::UpstreamError };
+            Spend { model: model.to_owned(), charge: Charge::Actual { tokens: TokenUse::default(), micros: 0 }, outcome, attempt: attempt_no, latency_ms: result.latency_ms, upstream_status: error.upstream_status() }
+        }
+    }
+}
+
+impl Started {
+    fn now(&self) -> KstTime {
+        (self.clock)()
+    }
+
+    fn say(events: &mpsc::Sender<AssistEvent>, progress: AssistProgress) {
+        let _ = events.try_send(AssistEvent::Progress(progress));
+    }
+
+    async fn finish(&self, events: &mpsc::Sender<AssistEvent>, response: ScriptAssistResponse) -> ScriptAssistResponse {
+        let _ = events.send(AssistEvent::Result(response.clone())).await;
+        response
+    }
+
+    async fn usage(&self) -> Result<AssistUsage, LedgerFailure> {
+        self.ledger.usage(&self.key, self.now()).await
+    }
+
+    async fn failed(&self, events: &mpsc::Sender<AssistEvent>, reason: String, attempts: u32, last: &Option<(String, Vec<String>)>) -> ScriptAssistResponse {
+        let diagnostics = last.as_ref().and_then(|(source, _)| script::compile(source).err()).map(|d| d.iter().map(diagnostic).collect()).unwrap_or_default();
+        let response = match self.usage().await {
+            Ok(usage) => ScriptAssistResponse::Failed { reason, attempts, diagnostics, usage },
+            Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+        };
+        self.finish(events, response).await
+    }
+
+    pub async fn run(mut self, events: mpsc::Sender<AssistEvent>) -> ScriptAssistResponse {
+        let service = self.service.clone();
+        let settings = &service.settings;
+        let Some(provider) = service.provider.clone() else {
+            return self.finish(&events, ScriptAssistResponse::Unavailable { reason: "AI 연결이 설정되지 않았습니다".into() }).await;
+        };
+        let request = self.request.clone();
+        let sentence = request.sentence.trim();
         let current = (request.mode == ScriptAssistMode::Edit).then_some(request.source.as_str());
         let mut failed: Option<(String, Vec<String>)> = None;
         for attempt in 1..=ATTEMPTS {
-            let usage = self.usage(db, user, now()).await?;
-            if let Some(blocked) = usage::blocked(usage.spent, usage.limits, now()) {
-                if attempt == 1 {
-                    return Ok(ScriptAssistResponse::Limited { reason: blocked.reason, retry_at: retry_label(blocked.until), usage });
+            let (reservation, body) = match self.first.take() {
+                Some((reservation, _)) => (reservation, service.hold_for(current, sentence, None).1),
+                None => {
+                    let remaining = self.deadline.unix() - self.now().unix();
+                    if remaining < i64::try_from(settings.attempt_timeout_secs).unwrap_or(i64::MAX) {
+                        return self.failed(&events, "시간 안에 고치지 못해 적용하지 않았습니다".into(), attempt - 1, &failed).await;
+                    }
+                    if events.is_closed() {
+                        return ScriptAssistResponse::Unavailable { reason: "취소했습니다".into() };
+                    }
+                    let (hold, body) = service.hold_for(current, sentence, failed.as_ref());
+                    match self.ledger.reserve(&self.key, hold, self.now()).await {
+                        Ok(Admission::Held { reservation, .. }) => (reservation, body),
+                        Ok(Admission::Refused(refusal)) => {
+                            let response = match service.refusal(self.ledger.as_ref(), &self.key, self.now(), &refusal).await {
+                                Ok(AssistRefusal { code, message, retry_at, usage: Some(usage), .. }) => {
+                                    ScriptAssistResponse::Limited { code, reason: format!("{message}. 다시 묻지 못해 코드를 바꾸지 않았습니다"), retry_at, usage }
+                                }
+                                Ok(AssistRefusal { message, .. }) => ScriptAssistResponse::Unavailable { reason: message },
+                                Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+                            };
+                            return self.finish(&events, response).await;
+                        }
+                        Err(error) => return self.finish(&events, ScriptAssistResponse::Unavailable { reason: error.to_string() }).await,
+                    }
                 }
-                return self.failed(db, user, &now, format!("{}. 다시 묻지 못해 코드를 바꾸지 않았습니다", blocked.reason), attempt - 1, &failed).await;
+            };
+            Self::say(&events, match &failed {
+                Some((_, errors)) => AssistProgress::Retrying { attempt, errors: u32::try_from(errors.len()).unwrap_or(u32::MAX) },
+                None => AssistProgress::Asking { attempt },
+            });
+            let started = Instant::now();
+            let reply = provider.ask(&body).await;
+            let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+            let attempt_result = Attempt { reply, latency_ms };
+            if events.is_closed() {
+                self.settle(reservation, spend_of(&settings.model, attempt, AttemptOutcome::Cancelled, &attempt_result)).await;
+                return ScriptAssistResponse::Unavailable { reason: "취소했습니다".into() };
             }
-            let turn = prompt::Turn { current, sentence, failed: failed.as_ref().map(|(source, errors)| prompt::Failed { source, errors }) };
-            let body = prompt::request_body(&self.settings.model, self.settings.max_output, self.settings.fallbacks, &self.system, &turn);
-            let reply = match provider.ask(&body).await {
+            Self::say(&events, AssistProgress::Checking { attempt });
+            let reply = match &attempt_result.reply {
                 Ok(reply) => reply,
                 Err(error) => {
                     tracing::warn!(attempt, failure = ?error, "AI 요청 실패");
-                    return Ok(ScriptAssistResponse::Unavailable { reason: error.reason() });
+                    self.settle(reservation, spend_of(&settings.model, attempt, AttemptOutcome::UpstreamError, &attempt_result)).await;
+                    return self.finish(&events, ScriptAssistResponse::Unavailable { reason: error.reason() }).await;
                 }
             };
-            usage::record(db, user, now().kst_date(), reply.tokens).await.map_err(failure)?;
-            tracing::info!(attempt, input_tokens = reply.tokens.input, output_tokens = reply.tokens.output, "AI 요청");
-            let source = match reply.answer {
-                Answer::Code(source) => source,
-                Answer::Refused => return self.failed(db, user, &now, "AI가 이 요청에는 답하지 않았습니다".into(), attempt, &None).await,
-                Answer::Cut => return self.failed(db, user, &now, "AI의 답이 출력 한도에서 잘렸습니다".into(), attempt, &None).await,
-                Answer::Unreadable => return self.failed(db, user, &now, "AI의 답에서 코드를 찾지 못했습니다".into(), attempt, &None).await,
+            let (outcome, produced) = match &reply.answer {
+                Answer::Code(source) => match script::compile(source) {
+                    Ok(_) => (AttemptOutcome::Compiled, Some(Ok(source.clone()))),
+                    Err(diagnostics) => (AttemptOutcome::CompileFailed, Some(Err((source.clone(), diagnostics.iter().map(ToString::to_string).collect::<Vec<_>>())))),
+                },
+                Answer::Refused => (AttemptOutcome::Refused, None),
+                Answer::Cut => (AttemptOutcome::Cut, None),
+                Answer::Unreadable => (AttemptOutcome::Unreadable, None),
             };
-            match script::compile(&source) {
-                Ok(_) => return Ok(ScriptAssistResponse::Done { source, attempts: attempt, usage: self.usage(db, user, now()).await? }),
-                Err(diagnostics) => failed = Some((source, diagnostics.iter().map(ToString::to_string).collect())),
+            let spend = spend_of(&settings.model, attempt, outcome, &attempt_result);
+            tracing::info!(attempt, model = %spend.model, outcome = ?outcome, input = reply.tokens.input, cache_read = reply.tokens.cache_read, cache_write = reply.tokens.cache_write, output = reply.tokens.output, latency_ms, "AI 요청");
+            self.settle(reservation, spend).await;
+            match produced {
+                Some(Ok(source)) => {
+                    let response = match self.usage().await {
+                        Ok(usage) => ScriptAssistResponse::Done { source, attempts: attempt, usage },
+                        Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+                    };
+                    return self.finish(&events, response).await;
+                }
+                Some(Err(errors)) => failed = Some(errors),
+                None => {
+                    let reason = match outcome {
+                        AttemptOutcome::Refused => "AI가 이 요청에는 답하지 않았습니다",
+                        AttemptOutcome::Cut => "AI의 답이 출력 한도에서 잘렸습니다",
+                        _ => "AI의 답에서 코드를 찾지 못했습니다",
+                    };
+                    return self.failed(&events, reason.into(), attempt, &None).await;
+                }
             }
         }
-        self.failed(db, user, &now, format!("AI가 {ATTEMPTS}번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다"), ATTEMPTS, &failed).await
+        self.failed(&events, format!("AI가 {ATTEMPTS}번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다"), ATTEMPTS, &failed).await
     }
 
-    async fn failed(&self, db: &AppDb, user: &str, now: &impl Fn() -> KstTime, reason: String, attempts: u32, last: &Option<(String, Vec<String>)>) -> Result<ScriptAssistResponse, ApiFailure> {
-        let diagnostics = last.as_ref().and_then(|(source, _)| script::compile(source).err()).map(|d| d.iter().map(diagnostic).collect()).unwrap_or_default();
-        Ok(ScriptAssistResponse::Failed { reason, attempts, diagnostics, usage: self.usage(db, user, now()).await? })
+    async fn settle(&self, reservation: ReservationId, spend: Spend) {
+        if let Err(error) = self.ledger.settle(reservation, spend, self.now()).await {
+            tracing::error!(%error, "AI 사용량을 정산하지 못했습니다");
+        }
     }
 }
 
@@ -218,15 +527,21 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn status(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>) -> Result<Json<ScriptAssistStatus>, ApiFailure> {
     let user = user_of(public, principal)?;
     let service = st.assist.service();
-    let usage = service.usage(&st.db, &user, st.clock.now()).await?;
-    Ok(Json(ScriptAssistStatus { enabled: service.enabled(), usage }))
+    let ledger = st.assist.ledger(&st.db);
+    Ok(Json(service.status(ledger.as_ref(), &QuotaKey::new(user), st.clock.now(), None).await.map_err(failure)?))
 }
 
-async fn assist(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<ScriptAssistResponse>, ApiFailure> {
+async fn assist(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
     let user = user_of(public, principal)?;
     let request: ScriptAssistRequest = read_json(body, BODY_LIMIT, "AI 요청 본문").await?;
     let clock = st.clock.clone();
-    Ok(Json(st.assist.service().assist(&st.db, &user, move || clock.now(), &request).await?))
+    let now: AssistClock = Arc::new(move || clock.now());
+    match st.assist.service().start(st.assist.ledger(&st.db), QuotaKey::new(user), request, now).await {
+        Ok(started) => Ok(stream::event_stream(started)),
+        Err(StartFailure::Invalid(message)) => Err(ApiFailure::bad_request(message)),
+        Err(StartFailure::Refused(refusal)) => Ok(stream::refusal_response(&refusal)),
+        Err(StartFailure::Ledger(error)) => Err(failure(error)),
+    }
 }
 
 #[cfg(test)]
