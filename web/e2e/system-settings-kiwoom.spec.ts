@@ -38,7 +38,7 @@ const singleKey = (link: KiwoomLinkStatus) => keyListOf(keyEntry("k1", "키 1", 
 const twoKeys = () => keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { market: true }), keyEntry("k2", "보조", { ...CONNECTED_KIWOOM, appKeyTail: "5678" }));
 
 async function openSystemSettings(page: Page) {
-  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "시스템 설정");
+  if ((page.viewportSize()?.width ?? 1440) < 768) await openPhoneMoreItem(page, "증권사 · 계좌");
   else await openFromAvatar(page);
 }
 

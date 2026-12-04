@@ -53,3 +53,7 @@
 .acct-confirm-actions { display: flex; justify-content: flex-end; gap: var(--size-8); }
 
 @media (width < 52rem) { .desktop-topbar .acct-menu-anchor { margin-inline-start: 0; } }
+
+.acct-sheet-part { padding: var(--size-8) var(--size-12); border-bottom: 1px solid var(--line); }
+.acct-body[data-sheet] .acct-item, .acct-body[data-sheet] .acct-theme-item, .acct-body[data-sheet] .acct-link, .acct-body[data-sheet] .acct-key-action, .acct-body[data-sheet] .acct-confirm .btn, .acct-body[data-sheet] .acct-confirm .btn-danger { min-height: var(--touch-min); }
+.acct-body[data-sheet] .acct-link { min-width: var(--touch-min); }

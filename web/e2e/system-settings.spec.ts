@@ -176,8 +176,9 @@ test.describe("360px 폭", () => {
   test("목록 → 내용 → 목록이 되고 초점이 돌아오며 가로 스크롤이 없다", async ({ page }) => {
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
-    await openPhoneMoreItem(page, "시스템 설정");
+    await openPhoneMoreItem(page, "일반 · 화면 설정");
     await expect(dialog(page)).toBeVisible();
+    await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
     await expect(dialog(page).getByRole("tabpanel")).toHaveCount(0);
     await expect(menu(page, "일반")).toBeVisible();
     expect((await menu(page, "일반").boundingBox())!.height).toBe(48);

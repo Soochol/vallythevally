@@ -15,7 +15,7 @@ import { DisplayNameField } from "./DisplayNameField";
 import type { AccountMenuView } from "./accountMenuView";
 import "./account-menu.css";
 
-const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)';
+const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-body[data-sheet] button:not(:disabled)';
 
 const STORAGE_TEXT = { browser_vault: "키는 이 브라우저 금고에 보관됩니다", keychain: "키는 이 PC 키체인에 보관됩니다" } as const;
 
@@ -41,9 +41,10 @@ interface Props {
   onDone(): void;
   panel?: RefObject<HTMLElement | null>;
   showReplay?: boolean;
+  sheet?: boolean;
 }
 
-export function AccountMenuBody({ view, onDone, panel, showReplay = true }: Props) {
+export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet = false }: Props) {
   const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
   const publicMode = usePublicMode();
   const command = useCommand();
@@ -51,6 +52,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true }: Prop
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const cancelLogout = useRef<HTMLButtonElement>(null);
   const { head, key, items } = view;
+  const itemRole = sheet ? undefined : "menuitem";
 
   const run = (action: () => void) => { onDone(); action(); };
 
@@ -83,7 +85,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true }: Prop
   };
 
   return (
-    <div className="acct-body" onKeyDown={onKeyDown}>
+    <div className="acct-body" data-sheet={sheet ? "" : undefined} onKeyDown={onKeyDown}>
       <div className="acct-head">
         <AccountAvatar mark={view.trigger.mark} size={40} badge />
         <div className="acct-head-text">
@@ -91,7 +93,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true }: Prop
           <span>{head.sub}</span>
         </div>
         {head.canRename && !renaming && (
-          <button type="button" role="menuitem" className="acct-link" onClick={() => setRenaming(true)}>
+          <button type="button" role={itemRole} className="acct-link" onClick={() => setRenaming(true)}>
             {view.trigger.mark.kind === "initials" ? "이름 바꾸기" : "이름 정하기"}
           </button>
         )}
@@ -105,41 +107,43 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true }: Prop
         <p>{key.detail}</p>
         <p className="acct-key-storage">{STORAGE_TEXT[key.storage]}</p>
         {key.action !== null && (
-          <button type="button" role="menuitem" className="btn acct-key-action" onClick={startKeyAction}>
+          <button type="button" role={itemRole} className="btn acct-key-action" onClick={startKeyAction}>
             {key.action === "start_wizard" ? "키 등록 시작" : "고치기"}
           </button>
         )}
       </section>
       <div className="acct-items">
         {items.map((item) => (
-          <button key={item.id} type="button" role="menuitem" className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
+          <button key={item.id} type="button" role={itemRole} className="acct-item" onClick={() => run(() => openSystemSettings(item.menu))}>
             <span>{item.label}</span>
-            {item.hint && <kbd>{item.hint}</kbd>}
+            {!sheet && item.hint && <kbd>{item.hint}</kbd>}
           </button>
         ))}
       </div>
       <div role="group" aria-label="화면 색" className="acct-theme">
         {THEMES.map(({ mode: value, label, Glyph }) => (
-          <button key={value} type="button" role="menuitemradio" aria-checked={mode === value} className="acct-theme-item" onClick={() => chooseThemeMode(value)}>
+          <button key={value} type="button" role={sheet ? undefined : "menuitemradio"} aria-checked={sheet ? undefined : mode === value} aria-pressed={sheet ? mode === value : undefined} className="acct-theme-item" onClick={() => chooseThemeMode(value)}>
             <Glyph size={14} />
             <span>{label}</span>
           </button>
         ))}
       </div>
       <div className="acct-items">
-        <button type="button" role="menuitem" className="acct-item" aria-haspopup="dialog" onClick={() => run(() => useSelectionStore.getState().openHotkeySheet())}>
-          <span className="acct-item-label"><KeyboardIcon size={14} />단축키</span>
-          <kbd>?</kbd>
-        </button>
+        {!sheet && (
+          <button type="button" role={itemRole} className="acct-item" aria-haspopup="dialog" onClick={() => run(() => useSelectionStore.getState().openHotkeySheet())}>
+            <span className="acct-item-label"><KeyboardIcon size={14} />단축키</span>
+            <kbd>?</kbd>
+          </button>
+        )}
         {showReplay && (
-          <button type="button" role="menuitem" className="acct-item" onClick={() => run(() => useCoachStore.getState().startReplay())}>
+          <button type="button" role={itemRole} className="acct-item" onClick={() => run(() => useCoachStore.getState().startReplay())}>
             <span>화면 안내 다시 보기</span>
           </button>
         )}
       </div>
       {view.canLogout && (
         <div className="acct-items acct-items-last">
-          <button type="button" role="menuitem" className="acct-item acct-logout" onClick={() => setConfirmingLogout(true)}>
+          <button type="button" role={itemRole} className="acct-item acct-logout" onClick={() => setConfirmingLogout(true)}>
             <span>로그아웃</span>
           </button>
         </div>

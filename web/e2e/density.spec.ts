@@ -298,8 +298,7 @@ test.describe("360px 모바일 폭", () => {
     seed(scenario);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await openPhoneMoreItem(page, "시스템 설정");
-    await dialog(page).getByRole("tab", { name: /^일반/ }).click();
+    await openPhoneMoreItem(page, "일반 · 화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();
     await setDensity(page, "max");
