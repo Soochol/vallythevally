@@ -88,6 +88,10 @@ impl Screener {
         self.writer.claim(self.store.path())
     }
 
+    pub fn writer_held_elsewhere(&self) -> Option<WriterError> {
+        writer_held_elsewhere(self.store.path())
+    }
+
     pub fn hold_writer(&self, lock: InstanceLock) {
         self.writer.adopt(lock);
     }

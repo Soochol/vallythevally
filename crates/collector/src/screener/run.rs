@@ -30,6 +30,7 @@ use crate::fs_util::write_atomically;
 const RUNTIME_STOP_LIMIT: Duration = Duration::from_secs(5);
 const CONTROL_CHANNEL_CAP: usize = 32;
 const PROGRESS_CHANNEL_CAP: usize = 64;
+const PROGRESS_STATUS_WRITE_INTERVAL: Duration = Duration::from_secs(1);
 
 pub struct DaemonRuntime {
     pub config: RunConfig,
@@ -320,6 +321,8 @@ impl Daemon {
             Err(error) => {
                 if done.origin == UpdateOrigin::AutoRefetch {
                     self.watch.record_failure(now);
+                } else {
+                    self.schedule.record_closing_failed(now);
                 }
                 if let Some(unreachable) = self.feed.last_unreachable() {
                     self.state = DaemonRunState::FeedUnavailable { error: unreachable };
@@ -377,10 +380,10 @@ impl Daemon {
                 }
             }
             ScheduleAction::None => {
-                if let Some(loaded) = snapshot.as_deref()
+                if let Some(loaded) = snapshot.clone()
                     && !loaded.body.closing
                 {
-                    match self.watch.observe(&self.store, loaded, now) {
+                    match self.watch.observe(self.store.clone(), loaded, now).await {
                         Ok(WatchOutcome::StartRefetch { count }) => {
                             tracing::info!(count, "장중 스냅샷에서 수정주가를 감지해 자동 재조회를 시작합니다");
                             self.spawn_job(UpdateKind::RefetchOnly, UpdateOrigin::AutoRefetch, count as u32);
@@ -396,7 +399,8 @@ impl Daemon {
 
     async fn send_pending_alerts(&mut self) {
         let status = self.snapshot_status();
-        let alerts = self.alerts.observe(&status, self.last_export_error.as_deref(), self.clock.now());
+        let calendar_paths = server::shared_data::CollectorPaths::shared_only(self.config.shared_dir.clone());
+        let alerts = self.alerts.observe(&status, self.last_export_error.as_deref(), self.clock.now(), |day| server::calendar::is_trading_day(&calendar_paths, day));
         let Some(telegram) = &self.config.telegram else {
             return;
         };
@@ -470,6 +474,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
     let (done_tx, mut done_rx) = mpsc::channel::<JobDone>(4);
     let feed = Arc::new(QuerySocketFeed::new(config.query_socket.clone(), config.shared_dir.clone()));
 
+    let alerts = AlertState::recorded_in(config.state_folder.join("screener-missed-day"));
     let mut daemon = Daemon {
         config,
         store,
@@ -477,7 +482,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
         clock,
         schedule: ScheduleState::default(),
         watch: AdjustmentWatch::default(),
-        alerts: AlertState::default(),
+        alerts,
         state: DaemonRunState::Idle,
         last_day: None,
         need_day: None,
@@ -506,6 +511,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
     heartbeat_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     heartbeat_tick.tick().await;
 
+    let mut last_progress_write: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = stop.changed() => {
@@ -522,6 +528,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
                     && active.id == progress.id
                     && let DaemonRunState::Updating { full, origin, .. } = daemon.state
                 {
+                    let phase_changed = !matches!(previous_phase(&daemon.state), Some(phase) if phase == progress.phase);
                     daemon.state = DaemonRunState::Updating {
                         phase: progress.phase,
                         done: progress.done,
@@ -529,7 +536,10 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
                         full,
                         origin,
                     };
-                    daemon.write_status_file();
+                    if phase_changed || progress.done >= progress.total || last_progress_write.is_none_or(|at| at.elapsed() >= PROGRESS_STATUS_WRITE_INTERVAL) {
+                        last_progress_write = Some(Instant::now());
+                        daemon.write_status_file();
+                    }
                 }
             }
             Some(done) = done_rx.recv() => {
@@ -548,6 +558,13 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
     socket_task.abort();
     tracing::info!("스크리너 수집 프로세스를 끝냅니다");
     ExitCode::SUCCESS
+}
+
+fn previous_phase(state: &DaemonRunState) -> Option<UpdatePhase> {
+    match state {
+        DaemonRunState::Updating { phase, .. } => Some(*phase),
+        _ => None,
+    }
 }
 
 async fn open_store(path: &Path, duckdb_threads: usize) -> Result<Store, server::screener::store::StoreError> {

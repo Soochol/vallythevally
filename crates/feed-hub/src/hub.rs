@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use contract::SymbolCode;
 pub use contract::feed::is_supported_stream;
-use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, StreamKey, SymbolId};
+use contract::feed::{FeedChannel, FeedClientMessage, FeedCloseReason, FeedRejectReason, FeedServerMessage, FeedVenue, Sequence, SourceState, StreamKey, SymbolId};
 use contract::ingest::{DemandKey, IngestEvent};
 
 use crate::outbox::{Outbound, Outbox};
@@ -67,6 +67,7 @@ pub struct Hub {
     config: HubConfig,
     registry: Registry,
     streams: HashMap<StreamKey, Stream>,
+    whale_sources: HashMap<StreamKey, SourceState>,
     conns: HashMap<ConnId, Conn>,
     demand: BTreeSet<DemandKey>,
     demand_changed: bool,
@@ -79,7 +80,7 @@ fn text(message: &FeedServerMessage) -> Outbound {
 
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
-        Hub { config, registry: Registry::default(), streams: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false, streams_made: 0 }
+        Hub { config, registry: Registry::default(), streams: HashMap::new(), whale_sources: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false, streams_made: 0 }
     }
 
     pub fn connections(&self) -> usize {
@@ -140,6 +141,9 @@ impl Hub {
                     stream.watch();
                 }
                 conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
+                if let Some(state) = self.whale_sources.get(&key) {
+                    conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
+                }
                 self.demand_changed = true;
             }
             FeedClientMessage::Unsubscribe { channel, venue, symbol } => {
@@ -166,6 +170,9 @@ impl Hub {
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
+                if key.channel == FeedChannel::Whales {
+                    self.whale_sources.insert(key, state);
+                }
                 let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {
                     conn.outbox.push(message.clone());

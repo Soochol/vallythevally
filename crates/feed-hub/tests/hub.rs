@@ -294,6 +294,28 @@ fn source_gaps_reach_only_subscribers_of_that_stream() {
 }
 
 #[test]
+fn a_whale_subscriber_joining_after_an_interruption_is_told_the_last_source_state_right_after_subscribed() {
+    let mut hub = Hub::new(HubConfig { whales_enabled: true, ..config() });
+    let demand = DemandKey { symbol: code(WHALE_STREAM_SYMBOL), channel: FeedChannel::Whales, venue: FeedVenue::Combined };
+    hub.ingest(IngestEvent::Source { key: demand.clone(), state: SourceState::Interrupted });
+    let late = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    let replies = drain(&late);
+    assert!(matches!(&replies[0], Seen::Control(FeedServerMessage::Subscribed { .. })));
+    assert_eq!(replies[1], Seen::Control(FeedServerMessage::Source { symbol_id: SymbolId(0), channel: FeedChannel::Whales, venue: FeedVenue::Combined, state: SourceState::Interrupted }));
+
+    hub.ingest(IngestEvent::Source { key: demand, state: SourceState::Restored });
+    let reconnected = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Whales, WHALE_STREAM_SYMBOL, None));
+    let replies = drain(&reconnected);
+    assert_eq!(replies[1], Seen::Control(FeedServerMessage::Source { symbol_id: SymbolId(0), channel: FeedChannel::Whales, venue: FeedVenue::Combined, state: SourceState::Restored }));
+
+    let trades_only = connected(&mut hub, 3);
+    hub.client_message(ConnId(3), subscribe(FeedChannel::Trades, "005930", None));
+    assert_eq!(drain(&trades_only).len(), 1);
+}
+
+#[test]
 fn refused_or_unknown_symbols_do_not_grow_the_hub() {
     let mut hub = Hub::new(HubConfig { max_subscriptions: 1, ..config() });
     let outbox = connected(&mut hub, 1);

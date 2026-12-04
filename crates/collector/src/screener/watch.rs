@@ -56,7 +56,19 @@ impl AdjustmentWatch {
         Ok(fresh)
     }
 
-    pub fn observe(&mut self, store: &Store, loaded: &Loaded<SnapshotBody>, now: KstTime) -> Result<WatchOutcome, StoreError> {
+    pub async fn observe(&mut self, store: Arc<Store>, loaded: Arc<Loaded<SnapshotBody>>, now: KstTime) -> Result<WatchOutcome, StoreError> {
+        let mut watch = std::mem::take(self);
+        let (watch, outcome) = tokio::task::spawn_blocking(move || {
+            let outcome = watch.observe_now(&store, &loaded, now);
+            (watch, outcome)
+        })
+        .await
+        .map_err(|error| StoreError(error.to_string()))?;
+        *self = watch;
+        outcome
+    }
+
+    pub fn observe_now(&mut self, store: &Store, loaded: &Loaded<SnapshotBody>, now: KstTime) -> Result<WatchOutcome, StoreError> {
         let sig = (loaded.header.as_of, loaded.header.written_at);
         if self.seen_snapshot == Some(sig) {
             return Ok(WatchOutcome::None);
@@ -185,17 +197,17 @@ mod tests {
         let mut watch = AdjustmentWatch::default();
 
         let t0 = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 0, 0).unwrap());
-        assert_eq!(watch.observe(&store, &split_snapshot(d2, 1, 1), t0).unwrap(), WatchOutcome::StartRefetch { count: 1 });
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 1), t0).unwrap(), WatchOutcome::StartRefetch { count: 1 });
         assert_eq!(store.refetch_summary().unwrap().pending_codes.len(), 1);
 
         let t_cool = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 0, 30).unwrap());
-        assert_eq!(watch.observe(&store, &split_snapshot(d2, 1, 2), t_cool).unwrap(), WatchOutcome::Deferred);
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 2), t_cool).unwrap(), WatchOutcome::Deferred);
 
         for attempt in 0..AUTO_REFETCH_MAX_DAILY_RETRIES {
             watch.record_failure(KstTime::from_kst_civil(d2, TimeOfDay::hms(10, attempt + 1, 0).unwrap()));
         }
         let t_later = KstTime::from_kst_civil(d2, TimeOfDay::hms(14, 0, 0).unwrap());
-        assert_eq!(watch.observe(&store, &split_snapshot(d2, 1, 3), t_later).unwrap(), WatchOutcome::Deferred);
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 3), t_later).unwrap(), WatchOutcome::Deferred);
     }
 
     #[test]
@@ -207,7 +219,7 @@ mod tests {
         let store = seeded_store(dir.path(), over, d1);
         let mut watch = AdjustmentWatch::default();
         let now = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 0, 0).unwrap());
-        assert_eq!(watch.observe(&store, &split_snapshot(d2, over, 1), now).unwrap(), WatchOutcome::SkippedTooMany { count: over });
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, over, 1), now).unwrap(), WatchOutcome::SkippedTooMany { count: over });
         assert!(store.refetch_summary().unwrap().pending_codes.is_empty());
     }
 }

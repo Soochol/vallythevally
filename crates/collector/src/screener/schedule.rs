@@ -9,6 +9,7 @@ pub const MORNING_CHECK_AT: TimeOfDay = match TimeOfDay::hms(7, 50, 0) {
     Some(t) => t,
     None => unreachable!(),
 };
+pub const CLOSING_RETRY_BACKOFF_SECS: i64 = 10 * 60;
 pub const LATE_TARGET_DEADLINE_AT: TimeOfDay = match TimeOfDay::hms(21, 0, 0) {
     Some(t) => t,
     None => unreachable!(),
@@ -26,6 +27,7 @@ pub enum ScheduleAction {
 pub struct ScheduleState {
     pub paused: bool,
     last_closing_day: Option<KstDate>,
+    closing_retry_not_before: Option<KstTime>,
     last_morning_day: Option<KstDate>,
     last_micro_stamp: Option<u64>,
 }
@@ -37,6 +39,11 @@ impl ScheduleState {
 
     pub fn record_closing_done(&mut self, day: KstDate) {
         self.last_closing_day = Some(day);
+    }
+
+    pub fn record_closing_failed(&mut self, now: KstTime) {
+        self.last_closing_day = None;
+        self.closing_retry_not_before = Some(now.plus_secs(CLOSING_RETRY_BACKOFF_SECS));
     }
 
     pub fn decide(
@@ -55,6 +62,7 @@ impl ScheduleState {
             && let Some(obs_day) = KstDate::parse_yyyymmdd(&loaded.header.observation_date)
             && stored_last_day.is_none_or(|last| last < obs_day)
             && self.last_closing_day != Some(obs_day)
+            && self.closing_retry_not_before.is_none_or(|not_before| now >= not_before)
         {
             self.last_closing_day = Some(obs_day);
             return ScheduleAction::RunNormal { closing_day: Some(obs_day) };
@@ -93,7 +101,7 @@ mod tests {
     use domain::{KstDate, KstTime, TimeOfDay};
     use server::shared_data::{DataKind, Header, Loaded, SnapshotBody};
 
-    use super::{ScheduleAction, ScheduleState, next_check_at};
+    use super::{CLOSING_RETRY_BACKOFF_SECS, ScheduleAction, ScheduleState, next_check_at};
 
     fn kst(y: i32, m: u8, d: u8, hh: u32, mm: u32) -> KstTime {
         KstTime::from_kst_civil(KstDate::new(y, m, d).unwrap(), TimeOfDay::hms(hh, mm, 0).unwrap())
@@ -117,6 +125,21 @@ mod tests {
         assert_eq!(sched.decide(now, Some(prev), Some(&snap), 0), ScheduleAction::RunNormal { closing_day: Some(d) });
         assert_eq!(sched.decide(now, Some(d), Some(&snap), 0), ScheduleAction::CheckBehind);
         assert_eq!(sched.decide(now, Some(d), Some(&snap), 0), ScheduleAction::None);
+    }
+
+    #[test]
+    fn a_failed_closing_update_is_retried_after_the_backoff_not_left_until_the_next_morning() {
+        let d = KstDate::new(2026, 11, 6).unwrap();
+        let prev = KstDate::new(2026, 11, 5).unwrap();
+        let failed_at = kst(2026, 11, 6, 15, 40);
+        let mut sched = ScheduleState::default();
+        let snap = snapshot(d, true);
+
+        assert_eq!(sched.decide(failed_at, Some(prev), Some(&snap), 0), ScheduleAction::RunNormal { closing_day: Some(d) });
+        sched.record_closing_failed(failed_at);
+        assert_eq!(sched.decide(failed_at.plus_secs(5), Some(prev), Some(&snap), 0), ScheduleAction::CheckBehind);
+        assert_eq!(sched.decide(failed_at.plus_secs(10), Some(prev), Some(&snap), 0), ScheduleAction::None);
+        assert_eq!(sched.decide(failed_at.plus_secs(CLOSING_RETRY_BACKOFF_SECS), Some(prev), Some(&snap), 0), ScheduleAction::RunNormal { closing_day: Some(d) });
     }
 
     #[test]

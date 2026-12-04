@@ -752,7 +752,7 @@ mod tests {
     async fn writer_mode_boots_without_opening_store_and_refuses_update_when_writer_lock_is_held() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("screener.duckdb");
-        let _external = crate::screener::acquire_writer_lock(&db).unwrap();
+        let external = crate::screener::acquire_writer_lock(&db).unwrap();
         let config = test_config(dir.path(), &[]);
         let lock = InstanceLock::acquire(&config.lock_path).unwrap();
         let started = start(&config, &lock, detached_adapters()).await.unwrap();
@@ -768,6 +768,18 @@ mod tests {
         )
         .await;
         assert_eq!((status, body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (409, Some("screener_not_ready"), Some("writer_elsewhere")), "{body}");
+
+        drop(external);
+        let (status, body) = json_reply(
+            &started,
+            axum::http::Request::post("/api/screener/update")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(r#"{"full":false}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!((status, body["error"]["reason"].as_str()), (409, Some("not_configured")), "{body}");
+        assert!(crate::screener::acquire_writer_lock(&db).is_ok(), "저장소를 열지 않은 서버는 쓰기 잠금을 잡아 두지 않는다");
     }
 
     #[tokio::test]

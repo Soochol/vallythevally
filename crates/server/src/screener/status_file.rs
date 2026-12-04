@@ -67,6 +67,15 @@ pub fn read_status_file(copy_path: &Path) -> Option<CopyStatusFile> {
     (parsed.v == STATUS_FILE_VERSION).then_some(parsed)
 }
 
+pub fn writer_status_when_daemon_enabled(
+    file: Option<&CopyStatusFile>,
+    copy_last_day: Option<domain::KstDate>,
+    need_day: Option<domain::KstDate>,
+    now: KstTime,
+) -> Option<ScreenerWriterStatus> {
+    file.map(|file| resolve_writer_status(Some(file), copy_last_day, need_day, now))
+}
+
 pub fn resolve_writer_status(
     file: Option<&CopyStatusFile>,
     copy_last_day: Option<domain::KstDate>,
@@ -114,6 +123,18 @@ mod tests {
             copy_path: "/tmp/screener-copy.duckdb".into(),
             heartbeat_at: UnixSeconds(heartbeat_at),
         }
+    }
+
+    #[test]
+    fn a_copy_without_a_daemon_status_file_carries_no_writer_status_and_a_stale_file_still_does() {
+        let day6 = domain::KstDate::new(2026, 11, 6).unwrap();
+        let now = KstTime::from_unix(1_762_421_000);
+        assert_eq!(writer_status_when_daemon_enabled(None, Some(day6), Some(day6), now), None);
+        let stale = sample_file(DaemonRunState::Idle, now.unix() - HEARTBEAT_STALE_SECS - 1);
+        assert_eq!(
+            writer_status_when_daemon_enabled(Some(&stale), Some(day6), Some(day6), now).map(|status| status.state),
+            Some(ScreenerWriterState::NotRunning)
+        );
     }
 
     #[test]

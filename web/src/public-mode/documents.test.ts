@@ -211,6 +211,16 @@ describe("유사 패턴", () => {
     expect(await errorCode(missing)).toBe("not_found");
   });
 
+  test("모양이 어긋난 문서는 목록에서 건너뛰고 나머지 요약은 그대로 낸다", async () => {
+    const { api, adapter } = setup();
+    api.put("similar_patterns", "a", pattern("a", "첫째", 1));
+    api.put("similar_patterns", "broken", { id: "broken", name: "깨짐", revision: 1 });
+    api.put("similar_patterns", "listless", { ...pattern("listless", "목록 없음", 1), bookmarks: "x" });
+    const response = await adapter.handle("/api/setup/similar-patterns", init("GET"));
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Record<string, unknown>[]).map((s) => s.id)).toEqual(["a"]);
+  });
+
   test("저장은 본문을 revision까지 그대로 documents에 쓰고, 다른 곳에 더 새 revision이 있으면 stale_revision이다", async () => {
     const { api, adapter } = setup();
     const saved = await adapter.handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 5)));

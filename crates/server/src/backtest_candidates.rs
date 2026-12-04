@@ -170,7 +170,7 @@ mod tests {
         let _ = gated.run(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "owner").await.unwrap();
         assert_eq!(gated.recent_count(), 1);
         let held = gated.permits.acquire().await.unwrap();
-        let owner_lane = gated.lane("owner");
+        let owner_lane = gated.lane("owner:candidates");
         let waiting = tokio::spawn({
             let (gated, edition) = (gated.clone(), edition.clone());
             async move { gated.candidates(edition, BacktestRequest { source: always.into(), params: vec![], session: None }, "owner").await }
@@ -186,7 +186,7 @@ mod tests {
         let lane_gated = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT));
         let _ = lane_gated.run(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "same").await.unwrap();
         let held = lane_gated.permits.acquire().await.unwrap();
-        let same_lane = lane_gated.lane("same");
+        let same_lane = lane_gated.lane("same:candidates");
         let older = tokio::spawn({
             let (lane_gated, edition) = (lane_gated.clone(), edition.clone());
             async move { lane_gated.candidates(edition, BacktestRequest { source: always.into(), params: vec![], session: None }, "same").await }

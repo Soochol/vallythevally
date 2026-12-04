@@ -833,7 +833,7 @@ impl Screener {
         let writer = if self.is_copy_mode() {
             let copy_path = self.store.path().to_path_buf();
             let file = tokio::task::spawn_blocking(move || status_file::read_status_file(&copy_path)).await.ok().flatten();
-            Some(status_file::resolve_writer_status(file.as_ref(), summary.last_day, need_day, now))
+            status_file::writer_status_when_daemon_enabled(file.as_ref(), summary.last_day, need_day, now)
         } else {
             None
         };
@@ -1625,10 +1625,13 @@ async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Jso
         return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 실행할 수 없습니다. 수집기 데몬이 갱신합니다"));
     }
     refuse_without_kiwoom_key(&st)?;
-    st.screener.claim_writer().map_err(|error| writer_elsewhere(error.to_string()))?;
     if !st.screener.is_configured() {
+        if let Some(error) = st.screener.writer_held_elsewhere() {
+            return Err(writer_elsewhere(error.to_string()));
+        }
         return Err(st.screener.not_configured());
     }
+    st.screener.claim_writer().map_err(|error| writer_elsewhere(error.to_string()))?;
     st.screener.start(request.full);
     Ok(Json(st.screener.status().await?))
 }

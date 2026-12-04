@@ -7,16 +7,25 @@ import type { BacktestVerdict } from "./generated/BacktestVerdict";
 import type { BacktestVi } from "./generated/BacktestVi";
 import type { SweepEvent } from "./generated/SweepEvent";
 import type { SweepRequest } from "./generated/SweepRequest";
-import { getJson, postStream, sendJson } from "./http";
+import { ApiRequestError, getJson, postStream, sendJson } from "./http";
 
 export const runBacktest = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestResponse> =>
   sendJson<BacktestResponse>("POST", "/api/backtest/run", JSON.stringify(request), { signal });
 
+async function retryOnceWhenCancelled<T>(send: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (signal.aborted || !(error instanceof ApiRequestError) || error.code !== "conflict") throw error;
+    return send();
+  }
+}
+
 export const fetchBacktestVerdict = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestVerdict> =>
-  sendJson<BacktestVerdict>("POST", "/api/backtest/verdict", JSON.stringify(request), { signal });
+  retryOnceWhenCancelled(() => sendJson<BacktestVerdict>("POST", "/api/backtest/verdict", JSON.stringify(request), { signal }), signal);
 
 export const fetchBacktestCandidates = (request: BacktestRequest, signal: AbortSignal): Promise<BacktestCandidates> =>
-  sendJson<BacktestCandidates>("POST", "/api/backtest/candidates", JSON.stringify(request), { signal });
+  retryOnceWhenCancelled(() => sendJson<BacktestCandidates>("POST", "/api/backtest/candidates", JSON.stringify(request), { signal }), signal);
 
 export const fetchBacktestTrace = (request: BacktestTraceRequest, signal: AbortSignal): Promise<BacktestTrace> =>
   sendJson<BacktestTrace>("POST", "/api/backtest/trace", JSON.stringify(request), { signal });
