@@ -129,16 +129,18 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
   const state = opened === null ? "저장하지 않은 전략" : opened.source === source ? "저장됨" : "저장하지 않은 변경 있음";
   return (
     <section className="bt-drawer" aria-label="전략 서랍">
-      <div className="bt-drawer-row">
+      <div className="bt-drawer-head">
         <span className="bt-drawer-state" aria-label="저장 상태" data-saved={opened !== null && opened.source === source ? "" : undefined}>
           {nameOf(source)} · {state}
         </span>
-        <button type="button" className="bt-tool" disabled={busy} onClick={() => void save()} title="저장 (Ctrl+S)">
-          저장
-        </button>
-        <button type="button" className="bt-tool" aria-expanded={listing} onClick={toggleList}>
-          불러오기
-        </button>
+        <div className="bt-drawer-row">
+          <button type="button" className="bt-tool" disabled={busy} onClick={() => void save()} title="저장 (Ctrl+S)">
+            저장
+          </button>
+          <button type="button" className="bt-tool" aria-expanded={listing} onClick={toggleList}>
+            불러오기
+          </button>
+        </div>
       </div>
       {note && (
         <p className={note.tone === "ok" ? "bt-drawer-note" : "bt-banner bt-banner-danger"} role={note.tone === "ok" ? "status" : "alert"}>

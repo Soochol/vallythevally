@@ -7,8 +7,6 @@ import { Kbd } from "../ui/Kbd";
 import { direction, formatPercent } from "./compare";
 import { BACKTEST_KEYS } from "./keys";
 import { GROUP_LABEL, isMinute, TEMPLATES, type Template, type TemplateGroup } from "./templates";
-import { GUIDE_STEPS, trustGrade, type Check } from "./workbench";
-import { CheckList } from "./Workbench";
 import "./guides.css";
 
 interface Preview {
@@ -75,7 +73,7 @@ function Sparkline({ points }: { points: BacktestEquityPoint[] }) {
 }
 
 function PreviewOf({ template, preview, failed, busy }: { template: Template; preview: Preview | undefined; failed: boolean; busy: boolean }) {
-  if (isMinute(template)) return <span className="bt-muted">분봉은 고른 뒤 자료 탭에서 분봉을 받아 돌립니다.</span>;
+  if (isMinute(template)) return <span className="bt-muted">분봉은 고른 뒤 왼쪽 레일에서 분봉을 받아 돌립니다.</span>;
   if (preview === undefined && failed) return <span className="bt-muted">미리 돌리지 못했습니다. 다시 열면 다시 돌립니다.</span>;
   if (preview === undefined) return <span className="bt-muted">{busy ? "지금 코드의 계산이 끝나면 미리 돌립니다…" : "미리 돌리는 중…"}</span>;
   return (
@@ -130,33 +128,7 @@ export function TemplateGallery({ busy, generation, onPick, onClose }: { busy: b
   );
 }
 
-export function TrustButton({ checks, onOpen }: { checks: Check[]; onOpen: () => void }) {
-  const grade = trustGrade(checks);
-  return (
-    <button type="button" className="bt-tool bt-trust" data-grade={grade} onClick={onOpen} title="이 결과를 얼마나 믿을 수 있나">
-      신뢰도 {grade}
-    </button>
-  );
-}
-
-export function TrustDialog({ checks, onClose }: { checks: Check[]; onClose: () => void }) {
-  const titleId = useId();
-  return (
-    <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(640px,calc(100vw-32px))] max-h-[88dvh]">
-      <div className="bt-dialog-head">
-        <h2 id={titleId}>이 결과를 얼마나 믿을 수 있나 · {trustGrade(checks)}</h2>
-        <button type="button" className="bt-tool" onClick={onClose}>
-          닫기
-        </button>
-      </div>
-      <div className="bt-dialog-body">
-        <CheckList checks={checks} />
-      </div>
-    </DialogFrame>
-  );
-}
-
-export function KeySheet({ onGuide, onAllKeys, onClose }: { onGuide: () => void; onAllKeys: () => void; onClose: () => void }) {
+export function KeySheet({ onAllKeys, onClose }: { onAllKeys: () => void; onClose: () => void }) {
   const titleId = useId();
   return (
     <DialogFrame solid panelClassName="dialog-raised bt-dialog" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-32px))] max-h-[88dvh]">
@@ -185,44 +157,11 @@ export function KeySheet({ onGuide, onAllKeys, onClose }: { onGuide: () => void;
           ))}
         </ul>
         <div className="bt-dialog-actions">
-          <button type="button" className="bt-tool" onClick={onGuide}>
-            처음 안내 다시 보기
-          </button>
           <button type="button" className="bt-tool" onClick={onAllKeys}>
             전체 단축키
           </button>
         </div>
       </div>
     </DialogFrame>
-  );
-}
-
-export function FirstGuide({ step, onStep, onClose }: { step: number; onStep: (step: number) => void; onClose: () => void }) {
-  const current = GUIDE_STEPS[step];
-  if (!current) return null;
-  const last = step === GUIDE_STEPS.length - 1;
-  return (
-    <aside className="bt-guide" aria-label="처음 안내" data-target={current.target}>
-      <span className="bt-num bt-muted">
-        {step + 1} / {GUIDE_STEPS.length}
-      </span>
-      <b>{current.title}</b>
-      <span>{current.text}</span>
-      <span className="bt-guide-actions">
-        {step > 0 && (
-          <button type="button" className="bt-tool" onClick={() => onStep(step - 1)}>
-            이전
-          </button>
-        )}
-        <button type="button" className="bt-tool" onClick={() => (last ? onClose() : onStep(step + 1))}>
-          {last ? "시작하기" : "다음"}
-        </button>
-        {!last && (
-          <button type="button" className="bt-tool" onClick={onClose}>
-            닫기
-          </button>
-        )}
-      </span>
-    </aside>
   );
 }

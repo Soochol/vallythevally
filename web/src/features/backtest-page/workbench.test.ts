@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { kpis, metricGroups } from "./compare";
-import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, parseLayout, resultTabs, trustGrade } from "./workbench";
+import { checksOf, clampSplit, DEFAULT_LAYOUT, editorTabAfter, parseLayout, RESULT_TABS, trustGrade, windowReturns } from "./workbench";
 
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25, calmar: 0.5, volatility: 0.18, exposure: 0.42, turnover: 3.25, positions: 80, positionWinRate: 0.4, expectancy: 1_234.6, averageReturn: 0.012, sqn: 1.5, averageWin: 9_000, averageLoss: 4_000, bestTrade: 0.35, worstTrade: -0.12, maxConsecutiveLosses: 5, longestDrawdownBars: 40, recoveryBars: null, monthlyWinRate: 0.55 };
 
@@ -9,19 +9,34 @@ function result(overrides: Partial<BacktestResult> = {}): BacktestResult {
   return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: METRICS, equity: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_200, drawdown: 0 }], ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_250, drawdown: 0 }], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, closed: 0 }, ...overrides };
 }
 
-test("저장된 배치는 모드와 코드 열 비율을 되살리고 깨진 값은 기본값·범위 안으로 돌린다", () => {
+test("저장된 배치는 스튜디오·포커스와 코드 열 비율을 되살리고 깨진 값은 기본값·범위 안으로 돌린다", () => {
   expect(parseLayout(null)).toEqual(DEFAULT_LAYOUT);
   expect(parseLayout("{")).toEqual(DEFAULT_LAYOUT);
-  expect(parseLayout('{"mode":"analyze","split":0.5}')).toEqual({ mode: "analyze", split: 0.5 });
-  expect(parseLayout('{"mode":"zoom","split":0.95}')).toEqual({ mode: "write", split: 0.7 });
+  expect(parseLayout('{"mode":"focus","split":0.5}')).toEqual({ mode: "focus", split: 0.5 });
+  expect(parseLayout('{"mode":"analyze","split":0.95}')).toEqual({ mode: "studio", split: 0.7 });
   expect(parseLayout('{"split":"wide"}')).toEqual(DEFAULT_LAYOUT);
   expect(clampSplit(0.1)).toBe(0.25);
   expect(clampSplit(Number.NaN)).toBe(DEFAULT_LAYOUT.split);
 });
 
-test("결과 탭은 다섯 개이고 분봉 전략이면 튜닝 자리가 자료 탭이 된다", () => {
-  expect(resultTabs(false).map((tab) => tab.label)).toEqual(["개요", "거래", "분석", "튜닝", "검증"]);
-  expect(resultTabs(true).map((tab) => tab.label)).toEqual(["개요", "거래", "분석", "자료", "검증"]);
+test("결과 탭은 질문 세 개(성과·거래·검증)로 나뉜다", () => {
+  expect(RESULT_TABS.map((tab) => [tab.id, tab.label, tab.question])).toEqual([
+    ["perf", "성과", "벌었나"],
+    ["trades", "거래", "왜 벌고 잃었나"],
+    ["verify", "검증", "믿어도 되나"],
+  ]);
+});
+
+test("구간별 수익률은 수익곡선을 구간으로 나누고 벤치마크가 있으면 함께 계산한다", () => {
+  const equity = Array.from({ length: 11 }, (_, i) => ({ date: `2024-01-${String(i + 1).padStart(2, "0")}`, equity: 100 * 1.1 ** i, drawdown: 0 }));
+  const benchmark = { index: "kospi" as const, name: "코스피", fromDay: "2024-01-01", equity: Array.from({ length: 11 }, (_, i) => ({ date: `2024-01-${String(i + 1).padStart(2, "0")}`, equity: 100 * 1.05 ** i, drawdown: 0 })), totalReturn: 0, cagr: null, excessReturn: 0, alpha: null, beta: null, correlation: null, trackingError: null, informationRatio: null, upCapture: null, downCapture: null };
+  const windows = windowReturns(result({ equity, benchmark }), 5);
+  expect(windows).toHaveLength(5);
+  expect(windows[0]!.from).toBe("2024-01-01");
+  expect(windows[0]!.to).toBe("2024-01-03");
+  expect(windows[0]!.returnPct).toBeCloseTo(21, 5);
+  expect(windows[0]!.benchPct).toBeCloseTo(10.25, 5);
+  expect(windowReturns(result({ equity: [equity[0]!] }), 5)).toEqual([]);
 });
 
 test("오류가 새로 생기면 읽은 대로 대신 오류 탭을 앞에 두되 치는 중에 보는 도움 탭은 두고, 오류가 사라지면 오류 탭에서 읽은 대로로 돌아간다", () => {

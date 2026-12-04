@@ -1,9 +1,10 @@
-import { useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
+import { DialogFrame } from "../dialog/DialogParts";
 import { benchmarkGroup } from "./benchmark";
-import { metricGroups } from "./compare";
-import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, type Check, type Mode, type NarrowView } from "./workbench";
+import { direction, metricGroups } from "./compare";
+import { clampSplit, SPLIT_PERCENT, SPLIT_STEP, trustGrade, type Check, type LayoutMode, type NarrowView, type WindowReturn } from "./workbench";
 
 interface TabBarProps<T extends string> {
   label: string;
@@ -73,14 +74,14 @@ export function TabPanel({ idPrefix, id, active, className, children }: { idPref
   );
 }
 
-export function ModeSwitch({ mode, onMode }: { mode: Mode; onMode: (mode: Mode) => void }) {
+export function LayoutSwitch({ mode, onMode }: { mode: LayoutMode; onMode: (mode: LayoutMode) => void }) {
   return (
-    <div className="bt-segment bt-mode" role="group" aria-label="화면 모드" title="Ctrl+\로 바꿉니다">
-      <button type="button" aria-pressed={mode === "write"} onClick={() => onMode("write")}>
-        작성
+    <div className="bt-segment bt-mode" role="group" aria-label="배치" title="Ctrl+\로 레일을 접거나 펼칩니다">
+      <button type="button" aria-pressed={mode === "studio"} onClick={() => onMode("studio")}>
+        3단 스튜디오
       </button>
-      <button type="button" aria-pressed={mode === "analyze"} onClick={() => onMode("analyze")}>
-        분석
+      <button type="button" aria-pressed={mode === "focus"} onClick={() => onMode("focus")}>
+        2단 포커스
       </button>
     </div>
   );
@@ -137,7 +138,6 @@ export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; 
   const groups = benchmark ? [...metricGroups(metrics), benchmarkGroup(benchmark)] : metricGroups(metrics);
   return (
     <section className="bt-section" aria-label="지표 전체">
-      <h2 className="bt-section-title">지표 전체</h2>
       {groups.map((group) => (
         <section key={group.key} className="bt-sheet-group" aria-label={group.label} data-group={group.key}>
           <h3 className="bt-sheet-title">{group.label}</h3>
@@ -155,7 +155,60 @@ export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; 
   );
 }
 
+export function MetricsDrawer({ metrics, benchmark, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; onClose: () => void }) {
+  const titleId = useId();
+  return (
+    <DialogFrame variant="drawer" solid panelClassName="dialog-raised bt-dialog bt-metrics-drawer" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-24px))] h-full">
+      <div className="bt-dialog-head">
+        <h2 id={titleId}>전체 지표</h2>
+        <button type="button" className="bt-tool" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+      <div className="bt-dialog-body">
+        <MetricSheet metrics={metrics} benchmark={benchmark} />
+      </div>
+    </DialogFrame>
+  );
+}
+
 const TONE_LABEL: Record<Check["tone"], string> = { ok: "좋음", caution: "주의", info: "정보" };
+
+const GRADE_LIGHT = { 좋음: "ok", 주의: "warn", 약함: "bad" } as const;
+
+export function VerdictStrip({ checks, stale, onOpenVerify }: { checks: Check[]; stale: boolean; onOpenVerify: () => void }) {
+  const grade = trustGrade(checks);
+  const light = GRADE_LIGHT[grade];
+  const cautions = checks.filter((check) => check.tone === "caution");
+  const summary = cautions.length > 0 ? cautions.map((check) => `${check.title} 주의`).join(" · ") : "기본 신뢰도 점검을 통과했습니다.";
+  return (
+    <section className="bt-verdict" aria-label="판정 띠" data-light={light} data-grade={grade} data-stale={stale ? "" : undefined}>
+      <div className="bt-verdict-lamp" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
+      <div className="bt-verdict-main">
+        <div className="bt-verdict-head">
+          <strong>신뢰도 {grade}</strong>
+          <span className="bt-verdict-summary">{summary}</span>
+        </div>
+        <div className="bt-verdict-sigs">
+          {checks.map((check) => (
+            <button key={check.key} type="button" className="bt-verdict-sig" data-tone={check.tone} title={check.text} onClick={onOpenVerify}>
+              <span className="bt-dot" data-tone={check.tone} aria-hidden="true" />
+              <span>{check.title}</span>
+              <b>{TONE_LABEL[check.tone]}</b>
+            </button>
+          ))}
+        </div>
+      </div>
+      <button type="button" className="bt-tool" onClick={onOpenVerify}>
+        검증 열기
+      </button>
+    </section>
+  );
+}
 
 export function CheckList({ checks }: { checks: Check[] }) {
   return (
@@ -176,6 +229,43 @@ export function CheckList({ checks }: { checks: Check[] }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const signedPct = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(1)}%`;
+
+export function WindowReturns({ windows, benchName }: { windows: WindowReturn[]; benchName: string | null }) {
+  if (windows.length === 0) return null;
+  const peak = Math.max(5, ...windows.flatMap((w) => [Math.abs(w.returnPct), w.benchPct === null ? 0 : Math.abs(w.benchPct)]));
+  const scale = (value: number) => `${Math.min(100, (Math.abs(value) / peak) * 100).toFixed(1)}%`;
+  return (
+    <section className="bt-section bt-windows" aria-label="구간별 수익률">
+      <div className="bt-windows-head">
+        <h2 className="bt-section-title">구간별 수익률</h2>
+        <span className="bt-muted">전체 기간을 {windows.length}구간으로 나눈 수익률{benchName ? ` · ${benchName} 함께 표시` : ""}</span>
+      </div>
+      <ol className="bt-windows-grid">
+        {windows.map((item) => (
+          <li key={item.index} className="bt-window-card" data-window={item.index + 1}>
+            <div className="bt-window-bars" aria-hidden="true">
+              <div className="bt-window-half bt-window-pos">
+                {item.returnPct >= 0 && <span className="bt-window-bar" data-dir="up" style={{ height: scale(item.returnPct) }} />}
+                {item.benchPct !== null && item.benchPct >= 0 && <span className="bt-window-bar bt-window-bench" style={{ height: scale(item.benchPct) }} />}
+              </div>
+              <div className="bt-window-half bt-window-neg">
+                {item.returnPct < 0 && <span className="bt-window-bar" data-dir="down" style={{ height: scale(item.returnPct) }} />}
+                {item.benchPct !== null && item.benchPct < 0 && <span className="bt-window-bar bt-window-bench" style={{ height: scale(item.benchPct) }} />}
+              </div>
+            </div>
+            <strong className="bt-num" data-dir={direction(item.returnPct)}>
+              {signedPct(item.returnPct)}
+            </strong>
+            {item.benchPct !== null && <span className="bt-muted bt-num">{benchName ?? "지수"} {signedPct(item.benchPct)}</span>}
+            <span className="bt-muted bt-num">구간 {item.index + 1} · {item.from.slice(0, 7)}</span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
