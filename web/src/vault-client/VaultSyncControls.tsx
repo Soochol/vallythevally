@@ -101,16 +101,16 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
       const written = await putBlob(signer, readVersion, reply.blob);
       if (!written.ok) {
         remember(owner, written.latest?.blob.version ?? null);
-        return setProblem("다른 기기가 먼저 올렸습니다. 다시 누르면 그 판 위에 올립니다.");
+        return setProblem("다른 기기가 먼저 저장했습니다. 다시 누르면 그 버전 위에 저장합니다.");
       }
       remember(owner, reply.blob.version);
-      setNote("암호화한 키 목록을 올렸습니다.");
+      setNote("암호화한 키를 서버에 저장했습니다.");
     });
 
   const restore = (owner: string) =>
     run(async () => {
       const view = await fetchBlob(signer);
-      if (view === null) return setProblem("올려 둔 금고 묶음이 없습니다.");
+      if (view === null) return setProblem("서버에 저장된 키가 없습니다.");
       const reply = await client.request({ type: "sync_open", blob: view.blob });
       onStatus(reply.status);
       if (reply.type === "failed") {
@@ -123,7 +123,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         return setProblem(FAILURE_TEXT[reply.code]);
       }
       remember(owner, view.blob.version);
-      setNote("이 기기 금고에 키를 되살렸습니다.");
+      setNote("저장된 키를 이 기기로 불러왔습니다.");
     });
 
   const turnOff = (owner: string, resetMessage = false) => {
@@ -133,7 +133,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         const written = await resetSyncBlob(signer, version);
         if (!written.ok && written.latestVersion !== null) {
           remember(owner, written.latestVersion);
-          const message = "다른 기기가 막 올려서 지우지 못했습니다. 다시 눌러 주세요.";
+          const message = "다른 기기가 방금 저장해 삭제하지 못했습니다. 다시 눌러 주세요.";
           if (resetMessage) setResetError(message);
           else setProblem(message);
           return;
@@ -144,8 +144,8 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         setResetOpen(false);
         setNote(
           resetMessage
-            ? "동기화 금고를 초기화했습니다. 키를 다시 넣고 원하면 새 비밀번호로 동기화를 켜세요."
-            : "동기화를 껐습니다. 서버의 암호문을 지웠습니다.",
+            ? "서버 저장을 초기화했습니다. 키를 다시 넣고 원하면 새 비밀번호로 다시 저장하세요."
+            : "서버 저장을 삭제했습니다.",
         );
       },
       resetMessage ? setResetError : setProblem,
@@ -155,30 +155,33 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   const other = version !== null ? (download.data ?? null) : null;
   const actionable = account !== null && !busy;
   return (
-    <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="vault-sync" aria-label="금고 동기화">
-      <h3 className="text-m font-semibold">금고 동기화</h3>
+    <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
+      <h3 className="text-m font-semibold">키 암호화 서버 저장</h3>
+      <p className="text-s text-text-2">
+        다른 기기에서도 증권사 키를 다시 입력하지 않고 불러올 수 있습니다.
+      </p>
       <p className="text-s text-text-3">
-        기본은 꺼짐입니다. 켜면 금고가 비밀번호로 암호화한 키 목록만 서버에 둡니다. 비밀번호를 잊으면 서버에서도 복구할 수 없으며, 금고를 초기화하고 증권사 키를 다시 입력해야 합니다.
+        설정한 비밀번호로 내 브라우저에서 암호화해 저장하므로 서버는 키를 볼 수 없으며, 비밀번호를 잊으면 복구할 수 없어 초기화 후 다시 등록해야 합니다.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" className="btn-primary" disabled={!actionable || !ready} onClick={() => account !== null && void upload(account)}>
-          {version === null ? "동기화 켜기" : "다시 올리기"}
+          {version === null ? "서버에 저장" : "다시 저장"}
         </button>
         <button type="button" className="btn" disabled={!actionable || !ready} onClick={() => account !== null && void restore(account)}>
-          이 기기로 되살리기
+          {version === null ? "저장된 키 불러오기" : "이 기기로 불러오기"}
         </button>
         {version !== null ? (
           <button type="button" className="btn" disabled={!actionable} onClick={() => account !== null && void turnOff(account)}>
-            동기화 끄기
+            서버 저장 삭제
           </button>
         ) : null}
         <span role="status" data-testid="vault-sync-status">
-          {version === null ? "꺼짐" : `켜짐 · ${version}판`}
+          {version === null ? "미사용" : `저장됨 · v${version}`}
         </span>
       </div>
       {other ? (
         <p className="text-s text-warning" data-testid="vault-sync-other-device">
-          다른 기기가 {timeText(other.atMs)}에 금고 묶음을 내려받았습니다.
+          다른 기기가 {timeText(other.atMs)}에 암호화된 키를 불러왔습니다.
         </p>
       ) : null}
       {note ? <p className="text-s text-text-2">{note}</p> : null}
@@ -189,7 +192,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
           </p>
           {offerReset && account !== null && (
             <button type="button" className="btn btn-sm" onClick={() => { setResetError(null); setResetOpen(true); }}>
-              동기화 금고 초기화(재등록)
+              서버 저장 초기화(재등록)
             </button>
           )}
         </div>

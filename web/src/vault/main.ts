@@ -135,14 +135,14 @@ class Vault {
         if (account === null) return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
         const answer = await this.askPassword("open", account);
         if (answer.kind === "reset") {
-          this.note.textContent = "동기화 금고 초기화를 요청했습니다.";
+          this.note.textContent = "서버 저장 초기화를 요청했습니다.";
           return this.reply({ type: "failed", id: command.id, code: "reset_requested", status: this.status() });
         }
         if (answer.kind !== "value") return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
         this.note.textContent = "암호문을 푸는 중입니다.";
         const opened = await openKeys(command.blob, answer.password, account);
         if (!opened.ok) {
-          this.note.textContent = opened.code === "wrong_password" ? "비밀번호가 맞지 않습니다. 비밀번호를 잊었다면 동기화 금고 초기화를 진행하세요." : "이 암호문은 풀 수 없습니다.";
+          this.note.textContent = opened.code === "wrong_password" ? "비밀번호가 맞지 않습니다. 비밀번호를 잊었다면 서버 저장 초기화를 진행하세요." : "이 암호문은 풀 수 없습니다.";
           return this.reply({ type: "failed", id: command.id, code: opened.code, status: this.status() });
         }
         const stored = await this.store.keys();
@@ -197,7 +197,7 @@ class Vault {
       }
       form.append(problem, actions);
       if (mode === "open") {
-        const forgot = element("button", { type: "button", className: "vault-reset-link", onclick: () => finish({ kind: "reset" }) }, "비밀번호를 잊었어요 → 동기화 금고 초기화(재등록)");
+        const forgot = element("button", { type: "button", className: "vault-reset-link", onclick: () => finish({ kind: "reset" }) }, "비밀번호를 잊었어요 → 서버 저장 초기화(재등록)");
         form.append(forgot);
       }
       form.addEventListener("submit", (event) => {
@@ -221,7 +221,7 @@ class Vault {
             element("li", {}, "비밀번호가 약하면 서버가 털렸을 때 풀릴 수 있습니다."),
           )
         : element("p", {}, "다른 기기에서 정한 동기화 비밀번호를 넣으세요. 틀려도 서버에는 아무것도 보내지 않습니다.");
-      this.prompt.replaceChildren(element("h2", {}, mode === "seal" ? "금고 동기화" : "금고 되살리기"), warnings, form);
+      this.prompt.replaceChildren(element("h2", {}, mode === "seal" ? "키 암호화 서버 저장" : "저장된 키 불러오기"), warnings, form);
       this.prompt.hidden = false;
       password.focus();
     });

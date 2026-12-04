@@ -36,10 +36,10 @@ const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
 export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cancelled: "금고에서 취소했습니다.",
-  reset_requested: "동기화 금고 초기화를 요청했습니다.",
+  reset_requested: "서버 저장 초기화를 요청했습니다.",
   wrong_password: "동기화 비밀번호가 맞지 않습니다. 서버에는 아무것도 보내지 않았습니다.",
   weak_kdf: "보안 하한보다 약하게 암호화된 묶음이라 풀지 않았습니다.",
-  bad_blob: "서버의 금고 묶음을 읽지 못했습니다.",
+  bad_blob: "서버에 저장된 키를 읽지 못했습니다.",
   bad_lease: "임대 기간이 맞지 않습니다.",
   no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
