@@ -31,7 +31,7 @@ export const BrandIcon = ({ size = 22 }: P) => (
       <path d="M8 3.5V16a3.5 3.5 0 0 0 3.5 3.5h1" />
       <path d="M3.5 9.5h14.5v10" />
     </g>
-    <circle cx="18" cy="4.6" r="2.1" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="4.6" r={2.3} fill="var(--up)" stroke="none" />
   </Icon>
 );
 export const SearchIcon = ({ size }: P) => (
