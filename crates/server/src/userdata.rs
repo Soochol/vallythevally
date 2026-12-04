@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 use crate::sync_log;
 use setup::{DocumentKind, SINGLETON_ID};
@@ -298,6 +298,14 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
             }
             None => WindowContent::IndexIntraday { series: None, view: None },
         },
+        "investors" => {
+            let view = r
+                .get::<Option<String>, _>("investor_view")
+                .map(|raw| serde_json::from_str::<InvestorView>(&raw).map_err(|e| corrupt("일별 투자자 보기", e)))
+                .transpose()?
+                .and_then(InvestorView::normalized);
+            WindowContent::Investors { view }
+        }
         "trades" | "book" | "program" | "premarket" => {
             let symbol: Option<String> = r.get("symbol");
             serde_json::from_value(serde_json::json!({ "kind": kind, "symbol": symbol })).map_err(|e| corrupt("창 종류", e))?
@@ -368,6 +376,7 @@ struct WindowRowColumns {
     similar: Option<String>,
     watch_view: Option<String>,
     index_intraday: Option<String>,
+    investor_view: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -432,6 +441,12 @@ impl WindowRowColumns {
                     ..Self::default()
                 }
             }
+            WindowContent::Investors { view } => Self {
+                investor_view: view
+                    .and_then(InvestorView::normalized)
+                    .map(|v| serde_json::to_string(&v).expect("InvestorView는 언제나 직렬화된다")),
+                ..Self::default()
+            },
             WindowContent::Trades { symbol }
             | WindowContent::Book { symbol }
             | WindowContent::Program { symbol }
@@ -478,7 +493,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -497,6 +512,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.similar)
         .bind(cols.watch_view)
         .bind(cols.index_intraday)
+        .bind(cols.investor_view)
         .execute(&mut *tx)
         .await?;
     }
@@ -1244,7 +1260,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } => unreachable!(),
+                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)
@@ -1887,5 +1903,74 @@ mod tests {
         let mut tx = db.begin_write().await.unwrap();
         assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, index_intraday) VALUES ('L8', 'bad1', 90, 'trades', '{}')").execute(&mut *tx).await.is_err());
         assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, index_intraday) VALUES ('L8', 'bad2', 91, 'index_intraday', 'not-json')").execute(&mut *tx).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn investors_window_round_trips_normalizes_default_and_enforces_column_constraint() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(41, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L9', '투자자', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L9', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+
+        let million_major_60 = InvestorView {
+            unit: crate::api::InvestorViewUnit::Million,
+            preset: crate::api::InvestorPreset::Major,
+            period: crate::api::InvestorPeriod::D60,
+        };
+        let shares_all_5 = InvestorView {
+            unit: crate::api::InvestorViewUnit::Shares,
+            preset: crate::api::InvestorPreset::All,
+            period: crate::api::InvestorPeriod::D5,
+        };
+        let updated = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            LayoutWindow { id: window_id("inv-none"), link: Some(LinkColor::A), content: WindowContent::Investors { view: None } },
+            LayoutWindow { id: window_id("inv-default"), link: None, content: WindowContent::Investors { view: Some(InvestorView::DEFAULT) } },
+            LayoutWindow { id: window_id("inv-custom1"), link: Some(LinkColor::B), content: WindowContent::Investors { view: Some(million_major_60) } },
+            LayoutWindow { id: window_id("inv-custom2"), link: None, content: WindowContent::Investors { view: Some(shares_all_5) } },
+        ];
+        assert!(crate::setup_documents::check_layout("L9", &layout_at("L9", "투자자", updated.clone(), 2)).is_ok());
+        put_layout(&db, &layout_at("L9", "투자자", updated.clone(), 2), UnixSeconds(100)).await.unwrap();
+
+        let mut expected = updated.clone();
+        expected[2].content = WindowContent::Investors { view: None };
+        assert_eq!(get_layout(&db, "L9").await.unwrap().windows, expected);
+
+        let stored_none: Option<String> = sqlx::query_scalar("SELECT investor_view FROM layout_windows WHERE layout_id = 'L9' AND id = 'inv-none'").fetch_one(db.read()).await.unwrap();
+        let stored_default: Option<String> = sqlx::query_scalar("SELECT investor_view FROM layout_windows WHERE layout_id = 'L9' AND id = 'inv-default'").fetch_one(db.read()).await.unwrap();
+        let stored_custom: Option<String> = sqlx::query_scalar("SELECT investor_view FROM layout_windows WHERE layout_id = 'L9' AND id = 'inv-custom1'").fetch_one(db.read()).await.unwrap();
+        assert_eq!((stored_none, stored_default), (None, None));
+        assert_eq!(stored_custom.as_deref(), Some(r#"{"unit":"million","preset":"major","period":"d60"}"#));
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, investor_view) VALUES ('L9', 'bad1', 90, 'trades', '{\"unit\":\"shares\",\"preset\":\"all\",\"period\":\"d5\"}')").execute(&mut *tx).await.is_err());
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, investor_view) VALUES ('L9', 'bad2', 91, 'investors', 'not-json')").execute(&mut *tx).await.is_err());
+        }
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            sqlx::query("UPDATE layout_windows SET investor_view = '{\"unit\":\"eok\",\"preset\":\"auto\",\"period\":\"d20\"}' WHERE layout_id = 'L9' AND id = 'inv-none'").execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        assert_eq!(get_layout(&db, "L9").await.unwrap().windows[1].content, WindowContent::Investors { view: None });
+
+        for corrupt_json in [
+            r#"{"unit":"won","preset":"auto","period":"d20"}"#,
+            r#"{"unit":"eok","preset":"full","period":"d20"}"#,
+            r#"{"unit":"eok","preset":"auto","period":"d10"}"#,
+            r#"{}"#,
+        ] {
+            let mut tx = db.begin_write().await.unwrap();
+            sqlx::query("UPDATE layout_windows SET investor_view = ? WHERE layout_id = 'L9' AND id = 'inv-none'").bind(corrupt_json).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+            assert!(matches!(get_layout(&db, "L9").await, Err(StoreError::Db(_))), "{corrupt_json}");
+        }
     }
 }

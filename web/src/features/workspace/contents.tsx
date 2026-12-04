@@ -5,6 +5,7 @@ import { BrokersWindow } from "../brokers/BrokersWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { IndicatorAddWindow } from "../indicator-command/IndicatorAddWindow";
 import { IndexIntradayWindow } from "../index-intraday/IndexIntradayWindow";
+import { InvestorsWindow } from "../investors/InvestorsWindow";
 import { PreMarketWindow } from "../premarket/PreMarketWindow";
 import { ProgramWindow } from "../program/ProgramWindow";
 import { RankingWindow } from "../ranking/RankingWindow";
@@ -38,4 +39,5 @@ export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   whale: { Content: WhaleWindow, overflow: "hidden" },
   similar: { Content: SimilarWindow, overflow: "hidden" },
   index_intraday: { Content: IndexIntradayWindow, overflow: "hidden" },
+  investors: { Content: InvestorsWindow, overflow: "hidden" },
 };

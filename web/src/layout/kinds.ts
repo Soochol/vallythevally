@@ -34,6 +34,7 @@ export const WINDOW_KINDS = Object.freeze({
   whale: { name: "고래 체결", minSize: { w: 340, h: 240 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   similar: { name: "유사 패턴", minSize: { w: 300, h: 260 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   index_intraday: { name: "지수 당일", minSize: { w: 300, h: 180 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
+  investors: { name: "일별 투자자", minSize: { w: 300, h: 240 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
 } as const satisfies Record<LayoutWindow["kind"], WindowKindSpec>);
 
 export type WindowKind = keyof typeof WINDOW_KINDS;

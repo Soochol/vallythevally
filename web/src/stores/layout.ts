@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../api/generated/IndexSeries";
+import type { InvestorPeriod } from "../api/generated/InvestorPeriod";
+import type { InvestorPreset } from "../api/generated/InvestorPreset";
+import type { InvestorView } from "../api/generated/InvestorView";
+import type { InvestorViewUnit } from "../api/generated/InvestorViewUnit";
 import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { LinkColor } from "../api/generated/LinkColor";
@@ -152,7 +156,34 @@ export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "or
 export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };
 export type SimilarWindowState = { id: WindowId; link: LinkColor | null; kind: "similar"; lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
 export type IndexIntradayWindowState = { id: WindowId; link: LinkColor | null; kind: "index_intraday"; series?: IndexSeries[]; view?: IndexIntradayView };
-export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState | IndexIntradayWindowState;
+export type InvestorsWindowState = { id: WindowId; link: LinkColor | null; kind: "investors"; view?: InvestorView };
+export type { InvestorPeriod, InvestorPreset, InvestorView, InvestorViewUnit };
+
+export const DEFAULT_INVESTOR_VIEW: InvestorView = { unit: "eok", preset: "auto", period: "d20" };
+
+export function isInvestorView(value: unknown): value is InvestorView {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (!("unit" in value) || !("preset" in value) || !("period" in value)) return false;
+  const validUnit = value.unit === "eok" || value.unit === "million" || value.unit === "shares";
+  const validPreset = value.preset === "auto" || value.preset === "summary" || value.preset === "major" || value.preset === "all";
+  const validPeriod = value.period === "d5" || value.period === "d20" || value.period === "d60";
+  return validUnit && validPreset && validPeriod;
+}
+
+export function isDefaultInvestorView(view: InvestorView): boolean {
+  return (
+    view.unit === DEFAULT_INVESTOR_VIEW.unit &&
+    view.preset === DEFAULT_INVESTOR_VIEW.preset &&
+    view.period === DEFAULT_INVESTOR_VIEW.period
+  );
+}
+
+export function normalizeInvestorView(view: InvestorView | null | undefined): InvestorView | undefined {
+  if (view === null || view === undefined || isDefaultInvestorView(view)) return undefined;
+  return { unit: view.unit, preset: view.preset, period: view.period };
+}
+
+export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState | IndexIntradayWindowState | InvestorsWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";
 
@@ -279,6 +310,7 @@ interface LayoutState {
   setWindowRanking(window: WindowId, ranking: Ranking): void;
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
+  setInvestorsView(window: WindowId, view: InvestorView | null): void;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -853,6 +885,21 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         if (nextSeries !== undefined) next.series = nextSeries;
         if (nextView !== undefined) next.view = nextView;
         return next;
+      }),
+    setInvestorsView: (id, view) =>
+      patchWindows((w) => {
+        if (w.id !== id || w.kind !== "investors") return w;
+        const nextView = normalizeInvestorView(view);
+        const same =
+          w.view === nextView ||
+          (w.view !== undefined &&
+            nextView !== undefined &&
+            w.view.unit === nextView.unit &&
+            w.view.preset === nextView.preset &&
+            w.view.period === nextView.period);
+        if (same) return w;
+        const { view: _old, ...rest } = w;
+        return nextView === undefined ? rest : { ...rest, view: nextView };
       }),
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),

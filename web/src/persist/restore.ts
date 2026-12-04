@@ -12,7 +12,7 @@ import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope 
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../features/index-intraday/series";
 import { isRanking } from "../features/ranking/rankingShape";
 import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
-import { alignLinks, DEFAULT_LAYOUT, isWatchView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { parseWatchlists } from "../lib/watchlist";
@@ -84,6 +84,7 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
     const validSeries = absent(w.series) || (Array.isArray(w.series) && w.series.every((item) => typeof item === "string"));
     return validSeries && (absent(w.view) || isIndexIntradayView(w.view));
   }
+  if (w.kind === "investors") return absent(w.view) || isInvestorView(w.view);
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
   return w.kind !== "chart" || (typeof w.symbol === "string" && typeof w.period === "string" && (w.venue === null || typeof w.venue === "string") && "chartSettings" in w);
@@ -238,6 +239,10 @@ function restoreWindow(raw: LayoutWindow): WindowState {
         ...(series !== undefined ? { series } : {}),
         ...(view !== undefined ? { view } : {}),
       };
+    }
+    case "investors": {
+      const view = normalizeInvestorView(raw.view);
+      return { ...base, kind: raw.kind, ...(view ? { view } : {}) };
     }
     case "indicators":
     case "scanner":
