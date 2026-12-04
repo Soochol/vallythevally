@@ -215,3 +215,78 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
   expect(envEmpty.getDoc().themes.map((t) => t.name)).toContain("두번째");
   view3.client.clear();
 });
+
+test("/ 단축키로 종목·테마 검색창에 포커스·전체 선택하고, 입력창·수정자 키·다이얼로그·빈 상태에서는 무시하며 Esc로 비우거나 빠져나온다", async () => {
+  setupHeatmap();
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  const chipRegion = await screen.findByRole("region", { name: "반도체 목록" });
+  const searchInput = screen.getByRole("searchbox", { name: "종목·테마 검색" }) as HTMLInputElement;
+  expect(document.activeElement).not.toBe(searchInput);
+
+  for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }] as const) {
+    const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true, ...mod });
+    window.dispatchEvent(ev);
+    expect(document.activeElement).not.toBe(searchInput);
+    expect(ev.defaultPrevented).toBe(false);
+  }
+
+  const slashEvent = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  window.dispatchEvent(slashEvent);
+  expect(slashEvent.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(searchInput);
+
+  fireEvent.change(searchInput, { target: { value: "삼성" } });
+  fireEvent.keyDown(searchInput, { key: "Escape" });
+  expect(searchInput.value).toBe("");
+  expect(document.activeElement).toBe(searchInput);
+
+  fireEvent.keyDown(searchInput, { key: "Escape" });
+  expect(document.activeElement).not.toBe(searchInput);
+
+  fireEvent.change(searchInput, { target: { value: "반도체" } });
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  expect(document.activeElement).not.toBe(searchInput);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+  expect(document.activeElement).toBe(searchInput);
+  expect(searchInput.selectionStart).toBe(0);
+  expect(searchInput.selectionEnd).toBe("반도체".length);
+
+  fireEvent.click(within(chipRegion).getByRole("button", { name: "반도체 종목 추가" }));
+  const inlineInput = within(chipRegion).getByRole("searchbox", { name: "반도체 종목 검색" }) as HTMLInputElement;
+  inlineInput.focus();
+  const inlineSlash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  inlineInput.dispatchEvent(inlineSlash);
+  expect(inlineSlash.defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(inlineInput);
+
+  inlineInput.blur();
+  useSelectionStore.setState({ dialog: { kind: "search", purpose: "page" } });
+  const dialogSlash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  window.dispatchEvent(dialogSlash);
+  expect(dialogSlash.defaultPrevented).toBe(false);
+  expect(document.activeElement).not.toBe(searchInput);
+  useSelectionStore.setState({ dialog: null });
+
+  fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
+  await screen.findByRole("dialog", { name: "테마 추가" });
+  const nameInput = screen.getByRole("textbox", { name: "새 테마 이름" });
+  nameInput.blur();
+  const popoverSlash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  window.dispatchEvent(popoverSlash);
+  expect(popoverSlash.defaultPrevented).toBe(false);
+  expect(document.activeElement).not.toBe(searchInput);
+  client.clear();
+});
+
+test("테마가 비어 툴바 검색창이 없을 때 / 키를 눌러도 무시된다", async () => {
+  setupHeatmap({ revision: 50, themes: [] });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByText("테마가 없습니다");
+  expect(screen.queryByRole("searchbox", { name: "종목·테마 검색" })).toBeNull();
+  const ev = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  window.dispatchEvent(ev);
+  expect(ev.defaultPrevented).toBe(false);
+  client.clear();
+});

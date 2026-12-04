@@ -95,6 +95,7 @@ export function HeatmapPage() {
   const venue = useVenue();
   const [query, setQuery] = useState("");
   const bodyRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const board = useQuery(heatmapBoardQuery(venue, settings.order));
   const rawBoard = board.data;
 
@@ -163,6 +164,22 @@ export function HeatmapPage() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [zoomedSection, exitZoom]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return;
+      if (ownsChartKeyboard(event) || useSelectionStore.getState().dialog !== null || isTypingTarget(event.target) || isTypingTarget(document.activeElement)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]') !== null) return;
+      const input = searchInputRef.current;
+      if (!input || !input.isConnected) return;
+      event.preventDefault();
+      event.stopPropagation();
+      input.focus();
+      if (input.value.length > 0) input.select();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
 
   const prevZoomRef = useRef<string | null>(settings.zoom);
   useEffect(() => {
@@ -273,6 +290,7 @@ export function HeatmapPage() {
               themeCount={sections.length}
               query={query}
               searchMatchCount={searchMatchCount}
+              searchInputRef={searchInputRef}
               onQueryChange={setQuery}
               onCreateTheme={actions.create}
               onImportWatchlist={actions.importFromWatchlist}

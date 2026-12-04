@@ -227,3 +227,50 @@ test("히트맵 보기에서 검색하면 맞지 않는 칸이 흐려지고 자�
   await expect(main(page).locator('.hm-tile[data-dim="true"]')).toHaveCount(4);
   await expect(main(page).locator(".hm-search-count")).toHaveText("0건");
 });
+
+test("/ 단축키로 검색창에 바로 포커스해 필터링하고 다시 / 를 누르면 기존 검색어가 선택된다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, table());
+  await page.goto("/heatmap?view=board");
+  await expect(tile(page, "005930")).toBeVisible();
+
+  const search = main(page).getByRole("searchbox", { name: "종목·테마 검색" });
+  await expect(search).not.toBeFocused();
+
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("삼성전자");
+  await expect(search).toHaveValue("삼성전자");
+  await expect(main(page).locator(".hm-search-count")).toHaveText("1건");
+  await expect(tile(page, "005930")).not.toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "000660")).toHaveAttribute("data-dim", "true");
+
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).not.toBeFocused();
+
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("반도체");
+  await expect(main(page).locator(".hm-search-count")).toHaveText("2건");
+
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(search).not.toBeFocused();
+
+  await page.keyboard.press("/");
+  await page.keyboard.type("삼성물산");
+  await expect(search).toHaveValue("삼성물산");
+  await search.blur();
+  await expect(search).not.toBeFocused();
+
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("SK하이닉스");
+  await expect(search).toHaveValue("SK하이닉스");
+  await expect(main(page).locator(".hm-search-count")).toHaveText("1건");
+  await expect(tile(page, "000660")).not.toHaveAttribute("data-dim", "true");
+  await expect(tile(page, "005930")).toHaveAttribute("data-dim", "true");
+});

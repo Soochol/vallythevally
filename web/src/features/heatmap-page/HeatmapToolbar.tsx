@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -18,6 +18,7 @@ interface Props {
   themeCount: number;
   query: string;
   searchMatchCount: number | null;
+  searchInputRef?: Ref<HTMLInputElement>;
   onQueryChange(query: string): void;
   onCreateTheme(name: string): { ok: true; id: string } | { ok: false; problem: string };
   onImportWatchlist(listId: string): string[];
@@ -280,7 +281,7 @@ function ViewControls({
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -302,21 +303,26 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
       <div className="hm-list-search">
         <SearchIcon size={13} />
         <input
+          ref={searchInputRef}
           type="search"
           aria-label="종목·테마 검색"
+          title="종목 · 테마 검색 (/)"
           placeholder="종목 · 테마 검색"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || !query) return;
+            if (event.key !== "Escape") return;
             event.stopPropagation();
-            onQueryChange("");
+            if (query) onQueryChange("");
+            else event.currentTarget.blur();
           }}
         />
-        {query && (
+        {query ? (
           <button type="button" className="hm-list-search-clear" aria-label="검색 지우기" onClick={() => onQueryChange("")}>
             <CloseIcon size={12} />
           </button>
+        ) : (
+          <kbd className="hm-list-search-kbd" aria-hidden="true">/</kbd>
         )}
       </div>
       {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
