@@ -59,7 +59,7 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
     let done = 0;
     let total = 0;
     try {
-      for await (const event of sweepEvents({ source, x, y, session }, abort.signal)) {
+      for await (const event of sweepEvents({ source, x, y, session, segment: "in_sample" }, abort.signal)) {
         if (event.kind === "started") {
           total = event.cells;
           setProgress({ done: 0, total });
@@ -92,7 +92,10 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
   const judged = map ? verdict(map.grid, metric, map.x, map.y) : null;
   return (
     <section className="bt-sweep" aria-label="감도 지도">
-      <h2 className="bt-section-title">감도 지도</h2>
+      <div className="bt-sweep-head">
+        <h2 className="bt-section-title">감도 지도</h2>
+        <span className="bt-muted">검증 구간 기준 · 봉인 구간 제외</span>
+      </div>
       <div className="bt-sweep-controls">
         <label>
           가로 축

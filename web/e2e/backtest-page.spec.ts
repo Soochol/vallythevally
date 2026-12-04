@@ -1,4 +1,5 @@
 import type { Page, Request } from "@playwright/test";
+import type { BacktestCandidates } from "../src/api/generated/BacktestCandidates";
 import type { BacktestDiagnostic } from "../src/api/generated/BacktestDiagnostic";
 import type { BacktestParamSpec } from "../src/api/generated/BacktestParamSpec";
 import type { BacktestRequest } from "../src/api/generated/BacktestRequest";
@@ -8,6 +9,7 @@ import type { BacktestSpan } from "../src/api/generated/BacktestSpan";
 import type { BacktestTrace } from "../src/api/generated/BacktestTrace";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
 import type { BacktestTrade } from "../src/api/generated/BacktestTrade";
+import type { BacktestVerdict } from "../src/api/generated/BacktestVerdict";
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
@@ -117,8 +119,42 @@ function answer(source: string): BacktestResponse {
   return { kind: "done", result, cached: false, source: { params, strategy: strategy ? spanAt(source, strategy.index, strategy.index + strategy[0].length) : null, period: period ? spanAt(source, period.index + "period=".length, period.index + period[0].length) : null } };
 }
 
+function verdictAnswer(source: string): BacktestVerdict {
+  const done = answer(source);
+  const base = done.kind === "done" ? done.result.metrics : sweepMetrics(0.18);
+  const holdoutFrom = /holdout\(\s*from="(\d{4}-\d{2}-\d{2})"\s*\)/.exec(source);
+  const splitDay = holdoutFrom ? holdoutFrom[1]! : "2025-09-01";
+  const inSample = { ...base, cagr: 0.24, totalReturn: 0.42, maxDrawdown: 0.1, trades: 220 };
+  const outOfSample = { ...base, cagr: 0.19, totalReturn: 0.16, maxDrawdown: 0.12, trades: 101 };
+  const stressed = { ...base, cagr: 0.2, totalReturn: 0.36, maxDrawdown: 0.13 };
+  const params = [...source.matchAll(PARAM)];
+  const offsets: ReadonlyArray<[number, number]> =
+    params.length === 0
+      ? []
+      : params.length === 1
+        ? [[-1, 0], [1, 0]]
+        : [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  const neighbors = offsets.map(([dx, dy], i) => ({
+    dx,
+    dy,
+    inSample: { ...inSample, cagr: i === 7 ? 0.1 : 0.22 + (i % 3) * 0.01 },
+  }));
+  return { splitDay, inSample, outOfSample, stressed, neighbors };
+}
+
+function serveVerdict(scenario: Scenario): BacktestRequest[] {
+  const seen: BacktestRequest[] = [];
+  scenario.on("/api/backtest/verdict", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    seen.push(body);
+    return { body: verdictAnswer(body.source) };
+  });
+  return seen;
+}
+
 function serveBacktest(scenario: Scenario, traced: string[] = []): string[] {
   const seen: string[] = [];
+  serveVerdict(scenario);
   scenario.on("/api/backtest/trace", (request: Request) => {
     const body = request.postDataJSON() as BacktestTraceRequest;
     traced.push(body.code);
@@ -703,6 +739,7 @@ test("지금 결과를 A로 고정하면 코드를 고친 B와 Run Diff(지표·
 });
 
 test("저장한 전략을 서랍에서 A로 고정하면 그 코드를 따로 돌려 비교하고 지금 실행은 그대로 둔다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const runs: BacktestRequest[] = [];
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -738,12 +775,12 @@ const sweepGrid = (page: Page) => page.getByRole("region", { name: "감도 지�
 
 test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·봉우리를 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
-  const asked: Array<{ x: number; y: number | null; source: string }> = [];
+  const asked: Array<{ x: number; y: number | null; source: string; segment?: string }> = [];
   const xs = [50, 60, 70];
   const ys = [1.5, 2, 2.5];
   const cagr = [[0.02, 0.03, 0.02], [0.03, 0.25, 0.03], [0.02, 0.03, 0.04]];
   scenario.on("/api/backtest/sweep", (request: Request) => {
-    asked.push(request.postDataJSON() as { x: number; y: number | null; source: string });
+    asked.push(request.postDataJSON() as { x: number; y: number | null; source: string; segment?: string });
     const cells = [];
     for (const y of [0, 2, 1]) for (const x of [0, 2, 1]) cells.push({ kind: "cell", x, y, metrics: sweepMetrics(cagr[y]![x]!), error: null });
     return sweepReply([{ kind: "started", x: { id: 0, label: "신고가 봉 수", values: xs }, y: { id: 1, label: "거래대금 배수", values: ys }, cells: 9, generation: 1 }, ...cells, { kind: "done", cells: 9, elapsedMs: 1234 }]);
@@ -756,7 +793,7 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·�
   await expect(panel.getByLabel("세로 축")).toHaveValue("1");
   await panel.getByRole("button", { name: "스윕 실행" }).click();
   await expect(panel.getByRole("status", { name: "스윕 상태" })).toHaveText("9칸을 1.2초에 계산했습니다");
-  expect(asked).toEqual([expect.objectContaining({ x: 0, y: 1, source: await readCode(page) })]);
+  expect(asked).toEqual([expect.objectContaining({ x: 0, y: 1, segment: "in_sample", source: await readCode(page) })]);
   await expect(panel.getByRole("progressbar", { name: "스윕 진행" })).toHaveText("9/9칸");
   const table = panel.getByRole("table", { name: "거래대금 배수 × 신고가 봉 수 감도" });
   await expect(table.locator("tbody tr")).toHaveCount(3);
@@ -933,6 +970,7 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
 });
 
 test("고른 달이 새 결과에 없으면 달 거르기와 구간 좁히기를 풀어 새 결과를 거르지 않는다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
     const done = answer(body.source);
@@ -956,6 +994,7 @@ test("고른 달이 새 결과에 없으면 달 거르기와 구간 좁히기를
 });
 
 test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwater를 A 전용 날짜를 건너 이어 그린다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const served: string[] = [];
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1096,24 +1135,65 @@ test("템플릿 갤러리는 여덟 갈래 24종 전략과 Phase 2 예고 카드
   await expectCode(page).toBe(before);
 });
 
-test("판정 띠는 6개 신호와 근사 배지를 보이고, 검증 열기를 누르면 신호·2×2 지도·자료 한계·다음 걸음을 보인다", async ({ page, scenario }) => {
+test("판정 띠는 서버 판정 실제 값(holdout·비용 2배·둘레 8칸)을 근사 없이 보이고, holdout 변경과 최근 진입 후보 조회가 동작한다", async ({ page, scenario }) => {
   serveBacktest(scenario);
+  const candidateCalls: BacktestRequest[] = [];
+  let emptyCandidates = false;
+  scenario.on("/api/backtest/candidates", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    candidateCalls.push(body);
+    const reply: BacktestCandidates = emptyCandidates
+      ? { day: "2025-12-10", generation: 7, candidates: [] }
+      : {
+          day: "2025-12-10",
+          generation: 7,
+          candidates: [
+            { code: "005930", name: "삼성전자", rank: 12.34 },
+            { code: "000660", name: "SK하이닉스", rank: null },
+          ],
+        };
+    return { body: reply };
+  });
   await page.goto("/backtest");
   const verdict = page.getByRole("region", { name: "판정 띠" });
   await expect(verdict).toHaveAttribute("data-light", /^(ok|warn|bad)$/);
   await expect(verdict.locator("[data-signal]")).toHaveCount(6);
-  await expect(verdict.locator('[data-signal="oos"]')).toContainText("근사");
-  await expect(verdict.locator('[data-signal="cost"]')).toContainText("근사");
+  await expect(verdict.locator('[data-signal="oos"]')).not.toContainText("근사");
+  await expect(verdict.locator('[data-signal="cost"]')).not.toContainText("근사");
   await verdict.getByRole("button", { name: "검증 열기" }).click();
   await expect(resultTab(page, "검증")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("region", { name: "판정 신호" }).locator("li[data-signal]")).toHaveCount(6);
+  const signals = page.getByRole("region", { name: "판정 신호" });
+  await expect(signals.locator("li[data-signal]")).toHaveCount(6);
+  await expect(signals.locator('li[data-signal="oos"]')).toContainText("2025-09-01 분할");
+  await expect(signals.locator('li[data-signal="cost"]')).toContainText("비용·슬리피지 2배");
+  await expect(signals.locator('li[data-signal="terrain"]')).toContainText("고원 88%");
+  await expect(signals.getByRole("group", { name: "둘레 검증 구간" }).locator(".bt-neighbor-cell")).toHaveCount(9);
   await expect(page.getByRole("region", { name: "2×2 판정 지도" }).locator("[data-quadrant]")).toHaveCount(4);
-  await expect(page.getByRole("region", { name: "다음 걸음" }).locator("li[data-step]")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "2×2 판정 지도" }).locator("[data-quadrant][data-active]")).toHaveCount(1);
+  const nextSteps = page.getByRole("region", { name: "다음 걸음" });
+  await expect(nextSteps.locator("li[data-step]")).toHaveCount(3);
   const panel = page.getByRole("region", { name: "신뢰도 점검" });
   const survivors = panel.locator('li[data-check="survivors"]');
   await expect(survivors).toContainText("결과가 기우는 쪽: 실제보다 좋게");
   await expect(survivors).toContainText("줄이려면: 최근 구간으로");
   await expect(panel.locator('li[data-check="badge-market_cap"]')).toContainText("불확실");
+
+  await nextSteps.getByRole("button", { name: "오늘의 후보 보기" }).click();
+  const candidates = page.getByRole("region", { name: "최근 진입 후보" });
+  await expect(candidates).toContainText("2025-12-10 기준 · 2종목 · 읽기 전용");
+  const table = candidates.getByRole("table", { name: "최근 진입 후보 목록" });
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(table.locator('tr[data-code="005930"]')).toContainText("삼성전자");
+  await expect(table.locator('tr[data-code="000660"]')).toContainText("—");
+  expect(candidateCalls).toHaveLength(1);
+
+  await writeCode(page, `${await readCode(page)}\nholdout(from="2025-06-02")\n`);
+  await expect(signals.locator('li[data-signal="oos"]')).toContainText("2025-06-02 분할");
+  await expect(candidates).toHaveCount(0);
+
+  emptyCandidates = true;
+  await nextSteps.getByRole("button", { name: "오늘의 후보 보기" }).click();
+  await expect(candidates).toContainText("2025-12-10 마지막 봉에서 진입 신호가 뜬 종목이 없습니다.");
 });
 
 test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식 맞추기·J/K 거래 옮기기를 한다", async ({ page, scenario }) => {
@@ -1147,6 +1227,7 @@ test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식
 });
 
 test("미리 돌리기가 한 번 실패한 템플릿은 갤러리를 다시 열면 다시 돌린다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   let refused = 0;
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1290,6 +1371,7 @@ test("오류를 고친 직후 갤러리를 열어도 고친 코드의 계산이 
 });
 
 test("실행 알약은 대기·계산·완료를 보이고, 1초 넘게 걸리면 진행 막대와 취소를 낸다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   let release: (() => void) | null = null;
   scenario.on("/api/backtest/run", async (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1365,6 +1447,7 @@ test("조절기는 값을 직접 쳐서 넣고 두 번 누르면 처음 값으�
 });
 
 test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수동에서 계산 중에 고치면 알약이 풀리며, 자동으로 돌리면 고친 코드를 한 번만 계산한다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const held: Array<() => void> = [];
   const seen: string[] = [];
   scenario.on("/api/backtest/run", async (request: Request) => {
@@ -1400,6 +1483,7 @@ test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수�
 });
 
 test("수동 실행에서 오류를 고치면 오류 알약과 이전 결과 안내가 풀리고, 취소 뒤 고치면 취소함이 풀리며, 갤러리 미리 보기는 멈추지 않는다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const held: Array<() => void> = [];
   scenario.on("/api/backtest/run", async (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1519,6 +1603,7 @@ const withOutsider = (columns: BacktestResult["columns"]): BacktestResult["colum
 });
 
 test("거래 탭에 사유 거르기나 달 거르기가 켜져 있어도 산점도 점을 누르면 그 거래를 보이고, 표 밖 거래 안내는 새 결과에서 사라진다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   scenario.on("/api/backtest/trace", (request: Request) => ({ body: traceOf((request.postDataJSON() as BacktestTraceRequest).code) }));
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1560,6 +1645,7 @@ test("거래 탭에 사유 거르기나 달 거르기가 켜져 있어도 산점
 });
 
 test("코드·진입일만 같고 수익률·사유·보유가 다른 점을 누르면 엉뚱한 거래를 열지 않고 표 밖이라고 알린다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const shifted = (columns: BacktestResult["columns"]): BacktestResult["columns"] => ({ ...columns, returnPct: columns.returnPct.map((r, i) => (i === 0 ? 30 : r)), maePct: columns.maePct.map((m, i) => (i === 0 ? -20 : m)) });
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1584,6 +1670,7 @@ test("코드·진입일만 같고 수익률·사유·보유가 다른 점을 누
 });
 
 test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 열면 미리 보기가 멈추지 않는다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const held: Array<() => void> = [];
   scenario.on("/api/backtest/run", async (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1604,6 +1691,7 @@ test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 
 });
 
 test("수동 실행이 서버 오류로 실패한 뒤 코드를 고치면 빨간 오류 안내가 사라진다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
     if (body.source.includes("boom = 1")) return { status: 500, body: { error: { code: "internal", message: "계산 서버 오류", reason: null, retryAt: null, manualActionRequired: false } } };
@@ -1624,6 +1712,7 @@ test("수동 실행이 서버 오류로 실패한 뒤 코드를 고치면 빨간
 });
 
 test("응답 전에 코드에서 param 기본값을 고쳐도 두 번 누르기는 고친 값으로 돌아가고, 모든 파라미터가 독에 한 번에 보인다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   const held: Array<() => void> = [];
   scenario.on("/api/backtest/run", async (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
@@ -1687,6 +1776,7 @@ test("분봉을 받기 전에 조절기를 건드려도, 받은 뒤 조절하면
 });
 
 test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약이 취소함을 보인다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   let calls = 0;
   const held: Array<() => void> = [];
   scenario.on("/api/backtest/run", async (request: Request) => {
@@ -1715,6 +1805,7 @@ test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약�
 });
 
 test("실험 기록은 브라우저 IndexedDB에 요약을 남기고 새로고침 뒤에도 유지되며, Run Diff와 세대 변경 안내가 동작한다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
   let generation = 7;
   scenario.on("/api/backtest/run", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;

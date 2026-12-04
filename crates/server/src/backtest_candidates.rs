@@ -61,9 +61,17 @@ fn extract(edition: &Edition, prepared: &Prepared<'_>, signals: &[(usize, backte
 }
 
 pub(crate) fn compute(edition: &Edition, strategy: &Strategy, cached: Option<&CachedRun>, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestCandidates, Stop> {
+    if let Some(stop) = should_stop() {
+        return Err(stop);
+    }
     let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(Stop::Cancelled) };
     match cached {
-        Some(run) => Ok(extract(edition, &prepared, &run.signals)),
+        Some(run) => {
+            if let Some(stop) = should_stop() {
+                return Err(stop);
+            }
+            Ok(extract(edition, &prepared, &run.signals))
+        }
         None => {
             let signals = compute_signals(&prepared, strategy, should_stop)?;
             Ok(extract(edition, &prepared, &signals))
@@ -150,6 +158,59 @@ mod tests {
         assert_eq!(cross_res.candidates.len(), 7);
 
         let minute = "strategy(period=\"60m\")\nbuy(when=close > 0)\n";
-        assert!(cold.candidates(edition, BacktestRequest { source: minute.into(), params: vec![], session: None }, "a").await.is_err());
+        assert!(cold.candidates(edition.clone(), BacktestRequest { source: minute.into(), params: vec![], session: None }, "a").await.is_err());
+
+        let strict = BacktestService::new(1, std::time::Duration::ZERO);
+        let relaxed = BacktestService::default();
+        let _ = relaxed.run(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "a").await.unwrap();
+        let err = strict.candidates(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "a").await.unwrap_err().into_body();
+        assert!(err.message.contains("실행 시간 한도"), "{}", err.message);
+
+        let gated = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT));
+        let _ = gated.run(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "owner").await.unwrap();
+        assert_eq!(gated.recent_count(), 1);
+        let held = gated.permits.acquire().await.unwrap();
+        let owner_lane = gated.lane("owner");
+        let waiting = tokio::spawn({
+            let (gated, edition) = (gated.clone(), edition.clone());
+            async move { gated.candidates(edition, BacktestRequest { source: always.into(), params: vec![], session: None }, "owner").await }
+        });
+        while crate::compute_gate::locked(&owner_lane.current).is_none() {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiting.is_finished(), "warm 후보 경로도 실행 자리를 기다려야 한다");
+        drop(held);
+        let after = waiting.await.unwrap().unwrap();
+        assert_eq!(after.candidates.len(), MAX_CANDIDATES);
+
+        let lane_gated = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT));
+        let _ = lane_gated.run(edition.clone(), BacktestRequest { source: always.into(), params: vec![], session: None }, "same").await.unwrap();
+        let held = lane_gated.permits.acquire().await.unwrap();
+        let same_lane = lane_gated.lane("same");
+        let older = tokio::spawn({
+            let (lane_gated, edition) = (lane_gated.clone(), edition.clone());
+            async move { lane_gated.candidates(edition, BacktestRequest { source: always.into(), params: vec![], session: None }, "same").await }
+        });
+        let older_flag = loop {
+            if let Some(flag) = crate::compute_gate::locked(&same_lane.current).clone() {
+                break flag;
+            }
+            tokio::task::yield_now().await;
+        };
+        let newer = tokio::spawn({
+            let (lane_gated, edition) = (lane_gated.clone(), edition.clone());
+            async move { lane_gated.candidates(edition, BacktestRequest { source: "buy(when=close > 0)\n".into(), params: vec![], session: None }, "same").await }
+        });
+        while !older_flag.load(std::sync::atomic::Ordering::SeqCst) {
+            tokio::task::yield_now().await;
+        }
+        drop(held);
+        let cancelled = older.await.unwrap().unwrap_err().into_body();
+        assert_eq!(cancelled.code, crate::api::ApiErrorCode::Conflict, "{}", cancelled.message);
+        assert_eq!(newer.await.unwrap().unwrap().candidates.len(), MAX_CANDIDATES);
+
+        let strategy = Strategy::new(script::compile(always).unwrap()).unwrap();
+        let dummy = CachedRun { simulation: backtest::Simulation { dates: vec![], equity: vec![], cash: vec![], holdings: vec![], trades: vec![] }, signals: vec![] };
+        assert_eq!(compute(&edition, &strategy, Some(&dummy), &|| Some(Stop::TimeLimit)), Err(Stop::TimeLimit));
     }
 }

@@ -78,7 +78,7 @@ pub struct Cell {
     pub params: Vec<(ParamId, f64)>,
 }
 
-fn round6(value: f64) -> f64 {
+pub(crate) fn round6(value: f64) -> f64 {
     (value * 1e6).round() / 1e6
 }
 
@@ -330,7 +330,7 @@ fn stopped(stop: Stop, cells: u32, limit: Duration) -> SweepEvent {
 pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Response, ApiFailure> {
     let request: SweepRequest = read_json(body, BODY_LIMIT, "스윕 본문").await?;
     let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 스윕을 실행할 수 있습니다")?;
-    let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let program = crate::backtest_run::compile_program(&request.source)?;
     let (x, y, cells) = cells(&program, request.x, request.y).map_err(ApiFailure::bad_request)?;
     crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;
     let segment = request.segment.unwrap_or_default();
