@@ -20,16 +20,19 @@ import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
 import { SweepPanel } from "./SweepPanel";
-import { kpiChanges, kpis, metricRows, type Pinned } from "./compare";
+import { kpiChanges, kpis } from "./compare";
 import { versus } from "./benchmark";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
-import { nameOf } from "./drawer";
+import { nameOf, newId } from "./drawer";
+import { runBacktest } from "../../api/backtest";
+import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
+import { buildRun, codeFingerprint, extractRunParams, generationChanged, getRunStore, nextSeq, type ExperimentRun, type VerdictLight } from "./runs";
 import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
 import { kstToday, parseCodes, planMinute } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, VerdictStrip, ViewSwitch, WindowReturns } from "./Workbench";
-import { BADGE_LABEL, checksOf, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
+import { BADGE_LABEL, checksOf, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, trustGrade, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { useSelectionStore } from "../../stores/selection";
 import { KeySheet, TemplateGallery } from "./Guides";
@@ -251,44 +254,6 @@ function Versus({ benchmark, stale }: { benchmark: BacktestBenchmark; stale: boo
         </div>
       ))}
     </dl>
-  );
-}
-
-function ComparePanel({ pinned, result, onUnpin }: { pinned: Pinned; result: BacktestResult; onUnpin: () => void }) {
-  const rows = metricRows(pinned.result.metrics, result.metrics);
-  return (
-    <section className="bt-compare" aria-label="A 대 B">
-      <div className="bt-compare-head">
-        <h2 className="bt-section-title">A 대 B</h2>
-        <button type="button" className="bt-tool" onClick={onUnpin}>
-          고정 풀기
-        </button>
-      </div>
-      <div className="bt-compare-scroll">
-        <table className="bt-compare-table" aria-label="A 대 B 지표">
-          <thead>
-            <tr>
-              <th scope="col">지표</th>
-              <th scope="col">A {pinned.name}</th>
-              <th scope="col">B 지금</th>
-              <th scope="col">B − A</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key} data-metric={row.key}>
-                <th scope="row">{row.label}</th>
-                <td className="bt-num">{row.a}</td>
-                <td className="bt-num">{row.b}</td>
-                <td className="bt-num" data-verdict={row.verdict ?? undefined}>
-                  {row.diff}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }
 
@@ -522,10 +487,31 @@ export function BacktestPage() {
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
   const stale = run.phase === "invalid" && run.result !== null && (minute || !server.pending);
   const { selected, select } = useTradeSelection(run.result);
-  const [pinned, setPinned] = useState<Pinned | null>(null);
+  const runStore = useMemo(() => getRunStore(), []);
+  const [compareSession] = useState(newId);
+  const [runs, setRuns] = useState<ExperimentRun[]>([]);
+  const [compareTarget, setCompareTarget] = useState<RunCompareTarget | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
+  const [openedRun, setOpenedRun] = useState<{ source: string; generation: number; seq: number } | null>(null);
+  const compareAbort = useRef<AbortController | null>(null);
   const [focus, setFocus] = useState<Focus>(ALL);
   const [drawerRunning, setDrawerRunning] = useState(false);
   const pinnable = run.result !== null && run.resultSource === source && !drawerRunning;
+  const activeName = nameOf(source);
+  const currentFingerprint = useMemo(() => codeFingerprint(source), [source]);
+  const result = run.result;
+  const checks = useMemo(() => (result ? checksOf(result) : null), [result]);
+  useEffect(() => {
+    let alive = true;
+    runStore.list(activeName).then(
+      (listed) => alive && setRuns(listed),
+      () => alive && setRuns([]),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [runStore, activeName]);
+  useEffect(() => () => compareAbort.current?.abort(), []);
   const [layout, setLayout] = useState<Layout>(readLayout);
   const [view, setView] = useState<NarrowView>("result");
   const [resultTab, setResultTab] = useState<ResultTab>("perf");
@@ -547,7 +533,79 @@ export function BacktestPage() {
   const [tradeView, setTradeView] = useState<TradeView>(DEFAULT_VIEW);
   const openHotkeySheet = useSelectionStore((s) => s.openHotkeySheet);
   const pin = () => {
-    if (pinnable && run.result) setPinned({ name: nameOf(source), result: run.result });
+    if (!pinnable || !run.result) return;
+    setCompareTarget({
+      name: activeName,
+      source,
+      params: extractRunParams(current ? run.located : null, run.result),
+      result: run.result,
+    });
+  };
+  const recordCurrent = () => {
+    if (!pinnable || !run.result) return;
+    const grade = checks ? trustGrade(checks) : "좋음";
+    const verdict: VerdictLight = grade === "좋음" ? "ok" : grade === "주의" ? "warn" : "bad";
+    const entry = buildRun({
+      id: newId(),
+      seq: nextSeq(runs),
+      strategyKey: activeName,
+      source,
+      located: current ? run.located : null,
+      result: run.result,
+      verdict,
+    });
+    void runStore.save(entry).then(setRuns);
+  };
+  const selectCompareRun = async (item: ExperimentRun) => {
+    compareAbort.current?.abort();
+    const label = `#${item.seq} ${item.memo || item.name}`;
+    if (item.source === source && run.result && run.resultSource === source) {
+      setCompareTarget({ name: label, source: item.source, params: item.params, result: run.result, runId: item.id, seq: item.seq });
+      setResultTab("perf");
+      return;
+    }
+    const controller = new AbortController();
+    compareAbort.current = controller;
+    setCompareBusy(true);
+    try {
+      const response = await runBacktest({ source: item.source, params: [], session: compareSession }, controller.signal);
+      if (controller.signal.aborted || response.kind !== "done") return;
+      setCompareTarget({ name: label, source: item.source, params: item.params, result: response.result, runId: item.id, seq: item.seq });
+      setResultTab("perf");
+    } catch {
+      return;
+    } finally {
+      if (compareAbort.current === controller) setCompareBusy(false);
+    }
+  };
+  const toggleCompare = () => {
+    if (compareTarget) {
+      setCompareTarget(null);
+      return;
+    }
+    const candidate = runs.find((r) => r.fingerprint !== currentFingerprint) ?? runs[0];
+    if (candidate) void selectCompareRun(candidate);
+  };
+  const openRun = (item: ExperimentRun) => {
+    setOpenedRun({ source: item.source, generation: item.generation, seq: item.seq });
+    replace(item.source);
+  };
+  const updateRunMemo = (id: string, memo: string) => {
+    void runStore.updateMemo(id, memo).then(() => {
+      setRuns((prev) => prev.map((r) => (r.id === id ? { ...r, memo } : r)));
+      setCompareTarget((prev) => {
+        if (!prev || prev.runId !== id) return prev;
+        const found = runs.find((r) => r.id === id);
+        if (!found) return prev;
+        return { ...prev, name: `#${found.seq} ${memo || found.name}` };
+      });
+    });
+  };
+  const removeRun = (id: string) => {
+    void runStore.remove(id).then(() => {
+      setRuns((prev) => prev.filter((r) => r.id !== id));
+      setCompareTarget((prev) => (prev?.runId === id ? null : prev));
+    });
   };
   const format = () => {
     setFormatTick((n) => n + 1);
@@ -612,16 +670,15 @@ export function BacktestPage() {
       })),
     [],
   );
-  const result = run.result;
-  const checks = useMemo(() => (result ? checksOf(result) : null), [result]);
   const windows = useMemo(() => (result ? windowReturns(result) : []), [result]);
-  const curves = useMemo(() => (result ? curvesOf(result, pinned) : null), [result, pinned]);
-  const [fittedFor, setFittedFor] = useState({ result, pinned });
-  if (fittedFor.result !== result || fittedFor.pinned !== pinned) {
-    setFittedFor({ result, pinned });
+  const curves = useMemo(() => (result ? curvesOf(result, compareTarget) : null), [result, compareTarget]);
+  const currentParams = useMemo(() => (result ? extractRunParams(current ? run.located : null, result) : []), [result, current, run.located]);
+  const generationNotice = openedRun && source === openedRun.source && result && run.resultSource === openedRun.source && generationChanged(openedRun, result) ? "자료가 바뀌어 다시 계산했습니다" : null;
+  const [fittedFor, setFittedFor] = useState({ result, compareTarget });
+  if (fittedFor.result !== result || fittedFor.compareTarget !== compareTarget) {
+    setFittedFor({ result, compareTarget });
     if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
   }
-  const activeName = nameOf(source);
   return (
     <PageFrame title="백테스트" fullWidth>
       <div className="bt-shell" ref={shell}>
@@ -654,7 +711,21 @@ export function BacktestPage() {
           </div>
           <div className="bt-studio">
             <aside className="bt-rail" aria-label="스튜디오 레일">
-              <StrategyDrawer source={source} result={run.resultSource === source ? run.result : null} onOpen={replace} onPin={(name, pinnedResult) => setPinned({ name, result: pinnedResult })} onRunning={setDrawerRunning} saver={saver} />
+              <StrategyDrawer
+                source={source}
+                result={run.resultSource === source ? run.result : null}
+                onOpen={replace}
+                onPin={(name, pinnedResult, pinnedSource) =>
+                  setCompareTarget({
+                    name,
+                    source: pinnedSource,
+                    params: extractRunParams(null, pinnedResult),
+                    result: pinnedResult,
+                  })
+                }
+                onRunning={setDrawerRunning}
+                saver={saver}
+              />
               {plan && (
                 <MinutePanel
                   plan={plan}
@@ -667,6 +738,20 @@ export function BacktestPage() {
                   onCancel={minuteRun.cancel}
                 />
               )}
+              <RunHistoryRail
+                runs={runs}
+                currentFingerprint={currentFingerprint}
+                canRecord={pinnable}
+                comparing={compareTarget !== null}
+                comparedRunId={compareTarget?.runId ?? null}
+                compareBusy={compareBusy}
+                onRecord={recordCurrent}
+                onToggleCompare={toggleCompare}
+                onSelectCompare={(item) => void selectCompareRun(item)}
+                onOpen={openRun}
+                onMemo={updateRunMemo}
+                onRemove={removeRun}
+              />
               <RailLibrary activeName={activeName} onPick={replace} onOpenGallery={() => setDialog("templates")} />
             </aside>
             <div className="bt-page" ref={splitBox}>
@@ -720,6 +805,11 @@ export function BacktestPage() {
                       코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
                     </p>
                   )}
+                  {generationNotice && (
+                    <p className="bt-banner bt-banner-info" role="status">
+                      {generationNotice}
+                    </p>
+                  )}
                   <div className="bt-result-tabs-row">
                     <TabBar label="결과 보기" idPrefix="bt-result" tabs={resultTabs} active={resultTab} onPick={setResultTab} />
                     <button type="button" className="bt-tool" disabled={!result} onClick={() => setDialog("metrics")}>
@@ -730,7 +820,7 @@ export function BacktestPage() {
                     <TabPanel idPrefix="bt-result" id="perf" active={resultTab === "perf"}>
                       {result && curves ? (
                         <>
-                          {pinned && <ComparePanel pinned={pinned} result={result} onUnpin={() => setPinned(null)} />}
+                          {compareTarget && <RunDiffPanel target={compareTarget} result={result} currentSource={source} currentParams={currentParams} onClose={() => setCompareTarget(null)} />}
                           <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
                           <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
                         </>

@@ -10,7 +10,7 @@ interface Props {
   source: string;
   result: BacktestResult | null;
   onOpen: (source: string) => void;
-  onPin: (name: string, result: BacktestResult) => void;
+  onPin: (name: string, result: BacktestResult, source: string) => void;
   onRunning: (running: boolean) => void;
   saver: RefObject<(() => void) | null>;
 }
@@ -102,7 +102,7 @@ export function StrategyDrawer({ source, result, onOpen, onPin, onRunning, saver
         setNote({ tone: "error", text: `「${strategy.name}」 코드에 오류가 있어 A로 고정하지 못했습니다` });
         return;
       }
-      onPin(strategy.name, response.result);
+      onPin(strategy.name, response.result, strategy.source);
       setNote({ tone: "ok", text: `「${strategy.name}」을 A로 고정했습니다` });
     } catch (error: unknown) {
       setNote({ tone: "error", text: reasonOf(error, "A로 고정하지 못했습니다") });

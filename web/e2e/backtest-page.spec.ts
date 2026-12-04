@@ -671,15 +671,15 @@ test("더 새 판이 이미 저장돼 있으면 저장을 거절한 이유를 �
   await expect(drawer(page).getByLabel("저장 상태")).toHaveText(/저장하지 않은 전략$/);
 });
 
-const compareRow = (page: Page, key: string) => page.getByRole("table", { name: "A 대 B 지표" }).locator(`tr[data-metric="${key}"] td`);
+const compareRow = (page: Page, key: string) => page.getByRole("table", { name: "Run Diff 지표" }).locator(`tr[data-metric="${key}"] td`);
 
-test("지금 결과를 A로 고정하면 코드를 고친 B와 지표 차이 표와 겹친 곡선을 보이고 고정을 풀 수 있다", async ({ page, scenario }) => {
+test("지금 결과를 A로 고정하면 코드를 고친 B와 Run Diff(지표·파라미터·코드 차이·겹친 곡선)를 보이고 닫을 수 있다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const before = { total: await kpi(page, "total").locator("dd").innerText(), trades: await kpi(page, "trades").locator("dd").innerText() };
   await page.getByRole("button", { name: "A로 고정" }).click();
-  const panel = page.getByRole("region", { name: "A 대 B" });
+  const panel = page.getByRole("region", { name: "Run Diff" });
   await expect(panel.getByRole("columnheader")).toHaveText(["지표", "A 60일 신고가 돌파", "B 지금", "B − A"]);
   await expect(compareRow(page, "total")).toHaveText([before.total, before.total, "±0.0%p"]);
   await writeCode(page, (await readCode(page)).replace("stop_loss(8)", "stop_loss(12)"));
@@ -693,10 +693,11 @@ test("지금 결과를 A로 고정하면 코드를 고친 B와 지표 차이 표
   await expect(compareRow(page, "total").nth(2)).toHaveText(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}%p`);
   await expect(compareRow(page, "total").nth(2)).toHaveAttribute("data-verdict", delta > 0 ? "better" : "worse");
   await expect(compareRow(page, "trades").nth(0)).toHaveText(before.trades);
+  await expect(panel.getByRole("list", { name: "코드 차이" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(12)"]);
   await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파환상 곡선코스피");
   await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-pinned", /^[1-9]\d*$/);
   await expect(page.locator(".bt-equity-pin")).not.toHaveCount(0);
-  await panel.getByRole("button", { name: "고정 풀기" }).click();
+  await panel.getByRole("button", { name: "비교 닫기" }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator(".bt-equity-pin")).toHaveCount(0);
 });
@@ -722,7 +723,7 @@ test("저장한 전략을 서랍에서 A로 고정하면 그 코드를 따로 �
   await expect(drawer(page).getByRole("status")).toHaveText("「골든크로스」을 A로 고정했습니다");
   const pinRun = runs.find((r) => r.source === saved)!;
   expect(pinRun.session).not.toBe(mine);
-  await expect(page.getByRole("region", { name: "A 대 B" }).getByRole("columnheader").nth(1)).toHaveText("A 골든크로스");
+  await expect(page.getByRole("region", { name: "Run Diff" }).getByRole("columnheader").nth(1)).toHaveText("A 골든크로스");
   const pinned = answer(saved) as Extract<BacktestResponse, { kind: "done" }>;
   await expect(compareRow(page, "total").nth(0)).toHaveText(`${(pinned.result.metrics.totalReturn * 100).toFixed(1)}%`);
   await expectCode(page).toBe(current);
@@ -992,7 +993,7 @@ test("A를 고정한 뒤 B의 봉이 성기게 바뀌어도 B 곡선과 Underwat
   await expect(page.getByRole("button", { name: "A로 고정" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "전체 보기" })).toBeVisible();
   await expect(chart).toHaveAttribute("data-from", "2025-01-02");
-  await page.getByRole("button", { name: "고정 풀기" }).click();
+  await page.getByRole("button", { name: "비교 닫기" }).click();
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
   await page.getByRole("button", { name: "A로 고정" }).click();
   await expect(page.locator(".bt-equity-pin")).toHaveCount(1);
@@ -1120,7 +1121,7 @@ test("단축키로 결과 탭·지금 계산·말로 쓰기·A로 고정·서식
   await body.press("Control+Shift+KeyA");
   await body.press("Alt+Digit1");
   await expect(resultTab(page, "성과")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("region", { name: "A 대 B" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Run Diff" })).toBeVisible();
   await body.press("Control+KeyK");
   await expect(page.getByRole("textbox", { name: "말로 쓰기" })).toBeFocused();
   await writeCode(page, "x=sma( close,20 )\nbuy( when = close>x , max_positions=5 )\n");
@@ -1718,4 +1719,43 @@ test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약�
   await run.getByRole("button", { name: "취소" }).click();
   await expect(pill).toHaveText("취소함 · Ctrl+Enter로 다시");
   for (const release of held) release();
+});
+
+test("실험 기록은 브라우저 IndexedDB에 요약을 남기고 새로고침 뒤에도 유지되며, Run Diff와 세대 변경 안내가 동작한다", async ({ page, scenario }) => {
+  let generation = 7;
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const body = request.postDataJSON() as BacktestRequest;
+    const done = answer(body.source);
+    return { body: done.kind === "done" ? { ...done, result: { ...done.result, generation } } : done };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/backtest");
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  const history = page.getByRole("region", { name: "실험 기록" });
+  await expect(history).toContainText("기록 안 됨");
+  await history.getByRole("button", { name: "지금 상태 기록" }).click();
+  await expect(history).toContainText("기록됨 #1");
+  await history.getByRole("button", { name: "#1 메모" }).click();
+  await history.getByRole("textbox", { name: "#1 메모 입력" }).fill("기준선");
+  await history.getByRole("button", { name: "저장" }).click();
+  await expect(history).toContainText("#1 기준선");
+
+  await page.reload();
+  await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
+  await expect(history).toContainText("#1 기준선");
+
+  await writeCode(page, (await readCode(page)).replace("param(60, 10, 180", "param(90, 10, 180").replace("stop_loss(8)", "stop_loss(11)"));
+  await expect(history).toContainText("기록 안 됨");
+  await history.getByRole("button", { name: "#1 A로 비교" }).click();
+  const diff = page.getByRole("region", { name: "Run Diff" });
+  await expect(diff).toBeVisible();
+  await expect(diff.getByLabel("파라미터 차이")).toContainText("신고가 봉 수 60→90");
+  await expect(diff.getByRole("list", { name: "코드 차이" })).toContainText("- stop_loss(8)");
+  await expect(diff.getByRole("list", { name: "코드 차이" })).toContainText("+ stop_loss(11)");
+  await expect(page.locator(".bt-equity-pin")).toHaveCount(1);
+
+  generation = 8;
+  await history.getByRole("button", { name: "#1 열기" }).click();
+  await expectCode(page).toMatch(/param\(60, 10, 180/);
+  await expect(page.getByRole("status").filter({ hasText: "자료가 바뀌어 다시 계산했습니다" })).toBeVisible();
 });
