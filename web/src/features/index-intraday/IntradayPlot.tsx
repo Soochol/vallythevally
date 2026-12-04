@@ -193,6 +193,7 @@ export function IntradayPlot({
           })
           .filter((item): item is { entry: PlotSeriesEntry; pt: NonNullable<ReturnType<typeof pointAtOrBefore>> } => item !== null);
 
+  const hoverClock = hoverMinute === null ? null : formatMinuteClock(hoverMinute);
   const badgeX = hoverMinute === null ? null : clampLabelX(xOf(hoverMinute), size.width);
   const visibleTicks = badgeX === null ? xTicks : xTicks.filter((tick) => !timeLabelsOverlap(tick.labelX, badgeX));
 
@@ -352,8 +353,8 @@ export function IntradayPlot({
           </g>
         )}
 
-        {hoverMinute !== null && badgeX !== null && (
-          <g pointerEvents="none" data-hover-time-badge={formatMinuteClock(hoverMinute)}>
+        {hoverClock !== null && badgeX !== null && (
+          <g pointerEvents="none" data-hover-time-badge={hoverClock}>
             <rect
               x={badgeX - TIME_LABEL_WIDTH / 2}
               y={plotBottom + 2}
@@ -363,7 +364,7 @@ export function IntradayPlot({
               fill="var(--text)"
             />
             <text x={badgeX} y={size.height - 5} textAnchor="middle" className="idx-axis-text" fill="var(--surface)">
-              {formatMinuteClock(hoverMinute)}
+              {hoverClock}
             </text>
           </g>
         )}
