@@ -35,6 +35,13 @@
   white-space: nowrap;
 }
 .landing-login:hover { filter: brightness(1.06); }
+.landing-naver-login {
+  background: var(--naver-bg);
+  color: var(--naver-ink);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.landing-naver-login:hover:not(:disabled) { background: var(--naver-hover); }
+.landing-naver-login:active:not(:disabled) { background: var(--naver-active); }
 
 .landing-pin { height: 600dvh; }
 .landing-story { position: sticky; top: 0; height: 100dvh; overflow: hidden; }
