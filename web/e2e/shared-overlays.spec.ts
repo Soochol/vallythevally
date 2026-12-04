@@ -75,9 +75,9 @@ test("공통 범례 SVG와 화면 크기별 메뉴·페이지 경계를 확인�
   await cell(page).focus();
   await page.keyboard.press("i");
   const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
-  await dialog.getByRole("option", { name: "이동평균", exact: true }).click();
+  await dialog.getByRole("option", { name: "볼린저 밴드", exact: true }).click();
   await page.keyboard.press("Escape");
-  const row = page.locator("[data-indicator-row]").filter({ hasText: "이동평균" }).first();
+  const row = page.locator("[data-indicator-row]").filter({ hasText: "볼린저 밴드" }).first();
   await expect(row).toBeVisible();
   for (const name of ["숨기기", "지우기"]) {
     const button = row.getByRole("button", { name: new RegExp(`${name}$`) });

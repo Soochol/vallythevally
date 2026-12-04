@@ -5,10 +5,10 @@ use domain::{KstTime, TimeOfDay};
 
 use super::cards::capture_intraday_flow_snapshots;
 use super::derived::capture_derived_snapshots;
-use super::futures_days::{FuturesDayRecord, ledger_path, record_day};
+use super::futures_days::confirm_futures_day;
 use super::pro::capture_pro_snapshots;
 use super::samples::{Sample, SampleValue};
-use super::session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day};
+use super::session::{SAMPLE_INTERVAL_SECS, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day};
 use super::snapshot_store::SNAPSHOT_SAVE_INTERVAL_SECS;
 use super::{futures_flow_source, overview_source};
 use crate::api::Market;
@@ -96,14 +96,7 @@ async fn run(st: Arc<AppState>, dir: PathBuf) {
                 }
             }
         );
-        if is_futures_close_confirm_minute(mark)
-            && futures_source.is_some()
-            && let Some(sample) = st.market_overview.samples.latest_futures(now, IndexFutures::Kospi200)
-            && let Some(record) = FuturesDayRecord::from_sample(observation_day(now), &sample)
-            && let Err(e) = record_day(&ledger_path(&futures_root), record)
-        {
-            tracing::error!(error = %e, "지수선물 일별 원장을 쓰지 못했습니다");
-        }
+        confirm_futures_day(&st.market_overview.samples, &futures_root, mark, now);
     }
 }
 

@@ -59,32 +59,16 @@ fn normalize_note(note: Option<String>) -> Result<Option<String>, ApiError> {
     Ok(Some(trimmed.to_owned()))
 }
 
-pub(crate) async fn check_heatmap_themes(themes: &server::api::HeatmapThemes) -> Result<(), ApiError> {
-    let Err(failure) = server::shared_reads::check_heatmap_themes(themes) else { return Ok(()) };
-    let message = axum::body::to_bytes(failure.into_response().into_body(), 8192)
-        .await
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<server::api::ApiError>(&bytes).ok())
-        .map(|body| body.error.message);
-    Err(match message {
-        Some(message) => ApiError::invalid_request_message(message),
-        None => ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"),
-    })
+pub(crate) fn check_heatmap_themes(themes: &server::api::HeatmapThemes) -> Result<(), ApiError> {
+    server::setup_documents::check_heatmap_themes(themes)
+        .map_err(|refusal| ApiError::invalid_request_message(refusal.reason()))
 }
 
-async fn check_catalog_themes(themes: &[CatalogTheme]) -> Result<(), ApiError> {
-    let wrapped = server::api::HeatmapThemes {
-        themes: themes
-            .iter()
-            .map(|theme| server::api::HeatmapTheme {
-                id: theme.id.clone(),
-                name: theme.name.clone(),
-                symbols: theme.symbols.iter().map(|code| server::api::SymbolCode(code.as_str().to_owned())).collect(),
-            })
-            .collect(),
-        revision: server::api::Revision(0),
-    };
-    check_heatmap_themes(&wrapped).await
+fn check_catalog_themes(themes: &[CatalogTheme]) -> Result<(), ApiError> {
+    server::setup_documents::validate_heatmap_themes(
+        themes.iter().map(|theme| (theme.id.as_str(), theme.name.as_str(), theme.symbols.iter().map(|code| code.as_str()))),
+    )
+    .map_err(|refusal| ApiError::invalid_request_message(refusal.reason()))
 }
 
 fn require_catalog_token(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -101,7 +85,7 @@ async fn publish(state: &AppState, body: &Bytes, publisher: CatalogPublisher) ->
         return Err(ApiError::invalid_request("기준 버전은 0 이상이어야 합니다"));
     }
     let note = normalize_note(request.note)?;
-    check_catalog_themes(&request.themes).await?;
+    check_catalog_themes(&request.themes)?;
     let now_ms = state.clock.now_ms();
     match state.store.publish_heatmap_catalog(request.base_version, request.themes, note, publisher, now_ms).await? {
         CatalogPublishOutcome::Published(catalog) => Ok((StatusCode::OK, [(ETAG, etag_header(catalog.version))], Json(catalog)).into_response()),

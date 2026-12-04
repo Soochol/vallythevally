@@ -380,6 +380,7 @@ export class ChartController {
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.lastPriceHost, this.priceAxisGeometry());
     this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
+    el.addEventListener("pointerenter", this.refreshVisibility);
     el.addEventListener("pointerleave", this.clearPointedBar);
     this.legend = new Legend(el, {
       projectRows: (tier) => [this.indicatorLegend.projection(tier), this.compareLegend.projection()],
@@ -431,8 +432,7 @@ export class ChartController {
     this.legend.body.append(this.indicatorLegend.priceBox, this.compareLegend.box);
     this.resize = new ResizeObserver(() => {
       this.paneLayoutDirty = true;
-      this.elVisible = crosshairVisible(el);
-      if (!this.elVisible) this.clearPointedBar();
+      this.refreshVisibility();
       this.crosshairMarker.refresh();
       this.applyAxisWidth();
       this.indicators.applyStretch();
@@ -753,6 +753,11 @@ export class ChartController {
     for (const listener of this.pointedListeners) listener(bar, close);
   }
 
+  private readonly refreshVisibility = (): void => {
+    this.elVisible = crosshairVisible(this.el);
+    if (!this.elVisible) this.clearPointedBar();
+  };
+
   private readonly clearPointedBar = (): void => {
     this.pointerOwnsCrosshair = false;
     this.emitPointedBar(null, null);
@@ -1032,6 +1037,7 @@ export class ChartController {
     this.initialRange.forget();
     this.clearPointedBar();
     this.pointedListeners.clear();
+    this.el.removeEventListener("pointerenter", this.refreshVisibility);
     this.el.removeEventListener("pointerleave", this.clearPointedBar);
     this.crosshairMarker.dispose();
     this.chart.chartElement().removeEventListener("wheel", this.onWheel, true);
@@ -1564,6 +1570,7 @@ export class ChartController {
   }
 
   setActive(active: boolean): void {
+    this.refreshVisibility();
     if (this.active === active) return;
     this.active = active;
     this.legend.setActive(active);

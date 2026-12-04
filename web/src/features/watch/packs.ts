@@ -56,7 +56,6 @@ export const THEME_WATCH_PACKS: readonly WatchPack[] = Object.freeze([
 ]);
 
 export const WATCH_PACKS: readonly WatchPack[] = Object.freeze([DEFAULT_WATCH_PACK, ...THEME_WATCH_PACKS]);
-
 export function addWatchPack(list: Watchlist, pack: WatchPack, groupId: string): Watchlist {
   const existing = list.groups.find((group) => group.name === pack.name);
   if (existing) return putSymbols(list, pack.codes, existing.id).list;

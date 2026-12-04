@@ -6,6 +6,7 @@ import {
   formatAccumulationPeriod,
   formatBuyingSummary,
   formatMedianRealChange,
+  netWeightDeltaBps,
   radarSummary,
 } from "./etfModel";
 
@@ -117,5 +118,35 @@ describe("동시 매집 모델", () => {
       trendStocks: 1,
       topRow: rows[0],
     });
+  });
+
+  it("surge 필터는 매수 +15% 이상, 매도 -15% 이하만 남기고 신규편입·전량편출 null은 제외한다", () => {
+    const buyRows: EtfAccumulationRow[] = [
+      sampleRow({ code: "000660", medianRealChange: 0.15 }),
+      sampleRow({ code: "005930", medianRealChange: 0.28 }),
+      sampleRow({ code: "035420", medianRealChange: 0.149 }),
+      sampleRow({ code: "402340", addedEtfCount: 2, increasedEtfCount: 0, medianRealChange: null }),
+    ];
+    expect(filterAccumulationRows(buyRows, new Set(["surge"]), "buy").map((r) => r.code)).toEqual(["000660", "005930"]);
+
+    const sellRows: EtfAccumulationRow[] = [
+      sampleRow({ code: "086520", sellingEtfCount: 3, medianRealChange: -0.15 }),
+      sampleRow({ code: "051910", sellingEtfCount: 2, medianRealChange: -0.32 }),
+      sampleRow({ code: "003230", sellingEtfCount: 2, medianRealChange: -0.149 }),
+      sampleRow({ code: "222800", sellingEtfCount: 1, removedEtfCount: 1, medianRealChange: null }),
+    ];
+    expect(filterAccumulationRows(sellRows, new Set(["surge"]), "sell").map((r) => r.code)).toEqual(["086520", "051910"]);
+  });
+
+  it("netWeightDeltaBps는 편입 before null과 편출 after null을 0으로 보고 합한다", () => {
+    expect(
+      netWeightDeltaBps([
+        { fundCode: "444200", fundName: "A", style: "active", kind: "added", realChange: null, beforeWeightBps: null, afterWeightBps: 180 },
+        { fundCode: "091160", fundName: "B", style: "active", kind: "increased", realChange: 0.25, beforeWeightBps: 200, afterWeightBps: 250 },
+        { fundCode: "426030", fundName: "C", style: "passive", kind: "removed", realChange: null, beforeWeightBps: 120, afterWeightBps: null },
+        { fundCode: "385720", fundName: "D", style: "active", kind: "decreased", realChange: -0.1, beforeWeightBps: 300, afterWeightBps: 270 },
+      ]),
+    ).toBe(80);
+    expect(netWeightDeltaBps([])).toBe(0);
   });
 });

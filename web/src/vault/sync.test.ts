@@ -7,7 +7,7 @@ const ACCOUNT = "AAAAAAAAAAAAAAAAAAAAAA";
 const PASSWORD = "합성-비밀번호-하늘-바다";
 const KEYS: StoredKey[] = [{ broker: "kis", label: "한투", appKey: "FAKE-app-key", appSecret: "FAKE-app-secret", accountNo: "12345678-01" }];
 
-describe("금고 동기화 암호문", () => {
+describe("키 암호화 서버 저장 암호문", () => {
   test("같은 계정·비밀번호로만 풀리고 암호문에 평문 키가 없다", async () => {
     const blob = await sealKeys([...KEYS, { ...KEYS[0]!, label: "둘째", appKey: "FAKE-2" }], PASSWORD, ACCOUNT, 1);
     expect(blob).toMatchObject({ format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600_000 } });

@@ -56,6 +56,7 @@ struct Today {
     dir: Option<PathBuf>,
     day: Option<KstDate>,
     samples: Vec<Sample>,
+    confirmed_futures: Vec<IndexFutures>,
 }
 
 #[derive(Default)]
@@ -101,6 +102,7 @@ impl SampleBook {
             }
             today.day = Some(day);
             today.samples.clear();
+            today.confirmed_futures.clear();
             today.dir.clone()
         };
         let Some(dir) = dir else { return };
@@ -153,6 +155,18 @@ impl SampleBook {
             .filter(|s| matches!(s.value, SampleValue::Futures { index: found, .. } if found == index))
             .max_by_key(|s| s.at)
             .cloned()
+    }
+
+    pub fn futures_day_confirmed(&self, day: KstDate, index: IndexFutures) -> bool {
+        let today = self.today.lock().expect("표본 잠금");
+        today.day == Some(day) && today.confirmed_futures.contains(&index)
+    }
+
+    pub fn mark_futures_day_confirmed(&self, day: KstDate, index: IndexFutures) {
+        let mut today = self.today.lock().expect("표본 잠금");
+        if today.day == Some(day) && !today.confirmed_futures.contains(&index) {
+            today.confirmed_futures.push(index);
+        }
     }
 }
 

@@ -1,0 +1,180 @@
+import { type KeyboardEvent, useRef, useState } from "react";
+import { MAX_WINDOWS } from "../../layout/kinds";
+import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { layoutCommands } from "../layouts/controller";
+import { useOverlapCount } from "../layouts/useOverlapCount";
+import { CloseIcon, DockIcon, Icon, PinIcon } from "../icons";
+import { Popover } from "../overlay/Popover";
+import { rovingTarget } from "../ui/roving";
+import { KIND_ICONS } from "./kindIcons";
+import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { focusOpenWindow, openWindowsLabel, statusLabel, toggleOpenWindowPin, useOpenWindowDetails, useOpenWindows, type OpenWindowRow } from "./openWindows";
+import { matchesWindowKind } from "./windowPalette";
+
+const SEARCH_THRESHOLD = 8;
+const ROW_MAIN_SELECTOR = "[data-open-window-main]";
+
+const WindowsIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size} path="M4 6h12v10H4zM8 16v3h12V9h-4" />
+);
+
+function matches(row: OpenWindowRow, subtitle: string, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (query === "") return true;
+  return matchesWindowKind(row.kind, query) || row.name.toLowerCase().includes(query) || subtitle.toLowerCase().includes(query);
+}
+
+export function OpenWindowsMenu() {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const view = useOpenWindows();
+  const details = useOpenWindowDetails(view.rows, open);
+  const overlaps = useOverlapCount();
+  const lastChart = useLayoutStore((s) => chartWindows(s.layout).length <= 1);
+  const warned = view.warnedCount > 0;
+  const searchable = view.rows.length >= SEARCH_THRESHOLD;
+  const rows = view.rows.filter((row) => matches(row, details.get(row.id) ?? "", query));
+  const hint = view.mode === "dock" ? "눌러서 탭 이동" : "눌러서 맨 위로";
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const mains = [...(panel.current?.querySelectorAll<HTMLButtonElement>(ROW_MAIN_SELECTOR) ?? [])];
+    const current = mains.findIndex((item) => item === document.activeElement);
+    const next = rovingTarget(mains.map((item) => item.disabled), current, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    mains[next]?.focus({ preventScroll: true });
+  };
+
+  return (
+    <div className="ow">
+      <button
+        ref={trigger}
+        type="button"
+        className="ow-chip"
+        aria-label={openWindowsLabel(view)}
+        title="열린 창"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <WindowsIcon />
+        <span className="ow-chip-text max-xl:hidden">열린 창</span>
+        <span className="ow-chip-count">{view.rows.length}</span>
+        {warned && <span className="ow-chip-warn" aria-hidden="true" />}
+      </button>
+      {open && (
+        <Popover
+          panelRef={panel}
+          anchor={trigger}
+          focusTarget={trigger}
+          role="dialog"
+          aria-label="열린 창"
+          className="ow-pop"
+          onClose={close}
+          onKeyDown={handleKeyDown}
+        >
+          <div className="ow-head">
+            <span className="ow-title">열린 창 {view.rows.length}</span>
+            <span className="ow-hint">{hint}</span>
+          </div>
+          {searchable && (
+            <input
+              type="text"
+              className="ow-search"
+              aria-label="열린 창 찾기"
+              placeholder="이름·종목으로 찾기"
+              value={query}
+              autoFocus
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          )}
+          <ul className="ow-list">
+            {rows.map((row) => {
+              const KindIcon = KIND_ICONS[row.kind];
+              const subtitle = details.get(row.id);
+              const status = statusLabel(row);
+              const closeBlocked = row.kind === "chart" && lastChart;
+              return (
+                <li key={row.id} className="ow-row" data-window-row={row.id} data-status={row.status}>
+                  <button
+                    type="button"
+                    className="ow-main"
+                    data-open-window-main=""
+                    aria-label={row.name}
+                    onClick={(event) => {
+                      focusOpenWindow(row.id);
+                      if (!event.shiftKey) close();
+                    }}
+                  >
+                    <KindIcon size={14} />
+                    <span className="ow-text">
+                      <span className="ow-name">
+                        {row.name}
+                        {row.alwaysOnTop && <span className="ow-pinned">항상 위</span>}
+                      </span>
+                      {subtitle && <span className="ow-sub">{subtitle}</span>}
+                    </span>
+                    {status && <span className="ow-tag" data-status={row.status}>{status}</span>}
+                    {row.link !== null && <span className="ow-link" data-link={row.link} aria-hidden="true" />}
+                  </button>
+                  <span className="ow-quick">
+                    {view.mode === "canvas" && (
+                      <button
+                        type="button"
+                        className="ow-act"
+                        aria-label={`${row.name} ${row.alwaysOnTop ? "항상 위 해제" : "항상 위"}`}
+                        aria-pressed={row.alwaysOnTop}
+                        title={row.alwaysOnTop ? "항상 위 해제" : "항상 위"}
+                        onClick={() => toggleOpenWindowPin(row.id)}
+                      >
+                        <PinIcon size={13} filled={row.alwaysOnTop} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ow-act"
+                      aria-label={`${row.name} 닫기`}
+                      title={closeBlocked ? LAST_CHART_REASON : "닫기"}
+                      disabled={closeBlocked}
+                      onClick={() => closeWindow(row.id, row.name)}
+                    >
+                      <CloseIcon size={13} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+            {rows.length === 0 && <li className="ow-empty">&ldquo;{query.trim()}&rdquo;에 맞는 창이 없습니다</li>}
+          </ul>
+          <div className="ow-foot">
+            <button
+              type="button"
+              className={`ow-tidy${overlaps > 0 ? " ow-tidy-warn" : ""}`}
+              disabled={view.mode === "dock"}
+              title={view.mode === "dock" ? "도킹에는 겹침이 없습니다" : "가지런히 놓기"}
+              onClick={() => {
+                layoutCommands.resetPlacement();
+                close();
+              }}
+            >
+              <DockIcon size={13} />
+              <span>가지런히 놓기</span>
+              {overlaps > 0 && <span className="ow-tidy-hint">겹침 {overlaps}</span>}
+            </button>
+            <span className="ow-count">{view.rows.length}/{MAX_WINDOWS}</span>
+          </div>
+        </Popover>
+      )}
+    </div>
+  );
+}

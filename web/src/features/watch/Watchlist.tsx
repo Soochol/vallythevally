@@ -685,7 +685,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
         {symbols.length === 0 && (
           <EmptyState title={`${list.name}에 종목이 없습니다`}>
             <p>
-              <Kbd>/</Kbd> 또는 <Kbd>Ctrl</Kbd> <Kbd>K</Kbd>로 종목을 찾을 수 있습니다
+              <Kbd>/</Kbd> 키로 종목을 찾을 수 있습니다
             </p>
             <button type="button" className="btn-primary mt-3" onClick={putSymbols}>종목 넣기</button>
             <div className="mt-4 flex flex-wrap justify-center gap-1.5" role="group" aria-label="관심종목 묶음 넣기">

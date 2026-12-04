@@ -3,10 +3,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use domain::KstDate;
+use domain::{KstDate, KstTime};
 use serde::{Deserialize, Serialize};
 
-use super::samples::{Sample, SampleValue};
+use super::samples::{Sample, SampleBook, SampleValue};
+use super::session::{is_futures_close_confirm_window, observation_day};
 use crate::api;
 use crate::market_source::IndexFutures;
 
@@ -114,6 +115,26 @@ pub fn record_day(path: &Path, record: FuturesDayRecord) -> std::io::Result<bool
     let kept = retain_latest_per_index(records, MAX_RETAINED_DAYS);
     write_atomic(path, &kept)?;
     Ok(true)
+}
+
+pub fn confirm_futures_day(samples: &SampleBook, root: &Path, mark: KstTime, now: KstTime) {
+    if !is_futures_close_confirm_window(mark) {
+        return;
+    }
+    let day = observation_day(now);
+    if samples.futures_day_confirmed(day, IndexFutures::Kospi200) {
+        return;
+    }
+    let Some(sample) = samples.latest_futures(now, IndexFutures::Kospi200) else {
+        return;
+    };
+    let Some(record) = FuturesDayRecord::from_sample(day, &sample) else {
+        return;
+    };
+    match record_day(&ledger_path(root), record) {
+        Ok(_) => samples.mark_futures_day_confirmed(day, IndexFutures::Kospi200),
+        Err(e) => tracing::error!(error = %e, "지수선물 일별 원장을 쓰지 못했습니다"),
+    }
 }
 
 fn index_order(index: IndexFutures) -> u8 {

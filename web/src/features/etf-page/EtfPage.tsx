@@ -198,6 +198,9 @@ export function EtfPage() {
   const rawScope = params.get("scope");
   const rawF = params.get("f");
   const rawSel = params.get("sel");
+  const rawN = params.get("n");
+  const rawSc = params.get("sc");
+  const rawZ = params.get("z");
   const rawOrder = params.get("order");
   const rawLens = params.get("lens");
   const rawPair = params.get("pair");
@@ -218,7 +221,7 @@ export function EtfPage() {
   );
   const accumulationState = useMemo(
     () => parseAccumulationState(params),
-    [rawDir, rawWin, rawScope, rawF, rawSel, rawOrder],
+    [rawDir, rawWin, rawScope, rawF, rawSel, rawN, rawSc, rawZ, rawOrder],
   );
   const flowState = useMemo(
     () => parseFlowState(params),

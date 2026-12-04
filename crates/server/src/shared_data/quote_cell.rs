@@ -546,7 +546,7 @@ pub fn read_live_quote_cell_feed(path: &Path) -> io::Result<Vec<QuoteCellFeedLin
     Ok(lines)
 }
 
-pub fn read_live_quote_cell_current(path: &Path) -> io::Result<Option<CurrentQuoteCells>> {
+pub fn read_live_quote_cell_current_envelope(path: &Path) -> io::Result<Option<Envelope<CurrentQuoteCells>>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -560,7 +560,11 @@ pub fn read_live_quote_cell_current(path: &Path) -> io::Result<Option<CurrentQuo
         tracing::warn!(path = %path.display(), "지원하지 않는 머리의 장중 호가 셀 진행 파일을 건너뜁니다");
         return Ok(None);
     }
-    Ok(Some(envelope.body))
+    Ok(Some(envelope))
+}
+
+pub fn read_live_quote_cell_current(path: &Path) -> io::Result<Option<CurrentQuoteCells>> {
+    Ok(read_live_quote_cell_current_envelope(path)?.map(|envelope| envelope.body))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

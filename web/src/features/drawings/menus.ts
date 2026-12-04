@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { kstDateOf as barKstDate } from "../../chart/barJump";
+import { kstDateOf as barKstDate, jumpTargets } from "../../chart/barJump";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { inScope } from "../../chart/drawings/frame";
 import { defaultObjectStyle } from "../../chart/drawings/objects";
@@ -13,14 +13,14 @@ import { shortcutOf, shortcutPreferringAlt, toolActionId } from "../../lib/hotke
 import { CALENDAR_PERIODS, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
-import { useLayoutStore } from "../../stores/layout";
+import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { type TickReplayStart, useTickReplayStore } from "../../stores/tickReplay";
 import { currentActionKeys, useUiStore } from "../../stores/ui";
 import { activeWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { kstDateOf } from "../book-replay/replay";
 import { controllerFor } from "../grid/controllers";
-import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, ExpandIcon, Icon, PlusIcon } from "../icons";
+import { CalendarIcon, CameraIcon, ClockIcon, CopyIcon, DRAWING_ICONS, Icon, PlusIcon } from "../icons";
 import { jumpCellToDate } from "../jump/jumpDateAction";
 import { jumpToBar } from "../jump/jumpToBar";
 import type { MenuItem } from "../menu/Menu";
@@ -90,15 +90,6 @@ function tickReplayItems(
   return [
     {
       kind: "action",
-      label: "이 날 처음부터 틱 복기",
-      icon: createElement(ClockIcon, { size: 14 }),
-      hint: formatShortDay(date),
-      disabled: !hasData,
-      disabledReason,
-      onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "dayStart" }),
-    },
-    {
-      kind: "action",
       label: "이 시각부터 틱 복기",
       icon: createElement(ClockIcon, { size: 14 }),
       hint: formatKstClock(pointT),
@@ -106,13 +97,37 @@ function tickReplayItems(
       disabledReason,
       onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "atSec", sec: secondOfDay(pointT) }),
     },
+    {
+      kind: "action",
+      label: "이 날 처음부터 틱 복기",
+      icon: createElement(ClockIcon, { size: 14 }),
+      hint: formatShortDay(date),
+      disabled: !hasData,
+      disabledReason,
+      onSelect: () => startTickReplay(surface.cellId, symbol, date, { kind: "dayStart" }),
+    },
   ];
 }
 
 function jumpItems(surface: DrawingSurface): MenuItem[] {
-  const keys = currentActionKeys();
   const anchor = controllerFor(surface.cellId)?.jumpAnchor();
-  return anchor ? [{ kind: "action", label: anchor.label, icon: glyph("M4 12h13M12 6l6 6-6 6M21 5v14"), hint: shortcutOf(keys, "jump"), onSelect: () => void jumpToBar(surface.cellId) }] : [];
+  if (!anchor) return [];
+  const charts = chartWindows(useLayoutStore.getState().layout);
+  const targets = jumpTargets(charts, surface.cellId, anchor.period);
+  if (targets.length === 0) return [];
+  const keys = currentActionKeys();
+  const suffix = anchor.label.startsWith("바로가기 · ") ? anchor.label.slice("바로가기 · ".length) : anchor.date;
+  const singleTarget = targets.length === 1 ? charts.find((chart) => chart.id === targets[0]) : undefined;
+  const label = singleTarget
+    ? `${PERIOD_LABEL[singleTarget.period]}봉 차트로 이동 · ${suffix}`
+    : `짧은 주기 차트로 이동 · ${suffix}`;
+  return [{
+    kind: "action",
+    label,
+    icon: glyph("M4 12h13M12 6l6 6-6 6M21 5v14"),
+    hint: shortcutOf(keys, "jump"),
+    onSelect: () => void jumpToBar(surface.cellId),
+  }];
 }
 
 function chartItems(
@@ -148,21 +163,20 @@ function chartItems(
       },
     };
   const barTime = surface.barTimeAt(at);
-  const dateActions = [
+  const timeActions: MenuItem[] = [
     ...pastViewItems(surface, view.period, barTime),
     ...tickReplayItems(surface, view.symbol, barTime, tickReplay),
+    ...jumpItems(surface),
   ];
   return [
     { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
-    ...(dateActions.length > 0 ? [...dateActions, { kind: "separator" as const }] : []),
     { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
     watchAction,
-    { kind: "action", label: "축 자동 맞춤", icon: createElement(ExpandIcon, { size: 14 }), onSelect: () => surface.fitPriceScale(at) },
-    ...jumpItems(surface),
+    ...(timeActions.length > 0 ? [{ kind: "separator" as const }, { kind: "heading" as const, label: "시점 · 복기" }, ...timeActions] : []),
     { kind: "separator" },
+    { kind: "heading", label: "이미지" },
     ...(canCopyImage() ? [{ kind: "action" as const, label: "차트 이미지 복사", icon: createElement(CopyIcon, { size: 14 }), hint: shortcutOf(keys, "snapshotCopy"), onSelect: () => void saveSnapshot(surface.cellId, "copy") }] : []),
     { kind: "action", label: "차트 이미지 내려받기", icon: createElement(CameraIcon, { size: 14 }), hint: shortcutOf(keys, "snapshotDownload"), onSelect: () => void saveSnapshot(surface.cellId, "download") },
-    { kind: "separator" },
   ];
 }
 
@@ -184,14 +198,17 @@ export function drawingMenu(
     const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
     const removable = here.filter((d) => !d.locked && !prefs.lockAll);
     const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
-    return [
-      ...(at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : []),
+    const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
+    const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
+    const drawingSection: MenuItem[] = showDrawings ? [
+      ...(chartSection.length > 0 ? [{ kind: "separator" as const }] : []),
       { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
       ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
       { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
       { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
       { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
-    ];
+    ] : [];
+    return [...chartSection, ...drawingSection];
   }
   const first = selected[0]; if (!first) return [];
   const locked = selected.every((d) => d.locked);

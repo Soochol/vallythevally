@@ -550,7 +550,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
 
   await page.mouse.click(clickPt.x, clickPt.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
-  await menu.getByRole("menuitem", { name: `바로가기 · ${targetDate}` }).click();
+  await menu.getByRole("menuitem", { name: `5분봉 차트로 이동 · ${targetDate}` }).click();
 
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(jumpLastBar.t));
   await pollSaved(

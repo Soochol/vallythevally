@@ -126,7 +126,7 @@ test("칩을 눌러 코스닥을 끄면 선이 사라지고 새로고침 뒤에�
   await expect(reloaded.locator("[data-series-line]")).toHaveCount(2);
 });
 
-test("설정 팝오버에서 확장 축을 고르면 첫 눈금이 08:45가 되고 선물은 잠김과 이유를 보인다", async ({ page, scenario }) => {
+test("설정 팝오버에서 확장 축을 고르면 장전 구간이 깔리고 첫 라벨은 09:00이며 선물은 잠김과 이유를 보인다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await page.goto("/");
   const win = await openIndexIntradayWindow(page);
@@ -143,7 +143,8 @@ test("설정 팝오버에서 확장 축을 고르면 첫 눈금이 08:45가 되�
   await expect(win.locator('[data-series-chip="kospi200Futures"]')).toHaveAttribute("title", "선물은 한투 공급원이 필요합니다");
 
   await dialog.getByRole("group", { name: "시간축" }).getByRole("button", { name: "확장" }).click();
-  await expect(win.locator("[data-time-tick]").first()).toHaveAttribute("data-time-tick", "08:45");
+  await expect(win.locator("[data-pre-open-band]")).toHaveCount(1);
+  await expect(win.locator("[data-time-tick]").first()).toHaveAttribute("data-time-tick", "09:00");
 });
 
 test("그래프 위에 포인터를 두면 HUD가 그 분의 세 값을 보인다", async ({ page, scenario }) => {
@@ -269,4 +270,127 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await expect(reloadedLine).toHaveAttribute("data-series-color", "ind-7");
   await expect(reloadedLine).toHaveAttribute("data-series-width", "4");
   await expect(reloadedLine).toHaveAttribute("stroke-width", "4");
+});
+
+interface Box {
+  readonly name: string;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+function overlappingPairs(boxes: readonly Box[]): string[] {
+  const pairs: string[] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) pairs.push(`${a.name}~${b.name}`);
+    }
+  }
+  return pairs;
+}
+
+async function placeIndexWindowCanvas(page: Page, scenario: Scenario, windowWidthPx: number) {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const ui = scenario.documents.uiState();
+  scenario.documents.saveUiState({ ...ui, layoutMode: "canvas", revision: ui.revision + 1 });
+  const windows = [...layout.windows, { id: "index_intraday", link: null, kind: "index_intraday" } as const];
+  const rects = Object.fromEntries(
+    windows.map((w, index) =>
+      w.id === "index_intraday"
+        ? [w.id, { x: 0.02, y: 0.02, w: windowWidthPx / 1440, h: 0.4 }]
+        : [w.id, { x: 0.02 + index * 0.1, y: 0.6, w: 0.09, h: 0.38 }],
+    ),
+  );
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: { v: 1, dock: null, canvas: { rects, order: windows.map((w) => w.id) } },
+    revision: layout.revision + 1,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  return page.locator('[data-index-intraday-window="index_intraday"]');
+}
+
+const HOVER_WIDTHS = [
+  { name: "좁은", px: 300 },
+  { name: "보통", px: 480 },
+  { name: "넓은", px: 800 },
+] as const;
+const HOVER_RATIOS = [0.02, 0.5, 0.98] as const;
+
+for (const { name, px } of HOVER_WIDTHS) {
+  test(`${name} 창(${px}px)에서 좌·중·우 호버해도 상단 읽기줄과 하단 시간축 글자가 겹치거나 넘치지 않는다`, async ({ page, scenario }) => {
+    registerIndexBars(scenario);
+    const win = await placeIndexWindowCanvas(page, scenario, px);
+    await expect(win.locator("[data-series-line]")).toHaveCount(3);
+    const plot = win.locator(".idx-plot-wrap");
+    for (const ratio of HOVER_RATIOS) {
+      const box = (await plot.boundingBox())!;
+      const plotLeft = box.width >= 420 ? 46 : 6;
+      const plotRight = box.width - 62;
+      await page.mouse.move(box.x + plotLeft + (plotRight - plotLeft) * ratio, box.y + box.height * 0.5);
+      const hud = win.getByTestId("idx-hud");
+      await expect(hud.locator("[data-series-hud]")).toHaveCount(3);
+      await expect(win.locator("[data-hover-time-badge]")).toHaveCount(1);
+
+      const measured = await win.evaluate((root) => {
+        const rect = (el: Element, name: string) => {
+          const r = el.getBoundingClientRect();
+          return { name, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        };
+        const visible = (el: Element) => el.getBoundingClientRect().width > 0;
+        const hudEl = root.querySelector('[data-testid="idx-hud"]')!;
+        const top = [...hudEl.querySelectorAll(".idx-hud-time, .idx-hud-name, .idx-hud-pct, .idx-hud-price, .idx-swatch")]
+          .filter(visible)
+          .map((el, i) => rect(el, `${el.className}#${i}`));
+        const tags = [...root.querySelectorAll("[data-end-tag] text")].map((el, i) => rect(el, `end-tag#${i}`));
+        const bottom = [...root.querySelectorAll("[data-time-tick], [data-hover-time-badge] text")].map((el) =>
+          rect(el, el.getAttribute("data-time-tick") ?? "hover-badge"),
+        );
+        const hudRect = hudEl.getBoundingClientRect();
+        const win = root.getBoundingClientRect();
+        return {
+          top,
+          tags,
+          bottom,
+          hudOverflow: hudEl.scrollWidth - hudEl.clientWidth,
+          winOverflow: root.scrollWidth - root.clientWidth,
+          itemsOutsideHud: top.filter((t) => t.right > hudRect.right + 0.5 || t.left < hudRect.left - 0.5).length,
+          bottomOutsideWin: bottom.filter((t) => t.right > win.right + 0.5 || t.left < win.left - 0.5).length,
+        };
+      });
+
+      expect(measured.top.length).toBeGreaterThan(0);
+      expect(overlappingPairs(measured.top)).toEqual([]);
+      expect(overlappingPairs([...measured.top, ...measured.tags])).toEqual([]);
+      expect(overlappingPairs(measured.bottom)).toEqual([]);
+      expect(measured.hudOverflow).toBeLessThanOrEqual(0);
+      expect(measured.itemsOutsideHud).toBe(0);
+      expect(measured.bottomOutsideWin).toBe(0);
+      expect(measured.winOverflow).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+test("확장 시간축 좁은 창에서도 하단 시간 라벨이 겹치지 않는다", async ({ page, scenario }) => {
+  registerIndexBars(scenario);
+  const win = await placeIndexWindowCanvas(page, scenario, 300);
+  await expect(win.locator("[data-series-line]")).toHaveCount(3);
+  await win.getByRole("button", { name: "지수 당일 설정" }).click();
+  const dialog = page.getByRole("dialog", { name: "지수 당일 설정" });
+  await dialog.getByRole("group", { name: "시간축" }).getByRole("button", { name: "확장" }).click();
+  await page.keyboard.press("Escape");
+  await expect(win.locator("[data-pre-open-band]")).toHaveCount(1);
+  const ticks = await win.locator("[data-time-tick]").evaluateAll((nodes) =>
+    nodes.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { name: el.getAttribute("data-time-tick") ?? "", left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    }),
+  );
+  expect(ticks.length).toBeGreaterThan(1);
+  expect(overlappingPairs(ticks)).toEqual([]);
 });

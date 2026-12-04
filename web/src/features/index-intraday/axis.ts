@@ -17,6 +17,8 @@ const ANCHOR_MINUTES = [REGULAR_START, 12 * 60, REGULAR_END] as const;
 const Y_STEP_CANDIDATES = [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20] as const;
 const MIN_SYMMETRIC_HALF = 0.5;
 const DECIMATE_THRESHOLD = 1000;
+export const TIME_LABEL_WIDTH = 34;
+const TIME_LABEL_GAP = 8;
 
 export function computeTimeDomain(span: IndexSpan, dataMinutes: readonly number[]): NumericRange {
   let min = span === "extended" ? EXTENDED_START : REGULAR_START;
@@ -28,28 +30,51 @@ export function computeTimeDomain(span: IndexSpan, dataMinutes: readonly number[
   return { min, max };
 }
 
-export function computeTimeTicks(domain: NumericRange, plotWidth: number): number[] {
-  const step = plotWidth < 340 ? 60 : 30;
-  const ticks = new Set<number>();
+export interface TimeTick {
+  readonly minute: number;
+  readonly x: number;
+  readonly labelX: number;
+}
 
-  for (const anchor of ANCHOR_MINUTES) {
-    if (anchor >= domain.min && anchor <= domain.max) ticks.add(anchor);
-  }
-  if (domain.min < REGULAR_START) ticks.add(domain.min);
-  if (domain.max > REGULAR_END) ticks.add(domain.max);
+export function clampLabelX(x: number, canvasWidth: number): number {
+  const half = TIME_LABEL_WIDTH / 2;
+  return Math.max(half, Math.min(canvasWidth - half, x));
+}
 
-  const firstGrid = Math.ceil(domain.min / step) * step;
-  for (let m = firstGrid; m <= domain.max; m += step) {
-    let collides = false;
-    for (const existing of ticks) {
-      if (Math.abs(existing - m) < Math.min(20, step / 2)) {
-        collides = true;
-        break;
-      }
+export function timeLabelsOverlap(labelXA: number, labelXB: number): boolean {
+  return Math.abs(labelXA - labelXB) < TIME_LABEL_WIDTH + TIME_LABEL_GAP;
+}
+
+export function computeTimeTicks(
+  domain: NumericRange,
+  plotLeft: number,
+  plotWidth: number,
+  canvasWidth: number,
+): TimeTick[] {
+  const span = Math.max(1, domain.max - domain.min);
+  const toTick = (minute: number): TimeTick => {
+    const x = plotLeft + ((minute - domain.min) / span) * plotWidth;
+    return { minute, x, labelX: clampLabelX(x, canvasWidth) };
+  };
+
+  const accepted: TimeTick[] = [];
+  const accept = (minute: number, required: boolean) => {
+    if (minute < domain.min || minute > domain.max) return;
+    if (accepted.some((tick) => tick.minute === minute)) return;
+    const tick = toTick(minute);
+    if (!required && accepted.some((other) => timeLabelsOverlap(other.labelX, tick.labelX))) return;
+    accepted.push(tick);
+  };
+
+  for (const anchor of ANCHOR_MINUTES) accept(anchor, true);
+  accept(domain.min, false);
+  accept(domain.max, false);
+  for (const gridStep of [60, 30]) {
+    for (let minute = Math.ceil(domain.min / gridStep) * gridStep; minute <= domain.max; minute += gridStep) {
+      accept(minute, false);
     }
-    if (!collides) ticks.add(m);
   }
-  return [...ticks].sort((a, b) => a - b);
+  return accepted.sort((a, b) => a.minute - b.minute);
 }
 
 export function computeYDomain(scale: IndexScale, values: readonly number[]): NumericRange {

@@ -12,6 +12,7 @@ import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope 
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../features/index-intraday/series";
 import { isRanking } from "../features/ranking/rankingShape";
 import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
+import { isTapeMatrixDraftFields, restoreTapeMatrixFields } from "../features/tape-matrix/tapeMatrixConfig";
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
@@ -32,7 +33,6 @@ export interface RestoreSources {
 }
 
 export interface Restored {
-  fresh: boolean;
   layout: EditableLayout;
   layoutDirty: boolean;
   serverCharts: readonly string[];
@@ -89,6 +89,7 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
     return validSeries && (absent(w.view) || isIndexIntradayView(w.view));
   }
   if (w.kind === "investors") return absent(w.view) || isInvestorView(w.view);
+  if (w.kind === "tape_matrix") return isTapeMatrixDraftFields(w);
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
   return w.kind !== "chart" || (typeof w.symbol === "string" && typeof w.period === "string" && (w.venue === null || typeof w.venue === "string") && "chartSettings" in w);
@@ -147,7 +148,6 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const serverRevisions = { layout: stored?.revision ?? 0, ui: serverUi, watchlist: serverWatch.revision };
   const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
   return {
-    fresh,
     layout,
     layoutDirty: restored.dirty,
     serverCharts: restored.serverCharts,
@@ -256,10 +256,11 @@ function restoreWindow(raw: LayoutWindow): WindowState {
       const view = normalizeInvestorView(raw.view);
       return { ...base, kind: raw.kind, ...(view ? { view } : {}) };
     }
+    case "tape_matrix":
+      return { ...base, kind: raw.kind, ...restoreTapeMatrixFields(raw) };
     case "indicators":
     case "scanner":
     case "themes":
-    case "tape_matrix":
     case "whale":
       return { ...base, kind: raw.kind };
     case "chart":

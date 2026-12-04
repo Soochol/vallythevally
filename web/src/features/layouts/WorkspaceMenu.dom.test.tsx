@@ -63,7 +63,7 @@ test("레이아웃 팝오버 배치 묶음은 도킹 전환과 도킹 전용 항
   expect(menu.contains(document.activeElement)).toBe(true);
 });
 
-test("겹친 창이 있으면 겹침 칩을 보이고 한 번 누르면 가지런히 놓아 칩이 사라진다", () => {
+test("겹친 창이 있으면 상단 바에는 겹침 칩이 없고 메뉴의 가지런히 옆에 겹침 수를 보인다", async () => {
   useLayoutStore.getState().load({
     ...DEFAULT_LAYOUT,
     placement: {
@@ -81,10 +81,13 @@ test("겹친 창이 있으면 겹침 칩을 보이고 한 번 누르면 가지�
   });
 
   render(<WorkspaceMenu />);
-  const chip = screen.getByRole("button", { name: "겹침 1, 가지런히" });
-  expect(chip.textContent).toBe("겹침 1");
-  fireEvent.click(chip);
   expect(screen.queryByRole("button", { name: /^겹침 \d+, 가지런히$/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  const tidy = within(menu).getByRole("menuitem", { name: /^가지런히/ });
+  expect(tidy.textContent).toContain("겹침 1");
+  fireEvent.click(tidy);
+  expect(useLayoutStore.getState().layout.placement.canvas).not.toBeNull();
 });
 
 test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지런히는 닫는다", async () => {
@@ -127,21 +130,19 @@ test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지�
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
 
-test("틀에서 새로 만들기 묶음에 틀 4종이 보이고 호버 시 미리보기가 바뀐다", async () => {
+test("틀에서 새로 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
   const presetGroup = within(menu).getByRole("group", { name: "틀에서 새로 만들기" });
   const presetItems = within(presetGroup).getAllByRole("menuitem");
-  expect(presetItems.map((item) => item.getAttribute("data-preset-id"))).toEqual(["default", "scalp", "swing", "market"]);
+  expect(presetItems.map((item) => item.getAttribute("data-preset-id"))).toEqual(["default"]);
 
   const preview = menu.querySelector("[data-layout-preview]");
   expect(preview?.textContent).toContain("기본");
 
-  fireEvent.mouseEnter(presetItems[1]!);
-  expect(preview?.textContent).toContain("단타");
-  expect(preview?.textContent).toContain("10호가");
-  expect(preview?.textContent).toContain("체결");
+  fireEvent.mouseEnter(presetItems[0]!);
+  expect(preview?.textContent).toContain("기본");
 
   const listGroup = within(menu).getByRole("group", { name: "레이아웃 목록" });
   const currentRow = within(listGroup).getByRole("menuitemradio", { name: "기본" });

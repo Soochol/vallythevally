@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { Drawing } from "../../api/generated/Drawing";
 import type { Period } from "../../api/generated/Period";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { ChartController } from "../../chart/ChartController";
+import { jumpAnchor } from "../../chart/barJump";
+import type { Clip } from "../../chart/drawings/clipboard";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { windowId } from "../../layout/kinds";
+import { useDrawingSession } from "../../stores/drawingSession";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { attachController } from "../grid/controllers";
 import type { MenuItem } from "../menu/Menu";
 import { drawingMenu } from "./menus";
 
@@ -13,7 +22,9 @@ const jumpCellToDate = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("../jump/jumpDateAction", () => ({ jumpCellToDate }));
 
-const CELL = windowId("cell-0");
+const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
+const CELL_1 = windowId("cell-1");
+const CELL_2 = windowId("cell-2");
 
 function barAt(iso: string, price = 70000): Bar {
   const full = iso.includes("T") ? iso : `${iso}T00:00:00+09:00`;
@@ -27,10 +38,37 @@ function barAt(iso: string, price = 70000): Bar {
   };
 }
 
-function makeSurface(input: { period: Period; bars: readonly Bar[]; barTime: number | null; tickReplayActive?: boolean }): DrawingSurface {
+function makeDrawing(overrides: Partial<Drawing> = {}): Drawing {
+  return {
+    id: "d-1",
+    symbol: "005930",
+    tool: "hline",
+    points: [{ t: 1_700_000_000, price: 70000 }],
+    text: null,
+    style: {},
+    locked: false,
+    hidden: false,
+    periods: null,
+    z: 1,
+    group: null,
+    scope: { kind: "symbol" },
+    revision: 0,
+    updatedAt: 1_700_000_000,
+    ...overrides,
+  };
+}
+
+function makeSurface(input: {
+  period: Period;
+  bars: readonly Bar[];
+  barTime: number | null;
+  tickReplayActive?: boolean;
+  drawings?: readonly Drawing[];
+  selected?: readonly Drawing[];
+}): DrawingSurface {
   const stub = {
     cellId: CELL,
-    selected: () => [],
+    selected: () => input.selected ?? [],
     host: {
       el: { dataset: input.tickReplayActive ? { tickReplay: "active" } : {} },
       view: () => ({ symbol: "005930", venue: "combined", period: input.period }),
@@ -43,7 +81,7 @@ function makeSurface(input: { period: Period; bars: readonly Bar[]; barTime: num
     }),
     barTimeAt: () => input.barTime,
     sync: {
-      drawings: () => [],
+      drawings: () => input.drawings ?? [],
       commitWithUndo: vi.fn(),
     },
     placeHorizontalLine: vi.fn(),
@@ -53,6 +91,16 @@ function makeSurface(input: { period: Period; bars: readonly Bar[]; barTime: num
   return stub as unknown as DrawingSurface;
 }
 
+function setLayoutCharts(charts: readonly { id: ReturnType<typeof windowId>; symbol: SymbolCode; period: Period }[]) {
+  const template = chartWindows(DEFAULT_LAYOUT)[0]!;
+  useLayoutStore.setState({
+    layout: {
+      ...structuredClone(DEFAULT_LAYOUT),
+      windows: charts.map((c) => ({ ...template, id: c.id, symbol: c.symbol, period: c.period })),
+    },
+  });
+}
+
 function findPastViewItem(items: readonly MenuItem[]) {
   return items.find(
     (item): item is Extract<MenuItem, { kind: "action" }> =>
@@ -60,18 +108,34 @@ function findPastViewItem(items: readonly MenuItem[]) {
   );
 }
 
+function actionLabels(items: readonly MenuItem[]): string[] {
+  return items.filter((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action").map((item) => item.label);
+}
+
+function headingLabels(items: readonly MenuItem[]): string[] {
+  return items.filter((item): item is Extract<MenuItem, { kind: "heading" }> => item.kind === "heading").map((item) => item.label);
+}
+
 function actionLabel(item: MenuItem | undefined): string | undefined {
   return item?.kind === "action" ? item.label : undefined;
 }
+
+let detachController: (() => void) | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-09T10:00:00+09:00"));
   jumpCellToDate.mockClear();
   useJumpBadgeStore.setState({ byCell: {}, calendarCellId: null });
+  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
+  useUiStore.getState().load(structuredClone(DEFAULT_UI_PREFS), {});
+  useDrawingSession.setState({ tool: null, mode: null, pinnedTool: null, clip: null, cells: {} });
+  detachController = null;
 });
 
 afterEach(() => {
+  detachController?.();
+  detachController = null;
   vi.useRealTimers();
 });
 
@@ -83,13 +147,18 @@ describe("drawingMenu past-view item", () => {
     barAt("2026-11-09T10:00:00+09:00"),
   ];
 
-  test("일봉 과거 봉 우클릭 시 머리글 바로 아래 항목을 활성화해 노출하고 클릭 시 jumpCellToDate를 호출한다", () => {
+  test("일봉 과거 봉 우클릭 시 헤더 아래 커서 액션과 시점·복기 그룹이 순서대로 노출되고 클릭 시 jumpCellToDate를 호출한다", () => {
     const target = dailyBars[0]!;
     const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: target.t }), true, { x: 100, y: 120 });
 
     expect(items[0]?.kind).toBe("heading");
-    expect(items[1]?.kind).toBe("action");
-    expect(items[2]?.kind).toBe("separator");
+    expect(actionLabel(items[1])).toBe("이 가격에 수평선");
+    expect(actionLabel(items[2])).toBe("관심종목에 넣기");
+    expect(items[3]?.kind).toBe("separator");
+    expect(items[4]).toEqual({ kind: "heading", label: "시점 · 복기" });
+    expect(actionLabel(items[5])).toBe("이 날로 과거 보기 · 2026-11-05");
+    expect(items[6]?.kind).toBe("separator");
+    expect(items[7]).toEqual({ kind: "heading", label: "이미지" });
 
     const pastItem = findPastViewItem(items);
     expect(pastItem).toBeDefined();
@@ -115,7 +184,7 @@ describe("drawingMenu past-view item", () => {
     expect(jumpCellToDate).toHaveBeenCalledWith(CELL, "2026-11-06");
   });
 
-  test("분봉에 틱 복기 항목이 함께 있을 때 과거 보기와 틱 복기 아래 구분선을 한 번만 넣는다", () => {
+  test("분봉에 틱 복기 항목이 함께 있을 때 이 시각부터 틱 복기가 이 날 처음부터보다 위에 배치되고 아래 이미지 구분선이 온다", () => {
     const target = minuteBars[0]!;
     const items = drawingMenu(
       makeSurface({ period: "5m", bars: minuteBars, barTime: target.t }),
@@ -127,10 +196,17 @@ describe("drawingMenu past-view item", () => {
     );
 
     expect(items[0]?.kind).toBe("heading");
-    expect(actionLabel(items[1])).toBe("이 날로 과거 보기 · 2026-11-06");
-    expect(actionLabel(items[2])).toBe("이 날 처음부터 틱 복기");
-    expect(actionLabel(items[3])).toBe("이 시각부터 틱 복기");
-    expect(items[4]?.kind).toBe("separator");
+    expect(actionLabel(items[1])).toBe("이 가격에 수평선");
+    expect(actionLabel(items[2])).toBe("관심종목에 넣기");
+    expect(items[3]?.kind).toBe("separator");
+    expect(items[4]).toEqual({ kind: "heading", label: "시점 · 복기" });
+    expect(actionLabel(items[5])).toBe("이 날로 과거 보기 · 2026-11-06");
+    expect(actionLabel(items[6])).toBe("이 시각부터 틱 복기");
+    expect(items[6]?.kind === "action" ? items[6].hint : undefined).toBe("14:30");
+    expect(actionLabel(items[7])).toBe("이 날 처음부터 틱 복기");
+    expect(items[7]?.kind === "action" ? items[7].hint : undefined).toBe("11-06");
+    expect(items[8]?.kind).toBe("separator");
+    expect(items[9]).toEqual({ kind: "heading", label: "이미지" });
   });
 
   test.each<Period>(["W", "M", "Q", "Y"])("%s 주기에서는 항목을 표시하지 않는다", (period) => {
@@ -138,12 +214,16 @@ describe("drawingMenu past-view item", () => {
     expect(findPastViewItem(items)).toBeUndefined();
   });
 
-  test.each<Period>(["D", "5m"])("%s 오른쪽 빈 여백 우클릭(barTimeAt === null)에서는 항목과 구분선을 숨긴다", (period) => {
+  test.each<Period>(["D", "5m"])("%s 오른쪽 빈 여백 우클릭(barTimeAt === null)에서는 시점·복기 그룹 전체를 숨긴다", (period) => {
     const bars = period === "D" ? dailyBars : minuteBars;
     const items = drawingMenu(makeSurface({ period, bars, barTime: null }), true, { x: 300, y: 120 });
     expect(findPastViewItem(items)).toBeUndefined();
+    expect(headingLabels(items)).not.toContain("시점 · 복기");
     expect(items[0]?.kind).toBe("heading");
     expect(actionLabel(items[1])).toBe("이 가격에 수평선");
+    expect(actionLabel(items[2])).toBe("관심종목에 넣기");
+    expect(items[3]?.kind).toBe("separator");
+    expect(items[4]).toEqual({ kind: "heading", label: "이미지" });
   });
 
   test("일봉 오늘 봉 우클릭 시 항목을 비활성화하고 사유를 표시한다", () => {
@@ -243,5 +323,98 @@ describe("drawingMenu past-view item", () => {
     expect(multiItem?.hint).toBe("반도체 ▸");
     multiItem?.onSelect();
     expect(openPicker).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("drawingMenu reorganized groups and diet", () => {
+  const dailyBars = [barAt("2026-11-05"), barAt("2026-11-06"), barAt("2026-11-09")];
+  const intradayBars = [barAt("2026-11-09T09:00:00+09:00"), barAt("2026-11-09T10:00:00+09:00")];
+
+  test("축 자동 맞춤 항목이 메뉴에 표시되지 않는다", () => {
+    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    expect(actionLabels(items)).not.toContain("축 자동 맞춤");
+  });
+
+  test("더 짧은 주기 차트 수에 따라 이동 항목을 숨기거나 대상 주기·요약 문구를 표시한다", () => {
+    const attach = (bar: Bar, period: Period) => {
+      detachController?.();
+      const stub = { jumpAnchor: () => jumpAnchor(bar, period) } as unknown as ChartController;
+      detachController = attachController(CELL, stub);
+    };
+
+    attach(dailyBars[2]!, "D");
+    setLayoutCharts([{ id: CELL, symbol: "005930", period: "D" }]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+
+    setLayoutCharts([
+      { id: CELL, symbol: "005930", period: "D" },
+      { id: CELL_1, symbol: "000660", period: "5m" },
+    ]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 })).some((l) => l.includes("차트로 이동"))).toBe(false);
+
+    setLayoutCharts([
+      { id: CELL, symbol: "005930", period: "D" },
+      { id: CELL_1, symbol: "005930", period: "5m" },
+    ]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09");
+
+    attach(dailyBars[2]!, "W");
+    setLayoutCharts([
+      { id: CELL, symbol: "005930", period: "W" },
+      { id: CELL_1, symbol: "005930", period: "D" },
+    ]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "W", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("일봉 차트로 이동 · 2026-11-15");
+
+    attach(intradayBars[1]!, "60m");
+    setLayoutCharts([
+      { id: CELL, symbol: "005930", period: "60m" },
+      { id: CELL_1, symbol: "005930", period: "5m" },
+    ]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "60m", bars: intradayBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("5분봉 차트로 이동 · 2026-11-09 10:00");
+
+    attach(dailyBars[2]!, "D");
+    setLayoutCharts([
+      { id: CELL, symbol: "005930", period: "D" },
+      { id: CELL_1, symbol: "005930", period: "5m" },
+      { id: CELL_2, symbol: "005930", period: "1m" },
+    ]);
+    expect(actionLabels(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null }), true, { x: 100, y: 120 }))).toContain("짧은 주기 차트로 이동 · 2026-11-09");
+  });
+
+  test("드로잉 0개·숨김/잠금 OFF·클립보드 없음이면 드로잉 블록 전체를 숨기고 조건이 하나라도 켜지면 다시 표시한다", () => {
+    const emptyItems = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    expect(headingLabels(emptyItems).some((l) => l.startsWith("드로잉 "))).toBe(false);
+    expect(emptyItems.some((item) => item.kind === "check")).toBe(false);
+    expect(actionLabels(emptyItems).some((l) => l.includes("모두 지우기"))).toBe(false);
+    expect(emptyItems.at(-1)?.kind).toBe("action");
+
+    const withHere = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing()] }), true, { x: 100, y: 120 });
+    expect(headingLabels(withHere)).toContain("드로잉 1개");
+    expect(actionLabels(withHere)).toContain("일봉 드로잉 모두 지우기…");
+
+    const withOtherPeriod = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t, drawings: [makeDrawing({ periods: ["5m"] })] }), true, { x: 100, y: 120 });
+    expect(headingLabels(withOtherPeriod)).toContain("드로잉 0개 · 모든 봉 주기 1개");
+
+    useUiStore.getState().setDrawingPrefs({ hideAll: true });
+    const withHideAll = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    expect(headingLabels(withHideAll)).toContain("드로잉 0개");
+
+    useUiStore.getState().setDrawingPrefs({ hideAll: false, lockAll: true });
+    const withLockAll = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    expect(headingLabels(withLockAll)).toContain("드로잉 0개");
+
+    useUiStore.getState().setDrawingPrefs({ lockAll: false });
+    const clip: Clip = { from: "005930", items: [makeDrawing()], pastes: 0 };
+    useDrawingSession.setState({ clip });
+    const withClip = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 });
+    expect(headingLabels(withClip)).toContain("드로잉 0개");
+    expect(actionLabels(withClip)).toContain("붙여넣기");
+  });
+
+  test("도형 위 직접 우클릭(empty=false) 메뉴는 기존 항목을 유지한다", () => {
+    const drawing = makeDrawing();
+    const items = drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: null, selected: [drawing] }), false);
+    expect(actionLabels(items)).toEqual(["세부 설정…", "복사", "복제", "글자 고치기…", "잠금", "기본 스타일로", "지우기"]);
+    expect(items.some((item) => item.kind === "check" && item.label === "순서·보이는 봉 주기")).toBe(true);
   });
 });

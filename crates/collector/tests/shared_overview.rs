@@ -565,3 +565,55 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     assert_eq!(kiwoom_only_lines.iter().filter(|l| l["value"]["kind"] == "futures").count(), 0);
     assert!(!server::market_overview::ledger_path(&kiwoom_only_shared).exists());
 }
+
+#[tokio::test(start_paused = true)]
+async fn missing_1546_tick_after_restart_still_seals_futures_ledger_at_1547_from_1545_sample() {
+    let folders = Folders::new();
+    let shared = folders.shared();
+    let clock = Clock::fake(at(monday(), 15, 44, 0));
+    let kis = FuturesFakeKis::default();
+    let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
+    let first_job = JobName::IntradaySamples.job();
+    let peers = [Broker::Kiwoom, Broker::Kis];
+    let kis_key = key("rest-kis");
+
+    for minute in [at(monday(), 15, 44, 0), at(monday(), 15, 45, 0)] {
+        let delta = minute.unix() - clock.now().unix();
+        if delta > 0 {
+            clock.jump(delta);
+        }
+        run_once(first_job.as_ref(), Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
+            .await
+            .unwrap();
+    }
+    let ledger = server::market_overview::ledger_path(&shared);
+    assert!(!ledger.exists());
+
+    let restarted_clock = Clock::fake(at(monday(), 15, 47, 0));
+    let restarted_kis_rest = futures_kis_rest(&kis, &restarted_clock, folders.data.path());
+    let restarted_job = JobName::IntradaySamples.job();
+    run_once(
+        restarted_job.as_ref(),
+        Market::Kis(Some(&restarted_kis_rest)),
+        Seat { shared: &shared, day: monday(), clock: &restarted_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key },
+    )
+    .await
+    .unwrap();
+
+    let (rows, errors) = server::market_overview::read_records(&ledger).unwrap().unwrap();
+    assert_eq!((rows.len(), errors), (1, 0));
+    assert_eq!(rows[0].day.0, monday());
+    assert_eq!(rows[0].foreign_million_won, 385_000);
+    assert_eq!(rows[0].foreign_contracts, Some(3598));
+
+    restarted_clock.jump(60);
+    run_once(
+        restarted_job.as_ref(),
+        Market::Kis(Some(&restarted_kis_rest)),
+        Seat { shared: &shared, day: monday(), clock: &restarted_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key },
+    )
+    .await
+    .unwrap();
+    let (rows_after, _) = server::market_overview::read_records(&ledger).unwrap().unwrap();
+    assert_eq!(rows_after.len(), 1);
+}

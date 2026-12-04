@@ -68,32 +68,39 @@ test("신규 창 3종(스캐너·테마·미니그리드)을 창 더하기에서
   await page.getByRole("menuitem", { name: "호가 미니 그리드" }).click();
   await expect(page.getByTestId("tape-matrix-window")).toBeVisible();
 
-  await page.getByRole("button", { name: "3열", exact: true }).click();
-  await expect(page.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
+  const tmWin = page.getByTestId("tape-matrix-window");
+  await tmWin.getByRole("button", { name: "3열", exact: true }).click();
+  await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
 
-  await page.getByLabel("종목코드 추가").fill("042700");
-  await page.getByRole("button", { name: "추가", exact: true }).click();
-  const tapeCard = page.getByTestId("tape-card-042700");
+  await tmWin.getByTestId("tape-add-btn").click();
+  const searchInput = page.getByTestId("tape-add-popover").getByRole("textbox", { name: "종목 검색" });
+  await searchInput.fill("042700");
+  await searchInput.press("Enter");
+  const tapeCard = tmWin.getByTestId("tape-card-042700");
   await expect(tapeCard).toBeVisible();
   const cardBorderBefore = await tapeCard.evaluate((el) => getComputedStyle(el).borderColor);
   await tapeCard.hover();
   await expect(tapeCard).toHaveCSS("border-color", cardBorderBefore);
 
-  const beforeInvalidCount = await page.locator('[data-testid^="tape-card-"]').count();
-  await page.getByLabel("종목코드 추가").fill("999999");
-  await page.getByRole("button", { name: "추가", exact: true }).click();
+  const beforeInvalidCount = await tmWin.locator('[data-testid^="tape-card-"]').count();
+  await searchInput.fill("999999");
+  await searchInput.press("Enter");
   await expect(page.getByText("없는 종목코드입니다")).toBeVisible();
-  expect(await page.locator('[data-testid^="tape-card-"]').count()).toBe(beforeInvalidCount);
+  expect(await tmWin.locator('[data-testid^="tape-card-"]').count()).toBe(beforeInvalidCount);
+  await page.keyboard.press("Escape");
 
-  const tmWin = page.getByTestId("tape-matrix-window");
   await tmWin.getByRole("button", { name: "4열", exact: true }).click();
   await tmWin.evaluate((el) => {
     const target = el as HTMLElement;
     target.style.width = "360px";
     target.style.maxWidth = "360px";
   });
-  await expect(tmWin.getByRole("button", { name: "4열", exact: true })).toBeDisabled();
   await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-effective-cols", "2");
+  await tmWin.getByTestId("tape-settings-btn").click();
+  await expect(page.getByTestId("tape-settings-popover").getByRole("button", { name: "4열", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  const headOverflow = await tmWin.locator(".tm-head").evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(headOverflow).toBeLessThanOrEqual(0);
   const cardOverflow = await tmWin.getByTestId("tape-card-042700").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(cardOverflow).toBeLessThanOrEqual(0);
 });

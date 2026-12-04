@@ -830,6 +830,18 @@ mod tests {
     }
 
     #[test]
+    fn book_feed_and_watch_on_same_symbol_do_not_consume_extra_seats() {
+        let mut m = manager();
+        m.hold(stock(0), feed(1, "a", StreamKind::Book(Venue::Combined)));
+        m.hold(stock(1), feed(1, "k", StreamKind::Book(Venue::Krx)));
+        let before = seats(&m.plan(t(0)));
+        m.set_watch(ConnId(1), vec![stock(0), stock(1)], t(1));
+        let after = seats(&m.plan(t(1)));
+        assert_eq!(before, 3);
+        assert_eq!(after, before);
+    }
+
+    #[test]
     fn krx_and_nxt_books_of_one_symbol_take_two_extra_places() {
         let mut m = manager();
         m.hold(stock(0), feed(1, "k", StreamKind::Book(Venue::Krx)));

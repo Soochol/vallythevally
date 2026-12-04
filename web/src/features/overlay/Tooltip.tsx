@@ -78,7 +78,7 @@ export function TooltipHost() {
     const show = (e: Event) => {
       if (!(e.target instanceof Element)) return;
       const byPointer = e.type === "pointerover";
-      const next = e.target.closest<HTMLElement>("[title]");
+      const next = e.target.closest<HTMLElement>("[title]:not(iframe)");
       if (held?.target.contains(e.target) && (!next || next.contains(held.target))) {
         if (byPointer && !held.restore) suppressNativeTip(held);
         return;
