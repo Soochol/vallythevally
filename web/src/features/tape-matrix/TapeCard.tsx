@@ -232,10 +232,9 @@ export const TapeCard = memo(function TapeCard({
   const handleDragStart = (event: DragEvent<HTMLElement>) => {
     if (!editMode) return;
     event.stopPropagation();
-    event.dataTransfer.effectAllowed = "move";
-    try {
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData(TAPE_CARD_DRAG_MIME, code);
-    } catch {
     }
     onCardDragStart(code);
   };

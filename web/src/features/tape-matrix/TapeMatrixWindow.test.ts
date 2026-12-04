@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { WindowId } from "../../layout/kinds";
-import {
-  addSymbolToTapeMatrix,
-  loadTapeMatrixConfig,
-  MAX_TAPE_MATRIX_SYMBOLS,
-  maxFitColumns,
-  priceToneClass,
-} from "./TapeMatrixWindow";
+import { windowId, type WindowId } from "../../layout/kinds";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { MAX_TAPE_MATRIX_SYMBOLS, maxFitColumns, priceToneClass } from "./TapeMatrixWindow";
 import { appendFromGroup, collectWatchlistEntries, fillFromGroup, groupStockSymbols } from "./TapeGroupMenu";
 import { tapeGridLayout } from "./tapeGridLayout";
-import { DEFAULT_TAPE_MATRIX_SHOW, normalizeTapeMatrixConfig } from "./tapeMatrixConfig";
+import {
+  DEFAULT_TAPE_MATRIX_SHOW,
+  normalizeTapeMatrixConfig,
+  readLegacyTapeMatrixConfig,
+} from "./tapeMatrixConfig";
 
 describe("priceToneClass", () => {
   it("전일종가 대비 상승 호가는 매도·매수 구분 없이 tm-up을 반환한다", () => {
@@ -81,10 +80,10 @@ describe("tapeMatrixConfig", () => {
     });
   });
 
-  it("옛 {cols, symbols} 형식은 기본 depth(fit)와 기본 show로 읽는다", () => {
+  it("옛 {cols, symbols} localStorage 형식은 기본 depth(fit)와 기본 show로 읽는다", () => {
     const id = "tm-legacy" as WindowId;
     localStorage.setItem("vally:tape-matrix:tm-legacy", JSON.stringify({ cols: "3", symbols: ["005930", "000660"] }));
-    expect(loadTapeMatrixConfig(id)).toEqual({
+    expect(readLegacyTapeMatrixConfig(id)).toEqual({
       cols: "3",
       depth: "fit",
       show: DEFAULT_TAPE_MATRIX_SHOW,
@@ -108,21 +107,24 @@ describe("tapeMatrixConfig", () => {
     });
   });
 
-  it("영문 대문자가 섞인 6자리 종목코드를 추가하고 불러온다", () => {
-    const id = "tm-alpha" as WindowId;
-    expect(addSymbolToTapeMatrix(id, "0001A0")).toBe("added");
-    expect(loadTapeMatrixConfig(id).symbols).toContain("0001A0");
-    expect(addSymbolToTapeMatrix(id, "0001A0")).toBe("duplicate");
-    expect(addSymbolToTapeMatrix(id, "BAD")).toBe("invalid");
-  });
+  it("스토어 액션으로 영문 대문자가 섞인 6자리 종목코드를 추가하고 상한을 지킨다", () => {
+    const id = windowId("tm-alpha");
+    useLayoutStore.getState().load({
+      ...DEFAULT_LAYOUT,
+      windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix" }],
+    });
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "0001A0")).toBe("added");
+    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("0001A0");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "0001A0")).toBe("duplicate");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "BAD")).toBe("invalid");
 
-  it("종목 수 상한에 도달하면 추가를 limit으로 거절한다", () => {
-    const id = "tm-limit" as WindowId;
-    for (let i = 1; i <= MAX_TAPE_MATRIX_SYMBOLS - 1; i++) {
-      expect(addSymbolToTapeMatrix(id, String(100000 + i))).toBe("added");
+    for (let i = 1; i <= MAX_TAPE_MATRIX_SYMBOLS - 2; i++) {
+      expect(useLayoutStore.getState().addTapeMatrixSymbol(id, String(100000 + i))).toBe("added");
     }
-    expect(loadTapeMatrixConfig(id).symbols).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
-    expect(addSymbolToTapeMatrix(id, "999001")).toBe("limit");
+    const fullWin = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    expect(fullWin && fullWin.kind === "tape_matrix" ? fullWin.symbols : null).toHaveLength(MAX_TAPE_MATRIX_SYMBOLS);
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "999001")).toBe("limit");
   });
 });
 

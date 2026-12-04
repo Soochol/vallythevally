@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { isStockCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
@@ -16,39 +15,23 @@ import {
   type GridCols,
   MAX_TAPE_MATRIX_SYMBOLS,
   type TapeDepth,
+  type TapeMatrixAddResult,
   type TapeMatrixConfig,
   type TapeMatrixShow,
-  loadTapeMatrixConfig,
-  saveTapeMatrixConfig,
+  hasStoredTapeMatrixFields,
+  readLegacyTapeMatrixConfig,
+  resolveTapeMatrixConfig,
 } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
 
 export {
   MAX_TAPE_MATRIX_SYMBOLS,
-  loadTapeMatrixConfig,
   maxFitColumns,
   priceToneClass,
-  saveTapeMatrixConfig,
   tapeRejectedMessage,
 };
-export type { GridCols, TapeDepth, TapeMatrixConfig, TapeMatrixShow };
-
-export type TapeMatrixAddResult = "added" | "duplicate" | "invalid" | "limit";
-
-const tapeMatrixAdders = new Map<WindowId, (code: SymbolCode) => TapeMatrixAddResult>();
-
-export function addSymbolToTapeMatrix(id: WindowId, code: SymbolCode): TapeMatrixAddResult {
-  const normalized = code.trim().toUpperCase();
-  if (!isStockCode(normalized)) return "invalid";
-  const adder = tapeMatrixAdders.get(id);
-  if (adder) return adder(normalized);
-  const config = loadTapeMatrixConfig(id);
-  if (config.symbols.includes(normalized)) return "duplicate";
-  if (config.symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
-  saveTapeMatrixConfig(id, { ...config, symbols: [...config.symbols, normalized] });
-  return "added";
-}
+export type { GridCols, TapeDepth, TapeMatrixAddResult, TapeMatrixConfig, TapeMatrixShow };
 
 interface ReplaceState {
   readonly code: SymbolCode;
@@ -59,13 +42,17 @@ interface ReplaceState {
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
-  const windowLink = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
+  const layoutId = useLayoutStore((s) => s.layout.id);
+  const rawWindow = useLayoutStore((s) => {
+    const win = s.layout.windows.find((w) => w.id === id);
+    return win && win.kind === "tape_matrix" ? win : undefined;
+  });
+  const windowLink = rawWindow?.link ?? null;
   const selectedCode = useLayoutStore((s) => (windowLink !== null ? (s.groupSymbols[windowLink] ?? null) : null));
-  const [config, setConfig] = useState<TapeMatrixConfig>(() => loadTapeMatrixConfig(id));
+  const config = useMemo(() => resolveTapeMatrixConfig(rawWindow), [rawWindow]);
   const symbolsRef = useRef(config.symbols);
   symbolsRef.current = config.symbols;
-  const revisionRef = useRef(0);
-  const undoListenersRef = useRef(new Set<() => void>());
+  const migratedKeyRef = useRef<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const groupButtonRef = useRef<HTMLButtonElement>(null);
@@ -78,61 +65,16 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const [draggingCode, setDraggingCode] = useState<SymbolCode | null>(null);
   const [dragOverCode, setDragOverCode] = useState<SymbolCode | null>(null);
 
-  const notifyRevision = useCallback(() => {
-    revisionRef.current += 1;
-    for (const listener of undoListenersRef.current) listener();
-  }, []);
-
-  const updateSymbols = useCallback(
-    (updater: (prev: readonly SymbolCode[]) => readonly SymbolCode[]) => {
-      setConfig((prev) => {
-        const next = updater(prev.symbols);
-        if (next === prev.symbols) return prev;
-        return { ...prev, symbols: next };
-      });
-      notifyRevision();
-    },
-    [notifyRevision],
-  );
-
-  const makeSymbolsUndo = useCallback(
-    (previousSymbols: readonly SymbolCode[]): ToastUndo => {
-      const targetRevision = revisionRef.current;
-      let used = false;
-      const available = () => !used && revisionRef.current === targetRevision;
-      return {
-        available,
-        run: () => {
-          if (!available()) return;
-          used = true;
-          updateSymbols(() => previousSymbols);
-        },
-        subscribe: (listener) => {
-          undoListenersRef.current.add(listener);
-          return () => {
-            undoListenersRef.current.delete(listener);
-          };
-        },
-      };
-    },
-    [updateSymbols],
-  );
-
   useEffect(() => {
-    saveTapeMatrixConfig(id, config);
-  }, [id, config]);
-
-  useEffect(() => {
-    tapeMatrixAdders.set(id, (code) => {
-      if (symbolsRef.current.includes(code)) return "duplicate";
-      if (symbolsRef.current.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
-      updateSymbols((prev) => (prev.includes(code) || prev.length >= MAX_TAPE_MATRIX_SYMBOLS ? prev : [...prev, code]));
-      return "added";
-    });
-    return () => {
-      tapeMatrixAdders.delete(id);
-    };
-  }, [id, updateSymbols]);
+    if (rawWindow === undefined) return;
+    const key = `${layoutId}:${id}`;
+    if (migratedKeyRef.current === key) return;
+    migratedKeyRef.current = key;
+    if (hasStoredTapeMatrixFields(rawWindow)) return;
+    const legacy = readLegacyTapeMatrixConfig(id);
+    if (legacy === null) return;
+    useLayoutStore.getState().setWindowTapeMatrix(id, legacy);
+  }, [id, layoutId, rawWindow]);
 
   useEffect(() => dropPendingOpen, []);
 
@@ -169,6 +111,35 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals, editMode],
   );
 
+  const setSymbols = useCallback(
+    (symbols: readonly SymbolCode[]) => {
+      useLayoutStore.getState().setWindowTapeMatrix(id, { symbols });
+    },
+    [id],
+  );
+
+  const makeSymbolsUndo = useCallback(
+    (previousSymbols: readonly SymbolCode[]): ToastUndo => {
+      const targetRevision = useLayoutStore.getState().revision;
+      const targetLayoutId = useLayoutStore.getState().layout.id;
+      let used = false;
+      const available = () => {
+        const state = useLayoutStore.getState();
+        return !used && state.layout.id === targetLayoutId && state.revision === targetRevision;
+      };
+      return {
+        available,
+        run: () => {
+          if (!available()) return;
+          used = true;
+          useLayoutStore.getState().setWindowTapeMatrix(id, { symbols: previousSymbols });
+        },
+        subscribe: (listener) => useLayoutStore.subscribe(listener),
+      };
+    },
+    [id],
+  );
+
   const pickSymbol = useCallback(
     (code: SymbolCode, displayName?: string): boolean => {
       if (symbolsRef.current.includes(code)) {
@@ -180,10 +151,10 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
         return false;
       }
-      updateSymbols((prev) => (prev.includes(code) || prev.length >= MAX_TAPE_MATRIX_SYMBOLS ? prev : [...prev, code]));
+      setSymbols([...symbolsRef.current, code]);
       return true;
     },
-    [updateSymbols],
+    [setSymbols],
   );
 
   const pickReplacement = useCallback(
@@ -196,19 +167,17 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         return false;
       }
       const previous = symbolsRef.current;
-      updateSymbols((prev) => {
-        const index = prev.indexOf(target.code);
-        if (index < 0) return prev;
-        const next = [...prev];
-        next[index] = code;
-        return next;
-      });
+      const index = previous.indexOf(target.code);
+      if (index < 0) return false;
+      const next = [...previous];
+      next[index] = code;
+      setSymbols(next);
       useSelectionStore
         .getState()
         .showToast(`${target.name} → ${displayName ?? code}`, makeSymbolsUndo(previous));
       return true;
     },
-    [makeSymbolsUndo, replaceState, updateSymbols],
+    [makeSymbolsUndo, replaceState, setSymbols],
   );
 
   const clearAllSymbols = useCallback(() => {
@@ -216,23 +185,23 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
     if (previous.length === 0) return;
     setEditMode(false);
     setReplaceState(null);
-    updateSymbols(() => []);
+    setSymbols([]);
     useSelectionStore.getState().showToast(`${previous.length}종목을 모두 비웠습니다`, makeSymbolsUndo(previous));
-  }, [makeSymbolsUndo, updateSymbols]);
+  }, [makeSymbolsUndo, setSymbols]);
 
   const fillGroup = useCallback(
     (entry: TapeGroupEntry) => {
       const previous = symbolsRef.current;
       const result = fillFromGroup(entry.symbols);
       if (result.symbols.length === 0) return;
-      updateSymbols(() => result.symbols);
+      setSymbols(result.symbols);
       const message =
         result.truncated > 0
           ? `${entry.name} ${result.total}종목 중 앞 ${MAX_TAPE_MATRIX_SYMBOLS}종목으로 바꿨습니다 (${result.truncated}종목 생략)`
           : `${entry.name} ${result.symbols.length}종목으로 바꿨습니다`;
       useSelectionStore.getState().showToast(message, makeSymbolsUndo(previous));
     },
-    [makeSymbolsUndo, updateSymbols],
+    [makeSymbolsUndo, setSymbols],
   );
 
   const appendGroup = useCallback(
@@ -249,28 +218,27 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           );
         return;
       }
-      updateSymbols(() => result.next);
+      setSymbols(result.next);
       const message =
         result.skipped > 0
           ? `${entry.name}에서 ${result.added}종목을 더했습니다 (${result.skipped}종목은 자리가 없음)`
           : `${entry.name}에서 ${result.added}종목을 더했습니다`;
       useSelectionStore.getState().showToast(message, makeSymbolsUndo(previous));
     },
-    [makeSymbolsUndo, updateSymbols],
+    [makeSymbolsUndo, setSymbols],
   );
 
   const moveSymbol = useCallback(
     (from: number, to: number) => {
-      updateSymbols((prev) => {
-        if (from < 0 || from >= prev.length || to < 0 || to >= prev.length || from === to) return prev;
-        const next = [...prev];
-        const [picked] = next.splice(from, 1);
-        if (picked === undefined) return prev;
-        next.splice(to, 0, picked);
-        return next;
-      });
+      const prev = symbolsRef.current;
+      if (from < 0 || from >= prev.length || to < 0 || to >= prev.length || from === to) return;
+      const next = [...prev];
+      const [picked] = next.splice(from, 1);
+      if (picked === undefined) return;
+      next.splice(to, 0, picked);
+      setSymbols(next);
     },
-    [updateSymbols],
+    [setSymbols],
   );
 
   const removeSymbol = useCallback(
@@ -278,10 +246,10 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
       const previous = symbolsRef.current;
       if (!previous.includes(code)) return;
       if (replaceState?.code === code) setReplaceState(null);
-      updateSymbols((prev) => prev.filter((item) => item !== code));
+      setSymbols(previous.filter((item) => item !== code));
       useSelectionStore.getState().showToast(`${name}을(를) 뺐습니다`, makeSymbolsUndo(previous));
     },
-    [makeSymbolsUndo, replaceState, updateSymbols],
+    [makeSymbolsUndo, replaceState, setSymbols],
   );
 
   const requestReplace = useCallback((code: SymbolCode, name: string, anchor: HTMLElement) => {
@@ -365,9 +333,11 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         }}
         onCloseAdd={() => setAddOpen(false)}
         onPickSymbol={pickSymbol}
-        onChangeDepth={(depth) => setConfig((prev) => ({ ...prev, depth }))}
-        onChangeCols={(cols) => setConfig((prev) => ({ ...prev, cols }))}
-        onToggleShow={(key, checked) => setConfig((prev) => ({ ...prev, show: { ...prev.show, [key]: checked } }))}
+        onChangeDepth={(depth) => useLayoutStore.getState().setWindowTapeMatrix(id, { depth })}
+        onChangeCols={(cols) => useLayoutStore.getState().setWindowTapeMatrix(id, { cols })}
+        onToggleShow={(key, checked) =>
+          useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...config.show, [key]: checked } })
+        }
         onToggleEdit={toggleEditMode}
         onClearAll={clearAllSymbols}
         groupSlot={groupMenu}

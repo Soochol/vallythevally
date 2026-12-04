@@ -187,7 +187,7 @@ test("같은 연동 색 카드 클릭은 10호가창 종목을 바꾸고 선택 
     windows: [
       { ...baseChart, id: "chart-a", link: "a", symbol: "005930" },
       { id: "book-a", link: "a", kind: "book" },
-      { id: "tape_matrix", link: "a", kind: "tape_matrix" },
+      { id: "tape_matrix", link: "a", kind: "tape_matrix", symbols: ["005930", "000660"], cols: "2", depth: "5" },
     ],
     placement: {
       v: 1,
@@ -201,12 +201,6 @@ test("같은 연동 색 카드 클릭은 10호가창 종목을 바꾸고 선택 
         order: ["chart-a", "book-a", "tape_matrix"],
       },
     },
-  });
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "vally:tape-matrix:tape_matrix",
-      JSON.stringify({ cols: "2", depth: "5", symbols: ["005930", "000660"] }),
-    );
   });
 
   await page.goto("/");
