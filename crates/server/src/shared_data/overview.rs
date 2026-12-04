@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::board::Signature;
 use crate::api::Market;
-use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard, Sample};
+use crate::market_overview::{
+    FuturesDayRecord, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard, Sample, ledger_path,
+    parse_records,
+};
 
 pub const SAMPLES_FOLDER: &str = "market-samples";
 const SAMPLES_EXTENSION: &str = ".jsonl";
@@ -199,4 +202,55 @@ fn newest_samples_file(folder: &Path) -> Option<(KstDate, std::path::PathBuf)> {
             Some((KstDate::parse_yyyymmdd(stem)?, entry.path()))
         })
         .max_by_key(|(day, _)| *day)
+}
+
+pub struct FuturesDaysBoard {
+    current: RwLock<Option<Arc<Vec<FuturesDayRecord>>>>,
+    seen: Mutex<Option<Signature>>,
+    errors: AtomicU64,
+}
+
+impl Default for FuturesDaysBoard {
+    fn default() -> Self {
+        FuturesDaysBoard::new()
+    }
+}
+
+impl FuturesDaysBoard {
+    pub fn new() -> Self {
+        FuturesDaysBoard { current: RwLock::new(None), seen: Mutex::new(None), errors: AtomicU64::new(0) }
+    }
+
+    pub fn current(&self) -> Option<Arc<Vec<FuturesDayRecord>>> {
+        self.current.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn errors(&self) -> u64 {
+        self.errors.load(Ordering::Relaxed)
+    }
+
+    pub fn poll(&self, dir: &Path) {
+        let path = ledger_path(dir);
+        let Ok(meta) = std::fs::metadata(&path) else { return };
+        let signature = Signature::of(path.clone(), &meta);
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.as_ref() == Some(&signature) {
+            return;
+        }
+        *seen = Some(signature);
+        drop(seen);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let (records, parse_errors) = parse_records(&text);
+                if parse_errors > 0 {
+                    self.errors.fetch_add(parse_errors, Ordering::Relaxed);
+                }
+                *self.current.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(records));
+            }
+            Err(e) => {
+                self.errors.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(path = %path.display(), error = %e, "지수선물 일별 원장을 읽지 못해 이전 값을 둡니다");
+            }
+        }
+    }
 }

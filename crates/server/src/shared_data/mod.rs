@@ -53,7 +53,7 @@ pub use rankings::{
     default_rankings, part_path, read_own_part, to_api_broker,
 };
 pub use write::{FeedWriter, write_snapshot, write_snapshot_at};
-pub use overview::{CardSlot, CardValue, DaySamples, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, SampleBoard};
+pub use overview::{CardSlot, CardValue, DaySamples, FuturesDaysBoard, MadeCard, MarketCards, OverviewBody, SAMPLES_FOLDER, SampleBoard};
 pub use symbol_flow::{
     FLOW_FORMAT_VERSION, FlowBlock, FlowCursor, FlowDescription, FlowLinkEvent, FlowLinkLine, FlowRow, FlowWriter, SYMBOL_FLOW_FOLDER, complete_jsonl_prefix, flow_folder, flow_links_dir,
     flow_links_path, flow_path, read_flow_links,
@@ -202,6 +202,7 @@ pub struct SharedData {
     snapshot_stale_limit: OnceLock<Duration>,
     pub rankings: RankingsBoard,
     pub market_samples: SampleBoard,
+    pub futures_days: FuturesDaysBoard,
     pub daily_micro_stamp: DailyMicroStamp,
 }
 
@@ -222,6 +223,7 @@ impl SharedData {
             minutes: MinuteBook::new(),
             quote_cells: QuoteCellBook::new(),
             market_samples: SampleBoard::new(),
+            futures_days: FuturesDaysBoard::new(),
             daily_micro_stamp: DailyMicroStamp::new(),
             dir: OnceLock::new(),
             snapshot_stale_limit: OnceLock::new(),
@@ -338,6 +340,7 @@ impl SharedData {
             data.market_overview.poll(&dir);
             data.symbols.poll(&dir);
             data.market_samples.poll(&dir);
+            data.futures_days.poll(&dir);
             data.minutes.poll(&dir);
             data.quote_cells.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
@@ -363,6 +366,7 @@ impl SharedData {
             data.kiwoom_themes.poll(&dir);
             data.minutes.poll(&dir);
             data.market_samples.poll(&dir);
+            data.futures_days.poll(&dir);
             data.daily_micro_stamp.poll(&dir);
         })
         .await

@@ -7,6 +7,7 @@ pub mod derived;
 pub mod disclosures;
 mod dto;
 mod events;
+pub mod futures_days;
 mod kiwoom_overview;
 pub mod pro;
 pub mod rrg;
@@ -31,7 +32,7 @@ use crate::financials::store::SecurityDisclosures;
 use crate::http::AppState;
 use crate::kiwoom_themes::CatalogStore;
 use crate::market_source::route::Picked;
-use crate::market_source::{GenerationTicket, OverviewSource, SourceGeneration};
+use crate::market_source::{FuturesFlowSource, GenerationTicket, OverviewSource, SourceGeneration};
 use crate::screener::Screener;
 use crate::shared_data::SharedData;
 use crate::symbols::SymbolDirectory;
@@ -39,10 +40,11 @@ use snapshot_store::SnapshotStore;
 
 pub use cards::{CardEnv, StreakFilter, flow_card, index_card, intraday_flow_card, sectors_card, streaks_card, turnover_card};
 pub use dto::*;
+pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord, MAX_RETAINED_DAYS, ledger_path, parse_records, read_records, record_day};
 pub use kiwoom_overview::KiwoomOverview;
-pub use sampler::{investors as investor_sample, program as program_sample, start};
+pub use sampler::{futures as futures_sample, investors as investor_sample, program as program_sample, start};
 pub use samples::{Sample, SampleBook, SampleValue};
-pub use session::{SAMPLE_INTERVAL_SECS, is_sampling_minute, minute_floor, observation_day, phase};
+pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
 const INDEX_INVESTOR_TTL_SECS: i64 = 60;
@@ -164,6 +166,8 @@ pub struct MarketOverview {
     index_investors: Mutex<IndexInvestors>,
     pub(crate) live_nxt_trade: LiveNxtTradeCache,
     chosen: Mutex<Option<Arc<dyn OverviewSource>>>,
+    chosen_futures: Mutex<Option<Arc<dyn FuturesFlowSource>>>,
+    futures_days_root: Mutex<Option<PathBuf>>,
     generation: SourceGeneration,
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
     financial_db_path: Mutex<Option<PathBuf>>,
@@ -231,6 +235,13 @@ pub fn overview_source(st: &AppState) -> Picked<dyn OverviewSource> {
     }
 }
 
+pub fn futures_flow_source(st: &AppState) -> Option<Arc<dyn FuturesFlowSource>> {
+    match st.market_overview.chosen_futures.lock().expect("선물 공급원 잠금").clone() {
+        Some(source) => Some(source),
+        None => st.route.futures_flow(),
+    }
+}
+
 impl MarketOverview {
     pub fn with_generation(generation: SourceGeneration) -> MarketOverview {
         MarketOverview {
@@ -240,6 +251,8 @@ impl MarketOverview {
             index_investors: Mutex::default(),
             live_nxt_trade: LiveNxtTradeCache::default(),
             chosen: Mutex::default(),
+            chosen_futures: Mutex::default(),
+            futures_days_root: Mutex::default(),
             generation,
             derived_ma_cache: derived::DerivedMaCache::default(),
             financial_db_path: Mutex::default(),
@@ -316,6 +329,18 @@ impl MarketOverview {
         let mut chosen = self.chosen.lock().expect("공급원 잠금");
         self.generation.advance();
         *chosen = source;
+    }
+
+    pub fn choose_futures(&self, source: Option<Arc<dyn FuturesFlowSource>>) {
+        *self.chosen_futures.lock().expect("선물 공급원 잠금") = source;
+    }
+
+    pub fn set_futures_days_root(&self, root: PathBuf) {
+        *self.futures_days_root.lock().expect("선물 원장 경로 잠금") = Some(root);
+    }
+
+    pub fn futures_days_root(&self) -> Option<PathBuf> {
+        self.futures_days_root.lock().expect("선물 원장 경로 잠금").clone()
     }
 
     pub fn cached_investor_day(&self, now: KstTime, broker: Broker, market: Market, day: KstDate) -> Option<MarketOverviewInvestorDay> {

@@ -266,6 +266,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
                 (point.individual_eok, point.foreign_eok, point.institution_eok) = (Some(*individual_eok), Some(*foreign_eok), Some(*institution_eok));
             }
             SampleValue::Program { total_million_won, .. } => point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK),
+            SampleValue::Futures { .. } => {}
         }
     }
     points.into_values().collect()

@@ -77,14 +77,16 @@ fn accumulate_market_samples(samples: &[Sample], target_market: Market, totals: 
         let mut last_investors: Option<(f64, f64, f64)> = None;
         let mut last_program: Option<f64> = None;
         for sample in bucket.iter() {
-            totals[idx].sample_count = totals[idx].sample_count.saturating_add(1);
             match &sample.value {
                 SampleValue::Investors { individual_eok, foreign_eok, institution_eok } => {
+                    totals[idx].sample_count = totals[idx].sample_count.saturating_add(1);
                     last_investors = Some((*foreign_eok as f64, *institution_eok as f64, *individual_eok as f64));
                 }
                 SampleValue::Program { total_million_won, .. } => {
+                    totals[idx].sample_count = totals[idx].sample_count.saturating_add(1);
                     last_program = Some(*total_million_won as f64 / MILLION_WON_PER_EOK);
                 }
+                SampleValue::Futures { .. } => {}
             }
         }
         if let Some((foreign, institution, individual)) = last_investors {
