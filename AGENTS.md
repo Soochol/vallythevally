@@ -16,4 +16,4 @@
 - 웹 검사·E2E·브라우저 진단 작업 전 [`docs/web-checks.md`](docs/web-checks.md)를 읽는다.
 - e2e 시험을 쓰거나 고치기 전 [`docs/e2e-tests.md`](docs/e2e-tests.md)를 읽는다.
 - 히트맵 테마를 넣고 빼거나 고치기 전 [`docs/heatmap-themes-cli.md`](docs/heatmap-themes-cli.md)를 읽는다. 테마는 그 CLI로만 바꾼다.
-- `web/`를 고치는 작업은 관련 e2e spec을 돌려 통과를 확인한다. 머지 뒤 검사는 머지된 뒤에야 돈다. 고르는 기준은 [`docs/web-checks.md`](docs/web-checks.md)를 따른다.
+- `web/`를 고치는 작업은 관련 e2e spec을 돌려 통과를 확인한다. 전체 e2e는 배포 전 수동으로 돌린다. 고르는 기준은 [`docs/web-checks.md`](docs/web-checks.md)를 따른다.
