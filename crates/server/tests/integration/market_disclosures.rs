@@ -16,10 +16,10 @@ use server::config::Secret;
 use server::financials::Financials;
 use server::financials::client::{Client, MARKET_DISCLOSURE_TYPES};
 use server::financials::market_disclosures::{
-    MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS, MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS, MarketDisclosureSchedule, is_intraday, next_poll_at, sync_once,
+    MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS, MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS, MarketDisclosureSchedule, is_intraday, next_poll_at, sync_once, sync_window,
 };
 use server::financials::model::{Company, Failure, Security};
-use server::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, Store};
+use server::financials::store::{MARKET_DISCLOSURE_RETENTION_DAYS, MarketDisclosure, MarketDisclosuresMeta, Store};
 use server::market_overview::derived::StockCatalog;
 use server::market_overview::disclosures::build_disclosure_radar;
 use server::market_overview::{MarketOverviewDisclosureCategory, MarketOverviewScope};
@@ -289,6 +289,7 @@ async fn backfill_incremental_idempotency_and_30_day_rolling_prune_work_with_fak
     );
     let third = sync_once(&client, &store, &clock, schedule).await.unwrap();
     assert!(!third.is_backfill);
+    assert_eq!(third.bgn_de, "20261108");
     assert_eq!(third.end_de, "20261129");
     assert_eq!(third.upserted, 1);
     assert_eq!(third.pruned, 1);
@@ -544,4 +545,59 @@ async fn legacy_read_only_financials_db_without_market_disclosures_table_degrade
 
     let radar = build_disclosure_radar(Some(&rows), day(2026, 11, 9), MarketOverviewScope::All, &StockCatalog::default(), &HashMap::new());
     assert!(radar.is_none());
+}
+
+#[tokio::test]
+async fn page_2_status_013_fails_with_invalid_response_and_does_not_seal_backfill() {
+    let dart = FakeOpenDart::start().await;
+    dart.set_page(
+        "B",
+        1,
+        json!({
+            "status": "000",
+            "page_no": 1,
+            "total_page": 2,
+            "list": [
+                dart_item("20261109000001", "20261109", "00126380", "005930", "삼성전자", "자기주식취득결정", "유")
+            ]
+        }),
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_for_collection(&dir.path().join("financials.db")).await.unwrap();
+    let clock = Clock::frozen(at(day(2026, 11, 9), 9, 0, 0));
+    let client = dart.client();
+
+    assert_eq!(
+        client.market_disclosures("20261026", "20261109", clock.now().unix()).await,
+        Err(Failure::InvalidResponse),
+    );
+    assert_eq!(
+        sync_once(&client, &store, &clock, MarketDisclosureSchedule::default()).await,
+        Err(Failure::InvalidResponse),
+    );
+    assert_eq!(store.market_disclosures_meta().await.unwrap().unwrap().backfilled_through, None);
+    assert!(store.market_disclosures().await.unwrap().is_empty());
+}
+
+#[test]
+fn catchup_window_covers_outages_past_14_days_and_clamps_to_30_day_retention() {
+    let today = day(2026, 11, 30);
+    let schedule = MarketDisclosureSchedule::default();
+
+    let outage_20d = MarketDisclosuresMeta {
+        backfilled_through: Some("20261110".into()),
+        last_polled_at: Some(at(day(2026, 11, 10), 12, 0, 0).unix()),
+        revision: 3,
+    };
+    let (is_backfill, bgn_de, end_de, prune_before) = sync_window(today, Some(&outage_20d), schedule);
+    assert_eq!((is_backfill, bgn_de.as_str(), end_de.as_str(), prune_before.as_str()), (false, "20261109", "20261130", "20261031"));
+
+    let outage_40d = MarketDisclosuresMeta {
+        backfilled_through: Some("20261021".into()),
+        last_polled_at: Some(at(day(2026, 10, 21), 12, 0, 0).unix()),
+        revision: 3,
+    };
+    let (is_backfill, bgn_de, end_de, prune_before) = sync_window(today, Some(&outage_40d), schedule);
+    assert_eq!((is_backfill, bgn_de.as_str(), end_de.as_str(), prune_before.as_str()), (false, "20261031", "20261130", "20261031"));
 }

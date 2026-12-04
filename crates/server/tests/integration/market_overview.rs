@@ -810,3 +810,21 @@ fn legacy_flow_card_and_intraday_point_json_deserialize_without_futures_fields()
     assert!(legacy_point.futures_foreign_eok.is_none());
     assert!(legacy_point.futures_foreign_contracts.is_none());
 }
+
+#[tokio::test]
+async fn local_futures_days_reuses_futures_days_board_and_counts_io_errors() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "9"), ("20261106", "8"), ("20261105", "7")]));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "10", "-5", "-5")]));
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261109", "900"), ("20261106", "800"), ("20261105", "700")]));
+
+    let broken_root = tempfile::tempdir().unwrap();
+    let ledger = server::market_overview::ledger_path(broken_root.path());
+    std::fs::create_dir_all(&ledger).unwrap();
+    h.state.market_overview.set_futures_days_root(broken_root.path().to_path_buf());
+    h.state.market_overview.choose_futures(Some(Arc::new(StubFuturesSource)));
+
+    let broken = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(broken["futures"]["status"], "failed");
+    assert_eq!(h.state.market_overview.local_futures_days().errors(), 1);
+}

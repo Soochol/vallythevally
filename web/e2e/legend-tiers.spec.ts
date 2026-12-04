@@ -296,7 +296,7 @@ test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스�
   await page.mouse.click(target.x, target.y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
   await expect(menu).toBeVisible();
-  await menu.getByRole("menuitem", { name: /^바로가기 · / }).click();
+  await menu.getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
 
   const badge = page.locator("[data-canvas-window]").filter({ has: pane }).locator("[data-jump-chip]");
   await expect(badge).toBeVisible();

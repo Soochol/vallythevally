@@ -127,8 +127,8 @@ test("일봉에서 우클릭하면 화면 가장 오른쪽 봉 날짜로 이름�
   const date = dateBack(scenario, back);
   await scrollTo(page, 1, back);
   const menu = await openJumpMenu(page, scenario, back + 12);
-  await expect(menu.getByRole("menuitem", { name: `바로가기 · ${date}` })).toBeVisible();
-  await menu.getByRole("menuitem", { name: `바로가기 · ${date}` }).click();
+  await expect(menu.getByRole("menuitem", { name: `5분봉 차트로 이동 · ${date}` })).toBeVisible();
+  await menu.getByRole("menuitem", { name: `5분봉 차트로 이동 · ${date}` }).click();
 
   await expect(badge(page, 2)).toContainText(date);
   await expect(badge(page, 2)).toHaveAttribute("aria-label", new RegExp(date));
@@ -158,7 +158,7 @@ test("모드 중에는 실시간 프레임이 와도 봉이 늘지 않고, 뱃�
   const latest = scenario.market.page({ symbol: SYMBOL, period: "5m" }).current!;
   const date = dateBack(scenario, 8);
   await scrollTo(page, 1, 8);
-  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^바로가기 · / }).click();
+  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
   await expect(badge(page, 2)).toContainText(date);
   await expect(badge(page, 2)).toHaveAttribute("aria-label", new RegExp(date));
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(lastBarOfDate(scenario, date)));
@@ -189,7 +189,7 @@ test("수정주가를 반영하지 못한 날짜가 있으면 칩에 부가 표�
   seed(scenario, [DAILY, MINUTE]);
   await ready(page);
   await scrollTo(page, 1, 8);
-  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^바로가기 · / }).click();
+  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
   await expect(badge(page, 2)).toHaveAttribute("data-unadjusted", "");
   await expect(badge(page, 2).locator("[data-jump-unadjusted-mark]")).toHaveText("*");
   await expect(badge(page, 2).locator(".chart-jump-chip-extra, .chart-jump-chip-dot, .chart-jump-live-dot, .chart-jump-pill-sep")).toHaveCount(0);
@@ -204,7 +204,7 @@ test("비교 종목이 있는 분봉 차트는 모드 중 비교 선이 숨고 �
   const rows = cell(page, 2).locator("[data-compare-row]");
   await expect(rows).toHaveCount(1);
   await scrollTo(page, 1, 8);
-  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^바로가기 · / }).click();
+  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
   await expect(badge(page, 2)).toHaveAttribute("data-compare-hidden", "");
   await badge(page, 2).hover();
   await expect(jumpTooltip(page)).toContainText("비교 종목 숨김");
@@ -258,7 +258,7 @@ test("분봉 차트가 이미 가진 날짜(어제 등)로 가면 /api/bars/jump
   await ready(page);
   const date = dateBack(scenario, 1);
   await scrollTo(page, 1, 1);
-  await (await openJumpMenu(page, scenario, 6)).getByRole("menuitem", { name: `바로가기 · ${date}` }).click();
+  await (await openJumpMenu(page, scenario, 6)).getByRole("menuitem", { name: `5분봉 차트로 이동 · ${date}` }).click();
   const expected = lastBarOfDate(scenario, date);
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expected);
   expect(jumpCalls(scenario)).toEqual([]);
@@ -298,7 +298,7 @@ test("다른 종목의 분봉 차트는 움직이지 않는다", async ({ page, 
   await expect(chartOf(cell(page, 3))).toHaveAttribute("data-last-bar-t", String(scenario.market.page({ symbol: "000660", period: "5m" }).current!.t));
 });
 
-test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고 아무 요청도 나가지 않는다", async ({ page, scenario }) => {
+test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고 아무 요청도 나가지 않으며 메뉴 이동 항목도 숨겨진다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, { id: "cell-1", symbol: "000660", period: "5m" }]);
   await ready(page);
   const requests = scenario.requests.length;
@@ -307,6 +307,17 @@ test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고
   await page.keyboard.press("Alt+KeyG");
   await expect(page.locator(".ui-toast")).toContainText(NO_TARGET);
   expect(scenario.requests.length).toBe(requests);
+  const menu = await openJumpMenu(page, scenario, 20);
+  await expect(menu.getByRole("menuitem", { name: /차트로 이동/ })).toHaveCount(0);
+});
+
+test("같은 종목의 더 짧은 주기 차트가 2개 이상이면 짧은 주기 차트로 이동이 표시된다", async ({ page, scenario }) => {
+  seed(scenario, [DAILY, MINUTE, { id: "cell-2", symbol: SYMBOL, period: "1m" }]);
+  await ready(page, 3);
+  const date = dateBack(scenario, 8);
+  await scrollTo(page, 1, 8);
+  const menu = await openJumpMenu(page, scenario, 20);
+  await expect(menu.getByRole("menuitem", { name: `짧은 주기 차트로 이동 · ${date}` })).toBeVisible();
 });
 
 test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는 알림을 보인다", async ({ page, scenario }) => {
@@ -319,7 +330,7 @@ test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는
   const date = dateBack(scenario, 8);
   const last = Number(await chartOf(cell(page, 2)).getAttribute("data-last-bar-t"));
   await scrollTo(page, 1, 8);
-  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^바로가기 · / }).click();
+  await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
   await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 키움이 주지 않습니다`);
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(last));

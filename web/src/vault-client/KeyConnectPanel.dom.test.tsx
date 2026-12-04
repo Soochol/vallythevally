@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import { act, screen } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+import type { AccountStatus } from "../api/generated/AccountStatus";
+import { useAccountStore } from "../stores/account";
+import { renderWithProviders, stubFetch } from "../test/domHarness";
+import { resetDomAfterEach } from "../test/domSetup";
+import type { VaultReply } from "../vault/protocol";
+import { KeyConnectPanel } from "./KeyConnectPanel";
+
+resetDomAfterEach();
+
+const VAULT_ORIGIN = "https://vault.tikk.test";
+const signedIn: AccountStatus = {
+  state: "signed_in",
+  provider: "google",
+  accountId: "acct-1",
+  signedInAt: 1,
+  sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  useAccountStore.setState({ status: signedIn, pushes: 0 });
+  stubFetch((call) => {
+    if (call.pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "acct-1" } };
+    if (call.pathname === "/v1/accumulate/lease") return { status: 404, body: { code: "not_found" } };
+    return undefined;
+  });
+});
+
+function deliver(source: unknown, reply: VaultReply) {
+  act(() => {
+    window.dispatchEvent(new MessageEvent("message", { origin: VAULT_ORIGIN, source: source as Window, data: reply }));
+  });
+}
+
+test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 상태에 따라 높이와 마법사 버튼을 전환한다", () => {
+  const { client } = renderWithProviders(<KeyConnectPanel vault={{ url: `${VAULT_ORIGIN}/vault.html`, origin: VAULT_ORIGIN }} />);
+  const wrap = screen.getByTestId("vault-frame-wrap");
+  const iframe = screen.getByTitle("증권사 키 금고") as HTMLIFrameElement;
+  const fakeWindow = { postMessage: () => {} };
+  Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
+
+  expect(iframe.getAttribute("src")).toBe(`${VAULT_ORIGIN}/vault.html?mode=manage`);
+  expect(wrap.className).toContain("h-0");
+  expect(wrap.className).toContain("overflow-hidden");
+  expect(wrap.className.split(/\s+/)).not.toContain("hidden");
+  expect(iframe.className.split(/\s+/)).not.toContain("hidden");
+  expect(iframe.getAttribute("tabindex")).toBe("-1");
+  expect(getComputedStyle(iframe).display).not.toBe("none");
+  expect(screen.getByRole("button", { name: "키 등록 마법사 열기" })).toBeTruthy();
+
+  deliver(fakeWindow, { type: "ready", status: { keys: 0, brokers: [], connected: false } });
+  expect(wrap.className).toContain("h-0");
+
+  deliver(fakeWindow, { type: "prompt", open: true });
+  expect(wrap.className).toBe("");
+  expect(iframe.className).toContain("h-80");
+  expect(iframe.getAttribute("tabindex")).toBeNull();
+
+  deliver(fakeWindow, { type: "prompt", open: false });
+  expect(wrap.className).toContain("h-0");
+  expect(iframe.getAttribute("tabindex")).toBe("-1");
+
+  deliver(fakeWindow, { type: "changed", reason: "key_saved", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
+  expect(wrap.className).toBe("");
+  expect(iframe.className).toContain("h-40");
+  expect(iframe.getAttribute("tabindex")).toBeNull();
+  expect(screen.getByRole("button", { name: "키 추가 · 마법사 열기" })).toBeTruthy();
+
+  deliver(fakeWindow, { type: "prompt", open: true });
+  expect(wrap.className).toBe("");
+  expect(iframe.className).toContain("h-96");
+
+  deliver(fakeWindow, { type: "prompt", open: false });
+  deliver(fakeWindow, { type: "changed", reason: "key_removed", status: { keys: 0, brokers: [], connected: false } });
+  expect(wrap.className).toContain("h-0");
+  expect(iframe.getAttribute("tabindex")).toBe("-1");
+  expect(screen.getByRole("button", { name: "키 등록 마법사 열기" })).toBeTruthy();
+
+  client.clear();
+});

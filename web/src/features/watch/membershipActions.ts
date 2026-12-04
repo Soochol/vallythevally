@@ -3,6 +3,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { setCollapsed } from "./groupActions";
+import type { WatchPack } from "./packs";
 import { removalUndo } from "./removalUndo";
 
 export function toggleWatchGroup(listId: string, groupId: string, code: SymbolCode, symbolName: string) {
@@ -94,6 +95,14 @@ export function sendSymbolsToNewWatchGroup(listId: string, name: string, codes: 
     `'${name}' 그룹을 만들고 ${uniqueCodes.length.toLocaleString("ko-KR")}종목을 넣었습니다`,
     removalUndo(undo) ?? undefined,
   );
+}
+
+export function addWatchPackToList(listId: string, pack: WatchPack) {
+  const list = useWatchlistStore.getState().lists.find((candidate) => candidate.id === listId);
+  if (!list) return;
+  const existing = list.groups.find((group) => group.name === pack.name);
+  if (existing) sendSymbolsToWatchGroup(list.id, existing.id, pack.codes);
+  else sendSymbolsToNewWatchGroup(list.id, pack.name, pack.codes);
 }
 
 export function sendSymbolsToNewWatchlist(name: string, codes: readonly SymbolCode[]) {

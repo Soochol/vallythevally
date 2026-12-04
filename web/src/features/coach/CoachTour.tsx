@@ -29,15 +29,26 @@ export function CoachTourHost({ page }: { readonly page: PageId }) {
   const account = useAccountStore((s) => s.status);
   const wizardOpen = useWizardStore((s) => s.open);
   const state = useCoachStore((s) => s.state);
+  const replayPending = useCoachStore((s) => s.replayPending);
 
   const blocked = dialogOpen || wizardVisible(account, wizardOpen);
 
   useEffect(() => {
-    if (state.kind !== "idle") return;
+    if (!replayPending) return;
+    if (!desktop) {
+      useCoachStore.getState().cancelPendingReplay();
+      return;
+    }
+    if (page !== "workspace" || blocked) return;
+    useCoachStore.getState().startReplay();
+  }, [replayPending, desktop, page, blocked]);
+
+  useEffect(() => {
+    if (state.kind !== "idle" || replayPending) return;
     if (!publicMode || !desktop || page !== "workspace" || !persistReady || blocked) return;
     if (coachStatus !== "pending") return;
     useCoachStore.getState().startAuto();
-  }, [state.kind, publicMode, desktop, page, persistReady, blocked, coachStatus]);
+  }, [state.kind, replayPending, publicMode, desktop, page, persistReady, blocked, coachStatus]);
 
   useEffect(() => {
     if (state.kind === "active" && (!desktop || page !== "workspace")) {
@@ -157,13 +168,15 @@ export function CoachTour() {
         dispatch({ type: "prev" });
         return;
       }
+      const onCardButton = insideCard && event.target instanceof HTMLButtonElement;
       if (event.key === "Enter") {
-        if (insideCard && event.target instanceof HTMLButtonElement) return;
+        if (onCardButton) return;
         event.preventDefault();
         event.stopPropagation();
         dispatch({ type: "next" });
         return;
       }
+      if ((event.key === " " || event.code === "Space") && onCardButton) return;
       if (event.key === "Tab" && insideCard) return;
       event.preventDefault();
       event.stopPropagation();

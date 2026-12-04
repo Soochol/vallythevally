@@ -58,7 +58,17 @@ function alignSession(state: Live, code: SymbolCode, venue: Venue, epoch: number
   };
 }
 
-export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade | null, enabled = true): BookFeed {
+export interface BookFeedOptions {
+  readonly summary?: boolean;
+}
+
+export function useBookFeed(
+  code: SymbolCode,
+  venue: Venue,
+  lastTrade: LastTrade | null,
+  enabled = true,
+  options?: BookFeedOptions,
+): BookFeed {
   const [resumeState, setResumeState] = useState({ enabled, epoch: 0 });
   let resumeEpoch = resumeState.epoch;
   if (resumeState.enabled !== enabled) {
@@ -127,7 +137,7 @@ export function useBookFeed(code: SymbolCode, venue: Venue, lastTrade: LastTrade
     });
   }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, commit]);
 
-  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled });
+  const summary = useQuery({ ...daySummaryQuery(code, venue), enabled: enabled && options?.summary !== false });
   const open = summary.data?.open ?? null;
   const high = summary.data?.high ?? null;
   const low = summary.data?.low ?? null;

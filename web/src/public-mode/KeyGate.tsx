@@ -3,6 +3,7 @@ import { canCreateWindow, type WindowKind } from "../layout/kinds";
 import { readWizardProgress, type WizardStoredProgress } from "../features/key-wizard/flow";
 import { openKeyWizard, useWizardStore } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner } from "../feed/ticket";
+import type { GatewayLink } from "../gateway/protocol";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
 import { readVaultLocation } from "../vault-client/config";
@@ -34,6 +35,23 @@ export function isKeyGated(kind: WindowKind, publicMode: boolean, gatewayOpen = 
   return !canCreateWindow(kind);
 }
 
+export function nextGatewayUnlocked(wasUnlocked: boolean, link: GatewayLink): boolean {
+  switch (link) {
+    case "open":
+      return true;
+    case "connecting":
+    case "backoff":
+      return wasUnlocked;
+    case "no_keys":
+    case "closed":
+      return false;
+    default: {
+      const _exhaustive: never = link;
+      return _exhaustive;
+    }
+  }
+}
+
 export function useGatewayOpen(enabled = true): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -47,7 +65,7 @@ export function useGatewayOpen(enabled = true): boolean {
       return;
     }
     return runtime.client.watchLink((view) => {
-      setOpen(view.link === "open");
+      setOpen((wasOpen) => nextGatewayUnlocked(wasOpen, view.link));
     });
   }, [enabled]);
   return open;

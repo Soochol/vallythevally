@@ -5,7 +5,7 @@ import { windowId } from "../../layout/kinds";
 import type { ShownVenue } from "../../lib/venue";
 import type { EditableLayout, GroupSymbols } from "../../stores/layout";
 import type { TickReplayTarget } from "../../stores/tickReplay";
-import { matchesTickReplayWindow, preservesTickReplay, shouldStopTickReplayOnLayout } from "./scope";
+import { isOtherLinkTickReplay, matchesTickReplayWindow, preservesTickReplay, shouldStopTickReplayOnLayout } from "./scope";
 
 const SAMSUNG: SymbolCode = "005930";
 const HYNIX: SymbolCode = "000660";
@@ -44,6 +44,32 @@ describe("tick-replay scope", () => {
     expect(matchesTickReplayWindow(layout, windowId("book-unlinked"), SAMSUNG, target)).toBe(false);
     expect(matchesTickReplayWindow(layout, windowId("book-a"), HYNIX, target)).toBe(false);
     expect(matchesTickReplayWindow(layout, undefined, SAMSUNG, target)).toBe(false);
+  });
+
+  test("identifies same-symbol windows in a different or unlinked group during linked tick replay", () => {
+    const layout = makeLayout();
+    const linkedTarget: TickReplayTarget = {
+      cellId: windowId("cell-a"),
+      symbol: SAMSUNG,
+      link: "a",
+      date: "20261125",
+      start: { kind: "dayStart" },
+      autoPlay: true,
+    };
+
+    expect(isOtherLinkTickReplay(layout, windowId("book-b"), SAMSUNG, linkedTarget)).toBe(true);
+    expect(isOtherLinkTickReplay(layout, windowId("book-unlinked"), SAMSUNG, linkedTarget)).toBe(true);
+    expect(isOtherLinkTickReplay(layout, windowId("book-a"), SAMSUNG, linkedTarget)).toBe(false);
+    expect(isOtherLinkTickReplay(layout, windowId("cell-a"), SAMSUNG, linkedTarget)).toBe(false);
+    expect(isOtherLinkTickReplay(layout, windowId("book-b"), HYNIX, linkedTarget)).toBe(false);
+    expect(isOtherLinkTickReplay(layout, undefined, SAMSUNG, linkedTarget)).toBe(false);
+
+    const unlinkedTarget: TickReplayTarget = {
+      ...linkedTarget,
+      cellId: windowId("cell-unlinked"),
+      link: null,
+    };
+    expect(isOtherLinkTickReplay(layout, windowId("book-b"), SAMSUNG, unlinkedTarget)).toBe(false);
   });
 
   test("matches any same-symbol window when started from an unlinked chart", () => {

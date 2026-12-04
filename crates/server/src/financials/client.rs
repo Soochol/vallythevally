@@ -308,20 +308,6 @@ impl Client {
         Err(Failure::InvalidResponse.into())
     }
 
-    pub async fn market_disclosures_by_type(
-        &self,
-        bgn_de: &str,
-        end_de: &str,
-        pblntf_ty: &str,
-        fetched_at: i64,
-    ) -> Result<Vec<MarketDisclosure>, Failure> {
-        match self.market_disclosures_by_type_checked(bgn_de, end_de, pblntf_ty, fetched_at, &|| false).await {
-            Ok(rows) => Ok(rows),
-            Err(Interrupt::Failure(failure)) => Err(failure),
-            Err(Interrupt::Halt(_)) => unreachable!(),
-        }
-    }
-
     pub async fn market_disclosures(
         &self,
         bgn_de: &str,
@@ -375,7 +361,7 @@ impl Client {
             ];
             let value = self.direct_json("list.json", &params, is_halted).await?;
             if value["status"] == "013" {
-                return if page == 1 { Ok(Vec::new()) } else { Ok(result.into_values().collect()) };
+                return if page == 1 { Ok(Vec::new()) } else { Err(Failure::InvalidResponse.into()) };
             }
             let number = |key: &str| value[key].as_u64().or_else(|| value[key].as_str()?.parse().ok()).ok_or(Failure::InvalidResponse);
             let total_page = number("total_page")?;

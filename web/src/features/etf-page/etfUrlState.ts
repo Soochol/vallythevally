@@ -30,6 +30,9 @@ export const DEFAULT_LIST_STATE: ListUrlState = {
 
 export type AccumulationWindowOption = "5" | "20";
 export type AccumulationFilterKey = AccumulationCondition;
+export type RadarLimitOption = "20" | "50" | "all";
+export type RadarScaleOption = "log" | "lin";
+export type RadarZoomPreset = "all" | "hi" | "dense" | "surge" | "new";
 
 export interface AccumulationUrlState {
   direction: EtfAccumulationDirection;
@@ -38,6 +41,9 @@ export interface AccumulationUrlState {
   filters: readonly AccumulationFilterKey[];
   selected: string | null;
   order: SortState | null;
+  limit: RadarLimitOption;
+  scale: RadarScaleOption;
+  zoom: RadarZoomPreset;
 }
 
 export const DEFAULT_ACCUMULATION_STATE: AccumulationUrlState = {
@@ -47,6 +53,9 @@ export const DEFAULT_ACCUMULATION_STATE: AccumulationUrlState = {
   filters: [],
   selected: null,
   order: null,
+  limit: "20",
+  scale: "log",
+  zoom: "all",
 };
 
 export type FlowWindowOption = "1" | "5" | "20" | "60";
@@ -157,7 +166,10 @@ export interface DrilldownFrom {
 
 const FUND_SORTS: readonly FundSort[] = SORT_CHOICES.map((choice) => choice.value);
 const STYLE_FILTERS: readonly StyleFilter[] = ["all", "active", "passive"];
-const ACC_FILTERS: readonly AccumulationFilterKey[] = ["added", "aligned", "multi"];
+const ACC_FILTERS: readonly AccumulationFilterKey[] = ["added", "aligned", "multi", "surge"];
+const RADAR_LIMITS: readonly RadarLimitOption[] = ["20", "50", "all"];
+const RADAR_SCALES: readonly RadarScaleOption[] = ["log", "lin"];
+const RADAR_ZOOMS: readonly RadarZoomPreset[] = ["all", "hi", "dense", "surge", "new"];
 const FLOW_WINDOWS: readonly FlowWindowOption[] = ["1", "5", "20", "60"];
 const FLOW_DIRECTIONS: readonly EtfFlowDirection[] = ["all", "inflow", "outflow"];
 const FLOW_SCOPES: readonly EtfFlowScope[] = ["all", "catalog", "active", "passive"];
@@ -183,6 +195,9 @@ export const TAB_SPECIFIC_KEYS = [
   "scope",
   "f",
   "sel",
+  "n",
+  "sc",
+  "z",
   "lens",
   "xray",
   "kind",
@@ -263,6 +278,9 @@ export function parseAccumulationState(params: URLSearchParams): AccumulationUrl
     filters: parseTokenList(params.get("f"), ACC_FILTERS),
     selected: nonEmpty(params.get("sel")),
     order: parseOrder(params),
+    limit: parseOneOf(params.get("n"), RADAR_LIMITS, "20"),
+    scale: parseOneOf(params.get("sc"), RADAR_SCALES, "log"),
+    zoom: parseOneOf(params.get("z"), RADAR_ZOOMS, "all"),
   };
 }
 
@@ -272,12 +290,18 @@ export function writeAccumulationState(query: URLSearchParams, state: Accumulati
   query.delete("scope");
   query.delete("f");
   query.delete("sel");
+  query.delete("n");
+  query.delete("sc");
+  query.delete("z");
   query.delete("order");
   if (state.direction !== "buy") query.set("dir", state.direction);
   if (state.window !== "5") query.set("win", state.window);
   if (state.scope !== "active") query.set("scope", state.scope);
   const filters = ACC_FILTERS.filter((item) => state.filters.includes(item));
   if (filters.length > 0) query.set("f", filters.join(","));
+  if (state.limit !== "20") query.set("n", state.limit);
+  if (state.scale !== "log") query.set("sc", state.scale);
+  if (state.zoom !== "all") query.set("z", state.zoom);
   if (state.selected !== null && state.selected !== "") query.set("sel", state.selected);
   writeOrder(query, state.order);
 }

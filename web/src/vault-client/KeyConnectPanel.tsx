@@ -36,10 +36,10 @@ const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
 
 export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cancelled: "금고에서 취소했습니다.",
-  reset_requested: "동기화 금고 초기화를 요청했습니다.",
+  reset_requested: "서버 저장 초기화를 요청했습니다.",
   wrong_password: "동기화 비밀번호가 맞지 않습니다. 서버에는 아무것도 보내지 않았습니다.",
   weak_kdf: "보안 하한보다 약하게 암호화된 묶음이라 풀지 않았습니다.",
-  bad_blob: "서버의 금고 묶음을 읽지 못했습니다.",
+  bad_blob: "서버에 저장된 키를 읽지 못했습니다.",
   bad_lease: "임대 기간이 맞지 않습니다.",
   no_keys: "금고에 저장된 키가 없습니다. 먼저 키를 저장하세요.",
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
@@ -65,11 +65,19 @@ function statusText(status: VaultStatus | null): string {
   return status.keys > 0 ? `저장된 키 ${status.keys}개 · 연결 안 됨` : "저장된 키 없음";
 }
 
+export function manageVaultUrl(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.set("mode", "manage");
+  return parsed.toString();
+}
+
 export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const client = useMemo(() => new VaultClient(() => frame.current?.contentWindow ?? null, vault.origin), [vault.origin]);
+  const frameSrc = useMemo(() => manageVaultUrl(vault.url), [vault.url]);
   const signer = useMemo(() => browserDeviceSigner(), []);
   const [status, setStatus] = useState<VaultStatus | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const queryClient = useQueryClient();
@@ -79,6 +87,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     window.addEventListener("message", onMessage);
     const stop = client.onReady(setStatus);
     const stopSaved = client.onKeySaved(setStatus);
+    const stopPrompt = client.onPrompt(setPromptOpen);
     const stopRemoved = client.onKeyRemoved((next) => {
       setStatus(next);
       void endActorAndLease().then((ended) => {
@@ -90,6 +99,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       window.removeEventListener("message", onMessage);
       stop();
       stopSaved();
+      stopPrompt();
       stopRemoved();
     };
   }, [client, queryClient]);
@@ -124,22 +134,44 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     openKeyWizard();
   };
 
+  const hasKeys = (status?.keys ?? 0) > 0;
+  const frameExpanded = hasKeys || promptOpen;
+  const expandedHeight = promptOpen ? (hasKeys ? "h-96" : "h-80") : "h-40";
+
   return (
     <div className="flex flex-col gap-3" data-testid="key-connect">
-      {status !== null && status.keys === 0 && (
-        <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line bg-surface p-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h3 className="text-m font-semibold">
-              {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음이라면 마법사로 차례대로 연결하세요"}
-            </h3>
-            <p className="text-s text-text-2">출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다.</p>
-          </div>
-          <button type="button" className="btn-primary" onClick={launchWizard}>
-            {pausedStep > 1 ? "이어서 하기" : "키 등록 마법사 열기"}
-          </button>
-        </section>
-      )}
-      <iframe ref={frame} title="증권사 키 금고" src={vault.url} referrerPolicy="no-referrer" className="h-80 w-full rounded-m border border-line bg-surface" />
+      <section aria-label="키 등록 마법사" data-testid="public-wizard-callout" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line bg-surface p-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-m font-semibold">
+            {hasKeys
+              ? "새 증권사 키를 추가하거나 다시 설정할 수 있습니다"
+              : pausedStep > 1
+                ? `키 등록을 ${pausedStep}단계에서 멈췄습니다`
+                : "처음이라면 마법사로 차례대로 연결하세요"}
+          </h3>
+          <p className="text-s text-text-2">
+            {hasKeys
+              ? "출구 IP 확인, 키 추가 입력, 서버 저장·연결 테스트를 마법사로 차례대로 진행합니다."
+              : "출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."}
+          </p>
+        </div>
+        <button type="button" className={hasKeys ? "btn" : "btn-primary"} onClick={launchWizard}>
+          {hasKeys ? "키 추가 · 마법사 열기" : pausedStep > 1 ? "이어서 하기" : "키 등록 마법사 열기"}
+        </button>
+      </section>
+      <div
+        data-testid="vault-frame-wrap"
+        className={frameExpanded ? "" : "pointer-events-none -mt-3 h-0 overflow-hidden"}
+      >
+        <iframe
+          ref={frame}
+          title="증권사 키 금고"
+          src={frameSrc}
+          referrerPolicy="no-referrer"
+          tabIndex={frameExpanded ? undefined : -1}
+          className={`${expandedHeight} w-full rounded-m border border-line bg-surface`}
+        />
+      </div>
       <div className="flex items-center gap-3">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
           게이트웨이에 연결

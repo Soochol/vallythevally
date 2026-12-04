@@ -23,6 +23,9 @@ h2 {
   margin: 6px 0 10px;
   font-size: 13px;
 }
+.vault-note:empty {
+  display: none;
+}
 .vault-keys {
   list-style: none;
   margin: 0 0 12px;
@@ -154,6 +157,7 @@ button {
 [data-view="keys"] input {
   font-size: 15px;
 }
-[data-view="sync"] .vault-sync {
+[data-view="sync"] .vault-sync,
+[data-mode="manage"] .vault-keys[hidden] + .vault-sync {
   margin-top: 0;
 }

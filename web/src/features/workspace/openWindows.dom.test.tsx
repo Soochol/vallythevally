@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { workArea } from "../../layout/canvas/geometry";
+import { windowId } from "../../layout/kinds";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useUiStore } from "../../stores/ui";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { OpenWindowsMenu } from "./OpenWindowsMenu";
+
+const chart = windowId("cell-0");
+const watchlist = windowId("watchlist");
+const screener = windowId("screener");
+
+type Canvas = { rects: Record<string, { x: number; y: number; w: number; h: number }>; order: ReturnType<typeof windowId>[]; alwaysOnTop?: ReturnType<typeof windowId>[] };
+const overlapping: { v: 1; dock: null; canvas: Canvas } = {
+  v: 1 as const,
+  dock: null,
+  canvas: {
+    rects: {
+      [chart]: { x: 0.05, y: 0.05, w: 0.5, h: 0.6 },
+      [watchlist]: { x: 0.05, y: 0.05, w: 0.5, h: 0.6 },
+      [screener]: { x: 0.72, y: 0.05, w: 0.25, h: 0.6 },
+    },
+    order: [chart, watchlist, screener],
+  },
+};
+
+function seed(placement: typeof overlapping = overlapping) {
+  useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: DEFAULT_LAYOUT.windows.filter((w) => [chart, watchlist, screener].includes(w.id)), placement });
+  useLayoutStore.getState().setCanvasArea(workArea(1280, 720));
+}
+
+beforeEach(() => {
+  if (!HTMLElement.prototype.showPopover) HTMLElement.prototype.showPopover = function () { this.setAttribute("data-popover-open", ""); };
+  if (!HTMLElement.prototype.hidePopover) HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-popover-open"); };
+  stubFetch(() => undefined);
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "canvas" } }));
+  seed();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("칩은 열린 창 수와 가려진 창 수를 접근성 이름으로 알린다", () => {
+  renderWithProviders(<OpenWindowsMenu />);
+  expect(screen.getByRole("button", { name: "열린 창 3, 가려진 창 1" }).textContent).toContain("3");
+});
+
+test("가려지지 않으면 칩에 경고가 없다", () => {
+  seed({ ...overlapping, canvas: { ...overlapping.canvas, rects: { ...overlapping.canvas.rects, [watchlist]: { x: 0.6, y: 0.7, w: 0.1, h: 0.1 } } } });
+  renderWithProviders(<OpenWindowsMenu />);
+  expect(screen.getByRole("button", { name: "열린 창 3" })).toBeTruthy();
+});
+
+test("행을 누르면 가려진 창이 일반 층 맨 위로 올라가고 팝오버가 닫힌다", async () => {
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "차트" }));
+  expect(useLayoutStore.getState().layout.placement.canvas?.order.at(-1)).toBe(chart);
+  expect(screen.queryByRole("dialog", { name: "열린 창" })).toBeNull();
+});
+
+test("Shift+클릭은 팝오버를 열어 둔다", async () => {
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "차트" }), { shiftKey: true });
+  expect(screen.getByRole("dialog", { name: "열린 창" })).toBeTruthy();
+});
+
+test("핀 창이 덮은 창을 올리면 항상 위 창 아래임을 알린다", async () => {
+  seed({ ...overlapping, canvas: { ...overlapping.canvas, order: [chart, screener, watchlist], alwaysOnTop: [watchlist] } });
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "차트" }));
+  const canvas = useLayoutStore.getState().layout.placement.canvas!;
+  expect(canvas.order.at(-1)).toBe(watchlist);
+  expect(canvas.order.indexOf(chart)).toBeGreaterThan(canvas.order.indexOf(screener));
+  expect(await screen.findByText(/맨 위로 \(항상 위 창 아래\)/)).toBeTruthy();
+});
+
+test("핀 단추는 항상 위를 바꾸고 마지막 차트의 닫기는 막힌다", async () => {
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "관심종목 항상 위" }));
+  expect(useLayoutStore.getState().layout.placement.canvas?.alwaysOnTop).toEqual([watchlist]);
+  const closeChart = within(dialog).getByRole("button", { name: "차트 닫기" }) as HTMLButtonElement;
+  expect(closeChart.disabled).toBe(true);
+});
+
+test("가지런히 놓기는 겹침 수를 보이고 누르면 팝오버를 닫는다", async () => {
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  const tidy = within(dialog).getByRole("button", { name: /^가지런히 놓기/ });
+  expect(tidy.textContent).toContain("겹침 1");
+  await act(async () => { fireEvent.click(tidy); });
+  expect(screen.queryByRole("dialog", { name: "열린 창" })).toBeNull();
+});
+
+test("도킹에서는 가지런히 놓기가 비활성이고 핀 단추가 없다", async () => {
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, layoutMode: "dock" } }));
+  useLayoutStore.getState().setCanvasArea(null);
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 \d/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+  expect((within(dialog).getByRole("button", { name: /^가지런히 놓기/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(dialog).queryByRole("button", { name: /항상 위/ })).toBeNull();
+});

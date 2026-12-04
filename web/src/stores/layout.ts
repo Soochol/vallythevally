@@ -12,6 +12,9 @@ import type { Period } from "../api/generated/Period";
 import type { Ranking } from "../api/generated/Ranking";
 import type { SimilarLastRef } from "../api/generated/SimilarLastRef";
 import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters";
+import type { TapeMatrixCols } from "../api/generated/TapeMatrixCols";
+import type { TapeMatrixDepth } from "../api/generated/TapeMatrixDepth";
+import type { TapeMatrixShow } from "../api/generated/TapeMatrixShow";
 import type { Venue } from "../api/generated/Venue";
 import type { WatchArrange } from "../api/generated/WatchArrange";
 import type { WatchColumnCount } from "../api/generated/WatchColumnCount";
@@ -54,6 +57,7 @@ import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placem
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
 import { normalizeIndexIntradayView, normalizeIndexSeries, sameIndexIntradayView, sameIndexSeries } from "../features/index-intraday/series";
+import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../features/tape-matrix/tapeMatrixConfig";
 import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
@@ -183,7 +187,8 @@ export function normalizeInvestorView(view: InvestorView | null | undefined): In
   return { unit: view.unit, preset: view.preset, period: view.period };
 }
 
-export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState | IndexIntradayWindowState | InvestorsWindowState;
+export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; symbols?: SymbolCode[]; cols?: TapeMatrixCols; depth?: TapeMatrixDepth; show?: TapeMatrixShow };
+export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState | IndexIntradayWindowState | InvestorsWindowState | TapeMatrixWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";
 
@@ -311,6 +316,8 @@ interface LayoutState {
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
   setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setInvestorsView(window: WindowId, view: InvestorView | null): void;
+  setWindowTapeMatrix(window: WindowId, patch: TapeMatrixWindowPatch): void;
+  addTapeMatrixSymbol(window: WindowId, code: SymbolCode): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -901,6 +908,22 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const { view: _old, ...rest } = w;
         return nextView === undefined ? rest : { ...rest, view: nextView };
       }),
+    setWindowTapeMatrix: (id, patch) =>
+      patchWindows((w) => {
+        if (w.id !== id || w.kind !== "tape_matrix") return w;
+        const next = patchTapeMatrixFields(w, patch);
+        if (!next.changed) return w;
+        const { changed: _changed, ...fields } = next;
+        return { id: w.id, link: w.link, kind: "tape_matrix", ...fields };
+      }),
+    addTapeMatrixSymbol: (id, code) => {
+      const target = get().layout.windows.find((w) => w.id === id);
+      if (!target || target.kind !== "tape_matrix") return "invalid";
+      const outcome = addSymbolToTapeMatrixFields(target, code);
+      if (outcome.result !== "added" || outcome.symbols === undefined) return outcome.result;
+      get().setWindowTapeMatrix(id, { symbols: outcome.symbols });
+      return "added";
+    },
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
     setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),

@@ -208,6 +208,10 @@ pub struct SharedData {
 
 impl SharedData {
     pub fn new() -> Arc<Self> {
+        Self::with_clock(crate::clock::Clock::system())
+    }
+
+    pub fn with_clock(clock: crate::clock::Clock) -> Arc<Self> {
         Arc::new(Self {
             probe: Board::new(DataKind::Probe),
             probe_feed: Feed::new(DataKind::Probe),
@@ -221,7 +225,7 @@ impl SharedData {
             vi_events: Board::new(DataKind::ViEvents),
             market_overview: Board::new(DataKind::MarketOverview),
             minutes: MinuteBook::new(),
-            quote_cells: QuoteCellBook::new(),
+            quote_cells: QuoteCellBook::with_clock(clock),
             market_samples: SampleBoard::new(),
             futures_days: FuturesDaysBoard::new(),
             daily_micro_stamp: DailyMicroStamp::new(),
