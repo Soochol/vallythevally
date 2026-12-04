@@ -344,6 +344,10 @@ export class DocumentAdapter {
 
   private async deleteStrategy(id: string, options: SendOptions): Promise<Response> {
     const removal = await this.removeDocument("strategies", id, options);
+    if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
+    return this.noContent();
+  }
+
   private async listSimilarPatterns(options: SendOptions): Promise<Response> {
     const res = await this.call("GET", `${DOCUMENTS_PATH}/similar_patterns`, undefined, options);
     if (!res.ok) throw refusalOf(await readFailure(res));
