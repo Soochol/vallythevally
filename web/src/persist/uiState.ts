@@ -55,6 +55,15 @@ export interface UiPrefs {
 }
 
 export type UiExtra = Record<string, unknown>;
+export type CoachState = "pending" | "done";
+
+export function readCoachState(extra: UiExtra): CoachState {
+  return extra.coach === "pending" ? "pending" : "done";
+}
+
+export function withCoachState(extra: UiExtra, state: CoachState): UiExtra {
+  return extra.coach === state ? extra : { ...extra, coach: state };
+}
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
   lastLayoutId: null,

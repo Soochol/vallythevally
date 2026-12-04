@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { LayoutPresetId } from "../../layout/presets";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
+import { useCoachStore } from "../coach/coachStore";
 import { confirmAction } from "../overlay/Confirm";
 import { layoutCommands, layoutNameProblem, showLayoutError, useLayoutsStore } from "./controller";
 
@@ -63,7 +64,10 @@ export const layoutMenu = {
   async createFromPreset(presetId: LayoutPresetId) {
     if (!available()) return;
     useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
-    try { await layoutCommands.createFromPreset(presetId); }
+    try {
+      await layoutCommands.createFromPreset(presetId);
+      useCoachStore.getState().dispatch({ type: "preset_created" });
+    }
     catch (error) { showLayoutError(error); }
     finally { close(); }
   },

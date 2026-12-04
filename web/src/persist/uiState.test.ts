@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { DEFAULT_UI_PREFS, parseUiState, toUiState } from "./uiState";
+import { DEFAULT_UI_PREFS, parseUiState, readCoachState, toUiState, withCoachState } from "./uiState";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -350,4 +350,24 @@ test("전역 십자선 연동은 없으면 경고 없이 켜짐·모든 차트�
     expect(extra).toEqual({});
   }
   expect(warn).toHaveBeenCalledTimes(5);
+});
+
+test("화면 안내 상태는 키가 없으면 done으로 읽고 pending·done은 extra에 보존돼 왕복한다", () => {
+  const withoutKey = parseUiState({ lastLayoutId: "L1", theme: "dark", future: 7 });
+  expect(readCoachState(withoutKey.extra)).toBe("done");
+  expect(withoutKey.extra).toEqual({ future: 7 });
+
+  const pendingExtra = withCoachState(withoutKey.extra, "pending");
+  expect(readCoachState(pendingExtra)).toBe("pending");
+  expect(pendingExtra).toEqual({ future: 7, coach: "pending" });
+  expect(toUiState(withoutKey.prefs, pendingExtra)).toMatchObject({ future: 7, coach: "pending" });
+
+  const reparsed = parseUiState(toUiState(withoutKey.prefs, pendingExtra));
+  expect(readCoachState(reparsed.extra)).toBe("pending");
+  expect(reparsed.extra).toEqual({ future: 7, coach: "pending" });
+
+  const doneExtra = withCoachState(reparsed.extra, "done");
+  expect(readCoachState(doneExtra)).toBe("done");
+  expect(doneExtra).toEqual({ future: 7, coach: "done" });
+  expect(withCoachState(doneExtra, "done")).toBe(doneExtra);
 });

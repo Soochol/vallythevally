@@ -3,10 +3,12 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
+import { COACH_STEPS } from "../src/features/coach/tour";
 import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/features/watch/packs";
-import { cell, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { SyntheticGateway } from "./fixtures/vault";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -318,5 +320,174 @@ test("비어 있는 관심종목 문서에는 빈 상태와 묶음 칩이 보이
     symbols: [...semi.codes],
     groups: [{ name: "반도체" }],
   });
+  assertPublicOnlyCalls(scenario);
+});
+
+function seedFreshPublicAccount(scenario: Scenario) {
+  scenario.publicMode.enable(SESSION);
+  scenario.publicMode.documents.omit("layouts", DEFAULT_LAYOUT_ID);
+  scenario.publicMode.documents.omit("settings");
+  scenario.publicMode.documents.omit("watchlists");
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+}
+
+test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동으로 뜨고 대상을 눌러 끝까지 간다", async ({ page, context, scenario }) => {
+  const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
+  seedFreshPublicAccount(scenario);
+  registerPublicMarketFixtures(scenario);
+  await SyntheticGateway.install(context, appOrigin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`1 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "replay");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`2 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "legend");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`3 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "chart-settings");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`4 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "layout");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`5 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-shield]")).toHaveCount(0);
+
+  await page.locator("[data-layout-trigger]").click();
+  const menu = page.getByRole("menu", { name: "레이아웃" });
+  await expect(menu).toBeVisible();
+  await expect(tour).toContainText("틀을 하나 골라 보세요");
+  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "단타" }).click();
+
+  await expect(page.locator("[data-layout-trigger]")).toContainText("단타");
+  await expect(tour).toHaveAttribute("data-coach-step", "watchlist");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`6 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveAttribute("data-coach-step", "rail");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`7 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  expect(new URL(page.url()).pathname).toBe("/");
+  await expect(tour).toHaveAttribute("data-coach-step", "settings");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`8 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+
+  await tour.locator("[data-coach-shield]").click();
+  await expect(tour).toHaveCount(0);
+
+  const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settingsDialog).toBeVisible();
+  await expect(settingsDialog.getByRole("tab", { name: "증권사 · 계좌" })).toHaveAttribute("aria-selected", "true");
+
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("done");
+  assertPublicOnlyCalls(scenario);
+});
+
+test("다음·이전·Esc 건너뛰기가 동작하고 새로고침 뒤 다시 뜨지 않으며 일반 탭에서 다시 볼 수 있다", async ({ page, scenario }) => {
+  seedFreshPublicAccount(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await tour.getByRole("button", { name: "다음", exact: true }).click();
+  await expect(tour).toHaveAttribute("data-coach-step", "replay");
+  await tour.getByRole("button", { name: "이전", exact: true }).click();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+
+  await page.keyboard.press("Escape");
+  await expect(tour).toHaveCount(0);
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("done");
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(tour).toHaveCount(0);
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settingsDialog).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();
+  await expect(settingsDialog).toHaveCount(0);
+  await expect(tour).toBeVisible();
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`1 / ${COACH_STEPS.length}`);
+
+  for (let i = 0; i < COACH_STEPS.length - 1; i++) {
+    await tour.getByRole("button", { name: "다음", exact: true }).click();
+  }
+  await tour.getByRole("button", { name: "완료", exact: true }).click();
+  await expect(tour).toHaveCount(0);
+  assertPublicOnlyCalls(scenario);
+});
+
+test("관심종목 창이 없는 레이아웃에서는 가운데 카드로 폴백하고 창 폭을 줄여도 구멍과 말풍선이 화면 안에 있다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  const baseLayout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...baseLayout,
+    windows: baseLayout.windows.filter((window) => window.kind !== "watchlist"),
+    revision: baseLayout.revision + 1,
+  });
+  scenario.documents.saveUiState(
+    Object.assign({ lastLayoutId: DEFAULT_LAYOUT_ID, theme: "dark" as const, revision: 5 }, { coach: "pending" }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect.poll(async () => {
+    const ring = await tour.locator("[data-coach-ring]").boundingBox();
+    const card = await tour.locator("[data-coach-card]").boundingBox();
+    if (!ring || !card) return false;
+    return (
+      ring.x >= 0
+      && ring.x + ring.width <= 1100
+      && card.x >= 0
+      && card.x + card.width <= 1100
+      && card.y >= 0
+      && card.y + card.height <= 900
+    );
+  }).toBe(true);
+
+  const watchlistIndex = COACH_STEPS.findIndex((step) => step.id === "watchlist");
+  for (let i = 0; i < watchlistIndex; i++) {
+    await tour.getByRole("button", { name: "다음", exact: true }).click();
+  }
+  await expect(tour).toHaveAttribute("data-coach-step", "watchlist");
+  await expect(tour.locator("[data-coach-ring]")).toHaveCount(0);
+  await expect(tour.locator("[data-coach-card]")).toHaveAttribute("data-coach-placement", "center");
+  assertPublicOnlyCalls(scenario);
+});
+
+test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 뜨지 않는다", async ({ page, scenario }) => {
+  seedFreshPublicAccount(scenario);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("coach-tour")).toHaveCount(0);
+  await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("pending");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId("coach-tour")).toBeVisible();
   assertPublicOnlyCalls(scenario);
 });
