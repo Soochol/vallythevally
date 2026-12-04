@@ -1,10 +1,30 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
 import { Popover } from "../overlay/Popover";
 import { PROVIDER_NAME } from "../account/provider";
 
-const PROVIDER_BUTTON = "h-11 w-full rounded-m border border-line bg-raised px-4 text-left text-m font-semibold text-text hover:bg-hover disabled:opacity-60";
-const PROVIDERS = ["google", "naver"] as const;
+const GOOGLE_BUTTON = "h-11 w-full rounded-m border border-line bg-raised px-4 text-left text-m font-semibold text-text hover:bg-hover disabled:opacity-60";
+const NAVER_BUTTON = "landing-naver-login flex h-11 w-full items-center justify-center gap-2.5 rounded-m px-4 text-m font-semibold disabled:opacity-60";
+const PROVIDERS = ["google", "naver"] as const satisfies readonly AccountProvider[];
+
+interface ProviderButton {
+  label: string;
+  className: string;
+  icon: ReactNode;
+}
+
+function NaverSymbol() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" className="shrink-0">
+      <path d="M13.56 10.7L6.18 0H0v20h6.44V9.3L13.82 20H20V0h-6.44z" fill="currentColor" />
+    </svg>
+  );
+}
+
+const PROVIDER_BUTTONS: Record<AccountProvider, ProviderButton> = {
+  google: { label: "Google로 로그인", className: GOOGLE_BUTTON, icon: null },
+  naver: { label: "네이버 로그인", className: NAVER_BUTTON, icon: <NaverSymbol /> },
+};
 
 interface Props {
   anchor: RefObject<HTMLElement | null>;
@@ -22,11 +42,15 @@ export function LoginPopover({ anchor, failure, leaving, error, onLogin, onClose
       {failure && <p role="status" className="text-m text-text-2">{failure}</p>}
       {error && <p role="alert" className="text-m text-danger">{error}</p>}
       <div className="flex flex-col gap-2">
-        {PROVIDERS.map((provider) => (
-          <button key={provider} type="button" className={PROVIDER_BUTTON} disabled={leaving !== null} onClick={() => onLogin(provider)}>
-            {PROVIDER_NAME[provider]}로 로그인
-          </button>
-        ))}
+        {PROVIDERS.map((provider) => {
+          const { label, className, icon } = PROVIDER_BUTTONS[provider];
+          return (
+            <button key={provider} type="button" className={className} disabled={leaving !== null} onClick={() => onLogin(provider)}>
+              {icon}
+              {label}
+            </button>
+          );
+        })}
       </div>
       {leaving && <p role="status" className="text-m text-accent">{PROVIDER_NAME[leaving]} 로그인 화면으로 이동합니다</p>}
       <p className="text-s text-text-3">로그인한 계정의 고유 번호만 받습니다. 이메일과 이름은 받지 않습니다.</p>
