@@ -10,7 +10,7 @@
 | 고정 IP | 호스트에 고정 공인 IP 하나. 증권사 호출이 모두 이 IP에서 나간다 |
 | L4 | 개시 단계는 부하분산 없이 고정 IP로 받는다. 셀을 늘릴 때 L4 부하분산을 앞에 두고 TLS는 계속 호스트의 Caddy가 끝낸다(ADR 0060) |
 | DNS | `tikk.trading`만 Cloudflare 프록시. `vault.`·`rt.`·`gw.`는 프록시하지 않는 A 레코드로 고정 IP를 가리킨다 |
-| Cloudflare 규칙 | `/assets/*`만 캐시한다. `/v1/*`·`/api/*`는 캐시하지 않는다. `/v1/auth/*`에 IP당 요청 수 제한을 건다. 원본 인증서는 Caddy가 받은 것을 쓰고 SSL 모드는 Full(strict) |
+| Cloudflare 규칙 | `/assets/*`만 캐시한다. `/v1/*`·`/api/*`는 캐시하지 않는다. `/v1/auth/*`·`/v1/session/*/start`에 IP당 요청 수 제한을 건다. 원본 인증서는 Caddy가 받은 것을 쓰고 SSL 모드는 Full(strict) |
 | 원본 서버 | `deploy/multiuser/Caddyfile`. `/internal/*`은 어느 공개 호스트에서도 404다 |
 
 ## 켜기 전
