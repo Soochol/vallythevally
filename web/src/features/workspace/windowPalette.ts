@@ -13,10 +13,16 @@ export const LINK_ROLE_DISPLAY: Readonly<Record<LinkRole, LinkRoleDisplay>> = Ob
   none: { glyph: "", description: "" },
 });
 
+export const WINDOW_KEYWORDS: Readonly<Partial<Record<WindowKind, string>>> = Object.freeze({
+  investors: "투자자 수급 기관 외국인",
+});
+
 export function matchesWindowKind(kind: WindowKind, rawQuery: string): boolean {
   const query = normalizeQuery(rawQuery);
   if (query === "") return true;
   if (highlight(WINDOW_KINDS[kind].name, query).some((segment) => segment.match)) return true;
+  const keywords = WINDOW_KEYWORDS[kind];
+  if (keywords && keywords.split(/\s+/).some((keyword) => highlight(keyword, query).some((segment) => segment.match))) return true;
   return normalizeQuery(kind).includes(query);
 }
 

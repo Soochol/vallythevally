@@ -36,6 +36,7 @@ const KRX_MARKET: &str = "J";
 const NXT_MARKET: &str = "NX";
 const KOSPI_INDEX_CODE: &str = "0001";
 const KOSDAQ_INDEX_CODE: &str = "1001";
+const KOSPI200_INDEX_CODE: &str = "2001";
 const WON_PER_EOK: u64 = 100_000_000;
 const WON_PER_MILLION: u64 = 1_000_000;
 const LAST_MINUTE_OF_SESSION: TimeOfDay = match TimeOfDay::hms(19, 59, 0) {
@@ -582,6 +583,7 @@ fn kis_index_code(code: IndexCode) -> Result<&'static str, SourceError> {
     match code {
         c if c == IndexCode::KOSPI => Ok(KOSPI_INDEX_CODE),
         c if c == IndexCode::KOSDAQ => Ok(KOSDAQ_INDEX_CODE),
+        c if c == IndexCode::KOSPI200 => Ok(KOSPI200_INDEX_CODE),
         other => Err(SourceError::Malformed(format!("한투 지수 코드를 모릅니다: {}", other.as_str()))),
     }
 }

@@ -2,8 +2,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, test } from "vitest";
-import { windowId } from "../../layout/kinds";
+import { CREATABLE_WINDOW_KINDS, windowId } from "../../layout/kinds";
 import { useSelectionStore } from "../../stores/selection";
+import { KIND_ICONS } from "../workspace/kindIcons";
 import type { RunOutcome } from "../screener/screenEditing";
 import { DEFAULT_KEYS } from "../../lib/hotkeys";
 import { defaultSearchCommands, screenerRunCommand } from "./commands";
@@ -39,6 +40,14 @@ test("모든 기본 명령에 묶음과 아이콘이 있고 같은 묶음 안에
   for (const group of ["chart", "layout", "system"]) {
     const shapes = commands.filter((command) => command.group === group).map((command) => renderToStaticMarkup(createElement(command.icon!)));
     expect(new Set(shapes).size).toBe(shapes.length);
+  }
+});
+
+test("창 더하기 명령의 아이콘은 kindIcons와 모두 일치한다", () => {
+  const commands = defaultSearchCommands(DEFAULT_KEYS);
+  for (const kind of CREATABLE_WINDOW_KINDS) {
+    const command = commands.find((entry) => entry.id === `add-window-${kind}`);
+    expect(command?.icon).toBe(KIND_ICONS[kind]);
   }
 });
 
