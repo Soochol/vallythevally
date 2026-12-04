@@ -380,3 +380,84 @@ async fn spare_key_reconnect_after_down_backfills_missed_vi_and_delivers_it_thro
         "spare 키가 Down 뒤 재연결 시 VI 이력을 다시 백필해 승계 스냅샷에 005930을 포함해야 한다: {takeover:?}"
     );
 }
+
+#[tokio::test]
+async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub() {
+    let dir = std::env::temp_dir().join(format!("tikk-hub-whale-e2e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let day_str = "20261203";
+    let t0 = KstTime::from_kst_civil(KstDate::new(2026, 12, 3).unwrap(), TimeOfDay::hms(9, 10, 0).unwrap());
+    let mut writer = server::shared_data::WhaleLogWriter::open(&server::shared_data::whale_log_path(&dir, day_str, "k1")).unwrap();
+    writer
+        .append_one(&server::shared_data::WhaleLogRecord {
+            seq: 1,
+            at_ms: t0.unix() * 1_000,
+            sec: 33_000,
+            symbol: "005930".to_owned(),
+            side: server::shared_data::WhaleLogSide::Buy,
+            price_won: 75_000,
+            qty: 2_000,
+            amount_won: 150_000_000,
+            venue: server::shared_data::WhaleLogVenue::Krx,
+        })
+        .unwrap();
+    let link_path = server::shared_data::flow_links_path(&dir, day_str, "k1");
+    std::fs::create_dir_all(link_path.parent().unwrap()).unwrap();
+    std::fs::write(&link_path, format!("{{\"t\":{},\"event\":\"live\"}}\n", t0.unix() * 1_000)).unwrap();
+
+    let clock = Clock::frozen(t0);
+    let (ingest_tx, ingest_rx) = mpsc::channel(64);
+    let (demand_tx, _demand_rx) = mpsc::channel::<HubDemand>(64);
+    let _producer = feed_ingest::spawn_whale_producer(dir.clone(), clock.clone(), ingest_tx, Duration::from_millis(10), Duration::from_secs(90));
+    let (hub_handle, _hub_task) = spawn_hub(HubId(7), HubConfig { whales_enabled: true, ..HubConfig::default() }, ingest_rx, demand_tx);
+    let app = router(hub_handle, signer().public_key(), Fixed, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let request = format!("{base}/v1/feed?ticket={}", ticket(Audience::Rt, NOW)).into_client_request().unwrap();
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let subscribe = FeedClientMessage::Subscribe {
+        channel: FeedChannel::Whales,
+        venue: FeedVenue::Combined,
+        symbol: SymbolCode::parse(WHALE_STREAM_SYMBOL).unwrap(),
+        resume_after: None,
+        resume_epoch: None,
+    };
+    socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
+    let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    assert!(matches!(reply, Message::Text(text) if matches!(serde_json::from_str::<FeedServerMessage>(&text).unwrap(), FeedServerMessage::Subscribed { .. })));
+
+    let snap: WhaleFrame = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Binary(bytes) = socket.next().await.unwrap().unwrap()
+                && let FeedBody::Whales(frame) = FeedFrame::decode(&bytes).unwrap().body
+            {
+                return frame;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(snap.reset);
+    assert_eq!(snap.events.len(), 1);
+    assert_eq!(snap.events[0].code, "005930");
+
+    clock.jump(95);
+    let interrupted = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Message::Text(text) = socket.next().await.unwrap().unwrap()
+                && let FeedServerMessage::Source { channel: FeedChannel::Whales, state, .. } = serde_json::from_str::<FeedServerMessage>(&text).unwrap()
+            {
+                return state;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(interrupted, SourceState::Interrupted);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

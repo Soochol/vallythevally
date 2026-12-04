@@ -243,13 +243,28 @@ impl WhaleBoard {
         self.apply_collector_batch_with_active(records, true)
     }
 
-    pub fn apply_collector_batch_with_active(&mut self, mut records: Vec<KeyedWhaleRecord>, collector_active: bool) -> CollectorApply {
+    pub fn apply_collector_records(&mut self, records: Vec<KeyedWhaleRecord>) -> Vec<(WhaleEvent, WhaleStockSummary)> {
+        self.collector_active = true;
+        self.has_collector_events = true;
+        self.apply_collector_inner(records).0
+    }
+
+    pub fn apply_collector_batch_with_active(&mut self, records: Vec<KeyedWhaleRecord>, collector_active: bool) -> CollectorApply {
         if !self.has_collector_events {
             self.rebuild_merged(records, collector_active);
             return CollectorApply::Snapshot;
         }
         let active_changed = self.collector_active != collector_active;
         self.collector_active = collector_active;
+        let (ticks, reordered) = self.apply_collector_inner(records);
+        if active_changed || reordered || ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
+            CollectorApply::Snapshot
+        } else {
+            CollectorApply::Ticks(ticks)
+        }
+    }
+
+    fn apply_collector_inner(&mut self, mut records: Vec<KeyedWhaleRecord>) -> (Vec<(WhaleEvent, WhaleStockSummary)>, bool) {
         records.sort_by(|a, b| {
             a.record
                 .at_ms
@@ -274,11 +289,7 @@ impl WhaleBoard {
             }
             ticks.push((event, summary));
         }
-        if active_changed || reordered || ticks.len() > COLLECTOR_TICK_BROADCAST_LIMIT {
-            CollectorApply::Snapshot
-        } else {
-            CollectorApply::Ticks(ticks)
-        }
+        (ticks, reordered)
     }
 
     fn rebuild_merged(&mut self, records: Vec<KeyedWhaleRecord>, collector_active: bool) {
@@ -383,12 +394,13 @@ impl WhaleBoard {
         (event, summary.clone(), inserted_front)
     }
 
+    pub fn snapshot_parts(&self) -> (Vec<WhaleEvent>, Vec<WhaleStockSummary>) {
+        (self.tiered_snapshot_events(), self.summaries.values().cloned().collect())
+    }
+
     pub fn snapshot(&self, watched_count: u32) -> ServerMessage {
-        ServerMessage::WhaleSnapshot {
-            events: self.tiered_snapshot_events(),
-            summaries: self.summaries.values().cloned().collect(),
-            watched_count,
-        }
+        let (events, summaries) = self.snapshot_parts();
+        ServerMessage::WhaleSnapshot { events, summaries, watched_count }
     }
 
     fn tiered_snapshot_events(&self) -> Vec<WhaleEvent> {

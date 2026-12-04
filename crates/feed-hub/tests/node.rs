@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use feed_hub::DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT;
 use feed_hub::node::{NodeSettings, parse_env_file};
@@ -38,7 +39,18 @@ fn a_node_reads_its_hub_ticket_key_and_kiwoom_key_pool() {
 
     let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
     custom.insert("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT".to_owned(), "12".to_owned());
-    assert_eq!(NodeSettings::from_values(&custom).unwrap().max_connections_per_account, 12);
+    custom.insert("TIKK_FEED_SHARED_DIR".to_owned(), "/srv/tikk/shared".to_owned());
+    let parsed = NodeSettings::from_values(&custom).unwrap();
+    assert_eq!(parsed.max_connections_per_account, 12);
+    assert_eq!(parsed.shared_dir, Some(PathBuf::from("/srv/tikk/shared")));
+    assert_eq!(settings.shared_dir, None);
+}
+
+#[test]
+fn relative_shared_dir_is_refused() {
+    let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+    custom.insert("TIKK_FEED_SHARED_DIR".to_owned(), "relative/shared".to_owned());
+    assert!(error(&custom).contains("TIKK_FEED_SHARED_DIR"));
 }
 
 #[test]
