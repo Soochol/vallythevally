@@ -1042,7 +1042,7 @@ impl server::market_source::OverviewSource for FakeOverview {
         refused()
     }
 
-    fn stock_investors(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::InvestorNetSharesDay>, server::market_source::SourceError>> {
+    fn stock_investor_days(&self, _: domain::StockCode, _: server::investor_days::InvestorUnit, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::investor_days::InvestorDay>, server::market_source::SourceError>> {
         self.record("investors", range)
     }
 

@@ -418,12 +418,13 @@ impl MarketRequest for StockForeignHoldings {
     type Response = wire::StockForeignHoldingsResponse;
 }
 
+const AMOUNT: &str = "1";
 const QUANTITY: &str = "2";
 const NET_BUYING: &str = "0";
 const SINGLE_SHARES: &str = "1";
 
 #[derive(Serialize)]
-pub struct StockInvestorNetShares {
+pub struct StockInvestorDays {
     dt: String,
     stk_cd: String,
     amt_qty_tp: &'static str,
@@ -431,16 +432,20 @@ pub struct StockInvestorNetShares {
     unit_tp: &'static str,
 }
 
-impl StockInvestorNetShares {
-    pub fn new(code: StockCode, today: KstDate) -> Self {
-        StockInvestorNetShares { dt: today.yyyymmdd(), stk_cd: kiwoom_stock_code(code, Venue::Krx), amt_qty_tp: QUANTITY, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
+impl StockInvestorDays {
+    pub fn new(code: StockCode, anchor: KstDate, unit: crate::investor_days::InvestorUnit) -> Self {
+        let amt_qty_tp = match unit {
+            crate::investor_days::InvestorUnit::Amount => AMOUNT,
+            crate::investor_days::InvestorUnit::Shares => QUANTITY,
+        };
+        StockInvestorDays { dt: anchor.yyyymmdd(), stk_cd: kiwoom_stock_code(code, Venue::Krx), amt_qty_tp, trde_tp: NET_BUYING, unit_tp: SINGLE_SHARES }
     }
 }
 
-impl sealed::Sealed for StockInvestorNetShares {}
-impl MarketRequest for StockInvestorNetShares {
+impl sealed::Sealed for StockInvestorDays {}
+impl MarketRequest for StockInvestorDays {
     const API_ID: ApiId = ApiId::Ka10059;
-    type Response = wire::StockInvestorNetSharesResponse;
+    type Response = wire::StockInvestorDaysResponse;
 }
 
 /// ka10004. 거래소는 종목코드 접미사로 고른다.
@@ -1395,11 +1400,15 @@ mod tests {
         let c = StockCode::parse("247540").unwrap();
         assert_eq!(serde_json::to_value(StockForeignHoldings::new(c)).unwrap(), json!({"stk_cd": "247540"}));
         assert_eq!(
-            serde_json::to_value(StockInvestorNetShares::new(c, today())).unwrap(),
+            serde_json::to_value(StockInvestorDays::new(c, today(), crate::investor_days::InvestorUnit::Shares)).unwrap(),
             json!({"dt": "20261109", "stk_cd": "247540", "amt_qty_tp": "2", "trde_tp": "0", "unit_tp": "1"})
         );
+        assert_eq!(
+            serde_json::to_value(StockInvestorDays::new(c, KstDate::new(2026, 6, 30).unwrap(), crate::investor_days::InvestorUnit::Amount)).unwrap(),
+            json!({"dt": "20260630", "stk_cd": "247540", "amt_qty_tp": "1", "trde_tp": "0", "unit_tp": "1"})
+        );
         assert_eq!((<StockForeignHoldings as MarketRequest>::API_ID.as_str(), ApiId::Ka10008.path()), ("ka10008", "/api/dostk/frgnistt"));
-        assert_eq!((<StockInvestorNetShares as MarketRequest>::API_ID.as_str(), ApiId::Ka10059.path()), ("ka10059", "/api/dostk/stkinfo"));
+        assert_eq!((<StockInvestorDays as MarketRequest>::API_ID.as_str(), ApiId::Ka10059.path()), ("ka10059", "/api/dostk/stkinfo"));
     }
 
     #[test]

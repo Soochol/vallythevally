@@ -11,6 +11,7 @@ use crate::api;
 use crate::bars::BarError;
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState, Lookup};
+use crate::investor_days::{InvestorUnit, into_net_shares_history};
 use crate::market_source::route::Picked;
 use crate::market_source::{DayRange, OverviewSource, Priority};
 
@@ -38,8 +39,9 @@ async fn investor_net_shares<H: CollectedHost>(State(st): State<Arc<H>>, Path(co
     st.answer(async {
         let st = st.as_ref();
         let (stock, range, overview) = history_query(st, &code, &q).await?;
-        let history = overview.source.stock_investors(stock, range, st.clock().now(), Priority::Background).await;
-        Ok(Json(history.map_err(|e| Lookup::InvestorNetShares.failure(BarError::from(e), st.clock().now()))?))
+        let history = overview.source.stock_investor_days(stock, InvestorUnit::Shares, range, st.clock().now(), Priority::Background).await;
+        let history = history.map_err(|e| Lookup::InvestorNetShares.failure(BarError::from(e), st.clock().now()))?;
+        Ok(Json(into_net_shares_history(history)))
     })
     .await
 }

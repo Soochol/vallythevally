@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::api::{InvestorUnit, kiwoom_stock_code};
 use crate::api::{self, ExcludeKind};
+use crate::investor_days::InvestorDay;
 use super::error::{WsRejection, judge_ws_ack};
 use crate::market_source::stream::{AfterHoursTotals, BOOK_DEPTH, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, ExpectedTrade, RealProgramTrade, RealTick, StreamKind, TradeSide};
 use crate::config::Secret;
@@ -657,14 +658,18 @@ impl DayPage for StockForeignHoldingsResponse {
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
-pub struct StockInvestorNetSharesResponse {
-    stk_invsr_orgn: Vec<InvestorNetSharesRow>,
+pub struct StockInvestorDaysResponse {
+    stk_invsr_orgn: Vec<InvestorDayRow>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
-pub struct InvestorNetSharesRow {
+pub struct InvestorDayRow {
     dt: String,
+    cur_prc: String,
+    flu_rt: String,
+    acc_trde_qty: String,
+    acc_trde_prica: String,
     ind_invsr: String,
     frgnr_invsr: String,
     orgn: String,
@@ -677,27 +682,33 @@ pub struct InvestorNetSharesRow {
     samo_fund: String,
     natn: String,
     etc_corp: String,
+    natfor: String,
 }
 
-impl DayPage for StockInvestorNetSharesResponse {
-    type Day = api::InvestorNetSharesDay;
+impl DayPage for StockInvestorDaysResponse {
+    type Day = InvestorDay;
 
-    fn days(&self) -> PageDays<api::InvestorNetSharesDay> {
+    fn days(&self) -> PageDays<InvestorDay> {
         page_days(&self.stk_invsr_orgn, |r| r.dt.as_str(), |day, r| {
-            Ok(api::InvestorNetSharesDay {
+            Ok(InvestorDay {
                 day: api::KstDate(day),
-                individual: field("individual", "ind_invsr", &r.ind_invsr, signed)?,
-                foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed)?,
-                institution: field("institution", "orgn", &r.orgn, signed)?,
-                financial_investment: field("financialInvestment", "fnnc_invt", &r.fnnc_invt, signed)?,
-                insurance: field("insurance", "insrnc", &r.insrnc, signed)?,
-                investment_trust: field("investmentTrust", "invtrt", &r.invtrt, signed)?,
-                other_financial: field("otherFinancial", "etc_fnnc", &r.etc_fnnc, signed)?,
-                bank: field("bank", "bank", &r.bank, signed)?,
-                pension_fund: field("pensionFund", "penfnd_etc", &r.penfnd_etc, signed)?,
-                private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed)?,
-                government: field("government", "natn", &r.natn, signed)?,
-                other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed)?,
+                close_won: field("closeWon", "cur_prc", &r.cur_prc, unsigned)?,
+                change_rate_bp: field("changeRateBp", "flu_rt", &r.flu_rt, signed_i32)?,
+                volume: field("volume", "acc_trde_qty", &r.acc_trde_qty, unsigned)?,
+                turnover_million_won: field("turnoverMillionWon", "acc_trde_prica", &r.acc_trde_prica, unsigned)?,
+                individual: field("individual", "ind_invsr", &r.ind_invsr, signed_quantity)?,
+                foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed_quantity)?,
+                institution: field("institution", "orgn", &r.orgn, signed_quantity)?,
+                financial_investment: field("financialInvestment", "fnnc_invt", &r.fnnc_invt, signed_quantity)?,
+                insurance: field("insurance", "insrnc", &r.insrnc, signed_quantity)?,
+                investment_trust: field("investmentTrust", "invtrt", &r.invtrt, signed_quantity)?,
+                other_financial: field("otherFinancial", "etc_fnnc", &r.etc_fnnc, signed_quantity)?,
+                bank: field("bank", "bank", &r.bank, signed_quantity)?,
+                pension_fund: field("pensionFund", "penfnd_etc", &r.penfnd_etc, signed_quantity)?,
+                private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed_quantity)?,
+                government: field("government", "natn", &r.natn, signed_quantity)?,
+                other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed_quantity)?,
+                domestic_foreign: field("domesticForeign", "natfor", &r.natfor, signed_quantity)?,
             })
         })
     }
@@ -812,6 +823,10 @@ fn clock_text(s: &str) -> Result<String, WireError> {
 fn signed_quantity(s: &str) -> Result<i64, WireError> {
     let magnitude = i64::try_from(unsigned(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))?;
     Ok(if s.trim().starts_with('-') { -magnitude } else { magnitude })
+}
+
+fn signed_i32(s: &str) -> Result<i32, WireError> {
+    i32::try_from(signed_quantity(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))
 }
 
 const WON_PER_MILLION: i64 = 1_000_000;
@@ -3286,40 +3301,74 @@ mod tests {
         assert_eq!(empty.oldest(), None);
         assert!(empty.rows.is_empty() && empty.undated.is_empty());
         assert!(serde_json::from_value::<StockForeignHoldingsResponse>(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다"})).is_err(), "목록이 없는 성공 응답은 빈 답이 아니라 형식 오류다");
-        assert!(serde_json::from_value::<StockInvestorNetSharesResponse>(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다"})).is_err());
+        assert!(serde_json::from_value::<StockInvestorDaysResponse>(json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다"})).is_err());
     }
 
     #[test]
-    fn investor_net_shares_map_each_kiwoom_investor_field_and_keep_signs() {
+    fn investor_days_map_each_kiwoom_field_handle_double_signs_and_skip_bad_numbers() {
         let body = json!({"stk_invsr_orgn": [
             {"dt": "20241107", "cur_prc": "+61300", "pre_sig": "2", "pred_pre": "+4000", "flu_rt": "+698", "acc_trde_qty": "1105968", "acc_trde_prica": "64215",
              "ind_invsr": "1584", "frgnr_invsr": "-61779", "orgn": "+60195", "fnnc_invt": "25514", "insrnc": "-3", "invtrt": "7", "etc_fnnc": "34619", "bank": "4",
              "penfnd_etc": "-1", "samo_fund": "58", "natn": "11", "etc_corp": "-12", "natfor": "1"},
-            {"dt": "20241106", "ind_invsr": "x", "frgnr_invsr": "0", "orgn": "0", "fnnc_invt": "0", "insrnc": "0", "invtrt": "0", "etc_fnnc": "0", "bank": "0",
-             "penfnd_etc": "0", "samo_fund": "0", "natn": "0", "etc_corp": "0"}
+            {"dt": "20241106", "cur_prc": "--57300", "pre_sig": "5", "pred_pre": "--1200", "flu_rt": "--205", "acc_trde_qty": "980000", "acc_trde_prica": "56100",
+             "ind_invsr": "--500", "frgnr_invsr": "200", "orgn": "300", "fnnc_invt": "10", "insrnc": "20", "invtrt": "30", "etc_fnnc": "40", "bank": "50",
+             "penfnd_etc": "60", "samo_fund": "70", "natn": "80", "etc_corp": "90", "natfor": "--5"},
+            {"dt": "20241105", "cur_prc": "57300", "flu_rt": "0", "acc_trde_qty": "100", "acc_trde_prica": "5",
+             "ind_invsr": "x", "frgnr_invsr": "0", "orgn": "0", "fnnc_invt": "0", "insrnc": "0", "invtrt": "0", "etc_fnnc": "0", "bank": "0",
+             "penfnd_etc": "0", "samo_fund": "0", "natn": "0", "etc_corp": "0", "natfor": "0"},
+            {"dt": "20241104", "cur_prc": "57300", "flu_rt": "", "acc_trde_qty": "100", "acc_trde_prica": "5",
+             "ind_invsr": "0", "frgnr_invsr": "0", "orgn": "0", "fnnc_invt": "0", "insrnc": "0", "invtrt": "0", "etc_fnnc": "0", "bank": "0",
+             "penfnd_etc": "0", "samo_fund": "0", "natn": "0", "etc_corp": "0", "natfor": "0"}
         ], "return_code": 0, "return_msg": "정상적으로 처리되었습니다"});
-        let days = serde_json::from_value::<StockInvestorNetSharesResponse>(body).unwrap().days();
-        let day = api::KstDate(KstDate::new(2024, 11, 7).unwrap());
+        let days = serde_json::from_value::<StockInvestorDaysResponse>(body).unwrap().days();
         assert_eq!(
             days.rows.iter().filter_map(|(_, d)| d.clone().ok()).collect::<Vec<_>>(),
-            [api::InvestorNetSharesDay {
-                day,
-                individual: 1584,
-                foreign: -61779,
-                institution: 60195,
-                financial_investment: 25514,
-                insurance: -3,
-                investment_trust: 7,
-                other_financial: 34619,
-                bank: 4,
-                pension_fund: -1,
-                private_fund: 58,
-                government: 11,
-                other_corporation: -12,
-            }]
+            [
+                InvestorDay {
+                    day: api::KstDate(KstDate::new(2024, 11, 7).unwrap()),
+                    close_won: 61300,
+                    change_rate_bp: 698,
+                    volume: 1_105_968,
+                    turnover_million_won: 64215,
+                    individual: 1584,
+                    foreign: -61779,
+                    institution: 60195,
+                    financial_investment: 25514,
+                    insurance: -3,
+                    investment_trust: 7,
+                    other_financial: 34619,
+                    bank: 4,
+                    pension_fund: -1,
+                    private_fund: 58,
+                    government: 11,
+                    other_corporation: -12,
+                    domestic_foreign: 1,
+                },
+                InvestorDay {
+                    day: api::KstDate(KstDate::new(2024, 11, 6).unwrap()),
+                    close_won: 57300,
+                    change_rate_bp: -205,
+                    volume: 980_000,
+                    turnover_million_won: 56100,
+                    individual: -500,
+                    foreign: 200,
+                    institution: 300,
+                    financial_investment: 10,
+                    insurance: 20,
+                    investment_trust: 30,
+                    other_financial: 40,
+                    bank: 50,
+                    pension_fund: 60,
+                    private_fund: 70,
+                    government: 80,
+                    other_corporation: 90,
+                    domestic_foreign: -5,
+                },
+            ]
         );
-        assert_eq!(days.rows[1].1.as_ref().unwrap_err().field, "individual");
-        assert_eq!((days.rows.len(), days.oldest()), (2, Some(KstDate::new(2024, 11, 6).unwrap())));
+        assert_eq!(days.rows[2].1.as_ref().unwrap_err().field, "individual");
+        assert_eq!(days.rows[3].1.as_ref().unwrap_err().field, "changeRateBp");
+        assert_eq!((days.rows.len(), days.oldest()), (4, Some(KstDate::new(2024, 11, 4).unwrap())));
     }
 
     #[test]
@@ -3390,7 +3439,7 @@ mod tests {
     #[test]
     fn a_failed_field_names_the_key_the_answer_would_have_carried() {
         let foreign = spec_foreign_rows()["stk_frgnr"][0].clone();
-        let investor = json!({"dt": "20241107", "ind_invsr": "1", "frgnr_invsr": "2", "orgn": "3", "fnnc_invt": "4", "insrnc": "5", "invtrt": "6", "etc_fnnc": "7", "bank": "8", "penfnd_etc": "9", "samo_fund": "10", "natn": "11", "etc_corp": "12"});
+        let investor = json!({"dt": "20241107", "cur_prc": "61300", "flu_rt": "+698", "acc_trde_qty": "1000", "acc_trde_prica": "61", "ind_invsr": "1", "frgnr_invsr": "2", "orgn": "3", "fnnc_invt": "4", "insrnc": "5", "invtrt": "6", "etc_fnnc": "7", "bank": "8", "penfnd_etc": "9", "samo_fund": "10", "natn": "11", "etc_corp": "12", "natfor": "13"});
         let fields = |row: &Value| row.as_object().unwrap().keys().filter(|k| *k != "dt").cloned().collect::<Vec<_>>();
         let failed_field = |list: &str, row: &Value, blank: &str| -> (&'static str, Value) {
             let mut broken = row.clone();
@@ -3403,7 +3452,7 @@ mod tests {
                 let read = |b: Value| serde_json::from_value::<StockForeignHoldingsResponse>(b).unwrap().days().rows.remove(0).1;
                 (read(body).unwrap_err().field, serde_json::to_value(read(whole).unwrap()).unwrap())
             } else {
-                let read = |b: Value| serde_json::from_value::<StockInvestorNetSharesResponse>(b).unwrap().days().rows.remove(0).1;
+                let read = |b: Value| serde_json::from_value::<StockInvestorDaysResponse>(b).unwrap().days().rows.remove(0).1;
                 (read(body).unwrap_err().field, serde_json::to_value(read(whole).unwrap()).unwrap())
             }
         };
@@ -3414,12 +3463,12 @@ mod tests {
         for kiwoom in fields(&investor) {
             named.push(failed_field("stk_invsr_orgn", &investor, &kiwoom));
         }
-        assert_eq!(named.len(), 14);
+        assert_eq!(named.len(), 19);
         for (field, day) in &named {
             assert!(day.get(*field).is_some(), "{field}는 응답 JSON의 키여야 한다: {day}");
         }
         let distinct: BTreeSet<&str> = named.iter().map(|(f, _)| *f).collect();
-        assert_eq!(distinct.len(), 14, "필드마다 다른 이름이다");
+        assert_eq!(distinct.len(), 19, "필드마다 다른 이름이다");
     }
 
     fn listing(name: &str) -> Vec<(String, Listing)> {

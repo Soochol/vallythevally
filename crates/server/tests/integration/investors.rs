@@ -152,9 +152,13 @@ fn chain_through(code: &str, pages: usize) -> Vec<Option<String>> {
     std::iter::once(None).chain((1..pages).map(|n| Some(format!("{code}-{n}")))).collect()
 }
 
-fn pages_to_reach(code: &str, from: KstDate) -> usize {
-    let newest_first: Vec<KstDate> = stock(code).bars.iter().rev().map(|b| b.day).collect();
+fn pages_to_reach_from(code: &str, anchor: KstDate, from: KstDate) -> usize {
+    let newest_first: Vec<KstDate> = stock(code).bars.iter().rev().map(|b| b.day).filter(|d| *d <= anchor).collect();
     newest_first.iter().position(|d| *d <= from).unwrap() / PAGE_ROWS + 1
+}
+
+fn pages_to_reach(code: &str, from: KstDate) -> usize {
+    pages_to_reach_from(code, today(), from)
 }
 
 fn empty_answer(endpoint: &str) -> Value {
@@ -342,9 +346,10 @@ async fn an_empty_or_repeated_dated_page_still_ends_the_walk_even_with_a_next_ke
 async fn a_range_over_several_pages_comes_back_whole_in_day_order_and_the_walk_stops_at_from() {
     let api = Api::boot().await;
     let (from, to) = (day(2025, 1, 2), day(2026, 6, 30));
-    let pages = pages_to_reach(krx::PRE_1985, from);
-    assert!(pages >= 3, "{pages}페이지: 여러 페이지에 걸친 기간이어야 한다");
-    for endpoint in [FOREIGN, NET_SHARES] {
+    let foreign_pages = pages_to_reach(krx::PRE_1985, from);
+    let investor_pages = pages_to_reach_from(krx::PRE_1985, to, from);
+    assert!(foreign_pages > investor_pages && investor_pages >= 3, "{foreign_pages} > {investor_pages}");
+    for (endpoint, pages) in [(FOREIGN, foreign_pages), (NET_SHARES, investor_pages)] {
         let (status, body) = api.history(endpoint, krx::PRE_1985, from, to).await;
         assert_eq!(status, 200, "{endpoint}: {body}");
         assert_eq!((&body["symbol"], &body["from"], &body["to"]), (&json!(krx::PRE_1985), &json!("2025-01-02"), &json!("2026-06-30")), "{endpoint}");
@@ -355,7 +360,7 @@ async fn a_range_over_several_pages_comes_back_whole_in_day_order_and_the_walk_s
         assert_eq!(api.chain(endpoint), chain_through(krx::PRE_1985, pages), "{endpoint}: from에 닿은 페이지에서 멈춘다");
     }
     let bodies: Vec<Value> = api.fake.calls().into_iter().filter(|c| c.api_id == "ka10059").map(|c| c.body).collect();
-    assert!(bodies.iter().all(|b| b["dt"] == today().yyyymmdd()), "ka10059는 언제나 오늘부터 거꾸로 받는다: {bodies:?}");
+    assert!(bodies.iter().all(|b| b["dt"] == to.yyyymmdd()), "ka10059는 범위 끝(to)부터 거꾸로 받는다: {bodies:?}");
 }
 
 #[tokio::test]

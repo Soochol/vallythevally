@@ -60,6 +60,16 @@ pub fn investor_days(stock: &KrxStock) -> Vec<InvestorDay> {
         .collect()
 }
 
+pub fn investor_amounts(stock: &KrxStock) -> Vec<InvestorDay> {
+    investor_days(stock)
+        .into_iter()
+        .map(|d| InvestorDay {
+            day: d.day,
+            net_shares: std::array::from_fn(|k| d.net_shares[k] * 3 + 7),
+        })
+        .collect()
+}
+
 pub(crate) fn answer(market: &KrxMarket, api_id: &str, body: &Value, next_key: Option<&str>) -> Option<Response> {
     let list = match api_id {
         "ka10008" => "stk_frgnr",
@@ -78,13 +88,15 @@ pub(crate) fn answer(market: &KrxMarket, api_id: &str, body: &Value, next_key: O
         let foreign = foreign_days(stock);
         foreign.iter().zip(&stock.bars).enumerate().rev().map(|(i, (f, b))| foreign_row(f, b, i.checked_sub(1).map(|older| foreign[older].shares))).collect()
     } else {
-        if (body["amt_qty_tp"].as_str(), body["trde_tp"].as_str(), body["unit_tp"].as_str()) != (Some("2"), Some("0"), Some("1")) {
-            return Some(unsupported(format!("가짜 키움은 ka10059를 amt_qty_tp=2, trde_tp=0, unit_tp=1로만 흉내 냅니다: {body}")));
-        }
+        let days = match (body["amt_qty_tp"].as_str(), body["trde_tp"].as_str(), body["unit_tp"].as_str()) {
+            (Some("1"), Some("0"), Some("1")) => investor_amounts(stock),
+            (Some("2"), Some("0"), Some("1")) => investor_days(stock),
+            _ => return Some(unsupported(format!("가짜 키움은 ka10059를 amt_qty_tp=1|2, trde_tp=0, unit_tp=1로만 흉내 냅니다: {body}"))),
+        };
         let Some(base_day) = body["dt"].as_str().and_then(KstDate::parse_yyyymmdd) else {
             return Some(unsupported(format!("ka10059의 dt가 YYYYMMDD가 아닙니다: {body}")));
         };
-        investor_days(stock).iter().zip(&stock.bars).rev().filter(|(d, _)| d.day <= base_day).map(|(d, b)| investor_row(d, b)).collect()
+        days.iter().zip(&stock.bars).rev().filter(|(d, _)| d.day <= base_day).map(|(d, b)| investor_row(d, b)).collect()
     };
     let index = match next_key {
         None => 0,
