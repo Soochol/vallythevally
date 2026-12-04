@@ -27,7 +27,7 @@ use domain::{KstDate, KstTime, StockCode};
 
 use crate::api::{Broker, Market};
 use crate::clock::Clock;
-use crate::financials::store::SecurityDisclosures;
+use crate::financials::store::MarketDisclosure;
 use crate::http::AppState;
 use crate::kiwoom_themes::CatalogStore;
 use crate::market_source::route::Picked;
@@ -303,7 +303,7 @@ impl MarketOverview {
         self.disclosure_cache.clear();
     }
 
-    pub(crate) async fn load_security_disclosures(&self) -> Option<Arc<Vec<SecurityDisclosures>>> {
+    pub(crate) async fn load_market_disclosures(&self) -> Option<Arc<Vec<MarketDisclosure>>> {
         let path = self.financial_db_path()?;
         self.disclosure_cache.load(&path).await
     }

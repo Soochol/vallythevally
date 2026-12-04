@@ -10,6 +10,7 @@ use tokio::sync::Mutex;
 use crate::config::Secret;
 use super::control::JobContext;
 use super::model::{Basis, Company, Failure, Halt, Interrupt, Security};
+use super::store::MarketDisclosure;
 
 mod preferred;
 mod discovery;
@@ -21,6 +22,8 @@ pub type Row = BTreeMap<String, String>;
 
 const ATTEMPTS: u64 = 3;
 const REQUEST_SPACING: Duration = Duration::from_millis(250);
+pub const MARKET_DISCLOSURE_TYPES: [&str; 4] = ["B", "I", "C", "E"];
+const MAX_MARKET_DISCLOSURE_PAGES: u64 = 1000;
 
 pub struct Client {
     http: reqwest::Client,
@@ -73,10 +76,15 @@ impl Client {
         Ok(())
     }
 
-    async fn retry<T, F, Fut>(&self, mut send: F) -> Result<T, Interrupt>
+    async fn retry<T, F, Fut>(&self, send: F) -> Result<T, Interrupt>
     where F: FnMut() -> Fut, Fut: std::future::Future<Output = Result<T, Interrupt>> {
+        self.retry_checked(|| self.check_halt(), send).await
+    }
+
+    async fn retry_checked<T, H, F, Fut>(&self, check: H, mut send: F) -> Result<T, Interrupt>
+    where H: Fn() -> Result<(), Halt>, F: FnMut() -> Fut, Fut: std::future::Future<Output = Result<T, Interrupt>> {
         for attempt in 0..ATTEMPTS {
-            self.check_halt()?;
+            check()?;
             let result = send().await;
             if !matches!(result, Err(Interrupt::Failure(Failure::Network | Failure::Remote))) || attempt + 1 == ATTEMPTS { return result; }
             tokio::time::sleep(self.spacing * (attempt + 1) as u32).await;
@@ -106,9 +114,18 @@ impl Client {
     }
 
     async fn bytes(&self, endpoint: &str, params: &[(&str, String)]) -> Result<Vec<u8>, Interrupt> {
+        self.send_dart_request(endpoint, params, || self.check_halt()).await
+    }
+
+    async fn send_dart_request(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+        halt: impl Fn() -> Result<(), Halt>,
+    ) -> Result<Vec<u8>, Interrupt> {
         let mut pace = self.pace.lock().await;
         if let Some(last) = *pace { tokio::time::sleep_until(last + self.spacing).await; }
-        self.check_halt()?;
+        halt()?;
         *pace = Some(tokio::time::Instant::now());
         let response = self.http.get(format!("{}/api/{endpoint}", self.base)).query(&[("crtfc_key", self.key.expose())]).query(params).send().await.map_err(|_| Failure::Network)?;
         drop(pace);
@@ -121,6 +138,16 @@ impl Client {
         let bytes = response.bytes().await.map_err(|_| Failure::Network)?;
         if bytes.len() > 64 * 1024 * 1024 { return Err(Failure::InvalidResponse.into()); }
         Ok(bytes.to_vec())
+    }
+
+    async fn direct_json(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+        is_halted: &impl Fn() -> bool,
+    ) -> Result<Value, Interrupt> {
+        let check = || if is_halted() { Err(Halt::Paused) } else { Ok(()) };
+        self.retry_checked(check, || async { Ok(self.json(&self.send_dart_request(endpoint, params, check).await?)?) }).await
     }
 
     fn json(&self, bytes: &[u8]) -> Result<Value, Failure> {
@@ -281,6 +308,96 @@ impl Client {
         Err(Failure::InvalidResponse.into())
     }
 
+    pub async fn market_disclosures_by_type(
+        &self,
+        bgn_de: &str,
+        end_de: &str,
+        pblntf_ty: &str,
+        fetched_at: i64,
+    ) -> Result<Vec<MarketDisclosure>, Failure> {
+        match self.market_disclosures_by_type_checked(bgn_de, end_de, pblntf_ty, fetched_at, &|| false).await {
+            Ok(rows) => Ok(rows),
+            Err(Interrupt::Failure(failure)) => Err(failure),
+            Err(Interrupt::Halt(_)) => unreachable!(),
+        }
+    }
+
+    pub async fn market_disclosures(
+        &self,
+        bgn_de: &str,
+        end_de: &str,
+        fetched_at: i64,
+    ) -> Result<Vec<MarketDisclosure>, Failure> {
+        match self.market_disclosures_checked(bgn_de, end_de, fetched_at, || false).await {
+            Ok(rows) => Ok(rows),
+            Err(Interrupt::Failure(failure)) => Err(failure),
+            Err(Interrupt::Halt(_)) => unreachable!(),
+        }
+    }
+
+    pub(super) async fn market_disclosures_checked(
+        &self,
+        bgn_de: &str,
+        end_de: &str,
+        fetched_at: i64,
+        is_halted: impl Fn() -> bool,
+    ) -> Result<Vec<MarketDisclosure>, Interrupt> {
+        let mut merged = BTreeMap::new();
+        for pblntf_ty in MARKET_DISCLOSURE_TYPES {
+            for row in self.market_disclosures_by_type_checked(bgn_de, end_de, pblntf_ty, fetched_at, &is_halted).await? {
+                merged.insert(row.rcept_no.clone(), row);
+            }
+        }
+        Ok(merged.into_values().collect())
+    }
+
+    async fn market_disclosures_by_type_checked(
+        &self,
+        bgn_de: &str,
+        end_de: &str,
+        pblntf_ty: &str,
+        fetched_at: i64,
+        is_halted: &impl Fn() -> bool,
+    ) -> Result<Vec<MarketDisclosure>, Interrupt> {
+        let mut result = BTreeMap::new();
+        let mut page = 1u64;
+        let mut pages = 1u64;
+        while page <= pages {
+            if page > MAX_MARKET_DISCLOSURE_PAGES {
+                return Err(Failure::InvalidResponse.into());
+            }
+            let params = [
+                ("bgn_de", bgn_de.to_owned()),
+                ("end_de", end_de.to_owned()),
+                ("pblntf_ty", pblntf_ty.to_owned()),
+                ("page_no", page.to_string()),
+                ("page_count", "100".to_owned()),
+            ];
+            let value = self.direct_json("list.json", &params, is_halted).await?;
+            if value["status"] == "013" {
+                return if page == 1 { Ok(Vec::new()) } else { Ok(result.into_values().collect()) };
+            }
+            let number = |key: &str| value[key].as_u64().or_else(|| value[key].as_str()?.parse().ok()).ok_or(Failure::InvalidResponse);
+            let total_page = number("total_page")?;
+            if number("page_no")? != page || total_page == 0 || total_page > MAX_MARKET_DISCLOSURE_PAGES {
+                return Err(Failure::InvalidResponse.into());
+            }
+            pages = total_page;
+            let list = value["list"].as_array().ok_or(Failure::InvalidResponse)?;
+            if page == 1 && list.is_empty() {
+                return Err(Failure::InvalidResponse.into());
+            }
+            for item in list {
+                let Some(disclosure) = parse_market_disclosure(item, pblntf_ty, fetched_at)? else {
+                    continue;
+                };
+                result.insert(disclosure.rcept_no.clone(), disclosure);
+            }
+            page += 1;
+        }
+        Ok(result.into_values().collect())
+    }
+
     pub async fn statement(&self, corp: &str, year: i32, report: &str) -> Result<Option<(Basis, Vec<Row>)>, Interrupt> {
         for basis in [Basis::CFS, Basis::OFS] {
             if let Some(rows) = self.statement_basis(corp, year, report, basis).await? { return Ok(Some((basis, rows))); }
@@ -308,6 +425,39 @@ fn check_status(status: &str) -> Result<(), Failure> {
         "020" => Err(Failure::RateLimited),
         _ => Err(Failure::Remote),
     }
+}
+
+fn optional_text<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Result<&'a str, Failure> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(""),
+        Some(Value::String(text)) => Ok(text.trim()),
+        _ => Err(Failure::InvalidResponse),
+    }
+}
+
+fn parse_market_disclosure(value: &Value, pblntf_ty: &str, fetched_at: i64) -> Result<Option<MarketDisclosure>, Failure> {
+    let map = value.as_object().ok_or(Failure::InvalidResponse)?;
+    let rcept_no = optional_text(map, "rcept_no")?;
+    let rcept_dt = optional_text(map, "rcept_dt")?;
+    if !digits(rcept_no, 14) || !digits(rcept_dt, 8) {
+        return Err(Failure::InvalidResponse);
+    }
+    let stock_code = optional_text(map, "stock_code")?;
+    if stock_code.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(MarketDisclosure {
+        rcept_no: rcept_no.to_owned(),
+        rcept_dt: rcept_dt.to_owned(),
+        corp_code: optional_text(map, "corp_code")?.to_owned(),
+        stock_code: stock_code.to_owned(),
+        corp_name: optional_text(map, "corp_name")?.to_owned(),
+        report_nm: optional_text(map, "report_nm")?.to_owned(),
+        pblntf_ty: pblntf_ty.to_owned(),
+        flr_nm: optional_text(map, "flr_nm")?.to_owned(),
+        rm: optional_text(map, "rm")?.to_owned(),
+        fetched_at,
+    }))
 }
 
 fn rows(value: &Value) -> Result<Vec<Row>, Failure> {
