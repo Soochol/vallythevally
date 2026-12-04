@@ -15,7 +15,7 @@ import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
-import { PublicUnavailable } from "./PublicUnavailable";
+import { KeyGate } from "./KeyGate";
 import { useServerModeStore } from "./serverMode";
 import { useWizardStore } from "../features/setup-wizard/wizardOpen";
 
@@ -56,7 +56,7 @@ test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 �
   }
 });
 
-test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
+test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
     if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, keyFileProblem: null } satisfies KiwoomKeyList };
@@ -65,12 +65,13 @@ test("공개 불가 창과 공개 시스템 설정은 키움 키 탭 없이 일�
 
   const { client } = renderWithProviders(
     <>
-      <PublicUnavailable />
+      <KeyGate />
       <PublicSystemSettings menu={null} />
     </>,
   );
 
-  expect(screen.getByTestId("public-unavailable").textContent).toContain("주문·계좌 연결은 준비 중입니다");
+  expect(screen.getByTestId("key-gate").textContent).toContain("주문하려면 증권사 키를 연결하세요");
+  expect(screen.getByRole("button", { name: "키 연결하기" })).toBeTruthy();
   expect(screen.getByRole("tab", { name: "일반" }).getAttribute("aria-selected")).toBe("true");
   expect(screen.getByRole("tab", { name: "단축키" }).getAttribute("aria-selected")).toBe("false");
   expect(screen.queryByRole("tab", { name: "증권사 · 계좌" })).toBeNull();

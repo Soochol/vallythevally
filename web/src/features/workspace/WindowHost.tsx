@@ -1,7 +1,7 @@
 import { memo, type RefObject, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
-import { PublicUnavailable, useIsPublicUnavailable } from "../../public-mode/PublicUnavailable";
+import { KeyGate, useIsKeyGated } from "../../public-mode/KeyGate";
 import { WINDOW_CONTENT } from "./contents";
 import { useWindowVisible, WindowVisibleProvider } from "./windowVisibility";
 
@@ -22,12 +22,12 @@ export const WindowHost = memo(
       if (destination && host.parentElement !== destination) destination.appendChild(host);
     });
     useLayoutEffect(() => () => host.remove(), [host]);
-    const unavailable = useIsPublicUnavailable(window.kind);
-    const { Content } = unavailable ? { Content: PublicUnavailable } : WINDOW_CONTENT[window.kind];
+    const gated = useIsKeyGated(window.kind);
+    const { Content } = WINDOW_CONTENT[window.kind];
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>
-          <Content id={window.id} />
+          {gated ? <KeyGate /> : <Content id={window.id} />}
         </WindowVisibleProvider>
       ) : null,
       host,
