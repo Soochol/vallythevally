@@ -132,7 +132,7 @@ describe("SearchDialog", () => {
     fireEvent.click(screen.getByRole("option", { name: /035420/ }));
     const state = useLayoutStore.getState();
     expect(chartWindow(state.layout, windowId("cell-1")).symbol).toBe("035420");
-    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("IDX:001");
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("005930");
     client.clear();
   });
 

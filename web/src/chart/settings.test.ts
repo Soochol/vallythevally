@@ -153,9 +153,64 @@ test("v1은 읽을 때 기본 거래량 지표를 넣은 v2로 바꾼다", () =>
   expect(parseChartSettings(v1)).toEqual({ ...DEFAULT_CHART_SETTINGS, style: "bar", scale: "log", compare: ["000660"] });
 });
 
-test("새 차트에는 거래량 지표 하나가 자기 패널에 있다", () => {
-  expect(DEFAULT_CHART_SETTINGS.indicators.map((i) => i.spec)).toEqual([{ kind: "volume", maPeriod: null }]);
-  expect(DEFAULT_CHART_SETTINGS.panels.map((p) => p.id)).toEqual([DEFAULT_CHART_SETTINGS.indicators[0]!.panel]);
+test("새 차트에는 거래량(MA 20) 패널과 가격 패널 이동평균선 5·20·60·120이 기본 포함된다", () => {
+  expect(DEFAULT_CHART_SETTINGS.indicators).toEqual([
+    {
+      id: "01900000-0000-7000-8000-00000000a001",
+      spec: { kind: "volume", maPeriod: 20 },
+      panel: "01900000-0000-7000-8000-00000000b001",
+      visible: true,
+      style: { colors: ["ind-1"], width: 1 },
+    },
+    {
+      id: "01900000-0000-7000-8000-00000000a002",
+      spec: { kind: "ma", method: "sma", period: 5 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["ind-1"], width: 1 },
+    },
+    {
+      id: "01900000-0000-7000-8000-00000000a003",
+      spec: { kind: "ma", method: "sma", period: 20 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["ind-2"], width: 1 },
+    },
+    {
+      id: "01900000-0000-7000-8000-00000000a004",
+      spec: { kind: "ma", method: "sma", period: 60 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["ind-3"], width: 1 },
+    },
+    {
+      id: "01900000-0000-7000-8000-00000000a005",
+      spec: { kind: "ma", method: "sma", period: 120 },
+      panel: "price",
+      visible: true,
+      style: { colors: ["ind-4"], width: 1 },
+    },
+  ]);
+  expect(DEFAULT_CHART_SETTINGS.panels).toEqual([{ id: "01900000-0000-7000-8000-00000000b001", stretch: 0.25 }]);
+  expect(DEFAULT_PERIOD_CHART_SETTINGS).toEqual(extractPeriodSettings(DEFAULT_CHART_SETTINGS));
+});
+
+test("분·일·주·월·분기·연봉 모두 기본 지표 프로필을 공유하고 이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
+  for (const period of ["1m", "3m", "5m", "15m", "D", "W", "M", "Q", "Y"] as const) {
+    expect(PERIOD_PROFILES).toContain(periodProfileOf(period));
+    const applied = applyPeriodSettings({ ...DEFAULT_CHART_SETTINGS, compare: ["000660"], showOhlcChange: true }, DEFAULT_PERIOD_CHART_SETTINGS);
+    expect(applied.indicators).toEqual(DEFAULT_CHART_SETTINGS.indicators);
+    expect(applied.panels).toEqual(DEFAULT_CHART_SETTINGS.panels);
+    expect(applied.compare).toEqual(["000660"]);
+    expect(applied.showOhlcChange).toBe(true);
+  }
+  const existingUser: ChartSettings = {
+    ...DEFAULT_CHART_SETTINGS,
+    indicators: [{ id: "u-vol", spec: { kind: "volume", maPeriod: null }, panel: "u-pane", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+    panels: [{ id: "u-pane", stretch: 0.25 }],
+  };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(existingUser)))).toEqual(existingUser);
+  expect(parseChartSettingsBundle(JSON.parse(JSON.stringify(existingUser)), "D").chartSettings).toEqual(existingUser);
 });
 
 test("모르는 키는 버린다", () => {
@@ -650,7 +705,7 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
     ],
   };
   const migrated = parseChartSettings(legacyCloudColors);
-  expect(migrated.indicators[1]!.style).toEqual({
+  expect(migrated.indicators.find((i) => i.id === "ichi-2")!.style).toEqual({
     colors: ["ind-2", "ind-3", orange, teal, "ind-6"],
     width: 1,
     ichimoku: DEFAULT_ICHIMOKU_STYLE,
@@ -674,8 +729,8 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
     ],
   };
   const recovered = parseChartSettings(invalidCloudColor);
-  expect(recovered.indicators).toHaveLength(2);
-  expect(recovered.indicators[1]!.style.colors).toEqual(["ind-2", "ind-3", "up", "ind-5", "ind-6"]);
+  expect(recovered.indicators).toHaveLength(DEFAULT_CHART_SETTINGS.indicators.length + 1);
+  expect(recovered.indicators.find((i) => i.id === "ichi-3")!.style.colors).toEqual(["ind-2", "ind-3", "up", "ind-5", "ind-6"]);
 });
 
 test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모두 minute 프로필이다", () => {

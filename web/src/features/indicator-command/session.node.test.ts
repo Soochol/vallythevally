@@ -39,10 +39,30 @@ function add(input: string) {
 
 test("입력으로 여러 지표를 계속 추가하고 확정한 설정만 저장·복원한다", async () => {
   for (const input of ["이평 20", "bb 20 2", "rsi", "이평 20"]) add(input);
-  expect(settings().indicators.map((config) => config.spec.kind)).toEqual(["volume", "ma", "bollinger", "rsi", "ma"]);
+  expect(settings().indicators.map((config) => config.spec.kind)).toEqual(["volume", "ma", "ma", "ma", "ma", "ma", "bollinger", "rsi", "ma"]);
   await vi.advanceTimersByTimeAsync(1100);
   expect(puts).toHaveLength(1);
-  expect(puts[0]).toMatchObject({ windows: [{ chartSettings: { indicators: [{ spec: { kind: "volume" } }, { spec: { kind: "ma", period: 20 } }, { spec: { kind: "bollinger", period: 20, k: 2 } }, { spec: { kind: "rsi", period: 14 } }, { spec: { kind: "ma", period: 20 } }] } }, { kind: "watchlist" }, { kind: "screener" }] });
+  expect(puts[0]).toMatchObject({
+    windows: [
+      {
+        chartSettings: {
+          indicators: [
+            { spec: { kind: "volume", maPeriod: 20 } },
+            { spec: { kind: "ma", period: 5 } },
+            { spec: { kind: "ma", period: 20 } },
+            { spec: { kind: "ma", period: 60 } },
+            { spec: { kind: "ma", period: 120 } },
+            { spec: { kind: "ma", period: 20 } },
+            { spec: { kind: "bollinger", period: 20, k: 2 } },
+            { spec: { kind: "rsi", period: 14 } },
+            { spec: { kind: "ma", period: 20 } },
+          ],
+        },
+      },
+      { kind: "watchlist" },
+      { kind: "screener" },
+    ],
+  });
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings())))).toEqual(settings());
 });
 
@@ -74,21 +94,22 @@ test("띄운 지표를 숨기고 지워도 나머지 지표와 패널은 보존�
 });
 
 test("비교 종목 추가는 중복·현재 종목·4번째를 막고 % 축과 저장 복원을 유지한다", async () => {
-  for (const code of ["005930", "000660", "006400"]) expect(executeCommand(CELL, { kind: "compare", code })).toBe(true);
-  for (const code of ["005930", "IDX:001", "035420"]) expect(executeCommand(CELL, { kind: "compare", code })).toBe(false);
+  for (const code of ["000660", "006400", "IDX:001"]) expect(executeCommand(CELL, { kind: "compare", code })).toBe(true);
+  for (const code of ["000660", "005930", "035420"]) expect(executeCommand(CELL, { kind: "compare", code })).toBe(false);
   expect(shownScale(settings())).toBe("percent");
-  expect(settings().compare).toEqual(["005930", "000660", "006400"]);
+  expect(settings().compare).toEqual(["000660", "006400", "IDX:001"]);
   await vi.advanceTimersByTimeAsync(1100);
   expect(puts).toHaveLength(1);
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings()))).compare).toEqual(settings().compare);
 });
 
 test("편집 확정은 기존 id에만 적용하고 삭제된 지표를 다시 만들지 않는다", () => {
+  const baselineCount = settings().indicators.length;
   add("이평 5");
   const id = settings().indicators.at(-1)!.id;
   expect(executeCommand(CELL, { kind: "indicator", id, spec: { kind: "ma", method: "sma", period: 9 }, style: { colors: ["ind-4"], width: 5 }, placement: "price" })).toBe(true);
   expect(settings().indicators.at(-1)).toMatchObject({ id, spec: { kind: "ma", period: 9 }, style: { width: 5 } });
   useLayoutStore.getState().removeIndicator(CELL, id);
   expect(executeCommand(CELL, { kind: "indicator", id, spec: { kind: "ma", method: "sma", period: 12 }, style: { colors: ["ind-4"], width: 5 }, placement: "price" })).toBe(false);
-  expect(settings().indicators).toHaveLength(1);
+  expect(settings().indicators).toHaveLength(baselineCount);
 });
