@@ -218,11 +218,12 @@ export function createRowSelectionStore(): RowPreviewStore {
 }
 
 export function visibleWatchRows(list: Watchlist, collapsed: readonly string[]): WatchRowRef[] {
-  const hidden = new Set(collapsed);
+  const hideCollapsed = list.groups.length > 1;
+  const hidden = hideCollapsed ? new Set(collapsed) : null;
   const rows: WatchRowRef[] = [];
   for (const section of watchSections(list)) {
-    const groupId = section.group?.id ?? null;
-    if (groupId !== null && hidden.has(groupId)) continue;
+    const groupId = section.group.id;
+    if (hidden !== null && hidden.has(groupId)) continue;
     for (const code of section.symbols) rows.push({ code, groupId });
   }
   return rows;

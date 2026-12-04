@@ -14,6 +14,7 @@ import { ApiRequestError } from "../api/http";
 import { searchSimilarPatterns } from "../api/similarPatterns";
 import { caseKeyOf, DEFAULT_SIMILAR_FILTERS, type CaseKey } from "../features/similar/explain";
 import type { WindowId } from "../layout/kinds";
+import { serverNow, useServerClock } from "./serverClock";
 import { useLayoutStore, type ChartWindowState, type SimilarWindowState } from "./layout";
 import {
   clearSimilarMirror,
@@ -38,6 +39,16 @@ import {
   type SnapshotContext,
   type VisibleMatchRow,
 } from "./similarTypes";
+
+const RATE_LIMITED_SEARCH_TEXT = "유사 패턴 검색이 너무 잦습니다";
+
+function searchFailureText(err: unknown): string {
+  if (!(err instanceof ApiRequestError)) return err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
+  if (err.reason !== "rate_limited") return err.message;
+  const waitSeconds = err.retryAt === null ? null : Math.max(1, err.retryAt - Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));
+  const wait = waitSeconds === null ? "잠시" : `${waitSeconds}초`;
+  return `${RATE_LIMITED_SEARCH_TEXT}. ${wait} 뒤 다시 검색하세요`;
+}
 
 export {
   buildSavedSnapshotFromSession,
@@ -352,7 +363,7 @@ export const useSimilarStore = create<SimilarStoreState>((set, get) => {
         commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "idle" }));
         return null;
       }
-      const message = err instanceof Error ? err.message : "유사 패턴을 찾지 못했습니다";
+      const message = searchFailureText(err);
       commit(winId, (prev) => ({ ...applyBaselineRollback(winId, prev), status: "error", error: message }));
       return null;
     } finally {

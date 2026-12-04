@@ -198,7 +198,7 @@ test.describe("1440×900", () => {
     });
     await page.goto("/");
     await loginButton(page).click();
-    await loginDialog(page).getByRole("button", { name: "네이버로 로그인" }).click();
+    await loginDialog(page).getByRole("button", { name: "네이버 로그인" }).click();
     await expect(page).toHaveURL(/\/fake-idp\/start\?state=naver$/);
     expect(started).toEqual({ provider: "naver" });
     expect(setupCalls(scenario)).toHaveLength(0);
@@ -210,10 +210,10 @@ test.describe("1440×900", () => {
     const held = scenario.hold(route("POST", "/api/account/login"));
     await page.goto("/");
     await loginButton(page).click();
-    await loginDialog(page).getByRole("button", { name: "네이버로 로그인" }).click();
+    await loginDialog(page).getByRole("button", { name: "네이버 로그인" }).click();
     await held.received;
     await expect(loginDialog(page).getByRole("button", { name: "Google로 로그인" })).toBeDisabled();
-    await expect(loginDialog(page).getByRole("button", { name: "네이버로 로그인" })).toBeDisabled();
+    await expect(loginDialog(page).getByRole("button", { name: "네이버 로그인" })).toBeDisabled();
     await expect(loginDialog(page).getByRole("status")).toHaveText("네이버 로그인 화면으로 이동합니다");
     held.reply({ body: { url: `${new URL(page.url()).origin}/fake-idp/start?state=held` } });
     await expect(page).toHaveURL(/\/fake-idp\/start\?state=held$/);
@@ -225,13 +225,13 @@ test.describe("1440×900", () => {
     const held = scenario.hold(route("POST", "/api/account/login"));
     await page.goto("/");
     await loginButton(page).click();
-    await loginDialog(page).getByRole("button", { name: "네이버로 로그인" }).click();
+    await loginDialog(page).getByRole("button", { name: "네이버 로그인" }).click();
     await held.received;
     await page.keyboard.press("Escape");
     await expect(loginDialog(page)).toHaveCount(0);
     await loginButton(page).click();
     await expect(loginDialog(page).getByRole("button", { name: "Google로 로그인" })).toBeDisabled();
-    await expect(loginDialog(page).getByRole("button", { name: "네이버로 로그인" })).toBeDisabled();
+    await expect(loginDialog(page).getByRole("button", { name: "네이버 로그인" })).toBeDisabled();
     await expect(loginDialog(page).getByRole("status")).toHaveText("네이버 로그인 화면으로 이동합니다");
     held.reply({ body: { url: `${new URL(page.url()).origin}/fake-idp/start?state=once` } });
     await expect(page).toHaveURL(/\/fake-idp\/start\?state=once$/);
@@ -243,13 +243,13 @@ test.describe("1440×900", () => {
     const held = scenario.hold(route("POST", "/api/account/login"));
     await page.goto("/");
     await loginButton(page).click();
-    await loginDialog(page).getByRole("button", { name: "네이버로 로그인" }).click();
+    await loginDialog(page).getByRole("button", { name: "네이버 로그인" }).click();
     await held.received;
     await page.keyboard.press("Escape");
     held.reply({ status: 503, body: { error: { code: "account_server_unavailable", message: "계정 서버에 연결하지 못했습니다" } } });
     await loginButton(page).click();
     await expect(loginDialog(page).getByRole("alert")).toHaveText("계정 서버에 연결하지 못했습니다");
-    await expect(loginDialog(page).getByRole("button", { name: "네이버로 로그인" })).toBeEnabled();
+    await expect(loginDialog(page).getByRole("button", { name: "네이버 로그인" })).toBeEnabled();
   });
 
   test("움직임 줄이기: 고정 구간 없이 다섯 장이 모두 보이고 위에서 아래로 놓인다. 장마다 정지 그림이 붙는다", async ({ page, scenario }) => {
@@ -319,7 +319,7 @@ test.describe("390×844", () => {
     await expectInsideWidth(loginButton(page), 390);
     await loginButton(page).click();
     await expect(loginDialog(page)).toBeVisible();
-    for (const name of ["Google로 로그인", "네이버로 로그인"]) await expectInsideWidth(loginDialog(page).getByRole("button", { name }), 390);
+    for (const name of ["Google로 로그인", "네이버 로그인"]) await expectInsideWidth(loginDialog(page).getByRole("button", { name }), 390);
     await expectInsideWidth(loginDialog(page), 390);
     await shot(page, "landing-login-phone.png");
 

@@ -179,7 +179,12 @@ test("다른 탭이 복제한 목록을 유지하면서 빠진 종목만 원래 
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByRole("button", { name: "되돌리기", exact: true }).click();
   await pollSaved(async () => scenario.documents.watchlists().lists).toEqual([
-    { ...before.lists[0], symbols: ["005930", "086520", "005935"] }, ...before.lists.slice(1),
+    {
+      ...before.lists[0],
+      symbols: ["005930", "086520", "005935"],
+      groups: before.lists[0]!.groups.map((g, i) => (i === 0 ? { ...g, symbols: ["005930", "086520", "005935"] } : g)),
+    },
+    ...before.lists.slice(1),
   ]);
 });
 
@@ -193,7 +198,7 @@ test("다른 탭이 같은 목록을 바꾸면 빼기 되돌리기를 비활성�
   await other.goto("/");
   await expect(row(other, "005935")).toBeVisible();
   await row(other, "005935").locator("[data-main]").press("Alt+ArrowUp");
-  await pollSaved(async () => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005935", "005930"]);
+  await pollSaved(async () => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["005935", "005930"]);
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();

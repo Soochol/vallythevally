@@ -741,7 +741,7 @@ for (const [width, expectedReplayW] of [[1280, 320], [1024, 240], [832, 224], [7
 
     await expect(bar.locator(".mock-badge")).toBeVisible();
     await expect(bar.getByRole("group", { name: "차트 개별 설정" })).toHaveCount(0);
-    await expect(bar.locator('[data-zone="workspace"] .ui-badge')).toBeVisible();
+    await expect(bar.locator('[data-zone="workspace"]').getByRole("button", { name: /^열린 창 2/ })).toBeVisible();
 
     await replay.click();
     await expect(morphToolbar).toHaveAttribute("data-mode", "explore");

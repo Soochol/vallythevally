@@ -112,7 +112,7 @@ HTTP 200으로 `PatternSimilarResponse`를 돌려준다.
 
 ## 공개 리스너
 
-공개 리스너에도 `POST /api/patterns/similar`를 연다. 로그인한 계정만 호출할 수 있으며, 계정 단위로 취소 레인을 분리한다. 키움 API는 호출하지 않는다.
+공개 리스너에도 `POST /api/patterns/similar`를 연다. 로그인한 계정만 호출할 수 있으며, 계정 단위로 취소 레인을 분리한다. 키움 API는 호출하지 않는다. 계정마다 분당 8건(`VALLY_PUBLIC_PATTERN_SIMILAR_ACCOUNT_PER_MINUTE`)이 넘으면 `429`와 `Retry-After`다. 여러 사용자 서버(`api` + `shared-reads`)도 같은 경로를 같은 한도(분당 8건·몰아 4건)로 연다([ADR 0065](adr/0065-similar-pattern-explicit-search-and-setup-document.md)).
 
 ## 저장 패턴 셋업 문서 `/api/setup/similar-patterns`
 

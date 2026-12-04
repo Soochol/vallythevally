@@ -13,6 +13,8 @@ import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
+import { useWatchlistStore } from "../../stores/watchlist";
+import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 import { attachController } from "../grid/controllers";
 import type { MenuItem } from "../menu/Menu";
 import { drawingMenu } from "./menus";
@@ -285,6 +287,54 @@ describe("drawingMenu past-view item", () => {
       { x: 100, y: 120 },
     );
     expect(findPastViewItem(items)).toBeUndefined();
+  });
+
+  test("관심종목에 넣기는 그룹 수와 담김 여부에 상관없이 keepOpen 피커 콜백을 연다", () => {
+    const findWatchItem = (items: readonly MenuItem[]) =>
+      items.find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label === "관심종목에 넣기");
+    useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, activeWatchlistId: "L" } }));
+    const openPicker = vi.fn();
+    const watchItem = () => findWatchItem(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 }, false, () => {}, null, openPicker));
+
+    useWatchlistStore.getState().load(
+      [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }],
+      1,
+    );
+    const singleItem = watchItem();
+    expect(singleItem?.disabled).toBeUndefined();
+    expect(singleItem?.keepOpen).toBe(true);
+    singleItem?.onSelect();
+    expect(openPicker).toHaveBeenCalledTimes(1);
+    expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual([]);
+
+    useWatchlistStore.getState().load(
+      [{ id: "L", name: "기본", symbols: ["005930"], groups: [{ id: "g1", name: "기본", symbols: ["005930"] }] }],
+      2,
+    );
+    const containedItem = watchItem();
+    expect(containedItem?.disabled).toBeUndefined();
+    expect(containedItem?.keepOpen).toBe(true);
+    expect(containedItem?.hint).toBe(symbolMembershipHint(useWatchlistStore.getState().lists, "L", "005930"));
+    containedItem?.onSelect();
+    expect(openPicker).toHaveBeenCalledTimes(2);
+
+    useWatchlistStore.getState().load(
+      [{
+        id: "L",
+        name: "기본",
+        symbols: ["005930"],
+        groups: [
+          { id: "g1", name: "반도체", symbols: ["005930"] },
+          { id: "g2", name: "AI", symbols: [] },
+        ],
+      }],
+      3,
+    );
+    const multiItem = watchItem();
+    expect(multiItem?.keepOpen).toBe(true);
+    expect(multiItem?.hint).toBe("반도체 ▸");
+    multiItem?.onSelect();
+    expect(openPicker).toHaveBeenCalledTimes(3);
   });
 });
 

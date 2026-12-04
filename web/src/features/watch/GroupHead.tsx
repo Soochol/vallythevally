@@ -4,9 +4,9 @@ import type { Watchlist } from "../../api/generated/Watchlist";
 import { type DropRefusal, groupNameProblem, MAX_WATCHLIST_NAME } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { confirmAction } from "../overlay/Confirm";
 import { ArrowIcon, ChevronIcon, CloseIcon, MoreIcon, PlusIcon } from "../icons";
 import { Menu, type MenuItem } from "../menu/Menu";
+import { DeleteGroupDialog } from "./DeleteGroupDialog";
 import { type GroupNaming, setCollapsed } from "./groupActions";
 
 const GROUP_HEAD = "sticky top-0 z-[1] flex h-7 items-center gap-1.5 border-y border-line pl-1 pr-1.5 text-xs font-[600] text-text-2 phone:h-11 phone:pl-3";
@@ -17,7 +17,7 @@ const HEAD_FILL: Record<HeadDropState, string> = {
   accept: "bg-accent-soft shadow-[inset_0_0_0_1px_var(--accent)]",
   refuse: "bg-[color-mix(in_srgb,var(--danger)_15%,transparent)] shadow-[inset_0_0_0_1px_var(--danger)]",
 };
-export const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-group": "이미 있음", "in-other-group": "다른 그룹에도 있음" };
+export const REFUSAL_NOTE: Partial<Record<DropRefusal, string>> = { "already-in-group": "이미 있음" };
 
 export type DropNoteTone = "danger" | "accent" | "muted";
 
@@ -44,18 +44,6 @@ const DROP_NOTE_TONE: Record<DropNoteTone, string> = {
 function DropNote({ note }: { note: HeadDropNote | null }) {
   if (note === null) return null;
   return <span className={`flex-none text-xs font-[600] ${DROP_NOTE_TONE[note.tone]}`}>{note.text}</span>;
-}
-
-export function UngroupedHead({ count, drop, flow = false }: { count: number; drop: HeadDrop; flow?: boolean }) {
-  const baseClass = flow ? FLOW_GROUP_HEAD : GROUP_HEAD;
-  return (
-    <div data-drop-state={drop.state !== "idle" ? drop.state : undefined} className={`${baseClass} ${HEAD_FILL[drop.state]} pl-5`} onDragOver={drop.over} onDragLeave={drop.leave} onDrop={drop.drop}>
-      <span>그룹 없음</span>
-      <span className={COUNT_BADGE}>{count}<span className="sr-only">종목</span></span>
-      <span className="flex-1" />
-      <DropNote note={drop.note} />
-    </div>
-  );
 }
 
 export function GroupHead({ list, group, collapsed, naming, onNaming, drop, panelId, flow = false }: { list: Watchlist; group: WatchGroup; collapsed: boolean; naming: boolean; onNaming: GroupNaming["onNaming"]; drop: HeadDrop; panelId: string; flow?: boolean }) {
@@ -93,6 +81,7 @@ export function GroupHead({ list, group, collapsed, naming, onNaming, drop, pane
 
 function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGroup; onRename(): void }) {
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback((restoreFocus: boolean) => {
@@ -101,21 +90,20 @@ function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGro
   }, []);
   const index = list.groups.findIndex((g) => g.id === group.id);
   const store = useWatchlistStore.getState();
-  const forget = () => setCollapsed(group.id, false);
-  const remove = async () => {
-    const shared = new Set(list.groups.filter((g) => g.id !== group.id).flatMap((g) => g.symbols));
-    const count = group.symbols.filter((c) => !shared.has(c)).length;
-    if (!await confirmAction(count > 0 ? `${group.name} 그룹과 그 안의 ${count}종목을 지웁니다. 다른 그룹에도 있는 종목은 남습니다` : `${group.name} 그룹을 지웁니다. 다른 그룹에도 있는 종목은 남습니다`, { action: "그룹 지우기", danger: true })) return;
-    store.deleteGroup(list.id, group.id);
-    forget();
-  };
+  const onlyGroup = list.groups.length <= 1;
   const items: MenuItem[] = [
     { kind: "action", label: "이름 바꾸기", onSelect: onRename },
     { kind: "action", label: "위로 옮기기", icon: <ArrowIcon dir="up" />, disabled: index <= 0, onSelect: () => store.moveGroupBy(list.id, group.id, -1) },
     { kind: "action", label: "아래로 옮기기", icon: <ArrowIcon dir="down" />, disabled: index === list.groups.length - 1, onSelect: () => store.moveGroupBy(list.id, group.id, 1) },
     { kind: "separator" },
-    { kind: "action", label: "그룹 풀기", onSelect: () => { store.ungroup(list.id, group.id); forget(); } },
-    { kind: "action", label: "그룹 지우기", danger: true, onSelect: remove },
+    {
+      kind: "action",
+      label: "그룹 지우기…",
+      danger: true,
+      disabled: onlyGroup,
+      hint: onlyGroup ? "목록에는 그룹이 하나 이상 필요합니다" : undefined,
+      onSelect: () => setDeleting(true),
+    },
   ];
   return (
     <div ref={root} className="flex-none">
@@ -132,6 +120,7 @@ function GroupMenu({ list, group, onRename }: { list: Watchlist; group: WatchGro
         <MoreIcon />
       </button>
       {open && <Menu label={`${group.name} 그룹 메뉴`} items={items} onClose={close} root={root} className="fixed overflow-auto" />}
+      {deleting && <DeleteGroupDialog list={list} group={group} onClose={() => setDeleting(false)} />}
     </div>
   );
 }

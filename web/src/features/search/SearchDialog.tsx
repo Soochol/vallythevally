@@ -8,6 +8,7 @@ import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
 import type { WindowId } from "../../layout/kinds";
 import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import { chartWindows, DEFAULT_LINK_COLOR, isFollowsWindow, isWindowLocked, useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
@@ -93,8 +94,10 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     inputRef.current?.focus();
   }, []);
   const pillRef = useRef<HTMLButtonElement>(null);
-  const putGroup = purpose === "watch" && putTarget?.listId === watchlist.id ? watchlist.groups.find((g) => g.id === putTarget.groupId) ?? null : null;
-  const putName = putGroup?.name ?? watchlist.name;
+  const rememberedGroupId = purpose === "watch" && putTarget?.listId === watchlist.id ? putTarget.groupId : null;
+  const resolvedGroupId = defaultPutGroup(watchlist, rememberedGroupId);
+  const putGroup = watchlist.groups.find((g) => g.id === resolvedGroupId) ?? watchlist.groups[0]!;
+  const putName = watchlist.groups.length > 1 ? putGroup.name : watchlist.name;
   const mode = searchMode(input);
   const query = mode.query;
   const filters = SEARCH_FILTERS[market];
@@ -124,7 +127,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   }, [activeIndex, ids, contents]);
 
   const put = (info: SymbolInfo) => {
-    putSymbolWithToast(watchlist, info, putGroup?.id ?? null);
+    putSymbolWithToast(watchlist, info, putGroup.id);
   };
   const toggleOrAdd = (info: SymbolInfo, toggle: boolean) => {
     if (toggle && watchlist.symbols.includes(info.code)) {
@@ -272,7 +275,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="min-w-0 truncate"><Marked text={row.info.name} query={query} strong /></span>
                   <span className="flex-none whitespace-nowrap text-xs text-text-3"><Marked text={row.info.code} query={query} /></span>
-                  {putGroup?.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putGroup.name}에 있음</span>}
+                  {purpose === "watch" && putGroup.symbols.includes(row.info.code) && <span className="max-w-[9rem] flex-none truncate text-xs text-text-2">✓ {putName}에 있음</span>}
                 </span>
                 <span data-cell="market" className="justify-self-start whitespace-nowrap rounded-s border border-line bg-surface px-1 text-xs text-text-2 phone:hidden">{row.info.kind === "etf" || row.info.kind === "etn" ? KIND_LABEL[row.info.kind] : MARKET_LABEL[row.info.market]}</span>
                 <QuoteCells quote={bySymbol.get(row.info.code)} />

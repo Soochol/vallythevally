@@ -30,7 +30,7 @@ export interface NewGroupSlotProps {
 type WatchHover =
   | { readonly mode: "internal"; readonly target: DropTarget; readonly how: "move" | "copy"; readonly tailKey?: string }
   | { readonly mode: "internal-slot"; readonly how: "move" | "copy" }
-  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailKey?: string }
+  | { readonly mode: "external"; readonly target: DropTarget; readonly fromStore: boolean; readonly tailKey?: string; readonly fromArea?: boolean }
   | { readonly mode: "external-slot"; readonly fromStore: boolean };
 
 function sameHover(a: WatchHover | null, b: WatchHover): boolean {
@@ -40,7 +40,7 @@ function sameHover(a: WatchHover | null, b: WatchHover): boolean {
   }
   if (a.mode === "internal-slot" && b.mode === "internal-slot") return a.how === b.how;
   if (a.mode === "external" && b.mode === "external") {
-    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailKey === b.tailKey;
+    return a.fromStore === b.fromStore && a.target.groupId === b.target.groupId && a.target.before === b.target.before && a.tailKey === b.tailKey && a.fromArea === b.fromArea;
   }
   if (a.mode === "external-slot" && b.mode === "external-slot") return a.fromStore === b.fromStore;
   return false;
@@ -183,10 +183,10 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
 
   const slotFull = list.groups.length >= MAX_WATCH_GROUPS;
 
-  const dropExternalSection = (e: React.DragEvent, groupId: string | null, before: SymbolCode | null) => {
+  const dropExternalSection = (e: React.DragEvent, groupId: string, before: SymbolCode | null) => {
     finishExternalDrop(e, (payload) => {
       const outcome = putSymbolWithToast(list, payload, groupId, before);
-      if ((outcome === "added" || outcome === "joined") && groupId !== null) setCollapsed(groupId, false);
+      if (outcome === "added" || outcome === "joined") setCollapsed(groupId, false);
     });
   };
 
@@ -197,7 +197,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
   };
 
   const howFor = (e: React.DragEvent, target: DropTarget): "move" | "copy" =>
-    dragged?.groupId != null && target.groupId !== null && dragged.groupId !== target.groupId && copyKeyHeld(e) ? "copy" : "move";
+    dragged !== null && dragged.groupId !== target.groupId && copyKeyHeld(e) ? "copy" : "move";
 
   const hoverOver = (e: React.DragEvent, target: DropTarget) => {
     if (isExternalSymbolDrag(e)) {
@@ -234,7 +234,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
       const how = howFor(e, target);
       if ("list" in dropRow(list, dragged, target, how)) {
         store.dropRow(list.id, dragged, target, how);
-        if (target.groupId !== null) setCollapsed(target.groupId, false);
+        setCollapsed(target.groupId, false);
         onFocusRow({ code: dragged.code, groupId: target.groupId });
       }
     }
@@ -261,10 +261,9 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
         const rect = item.getBoundingClientRect();
         if (lastY >= rect.top && lastY <= rect.bottom) {
           const code = item.dataset.code;
-          const rawGroup = item.dataset.groupId ?? "";
-          const groupId = rawGroup === "" ? null : rawGroup;
+          const groupId = item.dataset.groupId;
           const idx = Number(item.dataset.rowIndex);
-          if (code) {
+          if (code && groupId) {
             hit = {
               target: { groupId, before: code },
               index: Number.isFinite(idx) ? idx : null,
@@ -309,7 +308,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
           if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
         } else if ("list" in dropRow(currentList, row, target, "move")) {
           store.dropRow(currentList.id, row, target, "move");
-          if (target.groupId !== null) setCollapsed(target.groupId, false);
+          setCollapsed(target.groupId, false);
         }
       }
       endDrag();
@@ -333,7 +332,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     pointerStart: (e, row) => latest.current.pointerStart(e, row),
   }), []);
 
-  const slotHowFor = (e: React.DragEvent): "move" | "copy" => (dragged?.groupId != null && copyKeyHeld(e) ? "copy" : "move");
+  const slotHowFor = (e: React.DragEvent): "move" | "copy" => (dragged !== null && copyKeyHeld(e) ? "copy" : "move");
 
   const slotOver: NewGroupSlotOver | null =
     slotFull
@@ -394,14 +393,12 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
   const externalHover = activeHover?.mode === "external" ? activeHover : null;
   const hoverVerdict = internalHover === null || dragged === null ? null : dropRow(list, dragged, internalHover.target, internalHover.how);
 
-  const externalAlreadyIn = (groupId: string | null): boolean => {
+  const externalAlreadyIn = (groupId: string): boolean => {
     if (externalPayload === null) return false;
-    return groupId === null
-      ? list.symbols.includes(externalPayload.code)
-      : list.groups.some((g) => g.id === groupId && g.symbols.includes(externalPayload.code));
+    return list.groups.some((g) => g.id === groupId && g.symbols.includes(externalPayload.code));
   };
 
-  const headDrop = (groupId: string | null): HeadDrop => {
+  const headDrop = (groupId: string): HeadDrop => {
     if (externalHover !== null && externalHover.target.groupId === groupId) {
       const already = externalAlreadyIn(groupId);
       return {
@@ -415,7 +412,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     const mine = internalHover !== null && internalHover.target.groupId === groupId && hoverVerdict !== null && dragged?.groupId !== groupId ? internalHover : null;
     const refusal = mine !== null && hoverVerdict !== null && "refusal" in hoverVerdict ? hoverVerdict.refusal : null;
     const refusalText = refusal === null ? null : REFUSAL_NOTE[refusal] ?? null;
-    const accepts = mine !== null && refusal === null && (mine.target.before === null || groupId === null);
+    const accepts = mine !== null && refusal === null && mine.target.before === null;
     return {
       state: refusal !== null ? "refuse" : accepts ? "accept" : "idle",
       note: refusalText === null ? null : { text: refusalText, tone: "danger" },
@@ -429,10 +426,10 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     };
   };
 
-  const isRowDropBefore = (sectionId: string | null, code: SymbolCode): boolean => {
+  const isRowDropBefore = (sectionId: string, code: SymbolCode): boolean => {
     const internalHere = internalHover !== null && internalHover.target.groupId === sectionId && internalHover.target.before === code;
     if (dragged !== null && dragged.groupId === sectionId) return internalHere;
-    const internalJoins = internalHere && sectionId !== null && hoverVerdict !== null && "list" in hoverVerdict;
+    const internalJoins = internalHere && hoverVerdict !== null && "list" in hoverVerdict;
     const externalJoins =
       externalHover !== null
       && externalHover.target.groupId === sectionId
@@ -441,7 +438,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     return internalJoins || externalJoins;
   };
 
-  const sectionDropProps = (groupId: string | null) => ({
+  const sectionDropProps = (groupId: string) => ({
     onDragOver: (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", target: { groupId, before: null }, fromStore: externalFromStore() });
@@ -452,7 +449,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     },
   });
 
-  const columnTailDropProps = (tailKey: string, groupId: string | null, sectionLength: number) => ({
+  const columnTailDropProps = (tailKey: string, groupId: string, sectionLength: number) => ({
     onDragOver: (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", target: { groupId, before: null }, fromStore: externalFromStore(), tailKey });
@@ -501,8 +498,16 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     return false;
   };
 
+  const fallbackGroupId = list.groups[list.groups.length - 1]!.id;
   const areaDropProps = {
-    ...sectionDropProps(null),
+    onDragOver: (e: React.DragEvent) => {
+      if (isExternalSymbolDrag(e)) {
+        hoverExternal(e, { mode: "external", target: { groupId: fallbackGroupId, before: null }, fromStore: externalFromStore(), fromArea: true });
+      }
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (isExternalSymbolDrag(e)) dropExternalSection(e, fallbackGroupId, null);
+    },
     onDragLeave: (e: React.DragEvent) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
         stopAutoScroll();
@@ -531,8 +536,8 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     newGroupSlot,
     headDrop,
     isRowDropBefore,
-    isSectionDropActive: (groupId: string | null) => externalHover !== null && externalHover.target.groupId === groupId && externalHover.tailKey === undefined,
-    isListDropActive: (hasUngroupedSection: boolean) => externalHover !== null && externalHover.target.groupId === null && externalHover.tailKey === undefined && !hasUngroupedSection,
+    isSectionDropActive: (groupId: string) => externalHover !== null && externalHover.target.groupId === groupId && externalHover.tailKey === undefined,
+    isListDropActive: (grouped: boolean) => !grouped && externalHover !== null && externalHover.fromArea === true && externalHover.tailKey === undefined,
     isColumnTailDropActive,
     sectionDropProps,
     columnTailDropProps,
