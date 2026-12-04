@@ -58,7 +58,7 @@ test("접혀 들어온 탭을 넘는 순서 바꾸기는 저장 묶음을 바꾸
 test("다른 묶음에서 접힌 묶음 끝으로 옮긴 탭은 바로 앞 탭의 저장 묶음에 들어간다", () => {
   const four = [...windows, ref("k", "trades")];
   const saved = placed(row(0.35, row(0.5, group("g1", ["c"]), group("g4", ["k"])), inner));
-  const drawn = drawDock(saved, { ...narrow, windows: four }).dock;
+  const drawn = drawDock(saved, { ...narrow, area: { w: 1000, h: 800 }, windows: four }).dock;
   const next = putTab(drawn, windowId("k"), "g2");
   expect(listGroups(next.root).find((node) => node.tabs.includes(windowId("k")))?.tabs.at(-1)).toBe("k");
   expect(carryMove(saved, drawn, next, windowId("k")).root).toEqual(row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b", "w"]), group("g3", ["o", "k"], "k"))));

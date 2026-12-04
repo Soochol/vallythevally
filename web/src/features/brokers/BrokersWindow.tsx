@@ -214,12 +214,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const showEmpty = !replayInProgress && !replayLoading && !showReplayUncollected && !showReplayGap && !failed && day.mode !== "loading" && grid.times.length === 0;
   const showContent = !replayInProgress && !replayLoading && !showReplayUncollected && !showReplayGap && !failed && day.mode !== "loading" && grid.times.length > 0;
 
-  const cycleCards = () => {
-    const index = CARD_OPTIONS.findIndex((option) => option.value === cards);
-    changeCards(CARD_OPTIONS[(index + 1) % CARD_OPTIONS.length]!.value);
-  };
-  const activeCardLabel = CARD_OPTIONS.find((option) => option.value === cards)?.label ?? "복합";
-
   return (
     <div
       className="br"
@@ -235,14 +229,6 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             <span className="br-cards-seg">
               <Segmented label="카드 모양" options={CARD_OPTIONS} value={cards} onChange={changeCards} />
             </span>
-            <button
-              type="button"
-              className="br-card-cycle"
-              title="카드 모양 전환"
-              onClick={cycleCards}
-            >
-              {activeCardLabel}
-            </button>
           </>
         )}
         <span className="br-now">
@@ -282,16 +268,22 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             onCursor={setLocalCursor}
           />
           <div className="br-foot">
-            <span><i className="br-swatch" data-kind="buy" />순매수</span>
-            <span><i className="br-swatch" data-kind="sell" />순매도</span>
+            <span className="br-foot-swatches">
+              <span><i className="br-swatch" data-kind="buy" />순매수</span>
+              <span><i className="br-swatch" data-kind="sell" />순매도</span>
+            </span>
             {top.rest.count > 0 && (
               <>
-                <span className="br-foot-rest" data-testid="broker-rest-summary">
+                <span
+                  className="br-foot-rest"
+                  data-testid="broker-rest-summary"
+                  title={`기타 ${top.rest.count}곳 · 순 ${signedQuantity(top.rest.net)} · 매수 ${top.rest.buyers} · 매도 ${top.rest.sellers}`}
+                >
                   기타 {top.rest.count}곳
                   <b data-tone={signedTone(top.rest.net)}>순 {signedQuantity(top.rest.net)}</b>
                   <span className="br-foot-rest-muted">매수 {top.rest.buyers} · 매도 {top.rest.sellers}</span>
                 </span>
-                <span className="br-foot-rest" data-testid="broker-top-share">
+                <span className="br-foot-rest br-foot-top" data-testid="broker-top-share">
                   상위 {TOP_BROKER_LIMIT} 집중 <b>{formatBrokerShare(topConcentration)}</b>
                 </span>
                 <button

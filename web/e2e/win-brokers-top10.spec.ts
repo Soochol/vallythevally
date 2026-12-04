@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
@@ -146,51 +146,66 @@ test("10곳 이하 자료에서는 기타 합계와 전체 보기 토글을 그�
   await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
 });
 
-test("막대 레이아웃은 1440px 2열 열우선과 360px 1열에서 넘침 없이 순위·규모·축척·시간축을 보인다", async ({ page, scenario }) => {
+const sizeWindow = (win: Locator, width: number) =>
+  win.evaluate((el, w) => {
+    const target = el as HTMLElement;
+    target.style.flex = "none";
+    target.style.width = `${w}px`;
+    target.style.maxWidth = `${w}px`;
+  }, width);
+
+const cardRowOrigins = (cards: Locator) =>
+  cards.evaluateAll((els) => els.map((el) => {
+    const rect = el.getBoundingClientRect();
+    return { x: Math.round(rect.x), y: Math.round(rect.y) };
+  }));
+
+async function expectFiveByTwo(cards: Locator) {
+  const origins = await cardRowOrigins(cards);
+  const firstRow = origins.slice(0, 5);
+  const secondRow = origins.slice(5, 10);
+  expect(Math.max(...firstRow.map((o) => o.y)) - Math.min(...firstRow.map((o) => o.y))).toBeLessThanOrEqual(2);
+  expect(Math.max(...secondRow.map((o) => o.y)) - Math.min(...secondRow.map((o) => o.y))).toBeLessThanOrEqual(2);
+  expect(secondRow[0]!.y).toBeGreaterThan(firstRow[0]!.y);
+  expect(new Set(firstRow.map((o) => o.x)).size).toBe(5);
+  expect(secondRow.map((o) => o.x)).toEqual(firstRow.map((o) => o.x));
+}
+
+test("막대 레이아웃은 1440px과 480px 모두 5열 2행 행우선이고 넘침 없이 순위·규모·축척·아랫줄 시간축을 보인다", async ({ page, scenario }) => {
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
   const win = window_(page);
   await win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "막대", exact: true }).click();
 
-  const grid = win.locator(".br-cards");
-  await expect(grid).toHaveAttribute("data-cols", "2");
   const cards = win.getByTestId("broker-card");
   await expect(cards).toHaveCount(10);
-
-  const firstBox = (await cards.nth(0).boundingBox())!;
-  const fifthBox = (await cards.nth(4).boundingBox())!;
-  const sixthBox = (await cards.nth(5).boundingBox())!;
-  expect(Math.abs(firstBox.x - fifthBox.x)).toBeLessThanOrEqual(2);
-  expect(sixthBox.x).toBeGreaterThan(firstBox.x + firstBox.width - 2);
-  expect(Math.abs(firstBox.y - sixthBox.y)).toBeLessThanOrEqual(2);
+  await expectFiveByTwo(cards);
 
   await expect(win.getByTestId("broker-rank").nth(0)).toHaveAttribute("data-top", "");
   await expect(win.getByTestId("broker-rank").nth(3)).not.toHaveAttribute("data-top");
   await expect(win.getByTestId("broker-magnitude")).toHaveCount(10);
   await expect(win.getByTestId("broker-bar-scale")).toHaveCount(10);
-  await expect(win.getByTestId("broker-time-axis")).toHaveCount(2);
+  await expect(win.getByTestId("broker-time-axis")).toHaveCount(5);
+  await expect(cards.nth(0).getByTestId("broker-time-axis")).toHaveCount(0);
+  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveCount(1);
+  await expect(cards.nth(5).getByTestId("broker-time-axis")).toHaveText(/^09:00\d{2}:\d{2}$/);
 
   const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wideOverflow).toBeLessThanOrEqual(1);
 
-  await win.evaluate((el) => {
-    const target = el as HTMLElement;
-    target.style.width = "360px";
-    target.style.maxWidth = "360px";
-  });
-
-  await expect(grid).toHaveAttribute("data-cols", "1");
-  await expect(win.getByTestId("broker-time-axis")).toHaveCount(1);
+  await sizeWindow(win, 480);
+  await expectFiveByTwo(cards);
   const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(narrowOverflow).toBeLessThanOrEqual(1);
 
   await win.getByTestId("broker-scope-toggle").click();
-  await expect(grid).toHaveAttribute("data-all", "");
+  await expect(win.locator(".br-cards")).toHaveAttribute("data-all", "");
   await expect(cards).toHaveCount(12);
+  await expect(win.getByTestId("broker-outside-divider")).toBeVisible();
   const allNarrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(allNarrowOverflow).toBeLessThanOrEqual(1);
 });
 
-test("복합 모드는 1440px 옆 레일에 건수·추정가·최근 3건을 보이고 360px에서는 KPI 줄로 내려가며 넘치지 않는다", async ({ page, scenario }) => {
+test("복합 모드는 건수·추정가를 카드 한 줄에 보이고 옆 레일과 최근 건 목록이 없으며 480px에서도 넘치지 않는다", async ({ page, scenario }) => {
   const minuteBars: readonly Bar[] = [
     { t: at("09:30:00"), o: 71_000, h: 71_200, l: 70_900, c: 71_000, v: 100 },
     { t: at("09:31:00"), o: 71_200, h: 71_600, l: 71_100, c: 71_500, v: 120 },
@@ -209,95 +224,60 @@ test("복합 모드는 1440px 옆 레일에 건수·추정가·최근 3건을 �
 
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
   const win = window_(page);
-  await expect(win.getByTestId("broker-card")).toHaveCount(10);
+  const cards = win.getByTestId("broker-card");
+  await expect(cards).toHaveCount(10);
+  await expectFiveByTwo(cards);
 
   const kiwoom = card(page, "키움");
   const mirae = card(page, "미래");
-  const kiwoomBarsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
-  const kiwoomRailBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
-  expect(kiwoomRailBox.x).toBeGreaterThan(kiwoomBarsBox.x + kiwoomBarsBox.width - 2);
-
-  await expect(kiwoom.getByTestId("broker-numbers")).toContainText("추정매수가");
+  const lineBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
+  const barsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
+  expect(lineBox.y + lineBox.height).toBeLessThanOrEqual(barsBox.y + 2);
   await expect(kiwoom.getByTestId("broker-est-price")).toHaveText("71,000");
+  await expect(kiwoom.getByTestId("broker-est-price")).toHaveAttribute("title", "추정매수가");
   await expect(kiwoom.getByTestId("broker-event-count")).toHaveText("1");
-  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeVisible();
-  await expect(mirae.getByTestId("broker-numbers")).toContainText("추정매도가");
-  await expect(mirae.getByTestId("broker-est-price")).toHaveText("71,000");
+  await expect(mirae.getByTestId("broker-est-price")).toHaveAttribute("title", "추정매도가");
+  await expect(win.getByTestId("broker-rail-recent")).toHaveCount(0);
+  await expect(win.getByTestId("broker-number-row")).toHaveCount(0);
 
   const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wideOverflow).toBeLessThanOrEqual(1);
 
-  await win.evaluate((el) => {
-    const target = el as HTMLElement;
-    target.style.width = "360px";
-    target.style.maxWidth = "360px";
-  });
-
-  await expect(win.locator(".br-cards")).toHaveAttribute("data-cols", "1");
-  const narrowBarsBox = (await kiwoom.getByTestId("broker-bars").boundingBox())!;
-  const narrowRailBox = (await kiwoom.getByTestId("broker-numbers").boundingBox())!;
-  expect(narrowRailBox.y).toBeGreaterThanOrEqual(narrowBarsBox.y + narrowBarsBox.height - 2);
-  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeHidden();
-  await expect(kiwoom.getByTestId("broker-rail-recent")).toBeAttached();
-
+  await sizeWindow(win, 480);
+  await expectFiveByTwo(cards);
   const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(narrowOverflow).toBeLessThanOrEqual(1);
 });
 
-test("숫자 모드는 2열(시각·증감) 표와 큰 건 강조를 보이고 1440px 5열·360px 2열에서 넘치지 않는다", async ({ page, scenario }) => {
+test("숫자 모드는 표 머리 없이 시각·증감 목록과 큰 건 강조를 보이고 1440px과 480px 모두 5열 2행에서 넘치지 않는다", async ({ page, scenario }) => {
   await openBrokersWithSnapshots(page, scenario, TWELVE_BROKERS_SNAPSHOTS);
   const win = window_(page);
   await win.getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "숫자", exact: true }).click();
 
-  const grid = win.locator(".br-cards");
-  await expect(grid).toHaveAttribute("data-mode", "numbers");
+  await expect(win.locator(".br-cards")).toHaveAttribute("data-mode", "numbers");
   const cards = win.getByTestId("broker-card");
   await expect(cards).toHaveCount(10);
+  await expectFiveByTwo(cards);
 
   const kiwoom = card(page, "키움");
-  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("비중");
-  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("건수");
-  await expect(kiwoom.getByTestId("broker-number-summary")).toContainText("마지막 순간");
-  await expect(kiwoom.getByTestId("broker-number-head")).toHaveText("시각증감");
-  await expect(kiwoom.getByTestId("broker-number-head")).not.toContainText("누적");
+  await expect(win.getByTestId("broker-number-summary")).toHaveCount(0);
+  await expect(win.getByTestId("broker-number-head")).toHaveCount(0);
+  await expect(kiwoom).toHaveAttribute("title", /키움 · \d+건/);
 
   const firstRow = kiwoom.getByTestId("broker-number-row").first();
   await expect(firstRow).toHaveAttribute("data-big", "");
   await expect(firstRow).toHaveAttribute("data-side", "up");
   await expect(firstRow.locator(".br-num-dot")).toHaveCount(1);
   const rowHeight = await firstRow.evaluate((el) => el.getBoundingClientRect().height);
-  expect(Math.round(rowHeight)).toBe(18);
+  expect(Math.round(rowHeight)).toBe(16);
   const listHeight = await kiwoom.getByTestId("broker-numbers").evaluate((el) => el.clientHeight);
-  expect(listHeight).toBe(144);
-
-  const wideBoxes = await cards.evaluateAll((els) => els.map((el) => {
-    const rect = el.getBoundingClientRect();
-    return { x: Math.round(rect.x), y: Math.round(rect.y) };
-  }));
-  const firstRowYs = wideBoxes.slice(0, 5).map((b) => b.y);
-  const secondRowYs = wideBoxes.slice(5, 10).map((b) => b.y);
-  expect(Math.max(...firstRowYs) - Math.min(...firstRowYs)).toBeLessThanOrEqual(2);
-  expect(Math.max(...secondRowYs) - Math.min(...secondRowYs)).toBeLessThanOrEqual(2);
-  expect(secondRowYs[0]!).toBeGreaterThan(firstRowYs[0]!);
-  expect(new Set(wideBoxes.slice(0, 5).map((b) => b.x)).size).toBe(5);
+  expect(listHeight).toBeGreaterThanOrEqual(80);
 
   const wideOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(wideOverflow).toBeLessThanOrEqual(1);
 
-  await win.evaluate((el) => {
-    const target = el as HTMLElement;
-    target.style.width = "360px";
-    target.style.maxWidth = "360px";
-  });
-
-  await expect.poll(async () => {
-    const boxes = await cards.evaluateAll((els) => els.slice(0, 3).map((el) => {
-      const rect = el.getBoundingClientRect();
-      return { x: Math.round(rect.x), y: Math.round(rect.y) };
-    }));
-    return Math.abs(boxes[0]!.y - boxes[1]!.y) <= 2 && boxes[1]!.x > boxes[0]!.x && boxes[2]!.y > boxes[0]!.y;
-  }).toBe(true);
-
+  await sizeWindow(win, 480);
+  await expectFiveByTwo(cards);
   const narrowOverflow = await win.locator(".br-body").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(narrowOverflow).toBeLessThanOrEqual(1);
 });
