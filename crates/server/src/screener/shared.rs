@@ -7,11 +7,14 @@ use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, Venue, Volume};
 use tokio::sync::OnceCell;
 
 use super::Observation;
+use super::engine;
 use super::live::{DataVersion, rows_fingerprint};
+use super::memory::Edition;
+use super::store::RefetchRequest;
 use super::summary::{CollectionBasis, CollectionId, MissingSummary, StockSummary, SummaryBatch};
 use crate::api::{ApiErrorReason, Broker, Condition, Screen, ScreenerResult, ScreenerRow};
 use crate::http::ApiFailure;
-use crate::kiwoom::wire::{KrxSummary, KrxSummaryValues, MillionWon, WireError};
+use crate::kiwoom::wire::{KrxDayQuote, KrxSummary, KrxSummaryValues, MillionWon, WireError};
 use crate::shared_data::{Loaded, MinuteBook, QuoteCellBook, SharedData, SnapshotBody, SnapshotRow};
 
 pub(super) const MAX_RESULT_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -325,10 +328,10 @@ impl SharedQuotes {
     }
 }
 
-fn batch_of(snapshot: &Snapshot, codes: impl Iterator<Item = StockCode>, basis: CollectionBasis, target: KstDate) -> SummaryBatch {
-    let received_at = KstTime::from_unix(snapshot.id.as_of);
-    let mut rows: HashMap<&str, Option<&SnapshotRow>> = HashMap::with_capacity(snapshot.loaded.body.stocks.len());
-    for row in &snapshot.loaded.body.stocks {
+fn batch_of_loaded(loaded: &Loaded<SnapshotBody>, codes: impl Iterator<Item = StockCode>, basis: CollectionBasis, target: KstDate) -> SummaryBatch {
+    let received_at = KstTime::from_unix(loaded.header.as_of);
+    let mut rows: HashMap<&str, Option<&SnapshotRow>> = HashMap::with_capacity(loaded.body.stocks.len());
+    for row in &loaded.body.stocks {
         rows.entry(row.code.as_str()).and_modify(|only| *only = None).or_insert(Some(row));
     }
     let stocks = codes
@@ -342,6 +345,48 @@ fn batch_of(snapshot: &Snapshot, codes: impl Iterator<Item = StockCode>, basis: 
         })
         .collect();
     SummaryBatch { id: CollectionId::next(), basis, target, broker: Broker::Kiwoom, venue: Venue::Krx, started_at: received_at, completed_at: received_at, stocks }
+}
+
+fn batch_of(snapshot: &Snapshot, codes: impl Iterator<Item = StockCode>, basis: CollectionBasis, target: KstDate) -> SummaryBatch {
+    batch_of_loaded(&snapshot.loaded, codes, basis, target)
+}
+
+pub fn detect_snapshot_adjustments(edition: &Edition, loaded: &Loaded<SnapshotBody>, target: KstDate) -> Vec<RefetchRequest> {
+    let basis = CollectionBasis { generation: edition.generation(), update_epoch: 0 };
+    let codes = edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code);
+    let batch = batch_of_loaded(loaded, codes, basis, target);
+    engine::adjustments(edition, &batch)
+}
+
+pub fn detect_snapshot_resolved_mismatches(edition: &Edition, loaded: &Loaded<SnapshotBody>, target: KstDate) -> Vec<StockCode> {
+    let basis = CollectionBasis { generation: edition.generation(), update_epoch: 0 };
+    let codes = edition.stocks.iter().filter(|stock| stock.delisted_on.is_none()).map(|stock| stock.code);
+    let batch = batch_of_loaded(loaded, codes, basis, target);
+    engine::resolved_mismatches(edition, &batch)
+}
+
+pub fn snapshot_row_to_day_quote(row: &SnapshotRow) -> Option<KrxDayQuote> {
+    let code = StockCode::parse(&row.code).ok()?;
+    let day = KstDate::parse_yyyymmdd(&row.day)?;
+    let price = |won: u64| won.checked_mul(100).and_then(Price::from_centi);
+    let close = price(row.current_won)?;
+    let base = price(row.base_won)?;
+    let volume = Volume(row.volume);
+    let ohlcv = if volume.0 == 0 {
+        Ohlcv::try_new(close, close, close, close, volume).ok()?
+    } else {
+        let open = price(row.open_won)?;
+        let high = price(row.high_won)?;
+        let low = price(row.low_won)?;
+        match Ohlcv::try_new(open, high, low, close, volume) {
+            Ok(ohlcv) => ohlcv,
+            Err(error) => {
+                tracing::warn!(code = %row.code, day = %row.day, %error, "스냅샷 행의 시고저종이 맞지 않아 고가·저가를 넓혔습니다");
+                Ohlcv::try_new(open, high.max(open).max(close), low.min(open).min(close), close, volume).ok()?
+            }
+        }
+    };
+    Some(KrxDayQuote { code, day, ohlcv, traded: MillionWon(row.traded_million_won), base })
 }
 
 fn summary_of(row: &SnapshotRow) -> Result<KrxSummary, WireError> {

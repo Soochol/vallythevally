@@ -748,6 +748,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 배정표에서 `keys: ["pool"]`인 공용 자료 일은 데몬이 07:55에 `assign` 명령으로 넘기고, 자식이 그 일을 `Market::Pool`로 돌린다([공용 자료](collector-shared-data.md#키-배정표)). 다시 띄운 자식에도 그날 배정을 다시 보낸다. 자식은 1분마다 `job_stats`를 보내고 데몬은 그것을 로그에 남긴다(실패한 일은 경고).
 - 풀은 `Background` 요청을 공용 몫으로 보고 전체 동시 칸(차선 수 × 8)의 15%(올림)를 보장한다. 몫 안의 공용 요청은 차선 한도를 넘어 받고 `ScreenBulk`로 올려 보내며, 몫을 넘는 공용 요청은 실패하지 않고 앞의 공용 요청이 끝나기를 기다린다. 공용 요청은 차선의 화면 칸 수와 따로 세므로, 열린 차선이 하나만 남아도 그 차선의 화면 칸 8개는 그대로 화면 요청이 쓴다. 토큰을 잃거나 닫힌 차선의 연속조회는 공용 몫이 차 있어도 기다리지 않고 바로 `LaneLost`다. 공용 일이 없으면 화면 요청이 모든 칸을 쓴다. 차선별 화면 예약 2칸은 그대로다.
 - 데몬은 조회 풀 자식에 `--socket <상태 소켓 폴더>/query.sock`을 준다. 자식은 차선을 받으면 `shared_reads::Reads`를 풀 기반 시세 공급원(`PooledSource`, 개요는 `KiwoomOverview`)으로 만들어 그 소켓(권한 600, 잠금 파일, 남은 소켓 정리는 상태 소켓과 같다)에서 공용 읽기와 같은 HTTP 경로(`/api/bars`, `/api/bars/jump`, `/api/symbols/{code}/fundamentals`·`day-summary`·`order-book`·`trades` 등)를 답한다. 수집 파일 우선 읽기(L0)와 `BarService`(L1)는 공용 읽기의 것을 그대로 쓴다. 같은 시리즈를 키움이 답하는 동안 동시에 묻는 요청은 키움 조회 한 번을 같이 쓰고, 최신 쪽을 받은 뒤 3초 안에 다시 묻는 요청은 메모리로 답한다(`BarService::reusing_latest_for`, 공용 읽기의 `ReadsConfig.latest_reuse`). 키움 테마도 풀(`ThemePages`)로 답한다. 소켓은 첫 차선을 받아 공용 폴더를 한 번 읽은 뒤에 열고, 차선이 바뀌면 소켓은 그대로 두고 새 풀로 만든 읽기로 안쪽 라우터만 바꾼다(이때 봉 캐시는 새로 쌓는다). 소켓을 열지 못하면 자식은 그 이유를 남기고 끝나 데몬이 다시 띄운다. 자식이 끝나면 소켓 파일을 지운다.
+- 같은 `query.sock`은 스크리너 프로세스(`collector screener run`) 전용 내부 경로 두 개도 함께 받는다. `GET /internal/screener/daily`는 `ka10081` 일봉 한 쪽을 차선(`lane`) 고정과 `Priority::Background` 공유 몫으로 돌려주고, `POST /internal/screener/day-quotes`는 최대 100종목의 `ka10095` 당일 시세(기준가·거래일 포함)를 돌려준다. 두 경로는 `shared_reads::QUERY_PATHS`에 넣지 않으므로 `tikk-api`로 열리지 않는다.
 - 시험: `src/query.rs`의 단위 시험이 합성 토큰 파일로 차선 보고와 새 토큰 파일 따라가기를, `src/supervise/query.rs`가 가짜 띄우개로 `lanes` 전달·재시작·하트비트 잃음을, `tests/supervise_day.rs`가 데몬이 장 밖에도 조회 풀을 띄우고 예비 키를 빼며 상태 응답에 차선을 싣는 것을 확인한다.
 
 ## 감독 데몬
@@ -857,6 +858,56 @@ collector financials start|pause|resume [--state <폴더>]
 
 인증 중단, 호출 한도 중단, 저장 실패로 바뀌면 `--telegram` 설정으로 텔레그램에 한 번 보낸다. 같은 상태가 이어지는 동안 다시 보내지 않는다. 설정 파일이 없으면 보내지 않는다.
 
+## 스크리너 프로세스
+
+`collector screener`는 스크리너 일봉 저장소(`screener.duckdb`)를 갱신하고 읽기 전용 사본(`screener-copy.duckdb`)을 내보내는 별도 프로세스다. 감독 데몬의 자식이 아니고 자체 키움·한투 키를 두지 않는다. 종목 목록과 마감 시세는 공용 자료 폴더에서 읽고, 일봉 이력·달력·누락 시세는 감독 데몬의 조회 풀(`query.sock`)로 받는다. `vally-server`(사본 모드)와 `tikk-api`는 사본만 읽기 전용으로 연다([ADR 0075](adr/0075-screener-store-is-updated-by-the-collector-and-servers-only-read-the-copy.md)).
+
+### 명령
+
+```sh
+collector screener run --db <파일> --copy <사본 파일> --data <수집 데이터 폴더> [--state <폴더>] [--telegram <파일>]
+collector screener status [--json] [--state <폴더>]
+collector screener start [--full] [--state <폴더>]
+collector screener cancel|pause|resume [--state <폴더>]
+```
+
+- `run`은 스크리너 저장소(`--db`)를 읽기·쓰기로 열어 스케줄과 수정주가 감시 루프를 돌고, 갱신·재조회·`daily_micro` 적재 뒤 사본(`--copy`)을 원자적으로 내보낸다. 유닛은 [`vally-screener.service`](../deploy/systemd/vally-screener.service)다.
+- `--state`의 기본은 감독 데몬과 같다. `$XDG_STATE_HOME/vallythevally/collector`이고, `XDG_STATE_HOME`이 없으면 `~/.local/state/vallythevally/collector`다. 조회 풀 소켓은 `<state>/query.sock`에서 찾는다.
+- `--telegram`의 기본은 데몬과 같은 `~/.config/vally/telegram`이다.
+- 통합 시험은 `python3 scripts/dev.py cargo test -p collector --test screener_daemon`이다. 임시 공용 자료와 합성 키움을 단 조회 풀 자식으로 `collector screener run`의 사본 생성, `shared-reads` 재열기, 중복 실행 종료 코드 2를 확인한다.
+
+### 파일
+
+| 파일 | 뜻 |
+|---|---|
+| `--db` | 스크리너 운영 저장소(`screener.duckdb`). `collector screener run`만 읽기·쓰기로 연다 |
+| `<--db>.writer.lock` | 쓰는 쪽 잠금. 아래 "잠금" |
+| `--copy` | 읽는 쪽 사본(`screener-copy.duckdb`). `staging`에 `COPY FROM DATABASE`로 쓴 뒤 `rename`으로 원자 교체한다 |
+| `screener-copy.status.json` | `--copy` 옆에 원자적으로 쓰는 상태 파일. 단계 전이와 30초 심장박동을 기록해 읽는 쪽 UI에 `writer` 상태를 전한다 |
+| `<--data>/shared` | 공용 자료 폴더. `symbols`(종목 목록), `snapshot-krx`(마감 판 최근 시세·장중 수정주가 감시), `daily_micro`(일일 미시 parquet 적재)를 읽는다 |
+| `<state>/query.sock` | 감독 데몬 `--query-pool` 소켓. 꺼져 있거나 닿지 않으면 데몬은 시작하되 `feed_unavailable` 상태로 대기한다 |
+| `<state>/screener.sock` | 상태와 조작 소켓. 권한 600 |
+
+### 잠금
+
+`run`은 시작할 때 `<DB 경로>.writer.lock`을 배타 잠금으로 쥔다. 못 쥐면 종료 코드 2(`RestartPreventExitStatus=2`)로 끝난다. 이어서 DuckDB를 읽기·쓰기로 열어 파일 잠금을 이중 방어로 둔다. `vally-server`는 `VALLY_SCREENER_MODE=writer`(기본)일 때 첫 갱신 시작에 같은 잠금을 쥐고, `VALLY_SCREENER_MODE=copy`일 때는 운영 저장소를 열지 않는다.
+
+### 스케줄과 수정주가 감시
+
+- 시작 시 `fill_lost_listing`과 `update_if_behind`를 확인한다. `PartOf=vally-collector.service`로 마감 뒤 `collector-restart`가 데몬을 다시 띄워도 목표일 비교와 재조회 큐가 멱등하므로 이어서 끝낸다.
+- 관측일에 공용 `snapshot-krx`의 그날 마감 판(`closing: true`)이 보이면 즉시 `Normal` 갱신을 시작한다.
+- 매일 07:50(07:45 종목 목록 갱신 뒤)에 한 번 더 확인한다.
+- 공용 `daily_micro` 판 지문이 바뀌면 적재하고 사본을 내보낸다.
+- 장중 `snapshot-krx` 판이 바뀔 때마다 기준가 30% 규칙으로 수정주가를 대조해 걸린 종목을 `require_refetch`하고 `RefetchOnly`를 돌린다. 기존 한도(회당 20종목, 60초 쿨다운, 하루 3회 백오프)를 그대로 따른다.
+
+### 상태와 조작
+
+`status`, `start [--full]`, `cancel`, `pause`, `resume`은 `<state>/screener.sock`으로 `run`에 묻는다. `status --json`은 `state`(`idle`·`updating{phase,done,total,full,origin}`·`failed{error}`·`paused`·`feed_unavailable`), `lastDay`, `needDay`, `refetch{pending,full}`, `lastExport{at,bytes,millis}`, `nextCheckAt`, `copyPath`, `heartbeatAt`을 돌려준다. 프로세스가 꺼져 있으면 안내 문구와 0이 아닌 종료 코드로 끝난다.
+
+### 경보
+
+갱신 실패(인증·한도·저장), 관측일 21:00 목표일 미달, 사본 내보내기 실패, 조회 풀 10분 이상 단절로 상태가 바뀔 때 `--telegram` 설정으로 텔레그램에 한 번 보낸다. 비정상 종료는 유닛 `ExecStopPost`가 `vally-collector-alert-telegram`으로 알린다.
+
 ## 운영
 
 감독 데몬 `collector supervise`를 systemd 사용자 서비스로 올려 날마다 돌리는 절차다. systemd 사용자 서비스는 데몬 하나뿐이고 자식(`collect`, `finalize`)은 데몬이 띄운다. 유닛 파일은 [`deploy/systemd/`](../deploy/systemd/)에 있다.
@@ -867,6 +918,7 @@ collector financials start|pause|resume [--state <폴더>]
 | [`vally-collector-alert.service`](../deploy/systemd/vally-collector-alert.service) | 데몬이 뜻하지 않게 끝나면 `OnFailure=`와 `ExecStopPost=`가 부른다. journal에 `crit` 줄 하나를 남기고, 텔레그램 설정 파일이 있으면 텔레그램으로도 보낸다 |
 | [`vally-collector-alert-telegram`](../deploy/systemd/vally-collector-alert-telegram) | 경보 유닛이 부르는 `curl` 스크립트. 봇 토큰을 파일에서 읽어 명령줄과 로그에 남기지 않는다 |
 | [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
+| [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
 
 - 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 아직 정하지 않았다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md) "아직 정하지 않은 것").
 - `OnFailure=`만으로는 한 번 죽고 다시 뜬 경우를 알릴 수 없다. systemd는 `Restart=`로 다시 뜨는 동안 유닛을 failed로 보지 않고 재시작 한도를 넘긴 뒤에야 `OnFailure=`를 부른다. 그래서 `ExecStopPost=`가 비정상 종료마다 같은 경보 유닛을 부른다. 한도를 넘기면 두 경로가 모두 불러 경보 줄이 두 번 나올 수 있다.

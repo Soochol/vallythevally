@@ -15,6 +15,7 @@ pub mod query;
 pub mod quotes;
 pub mod raw_read;
 pub mod raw_write;
+pub mod screener;
 pub mod serve;
 pub mod shared;
 pub mod supervise;

@@ -1,24 +1,22 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
-use domain::{Feed, IndexCode, KstDate, Period, Price, SeriesKey, StockCode, Venue};
+use domain::{IndexCode, KstDate, Price, StockCode};
 use futures::{StreamExt, TryFutureExt, TryStreamExt, stream};
 
-use super::{Calendar, CalendarUse, Screener};
-use super::store::{DayBar, Listed, RefetchRequest, RefetchResolution, RefetchTarget, Store, Tail, Write, base_moved_centi};
+use super::Screener;
+use super::feed::{CalendarUse, DailyCursor, DailyPage, MAX_HISTORY_PAGES, ScreenerFeed, calendar_last_before, calendar_target};
+use super::store::{DayBar, Listed, RefetchRequest, RefetchResolution, RefetchTarget, Store, StoreError, Tail, Write, base_moved_centi};
 use crate::api::UpdatePhase;
 use crate::bars::BarError;
-use crate::kiwoom::api::{DailyChart, IndexDailyChart, StockQuotes};
-use crate::kiwoom::error::{Failure, Surface};
-use crate::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
-use crate::kiwoom::wire::{KrxDayQuote, index_closes, parse_krx_daily, parse_krx_quotes};
+use crate::clock::Clock;
+use crate::kiwoom::api::StockQuotes;
 
 const IN_FLIGHT: usize = 2;
-const MAX_HISTORY_PAGES: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum UpdateKind {
+pub enum UpdateKind {
     Normal,
     Full,
     RefetchOnly,
@@ -28,11 +26,6 @@ pub(super) enum UpdateKind {
 enum Catchup {
     FirstPage { stored_through: Option<KstDate> },
     WholeHistory,
-}
-
-struct DailyPage {
-    bars: Vec<DayBar>,
-    next: Option<ContKey>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,63 +55,89 @@ fn stopped_on(code: StockCode, e: &BarError) {
     tracing::error!(code = code.as_str(), reason = %e, "이 종목의 일봉을 받다가 업데이트를 멈춥니다");
 }
 
-impl Screener {
-    pub async fn fill_lost_listing(self: &Arc<Self>) {
-        let outcome = self.refill_listing().await;
-        self.warm_memory();
-        match outcome {
-            Ok(Listed::Present) => {}
-            Ok(Listed::Filled) => tracing::info!("스크리너 저장소에 일봉은 있는데 종목 목록이 비어 있어, 서버가 받은 종목 목록으로 채웠습니다"),
-            Ok(Listed::Lost) => tracing::warn!("서버가 받은 종목 목록이 비어 스크리너 종목 목록을 채우지 못했습니다. 비지 않은 목록을 받을 때까지 실행을 막습니다"),
-            Err(e) => tracing::warn!(error = %e, "스크리너 종목 목록을 채우지 못했습니다. 실행이나 업데이트 때 다시 채웁니다"),
-        }
+async fn with_store<T: Send + 'static>(store: &Arc<Store>, f: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static) -> Result<T, StoreError> {
+    let store = store.clone();
+    tokio::task::spawn_blocking(move || f(&store)).await.map_err(|e| StoreError(format!("저장소 작업이 끝나지 못했습니다: {e}")))?
+}
+
+pub async fn refill_listing_from_feed(store: &Arc<Store>, feed: &dyn ScreenerFeed) -> Result<Listed, BarError> {
+    if !with_store(store, Store::listing_lost).await? {
+        return Ok(Listed::Present);
+    }
+    let listing = feed.listing().await?;
+    Ok(with_store(store, move |s| s.fill_lost_listing(&listing)).await?)
+}
+
+pub struct UpdateRunner<'a> {
+    store: &'a Arc<Store>,
+    clock: &'a Clock,
+    feed: &'a dyn ScreenerFeed,
+    report: &'a (dyn Fn(UpdatePhase, usize, usize) + Send + Sync),
+}
+
+impl<'a> UpdateRunner<'a> {
+    pub fn new(
+        store: &'a Arc<Store>,
+        clock: &'a Clock,
+        feed: &'a dyn ScreenerFeed,
+        report: &'a (dyn Fn(UpdatePhase, usize, usize) + Send + Sync),
+    ) -> Self {
+        Self { store, clock, feed, report }
     }
 
-    pub(super) async fn update(&self, id: u64, kind: UpdateKind) -> Result<(), BarError> {
+    async fn with_store<T: Send + 'static>(&self, f: impl FnOnce(&Store) -> Result<T, StoreError> + Send + 'static) -> Result<T, StoreError> {
+        with_store(self.store, f).await
+    }
+
+    fn report(&self, phase: UpdatePhase, done: usize, total: usize) {
+        (self.report)(phase, done, total);
+    }
+
+    pub async fn run(&self, kind: UpdateKind) -> Result<(), BarError> {
         let full = kind == UpdateKind::Full;
         tracing::info!(?kind, "스크리너 업데이트를 시작합니다");
         if kind == UpdateKind::RefetchOnly {
             let summary = self.with_store(Store::summary).await?;
-            let calendar = self.calendar(CalendarUse::Status).await?;
-            let target = calendar.target(self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
+            let days = self.feed.calendar(CalendarUse::Status).await?;
+            let target = calendar_target(&days, self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
             let bar_ceiling = summary.last_day.map_or(target, |last| last.min(target));
             let empty = HashSet::new();
-            let _ = self.refetch(id, bar_ceiling, &empty, false, true).await?;
+            let _ = self.refetch(bar_ceiling, &empty, false, true).await?;
             return Ok(());
         }
-        self.report(id, UpdatePhase::Symbols, 0, 1);
-        let directory = self.symbols.ready(&self.kiwoom.rest()?).await?;
-        if directory.screener_listing().is_empty() {
+        self.report(UpdatePhase::Symbols, 0, 1);
+        let listing = self.feed.listing().await?;
+        if listing.is_empty() {
             tracing::warn!("서버가 받아 둔 종목 목록이 비어 있어, 스크리너 종목 목록을 바꾸지 않고 업데이트를 멈춥니다");
             return Err(BarError::ListNotReady);
         }
-        tracing::info!(count = directory.screener_listing().len(), "서버가 받아 둔 종목 목록으로 스크리너 종목 목록을 바꿉니다");
-        self.with_store(move |s| s.replace_listing(directory.screener_listing())).await?;
-        self.report(id, UpdatePhase::Symbols, 1, 1);
+        tracing::info!(count = listing.len(), "서버가 받아 둔 종목 목록으로 스크리너 종목 목록을 바꿉니다");
+        self.with_store(move |s| s.replace_listing(&listing)).await?;
+        self.report(UpdatePhase::Symbols, 1, 1);
         if full {
             self.with_store(Store::mark_refetch).await?;
         }
-        let calendar = self.calendar(CalendarUse::Update).await?;
-        let target = calendar.target(self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
-        self.store_calendar(&calendar, target).await?;
-        let mut unavailable = self.recent(id, target, calendar.last_before(target)).await?;
-        let handled = self.refetch(id, target, &unavailable, true, false).await?;
+        let days = self.feed.calendar(CalendarUse::Update).await?;
+        let target = calendar_target(&days, self.clock.now()).ok_or_else(|| BarError::Internal("코스피 일봉에 관측일이 없어 목표 관측일을 정할 수 없습니다".into()))?;
+        self.store_calendar(&days, target).await?;
+        let mut unavailable = self.recent(target, calendar_last_before(&days, target)).await?;
+        let handled = self.refetch(target, &unavailable, true, false).await?;
         unavailable.extend(handled);
-        let backfilled = self.backfill(id, target, &unavailable).await;
+        let backfilled = self.backfill(target, &unavailable).await;
         self.store_indexes(target).await;
         backfilled
     }
 
-    async fn store_calendar(&self, recent: &Calendar, target: KstDate) -> Result<(), BarError> {
+    async fn store_calendar(&self, recent_days: &[KstDate], target: KstDate) -> Result<(), BarError> {
         let stored_through = self.with_store(Store::calendar_last_day).await?;
         if stored_through.is_some_and(|last| last >= target) {
             return Ok(());
         }
-        let recent_reaches_stored = stored_through.is_some_and(|last| recent.days.first().is_some_and(|first| *first <= last));
+        let recent_reaches_stored = stored_through.is_some_and(|last| recent_days.first().is_some_and(|first| *first <= last));
         let mut days = if recent_reaches_stored {
-            recent.days.clone()
+            recent_days.to_vec()
         } else {
-            let mut closes = self.kospi_days_back_to(stored_through).await?;
+            let mut closes = self.feed.index_closes_back_to(IndexCode::KOSPI, stored_through).await?;
             closes.retain(|(day, _)| *day <= target);
             let days = closes.iter().map(|(day, _)| *day).collect();
             let name = IndexCode::KOSPI.as_str().to_string();
@@ -147,20 +166,7 @@ impl Screener {
         if stored.is_some_and(|last| last >= target) {
             return Ok(());
         }
-        let key = SeriesKey { feed: Feed::Index(code), period: Period::Day };
-        let base = self.clock.now().kst_date();
-        let mut closes = Vec::new();
-        let mut cont = None;
-        for _ in 0..MAX_HISTORY_PAGES {
-            let page = self.bars.source().chart_page(key, base, cont, Priority::Background, MergeScope::default()).await?;
-            let reaches_stored = stored.is_some_and(|last| page.bars.first().is_some_and(|bar| bar.bucket.start().kst_date() <= last));
-            let exhausted = page.bars.is_empty();
-            closes.extend(page.bars.iter().map(|bar| (bar.bucket.start().kst_date(), bar.ohlcv.close().centi())));
-            cont = page.next;
-            if reaches_stored || exhausted || cont.is_none() {
-                break;
-            }
-        }
+        let mut closes = self.feed.index_closes_back_to(code, stored).await?;
         closes.retain(|(day, _)| *day <= target && stored.is_none_or(|last| *day > last));
         closes.sort_by_key(|(day, _)| *day);
         closes.dedup_by_key(|(day, _)| *day);
@@ -168,61 +174,17 @@ impl Screener {
         Ok(self.with_store(move |s| s.write_index_days(&name, &closes)).await?)
     }
 
-    async fn kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<(KstDate, u64)>, BarError> {
-        if self.kiwoom.kis_receiving_instead().is_none() {
-            return self.kiwoom_kospi_days_back_to(stored_through).await;
-        }
-        let key = SeriesKey { feed: Feed::Index(IndexCode::KOSPI), period: Period::Day };
-        let base = self.clock.now().kst_date();
-        let mut pages = Vec::new();
-        let mut cont = None;
-        for _ in 0..MAX_HISTORY_PAGES {
-            let page = self.bars.source().chart_page(key, base, cont, Priority::Background, MergeScope::default()).await?;
-            let days: Vec<(KstDate, u64)> = page.bars.iter().map(|bar| (bar.bucket.start().kst_date(), bar.ohlcv.close().centi())).collect();
-            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|(oldest, _)| *oldest <= last));
-            pages.push(days);
-            cont = page.next;
-            if reaches_stored || cont.is_none() {
-                let mut days: Vec<(KstDate, u64)> = pages.into_iter().rev().flatten().collect();
-                days.dedup_by_key(|(day, _)| *day);
-                return Ok(days);
-            }
-        }
-        Err(BarError::Internal(format!("코스피 일봉이 {MAX_HISTORY_PAGES}페이지를 넘어 관측일 달력 받기를 멈췄습니다")))
-    }
-
-    async fn kiwoom_kospi_days_back_to(&self, stored_through: Option<KstDate>) -> Result<Vec<(KstDate, u64)>, BarError> {
-        let req = IndexDailyChart::new(IndexCode::KOSPI, self.clock.now().kst_date());
-        let mut pages = Vec::new();
-        let mut cont = None;
-        for _ in 0..MAX_HISTORY_PAGES {
-            let page = self.kiwoom.rest()?.call(&req, cont.as_ref(), Priority::Background, MergeScope::default()).await?;
-            let days = index_closes(page.body).map_err(|e| BarError::Internal(format!("코스피 일봉 응답을 읽지 못했습니다: {e}")))?;
-            let reaches_stored = stored_through.is_some_and(|last| days.first().is_some_and(|(oldest, _)| *oldest <= last));
-            pages.push(days);
-            cont = page.next;
-            if reaches_stored || cont.is_none() {
-                let mut days: Vec<(KstDate, u64)> = pages.into_iter().rev().flatten().collect();
-                days.dedup_by_key(|(day, _)| *day);
-                return Ok(days);
-            }
-        }
-        Err(BarError::Internal(format!("코스피 일봉이 {MAX_HISTORY_PAGES}페이지를 넘어 관측일 달력 받기를 멈췄습니다")))
-    }
-
-    async fn recent(&self, id: u64, target: KstDate, day_before_target: Option<KstDate>) -> Result<HashSet<StockCode>, BarError> {
+    async fn recent(&self, target: KstDate, day_before_target: Option<KstDate>) -> Result<HashSet<StockCode>, BarError> {
         let tails = self.with_store(Store::tails).await?;
         let unfilled: Vec<Tail> = tails.into_iter().filter(|t| t.listed_on.is_none_or(|listed| listed <= target) && t.last.is_none_or(|(day, _)| day < target)).collect();
         let total = unfilled.len();
         let (mut done, mut skipped) = (0, 0);
         let mut catchups = Vec::new();
         let mut unavailable = HashSet::new();
-        self.report(id, UpdatePhase::Recent, done, total);
+        self.report(UpdatePhase::Recent, done, total);
         for chunk in unfilled.chunks(StockQuotes::MAX) {
             let codes: Vec<StockCode> = chunk.iter().map(|t| t.code).collect();
-            let req = StockQuotes::new(&codes, Venue::Krx).expect("chunks는 1~MAX개다");
-            let page = self.kiwoom.rest()?.call(&req, None, Priority::Background, MergeScope::default()).await?;
-            let quotes: HashMap<StockCode, KrxDayQuote> = parse_krx_quotes(page.body).into_iter().map(|q| (q.code, q)).collect();
+            let quotes = self.feed.day_quotes(&codes, target).await?;
             let waiting = catchups.len();
             let mut writes = Vec::new();
             for &Tail { code, last, .. } in chunk {
@@ -252,7 +214,7 @@ impl Screener {
             }
             done += chunk.len() - (catchups.len() - waiting);
             self.with_store(move |s| s.write(&writes)).await?;
-            self.report(id, UpdatePhase::Recent, done, total);
+            self.report(UpdatePhase::Recent, done, total);
         }
         let mut written = stream::iter(catchups).map(|(code, how)| self.catch_up(code, how, target).inspect_err(move |e| stopped_on(code, e)).map_ok(move |write| (code, write))).buffered(IN_FLIGHT);
         while let Some((code, write)) = written.try_next().await? {
@@ -277,7 +239,7 @@ impl Screener {
                 }
             }
             done += 1;
-            self.report(id, UpdatePhase::Recent, done, total);
+            self.report(UpdatePhase::Recent, done, total);
         }
         self.with_store(move |s| s.set_last_day(target)).await?;
         tracing::info!(%target, filled = total - skipped, unconfirmed = skipped, "최근 채우기를 마쳤습니다");
@@ -286,7 +248,6 @@ impl Screener {
 
     async fn refetch(
         &self,
-        id: u64,
         target: KstDate,
         unavailable: &HashSet<StockCode>,
         include_mismatches: bool,
@@ -298,7 +259,7 @@ impl Screener {
         if total == 0 && !report_if_empty {
             return Ok(HashSet::new());
         }
-        self.report(id, UpdatePhase::Refetch, 0, total);
+        self.report(UpdatePhase::Refetch, 0, total);
         let mut handled = HashSet::new();
         let mut fetched = stream::iter(queue)
             .map(|item| {
@@ -328,16 +289,16 @@ impl Screener {
                 }
             }
             done += 1;
-            self.report(id, UpdatePhase::Refetch, done, total);
+            self.report(UpdatePhase::Refetch, done, total);
         }
         Ok(handled)
     }
 
-    async fn backfill(&self, id: u64, target: KstDate, unavailable: &HashSet<StockCode>) -> Result<(), BarError> {
+    async fn backfill(&self, target: KstDate, unavailable: &HashSet<StockCode>) -> Result<(), BarError> {
         let mut queue = self.with_store(move |s| s.backfill_queue(target)).await?;
         queue.retain(|code| !unavailable.contains(code));
         let total = queue.len();
-        self.report(id, UpdatePhase::Backfill, 0, total);
+        self.report(UpdatePhase::Backfill, 0, total);
         let mut written = stream::iter(queue).map(|code| self.catch_up(code, Catchup::WholeHistory, target).inspect_err(move |e| stopped_on(code, e)).map_ok(move |write| (code, write))).buffered(IN_FLIGHT);
         let mut done = 0;
         while let Some((code, write)) = written.try_next().await? {
@@ -349,7 +310,7 @@ impl Screener {
                 }
             }
             done += 1;
-            self.report(id, UpdatePhase::Backfill, done, total);
+            self.report(UpdatePhase::Backfill, done, total);
         }
         Ok(self.with_store(Store::end_full_refetch).await?)
     }
@@ -358,8 +319,8 @@ impl Screener {
         let Catchup::FirstPage { stored_through } = how else {
             return Ok(self.whole_history(code, target).await?.map(|bars| Write::Replace { code, bars }));
         };
-        let req = DailyChart::new(code, Venue::Krx, self.clock.now().kst_date());
-        let Some(page) = self.daily_page(code, &req, None, target).await?.filter(|p| !p.bars.is_empty()) else {
+        let base = self.clock.now().kst_date();
+        let Some(page) = self.daily_page(code, base, None, target).await?.filter(|p| !p.bars.is_empty()) else {
             return Ok(Err(Skip::NoDailyBars));
         };
         let reached_origin = page.next.is_none();
@@ -383,16 +344,16 @@ impl Screener {
     }
 
     async fn whole_history(&self, code: StockCode, target: KstDate) -> Result<Result<Vec<DayBar>, Skip>, BarError> {
-        let req = DailyChart::new(code, Venue::Krx, self.clock.now().kst_date());
+        let base = self.clock.now().kst_date();
         let mut pages = Vec::new();
-        let mut cont = None;
+        let mut cursor = None;
         for _ in 0..MAX_HISTORY_PAGES {
-            let Some(page) = self.daily_page(code, &req, cont.as_ref(), target).await? else {
+            let Some(page) = self.daily_page(code, base, cursor.as_ref(), target).await? else {
                 return Ok(Err(Skip::NoDailyBars));
             };
             pages.push(page.bars);
-            cont = page.next;
-            if cont.is_none() {
+            cursor = page.next;
+            if cursor.is_none() {
                 let mut bars: Vec<DayBar> = pages.into_iter().rev().flatten().collect();
                 bars.dedup_by_key(|b| b.day);
                 return Ok(Some(bars).filter(|bars| !bars.is_empty()).ok_or(Skip::NoDailyBars));
@@ -401,23 +362,235 @@ impl Screener {
         Ok(Err(Skip::PastPageLimit))
     }
 
-    async fn daily_page(&self, code: StockCode, req: &DailyChart, cont: Option<&ContKey>, target: KstDate) -> Result<Option<DailyPage>, BarError> {
-        let page = match self.kiwoom.rest()?.call(req, cont, Priority::Background, MergeScope::default()).await {
-            Ok(page) => page,
-            Err(e) if unknown_symbol(&e) => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        let Some(daily) = parse_krx_daily(page.body) else {
+    async fn daily_page(&self, code: StockCode, base: KstDate, cursor: Option<&DailyCursor>, target: KstDate) -> Result<Option<DailyPage>, BarError> {
+        let Some(mut page) = self.feed.daily_page(code, base, cursor).await? else {
             return Ok(None);
         };
-        for row in &daily.unreadable {
-            tracing::warn!(code = code.as_str(), dt = %row.dt, reason = %row.reason, "키움 일봉 행을 읽지 못해 그 행만 빼고 받습니다");
-        }
-        let bars = daily.rows.into_iter().map(|r| DayBar { day: r.day, ohlcv: r.ohlcv, traded: r.traded }).filter(|b| b.day <= target).collect();
-        Ok(Some(DailyPage { bars, next: page.next }))
+        page.bars.retain(|b| b.day <= target);
+        Ok(Some(page))
     }
 }
 
-fn unknown_symbol(e: &KiwoomError) -> bool {
-    e.failure().map(Failure::surface) == Some(Surface::UnknownSymbol)
+impl Screener {
+    pub async fn fill_lost_listing(self: &Arc<Self>) {
+        if self.is_copy_mode() || !self.is_configured() {
+            return;
+        }
+        let outcome = self.refill_listing().await;
+        self.warm_memory();
+        match outcome {
+            Ok(Listed::Present) => {}
+            Ok(Listed::Filled) => tracing::info!("스크리너 저장소에 일봉은 있는데 종목 목록이 비어 있어, 서버가 받은 종목 목록으로 채웠습니다"),
+            Ok(Listed::Lost) => tracing::warn!("서버가 받은 종목 목록이 비어 스크리너 종목 목록을 채우지 못했습니다. 비지 않은 목록을 받을 때까지 실행을 막습니다"),
+            Err(e) => tracing::warn!(error = %e, "스크리너 종목 목록을 채우지 못했습니다. 실행이나 업데이트 때 다시 채웁니다"),
+        }
+    }
+
+    pub(super) async fn update(&self, id: u64, kind: UpdateKind) -> Result<(), BarError> {
+        let feed = self.kiwoom_feed();
+        let report = |phase, done, total| self.report(id, phase, done, total);
+        UpdateRunner::new(&self.store, &self.clock, &feed, &report).run(kind).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::num::NonZeroU64;
+    use std::sync::{Arc, Mutex};
+
+    use domain::{IndexCode, KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume};
+    use futures::future::BoxFuture;
+
+    use super::{UpdateKind, UpdateRunner};
+    use crate::api::{Market, UpdatePhase};
+    use crate::bars::BarError;
+    use crate::clock::Clock;
+    use crate::kiwoom::wire::{KrxDayQuote, MillionWon};
+    use crate::market_source::ScreenerListing;
+    use crate::screener::feed::{CalendarUse, DailyCursor, DailyPage, ScreenerFeed};
+    use crate::screener::store::{DayBar, RefetchRequest, Store, Write};
+
+    fn day(y: i32, m: u8, d: u8) -> KstDate {
+        KstDate::new(y, m, d).unwrap()
+    }
+
+    fn stock(code: &str) -> StockCode {
+        StockCode::parse(code).unwrap()
+    }
+
+    fn price(won: u64) -> Price {
+        Price::from_centi(won * 100).unwrap()
+    }
+
+    fn bar(d: KstDate, close: u64) -> DayBar {
+        let p = price(close);
+        DayBar { day: d, ohlcv: Ohlcv::try_new(p, p, p, p, Volume(1_000)).unwrap(), traded: MillionWon(100) }
+    }
+
+    fn listing_row(code: &str, listed_on: KstDate) -> ScreenerListing {
+        ScreenerListing {
+            code: stock(code),
+            name: format!("종목{code}"),
+            listed_on: Some(listed_on),
+            excludable_as: Vec::new(),
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+        }
+    }
+
+    fn quote(code: &str, d: KstDate, close: u64, base: u64) -> KrxDayQuote {
+        let p = price(close);
+        KrxDayQuote { code: stock(code), day: d, ohlcv: Ohlcv::try_new(p, p, p, p, Volume(2_000)).unwrap(), traded: MillionWon(200), base: price(base) }
+    }
+
+    struct DailyCall {
+        code: StockCode,
+        cursor: Option<DailyCursor>,
+    }
+
+    struct FakeFeed {
+        listing: Vec<ScreenerListing>,
+        calendar_days: Vec<KstDate>,
+        index_closes: HashMap<IndexCode, Vec<(KstDate, u64)>>,
+        quotes: HashMap<StockCode, KrxDayQuote>,
+        pages: HashMap<(StockCode, Option<String>), DailyPage>,
+        daily_calls: Mutex<Vec<DailyCall>>,
+        index_calls: Mutex<Vec<(IndexCode, Option<KstDate>)>>,
+    }
+
+    impl ScreenerFeed for FakeFeed {
+        fn listing(&self) -> BoxFuture<'_, Result<Vec<ScreenerListing>, BarError>> {
+            let listing = self.listing.clone();
+            Box::pin(async move { Ok(listing) })
+        }
+
+        fn calendar(&self, _using: CalendarUse) -> BoxFuture<'_, Result<Vec<KstDate>, BarError>> {
+            let days = self.calendar_days.clone();
+            Box::pin(async move { Ok(days) })
+        }
+
+        fn index_closes_back_to(&self, code: IndexCode, stored_through: Option<KstDate>) -> BoxFuture<'_, Result<Vec<(KstDate, u64)>, BarError>> {
+            self.index_calls.lock().unwrap().push((code, stored_through));
+            let closes = self.index_closes.get(&code).cloned().unwrap_or_default();
+            Box::pin(async move { Ok(closes) })
+        }
+
+        fn day_quotes<'a>(&'a self, codes: &'a [StockCode], _target: KstDate) -> BoxFuture<'a, Result<HashMap<StockCode, KrxDayQuote>, BarError>> {
+            let map = codes.iter().filter_map(|c| self.quotes.get(c).map(|q| (*c, *q))).collect();
+            Box::pin(async move { Ok(map) })
+        }
+
+        fn daily_page<'a>(&'a self, code: StockCode, _base: KstDate, cursor: Option<&'a DailyCursor>) -> BoxFuture<'a, Result<Option<DailyPage>, BarError>> {
+            self.daily_calls.lock().unwrap().push(DailyCall { code, cursor: cursor.cloned() });
+            let page = self.pages.get(&(code, cursor.map(|c| c.key.clone()))).cloned();
+            Box::pin(async move { Ok(page) })
+        }
+    }
+
+    #[tokio::test]
+    async fn fake_feed_drives_calendar_recent_refetch_and_backfill_identically() {
+        let d1 = day(2026, 11, 2);
+        let d2 = day(2026, 11, 3);
+        let d3 = day(2026, 11, 4);
+        let d4 = day(2026, 11, 5);
+        let d5 = day(2026, 11, 6);
+        let c_extend = stock("005930");
+        let c_split = stock("000660");
+        let c_backfill = stock("035420");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&tmp.path().join("screener.duckdb")).unwrap());
+        let listing = vec![listing_row("005930", d1), listing_row("000660", d1), listing_row("035420", d1)];
+        store.replace_listing(&listing).unwrap();
+        store.write(&[
+            Write::Extend { code: c_extend, bars: vec![bar(d4, 1_000)], reached_origin: true },
+            Write::Extend { code: c_split, bars: vec![bar(d4, 1_000)], reached_origin: true },
+        ]).unwrap();
+
+        let mut pages = HashMap::new();
+        pages.insert((c_split, None), DailyPage { bars: vec![bar(d4, 500), bar(d5, 510)], next: None });
+        pages.insert((c_backfill, None), DailyPage {
+            bars: vec![bar(d4, 2_000), bar(d5, 2_100)],
+            next: Some(DailyCursor::with_lane("p2", "lane-3")),
+        });
+        pages.insert((c_backfill, Some("p2".into())), DailyPage { bars: vec![bar(d1, 1_700), bar(d2, 1_800), bar(d3, 1_900)], next: None });
+
+        let mut quotes = HashMap::new();
+        quotes.insert(c_extend, quote("005930", d5, 1_050, 1_000));
+        quotes.insert(c_split, quote("000660", d5, 510, 500));
+        quotes.insert(c_backfill, quote("035420", d5, 2_100, 2_000));
+
+        let mut index_closes = HashMap::new();
+        index_closes.insert(IndexCode::KOSPI, vec![(d1, 250_000), (d2, 251_000), (d3, 252_000), (d4, 253_000), (d5, 254_000)]);
+        index_closes.insert(IndexCode::KOSDAQ, vec![(d1, 80_000), (d5, 81_000)]);
+
+        let feed = FakeFeed {
+            listing,
+            calendar_days: vec![d1, d2, d3, d4, d5],
+            index_closes,
+            quotes,
+            pages,
+            daily_calls: Mutex::new(Vec::new()),
+            index_calls: Mutex::new(Vec::new()),
+        };
+
+        let clock = Clock::frozen(KstTime::from_kst_civil(d5, TimeOfDay::hms(20, 30, 0).unwrap()));
+        let phases = Mutex::new(Vec::new());
+        let report = |phase: UpdatePhase, done: usize, total: usize| {
+            phases.lock().unwrap().push((phase, done, total));
+        };
+
+        UpdateRunner::new(&store, &clock, &feed, &report).run(UpdateKind::Normal).await.unwrap();
+
+        assert_eq!(store.summary().unwrap().last_day, Some(d5));
+        assert_eq!(store.summary().unwrap().complete, 3);
+        assert_eq!(store.calendar_last_day().unwrap(), Some(d5));
+        assert_eq!(store.index_last_day("001").unwrap(), Some(d5));
+        assert_eq!(store.index_last_day("101").unwrap(), Some(d5));
+        let extended_d5 = DayBar { day: d5, ohlcv: Ohlcv::try_new(price(1_050), price(1_050), price(1_050), price(1_050), Volume(2_000)).unwrap(), traded: MillionWon(200) };
+        assert_eq!(store.bars_from(c_extend, d4).unwrap(), vec![bar(d4, 1_000), extended_d5]);
+        assert_eq!(store.bars_from(c_split, d4).unwrap(), vec![bar(d4, 500), bar(d5, 510)]);
+        assert_eq!(store.bars_from(c_backfill, d1).unwrap(), vec![bar(d1, 1_700), bar(d2, 1_800), bar(d3, 1_900), bar(d4, 2_000), bar(d5, 2_100)]);
+
+        let calls = feed.daily_calls.lock().unwrap();
+        assert!(!calls.iter().any(|call| call.code == c_extend), "최근 채우기 직접 연장 종목은 daily_page를 부르지 않는다");
+        assert!(calls.iter().any(|call| call.code == c_backfill && call.cursor == Some(DailyCursor::with_lane("p2", "lane-3"))), "이어받기 커서의 lane이 유지된다");
+        let index_calls = feed.index_calls.lock().unwrap();
+        assert_eq!(index_calls.iter().filter(|(code, _)| *code == IndexCode::KOSPI).count(), 1, "코스피 종가는 달력 적재 때 한 번만 받는다");
+        assert_eq!(index_calls.iter().filter(|(code, _)| *code == IndexCode::KOSDAQ).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn fake_feed_refetch_only_replaces_pending_symbol_and_clears_queue() {
+        let d4 = day(2026, 11, 5);
+        let d5 = day(2026, 11, 6);
+        let code = stock("005930");
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&tmp.path().join("screener.duckdb")).unwrap());
+        let listing = vec![listing_row("005930", d4)];
+        store.replace_listing(&listing).unwrap();
+        store.write(&[Write::Extend { code, bars: vec![bar(d4, 1_000)], reached_origin: true }]).unwrap();
+        store.set_last_day(d4).unwrap();
+        store.require_refetch(&[RefetchRequest { code, observed_day: Some(d5), base_centi: Some(50_000) }], None).unwrap();
+
+        let mut pages = HashMap::new();
+        pages.insert((code, None), DailyPage { bars: vec![bar(d4, 500), bar(d5, 510)], next: None });
+        let feed = FakeFeed {
+            listing,
+            calendar_days: vec![d4, d5],
+            index_closes: HashMap::new(),
+            quotes: HashMap::new(),
+            pages,
+            daily_calls: Mutex::new(Vec::new()),
+            index_calls: Mutex::new(Vec::new()),
+        };
+
+        let clock = Clock::frozen(KstTime::from_kst_civil(d5, TimeOfDay::hms(10, 0, 0).unwrap()));
+        let report = |_phase: UpdatePhase, _done: usize, _total: usize| {};
+        UpdateRunner::new(&store, &clock, &feed, &report).run(UpdateKind::RefetchOnly).await.unwrap();
+
+        assert_eq!(store.bars_from(code, d4).unwrap(), vec![bar(d4, 500)]);
+        assert!(store.refetch_summary().unwrap().pending_codes.is_empty());
+    }
 }
