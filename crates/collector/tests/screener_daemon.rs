@@ -305,6 +305,8 @@ async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_write
     assert_eq!(resp.status().as_u16(), 200);
     let body: Value = serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(body["lastDay"].as_str(), Some("2026-11-06"), "{body}");
+    assert_eq!(body["writer"]["state"].as_str(), Some("ready"), "{body}");
+    assert!(body["writer"]["at"].as_i64().is_some(), "{body}");
 
     let _ = stop_tx.send(true);
     assert_eq!(daemon_task.await.unwrap(), ExitCode::SUCCESS);

@@ -791,7 +791,9 @@ impl Screener {
         let now = self.clock.now();
         let today = now.kst_date();
         let refetch_summary = self.with_store(Store::refetch_summary).await?;
-        let (update, auto_retry_at) = {
+        let (update, auto_retry_at) = if self.is_copy_mode() {
+            (None, None)
+        } else {
             let run = self.run();
             let mut guard = self.auto_refetch();
             let update = match &*run {
@@ -820,13 +822,21 @@ impl Screener {
                 summary = self.with_store(Store::summary).await?;
             }
         }
+        let need_day = calendar.as_ref().and_then(|c| c.need_day(now));
+        let writer = if self.is_copy_mode() {
+            let copy_path = self.store.path().to_path_buf();
+            let file = tokio::task::spawn_blocking(move || status_file::read_status_file(&copy_path)).await.ok().flatten();
+            Some(status_file::resolve_writer_status(file.as_ref(), summary.last_day, need_day, now))
+        } else {
+            None
+        };
         let persistent_mismatch_count = refetch_summary.persistent_mismatches.len() as u32;
         let persistent_mismatches = refetch_summary.persistent_mismatches.into_iter().take(PERSISTENT_MISMATCH_LIST_LIMIT).map(mismatch_view).collect();
         let pending_count = refetch_summary.pending_codes.len() as u32;
         let pending_sample = refetch_summary.pending_codes.into_iter().take(REFETCH_SAMPLE_LIMIT).map(|c| SymbolCode(c.as_str().to_owned())).collect();
         Ok(ScreenerStatus {
             last_day: summary.last_day.map(api::KstDate),
-            need_day: calendar.as_ref().and_then(|c| c.need_day(now)).map(api::KstDate),
+            need_day: need_day.map(api::KstDate),
             today_available: calendar.as_ref().and_then(|c| c.target(now)) == Some(today) && summary.last_day < Some(today),
             full_history: FullHistory { done: summary.complete, total: summary.listed },
             unconfirmed: summary.unconfirmed,
@@ -839,6 +849,7 @@ impl Screener {
                 persistent_mismatches,
                 persistent_mismatch_count,
             },
+            writer,
         })
     }
 
