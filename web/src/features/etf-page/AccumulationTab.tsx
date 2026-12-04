@@ -1,6 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type EtfAccumulationWindow, useEtfAccumulation } from "../../api/etf";
-import type { EtfAccumulationContributor } from "../../api/generated/EtfAccumulationContributor";
 import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulationDirection";
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfAccumulationStyle } from "../../api/generated/EtfAccumulationStyle";
@@ -24,6 +23,7 @@ import {
   formatPercent,
   formatRealChange,
   maAlignedCount,
+  netWeightDeltaBps,
   radarSummary,
 } from "./etfModel";
 import {
@@ -35,7 +35,10 @@ import {
   type RadarBrushDomain,
   computeRadarDomain,
   isRowInDomain,
+  rowEdgeCount,
   rowEtfCount,
+  rowMagnitude,
+  rowRadarTone,
 } from "./radarLayout";
 import { type SortState, nextSort, sortRows } from "./tableSort";
 
@@ -204,32 +207,55 @@ function ContributorsSection({
   id,
   row,
   direction,
+  onClose,
   onOpenFund,
   onSendStock,
   onOpenReverse,
 }: {
   id: string;
-  row: EtfAccumulationRow;
+  row: EtfAccumulationRow | null;
   direction: EtfAccumulationDirection;
+  onClose: () => void;
   onOpenFund: (code: string) => void;
   onSendStock: (row: EtfAccumulationRow) => void;
   onOpenReverse: (code: string) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const copy = DIRECTION_COPY[direction];
-  const contributors = row.contributors;
-  const weightOf = (item: EtfAccumulationContributor) =>
-    item.kind === "removed" ? item.beforeWeightBps : item.afterWeightBps;
-  const maxWeight = Math.max(100, ...contributors.map((item) => weightOf(item) ?? 0));
 
   useEffect(() => {
+    if (row === null) return;
     const node = ref.current;
     if (node === null) return;
     const target = node.querySelector<HTMLElement>(".etf-acc-contrib-item") ?? node;
     if (typeof target.scrollIntoView === "function") {
       target.scrollIntoView({ block: "nearest" });
     }
-  }, [row.code]);
+  }, [row?.code]);
+
+  if (row === null) {
+    return (
+      <section className="etf-card etf-acc-detail" data-empty="true" aria-label="참여 ETF 인스펙터">
+        <div className="etf-card-head">
+          <h3>참여 ETF 인스펙터</h3>
+        </div>
+        <p className="etf-acc-insp-empty">
+          버블이나 순위표 행을 고르면 참여 ETF와 비중 변화가 여기에 고정됩니다
+        </p>
+      </section>
+    );
+  }
+
+  const contributors = row.contributors;
+  const count = rowEtfCount(row, direction);
+  const edge = rowEdgeCount(row, direction);
+  const adjustCount = Math.max(0, count - edge);
+  const netDelta = netWeightDeltaBps(contributors);
+  const maxWeight = Math.max(
+    100,
+    ...contributors.map((item) => Math.max(item.beforeWeightBps ?? 0, item.afterWeightBps ?? 0)),
+  );
+  const formatWeight = (bps: number | null) => (bps === null ? "-" : formatPercent(bps));
 
   return (
     <section
@@ -242,9 +268,98 @@ function ContributorsSection({
     >
       <div className="etf-card-head">
         <h3>
-          {row.name} {copy.contribRegionVerb} ETF 목록 · {contributors.length}개
+          {row.name} {copy.contribRegionVerb} ETF · {contributors.length}개
         </h3>
-        <div className="etf-entity-actions">
+        <button type="button" className="btn btn-sm" aria-label="선택 해제" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+      <div className="etf-acc-insp-body">
+        <div className="etf-acc-insp-head">
+          <strong>{row.name}</strong>
+          <span className="etf-row-code">{row.code}</span>
+        </div>
+        <dl className="etf-acc-insp-stats">
+          <div>
+            <dt>{copy.countHeader}</dt>
+            <dd className="etf-num">
+              {count}개
+              <small>
+                {copy.edgeLabel} {edge} · {direction === "buy" ? "늘림" : "줄임"} {adjustCount}
+              </small>
+            </dd>
+          </div>
+          <div>
+            <dt>중앙 실질 증감</dt>
+            <dd className="etf-num" data-direction={direction === "buy" ? "up" : "down"}>
+              {row.medianRealChange === null ? copy.radarNullTick : formatMedianRealChange(row.medianRealChange)}
+            </dd>
+          </div>
+          <div>
+            <dt>비중 순증 합계</dt>
+            <dd className="etf-num" data-direction={netDelta > 0 ? "up" : netDelta < 0 ? "down" : "flat"}>
+              {netDelta >= 0 ? "+" : ""}
+              {(netDelta / 100).toFixed(2)}%p
+              <small>ETF {contributors.length}개</small>
+            </dd>
+          </div>
+          <div>
+            <dt>이평선 20·60·120</dt>
+            <dd>
+              <MaMarks ma={row.ma} />
+            </dd>
+          </div>
+        </dl>
+        <div className="etf-acc-contrib">
+          <ul className="etf-acc-contrib-list">
+            {contributors.map((contributor) => {
+              const badge = CONTRIBUTOR_BADGE[contributor.kind];
+              const weightBps = contributor.kind === "removed" ? contributor.beforeWeightBps : contributor.afterWeightBps;
+              const changeDirection =
+                contributor.kind === "increased" ? "up" : contributor.kind === "decreased" ? "down" : "flat";
+              const barPct = Math.min(100, Math.round(((weightBps ?? 0) / maxWeight) * 100));
+              const beforePct =
+                contributor.beforeWeightBps !== null && contributor.kind !== "removed"
+                  ? Math.min(100, Math.round((contributor.beforeWeightBps / maxWeight) * 100))
+                  : null;
+              return (
+                <li key={contributor.fundCode} className="etf-acc-contrib-item">
+                  <div className="etf-acc-contrib-top">
+                    <button
+                      type="button"
+                      className="etf-acc-fund-link"
+                      data-fund-code={contributor.fundCode}
+                      aria-label={`${contributor.fundName} 구성 보기`}
+                      onClick={() => onOpenFund(contributor.fundCode)}
+                    >
+                      <span className="etf-acc-fund-name">{contributor.fundName}</span>
+                      <span className="etf-row-code">{contributor.fundCode}</span>
+                    </button>
+                    <Badge tone={badge.tone}>{badge.label}</Badge>
+                  </div>
+                  <div className="etf-acc-contrib-meta">
+                    <Badge tone={contributor.style === "active" ? "accent" : "neutral"}>
+                      {contributor.style === "active" ? "액티브" : "패시브"}
+                    </Badge>
+                    <span className="etf-num etf-acc-contrib-change" data-direction={changeDirection}>
+                      {contributor.realChange === null ? "-" : formatRealChange(contributor.realChange)}
+                    </span>
+                    <span className="etf-num etf-acc-contrib-weight">
+                      {formatWeight(contributor.beforeWeightBps)} → {formatWeight(contributor.afterWeightBps)}
+                    </span>
+                  </div>
+                  <div className="etf-acc-contrib-bar" aria-hidden="true">
+                    <i data-direction={direction} style={{ width: `${barPct}%` }} />
+                    {beforePct !== null && (
+                      <u className="etf-acc-contrib-before" style={{ left: `${beforePct}%` }} />
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div className="etf-entity-actions etf-acc-insp-actions">
           <button type="button" className="btn btn-sm" onClick={() => onSendStock(row)}>
             차트로 보내기
           </button>
@@ -252,58 +367,6 @@ function ContributorsSection({
             역추적
           </button>
         </div>
-      </div>
-      <div className="etf-acc-contrib">
-        <ul className="etf-acc-contrib-list">
-          {contributors.map((contributor) => {
-            const badge = CONTRIBUTOR_BADGE[contributor.kind];
-            const weightBps = weightOf(contributor);
-            const changeDirection =
-              contributor.kind === "increased" ? "up" : contributor.kind === "decreased" ? "down" : "flat";
-            const weightLabel =
-              contributor.kind === "removed"
-                ? contributor.beforeWeightBps !== null
-                  ? `이전 ${formatPercent(contributor.beforeWeightBps)}`
-                  : "-"
-                : contributor.afterWeightBps !== null
-                  ? formatPercent(contributor.afterWeightBps)
-                  : "-";
-            return (
-              <li key={contributor.fundCode} className="etf-acc-contrib-item">
-                <div className="etf-acc-contrib-top">
-                  <button
-                    type="button"
-                    className="etf-acc-fund-link"
-                    data-fund-code={contributor.fundCode}
-                    aria-label={`${contributor.fundName} 구성 보기`}
-                    onClick={() => onOpenFund(contributor.fundCode)}
-                  >
-                    <span className="etf-acc-fund-name">{contributor.fundName}</span>
-                    <span className="etf-row-code">{contributor.fundCode}</span>
-                  </button>
-                  <Badge tone={badge.tone}>{badge.label}</Badge>
-                </div>
-                <div className="etf-acc-contrib-meta">
-                  <Badge tone={contributor.style === "active" ? "accent" : "neutral"}>
-                    {contributor.style === "active" ? "액티브" : "패시브"}
-                  </Badge>
-                  <span className="etf-num etf-acc-contrib-change" data-direction={changeDirection}>
-                    {contributor.realChange === null ? "-" : formatRealChange(contributor.realChange)}
-                  </span>
-                  <span className="etf-num etf-acc-contrib-weight">{weightLabel}</span>
-                </div>
-                <div className="etf-acc-contrib-bar" aria-hidden="true">
-                  <i
-                    data-direction={direction}
-                    style={{
-                      width: `${Math.min(100, Math.round(((weightBps ?? 0) / maxWeight) * 100))}%`,
-                    }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
       </div>
     </section>
   );
@@ -313,22 +376,32 @@ function AccumulationRows({
   rows,
   direction,
   expanded,
+  hovered,
+  bubbleCodes,
+  maxCount,
+  maxMagLog,
   contribId,
   sort,
   onSort,
   onSelect,
   onToggle,
+  onHoverChange,
   onSendStock,
   onOpenReverse,
 }: {
   rows: readonly EtfAccumulationRow[];
   direction: EtfAccumulationDirection;
   expanded: string | null;
+  hovered: string | null;
+  bubbleCodes: ReadonlySet<string>;
+  maxCount: number;
+  maxMagLog: number;
   contribId: string;
   sort: SortState | null;
   onSort: (key: string) => void;
   onSelect: (code: string) => void;
   onToggle: (code: string) => void;
+  onHoverChange: (code: string | null) => void;
   onSendStock: (row: EtfAccumulationRow) => void;
   onOpenReverse: (code: string) => void;
 }) {
@@ -415,13 +488,17 @@ function AccumulationRows({
             <SortHeader columnKey="count" label={copy.countHeader} sort={sort} onSort={onSort} numeric />
             <SortHeader columnKey="change" label="중앙 실질 증감" sort={sort} onSort={onSort} numeric />
             <SortHeader columnKey="ma" label="이평선 20·60·120" sort={sort} onSort={onSort} hide="s" className="etf-ma-head" />
-            <th scope="col" className="etf-num">동작</th>
+            <th scope="col" className="etf-num etf-acc-col-act">동작</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody onMouseLeave={() => onHoverChange(null)}>
           {sorted.map((row, index) => {
             const isOpen = expanded === row.code;
+            const isHovered = hovered === row.code;
+            const inRadarBubble = bubbleCodes.has(row.code);
             const isTabStop = isOpen || (expanded === null && index === 0);
+            const count = rowEtfCount(row, direction);
+            const mag = rowMagnitude(row, direction);
             const changeDirection =
               row.medianRealChange === null
                 ? "flat"
@@ -430,6 +507,11 @@ function AccumulationRows({
                   : row.medianRealChange < 0
                     ? "down"
                     : "flat";
+            const countBarPct = Math.min(100, Math.round((count / Math.max(1, maxCount)) * 100));
+            const changeBarPct =
+              mag !== null && maxMagLog > 0
+                ? Math.min(100, Math.round((Math.log1p(9 * mag) / maxMagLog) * 100))
+                : 0;
             return (
               <tr
                 key={row.code}
@@ -439,14 +521,25 @@ function AccumulationRows({
                 }}
                 data-code={row.code}
                 data-expanded={isOpen ? "true" : "false"}
+                data-hovered={isHovered ? "true" : undefined}
                 aria-expanded={isOpen}
                 aria-controls={isOpen ? contribId : undefined}
+                onMouseEnter={() => onHoverChange(row.code)}
                 onClick={() => {
                   if (!isOpen) pendingFocusCodeRef.current = row.code;
                   onToggle(row.code);
                 }}
               >
-                <td className="etf-num etf-rank">{index + 1}</td>
+                <td className="etf-num etf-rank">
+                  {inRadarBubble && (
+                    <i
+                      className="etf-acc-bubble-dot"
+                      data-tone={rowRadarTone(row, direction)}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {index + 1}
+                </td>
                 <td className="etf-acc-stock-td">
                   <span className="etf-acc-stock-cell">
                     <button
@@ -463,7 +556,10 @@ function AccumulationRows({
                   </span>
                 </td>
                 <td className="etf-num">
-                  <span className="etf-acc-count">{rowEtfCount(row, direction)}개</span>
+                  <span className="etf-acc-mini-bar" aria-hidden="true">
+                    <i style={{ width: `${countBarPct}%` }} />
+                  </span>
+                  <span className="etf-acc-count">{count}개</span>
                   {direction === "buy" && row.addedEtfCount > 0 && (
                     <span className="etf-acc-added">신규 {row.addedEtfCount}</span>
                   )}
@@ -472,12 +568,17 @@ function AccumulationRows({
                   )}
                 </td>
                 <td className="etf-num" data-direction={changeDirection}>
-                  {formatMedianRealChange(row.medianRealChange)}
+                  {mag !== null && (
+                    <span className="etf-acc-mini-bar" aria-hidden="true">
+                      <i data-direction={direction === "buy" ? "up" : "down"} style={{ width: `${changeBarPct}%` }} />
+                    </span>
+                  )}
+                  {row.medianRealChange === null ? copy.radarNullTick : formatMedianRealChange(row.medianRealChange)}
                 </td>
                 <td className="etf-ma-cell etf-hide-s">
                   <MaMarks ma={row.ma} />
                 </td>
-                <td className="etf-num">
+                <td className="etf-num etf-acc-col-act">
                   <span className="etf-row-actions">
                     <button
                       type="button"
@@ -518,6 +619,7 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
   const { direction, window: windowOption, scope: style, filters, selected: expanded, order, limit, scale, zoom } = state;
   const [brush, setBrush] = useState<RadarBrushDomain | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const [tableQuery, setTableQuery] = useState("");
   const contribId = useId();
   const send = useSendSymbol();
   const query = useEtfAccumulation(toWindow(windowOption), style, direction);
@@ -539,6 +641,32 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
     () => (isZoomed ? filteredRows.filter((row) => isRowInDomain(row, direction, radarDomain)) : filteredRows),
     [filteredRows, isZoomed, direction, radarDomain],
   );
+  const trimmedTableQuery = tableQuery.trim().toLowerCase();
+  const visibleTableRows = useMemo(() => {
+    if (trimmedTableQuery === "") return zoomedRows;
+    return zoomedRows.filter(
+      (row) => row.name.toLowerCase().includes(trimmedTableQuery) || row.code.toLowerCase().includes(trimmedTableQuery),
+    );
+  }, [zoomedRows, trimmedTableQuery]);
+
+  const bubbleCap = limit === "50" ? 50 : 20;
+  const bubbleCodes = useMemo(
+    () => new Set(zoomedRows.slice(0, bubbleCap).map((row) => row.code)),
+    [zoomedRows, bubbleCap],
+  );
+  const { maxCount, maxMagLog } = useMemo(() => {
+    const allRows = data?.rows ?? [];
+    let hiCount = 4;
+    let hiMag = 0.5;
+    for (const row of allRows) {
+      const c = rowEtfCount(row, direction);
+      if (c > hiCount) hiCount = c;
+      const m = rowMagnitude(row, direction);
+      if (m !== null && m > hiMag) hiMag = m;
+    }
+    return { maxCount: hiCount, maxMagLog: Math.log1p(9 * hiMag) };
+  }, [data, direction]);
+
   const selectedRow = filteredRows.find((row) => row.code === expanded) ?? null;
   const activeExpanded = selectedRow?.code ?? null;
   const hasNonDefault =
@@ -671,58 +799,6 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
             data-empty={filteredRows.length === 0 ? "true" : undefined}
             data-has-detail={selectedRow !== null ? "true" : undefined}
           >
-            <section className="etf-card etf-acc-table" aria-label={copy.tableSectionLabel}>
-              <div className="etf-card-head">
-                <h3>
-                  {copy.tableHeading} ·{" "}
-                  {zoomedRows.length === filteredRows.length
-                    ? `${filteredRows.length}종목`
-                    : `${zoomedRows.length} / ${filteredRows.length}종목`}
-                </h3>
-                {zoomedRows.length > 0 && (
-                  <div className="etf-acc-head-right">
-                    <MaLegend />
-                    <span className="etf-table-hint etf-acc-hint">↑↓로 고르면 아래에 ETF 목록</span>
-                  </div>
-                )}
-              </div>
-              {filteredRows.length === 0 ? (
-                <Notice title="선택한 조건에 맞는 종목이 없습니다" wide={false}>
-                  다른 필터를 선택해 보세요
-                </Notice>
-              ) : zoomedRows.length === 0 ? (
-                <Notice title="선택한 구간에 맞는 종목이 없습니다" wide={false}>
-                  <button type="button" className="btn btn-sm" onClick={resetZoom}>
-                    구간 리셋
-                  </button>
-                </Notice>
-              ) : (
-                <AccumulationRows
-                  rows={zoomedRows}
-                  direction={direction}
-                  expanded={activeExpanded}
-                  contribId={contribId}
-                  sort={order}
-                  onSort={(key) => onChange({ ...state, order: nextSort(order, key) })}
-                  onSelect={(code) => {
-                    if (activeExpanded !== code) onChange({ ...state, selected: code });
-                  }}
-                  onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
-                  onSendStock={(row) => send({ code: row.code, name: row.name })}
-                  onOpenReverse={onOpenReverse}
-                />
-              )}
-            </section>
-            {selectedRow !== null && (
-              <ContributorsSection
-                id={contribId}
-                row={selectedRow}
-                direction={direction}
-                onOpenFund={onOpenFund}
-                onSendStock={(row) => send({ code: row.code, name: row.name })}
-                onOpenReverse={onOpenReverse}
-              />
-            )}
             {filteredRows.length > 0 && (
               <ConvictionRadar
                 rows={filteredRows}
@@ -753,6 +829,80 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
                 onResetZoom={resetZoom}
                 onHoverChange={setHoveredCode}
                 onSelect={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
+              />
+            )}
+            <section className="etf-card etf-acc-table" aria-label={copy.tableSectionLabel}>
+              <div className="etf-card-head">
+                <h3>
+                  {copy.tableHeading} ·{" "}
+                  {visibleTableRows.length === filteredRows.length
+                    ? `${filteredRows.length}종목`
+                    : `${visibleTableRows.length} / ${filteredRows.length}종목`}
+                </h3>
+                {filteredRows.length > 0 && (
+                  <div className="etf-acc-head-right">
+                    <input
+                      type="search"
+                      className="etf-inline-search etf-acc-search"
+                      aria-label="순위표 검색"
+                      placeholder="종목명·코드 검색"
+                      value={tableQuery}
+                      onChange={(event) => setTableQuery(event.target.value)}
+                    />
+                    <MaLegend />
+                  </div>
+                )}
+              </div>
+              {filteredRows.length === 0 ? (
+                <Notice title="선택한 조건에 맞는 종목이 없습니다" wide={false}>
+                  다른 필터를 선택해 보세요
+                </Notice>
+              ) : visibleTableRows.length === 0 ? (
+                <Notice title="조건에 맞는 종목이 없습니다" wide={false}>
+                  <div className="etf-entity-actions">
+                    {trimmedTableQuery !== "" && (
+                      <button type="button" className="btn btn-sm" onClick={() => setTableQuery("")}>
+                        검색 지우기
+                      </button>
+                    )}
+                    {isZoomed && (
+                      <button type="button" className="btn btn-sm" onClick={resetZoom}>
+                        구간 리셋
+                      </button>
+                    )}
+                  </div>
+                </Notice>
+              ) : (
+                <AccumulationRows
+                  rows={visibleTableRows}
+                  direction={direction}
+                  expanded={activeExpanded}
+                  hovered={hoveredCode}
+                  bubbleCodes={bubbleCodes}
+                  maxCount={maxCount}
+                  maxMagLog={maxMagLog}
+                  contribId={contribId}
+                  sort={order}
+                  onSort={(key) => onChange({ ...state, order: nextSort(order, key) })}
+                  onSelect={(code) => {
+                    if (activeExpanded !== code) onChange({ ...state, selected: code });
+                  }}
+                  onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
+                  onHoverChange={setHoveredCode}
+                  onSendStock={(row) => send({ code: row.code, name: row.name })}
+                  onOpenReverse={onOpenReverse}
+                />
+              )}
+            </section>
+            {filteredRows.length > 0 && (
+              <ContributorsSection
+                id={contribId}
+                row={selectedRow}
+                direction={direction}
+                onClose={() => onChange({ ...state, selected: null })}
+                onOpenFund={onOpenFund}
+                onSendStock={(row) => send({ code: row.code, name: row.name })}
+                onOpenReverse={onOpenReverse}
               />
             )}
           </div>

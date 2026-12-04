@@ -588,3 +588,62 @@ test("레이더 주소 상태(n·sc·z·sel)로 열면 버튼이 눌려 있고 �
   expect(screen.getByRole("table", { name: "동시 매집 종목 표" }).querySelector('tr[data-code="000660"]')?.getAttribute("aria-expanded")).toBe("true");
   client.clear();
 });
+
+test("인스펙터 4칸 통계·전→후 비중 막대·순위표 검색·행 호버↔버블 강조가 동작한다", async () => {
+  const multiBuy: EtfAccumulation = {
+    ...ACCUMULATION,
+    rows: [
+      {
+        code: "000660",
+        name: "SK하이닉스",
+        buyingEtfCount: 4,
+        addedEtfCount: 1,
+        increasedEtfCount: 3,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.25,
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        contributors: [
+          { fundCode: "444200", fundName: "KODEX AI반도체", style: "active", kind: "increased", realChange: 0.25, beforeWeightBps: 2000, afterWeightBps: 2500 },
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "added", realChange: null, beforeWeightBps: null, afterWeightBps: 180 },
+        ],
+      },
+      {
+        code: "005930",
+        name: "삼성전자",
+        buyingEtfCount: 2,
+        addedEtfCount: 0,
+        increasedEtfCount: 2,
+        sellingEtfCount: 0,
+        removedEtfCount: 0,
+        decreasedEtfCount: 0,
+        medianRealChange: 0.08,
+        ma: { ma20: "above", ma60: "below", ma120: "below" },
+        contributors: [
+          { fundCode: "091160", fundName: "KODEX 반도체", style: "passive", kind: "increased", realChange: 0.08, beforeWeightBps: 1200, afterWeightBps: 1300 },
+        ],
+      },
+    ],
+  };
+
+  const { client } = renderEtf("/etf?sel=000660", { accumulation: multiBuy });
+  const inspector = await screen.findByRole("region", { name: "SK하이닉스 매집 ETF 목록" });
+  expect(inspector.textContent).toContain("+6.80%p");
+  expect(inspector.textContent).toContain("20.00% → 25.00%");
+  expect(inspector.textContent).toContain("- → 1.80%");
+  expect(inspector.querySelector(".etf-acc-contrib-before")).toBeTruthy();
+
+  const table = screen.getByRole("table", { name: "동시 매집 종목 표" });
+  const samsungRow = table.querySelector('tr[data-code="005930"]')!;
+  fireEvent.mouseEnter(samsungRow);
+  const radarRegion = screen.getByRole("region", { name: "컨빅션 버블 레이더" });
+  expect(radarRegion.querySelector('[data-bubble-code="005930"]')?.getAttribute("data-hovered")).toBe("true");
+
+  const searchBox = screen.getByRole("searchbox", { name: "순위표 검색" });
+  fireEvent.change(searchBox, { target: { value: "삼성" } });
+  expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+  expect(table.querySelector('tr[data-code="005930"]')).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "동시 매집 순위 · 1 / 2종목" })).toBeTruthy();
+  client.clear();
+});

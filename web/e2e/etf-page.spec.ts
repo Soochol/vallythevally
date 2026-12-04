@@ -205,6 +205,85 @@ const syntheticSellAccumulation = (rowCount: number): EtfAccumulation => {
   };
 };
 
+const syntheticBuyAccumulation236 = (): EtfAccumulation => {
+  const counts = [
+    14, 12, 11, 10, 9, 9, 8, 8, 7, 7, 6, 6, 6, 5, 5,
+    ...Array<number>(12).fill(4),
+    ...Array<number>(18).fill(3),
+    ...Array<number>(45).fill(2),
+    ...Array<number>(146).fill(1),
+  ];
+  const sampleFunds = [
+    { fundCode: "444200", fundName: "SOL AI반도체소부장액티브" },
+    { fundCode: "091160", fundName: "KODEX 반도체" },
+    { fundCode: "426030", fundName: "TIME 코스피액티브" },
+    { fundCode: "385720", fundName: "KoAct 바이오헬스케어액티브" },
+  ];
+  const rows: EtfAccumulation["rows"] = counts.map((count, index) => {
+    const isNull = index === 18 || (count <= 2 && index % 11 === 0);
+    const mag =
+      index === 2
+        ? 0.95
+        : count === 1 && index % 47 === 0
+          ? 1.45
+          : index < 15
+            ? 0.08 + ((index * 7) % 10) * 0.035
+            : 0.015 + ((index * 13) % 25) * 0.01;
+    const edge = isNull ? count : count > 1 && index % 3 === 0 ? 1 : 0;
+    const contributors = Array.from({ length: Math.min(count, sampleFunds.length) }, (_, idx) => {
+      const fund = sampleFunds[idx]!;
+      if (idx < edge) {
+        return {
+          fundCode: fund.fundCode,
+          fundName: fund.fundName,
+          style: "active" as const,
+          kind: "added" as const,
+          realChange: null,
+          beforeWeightBps: null,
+          afterWeightBps: 120 + idx * 45,
+        };
+      }
+      const before = 160 + idx * 60;
+      return {
+        fundCode: fund.fundCode,
+        fundName: fund.fundName,
+        style: "active" as const,
+        kind: "increased" as const,
+        realChange: mag,
+        beforeWeightBps: before,
+        afterWeightBps: Math.round(before * (1 + mag)),
+      };
+    });
+    return {
+      code: String(100000 + ((index * 3571 + 13) % 899999)).padStart(6, "0"),
+      name: `매집종목${String(index + 1).padStart(3, "0")}`,
+      buyingEtfCount: count,
+      addedEtfCount: edge,
+      increasedEtfCount: count - edge,
+      sellingEtfCount: 0,
+      removedEtfCount: 0,
+      decreasedEtfCount: 0,
+      medianRealChange: isNull ? null : mag,
+      ma: {
+        ma20: index % 2 === 0 ? "above" : "below",
+        ma60: index % 3 === 0 ? "above" : "below",
+        ma120: index % 4 === 0 ? "above" : "below",
+      },
+      contributors,
+    };
+  });
+  return {
+    window: 5,
+    style: "active",
+    direction: "buy",
+    fromDate: "2026-11-11",
+    toDate: "2026-11-18",
+    collectedDays: 6,
+    maAsOf: "2026-11-18",
+    rows,
+  };
+};
+
 test.describe("1440×900", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -692,6 +771,119 @@ test.describe("1440×900", () => {
   });
 });
 
+test.describe("1280×900 컨빅션 레이더 v2", () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test("236행 합성 응답에서 콘솔 오류 0·가로 넘침 0·버블 20 이하·라벨 8 이하·라벨 겹침 0이고 버블↔행 연동과 드래그 확대·더블클릭 복귀가 동작한다", async ({ page, scenario }) => {
+    const errors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("pageerror", (err) => errors.push(err.message));
+
+    const data236 = syntheticBuyAccumulation236();
+    scenario.reply("/api/etf/accumulation", { body: data236 });
+    await page.goto("/etf");
+
+    const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
+    await expect(radarSection).toBeVisible();
+    const bubbles = radarSection.locator(".etf-radar-bubble");
+    await expect(bubbles).toHaveCount(20);
+
+    const labels = radarSection.locator(".etf-radar-label");
+    const labelBoxes = await labels.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const b = node.getBoundingClientRect();
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+      }),
+    );
+    expect(labelBoxes.length).toBeGreaterThan(0);
+    expect(labelBoxes.length).toBeLessThanOrEqual(8);
+    for (let i = 0; i < labelBoxes.length; i += 1) {
+      for (let j = i + 1; j < labelBoxes.length; j += 1) {
+        const a = labelBoxes[i]!;
+        const b = labelBoxes[j]!;
+        const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        expect(overlap).toBe(false);
+      }
+    }
+
+    const docOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(docOverflow).toBeLessThanOrEqual(1);
+
+    const targetBubble = bubbles.first();
+    const targetCode = (await targetBubble.getAttribute("data-bubble-code"))!;
+    const targetRowData = data236.rows.find((row) => row.code === targetCode)!;
+    const bubbleCenter = await targetBubble.locator(".etf-radar-circle").evaluate((node) => {
+      const b = node.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    await page.mouse.click(bubbleCenter.x, bubbleCenter.y);
+
+    const inspector = page.getByRole("region", { name: `${targetRowData.name} 매집 ETF 목록` });
+    await expect(inspector).toBeVisible();
+    const scroller = page.getByRole("region", { name: "동시 매집 순위 236종목" });
+    const selectedTr = scroller.locator(`tr[data-code="${targetCode}"]`);
+    await expect(selectedTr).toHaveAttribute("aria-expanded", "true");
+    const [scBox, trBox] = await Promise.all([scroller.boundingBox(), selectedTr.boundingBox()]);
+    expect(trBox!.y).toBeGreaterThanOrEqual(scBox!.y - 1);
+    expect(trBox!.y + trBox!.height).toBeLessThanOrEqual(scBox!.y + scBox!.height + 1);
+
+    const secondBubbleCode = (await bubbles.nth(1).getAttribute("data-bubble-code"))!;
+    await scroller.locator(`tr[data-code="${secondBubbleCode}"]`).hover();
+    await expect(radarSection.locator(`[data-bubble-code="${secondBubbleCode}"]`)).toHaveAttribute("data-hovered", "true");
+
+    const overlay = radarSection.getByTestId("etf-radar-overlay");
+    const ovBox = (await overlay.boundingBox())!;
+    await page.mouse.move(ovBox.x + ovBox.width * 0.45, ovBox.y + ovBox.height * 0.15);
+    await page.mouse.down();
+    await page.mouse.move(ovBox.x + ovBox.width * 0.85, ovBox.y + ovBox.height * 0.55, { steps: 6 });
+    await page.mouse.up();
+
+    await expect(radarSection.getByRole("button", { name: "직접 확대 ✕" })).toBeVisible();
+    const zoomedCount = await page.getByRole("table", { name: "동시 매집 종목 표" }).locator("tbody tr").count();
+    expect(zoomedCount).toBeLessThan(236);
+
+    await page.mouse.dblclick(ovBox.x + ovBox.width * 0.5, ovBox.y + ovBox.height * 0.5);
+    await expect(page.getByRole("table", { name: "동시 매집 종목 표" }).locator("tbody tr")).toHaveCount(236);
+    expect(errors).toEqual([]);
+  });
+
+  test("다크·라이트 테마에서 레이더 라벨과 눈금 글자가 대비 4.5:1 이상이고 11px 이상이다", async ({ page, scenario }) => {
+    scenario.reply("/api/etf/accumulation", { body: syntheticBuyAccumulation236() });
+    await page.goto("/etf");
+    for (const [theme, expectedMode] of [
+      ["editorial-dark", "dark"],
+      ["editorial-light", "light"],
+    ] as const) {
+      await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
+      await page.goto("/etf");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", expectedMode);
+      const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
+      await expect(radarSection.locator(".etf-radar-label").first()).toBeVisible();
+
+      const stageBg = await radarSection.locator(".etf-radar-stage").evaluate((node) => getComputedStyle(node).backgroundColor);
+      const textMetrics = await radarSection.locator(".etf-radar-label, .etf-radar-tick").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const style = getComputedStyle(node);
+          return {
+            ink: style.fill,
+            fontSize: parseFloat(style.fontSize),
+          };
+        }),
+      );
+      expect(textMetrics.length).toBeGreaterThan(0);
+      for (const item of textMetrics) expect(item.fontSize).toBeGreaterThanOrEqual(11);
+      const ratios = await contrastOf(
+        page,
+        textMetrics.map((item) => ({ ink: item.ink, fill: stageBg, opacity: "1" })),
+        stageBg,
+      );
+      for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -745,27 +937,56 @@ test.describe("390px", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("390px 동시 매집에서 표 → ETF 목록 → 레이더 순서로 배치되고 표 높이가 50dvh 이하이며 동작 버튼이 44px 이상이다", async ({ page, scenario }) => {
+  test("390px 동시 매집에서 레이더 → 선택 종목 → 표 순서로 배치되고 236행 가로 넘침 0·라벨 겹침 0·표 높이 50dvh 이하·동작 버튼 44px 이상이다", async ({ page, scenario }) => {
+    const errors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("pageerror", (err) => errors.push(err.message));
+
     scenario.reply("/api/etf/accumulation", { body: syntheticSellAccumulation(20) });
     await page.goto("/etf?tab=accumulation&dir=sell&sel=003230");
 
     const tableSection = page.getByRole("region", { name: "동시 매도 종목" });
     const detailSection = page.getByRole("region", { name: "삼양식품 매도 ETF 목록" });
     const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
-    await expect(tableSection).toBeVisible();
-    await expect(detailSection).toBeVisible();
     await expect(radarSection).toBeVisible();
+    await expect(detailSection).toBeVisible();
+    await expect(tableSection).toBeVisible();
 
-    const [tableBox, detailBox, radarBox, scrollerBox, actionBox] = await Promise.all([
-      tableSection.boundingBox(),
-      detailSection.boundingBox(),
+    const [radarBox, detailBox, tableBox, scrollerBox, actionBox] = await Promise.all([
       radarSection.boundingBox(),
+      detailSection.boundingBox(),
+      tableSection.boundingBox(),
       page.getByRole("region", { name: "동시 매도 순위 20종목" }).boundingBox(),
       tableSection.locator(".etf-row-actions .btn").first().boundingBox(),
     ]);
-    expect(tableBox!.y).toBeLessThan(detailBox!.y);
-    expect(detailBox!.y).toBeLessThan(radarBox!.y);
+    expect(radarBox!.y).toBeLessThan(detailBox!.y);
+    expect(detailBox!.y).toBeLessThan(tableBox!.y);
     expect(scrollerBox!.height).toBeLessThanOrEqual(844 * 0.5 + 1);
     expect(actionBox!.height).toBeGreaterThanOrEqual(43.5);
+    await expectNoHorizontalScroll(page);
+
+    scenario.reply("/api/etf/accumulation", { body: syntheticBuyAccumulation236() });
+    await page.goto("/etf?tab=accumulation");
+    const radar236 = page.getByRole("region", { name: "컨빅션 버블 레이더" });
+    await expect(radar236.locator(".etf-radar-bubble")).toHaveCount(20);
+    const labelBoxes = await radar236.locator(".etf-radar-label").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const b = node.getBoundingClientRect();
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+      }),
+    );
+    expect(labelBoxes.length).toBeLessThanOrEqual(8);
+    for (let i = 0; i < labelBoxes.length; i += 1) {
+      for (let j = i + 1; j < labelBoxes.length; j += 1) {
+        const a = labelBoxes[i]!;
+        const b = labelBoxes[j]!;
+        const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        expect(overlap).toBe(false);
+      }
+    }
+    await expectNoHorizontalScroll(page);
+    expect(errors).toEqual([]);
   });
 });
