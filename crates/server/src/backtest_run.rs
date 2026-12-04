@@ -341,8 +341,49 @@ impl BacktestService {
     }
 
     #[cfg(test)]
-    fn lane(&self, owner: &str) -> Arc<crate::compute_gate::Lane> {
+    pub(crate) fn lane(&self, owner: &str) -> Arc<crate::compute_gate::Lane> {
         self.lanes.lane(owner)
+    }
+
+    async fn run_cached<V, F>(&self, cache: &LruCache<Key, Arc<V>>, job: CachedJob<'_>, compute: F) -> Result<(Arc<V>, bool), ApiFailure>
+    where
+        V: Send + Sync + 'static,
+        F: FnOnce(Option<Arc<CachedRun>>, &(dyn Fn() -> Option<Stop> + Sync)) -> Result<(V, Option<CachedRun>), ApiFailure> + Send + 'static,
+    {
+        if let Some(cached) = cache.get(&job.key) {
+            if job.cancel_on_hit {
+                self.lanes.cancel_if_present(job.owner);
+            }
+            return Ok((cached, true));
+        }
+        let ticket = self.lanes.enter(job.owner);
+        let _turn = ticket.wait_turn().await;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
+        if let Some(cached) = cache.get(&job.key) {
+            return Ok((cached, true));
+        }
+        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{} 실행 자리를 얻지 못했습니다", job.label)))?;
+        if ticket.is_cancelled() {
+            return Err(stopped(Stop::Cancelled, self.time_limit));
+        }
+        let deadline = Instant::now() + self.time_limit;
+        let flag = ticket.cancel_flag().clone();
+        let recent = self.recent.get(&job.key);
+        let outcome = tokio::task::spawn_blocking(move || {
+            let should_stop = || if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None };
+            compute(recent, &should_stop)
+        })
+        .await
+        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("{} 작업이 끝나지 못했습니다: {e}", job.label)))?;
+        let (value, fresh_run) = outcome?;
+        if let Some(run) = fresh_run {
+            self.recent.insert(job.key, Arc::new(run));
+        }
+        let value = Arc::new(value);
+        cache.insert(job.key, value.clone());
+        Ok((value, false))
     }
 
     pub async fn run(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<BacktestResponse, ApiFailure> {
@@ -351,123 +392,61 @@ impl BacktestService {
             Err(diagnostics) => return Ok(BacktestResponse::Invalid { diagnostics: diagnostics.iter().map(diagnostic).collect() }),
         };
         let source = source_of(&program);
-        let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
-        let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
-        refuse_minute(&strategy)?;
-        let key = (fingerprint(&strategy), edition.generation());
-        if let Some(result) = self.cache.get(&key) {
-            self.lanes.cancel_if_present(owner);
-            return Ok(BacktestResponse::Done { result, cached: true, source });
-        }
-        let ticket = self.lanes.enter(owner);
-        let _turn = ticket.wait_turn().await;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        if let Some(result) = self.cache.get(&key) {
-            return Ok(BacktestResponse::Done { result, cached: true, source });
-        }
-        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "백테스트 실행 자리를 얻지 못했습니다"))?;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        let deadline = Instant::now() + self.time_limit;
-        let flag = ticket.cancel_flag().clone();
-        let outcome = tokio::task::spawn_blocking(move || compute_with_cache(&edition, &strategy, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None }))
-            .await
-            .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 작업이 끝나지 못했습니다: {e}")))?;
-        let (result, cached_run) = outcome.map_err(|stop| stopped(stop, self.time_limit))?;
-        let result = Arc::new(result);
-        self.cache.insert(key, result.clone());
-        self.recent.insert(key, Arc::new(cached_run));
-        Ok(BacktestResponse::Done { result, cached: false, source })
+        let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
+        let limit = self.time_limit;
+        let (result, cached) = self
+            .run_cached(&self.cache, CachedJob { key, owner, cancel_on_hit: true, label: "백테스트" }, move |_, stop| {
+                compute_with_cache(&edition, &strategy, stop).map(|(r, c)| (r, Some(c))).map_err(|stop| stopped(stop, limit))
+            })
+            .await?;
+        Ok(BacktestResponse::Done { result, cached, source })
     }
 
     pub async fn verdict(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<Arc<verdict::BacktestVerdict>, ApiFailure> {
-        let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
-        let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
-        let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
-        refuse_minute(&strategy)?;
-        let key = (fingerprint(&strategy), edition.generation());
-        if let Some(cached) = self.verdicts.get(&key) {
-            return Ok(cached);
-        }
-        let ticket = self.lanes.enter(owner);
-        let _turn = ticket.wait_turn().await;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        if let Some(cached) = self.verdicts.get(&key) {
-            return Ok(cached);
-        }
-        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "백테스트 판정 실행 자리를 얻지 못했습니다"))?;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        let deadline = Instant::now() + self.time_limit;
-        let flag = ticket.cancel_flag().clone();
-        let recent = self.recent.get(&key);
-        let outcome = tokio::task::spawn_blocking(move || {
-            verdict::compute(&edition, &strategy, recent.as_deref(), &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })
-        })
-        .await
-        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("백테스트 판정 작업이 끝나지 못했습니다: {e}")))?;
-        let (computed, fresh_run) = match outcome {
-            Ok(pair) => pair,
-            Err(verdict::VerdictError::Stopped(stop)) => return Err(stopped(stop, self.time_limit)),
-            Err(verdict::VerdictError::Unsplittable) => return Err(ApiFailure::bad_request("표본 안·밖 구간을 나눌 수 없습니다. `holdout(...)` 기준일이나 기간을 확인하세요")),
-        };
-        if let Some(run) = fresh_run {
-            self.recent.insert(key, Arc::new(run));
-        }
-        let computed = Arc::new(computed);
-        self.verdicts.insert(key, computed.clone());
-        Ok(computed)
+        let program = compile_program(&request.source)?;
+        let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
+        let limit = self.time_limit;
+        let (result, _) = self
+            .run_cached(&self.verdicts, CachedJob { key, owner, cancel_on_hit: false, label: "백테스트 판정" }, move |recent, stop| {
+                verdict::compute(&edition, &strategy, recent.as_deref(), stop).map_err(|err| match err {
+                    verdict::VerdictError::Stopped(stop) => stopped(stop, limit),
+                    verdict::VerdictError::Unsplittable => ApiFailure::bad_request("표본 안·밖 구간을 나눌 수 없습니다. `holdout(...)` 기준일이나 기간을 확인하세요"),
+                })
+            })
+            .await?;
+        Ok(result)
     }
 
     pub async fn candidates(&self, edition: Arc<Edition>, request: BacktestRequest, owner: &str) -> Result<Arc<candidates::BacktestCandidates>, ApiFailure> {
-        let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
-        let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
-        let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
-        refuse_minute(&strategy)?;
-        let key = (fingerprint(&strategy), edition.generation());
-        if let Some(cached) = self.candidates.get(&key) {
-            return Ok(cached);
-        }
-        if let Some(recent) = self.recent.get(&key) {
-            let computed = tokio::task::spawn_blocking(move || candidates::compute(&edition, &strategy, Some(&recent), &|| None))
-                .await
-                .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("오늘 후보 계산이 끝나지 못했습니다: {e}")))?
-                .map_err(|stop| stopped(stop, self.time_limit))?;
-            let computed = Arc::new(computed);
-            self.candidates.insert(key, computed.clone());
-            return Ok(computed);
-        }
-        let ticket = self.lanes.enter(owner);
-        let _turn = ticket.wait_turn().await;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        if let Some(cached) = self.candidates.get(&key) {
-            return Ok(cached);
-        }
-        let _permit = self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "오늘 후보 실행 자리를 얻지 못했습니다"))?;
-        if ticket.is_cancelled() {
-            return Err(stopped(Stop::Cancelled, self.time_limit));
-        }
-        let deadline = Instant::now() + self.time_limit;
-        let flag = ticket.cancel_flag().clone();
-        let recent = self.recent.get(&key);
-        let computed = tokio::task::spawn_blocking(move || {
-            candidates::compute(&edition, &strategy, recent.as_deref(), &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })
-        })
-        .await
-        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("오늘 후보 계산이 끝나지 못했습니다: {e}")))?
-        .map_err(|stop| stopped(stop, self.time_limit))?;
-        let computed = Arc::new(computed);
-        self.candidates.insert(key, computed.clone());
-        Ok(computed)
+        let program = compile_program(&request.source)?;
+        let (strategy, key) = prepare_strategy(program, &request.params, &edition)?;
+        let limit = self.time_limit;
+        let (result, _) = self
+            .run_cached(&self.candidates, CachedJob { key, owner, cancel_on_hit: false, label: "오늘 후보" }, move |recent, stop| {
+                candidates::compute(&edition, &strategy, recent.as_deref(), stop).map(|c| (c, None)).map_err(|stop| stopped(stop, limit))
+            })
+            .await?;
+        Ok(result)
     }
+}
+
+struct CachedJob<'a> {
+    key: Key,
+    owner: &'a str,
+    cancel_on_hit: bool,
+    label: &'static str,
+}
+
+pub(crate) fn compile_program(source: &str) -> Result<script::Program, ApiFailure> {
+    script::compile(source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))
+}
+
+fn prepare_strategy(program: script::Program, params: &[BacktestParamValue], edition: &Edition) -> Result<(Strategy, Key), ApiFailure> {
+    let overrides: Vec<(ParamId, f64)> = params.iter().map(|p| (ParamId(p.id), p.value)).collect();
+    let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
+    refuse_minute(&strategy)?;
+    let key = (fingerprint(&strategy), edition.generation());
+    Ok((strategy, key))
 }
 
 fn stopped(stop: Stop, limit: Duration) -> ApiFailure {
@@ -873,7 +852,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<verdict::BacktestVerdict>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 판정 본문").await?;
     let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 백테스트 판정을 실행할 수 있습니다")?;
-    let _ = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let _ = compile_program(&request.source)?;
     let edition = st.screener.current_edition().await?;
     Ok(Json((*st.backtest.verdict(edition, request, &owner).await?).clone()))
 }
@@ -881,7 +860,7 @@ async fn run_verdict(State(st): State<Arc<AppState>>, public: Option<Extension<P
 async fn run_candidates(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<candidates::BacktestCandidates>, ApiFailure> {
     let request: BacktestRequest = read_json(body, BODY_LIMIT, "백테스트 후보 본문").await?;
     let owner = resolve_owner(public, principal, request.session.as_deref(), "로그인한 뒤 오늘 후보를 계산할 수 있습니다")?;
-    let _ = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let _ = compile_program(&request.source)?;
     let edition = st.screener.current_edition().await?;
     Ok(Json((*st.backtest.candidates(edition, request, &owner).await?).clone()))
 }
@@ -897,7 +876,7 @@ async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<Pub
     if public.is_some() && principal.is_none() {
         return Err(ApiFailure::new(api::ApiErrorCode::SignedOut, "로그인한 뒤 백테스트를 실행할 수 있습니다"));
     }
-    let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
+    let program = compile_program(&request.source)?;
     let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
     let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let edition = st.screener.current_edition().await?;
