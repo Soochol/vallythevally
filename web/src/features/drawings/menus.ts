@@ -166,36 +166,38 @@ function chartItems(
   ];
 }
 
-export function drawingMenu(
+export function emptyAreaMenu(
   surface: DrawingSurface,
-  empty = false,
   at: ScreenPoint | null = null,
-  more = false,
-  toggleMore: () => void = () => {},
   tickReplay: TickReplayMenuContext | null = null,
   onOpenWatchPicker: () => void = () => {},
 ): MenuItem[] {
   const session = useDrawingSession.getState(); const prefs = useUiStore.getState().prefs.drawing;
+  const view = surface.host.view(); const symbol = view?.symbol;
+  const layoutId = useLayoutStore.getState().layout.id;
+  const all = symbol ? surface.sync.drawings(symbol) : [];
+  const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
+  const removable = here.filter((d) => !d.locked && !prefs.lockAll);
+  const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
+  const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
+  const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
+  const drawingSection: MenuItem[] = showDrawings ? [
+    ...(chartSection.length > 0 ? [{ kind: "separator" as const }] : []),
+    { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
+    ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
+    { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
+    { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
+    { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
+  ] : [];
+  return [...chartSection, ...drawingSection];
+}
+
+export function drawingMenu(
+  surface: DrawingSurface,
+  more = false,
+  toggleMore: () => void = () => {},
+): MenuItem[] {
   const selected = surface.selected();
-  if (empty) {
-    const view = surface.host.view(); const symbol = view?.symbol;
-    const layoutId = useLayoutStore.getState().layout.id;
-    const all = symbol ? surface.sync.drawings(symbol) : [];
-    const here = view ? all.filter((d) => inScope(d.scope, layoutId, surface.cellId) && (d.periods === null || d.periods.includes(view.period))) : [];
-    const removable = here.filter((d) => !d.locked && !prefs.lockAll);
-    const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
-    const chartSection = at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : [];
-    const showDrawings = here.length > 0 || all.length > 0 || prefs.hideAll || prefs.lockAll || Boolean(session.clip);
-    const drawingSection: MenuItem[] = showDrawings ? [
-      ...(chartSection.length > 0 ? [{ kind: "separator" as const }] : []),
-      { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
-      ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
-      { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },
-      { kind: "check", label: "모든 드로잉 잠그기", checked: prefs.lockAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ lockAll: !useUiStore.getState().prefs.drawing.lockAll }) },
-      { kind: "action", label: `${periodLabel} 드로잉 모두 지우기…`, icon: glyph(DRAWING_ICONS.trash), danger: true, disabled: removable.length === 0, onSelect: () => surface.sync.commitWithUndo(surface.cellId, removable.map((before) => ({ kind: "delete", before })), `드로잉 ${removable.length}개를 지웠습니다`) },
-    ] : [];
-    return [...chartSection, ...drawingSection];
-  }
   const first = selected[0]; if (!first) return [];
   const locked = selected.every((d) => d.locked);
   const periods = (p: Period[] | null) => surface.updateSelected((d) => ({ ...d, periods: p }));
