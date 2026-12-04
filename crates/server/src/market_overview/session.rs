@@ -45,7 +45,11 @@ pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
 pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
     let obs = observation_day(mark);
     !matches!(obs.weekday(), Weekday::Sat | Weekday::Sun)
-        && mark >= KstTime::from_kst_civil(obs, FUTURES_CLOSE_CONFIRM)
+        && mark >= futures_close_confirm_at(obs)
+}
+
+pub fn futures_close_confirm_at(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, FUTURES_CLOSE_CONFIRM)
 }
 
 pub fn observation_day(now: KstTime) -> KstDate {
