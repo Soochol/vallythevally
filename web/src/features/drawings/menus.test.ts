@@ -86,7 +86,6 @@ function makeSurface(input: {
       commitWithUndo: vi.fn(),
     },
     placeHorizontalLine: vi.fn(),
-    fitPriceScale: vi.fn(),
     paste: vi.fn(),
   };
   return stub as unknown as DrawingSurface;

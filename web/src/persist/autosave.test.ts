@@ -280,7 +280,7 @@ test("UI 설정을 바꾸면 모르는 키와 함께 UiState를 보낸다", asyn
 });
 
 test("관심종목은 바꾸자마자 보낸다", async () => {
-  useWatchlistStore.getState().add(FIRST_WATCHLIST_ID, "000660");
+  useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["000660"]);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts).toEqual([
     { path: "/api/watchlists", body: { lists: [firstList(["005930", "000660"])], revision: expect.any(Number) }, keepalive: false },
@@ -300,7 +300,7 @@ test("조건부 저장 승인은 자동 저장을 유발하지 않고 다음 로
   expect(puts).toEqual([{ path: "/api/watchlists", body: { lists, revision: latest + 1 }, keepalive: false }]);
   expect(useWatchlistStore.getState().revision).toBe(latest + 1);
   expect(usePersistStore.getState().saves.watchlist.kind).toBe("saved");
-  useWatchlistStore.getState().add(FIRST_WATCHLIST_ID, "000660");
+  useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["000660"]);
   await vi.advanceTimersByTimeAsync(0);
   expect(puts).toHaveLength(2);
   expect(puts[1]!.body).toMatchObject({ revision: latest + 2, lists: [firstList(["005930", "086520", "000660"])] });

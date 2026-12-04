@@ -73,6 +73,7 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
 
 export type CoachTourState =
   | { readonly kind: "idle" }
+  | { readonly kind: "pending-replay" }
   | { readonly kind: "active"; readonly index: number; readonly menuOpen: boolean; readonly origin: CoachOrigin };
 
 export type CoachEffect =
@@ -94,6 +95,8 @@ export interface CoachTransition {
 }
 
 export const IDLE_COACH_STATE: CoachTourState = Object.freeze({ kind: "idle" });
+
+export const PENDING_REPLAY_COACH_STATE: CoachTourState = Object.freeze({ kind: "pending-replay" });
 
 export function startCoachTour(origin: CoachOrigin): CoachTourState {
   return { kind: "active", index: 0, menuOpen: false, origin };

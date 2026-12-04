@@ -204,9 +204,8 @@ export function assertGrouped(list: Watchlist): void {
   }
 }
 
-export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | null, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
-  const targetId = groupId === null ? defaultPutGroup(list) : groupId;
-  const group = targetId === null ? undefined : list.groups.find((g) => g.id === targetId);
+export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string, before: SymbolCode | null = null): { list: Watchlist; outcome: PutOutcome } {
+  const group = list.groups.find((g) => g.id === groupId);
   if (group === undefined) return { list, outcome: "missing" };
   const member = list.symbols.includes(code);
   if (group.symbols.includes(code)) return { list, outcome: "already" };
@@ -216,9 +215,8 @@ export function putSymbol(list: Watchlist, code: SymbolCode, groupId: string | n
   };
 }
 
-export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string | null): { list: Watchlist; added: number } {
-  const targetId = groupId === null ? defaultPutGroup(list) : groupId;
-  const group = targetId === null ? undefined : list.groups.find((g) => g.id === targetId);
+export function putSymbols(list: Watchlist, codes: readonly SymbolCode[], groupId: string): { list: Watchlist; added: number } {
+  const group = list.groups.find((g) => g.id === groupId);
   if (!group) return { list, added: 0 };
   const nextGroupSymbols = addSymbols(group.symbols, codes);
   const added = nextGroupSymbols.length - group.symbols.length;

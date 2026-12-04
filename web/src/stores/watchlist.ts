@@ -6,6 +6,7 @@ import {
   createGroup,
   createGroupWithSymbols,
   createWatchlist,
+  defaultPutGroup,
   DEFAULT_WATCHLISTS,
   deleteGroup,
   type DeleteGroupOptions,
@@ -53,11 +54,10 @@ interface WatchlistState {
   duplicate(source: string, id: string): void;
   rename(id: string, name: string): void;
   removeList(id: string): void;
-  add(list: string, code: SymbolCode): void;
   addAll(list: string, codes: readonly SymbolCode[]): void;
   remove(list: string, code: SymbolCode): void;
-  put(list: string, code: SymbolCode, groupId: string | null, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
-  putAll(list: string, codes: readonly SymbolCode[], groupId: string | null): { added: number; undo: WatchlistRemoval | null };
+  put(list: string, code: SymbolCode, groupId: string, before?: SymbolCode | null): { outcome: PutOutcome; undo: WatchlistRemoval | null };
+  putAll(list: string, codes: readonly SymbolCode[], groupId: string): { added: number; undo: WatchlistRemoval | null };
   applyWatchPack(list: string, pack: WatchPack, groupId: string): { changed: boolean; groupId: string | null; undo: WatchlistRemoval | null };
   createGroupWithSymbols(list: string, id: string, name: string, codes: readonly SymbolCode[]): { created: boolean; undo: WatchlistRemoval | null };
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
@@ -140,8 +140,10 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     }),
     rename: (id, name) => edit((lists) => (lists.some((l) => l.id === id && l.name !== name) ? lists.map((l) => (l.id === id ? { ...l, name } : l)) : lists)),
     removeList: (id) => edit((lists) => (lists.length <= 1 || !lists.some((l) => l.id === id) ? lists : lists.filter((l) => l.id !== id))),
-    add: (list, code) => editList(list, (l) => putSymbol(l, code, null).list),
-    addAll: (list, codes) => editList(list, (l) => putSymbols(l, codes, null).list),
+    addAll: (list, codes) => editList(list, (l) => {
+      const groupId = defaultPutGroup(l);
+      return groupId === null ? l : putSymbols(l, codes, groupId).list;
+    }),
     remove: (list, code) => editList(list, (l) => removeSymbol(l, code)),
     put: (list, code, groupId, before = null) => {
       const source = get().lists.find((l) => l.id === list);

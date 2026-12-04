@@ -8,28 +8,12 @@ import { PlusIcon, StarIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";
-import { TapeCard, priceToneClass, tapeRejectedMessage } from "./TapeCard";
+import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
-import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
-import {
-  type GridCols,
-  MAX_TAPE_MATRIX_SYMBOLS,
-  type TapeDepth,
-  type TapeMatrixAddResult,
-  type TapeMatrixConfig,
-  type TapeMatrixShow,
-  resolveTapeMatrixConfig,
-} from "./tapeMatrixConfig";
+import { tapeGridLayout } from "./tapeGridLayout";
+import { MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
-
-export {
-  MAX_TAPE_MATRIX_SYMBOLS,
-  maxFitColumns,
-  priceToneClass,
-  tapeRejectedMessage,
-};
-export type { GridCols, TapeDepth, TapeMatrixAddResult, TapeMatrixConfig, TapeMatrixShow };
 
 interface ReplaceState {
   readonly code: SymbolCode;
