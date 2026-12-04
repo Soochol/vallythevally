@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { listGroups } from "../../layout/dock/tree";
 import type { DockPlacement } from "../../layout/placement";
 import { useLayoutStore } from "../../stores/layout";
+import { useMaximizeRelease } from "./canvasRelease";
 
 export function useDockMaximize({ dock, enabled, dragging }: { dock: DockPlacement; enabled: boolean; dragging: boolean }) {
   const [requested, setRequested] = useState<string | null>(null);
@@ -12,6 +13,8 @@ export function useDockMaximize({ dock, enabled, dragging }: { dock: DockPlaceme
 
   useLayoutEffect(() => { if (maximized === null) setRequested(null); }, [maximized]);
   useLayoutEffect(() => { setRequested(null); }, [session]);
+  const releaseRevision = useMaximizeRelease((s) => s.revision);
+  useLayoutEffect(() => { setRequested(null); }, [releaseRevision]);
   useLayoutEffect(() => { if (dragging) setRequested(null); }, [dragging]);
   useEffect(() => {
     if (maximized === null) return;
