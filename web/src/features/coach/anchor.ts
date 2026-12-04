@@ -52,6 +52,8 @@ export function selectorsForCoachStep(stepId: CoachStepId, menuOpen: boolean): S
       return { mode: "union", selectors: ['aside[aria-label="관심종목"]'] };
     case "rail":
       return { mode: "union", selectors: ['nav[aria-label="페이지 메뉴"]'] };
+    case "account":
+      return { mode: "union", selectors: ['[data-testid="account-menu-button"]'] };
     case "settings":
       return { mode: "union", selectors: ['[data-testid="account-menu-button"]'] };
     default: {
