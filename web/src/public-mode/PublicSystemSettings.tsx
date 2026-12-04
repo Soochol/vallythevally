@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "rea
 import { collectorAllowed, useCollectorAccess } from "../api/collector";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { DialogFrame } from "../features/dialog/DialogParts";
+import { useCoachStore } from "../features/coach/coachStore";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
 import { ChartIcon, ChevronIcon, CloseIcon, CogIcon, KeyboardIcon, UserIcon } from "../features/icons";
 import { DensitySection } from "../features/system-settings/DensitySection";
@@ -26,7 +27,12 @@ const MENUS: readonly { id: PublicMenuId; label: string; icon: ReactNode }[] = [
   { id: "kiwoom", label: "증권사 · 계좌", icon: <UserIcon /> },
 ];
 
-function renderMenuContent(id: PublicMenuId, vault: ReturnType<typeof readVaultLocation>): ReactNode {
+function renderMenuContent(
+  id: PublicMenuId,
+  vault: ReturnType<typeof readVaultLocation>,
+  desktop: boolean,
+  onReplayCoach: () => void,
+): ReactNode {
   switch (id) {
     case "general":
       return (
@@ -34,6 +40,19 @@ function renderMenuContent(id: PublicMenuId, vault: ReturnType<typeof readVaultL
           <ThemeSection />
           <DensitySection />
           <ZoomHintSection />
+          {desktop && (
+            <section aria-label="화면 안내" className="border-t border-line pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-m font-semibold text-text">화면 안내</h3>
+                  <p className="mt-0.5 text-s text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
+                </div>
+                <button type="button" className="btn flex-none" onClick={onReplayCoach}>
+                  화면 안내 다시 보기
+                </button>
+              </div>
+            </section>
+          )}
         </div>
       );
     case "hotkeys":
@@ -121,7 +140,10 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
-              {renderMenuContent(current.id, vault)}
+              {renderMenuContent(current.id, vault, desktop, () => {
+                close();
+                useCoachStore.getState().startReplay();
+              })}
             </div>
           </section>
         )}

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 import { DocumentAdapter } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
@@ -69,12 +70,33 @@ describe("라우팅", () => {
 
 describe("단일 문서", () => {
   test("저장된 것이 없으면 옛 서버의 빈 기본값을 읽는다", async () => {
-    const { adapter } = setup();
+    const { api, adapter } = setup();
     expect(await (await adapter.handle("/api/screens", init("GET"))).json()).toEqual({ screens: [], revision: 0 });
     expect(await (await adapter.handle("/api/heatmap/themes", init("GET"))).json()).toEqual({ themes: [], revision: 0 });
     const watchlists = await adapter.handle("/api/watchlists", init("GET"));
     expect(watchlists.headers.get("x-vally-watchlists-version")).toBe("2");
-    expect(((await watchlists.json()) as { lists: unknown[] }).lists).toHaveLength(1);
+    const body = (await watchlists.json()) as { lists: { symbols: string[] }[]; revision: number };
+    expect(body.lists).toHaveLength(1);
+    expect(body.lists[0]?.symbols).toEqual([...DEFAULT_WATCH_PACK.codes]);
+    expect(body.revision).toBe(0);
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("스스로 비워 저장한 관심종목 문서는 빈 목록 그대로 읽고, 기본 묶음에서 고치면 readVersion 0으로 전체를 쓴다", async () => {
+    const { api, adapter } = setup();
+    api.put("watchlists", "main", { lists: [{ id: "w1", name: "기본", symbols: [], groups: [] }], revision: 4 });
+    const emptySaved = (await (await adapter.handle("/api/watchlists", init("GET"))).json()) as { lists: { symbols: string[] }[] };
+    expect(emptySaved.lists[0]?.symbols).toEqual([]);
+
+    const fresh = setup();
+    const initial = (await (await fresh.adapter.handle("/api/watchlists", init("GET"))).json()) as { lists: { id: string; name: string; symbols: string[]; groups: unknown[] }[] };
+    const trimmed = { ...initial.lists[0]!, symbols: initial.lists[0]!.symbols.slice(1) };
+    await fresh.adapter.handle("/api/watchlists", init("PUT", { lists: [trimmed], revision: 1 }));
+    expect(fresh.api.calls.at(-1)).toMatchObject({
+      method: "PUT",
+      path: "/v1/documents/watchlists/main",
+      body: { readVersion: 0, body: { lists: [trimmed], revision: 1 } },
+    });
   });
 
   test("본문을 revision까지 그대로 저장하고 같은 모양으로 돌려준다", async () => {
