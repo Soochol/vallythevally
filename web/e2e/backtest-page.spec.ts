@@ -1234,7 +1234,6 @@ test("J로 화면 아래 거래까지 내려가면 고른 줄이 보이게 스�
 test("좁은 화면에서 코드를 보는 동안에는 J/K가 숨은 거래 선택을 바꾸지 않는다", async ({ page, scenario }) => {
   const traced: string[] = [];
   serveBacktest(scenario, traced);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/backtest");
   await resultTab(page, "거래").click();
@@ -1254,7 +1253,6 @@ test("좁은 화면에서 코드를 보는 동안에는 J/K가 숨은 거래 선
 
 test("코드를 고친 직후 갤러리를 열면 편집기 계산이 끝난 뒤에 미리 돌리기를 시작한다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
   const runs = seen.length;
@@ -1278,7 +1276,6 @@ test("풍선 도움말이 떠 있어도 Ctrl+S로 저장하고 브라우저 저�
 
 test("오류를 고친 직후 갤러리를 열어도 고친 코드의 계산이 끝난 뒤에 미리 돌린다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
   const good = await readCode(page);
@@ -1299,7 +1296,6 @@ test("실행 알약은 대기·계산·완료를 보이고, 1초 넘게 걸리�
     if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => (release = resolve));
     return { body: answer(body.source) };
   });
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   const pill = page.getByRole("group", { name: "실행" }).getByRole("status");
   await expect(pill).toHaveText("완료 · 412ms");
@@ -1315,7 +1311,6 @@ test("실행 알약은 대기·계산·완료를 보이고, 1초 넘게 걸리�
 
 test("수동 실행에서는 고쳐도 계산하지 않고 Ctrl+Enter나 계산 단추로만 돌리며, 방식을 기억한다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   const run = page.getByRole("group", { name: "실행" });
   await expect(run.getByRole("status")).toHaveText("완료 · 412ms");
@@ -1334,7 +1329,6 @@ test("수동 실행에서는 고쳐도 계산하지 않고 Ctrl+Enter나 계산 
 
 test("기간 고르기는 strategy의 start를 고치고 전체는 지우며, 직접을 고르면 시작일을 넣을 수 있다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   const span = page.getByRole("group", { name: "기간" });
   const select = span.getByRole("combobox", { name: "기간 고르기" });
@@ -1354,7 +1348,6 @@ test("기간 고르기는 strategy의 start를 고치고 전체는 지우며, �
 
 test("조절기는 값을 직접 쳐서 넣고 두 번 누르면 처음 값으로 돌아가며, 조절 뒤 KPI에 바뀐 양을 띄운다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const field = page.getByRole("spinbutton", { name: "신고가 봉 수 값" });
@@ -1380,7 +1373,6 @@ test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수�
     if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
     return { body: answer(body.source) };
   });
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   const run = page.getByRole("group", { name: "실행" });
   const pill = run.getByRole("status");
@@ -1415,7 +1407,6 @@ test("수동 실행에서 오류를 고치면 오류 알약과 이전 결과 안
     return { body: answer(body.source) };
   });
   await page.addInitScript(() => {
-    window.localStorage.setItem("vally.backtest.guide", "done");
     window.localStorage.setItem("vally.backtest.run", "manual");
   });
   await page.goto("/backtest");
@@ -1446,7 +1437,6 @@ test("수동 실행에서 오류를 고치면 오류 알약과 이전 결과 안
 
 test("값 칸은 바꾸지 않고 떠나거나 Esc를 누르면 코드를 고치지 않고, 템플릿을 바꾸면 두 번 누르기가 새 처음 값으로, 기간 직접 고르기가 풀린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const source = await readCode(page);
@@ -1474,7 +1464,6 @@ test("값 칸은 바꾸지 않고 떠나거나 Esc를 누르면 코드를 고치
 
 test("값 칸에 범위 밖 값을 넣고 Enter를 누르면 칸도 잘린 값을 보이고, 되돌리기는 KPI 변화 표시를 지운다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   await writeCode(page, `${await readCode(page)}zz=1\n`);
@@ -1601,7 +1590,6 @@ test("자동 실행에서 느린 계산을 취소한 뒤 템플릿 갤러리를 
     if (body.source.includes("slow = 1")) await new Promise<void>((resolve) => held.push(resolve));
     return { body: answer(body.source) };
   });
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   const run = page.getByRole("group", { name: "실행" });
   const pill = run.getByRole("status");
@@ -1622,7 +1610,6 @@ test("수동 실행이 서버 오류로 실패한 뒤 코드를 고치면 빨간
     return { body: answer(body.source) };
   });
   await page.addInitScript(() => {
-    window.localStorage.setItem("vally.backtest.guide", "done");
     window.localStorage.setItem("vally.backtest.run", "manual");
   });
   await page.goto("/backtest");
@@ -1679,7 +1666,6 @@ test("분봉을 받기 전에 조절기를 건드려도, 받은 뒤 조절하면
     return { body: minuteBars(symbol, request) };
   });
   scenario.on("/api/backtest/vi", (request: Request) => ({ body: { code: new URL(request.url()).searchParams.get("code")!, covered: [], days: [] } }));
-  await page.addInitScript(() => window.localStorage.setItem("vally.backtest.guide", "done"));
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   await writeCode(page, 'strategy("분 돌파", period="60m", capital=10000000)\nn = param(5, 2, 15, label="짧은 선")\nbuy(when=cross_up(sma(close, n), sma(close, 20)), max_positions=2)\nsell(when=cross_down(sma(close, n), sma(close, 20)))\nfills(volume_share=100, price_limits=False)\n');
@@ -1713,7 +1699,6 @@ test("서버 오류로 끝난 코드를 다시 계산하다 취소하면 알약�
     return { body: answer(body.source) };
   });
   await page.addInitScript(() => {
-    window.localStorage.setItem("vally.backtest.guide", "done");
     window.localStorage.setItem("vally.backtest.run", "manual");
   });
   await page.goto("/backtest");
