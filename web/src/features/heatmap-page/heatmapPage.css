@@ -41,6 +41,8 @@
 .hm-list-search input::-webkit-search-cancel-button { display: none; }
 .hm-list-search-clear { flex: none; display: grid; place-items: center; width: var(--size-18); height: var(--size-18); border-radius: var(--r-s); color: var(--text-3); }
 .hm-list-search-clear:hover { color: var(--text); background: var(--hover); }
+.hm-list-search-kbd { flex: none; padding: 0 var(--size-4); border: var(--size-1) solid var(--line); border-radius: var(--r-s); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); pointer-events: none; }
+.hm-list-search:focus-within .hm-list-search-kbd { display: none; }
 
 .hm-legend { display: inline-flex; flex: none; align-items: center; color: var(--text-2); font-size: var(--fs-s); }
 .hm-legend-bar { display: flex; width: var(--size-84); height: var(--size-12); overflow: hidden; border: var(--size-1) solid var(--line); border-radius: var(--r-s); }
@@ -344,7 +346,7 @@
   .hm-list-head:hover .hm-list-head-meta,
   .hm-list-head:focus-within .hm-list-head-meta { opacity: 1; }
   .hm-list-grip, .hm-list-head-actions, .hm-list-row-grip { opacity: 0.78; pointer-events: auto; }
-  .hm-zoom-kbd { display: none; }
+  .hm-zoom-kbd, .hm-list-search-kbd { display: none; }
   .hm-list-row { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); height: auto; min-height: var(--touch-min); }
   .hm-list-row[data-variant="chip"] { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-48) var(--touch-min); column-gap: var(--size-4); }
   .hm-zoom-cols { grid-template-columns: var(--size-10) minmax(var(--size-48), 1fr) var(--size-60) var(--size-60) var(--size-42) var(--touch-min); }
@@ -373,6 +375,7 @@
   .hm-list-search > svg { left: var(--size-10); }
   .hm-list-search input { font-size: var(--fs-l); }
   .hm-list-search-clear { width: var(--touch-min); height: var(--touch-min); }
+  .hm-list-search-kbd { display: none; }
   .hm-search-count { order: 4; }
   .hm-body { gap: var(--size-10); }
   .hm-group { gap: var(--size-4); padding-top: var(--size-6); }
