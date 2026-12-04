@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import { askAssist, fetchAssistStatus } from "../../api/scriptAssist";
-import type { AssistUsage } from "../../api/generated/AssistUsage";
-import type { ScriptAssistStatus } from "../../api/generated/ScriptAssistStatus";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AssistRefusedError, askAssist, fetchAssistStatus } from "../../api/scriptAssist";
 import type { ScriptAssistResponse } from "../../api/generated/ScriptAssistResponse";
-import { ApiRequestError } from "../../api/http";
+import { AssistPreview } from "./AssistPreview";
+import {
+  availabilityFromError,
+  availabilityFromRefusal,
+  availabilityFromStatus,
+  copyFor,
+  kstLabel,
+  REQUEST_DEADLINE_SECONDS,
+  secondsLeft,
+  stageLabel,
+  withUsage,
+  type Availability,
+  type Turn,
+} from "./assistState";
 import { diffLines, EDIT_EXAMPLES, EXAMPLES, interpret, type DiffLine, type SpeechMode } from "./offline";
 
 export interface SpeechOutcome {
@@ -13,11 +24,6 @@ export interface SpeechOutcome {
   ai: string | null;
 }
 
-interface Assist {
-  enabled: boolean;
-  usage: AssistUsage;
-}
-
 function aiNote(response: ScriptAssistResponse): string {
   switch (response.kind) {
     case "done":
@@ -25,10 +31,21 @@ function aiNote(response: ScriptAssistResponse): string {
     case "failed":
       return `AI가 고치지 못해 코드를 바꾸지 않았습니다: ${response.reason}`;
     case "limited":
-      return `AI에게 묻지 않았습니다: ${response.reason}${response.retryAt === null ? "" : `. ${response.retryAt}부터 다시 물을 수 있습니다`}`;
+      return `AI에게 묻지 않았습니다: ${response.reason}${response.retryAt === null ? "" : `. ${kstLabel(response.retryAt)}부터 다시 물을 수 있습니다`}`;
     case "unavailable":
       return `AI에게 묻지 못했습니다: ${response.reason}`;
   }
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 interface Props {
@@ -41,44 +58,85 @@ interface Props {
 export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
   const [text, setText] = useState("");
   const [outcome, setOutcome] = useState<SpeechOutcome | null>(null);
-  const [assist, setAssist] = useState<Assist | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [availability, setAvailability] = useState<Availability>({ kind: "loading" });
+  const [turn, setTurn] = useState<Turn>({ kind: "idle" });
+  const panel = useRef<HTMLElement>(null);
+  const controller = useRef<AbortController | null>(null);
   const latest = useRef(source);
   latest.current = source;
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchAssistStatus(controller.signal)
-      .then((status: ScriptAssistStatus) => setAssist(status.availability === "disabled" || status.usage === null ? null : { enabled: status.availability === "ready", usage: status.usage }))
-      .catch(() => undefined);
-    return () => controller.abort();
+  const asking = turn.kind === "asking";
+  const loadStatus = useCallback((signal?: AbortSignal) => {
+    fetchAssistStatus(signal)
+      .then((status) => setAvailability(availabilityFromStatus(status)))
+      .catch((error: unknown) => {
+        if (!signal?.aborted) setAvailability(availabilityFromError(error));
+      });
   }, []);
+  useEffect(() => {
+    const status = new AbortController();
+    loadStatus(status.signal);
+    return () => {
+      status.abort();
+      controller.current?.abort();
+    };
+  }, [loadStatus]);
+  const now = useNow(asking || availability.kind === "paused");
+  const waitLeft = availability.kind === "paused" ? secondsLeft(availability.retryAt, now) : 0;
+  const pausedUntilReady = availability.kind === "paused" && availability.retryAt !== null;
+  useEffect(() => {
+    if (pausedUntilReady && waitLeft === 0) loadStatus();
+  }, [pausedUntilReady, waitLeft, loadStatus]);
   const askAi = (sentence: string, mode: SpeechMode, understood: string[], unread: string[]) => {
     const asked = source;
-    setAsking(true);
-    askAssist({ source: asked, sentence, mode })
+    const ask = new AbortController();
+    controller.current = ask;
+    setTurn({ kind: "asking", stage: "asking", attempt: 1, startedAt: Date.now() });
+    askAssist(
+      { source: asked, sentence, mode },
+      { signal: ask.signal, onProgress: (progress) => setTurn((current) => (current.kind === "asking" ? { ...current, stage: progress.stage, attempt: progress.attempt } : current)) },
+    )
       .then((response) => {
-        if ("usage" in response) setAssist((current) => (current ? { ...current, usage: response.usage } : current));
+        if ("usage" in response) setAvailability((current) => withUsage(current, response.usage));
+        if (response.kind === "limited") loadStatus();
         if (response.kind !== "done") {
           setOutcome({ understood, unread, diff: [], ai: aiNote(response) });
+          setTurn({ kind: "idle" });
           return;
         }
         if (latest.current !== asked) {
           setOutcome({ understood, unread, diff: [], ai: "기다리는 동안 코드가 바뀌어 AI의 답을 적용하지 않았습니다" });
+          setTurn({ kind: "idle" });
           return;
         }
-        setOutcome({ understood: [], unread: [], diff: diffLines(asked, response.source), ai: aiNote(response) });
-        onApply(response.source);
+        setOutcome({ understood: [], unread: [], diff: [], ai: aiNote(response) });
+        setTurn({ kind: "preview", source: response.source, diff: diffLines(asked, response.source), attempts: response.attempts, askedFrom: asked });
       })
       .catch((error: unknown) => {
-        const reason = error instanceof ApiRequestError ? error.message : "연결에 실패했습니다";
+        setTurn({ kind: "idle" });
+        if (ask.signal.aborted) {
+          setOutcome({ understood, unread, diff: [], ai: "취소했습니다. 이미 보낸 1회는 사용량에 들어갑니다" });
+          loadStatus();
+          return;
+        }
+        if (error instanceof AssistRefusedError) {
+          const next = availabilityFromRefusal(error.refusal);
+          if (next !== null) setAvailability(next);
+          setOutcome({ understood, unread, diff: [], ai: `AI에게 묻지 않았습니다: ${error.refusal.message}` });
+          return;
+        }
+        const reason = error instanceof Error ? error.message : "연결에 실패했습니다";
         setOutcome({ understood, unread, diff: [], ai: `AI에게 묻지 못했습니다: ${reason}` });
+        loadStatus();
       })
-      .finally(() => setAsking(false));
+      .finally(() => {
+        if (controller.current === ask) controller.current = null;
+      });
   };
   const speak = (sentence: string, mode: SpeechMode) => {
     if (sentence.trim() === "" || asking) return;
+    setTurn({ kind: "idle" });
     const result = interpret(sentence, source, mode);
-    if (!result.ok && assist?.enabled) {
+    if (!result.ok && availability.kind === "ready") {
       setOutcome({ understood: result.understood, unread: result.unread, diff: [], ai: "못 읽은 말이 있어 AI에게 묻는 중입니다" });
       askAi(sentence, mode, result.understood, result.unread);
       return;
@@ -86,9 +144,22 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
     setOutcome({ understood: result.understood, unread: result.unread, diff: result.ok ? diffLines(source, result.source) : [], ai: null });
     if (result.ok) onApply(result.source);
   };
+  const applyPreview = () => {
+    if (turn.kind !== "preview" || turn.askedFrom !== source) return;
+    onApply(turn.source);
+    setOutcome({ understood: [], unread: [], diff: turn.diff, ai: turn.attempts > 1 ? `AI가 고쳤습니다(${turn.attempts}번째 답이 컴파일 검사를 통과)` : "AI가 고쳤습니다" });
+    setTurn({ kind: "idle" });
+  };
+  const discardPreview = () => {
+    setTurn({ kind: "idle" });
+    setOutcome({ understood: [], unread: [], diff: [], ai: "AI의 답을 버렸습니다. 코드는 그대로입니다" });
+  };
+  const focusCode = () => panel.current?.closest(".bt-code-pane")?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  const copy = copyFor(availability);
+  const elapsed = turn.kind === "asking" ? Math.max(0, Math.floor((now - turn.startedAt) / 1000)) : 0;
   const changed = outcome?.diff.filter((line) => line.kind !== "same") ?? [];
   return (
-    <section className="bt-speech" aria-label="말하기">
+    <section className="bt-speech" aria-label="말하기" ref={panel}>
       <form
         className="bt-speech-row"
         onSubmit={(event) => {
@@ -107,11 +178,35 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
           되돌리기
         </button>
       </form>
-      {assist?.enabled && (
-        <p className="bt-ai-usage" aria-label="AI 사용량">
-          AI 오늘 {assist.usage.spent.dayCalls}/{assist.usage.limits.dayCalls}회 · 이번 달 {assist.usage.spent.monthCalls}/{assist.usage.limits.monthCalls}회
-        </p>
+      <p className="bt-ai-usage" data-tone={copy.tone} aria-label="AI 사용량" title="컴파일 검사에 떨어져 다시 물으면 1회를 더 씁니다">
+        {copy.chip}
+      </p>
+      {copy.note !== null && availability.kind !== "quota" && availability.kind !== "budget" && <p className="bt-ai-note">{copy.note}</p>}
+      {(availability.kind === "quota" || availability.kind === "budget") && (
+        <div className={availability.kind === "quota" ? "bt-banner bt-banner-warning" : "bt-banner bt-banner-danger"} aria-label="AI 한도 안내">
+          <p>{copy.note}</p>
+          {availability.kind === "quota" && (
+            <div className="bt-ai-actions">
+              <button type="button" className="bt-tool" onClick={focusCode}>
+                코드 직접 고치기
+              </button>
+            </div>
+          )}
+        </div>
       )}
+      {availability.kind === "paused" && availability.retryAt !== null && waitLeft > 0 && <p className="bt-ai-note">{waitLeft}초 뒤에 다시 확인합니다</p>}
+      {turn.kind === "asking" && (
+        <div className="bt-ai-progress" role="status" aria-label="AI 진행">
+          <span>{stageLabel(turn.stage, turn.attempt)}</span>
+          <span className="bt-num">
+            {elapsed}초 / 최대 {REQUEST_DEADLINE_SECONDS}초
+          </span>
+          <button type="button" className="bt-tool" onClick={() => controller.current?.abort()}>
+            취소
+          </button>
+        </div>
+      )}
+      {turn.kind === "preview" && <AssistPreview diff={turn.diff} attempts={turn.attempts} stale={turn.askedFrom !== source} onApply={applyPreview} onDiscard={discardPreview} />}
       <div className="bt-examples" role="group" aria-label="예시 문장">
         {EXAMPLES.map((example) => (
           <button key={example} type="button" className="bt-example" data-mode="new" onClick={() => { setText(example); speak(example, "new"); }}>

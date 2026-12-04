@@ -1,10 +1,21 @@
 import type { AssistProgress } from "./generated/AssistProgress";
+import type { AssistRefusal } from "./generated/AssistRefusal";
 import type { ScriptAssistRequest } from "./generated/ScriptAssistRequest";
 import type { ScriptAssistResponse } from "./generated/ScriptAssistResponse";
 import type { ScriptAssistStatus } from "./generated/ScriptAssistStatus";
-import { getJson, postStream } from "./http";
+import { ApiRequestError, getJson, responseError } from "./http";
 
 export const fetchAssistStatus = (signal?: AbortSignal): Promise<ScriptAssistStatus> => getJson<ScriptAssistStatus>("/api/script/assist", signal);
+
+export class AssistRefusedError extends Error {
+  constructor(
+    readonly refusal: AssistRefusal,
+    readonly status: number,
+  ) {
+    super(refusal.message);
+    this.name = "AssistRefusedError";
+  }
+}
 
 export interface AssistFrame {
   event: string;
@@ -28,15 +39,41 @@ export function parseFrames(buffer: string): { frames: AssistFrame[]; rest: stri
   return { frames, rest };
 }
 
+function isRefusal(body: unknown): body is AssistRefusal {
+  return typeof body === "object" && body !== null && typeof (body as { code?: unknown }).code === "string" && (body as { code: string }).code.startsWith("ai_");
+}
+
 export interface AskOptions {
   signal?: AbortSignal;
   onProgress?: (progress: AssistProgress) => void;
 }
 
+async function refusalOf(response: Response): Promise<Error> {
+  const text = await response.clone().text();
+  try {
+    const body: unknown = JSON.parse(text);
+    if (isRefusal(body)) return new AssistRefusedError(body, response.status);
+  } catch {
+    // 본문이 JSON이 아니면 아래 공용 오류로 넘긴다.
+  }
+  return responseError(response);
+}
+
 export async function askAssist(request: ScriptAssistRequest, options: AskOptions = {}): Promise<ScriptAssistResponse> {
-  const response = await postStream("/api/script/assist", JSON.stringify(request), { signal: options.signal });
-  if (!(response.headers.get("content-type") ?? "").includes("text/event-stream")) return (await response.json()) as ScriptAssistResponse;
-  if (!response.body) throw new Error("AI 답이 비었습니다");
+  let response: Response;
+  try {
+    response = await fetch("/api/script/assist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(request),
+      signal: options.signal,
+    });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
+  }
+  if (!response.ok) throw await refusalOf(response);
+  if (!response.body) throw new ApiRequestError("network", "AI 답이 비었습니다");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -52,6 +89,6 @@ export async function askAssist(request: ScriptAssistRequest, options: AskOption
     }
     if (done) break;
   }
-  if (result === null) throw new Error("AI 답이 끝나기 전에 연결이 끊겼습니다");
+  if (result === null) throw new ApiRequestError("network", "AI 답이 끝나기 전에 연결이 끊겼습니다");
   return result;
 }

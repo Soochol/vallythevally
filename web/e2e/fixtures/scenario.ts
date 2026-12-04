@@ -50,7 +50,7 @@ import { barsPage, findSymbol, publicInfo, quoteOf, resolveVenue, search, SYMBOL
 
 export const DEFAULT_LAYOUT_ID = "01900000-0000-7000-8000-000000000001";
 const FIRST_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
-export type FixtureReply = { status?: number; body?: unknown; headers?: Record<string, string> };
+export type FixtureReply = { status?: number; body?: unknown; text?: string; headers?: Record<string, string> };
 type Matcher = string | ((url: URL, request: Request) => boolean);
 type Handler = (request: Request) => FixtureReply | Promise<FixtureReply>;
 type Subscription = Extract<ClientMessage, { type: "subscribe" }>;
@@ -312,6 +312,7 @@ export class Scenario {
       });
       return;
     }
+    if (reply.text !== undefined) { await route.fulfill({ status: reply.status ?? 200, body: reply.text, contentType: "text/event-stream", headers: { date: new Date(this.now).toUTCString(), ...reply.headers } }); return; }
     await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null, headers: { date: new Date(this.now).toUTCString(), ...reply.headers } });
   }
   async respond(request: Request): Promise<FixtureReply> {
