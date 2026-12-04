@@ -7,7 +7,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { buildIntradaySeries, formatMonthDay, observationDay, type SeriesIntradayData } from "./percent";
-import { INDEX_SERIES_META } from "./series";
+import { INDEX_SERIES_META, isIndexSeries } from "./series";
 
 interface LoadedPages {
   readonly minute: BarsPage;
@@ -49,11 +49,13 @@ function errorText(error: unknown): string {
 }
 
 export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): IntradayFeedResult {
-  const availableSelected = useMemo(
-    () => selectedSeries.filter((id) => INDEX_SERIES_META[id].available && INDEX_SERIES_META[id].symbol !== null),
-    [selectedSeries],
+  const selectedKey = selectedSeries
+    .filter((id) => INDEX_SERIES_META[id].available && INDEX_SERIES_META[id].symbol !== null)
+    .join(",");
+  const availableSelected = useMemo<readonly IndexSeries[]>(
+    () => (selectedKey === "" ? [] : selectedKey.split(",").filter(isIndexSeries)),
+    [selectedKey],
   );
-  const selectedKey = availableSelected.join(",");
 
   const [paused, setPaused] = useState(false);
   const [loads, setLoads] = useState<Partial<Record<IndexSeries, SeriesLoadState>>>({});
@@ -68,6 +70,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
   const fetchedSeqRef = useRef<Partial<Record<IndexSeries, number>>>({});
+  const controllersRef = useRef<Map<IndexSeries, AbortController>>(new Map());
 
   const activeSymbols = useMemo(() => {
     const out: SymbolCode[] = [];
@@ -79,18 +82,43 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
   }, [availableSelected]);
 
   useEffect(() => {
-    const controllers = new Map<IndexSeries, AbortController>();
+    const controllers = controllersRef.current;
+    return () => {
+      for (const controller of controllers.values()) controller.abort();
+      controllers.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeSet = new Set(availableSelected);
+    for (const [id, controller] of controllersRef.current) {
+      if (!activeSet.has(id)) {
+        controller.abort();
+        controllersRef.current.delete(id);
+        delete fetchedSeqRef.current[id];
+        setLoads((prev) => {
+          const current = prev[id];
+          if (!current || !current.loading) return prev;
+          return { ...prev, [id]: { ...current, loading: false } };
+        });
+      }
+    }
+
     for (const id of availableSelected) {
       const symbol = INDEX_SERIES_META[id].symbol;
       if (symbol === null) continue;
       const existing = loadsRef.current[id];
       const seq = retrySeq[id] ?? 0;
       const lastSeq = fetchedSeqRef.current[id];
-      if (existing && (existing.pages !== null || existing.loading) && lastSeq === seq) continue;
+      const inFlight = controllersRef.current.has(id);
+      const settled = existing !== undefined && !existing.loading && (existing.pages !== null || existing.error !== null);
+      if ((settled || inFlight) && lastSeq === seq) continue;
+
+      controllersRef.current.get(id)?.abort();
       fetchedSeqRef.current[id] = seq;
 
       const controller = new AbortController();
-      controllers.set(id, controller);
+      controllersRef.current.set(id, controller);
       setLoads((prev) => ({
         ...prev,
         [id]: {
@@ -105,6 +133,9 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
         fetchBarsPage({ symbol, venue: null, period: "D", limit: 10 }, controller.signal),
       ]).then(
         ([minute, daily]) => {
+          if (controllersRef.current.get(id) === controller) {
+            controllersRef.current.delete(id);
+          }
           if (controller.signal.aborted) return;
           setLoads((prev) => ({
             ...prev,
@@ -112,6 +143,9 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
           }));
         },
         (error: unknown) => {
+          if (controllersRef.current.get(id) === controller) {
+            controllersRef.current.delete(id);
+          }
           if (controller.signal.aborted) return;
           setLoads((prev) => ({
             ...prev,
@@ -124,10 +158,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
         },
       );
     }
-    return () => {
-      for (const controller of controllers.values()) controller.abort();
-    };
-  }, [selectedKey, retrySeq]);
+  }, [availableSelected, retrySeq]);
 
   useEffect(() => {
     if (paused || activeSymbols.length === 0) return;
@@ -169,7 +200,7 @@ export function useIntradaySeries(selectedSeries: readonly IndexSeries[]): Intra
       for (const unsub of unsubs) unsub();
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [paused, selectedKey]);
+  }, [paused, availableSelected, activeSymbols]);
 
   const series = useMemo(() => {
     const map: Partial<Record<IndexSeries, SeriesRuntime>> = {};
