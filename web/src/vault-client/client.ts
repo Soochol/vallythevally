@@ -14,6 +14,7 @@ export class VaultClient {
   private readonly readyWatchers = new Set<(status: VaultStatus) => void>();
   private readonly keyRemovedWatchers = new Set<(status: VaultStatus) => void>();
   private readonly keySavedWatchers = new Set<(status: VaultStatus) => void>();
+  private readonly unavailableWatchers = new Set<() => void>();
   private readonly promptWatchers = new Set<(open: boolean) => void>();
 
   constructor(
@@ -28,6 +29,10 @@ export class VaultClient {
     if (typeof reply !== "object" || reply === null) return;
     if (reply.type === "ready") {
       for (const watcher of this.readyWatchers) watcher(reply.status);
+      return;
+    }
+    if (reply.type === "unavailable") {
+      for (const watcher of this.unavailableWatchers) watcher();
       return;
     }
     if (reply.type === "changed") {
@@ -61,6 +66,11 @@ export class VaultClient {
   onReady(watcher: (status: VaultStatus) => void): () => void {
     this.readyWatchers.add(watcher);
     return () => this.readyWatchers.delete(watcher);
+  }
+
+  onUnavailable(watcher: () => void): () => void {
+    this.unavailableWatchers.add(watcher);
+    return () => this.unavailableWatchers.delete(watcher);
   }
 
   onPrompt(watcher: (open: boolean) => void): () => void {
