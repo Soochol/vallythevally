@@ -27,6 +27,15 @@ pub const SWEEP_BATCH: usize = 4;
 pub const SWEEP_TIME_LIMIT: Duration = Duration::from_secs(180);
 pub const NDJSON: &str = "application/x-ndjson";
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SweepSegment {
+    #[default]
+    All,
+    InSample,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -38,6 +47,9 @@ pub struct SweepRequest {
     #[serde(default)]
     #[ts(optional)]
     pub session: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub segment: Option<SweepSegment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -140,7 +152,24 @@ pub fn cells(program: &Program, x: u16, y: Option<u16>) -> Result<(SweepAxis, Op
 
 pub type Outcome = Result<BacktestMetrics, String>;
 
-pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<Vec<Outcome>, Stop> {
+fn cell_metrics(rules: &backtest::Rules, simulation: &backtest::Simulation, segment: SweepSegment) -> Outcome {
+    match segment {
+        SweepSegment::All => {
+            let depth = backtest::metrics::drawdown(&simulation.equity);
+            let months = backtest::metrics::monthly(&simulation.dates, &simulation.equity, rules.capital);
+            Ok(metrics_of(&backtest::metrics::metrics(simulation, rules.capital, rules.periods_per_year(), &depth, &months)))
+        }
+        SweepSegment::InSample => {
+            let Some(split) = rules.effective_holdout().split_index(&simulation.dates) else {
+                return Err("표본 안·밖 구간을 나눌 수 없습니다. `holdout(...)` 기준일이나 기간을 확인하세요".into());
+            };
+            let split_day = simulation.dates[split];
+            Ok(metrics_of(&backtest::metrics::segment(simulation, rules.capital, rules.periods_per_year(), None, Some(split_day))))
+        }
+    }
+}
+
+pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], segment: SweepSegment, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<Vec<Outcome>, Stop> {
     let strategies: Vec<Result<Strategy, String>> = batch.iter().map(|cell| Strategy::with_params(program.clone(), &cell.params).map_err(|e| e.to_string())).collect();
     let valid: Vec<usize> = (0..batch.len()).filter(|&k| strategies[k].is_ok()).collect();
     let Some(&first) = valid.first() else {
@@ -151,7 +180,15 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
         let mut outcomes = Vec::with_capacity(batch.len());
         for strategy in &strategies {
             outcomes.push(match strategy {
-                Ok(strategy) => Ok(crate::backtest_run::compute(edition, strategy, should_stop)?.metrics),
+                Ok(strategy) => {
+                    let series_used = strategy.program().series_used();
+                    let narrowed = crate::backtest_run::narrowed_rules(edition, strategy.rules(), &series_used);
+                    let rules = narrowed.as_ref().unwrap_or(strategy.rules());
+                    let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(Stop::Cancelled) };
+                    let signals = crate::backtest_input::compute_signals(&prepared, strategy, should_stop)?;
+                    let simulation = crate::backtest_run::verdict::simulate_raw_ref(rules, &prepared, &signals, should_stop)?;
+                    cell_metrics(rules, &simulation, segment)
+                }
                 Err(why) => Err(why.clone()),
             });
         }
@@ -174,22 +211,22 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
     }
     let narrowed: Vec<Option<backtest::Rules>> = strategies.iter().map(|s| s.as_ref().ok().and_then(|s| crate::backtest_run::narrowed_rules(edition, s.rules(), &s.program().series_used()))).collect();
     let stop_reason = Mutex::new(None);
-    let simulated: Vec<Result<backtest::Report, backtest::BacktestError>> = std::thread::scope(|scope| {
+    let simulated: Vec<Result<backtest::Simulation, backtest::BacktestError>> = std::thread::scope(|scope| {
         let handles: Vec<_> = valid
             .iter()
             .zip(per_cell)
             .map(|(&k, signals)| {
-                let (strategies, codes, calendar, stop_reason, sale_taxed, narrowed) = (&strategies, &codes, &calendar, &stop_reason, &prepared.sale_taxed, &narrowed);
+                let (strategies, codes, calendar, stop_reason, sale_taxed, boards, narrowed) = (&strategies, &codes, &calendar, &stop_reason, &prepared.sale_taxed, &prepared.boards, &narrowed);
                 scope.spawn(move || {
                     let strategy = strategies[k].as_ref().expect("고른 칸은 전략이 있다");
-                    let markets: Vec<Market<EditionBars>> = signals
+                    let mut markets: Vec<Market<EditionBars>> = signals
                         .into_iter()
                         .map(|(s, signals)| {
                             let range = bars.range(s);
-                            Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: sale_taxed[s] }, signals }
+                            Market { bars: EditionBars { code: &codes[s], days: bars.cells(range.clone()), bars, start: range.start, taxed: sale_taxed[s], board: boards[s] }, signals }
                         })
                         .collect();
-                    backtest::simulate_markets(narrowed[k].as_ref().unwrap_or(strategy.rules()), calendar, markets, &|| match should_stop() {
+                    backtest::simulate_raw(narrowed[k].as_ref().unwrap_or(strategy.rules()), calendar, &mut markets, &|| match should_stop() {
                         Some(stop) => {
                             *locked(stop_reason) = Some(stop);
                             true
@@ -204,14 +241,14 @@ pub fn run_batch(edition: &Edition, program: &Program, batch: &[Cell], should_st
     if let Some(stop) = *locked(&stop_reason) {
         return Err(stop);
     }
-    let mut reports: HashMap<usize, Result<backtest::Report, backtest::BacktestError>> = valid.iter().copied().zip(simulated).collect();
+    let mut simulations: HashMap<usize, Result<backtest::Simulation, backtest::BacktestError>> = valid.iter().copied().zip(simulated).collect();
     Ok(strategies
         .into_iter()
         .enumerate()
         .map(|(k, strategy)| match strategy {
             Err(why) => Err(why),
-            Ok(_) => match reports.remove(&k) {
-                Some(Ok(report)) => Ok(metrics_of(&report.metrics)),
+            Ok(strategy) => match simulations.remove(&k) {
+                Some(Ok(simulation)) => cell_metrics(narrowed[k].as_ref().unwrap_or(strategy.rules()), &simulation, segment),
                 Some(Err(e)) => Err(e.to_string()),
                 None => Err("이 칸을 계산하지 못했습니다".into()),
             },
@@ -235,20 +272,27 @@ fn line(event: &SweepEvent) -> Bytes {
     Bytes::from(text)
 }
 
-pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, program: Program, cells: Vec<Cell>, cancel: Arc<AtomicBool>, time_limit: Duration, send: tokio::sync::mpsc::Sender<SweepEvent>) {
+pub struct SweepJob {
+    pub program: Program,
+    pub cells: Vec<Cell>,
+    pub segment: SweepSegment,
+}
+
+pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, job: SweepJob, cancel: Arc<AtomicBool>, time_limit: Duration, send: tokio::sync::mpsc::Sender<SweepEvent>) {
     let started = Instant::now();
     let deadline = started + time_limit;
-    let program = Arc::new(program);
+    let program = Arc::new(job.program);
+    let segment = job.segment;
     let mut done = 0u32;
     let stop_of = |flag: &AtomicBool| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None };
-    for batch in cells.chunks(SWEEP_BATCH) {
+    for batch in job.cells.chunks(SWEEP_BATCH) {
         if let Some(stop) = stop_of(&cancel) {
             let _ = send.send(stopped(stop, done, time_limit)).await;
             return;
         }
         let Ok(_permit) = service.permits.acquire().await else { return };
         let (edition, program, batch_cells, flag) = (edition.clone(), program.clone(), batch.to_vec(), cancel.clone());
-        let outcome = tokio::task::spawn_blocking(move || run_batch(&edition, &program, &batch_cells, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })).await;
+        let outcome = tokio::task::spawn_blocking(move || run_batch(&edition, &program, &batch_cells, segment, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })).await;
         let outcomes = match outcome {
             Ok(Ok(outcomes)) => outcomes,
             Ok(Err(stop)) => {
@@ -289,12 +333,13 @@ pub async fn sweep(State(st): State<Arc<AppState>>, public: Option<Extension<Pub
     let program = script::compile(&request.source).map_err(|d| ApiFailure::bad_request(d.first().map_or_else(|| "코드에 오류가 있습니다".to_string(), |d| d.to_string())))?;
     let (x, y, cells) = cells(&program, request.x, request.y).map_err(ApiFailure::bad_request)?;
     crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;
+    let segment = request.segment.unwrap_or_default();
     let edition = st.screener.current_edition().await?;
     let cancel = st.backtest.claim_sweep(&owner);
     let (send, receive) = tokio::sync::mpsc::channel::<SweepEvent>(64);
     let started = SweepEvent::Started { x, y, cells: cells.len() as u32, generation: edition.generation().min(u64::from(u32::MAX)) as u32 };
     let _ = send.send(started).await;
-    tokio::spawn(drive(st.backtest.clone(), edition, program, cells, cancel.clone(), SWEEP_TIME_LIMIT, send));
+    tokio::spawn(drive(st.backtest.clone(), edition, SweepJob { program, cells, segment }, cancel.clone(), SWEEP_TIME_LIMIT, send));
     let guard = CancelOnDrop(cancel);
     let stream = futures::stream::unfold((receive, guard), |(mut receive, guard)| async move { receive.recv().await.map(|event| (Ok::<Bytes, Infallible>(line(&event)), (receive, guard))) });
     Ok(Response::builder().header(header::CONTENT_TYPE, NDJSON).header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(stream)).expect("스윕 응답 머리는 언제나 맞다"))
@@ -364,7 +409,7 @@ mod tests {
         let never = || None;
         let mut swept = Vec::new();
         for batch in all.chunks(SWEEP_BATCH) {
-            swept.extend(batch.iter().cloned().zip(run_batch(&edition, &program, batch, &never).unwrap()));
+            swept.extend(batch.iter().cloned().zip(run_batch(&edition, &program, batch, SweepSegment::All, &never).unwrap()));
         }
         assert_eq!(swept.len(), 12);
         let mut distinct = std::collections::HashSet::new();
@@ -386,7 +431,7 @@ mod tests {
         let total = all.len();
         let cancel = Arc::new(AtomicBool::new(cancel_first));
         let (send, mut receive) = tokio::sync::mpsc::channel(1);
-        let task = tokio::spawn(drive(Arc::new(BacktestService::default()), edition, program, all, cancel.clone(), SWEEP_TIME_LIMIT, send));
+        let task = tokio::spawn(drive(Arc::new(BacktestService::default()), edition, SweepJob { program, cells: all, segment: SweepSegment::All }, cancel.clone(), SWEEP_TIME_LIMIT, send));
         let mut events = Vec::new();
         while let Some(event) = receive.recv().await {
             if matches!(event, SweepEvent::Cell { .. }) && Some(events.iter().filter(|e| matches!(e, SweepEvent::Cell { .. })).count() + 1) == cancel_after {
@@ -413,5 +458,43 @@ mod tests {
         assert!(matches!(events.last(), Some(SweepEvent::Stopped { cells, .. }) if *cells as usize == SWEEP_BATCH));
         let (events, _) = events_of(None, true).await;
         assert_eq!(events, [SweepEvent::Stopped { reason: "취소했거나 새 스윕이 들어와 멈췄습니다".into(), cells: 0 }]);
+    }
+
+    #[tokio::test]
+    async fn in_sample_sweep_cell_equals_verdict_in_sample() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 300);
+        let (_dir, store) = market(12, &days);
+        let edition = Arc::new(Edition::load(&store).unwrap());
+        let never = || None;
+        let service = BacktestService::default();
+
+        for source in [
+            format!("{SOURCE}holdout(30)\n"),
+            format!("{SOURCE}holdout(from=\"{}\")\n", days[180]),
+            "k = param(2, 1, 3, step=1)\nbuy(when=rank_top(roc(close, 10), k), rank=roc(close, 10))\ntime_stop(5)\nholdout(30)\n".to_string(),
+        ] {
+            let program = script::compile(&source).unwrap();
+            let y = (program.params.len() >= 2).then_some(1);
+            let (_, _, all) = cells(&program, 0, y).unwrap();
+            let mut swept = Vec::new();
+            for batch in all.chunks(SWEEP_BATCH) {
+                swept.extend(batch.iter().cloned().zip(run_batch(&edition, &program, batch, SweepSegment::InSample, &never).unwrap()));
+            }
+            for (cell, outcome) in swept {
+                let params = cell.params.iter().map(|&(id, value)| crate::backtest_run::BacktestParamValue { id: id.0, value }).collect();
+                let verdict = service.verdict(edition.clone(), crate::backtest_run::BacktestRequest { source: source.clone(), params, session: None }, "sweep").await.unwrap();
+                assert_eq!(outcome.unwrap(), verdict.in_sample, "칸 {:?}", cell.params);
+            }
+        }
+    }
+
+    #[test]
+    fn sweep_request_defaults_segment_to_all() {
+        let omitted: SweepRequest = serde_json::from_str(r#"{"source":"x","x":0}"#).unwrap();
+        assert_eq!(omitted.segment.unwrap_or_default(), SweepSegment::All);
+        let in_sample: SweepRequest = serde_json::from_str(r#"{"source":"x","x":0,"segment":"in_sample"}"#).unwrap();
+        assert_eq!(in_sample.segment, Some(SweepSegment::InSample));
+        let all: SweepRequest = serde_json::from_str(r#"{"source":"x","x":0,"segment":"all"}"#).unwrap();
+        assert_eq!(all.segment, Some(SweepSegment::All));
     }
 }

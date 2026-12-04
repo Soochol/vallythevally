@@ -5,7 +5,7 @@ use crate::builtins::{self, ArgKind, Returns, SeriesField, Signature, StrategyFu
 use crate::diagnostic::{Blocked, Category, Diagnostics, Pos, Span};
 use crate::graph::{Bounds, ExprId, Frame, Graph, GraphFull, Node, ParamId, Ty, number_text};
 use crate::limits;
-use crate::program::{Action, ActionAt, Benchmark, Every, Param, Period, Program, Sizing};
+use crate::program::{Action, ActionAt, Benchmark, Every, Holdout, Param, Period, Program, Sizing};
 
 #[derive(Debug)]
 struct Fail;
@@ -1706,7 +1706,7 @@ impl<'m> Checker<'m> {
                 Ok(Action::Universe { markets, exclude, filter })
             }
             StrategyFunction::Fills => {
-                let (share_slot, limits_slot, halted_slot) = (next(), next(), next());
+                let (share_slot, limits_slot, halted_slot, tick_slot) = (next(), next(), next(), next());
                 let volume_share = self.numeric_arg("`fills`의 `volume_share`", share_slot, 5.0, Range::open_low(0.0, 100.0), span)?;
                 let mut flag = |slot: Option<(Value, Span)>, what: &str| -> Check<ExprId> {
                     match slot {
@@ -1722,7 +1722,8 @@ impl<'m> Checker<'m> {
                 };
                 let price_limits = flag(limits_slot, "price_limits")?;
                 let halted = flag(halted_slot, "halted")?;
-                Ok(Action::Fills { volume_share, price_limits, halted })
+                let tick = flag(tick_slot, "tick")?;
+                Ok(Action::Fills { volume_share, price_limits, halted, tick })
             }
             StrategyFunction::AddPosition => {
                 let (when_slot, size_slot, max_slot) = (next(), next(), next());
@@ -1750,6 +1751,32 @@ impl<'m> Checker<'m> {
                 };
                 let hold = self.required(f, hold_slot, "hold", span).and_then(|s| self.condition(f, "hold", s))?;
                 Ok(Action::Rebalance { every, hold })
+            }
+            StrategyFunction::Holdout => {
+                let (pct_slot, from_slot) = (next(), next());
+                match (pct_slot, from_slot) {
+                    (Some(_), Some(_)) => self.fail(span, Category::Invalid, "`holdout`에는 `pct`와 `from` 중 하나만 씁니다."),
+                    (None, None) => self.fail(span, Category::Invalid, "`holdout`은 `holdout(30)`이나 `holdout(from=\"2023-01-01\")`처럼 비율이나 시작일을 받습니다."),
+                    (Some((value, arg_span)), None) => {
+                        let id = self.as_expr(value, arg_span)?;
+                        if self.graph.depends_on_param(id) {
+                            return self.fail(arg_span, Category::Invalid, "`holdout`의 `pct`에는 `param`을 쓸 수 없습니다.");
+                        }
+                        self.number_in(id, arg_span, "`holdout`의 `pct`", Range::open_low(0.0, 100.0))?;
+                        if self.graph.constant(id).is_some_and(|v| v >= 100.0) {
+                            return self.fail(arg_span, Category::Invalid, "`holdout`의 `pct`은 0 초과 100 미만이어야 합니다: 100");
+                        }
+                        Ok(Action::Holdout(Holdout::Percent(id)))
+                    }
+                    (None, Some(slot)) => {
+                        let from_span = slot.1;
+                        let Some(from) = self.text_arg(f, "from", Some(slot))? else { return Err(Fail) };
+                        if !valid_date(&from) {
+                            return self.fail(from_span, Category::Invalid, format!("날짜는 `\"YYYY-MM-DD\"`로 씁니다: `\"{from}\"`"));
+                        }
+                        Ok(Action::Holdout(Holdout::From(from)))
+                    }
+                }
             }
             StrategyFunction::Plot => {
                 let (x_slot, label_slot) = (next(), next());

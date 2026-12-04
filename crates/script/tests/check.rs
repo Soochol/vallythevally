@@ -273,3 +273,29 @@ fn strategy_takes_a_kospi_or_kosdaq_benchmark_and_reads_it_back() {
     assert_eq!(error.message, "`benchmark`는 `\"kospi\"`나 `\"kosdaq\"`입니다: `\"sp500\"`");
     assert_eq!((error.span.start.line, error.span.start.col), (1, 26));
 }
+
+#[test]
+fn fills_accepts_a_boolean_tick_flag_and_summarizes_it() {
+    let on = compiled("buy(when=close > open)\nfills(volume_share=5, price_limits=True, halted=True, tick=True)\n");
+    assert!(script::summary::summarize(&on).iter().any(|l| l.text.contains("호가단위로 맞춰 체결한다")));
+    let off = compiled("buy(when=close > open)\nfills(tick=False)\n");
+    assert!(!script::summary::summarize(&off).iter().any(|l| l.text.contains("호가단위")));
+    has("buy(when=close > open)\nfills(tick=1)\n", Category::Invalid, "`fills`의 `tick`는 `True`나 `False`입니다.");
+}
+
+#[test]
+fn holdout_accepts_a_percentage_or_start_date_once() {
+    let pct = compiled("buy(when=close > open)\nholdout(30)\n");
+    assert!(script::summary::summarize(&pct).iter().any(|l| l.text == "표본 밖 검증: 마지막 30% 구간을 봉인한다."));
+    let named = compiled("buy(when=close > open)\nholdout(pct=25)\n");
+    assert!(script::summary::summarize(&named).iter().any(|l| l.text == "표본 밖 검증: 마지막 25% 구간을 봉인한다."));
+    let from = compiled("buy(when=close > open)\nholdout(from=\"2023-01-01\")\n");
+    assert!(script::summary::summarize(&from).iter().any(|l| l.text == "표본 밖 검증: 2023-01-01부터 봉인한다."));
+    has("buy(when=close > open)\nholdout()\n", Category::Invalid, "`holdout`은 `holdout(30)`이나");
+    has("buy(when=close > open)\nholdout(30, from=\"2023-01-01\")\n", Category::Invalid, "하나만 씁니다");
+    has("buy(when=close > open)\nholdout(0)\n", Category::Invalid, "`holdout`의 `pct`");
+    has("buy(when=close > open)\nholdout(100)\n", Category::Invalid, "0 초과 100 미만");
+    has("p = param(30, 10, 50)\nbuy(when=close > open)\nholdout(p)\n", Category::Invalid, "`param`을 쓸 수 없습니다");
+    has("buy(when=close > open)\nholdout(from=\"2023-13-01\")\n", Category::Invalid, "YYYY-MM-DD");
+    has("buy(when=close > open)\nholdout(20)\nholdout(30)\n", Category::Invalid, "`holdout`는 한 번만 쓸 수 있습니다");
+}

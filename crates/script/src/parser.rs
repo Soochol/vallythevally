@@ -792,9 +792,11 @@ impl Parser<'_> {
             if self.is_op("*") || self.is_op("**") {
                 return self.error(self.span(), Category::OutsideSubset, "`*`, `**` 인수 펼치기는 전략 코드에서 쓰지 않습니다.");
             }
-            let named = matches!(self.peek(), TokenKind::Name(n) if !is_keyword(n)) && matches!(self.peek_at(1), TokenKind::Op("="));
+            let named = matches!(self.peek(), TokenKind::Name(n) if !is_keyword(n) || n == "from") && matches!(self.peek_at(1), TokenKind::Op("="));
             if named {
-                let name = self.ident()?;
+                let TokenKind::Name(raw) = self.peek().clone() else { unreachable!("이름 토큰을 위에서 확인했다") };
+                let span = self.advance().span;
+                let name = Ident { name: raw, span };
                 self.advance();
                 let value = self.expression()?;
                 args.push(Arg { name: Some(name), value });

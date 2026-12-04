@@ -10,8 +10,10 @@ use indicators::{LineId, MaMethod, Spec as IndicatorSpec};
 use server::api::*;
 use server::backtest_benchmark::BacktestBenchmark;
 use server::backtest_trades::BacktestTradeColumns;
+use server::backtest_run::candidates::{BacktestCandidate, BacktestCandidates};
+use server::backtest_run::verdict::{BacktestNeighbor, BacktestVerdict};
 use server::backtest_run::{BacktestBadge, BacktestBadgeKind, BacktestDiagnostic, BacktestDiagnosticCategory, BacktestEquityPoint, BacktestExitReason, BacktestFromScreen, BacktestMetrics, BacktestMonth, BacktestParamSpec, BacktestParamValue, BacktestRequest, BacktestResponse, BacktestResult, BacktestSource, BacktestSpan, BacktestTrace, BacktestTraceBar, BacktestTracePlot, BacktestTraceRequest, BacktestTrade};
-use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest};
+use server::backtest_sweep::{SweepAxis, SweepEvent, SweepRequest, SweepSegment};
 use server::similar_patterns::{SavedMiniBar, SavedPatternBookmark, SavedPatternRef, SavedPatternSnapshotItem, SimilarPattern, SimilarPatternInput, SimilarPatternSummary};
 use server::strategies::{Strategy, StrategyInput, StrategyRun, StrategySummary};
 use server::script_assist::usage::{AssistLimits, AssistSpent, AssistUsage};
@@ -557,11 +559,16 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BacktestTracePlot>(),
         generated::<BacktestTraceRequest>(),
         generated::<BacktestFromScreen>(),
+        generated::<BacktestCandidate>(),
+        generated::<BacktestCandidates>(),
+        generated::<BacktestNeighbor>(),
+        generated::<BacktestVerdict>(),
         generated::<AssistLimits>(),
         generated::<Strategy>(),
         generated::<SweepAxis>(),
         generated::<SweepEvent>(),
         generated::<SweepRequest>(),
+        generated::<SweepSegment>(),
         generated::<StrategyInput>(),
         generated::<StrategyRun>(),
         generated::<StrategySummary>(),

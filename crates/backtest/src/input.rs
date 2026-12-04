@@ -135,6 +135,9 @@ pub trait PriceBars {
     fn sale_taxed(&self) -> bool {
         true
     }
+    fn board(&self) -> crate::tick::Board {
+        crate::tick::Board::Kospi
+    }
     fn blocked(&self, _i: usize) -> bool {
         false
     }

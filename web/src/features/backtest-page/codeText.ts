@@ -125,6 +125,8 @@ export const PERIODS: ReadonlyArray<{ code: PeriodCode; label: string }> = [
   { code: "1Y", label: "년" },
 ];
 
+export const TOOLBAR_PERIODS = PERIODS.slice(0, 3);
+
 export function periodIn(located: Located | null): PeriodCode | null {
   if (!located?.period) return located?.strategy ? "1D" : null;
   const text = located.source.slice(located.period.start + 1, located.period.end - 1);

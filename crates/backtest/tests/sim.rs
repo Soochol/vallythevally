@@ -140,7 +140,7 @@ fn zero_volume_bars_do_not_fill_and_orders_wait() {
 #[test]
 fn costs_slippage_commission_and_tax_apply_on_each_side() {
     let rows = [flat(100.0), (100.0, 101.0, 99.0, 101.0), flat(100.0), (110.0, 111.0, 109.0, 110.0)];
-    let report = run("strategy(\"t\", capital=100000)\nbuy(when=close > open, max_positions=1)\nsell(when=close > 0)\ncosts(commission=0.1, slippage=1, tax=0.2)\nfills(volume_share=100, price_limits=False)\n", &[Owned::new("A", &rows)]);
+    let report = run("strategy(\"t\", capital=100000)\nbuy(when=close > open, max_positions=1)\nsell(when=close > 0)\ncosts(commission=0.1, slippage=1, tax=0.2)\nfills(volume_share=100, price_limits=False, tick=False)\n", &[Owned::new("A", &rows)]);
     let trade = &report.simulation.trades[0];
     let buy_price: f64 = 100.0 * 1.01;
     let quantity = (100_000.0 / (buy_price * 1.001)).floor();
