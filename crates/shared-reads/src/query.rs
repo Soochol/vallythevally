@@ -16,7 +16,7 @@ use server::clock::Clock;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
 
-pub const QUERY_PATHS: [&str; 13] = [
+pub const QUERY_PATHS: [&str; 14] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
@@ -28,6 +28,7 @@ pub const QUERY_PATHS: [&str; 13] = [
     "/api/symbols/{code}/program-trades",
     "/api/symbols/{code}/foreign-holdings",
     "/api/symbols/{code}/investor-net-shares",
+    "/api/symbols/{code}/investor-days",
     "/api/kiwoom-themes",
     "/api/kiwoom-themes/{code}",
 ];

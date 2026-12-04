@@ -929,6 +929,7 @@ async fn keyless_users_read_collected_brokers_from_the_shared_folder() {
     let (status, watch) = h.get("/api/watch/micro?symbols=005930").await;
     assert_eq!(status, 200, "{watch}");
     assert_eq!(h.get("/api/symbols/005930/investor-net-shares?from=2026-11-01&to=2026-11-09").await.0, 404);
+    assert_eq!(h.get("/api/symbols/005930/investor-days?unit=amount&from=2026-11-01&to=2026-11-09").await.0, 404);
 }
 
 #[tokio::test]
@@ -1042,8 +1043,11 @@ impl server::market_source::OverviewSource for FakeOverview {
         refused()
     }
 
-    fn stock_investor_days(&self, _: domain::StockCode, _: server::investor_days::InvestorUnit, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::investor_days::InvestorDay>, server::market_source::SourceError>> {
-        self.record("investors", range)
+    fn stock_investor_days(&self, _: domain::StockCode, unit: server::investor_days::InvestorUnit, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::investor_days::InvestorDay>, server::market_source::SourceError>> {
+        self.record(match unit {
+            server::investor_days::InvestorUnit::Amount => "investors-amount",
+            server::investor_days::InvestorUnit::Shares => "investors-shares",
+        }, range)
     }
 
     fn foreign_holdings(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::ForeignHoldingDay>, server::market_source::SourceError>> {
@@ -1084,11 +1088,26 @@ async fn the_operator_key_reads_investors_and_daily_program_only_for_the_last_36
         assert_eq!(h.get(&format!("/api/symbols/005930/{kind}?from={}&to={}", earliest.add_days(-1), earliest)).await.0, 400, "{kind}");
         h.get(&format!("/api/symbols/005930/{kind}?from={earliest}&to={today}")).await;
     }
+    assert_eq!(h.get(&format!("/api/symbols/005930/investor-days?from={earliest}&to={today}")).await.0, 400);
+    assert_eq!(h.get(&format!("/api/symbols/005930/investor-days?unit=amount&from={}&to={}", earliest.add_days(-1), earliest)).await.0, 400);
+    let (status, body) = h.get(&format!("/api/symbols/005930/investor-days?unit=amount&from={earliest}&to={today}")).await;
+    assert_eq!((status, body["error"]["manualActionRequired"].as_bool()), (404, Some(false)));
+    let (status, _) = h.get(&format!("/api/symbols/005930/investor-days?unit=shares&from={earliest}&to={today}")).await;
+    assert_eq!(status, 404);
     let old = at("19900101", 0, 0).unix();
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={old}&to={}", old + 86_400)).await.0, 200);
     assert_eq!(h.get("/api/symbols/999999/program-series?period=D").await.0, 200);
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={old}")).await.0, 200);
-    assert_eq!(overview.calls(), vec![("investors".to_owned(), earliest, today), ("foreign".to_owned(), earliest, today), ("program-daily".to_owned(), earliest, today)]);
+    assert_eq!(
+        overview.calls(),
+        vec![
+            ("investors-shares".to_owned(), earliest, today),
+            ("foreign".to_owned(), earliest, today),
+            ("investors-amount".to_owned(), earliest, today),
+            ("investors-shares".to_owned(), earliest, today),
+            ("program-daily".to_owned(), earliest, today),
+        ]
+    );
     assert_eq!(h.get(&format!("/api/symbols/005930/program-series?period=D&from={}", i64::MAX)).await.1["error"]["code"], "bad_request");
 }
 
@@ -1298,12 +1317,12 @@ async fn market_reads_go_to_the_query_pool_socket_with_their_status_and_body() {
     assert_eq!(h.get("/api/symbols/005930/fundamentals").await.0, 200);
     let (status, failure) = h.get("/api/symbols/999999/trades").await;
     assert_eq!((status, failure["error"]["code"].as_str()), (404, Some("unknown_symbol")), "조회 풀의 오류도 그대로 전한다");
-    for path in ["/api/symbols/005930/program-trades", "/api/symbols/005930/trades/older?until=0930", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/foreign-holdings", "/api/symbols/005930/program-series?period=D"] {
+    for path in ["/api/symbols/005930/program-trades", "/api/symbols/005930/trades/older?until=0930", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/investor-days?unit=amount&from=2026-11-01&to=2026-11-09", "/api/symbols/005930/foreign-holdings", "/api/symbols/005930/program-series?period=D"] {
         assert_eq!(h.get(path).await.0, 200, "운영자 키 대신 조회 풀이 답한다: {path}");
     }
-    assert_eq!(query.asked.lock().unwrap().len(), 10);
+    assert_eq!(query.asked.lock().unwrap().len(), 11);
     assert!(not_prepared(&h.get("/api/symbols/005930").await), "종목 사전은 공용 자료에서 읽는다");
-    assert_eq!(query.asked.lock().unwrap().len(), 10);
+    assert_eq!(query.asked.lock().unwrap().len(), 11);
 }
 
 #[tokio::test]

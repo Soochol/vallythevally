@@ -269,7 +269,7 @@ pub async fn usage_page(State(state): State<Arc<AppState>>) -> Json<UsageSnapsho
 
 fn is_kiwoom_path(path: &str) -> bool {
     const PREFIXES: &[&str] = &["/api/rankings", "/api/market-overview/", "/api/screener/run", "/api/heatmap/", "/api/bars", "/api/quotes"];
-    const SYMBOL_SUFFIXES: &[&str] = &["/order-book", "/trades", "/program-trades", "/foreign-holdings", "/investor-net-shares", "/fundamentals", "/day-summary"];
+    const SYMBOL_SUFFIXES: &[&str] = &["/order-book", "/trades", "/program-trades", "/foreign-holdings", "/investor-net-shares", "/investor-days", "/fundamentals", "/day-summary"];
     PREFIXES.iter().any(|prefix| path.starts_with(prefix)) || (path.starts_with("/api/symbols/") && SYMBOL_SUFFIXES.iter().any(|suffix| path.ends_with(suffix)))
 }
 

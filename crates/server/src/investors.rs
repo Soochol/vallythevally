@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::Router;
@@ -11,7 +11,7 @@ use crate::api;
 use crate::bars::BarError;
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState, Lookup};
-use crate::investor_days::{InvestorUnit, into_net_shares_history};
+use crate::investor_days::{InvestorDay, InvestorDayHistory, InvestorUnit, into_net_shares_history, is_intraday_session};
 use crate::market_source::route::Picked;
 use crate::market_source::{DayRange, OverviewSource, Priority};
 
@@ -23,6 +23,7 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
     Router::new()
         .route("/api/symbols/{code}/foreign-holdings", get(foreign_holdings::<H>))
         .route("/api/symbols/{code}/investor-net-shares", get(investor_net_shares::<H>))
+        .route("/api/symbols/{code}/investor-days", get(investor_days::<H>))
 }
 
 async fn foreign_holdings<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::DayHistory<api::ForeignHoldingDay>>, H::Failure> {
@@ -39,11 +40,100 @@ async fn investor_net_shares<H: CollectedHost>(State(st): State<Arc<H>>, Path(co
     st.answer(async {
         let st = st.as_ref();
         let (stock, range, overview) = history_query(st, &code, &q).await?;
-        let history = overview.source.stock_investor_days(stock, InvestorUnit::Shares, range, st.clock().now(), Priority::Background).await;
-        let history = history.map_err(|e| Lookup::InvestorNetShares.failure(BarError::from(e), st.clock().now()))?;
+        let history = load_investor_days(st, stock, InvestorUnit::Shares, range, &overview, false).await?;
         Ok(Json(into_net_shares_history(history)))
     })
     .await
+}
+
+async fn investor_days<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<InvestorDayHistory>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let unit_raw = q.get("unit").ok_or_else(|| ApiFailure::bad_request("unit이 없습니다"))?;
+        let unit = InvestorUnit::parse(unit_raw).ok_or_else(|| ApiFailure::bad_request(format!("알 수 없는 unit입니다: {unit_raw}")))?;
+        let (stock, range, overview) = history_query(st, &code, &q).await?;
+        let history = load_investor_days(st, stock, unit, range, &overview, true).await?;
+        Ok(Json(InvestorDayHistory { history, unit }))
+    })
+    .await
+}
+
+async fn load_investor_days<H: CollectedHost>(
+    st: &H,
+    stock: StockCode,
+    unit: InvestorUnit,
+    range: DayRange,
+    overview: &Picked<dyn OverviewSource>,
+    mark_intraday_estimated: bool,
+) -> Result<api::DayHistory<InvestorDay>, ApiFailure> {
+    let now = st.clock().now();
+    let today = now.kst_date();
+    let cache = st.services().investor_days;
+    let snap = cache.snapshot(stock, unit, range, now);
+    let mut by_day: BTreeMap<KstDate, InvestorDay> = snap.rows.into_iter().map(|row| (row.day.0, row)).collect();
+    let mut skipped_days: Vec<api::SkippedDay> = Vec::new();
+    let mut undated_rows: Vec<api::UndatedRow> = Vec::new();
+    let mut exhausted_before = snap.exhausted_before;
+    let mut today_source_estimated = snap.today_source_estimated;
+    let mut any_no_readable_dates = false;
+
+    for fetch_range in snap.missing {
+        let history = overview
+            .source
+            .stock_investor_days(stock, unit, fetch_range, now, Priority::Background)
+            .await
+            .map_err(|e| Lookup::InvestorNetShares.failure(BarError::from(e), now))?;
+        for row in &history.days {
+            if range.contains(row.day.0) {
+                by_day.insert(row.day.0, *row);
+            }
+        }
+        skipped_days.extend(history.skipped_days.iter().cloned());
+        undated_rows.extend(history.undated_rows.iter().cloned());
+        if fetch_range.contains(today) {
+            today_source_estimated = history.estimated_days.as_ref().is_some_and(|days| days.iter().any(|d| d.0 == today));
+        }
+        match history.coverage {
+            api::RangeCoverage::WholeRange => {}
+            api::RangeCoverage::KiwoomStartsLater { first_day } => {
+                exhausted_before = Some(exhausted_before.map_or(first_day.0, |prev| prev.min(first_day.0)));
+            }
+            api::RangeCoverage::NoReadableDates => {
+                any_no_readable_dates = true;
+            }
+        }
+        if history.skipped_days.is_empty() && history.undated_rows.is_empty() && !matches!(history.coverage, api::RangeCoverage::NoReadableDates) {
+            cache.insert_history(snap.ticket, stock, unit, fetch_range, history, now);
+        }
+    }
+
+    skipped_days.sort_by_key(|s| s.day);
+    skipped_days.dedup_by_key(|s| s.day);
+    skipped_days.retain(|s| !by_day.contains_key(&s.day.0));
+    let has_today = by_day.contains_key(&today);
+    let days: Vec<InvestorDay> = by_day.into_values().collect();
+    let coverage = if any_no_readable_dates && days.is_empty() && skipped_days.is_empty() && exhausted_before.is_none() {
+        api::RangeCoverage::NoReadableDates
+    } else if let Some(first_day) = exhausted_before
+        && first_day > range.from()
+    {
+        api::RangeCoverage::KiwoomStartsLater { first_day: api::KstDate(first_day) }
+    } else {
+        api::RangeCoverage::WholeRange
+    };
+    let estimated_days = (has_today && (today_source_estimated || (mark_intraday_estimated && is_intraday_session(now)))).then(|| vec![api::KstDate(today)]);
+
+    Ok(api::DayHistory {
+        symbol: api::SymbolCode(Symbol::Stock(stock).as_wire()),
+        from: api::KstDate(range.from()),
+        to: api::KstDate(range.to()),
+        coverage,
+        days,
+        source: overview.source.broker(),
+        skipped_days,
+        undated_rows,
+        estimated_days,
+    })
 }
 
 async fn history_query<H: CollectedHost>(st: &H, code: &str, q: &HashMap<String, String>) -> Result<(StockCode, DayRange, Picked<dyn OverviewSource>), ApiFailure> {

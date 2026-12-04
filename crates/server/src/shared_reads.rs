@@ -495,6 +495,7 @@ pub struct CollectedReads {
     overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
     program_trades: crate::intraday_feed::ProgramTradeCache,
     daily_program: crate::micro_series::DailyProgramCache,
+    investor_days: crate::investor_days::InvestorDayCache,
     screener: Option<std::sync::Arc<crate::screener::Screener>>,
 }
 
@@ -512,7 +513,8 @@ impl CollectedReads {
             source: market.map_or_else(|| std::sync::Arc::new(NoBroker) as std::sync::Arc<dyn crate::market_source::MarketSource>, MarketReads::operator_source),
             overview: market.and_then(MarketReads::operator_overview),
             program_trades: crate::intraday_feed::ProgramTradeCache::with_generation(generation.clone()),
-            daily_program: crate::micro_series::DailyProgramCache::with_generation(generation),
+            daily_program: crate::micro_series::DailyProgramCache::with_generation(generation.clone()),
+            investor_days: crate::investor_days::InvestorDayCache::with_generation(generation),
             clock,
             symbols,
             shared,
@@ -570,6 +572,7 @@ impl crate::collected_host::CollectedHost for CollectedReads {
             premarket: &self.premarket,
             program_trades: &self.program_trades,
             daily_program: &self.daily_program,
+            investor_days: &self.investor_days,
         }
     }
 

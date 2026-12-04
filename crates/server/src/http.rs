@@ -65,6 +65,7 @@ pub struct AppState {
     pub quote_minutes: Arc<crate::quote_minutes::QuoteCache>,
     pub program_trades: Arc<crate::intraday_feed::ProgramTradeCache>,
     pub daily_program: Arc<crate::micro_series::DailyProgramCache>,
+    pub investor_days: Arc<crate::investor_days::InvestorDayCache>,
     pub(crate) shutdown: Shutdown,
 }
 
