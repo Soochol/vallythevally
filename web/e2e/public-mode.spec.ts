@@ -174,7 +174,7 @@ test("모으기 규칙은 기기 키로 서명해 accumulate_rules 문서에 두
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법사가 자동으로 열리고 출구 IP·금고 키 저장·보관·연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
   const gateway = await SyntheticGateway.install(context, appOrigin);
@@ -206,7 +206,15 @@ test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법�
   );
 
   await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
+  await expect(dlg).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
+  await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
   await expect(dlg).toContainText("203.0.113.24");
@@ -236,6 +244,7 @@ test("공개 모드 첫 로그인 뒤 금고에 키가 없으면 4단계 마법�
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
+  listenerOnlyForbidden(scenario);
 });
 
 test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
