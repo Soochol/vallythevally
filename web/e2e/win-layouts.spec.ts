@@ -19,15 +19,21 @@ async function action(page: Page, name: string) {
   await menu(page).getByRole("menuitem", { name, exact: true }).click();
 }
 async function arrangeAction(page: Page, name: RegExp | string) {
-  await topbar(page).getByRole("button", { name: "배치", exact: true }).click();
-  await page.getByRole("menu", { name: "배치", exact: true }).getByRole("menuitem", { name: typeof name === "string" ? new RegExp(`^${name}`) : name }).click();
+  await trigger(page).click();
+  const group = menu(page).getByRole("group", { name: "배치", exact: true });
+  await group.getByRole("menuitem", { name: typeof name === "string" ? new RegExp(`^${name}`) : name }).click();
+  if (await menu(page).isVisible()) await page.keyboard.press("Escape");
+}
+async function expectLayoutOrder(page: Page, names: readonly string[]) {
+  await expect(layoutRadios(page)).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) await expect(layoutRadios(page).nth(index)).toHaveAccessibleName(name);
 }
 async function nameLayout(page: Page, kind: "새 이름으로 저장" | "이름 바꾸기", name: string) {
-  await action(page, `${kind}…`);
-  const dialog = page.getByRole("dialog", { name: kind, exact: true });
-  await dialog.getByRole("textbox", { name: "레이아웃 이름" }).fill(name);
-  await dialog.getByRole("button", { name: "저장", exact: true }).click();
-  return dialog;
+  await action(page, kind);
+  const popover = menu(page);
+  await popover.getByRole("textbox", { name: "레이아웃 이름" }).fill(name);
+  await popover.getByRole("button", { name: "저장", exact: true }).click();
+  return popover;
 }
 async function symbol(page: Page, code: string) {
   await topbar(page).getByTitle(SEARCH_BUTTON_TITLE).click();
@@ -70,7 +76,7 @@ test("새 이름 저장 전 원본에도 편집을 저장하고 이후 따로 �
   expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((window) => window.kind === "chart")).toHaveLength(2);
   const copyId = scenario.documents.layoutSummaries().find((entry) => entry.name === "복기")!.id;
   await trigger(page).click();
-  await expect(layoutRadios(page)).toHaveText(["기본", "복기"]);
+  await expectLayoutOrder(page, ["기본", "복기"]);
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
 
@@ -119,7 +125,7 @@ test("이름 규칙과 서버 거절을 표시하고 이름 바꾸기·지우기
   await page.getByRole("button", { name: "레이아웃 지우기", exact: true }).click();
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
   await trigger(page).click();
-  await expect(layoutRadios(page)).toHaveText(["기본"]);
+  await expectLayoutOrder(page, ["기본"]);
   await expect(menu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeDisabled();
 });
 
@@ -222,23 +228,40 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
-  await expect(menu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("Home");
-  await page.keyboard.press("ArrowDown");
+  await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await expect(trigger(page)).toBeFocused();
   await page.keyboard.press("Space");
   await expect(menu(page)).toBeVisible();
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
+  await page.keyboard.press("1");
+  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 기본");
+  await expect(trigger(page)).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
   await expect(trigger(page)).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
+  await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(menu(page)).toBeHidden();
-  await expect(topbar(page).getByRole("button", { name: "배치", exact: true })).toBeFocused();
+  const chip = topbar(page).getByRole("button", { name: "겹침 1, 가지런히", exact: true });
+  await expect(chip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chip).toHaveCount(0);
+  await trigger(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu(page).getByRole("menuitemradio", { name: "기본", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu(page)).toBeHidden();
+  await expect(topbar(page).getByRole("button", { name: "창 더하기", exact: true })).toBeFocused();
 });
 
 const SECOND_LAYOUT = "01900000-0000-7000-8000-0000000000b1";
@@ -248,14 +271,16 @@ test("레이아웃 메뉴는 목록 라디오 묶음과 관리 동작만 보이�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await trigger(page).click();
-  await expect(layoutRadios(page)).toHaveText(["기본", "복기"]);
+  await expectLayoutOrder(page, ["기본", "복기"]);
   await expect(menu(page).getByRole("menuitemradio")).toHaveCount(2);
   await expect(menu(page).getByRole("group", { name: "십자선 연동" })).toHaveCount(0);
-  await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveText(["기본"]);
+  await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveAccessibleName("기본");
+  await expect(menu(page).locator("[data-layout-preview]")).toContainText("창 3");
+  await expect(menu(page).locator("[data-layout-preview]")).toContainText("차트");
   await listGroup(page).getByRole("menuitemradio", { name: "복기", exact: true }).click();
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await trigger(page).click();
-  await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveText(["복기"]);
+  await expect(listGroup(page).locator('[aria-checked="true"]')).toHaveAccessibleName("복기");
 });
 
 test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다", async ({ page, scenario }) => {
@@ -270,15 +295,17 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await page.keyboard.press("ArrowDown");
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(item("새 이름으로 저장…")).toBeFocused();
-  for (const name of ["이름 바꾸기…", "지우기"]) {
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
+  for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
     await page.keyboard.press("ArrowDown");
     await expect(item(name)).toBeFocused();
   }
-  for (const name of ["이름 바꾸기…", "새 이름으로 저장…"]) {
+  for (const name of ["새 이름으로 저장", "이름 바꾸기"]) {
     await page.keyboard.press("ArrowUp");
     await expect(item(name)).toBeFocused();
   }
+  await page.keyboard.press("ArrowUp");
+  await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(list("복기")).toBeFocused();
 });
@@ -310,7 +337,7 @@ for (const outcome of ["취소", "거절", "성공"] as const) {
     await trigger(page).focus();
     await page.keyboard.press("Enter");
     await expect(menu(page).getByRole("menuitemradio").first()).toBeFocused();
-    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
     await expect(menu(page).getByRole("menuitem", { name: "지우기", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog").getByRole("button", { name: "취소", exact: true })).toBeFocused();
@@ -335,47 +362,46 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
     await page.keyboard.press("Enter");
     await expect(menu(page).getByRole("menuitemradio").first()).toBeFocused();
     await page.keyboard.press("Home");
-    await page.keyboard.press("ArrowDown");
-    if (kind === "이름 바꾸기") await page.keyboard.press("ArrowDown");
+    if (kind === "새 이름으로 저장") await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: kind, exact: true });
-    await expect(dialog.getByRole("textbox")).toBeFocused();
-    return dialog;
+    const popover = menu(page);
+    await expect(popover.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
+    return popover;
   };
   await trigger(page).focus();
   const renamed = await open("이름 바꾸기");
-  await renamed.getByRole("textbox").fill("키보드");
+  await renamed.getByRole("textbox", { name: "레이아웃 이름" }).fill("키보드1");
   await page.keyboard.press("Enter");
   await expect(renamed).toBeHidden();
-  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 키보드");
+  await expect(trigger(page)).toHaveAccessibleName("레이아웃: 키보드1");
   await expect(trigger(page)).toBeFocused();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");
   for (const kind of ["이름 바꾸기", "새 이름으로 저장"] as const) {
     const cancelled = await open(kind);
     await page.keyboard.press("Escape");
+    await expect(cancelled).toBeVisible();
+    await expect(cancelled.getByRole("textbox", { name: "레이아웃 이름" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(cancelled).toBeHidden();
     await expect(trigger(page)).toBeFocused();
     const rejected = await open(kind);
-    await rejected.getByRole("textbox").fill(" ");
+    await rejected.getByRole("textbox", { name: "레이아웃 이름" }).fill(" ");
     for (let attempt = 0; attempt < 2; attempt++) {
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      await expect(rejected.getByRole("button", { name: "저장", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(rejected).toContainText("1~20자");
-      await expect(rejected.getByRole("textbox")).toBeFocused();
+      await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toHaveAttribute("aria-invalid", "true");
+      await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
     }
-    await rejected.getByRole("textbox").fill("거절된 이름");
+    await rejected.getByRole("textbox", { name: "레이아웃 이름" }).fill("거절된 이름");
     scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", { status: 409, body: { error: { code: "conflict", message: "서버에서 거절했습니다" } } });
     for (let attempt = 0; attempt < 2; attempt++) {
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      await expect(rejected.getByRole("button", { name: "저장", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(rejected).toContainText("서버에서 거절했습니다");
-      await expect(rejected.getByRole("textbox")).toBeFocused();
-      await expect(rejected.getByRole("textbox")).toHaveValue("거절된 이름");
+      await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
+      await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toHaveValue("거절된 이름");
     }
+    await page.keyboard.press("Escape");
+    await expect(rejected).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(rejected).toBeHidden();
     await expect(trigger(page)).toBeFocused();
@@ -385,23 +411,23 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
 test("새 이름 저장으로 화면을 바꾸는 동안 입력과 거절 사유를 지키고 완료 뒤 버튼에 초점을 돌린다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await action(page, "새 이름으로 저장…");
-  const dialog = page.getByRole("dialog", { name: "새 이름으로 저장", exact: true });
-  await dialog.getByRole("textbox").fill("복기");
+  await action(page, "새 이름으로 저장");
+  const popover = menu(page);
+  await popover.getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
   scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", { status: 409, body: { error: { code: "conflict", message: "다시 저장하세요" } } });
   await page.keyboard.press("Enter");
-  await expect(dialog).toContainText("다시 저장하세요");
-  await expect(dialog.getByRole("textbox")).toBeFocused();
+  await expect(popover).toContainText("다시 저장하세요");
+  await expect(popover.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
   scenario.on((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
   const listing = scenario.hold("/api/layouts");
   await page.keyboard.press("Enter");
   await listing.received;
   await expect(trigger(page)).toHaveAccessibleName("레이아웃: 복기");
-  await expect(dialog.getByRole("textbox")).toBeDisabled();
-  await expect(dialog.getByRole("textbox")).toHaveValue("복기");
-  await expect(dialog).toContainText("다시 저장하세요");
+  await expect(popover.getByRole("textbox", { name: "레이아웃 이름" })).toBeDisabled();
+  await expect(popover.getByRole("textbox", { name: "레이아웃 이름" })).toHaveValue("복기");
+  await expect(popover).toContainText("다시 저장하세요");
   listing.reply({ body: scenario.documents.layoutSummaries() });
-  await expect(dialog).toBeHidden();
+  await expect(popover).toBeHidden();
   await expect(trigger(page)).toBeFocused();
 });
 
@@ -448,4 +474,53 @@ test("연결 없이 기본 화면으로 열면 레이아웃 메뉴가 비활성�
   await page.goto("/");
   await expect(trigger(page)).toBeDisabled();
   await expect(page.getByRole("status").filter({ hasText: "서버에 연결하지 못해 기본 화면으로 열었습니다" }).first()).toBeVisible();
+});
+
+test("다른 레이아웃을 가리키거나 포커스하면 구성 미리보기를 한 번 받아 캐시한다", async ({ page, scenario }) => {
+  const base = scenario.documents.layout();
+  const otherId = "01900000-0000-7000-8000-0000000000c1";
+  const otherLayout: Layout = {
+    ...base,
+    id: otherId,
+    name: "스캘핑",
+    windows: [
+      ...base.windows.filter((window) => window.kind === "chart"),
+      { id: "book", kind: "book", link: null },
+      { id: "trades", kind: "trades", link: null },
+      { id: "whale", kind: "whale", link: null },
+    ],
+    placement: { v: 1, dock: null, canvas: null },
+    revision: 2,
+  };
+  scenario.documents.saveLayout(otherLayout);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const previewRequests = () => scenario.requests.filter((request) => request.method() === "GET" && new URL(request.url()).pathname === `/api/layouts/${otherId}`);
+  const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname === `/api/layouts/${otherId}`);
+
+  await trigger(page).click();
+  const preview = menu(page).locator("[data-layout-preview]");
+  await expect(preview).toContainText("기본");
+  await expect(preview).toContainText("창 3");
+  expect(previewRequests()).toHaveLength(0);
+
+  await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
+  await expect(preview).toContainText("스캘핑");
+  await expect(preview).not.toContainText("창 4");
+  await held.received;
+  held.reply({ body: scenario.documents.layout(otherId) });
+
+  await expect(preview).toContainText("창 4");
+  await expect(preview).toContainText("10호가");
+  await expect(preview).toContainText("고래 체결");
+  expect(previewRequests()).toHaveLength(1);
+
+  await listGroup(page).getByRole("menuitemradio", { name: "기본", exact: true }).hover();
+  await expect(preview).toContainText("창 3");
+
+  await listGroup(page).getByRole("menuitemradio", { name: "스캘핑", exact: true }).hover();
+  await expect(preview).toContainText("창 4");
+  await expect(preview).toContainText("고래 체결");
+  expect(previewRequests()).toHaveLength(1);
 });

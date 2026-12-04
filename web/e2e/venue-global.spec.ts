@@ -134,10 +134,11 @@ test.describe("데스크톱", () => {
     await expectDesktopVenue(page, "KRX");
 
     await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ }).click();
-    await page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("menuitem", { name: "새 이름으로 저장…", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "새 이름으로 저장", exact: true });
-    await dialog.getByRole("textbox", { name: "레이아웃 이름" }).fill("둘째");
-    await dialog.getByRole("button", { name: "저장", exact: true }).click();
+    const layoutMenu = page.getByRole("menu", { name: "레이아웃", exact: true });
+    await layoutMenu.getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+    await layoutMenu.getByRole("textbox", { name: "레이아웃 이름" }).fill("둘째");
+    await layoutMenu.getByRole("button", { name: "저장", exact: true }).click();
+    await expect(layoutMenu).toBeHidden();
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "레이아웃: 둘째" })).toBeVisible();
     await expectDesktopVenue(page, "KRX");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
