@@ -100,7 +100,15 @@
 | `GET /api/symbols/{code}/{brokers,brokers/days,trades/older,program-trades,tick-cvd,program-series,tape-velocity,foreign-broker-series,volume-profile,fresh-walls,micro-events}`, `premarket/{days,compare}`, `book-replay/{days,meta,span,trades,program}`, `book-replay` | 호가 자료 폴더·보관소·공용 폴더의 수집 자료. 이전 체결·프로그램매매·일별 프로그램은 운영자 키(있을 때) |
 | `GET /api/book-replay/{access,catalog}`, `GET /api/premarket/snapshot`, `GET /api/watch/micro` | 같은 수집 자료 |
 | `GET /api/symbols/{code}/{investor-net-shares,investor-days,foreign-holdings}` | 운영자 키움 REST + 프로세스 공유 `InvestorDayCache`(운영자 키를 줬을 때만) |
+| `POST /api/backtest/{run,verdict,candidates,trace,sweep,from-screen}`, `GET /api/backtest/vi` | 스크리너 사본의 `Edition`(복사 모드)과 프로세스 안 `BacktestService`가 직접 계산한다(`QueryForward`로 넘기지 않는다). 소유 차선은 `account:<계정>`이다. `vi`는 수집 파일(`CollectedReads`)을 읽는다. `sweep`은 NDJSON을 흘리고 연결이 끊기면 취소한다. 스크리너 사본을 켰을 때만 계산 경로가 있다 |
 | `GET /api/etf/funds…`, `/api/etf/stocks/{code}`, `/api/etf/accumulation`, `/api/etf/flows` | ETF 장부(켰을 때만) |
+
+## 백테스트 한도
+
+- 계정별(`read_limit.rs`): `run`·`verdict`·`candidates`·`trace`는 분당 20회·몰아 8회, `sweep`은 분당 4회·몰아 2회다. 넘으면 `429`와 `kiwoom_unavailable`·`rate_limited`·`retryAt`, `Retry-After`다. `from-screen`·`vi`는 공용 읽기 한도다.
+- 계산 대기열(`BacktestService`): 동시 실행 2, 자리를 기다리는 요청은 8개까지다. 가득 차면 기다리지 않고 `503`과 `kiwoom_unavailable`·`rate_limited`·`retryAt`(5초 뒤)을 준다. 스윕은 시작할 때 같은 기준으로 거절한다.
+- 단일 서버 공개 리스너의 사용량 집계는 `/api/backtest/*`를 `backtest` 묶음으로 센다.
+- 전략 저장(`/api/strategies`)은 웹 어댑터가 `strategies` 문서(`/v1/documents/strategies/{id}`)로 바꾼다. 계정당 200개까지, 본문은 144 KiB까지다.
 
 ## 아직 없는 것
 
@@ -124,6 +132,7 @@
 - `crates/server/src/market_overview/snapshot_store.rs`: 메모리 스냅샷 저장소가 SQLite처럼 더 새로운 거래일만 남긴다.
 - `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 주식·지수 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 수집 파일에 없거나 깨졌거나 장 시작 뒤에 시작한 수집 분봉이면 공급원으로 넘어가는지, 공급원 쪽이 오늘 봉만 담았을 때 연속조회를 따라가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
 - `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지 본다.
-- `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다.
+- `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다. 백테스트는 비로그인 `401`과 계정별 `429`를 본다.
+- `crates/shared-reads/tests/backtest.rs`: 합성 사본으로 백테스트 경로가 계산하는지, 대기열 포화 `503`, 스윕 NDJSON 흘림과 취소를 본다.
 - `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.
 - `crates/collector/tests/shared_symbols.rs`: 종목 사전 일이 07:30 뒤 한 번 받고, 실패하면 5분 뒤 다시 받는다.

@@ -159,6 +159,11 @@ pub use crate::heatmap_board::board_from as heatmap_board;
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
 pub use crate::kiwoom_themes::CatalogStore;
 
+pub fn check_strategy_document(id: &str, body: &serde_json::Value) -> Result<(), String> {
+    let input: crate::strategies::StrategyInput = serde_json::from_value(body.clone()).map_err(|_| "전략 형식이 맞지 않습니다".to_owned())?;
+    crate::strategies::check_strategy(id, &input).map_err(|refusal| refusal.reason())
+}
+
 pub fn check_heatmap_themes(all: &crate::api::HeatmapThemes) -> Result<(), ApiFailure> {
     Ok(crate::setup_documents::check_heatmap_themes(all)?)
 }

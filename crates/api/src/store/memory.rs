@@ -362,6 +362,13 @@ impl MemoryStore {
         };
         let old_size = current.map_or(0, |record| record.row.size);
         let is_new = current.is_none();
+        let revives = current.is_none_or(|record| record.row.deleted) && !row.deleted;
+        if let Some(limit) = kind.max_live().filter(|_| revives) {
+            let live = tables.documents.iter().filter(|((owner, owner_kind, _), record)| *owner == account && *owner_kind == kind && !record.row.deleted).count();
+            if live >= limit {
+                return DocumentOutcome::Invalid("전략 개수가 한도에 닿았습니다");
+            }
+        }
         let Some(owner) = tables.accounts.get_mut(&account) else { return DocumentOutcome::NotFound };
         let bytes = owner.document_bytes - old_size + row.size;
         let count = owner.document_count + usize::from(is_new);

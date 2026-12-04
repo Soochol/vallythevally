@@ -819,6 +819,16 @@ fn accumulate_rules_are_documents_keyed_by_rule_id() {
 }
 
 #[test]
+fn strategies_are_documents_keyed_by_a_short_id_with_a_count_cap() {
+    use contract::documents::{DocumentKind, MAX_STRATEGIES};
+    let kind = DocumentKind::Strategies;
+    assert_eq!(DocumentKind::parse("strategies"), Some(kind));
+    assert!(kind.accepts_id("S1_a-b") && !kind.accepts_id("main x") && !kind.accepts_id(&"a".repeat(65)) && !kind.accepts_id(""));
+    assert!(kind.body_limit() > 64 * 1024, "코드 64KB와 JSON 겹따옴표를 담는다");
+    assert_eq!((kind.max_live(), DocumentKind::Layouts.max_live()), (Some(MAX_STRATEGIES), None));
+}
+
+#[test]
 fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allows() {
     use contract::accumulate::{AccumulateBasis, AccumulateOrderKind, AccumulatePlan, AccumulateSkip};
     use contract::envelope::LEASE_MAX_LIFETIME_SECS;

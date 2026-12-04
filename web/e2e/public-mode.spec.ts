@@ -4,6 +4,7 @@ import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, typ
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
+import { answer } from "./fixtures/backtest-data";
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 
@@ -432,4 +433,51 @@ test("공개 모드에서 고래 창은 원천 미연결 시 무한 로딩 대�
   await expect(win.getByRole("status", { name: "고래 체결을 불러오는 중" })).toHaveCount(0);
   await expect(win).toContainText("고래 체결 원천이 연결되지 않았습니다");
   listenerOnlyForbidden(scenario);
+});
+
+test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전략 저장·불러오기·삭제는 strategies 문서로 간다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  const runs: string[] = [];
+  scenario.on("/api/backtest/run", (request) => {
+    const body = request.postDataJSON() as { source: string };
+    runs.push(body.source);
+    return { body: answer(body.source) };
+  });
+  scenario.on("/api/backtest/verdict", () => ({ status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
+  await page.goto("/backtest");
+  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
+  expect(runs.length).toBeGreaterThan(0);
+
+  const drawer = page.getByRole("region", { name: "전략 서랍" });
+  await page.getByRole("textbox", { name: "전략 코드" }).click();
+  await page.keyboard.press("Control+s");
+  await expect(drawer.getByRole("status")).toContainText("을 저장했습니다");
+  await pollSaved(() => scenario.publicMode.documents.body("strategies", firstStrategyId(scenario))).toMatchObject({ revision: expect.any(Number), lastRun: expect.anything() });
+  expect(documentWrites(scenario).filter((write) => write.includes("/api/strategies"))).toEqual([]);
+  expect(documentWrites(scenario).some((write) => /^PUT \/v1\/documents\/strategies\/[\w-]+$/.test(write))).toBe(true);
+
+  await drawer.getByRole("button", { name: "불러오기" }).click();
+  const saved = page.getByRole("region", { name: "저장한 전략" });
+  await expect(saved.getByRole("listitem")).toHaveCount(1);
+  await saved.getByRole("button", { name: /지우기/ }).first().click();
+  await saved.getByRole("button", { name: /지우기/ }).first().click();
+  await expect(saved.getByRole("listitem")).toHaveCount(0);
+  expect(documentWrites(scenario).some((write) => /^DELETE \/v1\/documents\/strategies\/[\w-]+$/.test(write))).toBe(true);
+  listenerOnlyForbidden(scenario);
+});
+
+function firstStrategyId(scenario: Scenario): string {
+  const put = scenario.requests.find((request) => request.method() === "PUT" && pathOf(request).startsWith("/v1/documents/strategies/"));
+  return put === undefined ? "" : pathOf(put).slice("/v1/documents/strategies/".length);
+}
+
+test("공개 모드에서 백테스트가 한도(429)·대기열(503)에 걸리면 안내 문장을 보인다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  const retryAt = Math.floor(Date.parse("2026-11-09T10:00:30+09:00") / 1000);
+  const refused = (status: number, message: string) => ({ status, headers: { "retry-after": "30" }, body: { error: { code: "kiwoom_unavailable", message, reason: "rate_limited", retryAt, manualActionRequired: false } } });
+  scenario.on("/api/backtest/run", () => refused(429, "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요"));
+  scenario.on("/api/backtest/verdict", () => refused(503, "백테스트 판정 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"));
+  await page.goto("/backtest");
+  await expect(page.getByRole("alert").filter({ hasText: "백테스트 실행이 너무 잦습니다" })).toContainText(/\d+초 뒤 가능/);
+  expect(scenario.requests.map(pathOf).filter((path) => path.startsWith("/api/strategies"))).toEqual([]);
 });

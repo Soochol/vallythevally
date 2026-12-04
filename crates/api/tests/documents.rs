@@ -373,3 +373,36 @@ async fn personal_heatmap_themes_put_validates_theme_rules() {
     let cleared = written(put(&mut alice, path, 1, json!({"themes": [], "revision": 2})).await).await;
     assert_eq!(cleared.version, 2);
 }
+
+fn strategy(id: &str, revision: i64) -> Value {
+    json!({"id": id, "name": "전략", "source": "buy(when=close > open)\n", "lastRun": null, "revision": revision})
+}
+
+#[tokio::test]
+async fn strategies_are_per_account_documents_that_check_their_shape_and_stop_at_the_count_limit() {
+    use contract::documents::MAX_STRATEGIES;
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice").await;
+    let mut bob = harness.login("naver", "bob").await;
+
+    let saved = written(put(&mut alice, "/v1/documents/strategies/s1", 0, strategy("s1", 1)).await).await;
+    assert_eq!((saved.kind, saved.version), (DocumentKind::Strategies, 1));
+    assert_eq!(get(&mut alice, "/v1/documents/strategies").await.json::<Vec<StoredDocument>>().await.unwrap().len(), 1);
+    assert!(get(&mut bob, "/v1/documents/strategies").await.json::<Vec<StoredDocument>>().await.unwrap().is_empty(), "다른 계정의 전략은 보이지 않는다");
+
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/strategies/s2", 0, strategy("other", 1)).await).await, (400, "invalid_request".to_owned()), "본문 id가 주소와 다르다");
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/strategies/s2", 0, json!({"id": "s2"})).await).await.0, 400);
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/strategies/a%20b", 0, strategy("a b", 1)).await).await.0, 400, "id 형식");
+    let huge = json!({"id": "s3", "name": "전략", "source": "x".repeat(200 * 1024), "lastRun": null, "revision": 1});
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/strategies/s3", 0, huge).await).await.0, 400);
+
+    for index in 1..MAX_STRATEGIES {
+        let id = format!("n{index}");
+        written(put(&mut alice, &format!("/v1/documents/strategies/{id}"), 0, strategy(&id, 1)).await).await;
+    }
+    assert_eq!(error_code(put(&mut alice, "/v1/documents/strategies/over", 0, strategy("over", 1)).await).await.0, 400, "201번째 전략은 받지 않는다");
+    written(put(&mut alice, "/v1/documents/strategies/s1", 1, strategy("s1", 2)).await).await;
+    let removed = alice.send(Method::DELETE, "/v1/documents/strategies/n1", &json!({"readVersion": 1}).to_string()).await;
+    assert_eq!(removed.status(), 200);
+    written(put(&mut alice, "/v1/documents/strategies/over", 0, strategy("over", 1)).await).await;
+}

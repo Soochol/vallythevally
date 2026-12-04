@@ -11,6 +11,7 @@ pub const MAX_DRAWING_ITEMS: usize = 500;
 pub const MAX_DRAWING_OPS: usize = 100;
 pub const MAX_CHANGES_PAGE: usize = 500;
 pub const MAX_ACCOUNT_DOCUMENTS: usize = 5000;
+pub const MAX_STRATEGIES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -23,10 +24,11 @@ pub enum DocumentKind {
     Settings,
     HeatmapThemes,
     AccumulateRules,
+    Strategies,
 }
 
 impl DocumentKind {
-    pub const ALL: [DocumentKind; 7] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::AccumulateRules];
+    pub const ALL: [DocumentKind; 8] = [DocumentKind::Watchlists, DocumentKind::Screens, DocumentKind::Layouts, DocumentKind::Drawings, DocumentKind::Settings, DocumentKind::HeatmapThemes, DocumentKind::AccumulateRules, DocumentKind::Strategies];
 
     pub const fn wire_name(self) -> &'static str {
         match self {
@@ -37,6 +39,7 @@ impl DocumentKind {
             DocumentKind::Settings => "settings",
             DocumentKind::HeatmapThemes => "heatmap_themes",
             DocumentKind::AccumulateRules => "accumulate_rules",
+            DocumentKind::Strategies => "strategies",
         }
     }
 
@@ -53,13 +56,21 @@ impl DocumentKind {
             DocumentKind::Settings => 64 * 1024,
             DocumentKind::HeatmapThemes => 160 * 1024,
             DocumentKind::AccumulateRules => 4 * 1024,
+            DocumentKind::Strategies => 144 * 1024,
+        }
+    }
+
+    pub const fn max_live(self) -> Option<usize> {
+        match self {
+            DocumentKind::Strategies => Some(MAX_STRATEGIES),
+            _ => None,
         }
     }
 
     pub fn accepts_id(self, id: &str) -> bool {
         match self {
             DocumentKind::Watchlists | DocumentKind::Screens | DocumentKind::Settings | DocumentKind::HeatmapThemes => id == SINGLETON_DOCUMENT_ID,
-            DocumentKind::Layouts => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+            DocumentKind::Layouts | DocumentKind::Strategies => DOCUMENT_ID_BYTES.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
             DocumentKind::Drawings => SymbolCode::parse(id).is_ok(),
             DocumentKind::AccumulateRules => crate::accumulate::AccumulateRuleId::parse(id).is_ok(),
         }

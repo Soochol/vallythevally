@@ -502,6 +502,13 @@ impl PgStore {
             Decision::Invalid(reason) => return Ok(DocumentOutcome::Invalid(reason)),
         };
         let old_size = current.as_ref().map_or(0, |document| document.row.size);
+        let revives = current.as_ref().is_none_or(|document| document.row.deleted) && !row.deleted;
+        if let Some(limit) = kind.max_live().filter(|_| revives) {
+            let live: i64 = sqlx::query_scalar("SELECT count(*) FROM documents WHERE account_id = $1 AND kind = $2 AND NOT deleted").bind(owner).bind(kind.wire_name()).fetch_one(&mut *transaction).await?;
+            if usize::try_from(live).unwrap_or(usize::MAX) >= limit {
+                return Ok(DocumentOutcome::Invalid("전략 개수가 한도에 닿았습니다"));
+            }
+        }
         let bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
         let count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));
         if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {

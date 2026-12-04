@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { runBacktest } from "../../api/backtest";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
-import { ApiRequestError } from "../../api/http";
+import { failureText } from "./failureText";
 import { locate, type Located } from "./codeText";
 
 export const EDIT_DEBOUNCE_MS = 350;
@@ -77,7 +77,7 @@ export function useBacktestRun(source: string, enabled = true, auto = true): Bac
         })
         .catch((error: unknown) => {
           if (ticket !== sequence.current || controller.signal.aborted) return;
-          const message = error instanceof ApiRequestError ? error.message : "백테스트를 실행하지 못했습니다";
+          const message = failureText(error, "백테스트를 실행하지 못했습니다");
           setState((s) => ({ ...s, phase: "failed", settledFor: source, failure: message }));
         });
     }, now ? 0 : EDIT_DEBOUNCE_MS);
