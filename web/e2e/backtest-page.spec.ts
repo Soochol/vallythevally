@@ -546,7 +546,7 @@ const usageOf = (calls: number) => ({ spent: { dayCalls: calls, monthCalls: call
 function serveAssist(scenario: Scenario, reply: (body: { source: string; sentence: string; mode: string }) => unknown) {
   const asked: { source: string; sentence: string; mode: string }[] = [];
   scenario.on("/api/script/assist", (request: Request) => {
-    if (request.method() === "GET") return { body: { enabled: true, usage: usageOf(asked.length) } };
+    if (request.method() === "GET") return { body: { availability: "ready", usage: usageOf(asked.length), dayResetAt: "2026-12-02T00:00:00+09:00", monthResetAt: "2027-01-01T00:00:00+09:00", retryAt: null } };
     const body = request.postDataJSON() as { source: string; sentence: string; mode: string };
     asked.push(body);
     return { body: reply(body) };
@@ -576,7 +576,7 @@ test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드만 바뀐 
 test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리거나 고치지 못하면 코드를 그대로 둔다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   const replies = [
-    { kind: "limited", reason: "오늘 AI 요청 30회를 다 썼습니다", retryAt: "2026-12-02 00:00", usage: usageOf(30) },
+    { kind: "limited", code: "ai_quota_exceeded", reason: "오늘 AI 요청 30회를 다 썼습니다", retryAt: "2026-12-02T00:00:00+09:00", usage: usageOf(30) },
     { kind: "failed", reason: "AI가 3번 쓴 코드가 모두 컴파일 검사에서 떨어져 적용하지 않았습니다", attempts: 3, diagnostics: [], usage: usageOf(30) },
   ];
   const asked = serveAssist(scenario, () => replies.shift());
@@ -589,7 +589,7 @@ test("0층이 다 읽은 말은 AI에게 보내지 않고, AI 한도에 걸리�
   const edited = await readCode(page);
   await say.fill("보름달이 뜨면 사줘");
   await say.press("Enter");
-  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI에게 묻지 않았습니다: 오늘 AI 요청 30회를 다 썼습니다. 2026-12-02 00:00부터 다시 물을 수 있습니다");
+  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI에게 묻지 않았습니다: 오늘 AI 요청 30회를 다 썼습니다. 2026-12-02T00:00:00+09:00부터 다시 물을 수 있습니다");
   await expect(page.getByLabel("AI 사용량")).toHaveText("AI 오늘 30/30회 · 이번 달 30/300회");
   await say.press("Enter");
   await expect(page.getByRole("status", { name: "AI" })).toHaveText(/^AI가 고치지 못해 코드를 바꾸지 않았습니다: AI가 3번 쓴 코드가/);
