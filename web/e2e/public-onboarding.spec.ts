@@ -6,6 +6,7 @@ import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory
 import { COACH_STEPS } from "../src/features/coach/tour";
 import { DEFAULT_WATCH_PACK, THEME_WATCH_PACKS } from "../src/features/watch/packs";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeaderById, type Scenario } from "./harness";
+import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { SyntheticGateway } from "./fixtures/vault";
@@ -489,5 +490,59 @@ test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 �
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByTestId("coach-tour")).toBeVisible();
+  assertPublicOnlyCalls(scenario);
+});
+
+test("히트맵 페이지의 시스템 설정에서 화면 안내 다시 보기를 누르면 작업 영역으로 이동해 투어가 열린다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/heatmap");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "시스템 설정", exact: true }).click();
+  const settingsDialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settingsDialog).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "화면 안내 다시 보기" }).click();
+
+  await expect(settingsDialog).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/");
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+  await expect(tour.locator("[data-coach-progress]")).toHaveText(`1 / ${COACH_STEPS.length}`);
+  await expect(tour.locator("[data-coach-ring]")).toBeVisible();
+  assertPublicOnlyCalls(scenario);
+});
+
+test("투어 중 버튼은 Space로 누를 수 있고 1단계 안내에 맞춰 투어를 닫은 뒤 /로 종목 검색을 연다", async ({ page, scenario }) => {
+  seedFreshPublicAccount(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const tour = page.getByTestId("coach-tour");
+  await expect(tour).toBeVisible();
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+  await expect(tour).toContainText("/");
+  await expect(tour).not.toContainText("Ctrl+K");
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
+
+  await tour.getByRole("button", { name: "다음", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveAttribute("data-coach-step", "replay");
+
+  await tour.getByRole("button", { name: "이전", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveAttribute("data-coach-step", "search");
+
+  await tour.getByRole("button", { name: "건너뛰기 (Esc)", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(tour).toHaveCount(0);
+
+  await page.keyboard.press("/");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
   assertPublicOnlyCalls(scenario);
 });
