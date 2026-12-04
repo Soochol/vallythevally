@@ -309,7 +309,7 @@ export function computeRadarLayout(rows: readonly EtfAccumulationRow[], options:
     lane: viewLane,
   };
 
-  const height = narrow ? 330 : 370;
+  const height = narrow ? 280 : 296;
   const left = narrow ? 34 : 42;
   const right = width - 12;
   const top = 34;

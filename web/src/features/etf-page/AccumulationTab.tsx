@@ -5,12 +5,12 @@ import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulati
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfAccumulationStyle } from "../../api/generated/EtfAccumulationStyle";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
-import { useElementSize } from "../heatmap-page/useElementSize";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { ControlBar } from "./ControlBar";
+import { ConvictionRadar } from "./ConvictionRadar";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
 import { MaLegend, MaMarks } from "./HoldingsTable";
@@ -23,7 +23,6 @@ import {
   formatMedianRealChange,
   formatPercent,
   formatRealChange,
-  isMaInverseAligned,
   maAlignedCount,
   radarSummary,
 } from "./etfModel";
@@ -32,6 +31,12 @@ import {
   type AccumulationUrlState,
   type AccumulationWindowOption,
 } from "./etfUrlState";
+import {
+  type RadarBrushDomain,
+  computeRadarDomain,
+  isRowInDomain,
+  rowEtfCount,
+} from "./radarLayout";
 import { type SortState, nextSort, sortRows } from "./tableSort";
 
 const DIRECTION_CHOICES: readonly SegmentedOption<EtfAccumulationDirection>[] = [
@@ -66,6 +71,7 @@ interface DirectionCopy {
   tableHeading: string;
   countHeader: string;
   countAriaVerb: string;
+  edgeLabel: string;
   expandVerb: string;
   contribRegionVerb: string;
   helpLabel: string;
@@ -81,6 +87,7 @@ const DIRECTION_COPY: Record<EtfAccumulationDirection, DirectionCopy> = {
       { value: "added", label: "신규 편입 포함" },
       { value: "aligned", label: "이평선 정배열 3▲" },
       { value: "multi", label: "3개+ 동시 매집" },
+      { value: "surge", label: "비중 급증 +15%↑" },
     ],
     kpiLabel: "동시 매집 요약",
     kpiTotal: "동시 매집 종목",
@@ -101,6 +108,7 @@ const DIRECTION_COPY: Record<EtfAccumulationDirection, DirectionCopy> = {
     tableHeading: "동시 매집 순위",
     countHeader: "매수 ETF",
     countAriaVerb: "매수",
+    edgeLabel: "신규",
     expandVerb: "매집",
     contribRegionVerb: "매집",
     helpLabel: "동시 매집 설명",
@@ -115,6 +123,7 @@ const DIRECTION_COPY: Record<EtfAccumulationDirection, DirectionCopy> = {
       { value: "added", label: "편출 포함" },
       { value: "aligned", label: "이평선 역배열 0▲" },
       { value: "multi", label: "3개+ 동시 매도" },
+      { value: "surge", label: "비중 급감 -15%↓" },
     ],
     kpiLabel: "동시 매도 요약",
     kpiTotal: "동시 매도 종목",
@@ -135,6 +144,7 @@ const DIRECTION_COPY: Record<EtfAccumulationDirection, DirectionCopy> = {
     tableHeading: "동시 매도 순위",
     countHeader: "매도 ETF",
     countAriaVerb: "매도",
+    edgeLabel: "편출",
     expandVerb: "매도",
     contribRegionVerb: "매도",
     helpLabel: "동시 매도 설명",
@@ -155,38 +165,6 @@ const CONTRIBUTOR_BADGE: Record<EtfChangeKind, { tone: BadgeTone; label: string 
 };
 
 const toWindow = (value: AccumulationWindowOption): EtfAccumulationWindow => (value === "20" ? 20 : 5);
-
-const rowEtfCount = (row: EtfAccumulationRow, direction: EtfAccumulationDirection): number =>
-  direction === "sell" ? row.sellingEtfCount : row.buyingEtfCount;
-
-const RADAR_DEFAULT_W = 860;
-const RADAR_H = 360;
-const RADAR_LEFT = 66;
-const RADAR_RIGHT_PAD = 28;
-const RADAR_TOP = 42;
-const RADAR_BOTTOM_PAD = 56;
-const RADAR_LOG_GAIN = 9;
-const RELAX_ITERATIONS = 42;
-
-interface LabelBox {
-  x1: number;
-  x2: number;
-  y1: number;
-  y2: number;
-}
-
-interface PlacedBubbleLabel {
-  x: number;
-  y: number;
-  anchor: "start" | "middle" | "end";
-}
-
-function overlapsAny(box: LabelBox, placed: readonly LabelBox[]): boolean {
-  for (const other of placed) {
-    if (box.x1 < other.x2 && box.x2 > other.x1 && box.y1 < other.y2 && box.y2 > other.y1) return true;
-  }
-  return false;
-}
 
 interface AccumulationTabProps {
   state: AccumulationUrlState;
@@ -220,414 +198,6 @@ function RadarKpiStrip({
     },
   ];
   return <KpiStrip label={copy.kpiLabel} cells={cells} />;
-}
-
-function ConvictionRadar({
-  rows,
-  direction,
-  expanded,
-  onToggle,
-}: {
-  rows: readonly EtfAccumulationRow[];
-  direction: EtfAccumulationDirection;
-  expanded: string | null;
-  onToggle: (code: string) => void;
-}) {
-  const copy = DIRECTION_COPY[direction];
-  const stage = useRef<HTMLDivElement>(null);
-  const { w: measuredW } = useElementSize(stage);
-  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  const svgW = Math.max(360, measuredW > 0 ? Math.round(measuredW) : RADAR_DEFAULT_W);
-  const radarH = RADAR_H;
-  const radarBottom = radarH - RADAR_BOTTOM_PAD;
-  const radarRight = svgW - RADAR_RIGHT_PAD;
-  const magnitude = (change: number | null) =>
-    change === null ? null : direction === "sell" ? Math.abs(change) : Math.max(0, change);
-  const rawMax = Math.max(0.4, ...rows.map((row) => magnitude(row.medianRealChange) ?? 0));
-  const maxChange = Math.max(0.5, Math.ceil(rawMax * 10) / 10);
-  const maxCount = Math.max(4, ...rows.map((row) => rowEtfCount(row, direction)));
-  const plotW = Math.max(200, radarRight - RADAR_LEFT);
-  const plotH = radarBottom - RADAR_TOP;
-  const laneDividerX = RADAR_LEFT + plotW * (svgW < 500 ? 0.78 : 0.84);
-  const numericSpan = Math.max(120, laneDividerX - RADAR_LEFT - 24);
-  const nullCenterX = (laneDividerX + radarRight) / 2;
-  const maxLog = Math.log1p(maxChange * RADAR_LOG_GAIN);
-  const xFor = (mag: number | null) =>
-    mag === null
-      ? nullCenterX
-      : RADAR_LEFT + 12 + (Math.log1p(Math.min(maxChange, Math.max(0, mag)) * RADAR_LOG_GAIN) / maxLog) * numericSpan;
-  const yFor = (count: number) => radarBottom - ((count - 0.5) / maxCount) * plotH;
-
-  const zoneX = xFor(0.15);
-  const zoneY = RADAR_TOP;
-  const zoneH = Math.max(34, yFor(2.5) - RADAR_TOP);
-  const candidateTicks = [0, 0.08, 0.15, 0.3, 0.5, 1.0, maxChange].filter((tick) => tick <= maxChange + 1e-6);
-  const xTicks: number[] = [];
-  for (const tick of candidateTicks) {
-    const prev = xTicks[xTicks.length - 1];
-    if (prev === undefined || xFor(tick) - xFor(prev) >= 54) {
-      xTicks.push(tick);
-    }
-  }
-  if (xTicks[xTicks.length - 1] !== maxChange) {
-    if (xTicks.length > 1 && xFor(maxChange) - xFor(xTicks[xTicks.length - 1]!) < 48) {
-      xTicks[xTicks.length - 1] = maxChange;
-    } else {
-      xTicks.push(maxChange);
-    }
-  }
-  const yTicks = Array.from({ length: Math.min(8, maxCount) }, (_, idx) =>
-    Math.max(1, Math.round(((idx + 1) * maxCount) / Math.min(8, maxCount))),
-  );
-  const uniqueYTicks = [...new Set(yTicks)];
-
-  const formatTick = (tick: number) => {
-    const pct = Math.round(tick * 100);
-    if (direction === "sell") return pct === 0 ? "0%" : `-${pct}%`;
-    return `+${pct}%`;
-  };
-
-  const bubbleTone = (row: EtfAccumulationRow) => {
-    if (direction === "sell") {
-      if (row.removedEtfCount > 0) return "removed";
-      if (isMaInverseAligned(row.ma)) return "inverse";
-      return "normal";
-    }
-    if (row.addedEtfCount > 0) return "added";
-    if (maAlignedCount(row.ma) === 3) return "aligned";
-    return "normal";
-  };
-
-  const handleKey = (event: KeyboardEvent<SVGGElement>, code: string) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onToggle(code);
-    }
-  };
-
-  const positioned = useMemo(() => {
-    const bottomY = RADAR_TOP + plotH;
-    const items = rows.map((row) => {
-      const count = rowEtfCount(row, direction);
-      const mag = magnitude(row.medianRealChange);
-      const tx = xFor(mag);
-      const ty = yFor(count);
-      const r = Math.min(28, 10 + count * 3.1);
-      const tone = bubbleTone(row);
-      const highConviction = count >= 3 && (mag === null || mag >= 0.15);
-      return { row, count, mag, tx, ty, cx: tx, cy: ty, r, tone, highConviction, isNull: mag === null };
-    });
-
-    const bandHalfH = (plotH / maxCount) * 0.42;
-    for (let iter = 0; iter < RELAX_ITERATIONS; iter += 1) {
-      for (let i = 0; i < items.length; i += 1) {
-        for (let j = i + 1; j < items.length; j += 1) {
-          const a = items[i]!;
-          const b = items[j]!;
-          const dx = b.cx - a.cx;
-          const dy = b.cy - a.cy;
-          const dist = Math.hypot(dx, dy) || 0.1;
-          const minDist = a.r + b.r + 5;
-          if (dist < minDist) {
-            const push = (minDist - dist) * 0.52;
-            const ux = dx / dist;
-            const uy = dy / dist;
-            a.cx -= ux * push * 0.65;
-            a.cy -= uy * push;
-            b.cx += ux * push * 0.65;
-            b.cy += uy * push;
-          }
-        }
-      }
-      for (const item of items) {
-        item.cx += (item.tx - item.cx) * 0.14;
-        item.cy += (item.ty - item.cy) * 0.12;
-        const minX = item.isNull ? laneDividerX + item.r + 6 : RADAR_LEFT + item.r + 6;
-        const maxX = item.isNull ? radarRight - item.r - 6 : laneDividerX - item.r - 8;
-        item.cx = Math.min(maxX, Math.max(minX, item.cx));
-        item.cy = Math.min(
-          Math.min(bottomY - item.r - 4, item.ty + bandHalfH),
-          Math.max(Math.max(RADAR_TOP + item.r + 4, item.ty - bandHalfH), item.cy),
-        );
-      }
-    }
-
-    const placedLabels: LabelBox[] = [];
-    const bubbleBoxes = items.map((item) => ({
-      code: item.row.code,
-      x1: item.cx - item.r - 2,
-      x2: item.cx + item.r + 2,
-      y1: item.cy - item.r - 2,
-      y2: item.cy + item.r + 2,
-    }));
-    const labels = new Map<string, PlacedBubbleLabel>();
-    const order = [...items].sort((a, b) => {
-      const aSel = expanded === a.row.code ? 1 : 0;
-      const bSel = expanded === b.row.code ? 1 : 0;
-      if (aSel !== bSel) return bSel - aSel;
-      if (a.highConviction !== b.highConviction) return a.highConviction ? -1 : 1;
-      if (a.count !== b.count) return b.count - a.count;
-      return (b.mag ?? 99) - (a.mag ?? 99);
-    });
-    for (const item of order) {
-      const labelW = Math.max(40, item.row.name.length * 10.5 + 10);
-      const labelH = 16;
-      const candidates: { label: PlacedBubbleLabel; box: LabelBox }[] = [
-        {
-          label: { x: item.cx, y: item.cy - item.r - 6, anchor: "middle" },
-          box: { x1: item.cx - labelW / 2, x2: item.cx + labelW / 2, y1: item.cy - item.r - 6 - labelH, y2: item.cy - item.r - 4 },
-        },
-        {
-          label: { x: item.cx + item.r + 6, y: item.cy + 4, anchor: "start" },
-          box: { x1: item.cx + item.r + 4, x2: item.cx + item.r + 4 + labelW, y1: item.cy - 9, y2: item.cy + 8 },
-        },
-        {
-          label: { x: item.cx, y: item.cy + item.r + 15, anchor: "middle" },
-          box: { x1: item.cx - labelW / 2, x2: item.cx + labelW / 2, y1: item.cy + item.r + 2, y2: item.cy + item.r + 2 + labelH },
-        },
-        {
-          label: { x: item.cx - item.r - 6, y: item.cy + 4, anchor: "end" },
-          box: { x1: item.cx - item.r - 4 - labelW, x2: item.cx - item.r - 4, y1: item.cy - 9, y2: item.cy + 8 },
-        },
-      ];
-      for (const candidate of candidates) {
-        const { box, label } = candidate;
-        if (box.x1 < RADAR_LEFT + 2 || box.x2 > radarRight - 2 || box.y1 < RADAR_TOP + 2 || box.y2 > bottomY - 2) {
-          continue;
-        }
-        const hitBubble = bubbleBoxes.some((bb) => bb.code !== item.row.code && overlapsAny(box, [bb]));
-        if (expanded === item.row.code || (!hitBubble && !overlapsAny(box, placedLabels))) {
-          placedLabels.push(box);
-          labels.set(item.row.code, label);
-          break;
-        }
-      }
-    }
-    return { items, labels };
-  }, [rows, direction, expanded, svgW, maxChange, maxCount, laneDividerX, nullCenterX, numericSpan, plotH, radarRight]);
-
-  const focusCode = hoveredCode ?? expanded;
-  const hoveredItem = hoveredCode === null ? null : positioned.items.find((item) => item.row.code === hoveredCode) ?? null;
-  const focusItem = focusCode === null ? null : positioned.items.find((item) => item.row.code === focusCode) ?? null;
-  const drawOrder = [...positioned.items].sort((a, b) => {
-    if (a.row.code === focusCode) return 1;
-    if (b.row.code === focusCode) return -1;
-    return b.r - a.r;
-  });
-  const zoneBadgeX = Math.max(zoneX + 8, laneDividerX - 184);
-
-  return (
-    <section className="etf-card etf-acc-radar" aria-label="컨빅션 버블 레이더">
-      <div className="etf-card-head">
-        <h3>컨빅션 버블 레이더</h3>
-        <div className="etf-radar-legend">
-          {copy.radarLegend.map((item) => (
-            <span key={item.tone} data-tone={item.tone}>
-              {item.label}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div ref={stage} className="etf-radar-stage">
-        <svg
-          className="etf-radar-svg"
-          width={svgW}
-          height={radarH}
-          viewBox={`0 0 ${svgW} ${radarH}`}
-          role="group"
-          aria-label={`컨빅션 버블 레이더 ${rows.length}종목`}
-        >
-          <rect
-            x={laneDividerX}
-            y={RADAR_TOP}
-            width={Math.max(24, radarRight - laneDividerX)}
-            height={plotH}
-            rx={0}
-            className="etf-radar-lane"
-          />
-          <line
-            x1={laneDividerX}
-            x2={laneDividerX}
-            y1={RADAR_TOP}
-            y2={radarBottom}
-            className="etf-radar-lane-divider"
-          />
-          <text
-            x={nullCenterX}
-            y={RADAR_TOP - 10}
-            textAnchor="middle"
-            className="etf-radar-lane-label"
-            data-direction={direction}
-          >
-            {copy.radarNullTick} 전용
-          </text>
-          <rect
-            x={zoneX}
-            y={zoneY}
-            width={Math.max(40, radarRight - zoneX)}
-            height={zoneH}
-            rx={2}
-            className="etf-radar-zone"
-            data-direction={direction}
-          />
-          <g className="etf-radar-zone-pill" data-direction={direction}>
-            <rect x={zoneBadgeX} y={zoneY + 8} width={174} height={22} rx={2} />
-            <text
-              x={zoneBadgeX + 87}
-              y={zoneY + 23}
-              textAnchor="middle"
-              className="etf-radar-zone-label"
-              data-direction={direction}
-            >
-              {copy.radarZoneLabel}
-            </text>
-          </g>
-          {uniqueYTicks.map((tick) => (
-            <g key={tick}>
-              <line x1={RADAR_LEFT} x2={radarRight} y1={yFor(tick)} y2={yFor(tick)} className="etf-curve-grid" />
-              <text x={RADAR_LEFT - 10} y={yFor(tick) + 4} textAnchor="end" className="etf-radar-tick">
-                {tick}개
-              </text>
-            </g>
-          ))}
-          {xTicks.map((tick) => (
-            <g key={tick}>
-              <line x1={xFor(tick)} x2={xFor(tick)} y1={RADAR_TOP} y2={radarBottom} className="etf-curve-grid" />
-              <text x={xFor(tick)} y={radarBottom + 20} textAnchor="middle" className="etf-radar-tick">
-                {formatTick(tick)}
-              </text>
-            </g>
-          ))}
-          <text x={nullCenterX} y={radarBottom + 20} textAnchor="middle" className="etf-radar-lane-tick" data-direction={direction}>
-            {copy.radarNullTick}
-          </text>
-          <text x={(RADAR_LEFT + laneDividerX) / 2} y={radarH - 12} textAnchor="middle" className="etf-radar-axis-title">
-            중앙 실질 증감률 (로그 스케일)
-          </text>
-          <text
-            x={16}
-            y={(RADAR_TOP + radarBottom) / 2}
-            textAnchor="middle"
-            className="etf-radar-axis-title"
-            transform={`rotate(-90 16 ${(RADAR_TOP + radarBottom) / 2})`}
-          >
-            동시 {copy.countAriaVerb} ETF 수
-          </text>
-          {focusItem !== null && (
-            <g className="etf-radar-guides" aria-hidden="true">
-              <line x1={RADAR_LEFT} x2={focusItem.cx} y1={focusItem.cy} y2={focusItem.cy} />
-              <line x1={focusItem.cx} x2={focusItem.cx} y1={focusItem.cy} y2={radarBottom} />
-            </g>
-          )}
-          {drawOrder.map(({ row, count, cx, cy, r, tone, highConviction }) => {
-            const selected = expanded === row.code;
-            const isFocus = focusCode === row.code;
-            const isDimmed = hoveredCode !== null && !isFocus;
-            const placed = positioned.labels.get(row.code);
-            return (
-              <g
-                key={row.code}
-                role="button"
-                tabIndex={0}
-                className="etf-radar-bubble"
-                data-bubble-code={row.code}
-                data-tone={tone}
-                data-selected={selected ? "true" : undefined}
-                data-dimmed={isDimmed ? "true" : undefined}
-                aria-pressed={selected}
-                aria-label={`${row.name} ${copy.countAriaVerb} ETF ${count}개`}
-                onMouseEnter={() => setHoveredCode(row.code)}
-                onMouseLeave={() => setHoveredCode((current) => (current === row.code ? null : current))}
-                onFocus={() => setHoveredCode(row.code)}
-                onBlur={() => setHoveredCode((current) => (current === row.code ? null : current))}
-                onClick={() => onToggle(row.code)}
-                onKeyDown={(event) => handleKey(event, row.code)}
-              >
-                <title>
-                  {row.name} · {copy.countAriaVerb} ETF {count}개 · 중앙 실질 증감{" "}
-                  {formatMedianRealChange(row.medianRealChange)}
-                </title>
-                {highConviction && <circle cx={cx} cy={cy} r={r + 5} className="etf-radar-ring" />}
-                <circle cx={cx} cy={cy} r={r} className="etf-radar-circle" />
-                {r >= 15 && (
-                  <text x={cx} y={cy + 4} textAnchor="middle" className="etf-radar-count">
-                    {count}
-                  </text>
-                )}
-                {placed !== undefined && (
-                  <text
-                    x={placed.x}
-                    y={placed.y}
-                    textAnchor={placed.anchor}
-                    className="etf-radar-label"
-                    data-strong={highConviction || isFocus ? "true" : undefined}
-                  >
-                    {row.name}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-        {hoveredItem !== null && (
-          <div
-            role="tooltip"
-            className="etf-radar-tooltip"
-            data-testid="etf-radar-tooltip"
-            style={{
-              left: `${hoveredItem.cx + hoveredItem.r + 264 > svgW ? Math.max(8, hoveredItem.cx - hoveredItem.r - 258) : hoveredItem.cx + hoveredItem.r + 18}px`,
-              top: `${Math.min(radarH - 180, Math.max(8, hoveredItem.cy - 48))}px`,
-            }}
-          >
-            <div className="etf-radar-tt-head">
-              <strong>{hoveredItem.row.name}</strong>
-              <span className="etf-row-code">{hoveredItem.row.code}</span>
-            </div>
-            <dl className="etf-radar-tt-stats">
-              <div>
-                <dt>{copy.countHeader}</dt>
-                <dd className="etf-num">
-                  {hoveredItem.count}개
-                  {direction === "buy" && hoveredItem.row.addedEtfCount > 0 && ` (신규 ${hoveredItem.row.addedEtfCount})`}
-                  {direction === "sell" && hoveredItem.row.removedEtfCount > 0 && ` (편출 ${hoveredItem.row.removedEtfCount})`}
-                </dd>
-              </div>
-              <div>
-                <dt>중앙 실질 증감</dt>
-                <dd className="etf-num" data-direction={direction === "buy" ? "up" : "down"}>
-                  {hoveredItem.row.medianRealChange === null
-                    ? copy.radarNullTick
-                    : formatMedianRealChange(hoveredItem.row.medianRealChange)}
-                </dd>
-              </div>
-            </dl>
-            <div className="etf-radar-tt-ma">
-              <span>이평선 20·60·120</span>
-              <MaMarks ma={hoveredItem.row.ma} />
-            </div>
-            {hoveredItem.row.contributors.length > 0 && (
-              <ul className="etf-radar-tt-funds">
-                {hoveredItem.row.contributors.slice(0, 3).map((contributor) => (
-                  <li key={contributor.fundCode}>
-                    <span className="etf-radar-tt-fname">{contributor.fundName}</span>
-                    <span className="etf-num">
-                      {contributor.kind === "added"
-                        ? "편입"
-                        : contributor.kind === "removed"
-                          ? "편출"
-                          : contributor.realChange === null
-                            ? "-"
-                            : formatRealChange(contributor.realChange)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
-    </section>
-  );
 }
 
 function ContributorsSection({
@@ -945,7 +515,9 @@ function AccumulationRows({
 }
 
 export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: AccumulationTabProps) {
-  const { direction, window: windowOption, scope: style, filters, selected: expanded, order } = state;
+  const { direction, window: windowOption, scope: style, filters, selected: expanded, order, limit, scale, zoom } = state;
+  const [brush, setBrush] = useState<RadarBrushDomain | null>(null);
+  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const contribId = useId();
   const send = useSendSymbol();
   const query = useEtfAccumulation(toWindow(windowOption), style, direction);
@@ -958,14 +530,39 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
     () => (data === null ? [] : filterAccumulationRows(data.rows, conditions, direction)),
     [data, conditions, direction],
   );
+  const isZoomed = brush !== null || zoom !== "all";
+  const radarDomain = useMemo(
+    () => computeRadarDomain(filteredRows, direction, zoom, brush),
+    [filteredRows, direction, zoom, brush],
+  );
+  const zoomedRows = useMemo(
+    () => (isZoomed ? filteredRows.filter((row) => isRowInDomain(row, direction, radarDomain)) : filteredRows),
+    [filteredRows, isZoomed, direction, radarDomain],
+  );
   const selectedRow = filteredRows.find((row) => row.code === expanded) ?? null;
   const activeExpanded = selectedRow?.code ?? null;
   const hasNonDefault =
-    direction !== "buy" || windowOption !== "5" || style !== "active" || filters.length > 0 || order !== null;
+    direction !== "buy" ||
+    windowOption !== "5" ||
+    style !== "active" ||
+    filters.length > 0 ||
+    order !== null ||
+    limit !== "20" ||
+    scale !== "log" ||
+    zoom !== "all" ||
+    brush !== null;
 
   const toggleCondition = (key: AccumulationCondition, pressed: boolean) => {
     const next = pressed ? [...filters, key] : filters.filter((item) => item !== key);
+    setBrush(null);
+    setHoveredCode(null);
     onChange({ ...state, filters: next, selected: null });
+  };
+
+  const resetZoom = () => {
+    setBrush(null);
+    setHoveredCode(null);
+    if (zoom !== "all") onChange({ ...state, zoom: "all" });
   };
 
   return (
@@ -998,7 +595,11 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => onChange(DEFAULT_ACCUMULATION_STATE)}
+                  onClick={() => {
+                    setBrush(null);
+                    setHoveredCode(null);
+                    onChange(DEFAULT_ACCUMULATION_STATE);
+                  }}
                 >
                   초기화
                 </button>
@@ -1016,7 +617,9 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
           value={direction}
           onChange={(next) => {
             if (next === direction) return;
-            onChange({ ...state, direction: next, filters: [], selected: null });
+            setBrush(null);
+            setHoveredCode(null);
+            onChange({ ...state, direction: next, filters: [], selected: null, zoom: "all" });
           }}
         />
         <span className="etf-controls-sep" aria-hidden="true" />
@@ -1029,6 +632,8 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
           value={windowOption}
           onChange={(next) => {
             if (next === windowOption) return;
+            setBrush(null);
+            setHoveredCode(null);
             onChange({ ...state, window: next, selected: null });
           }}
         />
@@ -1042,6 +647,8 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
           value={style}
           onChange={(next) => {
             if (next === style) return;
+            setBrush(null);
+            setHoveredCode(null);
             onChange({ ...state, scope: next, selected: null });
           }}
         />
@@ -1067,9 +674,12 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
             <section className="etf-card etf-acc-table" aria-label={copy.tableSectionLabel}>
               <div className="etf-card-head">
                 <h3>
-                  {copy.tableHeading} · {filteredRows.length}종목
+                  {copy.tableHeading} ·{" "}
+                  {zoomedRows.length === filteredRows.length
+                    ? `${filteredRows.length}종목`
+                    : `${zoomedRows.length} / ${filteredRows.length}종목`}
                 </h3>
-                {filteredRows.length > 0 && (
+                {zoomedRows.length > 0 && (
                   <div className="etf-acc-head-right">
                     <MaLegend />
                     <span className="etf-table-hint etf-acc-hint">↑↓로 고르면 아래에 ETF 목록</span>
@@ -1080,9 +690,15 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
                 <Notice title="선택한 조건에 맞는 종목이 없습니다" wide={false}>
                   다른 필터를 선택해 보세요
                 </Notice>
+              ) : zoomedRows.length === 0 ? (
+                <Notice title="선택한 구간에 맞는 종목이 없습니다" wide={false}>
+                  <button type="button" className="btn btn-sm" onClick={resetZoom}>
+                    구간 리셋
+                  </button>
+                </Notice>
               ) : (
                 <AccumulationRows
-                  rows={filteredRows}
+                  rows={zoomedRows}
                   direction={direction}
                   expanded={activeExpanded}
                   contribId={contribId}
@@ -1111,8 +727,32 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
               <ConvictionRadar
                 rows={filteredRows}
                 direction={direction}
-                expanded={activeExpanded}
-                onToggle={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
+                limit={limit}
+                scale={scale}
+                zoom={zoom}
+                brush={brush}
+                selected={activeExpanded}
+                hovered={hoveredCode}
+                legend={copy.radarLegend}
+                zoneLabel={copy.radarZoneLabel}
+                nullLabel={copy.radarNullTick}
+                verb={copy.countAriaVerb}
+                edgeLabel={copy.edgeLabel}
+                countHeader={copy.countHeader}
+                onLimitChange={(next) => onChange({ ...state, limit: next })}
+                onScaleChange={(next) => onChange({ ...state, scale: next })}
+                onZoomChange={(next) => {
+                  setBrush(null);
+                  setHoveredCode(null);
+                  onChange({ ...state, zoom: next });
+                }}
+                onBrushChange={(next) => {
+                  setBrush(next);
+                  setHoveredCode(null);
+                }}
+                onResetZoom={resetZoom}
+                onHoverChange={setHoveredCode}
+                onSelect={(code) => onChange({ ...state, selected: activeExpanded === code ? null : code })}
               />
             )}
           </div>
