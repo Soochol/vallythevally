@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/presets";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
@@ -14,6 +15,10 @@ import { useOverlapCount } from "./useOverlapCount";
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
 const UNDO_DISABLED_REASON = "되돌릴 배치 변경이 없습니다";
 const REDO_DISABLED_REASON = "되돌린 배치가 없습니다";
+
+type PreviewTarget =
+  | { readonly kind: "saved"; readonly id: string }
+  | { readonly kind: "preset"; readonly id: LayoutPresetId };
 
 const TidyIcon = ({ size = 14 }: { size?: number }) => (
   <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
@@ -48,15 +53,16 @@ export function WorkspaceMenu() {
   const saveFailed = layoutSave.kind === "failed" || persistPhase.kind === "offline";
   const menuOpen = surface.kind === "menu" && (!busy || surface.naming !== null);
   const naming = surface.kind === "menu" ? surface.naming : null;
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
 
   useEffect(() => {
-    if (!menuOpen) setPreviewId(null);
+    if (!menuOpen) setPreviewTarget(null);
   }, [menuOpen]);
 
-  const effectivePreviewId = menuOpen ? (previewId ?? layout.id) : layout.id;
-  const previewSummary = layouts.find((entry) => entry.id === effectivePreviewId) ?? null;
-  const remotePreview = useHoveredLayoutPreview({ active: menuOpen, target: previewSummary, currentId: layout.id });
+  const hoveredPreset = menuOpen && previewTarget?.kind === "preset" ? presetById(previewTarget.id) : null;
+  const effectivePreviewId = menuOpen && previewTarget?.kind === "saved" ? previewTarget.id : layout.id;
+  const previewSummary = hoveredPreset ? null : (layouts.find((entry) => entry.id === effectivePreviewId) ?? null);
+  const remotePreview = useHoveredLayoutPreview({ active: menuOpen && hoveredPreset === null, target: previewSummary, currentId: layout.id });
 
   useLayoutEffect(() => {
     if (!focus || busy || offline) return;
@@ -230,31 +236,69 @@ export function WorkspaceMenu() {
             )}
           </div>
           <div className="ws-body">
-            <div role="group" aria-label="레이아웃 목록" className="ws-list">
-              {layouts.map((entry, index) => {
-                const isCurrent = entry.id === layout.id;
-                const hint = isCurrent ? "지금" : formatLayoutUpdatedAt(entry.updatedAt, nowSec);
-                return (
+            <div className="ws-list">
+              <div role="group" aria-label="레이아웃 목록">
+                {layouts.map((entry, index) => {
+                  const isCurrent = entry.id === layout.id;
+                  const hint = isCurrent ? "지금" : formatLayoutUpdatedAt(entry.updatedAt, nowSec);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isCurrent}
+                      aria-label={entry.name}
+                      className="ws-row"
+                      disabled={busy}
+                      onMouseEnter={() => setPreviewTarget({ kind: "saved", id: entry.id })}
+                      onFocus={() => setPreviewTarget({ kind: "saved", id: entry.id })}
+                      onClick={() => { void layoutMenu.select(entry.id); }}
+                    >
+                      <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
+                      <span className="ws-row-name">{entry.name}</span>
+                      {hint && <span className="ws-row-hint" aria-hidden="true">{hint}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                role="group"
+                aria-label="틀에서 새로 만들기"
+                data-layout-presets=""
+                className="mt-1.5 border-t border-[var(--line-subtle)] pt-1.5"
+              >
+                <div className="px-2 pb-1 text-[11px] font-medium text-[var(--text-2)]">틀에서 새로 만들기</div>
+                {LAYOUT_PRESETS.map((preset) => (
                   <button
-                    key={entry.id}
+                    key={preset.id}
                     type="button"
-                    role="menuitemradio"
-                    aria-checked={isCurrent}
-                    aria-label={entry.name}
+                    role="menuitem"
+                    aria-label={preset.name}
+                    data-preset-id={preset.id}
                     className="ws-row"
                     disabled={busy}
-                    onMouseEnter={() => setPreviewId(entry.id)}
-                    onFocus={() => setPreviewId(entry.id)}
-                    onClick={() => { void layoutMenu.select(entry.id); }}
+                    onMouseEnter={() => setPreviewTarget({ kind: "preset", id: preset.id })}
+                    onFocus={() => setPreviewTarget({ kind: "preset", id: preset.id })}
+                    onClick={() => { void layoutMenu.createFromPreset(preset.id); }}
                   >
-                    <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
-                    <span className="ws-row-name">{entry.name}</span>
-                    {hint && <span className="ws-row-hint" aria-hidden="true">{hint}</span>}
+                    <span className="ws-idx" aria-hidden="true">+</span>
+                    <span className="ws-row-name">{preset.name}</span>
+                    <span className="ws-row-hint" aria-hidden="true">창 {preset.windows.length}</span>
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-            {previewSummary && previewSummary.id !== layout.id ? (
+            {hoveredPreset ? (
+              <LayoutPreview
+                name={hoveredPreset.name}
+                updatedLabel="틀"
+                windows={hoveredPreset.windows}
+                placement={hoveredPreset.placement}
+                mode={layoutMode}
+                canvasArea={canvasArea}
+                density={density}
+              />
+            ) : previewSummary && previewSummary.id !== layout.id ? (
               <LayoutPreview
                 name={previewSummary.name}
                 updatedLabel={formatLayoutUpdatedAt(previewSummary.updatedAt, nowSec)}

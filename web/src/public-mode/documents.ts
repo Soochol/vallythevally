@@ -6,6 +6,7 @@ import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
 
@@ -27,7 +28,7 @@ interface Singleton {
 }
 
 const SINGLETONS: Readonly<Record<string, Singleton>> = {
-  "/api/watchlists": { kind: "watchlists", empty: { lists: [{ id: DEFAULT_WATCHLIST_ID, name: "기본", symbols: [], groups: [] }], revision: 0 }, headers: WATCHLISTS_VERSION_HEADER },
+  "/api/watchlists": { kind: "watchlists", empty: { lists: [{ id: DEFAULT_WATCHLIST_ID, name: "기본", symbols: [...DEFAULT_WATCH_PACK.codes], groups: [] }], revision: 0 }, headers: WATCHLISTS_VERSION_HEADER },
   "/api/screens": { kind: "screens", empty: { screens: [], revision: 0 } },
   "/api/heatmap/themes": { kind: "heatmap_themes", empty: { themes: [], revision: 0 } },
   "/api/ui-state": { kind: "settings", empty: { theme: "dark", revision: 0 } },
