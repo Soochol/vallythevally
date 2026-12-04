@@ -4,10 +4,13 @@ import { useSearchParams } from "react-router";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { heatmapBoardQuery } from "../../api/heatmapBoard";
+import { heatmapCatalogQuery } from "../../api/heatmapCatalog";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { formatKstClockSeconds } from "../../chart/time";
+import { isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { isTypingTarget } from "../../lib/typingTarget";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useVenue } from "../../stores/ui";
@@ -17,6 +20,7 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { PageFrame } from "../pages/PageFrame";
 import { Notice } from "../ui/Notice";
 import { boardRows, tradedState } from "./arrange";
+import { CatalogImportDialog } from "./CatalogImportDialog";
 import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
@@ -26,6 +30,7 @@ import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import { parseSettings, withSettings, type HeatmapSettings } from "./settings";
+import { themesFromBoard } from "./themeInlineEdit";
 import { type ThemeChoice } from "./themeQuickEdit";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
 import "./heatmapPage.css";
@@ -93,10 +98,14 @@ export function HeatmapPage() {
   const change = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: true }), [setParams]);
   const pushSettings = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: false }), [setParams]);
   const venue = useVenue();
+  const publicMode = usePublicMode();
   const [query, setQuery] = useState("");
+  const [catalogImportOpen, setCatalogImportOpen] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const board = useQuery(heatmapBoardQuery(venue, settings.order));
+  const catalogQuery = useQuery(heatmapCatalogQuery(publicMode));
+  const catalog = publicMode && isCatalogAvailable(catalogQuery.data) ? catalogQuery.data : undefined;
   const rawBoard = board.data;
 
   const baseNames = useMemo(() => {
@@ -108,6 +117,7 @@ export function HeatmapPage() {
   }, [rawBoard]);
 
   const { displayBoard, extraNames, actions } = useHeatmapInlineEdit(rawBoard, settings, change, baseNames);
+  const mineThemes = useMemo(() => (displayBoard ? themesFromBoard(displayBoard) : []), [displayBoard]);
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
@@ -222,6 +232,15 @@ export function HeatmapPage() {
   const cause = board.error instanceof ApiRequestError ? board.error.message : "서버에 닿지 못했습니다";
   const noThemes = settled && sections.length === 0;
 
+  const importAllCatalog = useCallback(() => {
+    if (!catalog) return;
+    actions.importFromCatalog(catalog.themes, new Set(catalog.themes.map((theme) => theme.id)), "add-new");
+  }, [actions, catalog]);
+
+  const openCatalogImport = useCallback(() => {
+    setCatalogImportOpen(true);
+  }, []);
+
   const body = !settled ? (
     failed ? (
       <ErrorState message="히트맵 보드를 받지 못했습니다" retry={retry}>
@@ -232,7 +251,13 @@ export function HeatmapPage() {
       <HeatmapSkeleton />
     )
   ) : noThemes ? (
-    <FirstUseEmpty onCreate={actions.create} onImport={actions.importFromWatchlist} />
+    <FirstUseEmpty
+      onCreate={actions.create}
+      onImport={actions.importFromWatchlist}
+      catalog={catalog}
+      onImportAllCatalog={catalog ? importAllCatalog : undefined}
+      onOpenCatalogImport={catalog ? openCatalogImport : undefined}
+    />
   ) : zoomedSection !== null ? (
     <HeatmapZoom
       section={zoomedSection}
@@ -294,12 +319,23 @@ export function HeatmapPage() {
               onQueryChange={setQuery}
               onCreateTheme={actions.create}
               onImportWatchlist={actions.importFromWatchlist}
+              catalog={catalog}
+              onOpenCatalogImport={catalog ? openCatalogImport : undefined}
             />
           </div>
         )}
         {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다. 자동으로 다시 받습니다.</Notice>}
         <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
       </div>
+      {catalogImportOpen && catalog && (
+        <CatalogImportDialog
+          catalog={catalog}
+          mine={mineThemes}
+          names={nameOf}
+          onImport={(pickedIds, mode) => actions.importFromCatalog(catalog.themes, pickedIds, mode)}
+          onClose={() => setCatalogImportOpen(false)}
+        />
+      )}
     </PageFrame>
   );
 }

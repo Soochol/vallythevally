@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type Ref } from "react";
+import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
+import { isCatalogAvailable } from "../../lib/heatmapCatalog";
 import { MAX_THEME_NAME_CHARS, MAX_THEMES } from "../../lib/heatmapThemes";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -22,6 +24,8 @@ interface Props {
   onQueryChange(query: string): void;
   onCreateTheme(name: string): { ok: true; id: string } | { ok: false; problem: string };
   onImportWatchlist(listId: string): string[];
+  catalog?: HeatmapCatalog;
+  onOpenCatalogImport?(): void;
 }
 
 export function Legend({ range }: { range: HeatmapSettings["range"] }) {
@@ -68,7 +72,9 @@ function AddThemePopover({
   themeCount,
   onCreateTheme,
   onImportWatchlist,
-}: Pick<Props, "themeCount" | "onCreateTheme" | "onImportWatchlist"> & { desktop: boolean }) {
+  catalog,
+  onOpenCatalogImport,
+}: Pick<Props, "themeCount" | "onCreateTheme" | "onImportWatchlist" | "catalog" | "onOpenCatalogImport"> & { desktop: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -147,6 +153,27 @@ function AddThemePopover({
         <ul className="hm-add-pop-notices" role="status" aria-label="가져오기 결과">
           {notices.map((notice) => <li key={notice}>{notice}</li>)}
         </ul>
+      )}
+
+      {isCatalogAvailable(catalog) && onOpenCatalogImport && (
+        <>
+          <div className="hm-add-pop-sep" />
+          <div className="hm-add-pop-head">
+            <b>서버 추천 테마</b>
+          </div>
+          <button
+            type="button"
+            className="hm-add-pop-import-btn"
+            onClick={() => {
+              close();
+              onOpenCatalogImport();
+            }}
+          >
+            <span>서버에서 가져오기…</span>
+            <small>{catalog.themes.length}개</small>
+          </button>
+          <p className="hm-add-pop-note">운영자가 고른 묶음을 복사해 옵니다. 가져온 뒤에는 마음대로 고쳐도 서버 추천은 바뀌지 않습니다.</p>
+        </>
       )}
     </>
   );
@@ -281,7 +308,7 @@ function ViewControls({
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, onOpenCatalogImport }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
@@ -376,7 +403,14 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
             )}
           </>
         )}
-        <AddThemePopover desktop={desktop} themeCount={themeCount} onCreateTheme={onCreateTheme} onImportWatchlist={onImportWatchlist} />
+        <AddThemePopover
+          desktop={desktop}
+          themeCount={themeCount}
+          onCreateTheme={onCreateTheme}
+          onImportWatchlist={onImportWatchlist}
+          catalog={catalog}
+          onOpenCatalogImport={onOpenCatalogImport}
+        />
       </div>
     </div>
   );

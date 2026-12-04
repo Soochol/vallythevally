@@ -3,8 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { CatalogTheme } from "../../api/generated/contract/CatalogTheme";
 import { changeThemesNow } from "../../api/heatmapThemes";
 import { ApiRequestError } from "../../api/http";
+import {
+  type CatalogImportMode,
+  type CatalogImportReport,
+  importCatalogNotices,
+  importCatalogThemes,
+} from "../../lib/heatmapCatalog";
 import {
   addSymbolToTheme,
   createTheme,
@@ -49,6 +56,7 @@ export interface InlineEditActions {
   addSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   removeSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   importFromWatchlist(listId: string): string[];
+  importFromCatalog(catalogThemes: readonly CatalogTheme[], pickedIds: ReadonlySet<string>, mode: CatalogImportMode): CatalogImportReport;
 }
 
 const MAX_UNDO_HISTORY = 30;
@@ -500,6 +508,61 @@ export function useHeatmapInlineEdit(
     return notices;
   }, [commit, currentThemes]);
 
+  const importFromCatalog = useCallback((
+    catalogThemes: readonly CatalogTheme[],
+    pickedIds: ReadonlySet<string>,
+    mode: CatalogImportMode,
+  ): CatalogImportReport => {
+    const base = currentThemes();
+    const idByCatalogId = new Map<string, string>();
+    const idFor = (catalogId: string) => {
+      const existing = idByCatalogId.get(catalogId);
+      if (existing) return existing;
+      const created = crypto.randomUUID();
+      idByCatalogId.set(catalogId, created);
+      return created;
+    };
+    const { themes, report, addedIds, updatedIds } = importCatalogThemes(base, catalogThemes, pickedIds, mode, idFor);
+    const notices = importCatalogNotices(report);
+    const changedCount = report.added.length + report.updated.length;
+    if (changedCount === 0) {
+      toast(notices.join(" · "), undefined, "warning");
+      return report;
+    }
+    let addedSet = new Set(addedIds);
+    let storedBeforeImport: HeatmapTheme[] = base;
+    const prevSymbolsById = new Map<string, SymbolCode[]>();
+    for (const id of updatedIds) {
+      const existing = base.find((theme) => theme.id === id);
+      if (existing) prevSymbolsById.set(id, [...existing.symbols]);
+    }
+    commit({
+      nextThemes: themes,
+      transform: (latest) => {
+        storedBeforeImport = latest;
+        const applied = importCatalogThemes(latest, catalogThemes, pickedIds, mode, idFor);
+        addedSet = new Set(applied.addedIds);
+        prevSymbolsById.clear();
+        for (const id of applied.updatedIds) {
+          const existing = latest.find((theme) => theme.id === id);
+          if (existing) prevSymbolsById.set(id, [...existing.symbols]);
+        }
+        return applied.themes;
+      },
+      undoTransform: (latest) => {
+        if (mode === "replace") return storedBeforeImport;
+        return latest
+          .filter((theme) => !addedSet.has(theme.id))
+          .map((theme) => {
+            const previous = prevSymbolsById.get(theme.id);
+            return previous ? { ...theme, symbols: previous } : theme;
+          });
+      },
+      message: notices.join(" · "),
+    });
+    return report;
+  }, [commit, currentThemes]);
+
   const clearJustCreated = useCallback(() => setJustCreatedId(null), []);
 
   const actions: InlineEditActions = useMemo(() => ({
@@ -515,6 +578,7 @@ export function useHeatmapInlineEdit(
     addSymbol,
     removeSymbol,
     importFromWatchlist,
+    importFromCatalog,
   }), [
     saveState,
     justCreatedId,
@@ -528,6 +592,7 @@ export function useHeatmapInlineEdit(
     addSymbol,
     removeSymbol,
     importFromWatchlist,
+    importFromCatalog,
   ]);
 
   return { displayBoard, extraNames, actions };
