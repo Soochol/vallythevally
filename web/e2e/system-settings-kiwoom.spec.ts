@@ -167,7 +167,6 @@ test.describe("360px 폭", () => {
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
     await openSystemSettings(page);
-    await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();
     await expect(panel(page).getByRole("alert")).toBeVisible();
