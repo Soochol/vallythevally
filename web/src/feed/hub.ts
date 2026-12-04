@@ -10,6 +10,7 @@ import type { ViRow } from "../api/generated/contract/ViRow";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
   post(message: WorkerMessage): void;
@@ -107,6 +108,8 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
   switch (body.channel) {
     case "vi":
       return { channel: "vi", data: nextVi(cache?.channel === "vi" ? cache.data : null, body.data) };
+    case "whales":
+      return { channel: "whales", data: mergeWhaleFrame(cache?.channel === "whales" ? cache.data : null, body.data) };
     case "trades":
       if (reset || cache?.channel !== "trades") return { channel: "trades", data: body.data.slice(-RECENT_PRINTS) };
       return { channel: "trades", data: [...cache.data, ...body.data].slice(-RECENT_PRINTS) };
@@ -122,7 +125,6 @@ export function nextFeedCache(cache: FeedBody | null, frame: { kind: HubFrameKin
     case "quote":
     case "brokers":
     case "after_hours":
-    case "whales":
       return body;
     default: {
       const exhaustive: never = body;
