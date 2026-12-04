@@ -234,3 +234,33 @@ async fn internal_catalog_routes_require_dedicated_catalog_token_and_record_cli_
     let audit_after: AuditPage = user.get(&format!("{}/v1/audit", harness.base)).await.json().await.unwrap();
     assert_eq!(audit_after.head_seq, audit_before.head_seq);
 }
+
+#[tokio::test]
+async fn catalog_history_rejects_every_mutation_except_nulling_a_deleted_publisher() {
+    let harness = Harness::start().await;
+    let Some(url) = harness.store_url.clone() else { return };
+    let mut editor = harness.login("google", "editor").await;
+    let editor_view: SessionView = editor.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let account = editor_view.account.as_bytes().to_vec();
+    sqlx::query("INSERT INTO heatmap_catalog_versions (version, body, published_at_ms, published_by, via, note, added, removed, changed) VALUES (1, '{}', 1, $1, 'session', 'n', 0, 0, 0)")
+        .bind(&account)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for statement in [
+        "UPDATE heatmap_catalog_versions SET body = 'x'",
+        "UPDATE heatmap_catalog_versions SET note = 'x'",
+        "UPDATE heatmap_catalog_versions SET published_by = NULL",
+        "DELETE FROM heatmap_catalog_versions",
+        "TRUNCATE heatmap_catalog_versions",
+    ] {
+        assert!(sqlx::query(statement).execute(&pool).await.is_err(), "{statement}");
+    }
+    assert_eq!(editor.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let remaining: (i64, Option<Vec<u8>>) = sqlx::query_as("SELECT version, published_by FROM heatmap_catalog_versions").fetch_one(&pool).await.unwrap();
+    assert_eq!(remaining, (1, None));
+    assert!(sqlx::query("DELETE FROM heatmap_catalog_versions").execute(&pool).await.is_err());
+    pool.close().await;
+}
