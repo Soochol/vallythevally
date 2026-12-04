@@ -16,6 +16,7 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
+import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import {
@@ -183,6 +184,62 @@ const WhaleTableRow = memo(function WhaleTableRow({
     </tr>
   );
 });
+
+function renderWhaleEmptyState({
+  availability,
+  initialized,
+  watchedCount,
+  eventsLength,
+  summariesSize,
+  rowsLength,
+  hasActiveFilter,
+  connected,
+  hasWhaleData,
+  linkMessage,
+  onResetFilters,
+}: {
+  availability: ReturnType<typeof whaleBook.getSnapshot>["availability"];
+  initialized: boolean;
+  watchedCount: number;
+  eventsLength: number;
+  summariesSize: number;
+  rowsLength: number;
+  hasActiveFilter: boolean;
+  connected: boolean;
+  hasWhaleData: boolean;
+  linkMessage: string | null | undefined;
+  onResetFilters: () => void;
+}) {
+  if (availability === "signed_out") {
+    return (
+      <EmptyState title="로그인하면 고래 체결을 볼 수 있습니다">
+        <p>공용 시세 연결은 로그인 뒤 열립니다.</p>
+      </EmptyState>
+    );
+  }
+  if (availability === "no_source") {
+    return (
+      <EmptyState title="고래 체결 원천이 연결되지 않았습니다">
+        <p>이 시세 노드에는 수집기 공용 자료가 없습니다.</p>
+      </EmptyState>
+    );
+  }
+  if (!connected && !hasWhaleData) {
+    return <FeedConnectGate message={linkMessage} />;
+  }
+  if (!initialized) {
+    return <Skeleton label="고래 체결을 불러오는 중" rows={6} />;
+  }
+  if (availability === "ready" && watchedCount === 0 && eventsLength === 0 && summariesSize === 0) {
+    return <EmptyState title="감시 중인 종목이 없습니다" />;
+  }
+  if (rowsLength === 0) {
+    return hasActiveFilter
+      ? <EmptyState title="조건에 맞는 체결이 없습니다" action="필터 지우기" onAction={onResetFilters} />
+      : <EmptyState title="아직 고래 체결이 없습니다" />;
+  }
+  return null;
+}
 
 function useWatched(id: WindowId): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -412,12 +469,33 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       }
     : null;
 
+  const emptyBody = renderWhaleEmptyState({
+    availability: snapshot.availability,
+    initialized: snapshot.initialized,
+    watchedCount: snapshot.watchedCount,
+    eventsLength: snapshot.events.length,
+    summariesSize: snapshot.summaries.size,
+    rowsLength: rows.length,
+    hasActiveFilter,
+    connected,
+    hasWhaleData,
+    linkMessage: link?.message,
+    onResetFilters: resetFilters,
+  });
+
   return (
     <div className="wh-window" data-testid="whale-window">
       <div className="wh-head">
         <div className="wh-head-bar">
           <Segmented<WhaleSideFilter> label="방향" variant="boxed" size="xs" options={SIDE_OPTIONS} value={side} onChange={setSide} />
-          <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount.toLocaleString("ko-KR")}종목</span>
+          {(snapshot.availability === "ready" || snapshot.availability === "interrupted") && (
+            <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount.toLocaleString("ko-KR")}종목</span>
+          )}
+          {snapshot.availability === "interrupted" && (
+            <span className="wh-status-badge" data-testid="whale-status-badge" role="status">
+              <Badge tone="danger" size="xs" dot>수집 끊김</Badge>
+            </span>
+          )}
           <span className="wh-spacer" />
           <button type="button" className="btn btn-sm wh-pause-btn" aria-pressed={paused} onClick={togglePause} data-testid="whale-pause">
             {paused ? "재생" : "일시정지"}
@@ -486,19 +564,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       )}
 
       <div ref={windowed.scroller} className="wh-body" onScroll={handleScroll}>
-        {!connected && !hasWhaleData ? (
-          <FeedConnectGate message={link?.message} />
-        ) : !snapshot.initialized ? (
-          <Skeleton label="고래 체결을 불러오는 중" rows={6} />
-        ) : snapshot.watchedCount === 0 && snapshot.events.length === 0 && snapshot.summaries.size === 0 ? (
-          <EmptyState title="감시 중인 종목이 없습니다" />
-        ) : rows.length === 0 ? (
-          hasActiveFilter ? (
-            <EmptyState title="조건에 맞는 체결이 없습니다" action="필터 지우기" onAction={resetFilters} />
-          ) : (
-            <EmptyState title="아직 고래 체결이 없습니다" />
-          )
-        ) : (
+        {emptyBody ?? (
           <div ref={windowed.list}>
             <table className="wh-table" data-testid="whale-stream-table">
               <colgroup>
