@@ -22,6 +22,7 @@ export const KIND_FAMILIES: Readonly<Record<WindowKind, WindowFamily>> = Object.
   premarket: "tape",
   program: "flow",
   brokers: "flow",
+  investors: "flow",
   watchlist: "find",
   screener: "find",
   scanner: "find",
