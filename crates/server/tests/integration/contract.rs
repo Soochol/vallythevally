@@ -20,6 +20,7 @@ use server::collector::wire::{CollectorAlert, CollectorCoverage, CollectorCovera
 use server::collector::{CollectorAccess, CollectorAccessState, CollectorStatusPage, DaemonJudgment};
 use server::drawing_api::*;
 use server::market_overview::*;
+use server::market_source::IndexFutures;
 use server::etf::*;
 use server::heatmap_board::{HeatmapBoard, HeatmapBoardMember, HeatmapBoardTheme, HeatmapSource, HeatmapThemeOrder, HeatmapThemeSummary, KiwoomCatalogInfo, KiwoomCatalogState};
 use server::heatmap_flow::{HeatmapFlowPoint, HeatmapFlowSeries};
@@ -468,8 +469,11 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewDisclosureCounts>(),
         generated::<MarketOverviewDisclosureItem>(),
         generated::<MarketOverviewDisclosureRadar>(),
+        generated::<IndexFutures>(),
         generated::<MarketOverviewFlowCard>(),
         generated::<MarketOverviewFlowLeader>(),
+        generated::<MarketOverviewFuturesDay>(),
+        generated::<MarketOverviewFuturesFlow>(),
         generated::<MarketOverviewHistogramBucket>(),
         generated::<MarketOverviewIndex>(),
         generated::<MarketOverviewIndexCard>(),
@@ -494,6 +498,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewSectorFlow>(),
         generated::<MarketOverviewSectorsCard>(),
         generated::<MarketOverviewSessionDna>(),
+        generated::<MarketOverviewSessionFutures>(),
         generated::<MarketOverviewSessionWindow>(),
         generated::<MarketOverviewSessionWindowId>(),
         generated::<MarketOverviewStreak>(),

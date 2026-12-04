@@ -1,10 +1,11 @@
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
 
 use super::derived::StockCatalog;
-use super::dto::{MarketOverviewScope, MarketOverviewSessionDna, MarketOverviewSessionWindow, MarketOverviewSessionWindowId};
+use super::dto::{MarketOverviewScope, MarketOverviewSessionDna, MarketOverviewSessionFutures, MarketOverviewSessionWindow, MarketOverviewSessionWindowId};
 use super::samples::{Sample, SampleValue};
 use super::session::observation_day;
 use crate::api::{self, Market};
+use crate::market_source::IndexFutures;
 use crate::shared_data::{Loaded, SnapshotBody};
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
@@ -32,6 +33,29 @@ const WINDOWS: [WindowSpec; 6] = [
     WindowSpec { id: MarketOverviewSessionWindowId::NxtMain, label: "NXT 전반", time_range: "15:30–18:00", start: hm(15, 30), end: hm(18, 0) },
     WindowSpec { id: MarketOverviewSessionWindowId::NxtLate, label: "NXT 후반", time_range: "18:00–20:00", start: hm(18, 0), end: hm(20, 0) },
 ];
+
+struct FuturesWindowSpec {
+    start: TimeOfDay,
+    end: TimeOfDay,
+    end_inclusive: bool,
+}
+
+const FUTURES_WINDOWS: [Option<FuturesWindowSpec>; 6] = [
+    Some(FuturesWindowSpec { start: hm(8, 45), end: hm(9, 0), end_inclusive: false }),
+    Some(FuturesWindowSpec { start: hm(9, 0), end: hm(9, 30), end_inclusive: false }),
+    Some(FuturesWindowSpec { start: hm(9, 30), end: hm(14, 30), end_inclusive: false }),
+    Some(FuturesWindowSpec { start: hm(14, 30), end: hm(15, 45), end_inclusive: true }),
+    None,
+    None,
+];
+
+fn futures_window_index_for(time: TimeOfDay) -> Option<usize> {
+    FUTURES_WINDOWS.iter().position(|spec| match spec {
+        Some(FuturesWindowSpec { start, end, end_inclusive: true }) => time >= *start && time <= *end,
+        Some(FuturesWindowSpec { start, end, end_inclusive: false }) => time >= *start && time < *end,
+        None => false,
+    })
+}
 
 pub fn active_window_at(now: KstTime) -> Option<MarketOverviewSessionWindowId> {
     if matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun) {
@@ -104,6 +128,64 @@ fn accumulate_market_samples(samples: &[Sample], target_market: Market, totals: 
     }
 }
 
+fn accumulate_futures_samples(samples: &[Sample], scope: MarketOverviewScope) -> Option<[MarketOverviewSessionFutures; 6]> {
+    if scope == MarketOverviewScope::Kosdaq {
+        return None;
+    }
+    let mut futures: Vec<(i64, f64, f64, f64)> = samples
+        .iter()
+        .filter_map(|sample| match sample.value {
+            SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won,
+                foreign_million_won,
+                institution_million_won,
+                ..
+            } => Some((
+                sample.at,
+                individual_million_won as f64 / MILLION_WON_PER_EOK,
+                foreign_million_won as f64 / MILLION_WON_PER_EOK,
+                institution_million_won as f64 / MILLION_WON_PER_EOK,
+            )),
+            _ => None,
+        })
+        .collect();
+    if futures.is_empty() {
+        return None;
+    }
+    futures.sort_by_key(|(at, _, _, _)| *at);
+    futures.dedup_by_key(|(at, _, _, _)| *at);
+    let mut by_window: [Vec<(i64, f64, f64, f64)>; 6] = Default::default();
+    for entry in futures {
+        let time = KstTime::from_unix(entry.0).kst_time_of_day();
+        if let Some(idx) = futures_window_index_for(time) {
+            by_window[idx].push(entry);
+        }
+    }
+    let mut prev_individual = 0.0f64;
+    let mut prev_foreign = 0.0f64;
+    let mut prev_institution = 0.0f64;
+    let mut out: [MarketOverviewSessionFutures; 6] = std::array::from_fn(|idx| MarketOverviewSessionFutures {
+        individual_delta_eok: 0.0,
+        foreign_delta_eok: 0.0,
+        institution_delta_eok: 0.0,
+        sample_count: 0,
+        traded: FUTURES_WINDOWS[idx].is_some(),
+    });
+    for (idx, bucket) in by_window.iter().enumerate() {
+        out[idx].sample_count = bucket.len() as u32;
+        if let Some(&(_, individual, foreign, institution)) = bucket.last() {
+            out[idx].individual_delta_eok = individual - prev_individual;
+            out[idx].foreign_delta_eok = foreign - prev_foreign;
+            out[idx].institution_delta_eok = institution - prev_institution;
+            prev_individual = individual;
+            prev_foreign = foreign;
+            prev_institution = institution;
+        }
+    }
+    Some(out)
+}
+
 fn scoped_trade_value_eok(snapshot: Option<&Loaded<SnapshotBody>>, catalog: &StockCatalog, scope: MarketOverviewScope) -> f64 {
     let Some(loaded) = snapshot else {
         return 0.0;
@@ -133,6 +215,7 @@ pub fn build_session_dna_with_venue_eok(
             individual_delta_eok: 0.0,
             program_delta_eok: 0.0,
             sample_count: 0,
+            futures: None,
         })
         .collect();
     MarketOverviewSessionDna {
@@ -165,18 +248,23 @@ pub fn build_session_dna(
     for &market in markets {
         accumulate_market_samples(samples, market, &mut totals);
     }
+    let futures_by_window = accumulate_futures_samples(samples, scope);
     let windows = WINDOWS
         .iter()
-        .zip(totals)
-        .map(|(spec, acc)| MarketOverviewSessionWindow {
-            id: spec.id,
-            label: spec.label.to_owned(),
-            time_range: spec.time_range.to_owned(),
-            foreign_delta_eok: acc.foreign_delta_eok,
-            institution_delta_eok: acc.institution_delta_eok,
-            individual_delta_eok: acc.individual_delta_eok,
-            program_delta_eok: acc.program_delta_eok,
-            sample_count: acc.sample_count,
+        .enumerate()
+        .map(|(idx, spec)| {
+            let acc = totals[idx];
+            MarketOverviewSessionWindow {
+                id: spec.id,
+                label: spec.label.to_owned(),
+                time_range: spec.time_range.to_owned(),
+                foreign_delta_eok: acc.foreign_delta_eok,
+                institution_delta_eok: acc.institution_delta_eok,
+                individual_delta_eok: acc.individual_delta_eok,
+                program_delta_eok: acc.program_delta_eok,
+                sample_count: acc.sample_count,
+                futures: futures_by_window.as_ref().map(|rows| rows[idx].clone()),
+            }
         })
         .collect();
     let day: KstDate = observation_day(now);

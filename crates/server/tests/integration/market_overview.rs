@@ -646,3 +646,167 @@ async fn index_investors_inflight_across_0745_rollover_does_not_poison_new_day_c
     assert_eq!(ka10051_calls[0].body["base_dt"], "20261109");
     assert_eq!(ka10051_calls[1].body["base_dt"], "20261110");
 }
+
+struct StubFuturesSource;
+
+impl server::market_source::FuturesFlowSource for StubFuturesSource {
+    fn is_open(&self) -> bool {
+        true
+    }
+
+    fn intraday_futures(
+        &self,
+        _futures: server::market_source::IndexFutures,
+        _priority: server::market_source::Priority,
+    ) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::FuturesNet>, server::market_source::SourceError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[tokio::test]
+async fn flow_card_futures_reports_coverage_days_empty_ledger_and_unsupported_without_auxiliary_source() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "9"), ("20261106", "8"), ("20261105", "7"), ("20261104", "6"), ("20261103", "5")]));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "10", "-5", "-5")]));
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261109", "900"), ("20261106", "800"), ("20261105", "700"), ("20261104", "600"), ("20261103", "500")]));
+
+    let without_source = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(without_source["futures"]["status"], "failed");
+    assert_eq!(without_source["futures"]["error"]["reason"], "unsupported_by_source");
+
+    let ledger_root = tempfile::tempdir().unwrap();
+    let ledger = server::market_overview::ledger_path(ledger_root.path());
+    std::fs::create_dir_all(ledger.parent().unwrap()).unwrap();
+    std::fs::write(&ledger, "").unwrap();
+    h.state.market_overview.set_futures_days_root(ledger_root.path().to_path_buf());
+    h.state.market_overview.choose_futures(Some(Arc::new(StubFuturesSource)));
+
+    let empty_ledger = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(empty_ledger["futures"]["status"], "ok");
+    assert_eq!(empty_ledger["futures"]["value"], json!({"index": "kospi200", "days": [], "coverageDays": 0}));
+
+    for (day_num, foreign_million, contracts) in [(4_u8, 120_000_i64, 1120_i64), (5, -80_000, -750), (6, 250_000, 2340)] {
+        server::market_overview::record_day(
+            &ledger,
+            server::market_overview::FuturesDayRecord {
+                day: server::api::KstDate(KstDate::new(2026, 11, day_num).unwrap()),
+                index: server::market_source::IndexFutures::Kospi200,
+                individual_million_won: -foreign_million,
+                foreign_million_won: foreign_million,
+                institution_million_won: 0,
+                individual_contracts: Some(-contracts),
+                foreign_contracts: Some(contracts),
+                institution_contracts: Some(0),
+                closed_at: at(day_num, 15, 46, 0).unix(),
+            },
+        )
+        .unwrap();
+    }
+
+    let partial = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(partial["futures"]["status"], "ok");
+    assert_eq!(partial["futures"]["value"]["index"], "kospi200");
+    assert_eq!(partial["futures"]["value"]["coverageDays"], 3);
+    let days = partial["futures"]["value"]["days"].as_array().unwrap();
+    assert_eq!(days.len(), 3);
+    assert_eq!(
+        days[0],
+        json!({
+            "date": "2026-11-04",
+            "individualEok": -1200.0,
+            "foreignEok": 1200.0,
+            "institutionEok": 0.0,
+            "individualContracts": -1120,
+            "foreignContracts": 1120,
+            "institutionContracts": 0
+        })
+    );
+}
+
+#[tokio::test]
+async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_extension_points() {
+    let h = Harness::start(at(MONDAY, 15, 46, 0), true).await;
+    let ticket = h.state.market_overview.samples.ticket();
+    let now = at(MONDAY, 15, 46, 0);
+    let futures_sample = |hour: u32, minute: u32, foreign: i64, contracts: Option<i64>| server::market_overview::Sample {
+        at: at(MONDAY, hour, minute, 0).unix(),
+        received_at: at(MONDAY, hour, minute, 5).unix(),
+        market: server::api::Market::Kospi,
+        value: server::market_overview::SampleValue::Futures {
+            index: server::market_source::IndexFutures::Kospi200,
+            individual_million_won: -foreign,
+            foreign_million_won: foreign,
+            institution_million_won: 0,
+            individual_contracts: contracts.map(|c| -c),
+            foreign_contracts: contracts,
+            institution_contracts: contracts.map(|_| 0),
+        },
+    };
+    h.state.market_overview.samples.record(now, futures_sample(8, 45, 50_000, Some(450)), ticket).await;
+    h.state
+        .market_overview
+        .samples
+        .record(
+            now,
+            server::market_overview::Sample {
+                at: at(MONDAY, 9, 0, 0).unix(),
+                received_at: at(MONDAY, 9, 0, 5).unix(),
+                market: server::api::Market::Kospi,
+                value: server::market_overview::SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20 },
+            },
+            ticket,
+        )
+        .await;
+    h.state.market_overview.samples.record(now, futures_sample(9, 0, 120_000, Some(1100)), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(15, 45, 385_000, None), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(15, 46, 390_000, None), ticket).await;
+
+    let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    let points = body["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3, "08:45, 09:00, 15:45만 포함하고 15:46은 제외한다");
+    assert_eq!(
+        points[0],
+        json!({
+            "at": at(MONDAY, 8, 45, 0).unix(),
+            "individualEok": null,
+            "foreignEok": null,
+            "institutionEok": null,
+            "programEok": null,
+            "futuresIndividualEok": -500.0,
+            "futuresForeignEok": 500.0,
+            "futuresInstitutionEok": 0.0,
+            "futuresIndividualContracts": -450,
+            "futuresForeignContracts": 450,
+            "futuresInstitutionContracts": 0
+        })
+    );
+    assert_eq!(points[1]["foreignEok"], 80);
+    assert_eq!(points[1]["futuresForeignEok"], 1200.0);
+    assert_eq!(points[1]["futuresForeignContracts"], 1100);
+    assert!(points[2]["foreignEok"].is_null());
+    assert_eq!(points[2]["futuresForeignEok"], 3850.0);
+    assert!(points[2].get("futuresForeignContracts").is_none());
+}
+
+#[test]
+fn legacy_flow_card_and_intraday_point_json_deserialize_without_futures_fields() {
+    let legacy_flow: server::market_overview::MarketOverviewFlowCard = serde_json::from_value(json!({
+        "context": {"market": "kospi", "phase": "regular", "receivedAt": 1_790_000_000, "source": "kiwoom"},
+        "period": "20",
+        "investors": {"status": "ok", "value": []},
+        "program": {"status": "ok", "value": []}
+    }))
+    .unwrap();
+    assert!(legacy_flow.futures.is_none());
+
+    let legacy_point: server::market_overview::MarketOverviewIntradayPoint = serde_json::from_value(json!({
+        "at": 1_790_000_000,
+        "individualEok": -10,
+        "foreignEok": 20,
+        "institutionEok": -10,
+        "programEok": 5.5
+    }))
+    .unwrap();
+    assert!(legacy_point.futures_foreign_eok.is_none());
+    assert!(legacy_point.futures_foreign_contracts.is_none());
+}

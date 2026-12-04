@@ -1537,3 +1537,92 @@ async fn operator_falls_back_to_live_broker_book_when_shared_dir_has_no_rankings
     assert!(op_body["brokerBook"]["value"]["totalBidRemaining"].as_i64().unwrap() > 0);
     assert!(h.broker_calls() > 0);
 }
+
+#[test]
+fn session_dna_futures_uses_futures_windows_does_not_double_count_all_scope_and_omits_kosdaq() {
+    let today = day(2026, 11, 9);
+    let fut = |h: u32, m: u32, foreign_million: i64| Sample {
+        at: at(today, h, m, 0).unix(),
+        received_at: at(today, h, m, 5).unix(),
+        market: Market::Kospi,
+        value: SampleValue::Futures {
+            index: server::market_source::IndexFutures::Kospi200,
+            individual_million_won: -foreign_million,
+            foreign_million_won: foreign_million,
+            institution_million_won: 0,
+            individual_contracts: None,
+            foreign_contracts: None,
+            institution_contracts: None,
+        },
+    };
+    let spot = |market: Market, h: u32, m: u32, foreign: i64| Sample {
+        at: at(today, h, m, 0).unix(),
+        received_at: at(today, h, m, 5).unix(),
+        market,
+        value: SampleValue::Investors { individual_eok: -foreign, foreign_eok: foreign, institution_eok: 0 },
+    };
+
+    let samples = vec![
+        fut(8, 50, 10_000),
+        spot(Market::Kospi, 9, 15, 50),
+        spot(Market::Kosdaq, 9, 15, 20),
+        fut(9, 15, 25_000),
+        fut(12, 0, 15_000),
+        fut(15, 20, 30_000),
+        fut(15, 45, 42_000),
+    ];
+
+    let dna_all = build_session_dna(at(today, 15, 45, 0), MarketOverviewScope::All, &samples, None, None, &StockCatalog::default()).unwrap();
+    let by_id = |dna: &server::market_overview::MarketOverviewSessionDna, id: MarketOverviewSessionWindowId| dna.windows.iter().find(|w| w.id == id).unwrap().clone();
+
+    let pre = by_id(&dna_all, MarketOverviewSessionWindowId::NxtPre);
+    let open = by_id(&dna_all, MarketOverviewSessionWindowId::KrxOpen);
+    let mid = by_id(&dna_all, MarketOverviewSessionWindowId::KrxMid);
+    let close = by_id(&dna_all, MarketOverviewSessionWindowId::KrxClose);
+    let nxt_main = by_id(&dna_all, MarketOverviewSessionWindowId::NxtMain);
+    let nxt_late = by_id(&dna_all, MarketOverviewSessionWindowId::NxtLate);
+
+    assert_eq!(pre.sample_count, 0);
+    assert_eq!(open.sample_count, 2, "현물 표본 수에는 선물 줄을 섞지 않는다");
+    assert_eq!(close.sample_count, 0);
+
+    let pre_f = pre.futures.unwrap();
+    let open_f = open.futures.unwrap();
+    let mid_f = mid.futures.unwrap();
+    let close_f = close.futures.unwrap();
+    let main_f = nxt_main.futures.unwrap();
+    let late_f = nxt_late.futures.unwrap();
+
+    assert!((pre_f.foreign_delta_eok - 100.0).abs() < 1e-9);
+    assert_eq!((pre_f.sample_count, pre_f.traded), (1, true));
+    assert!((open_f.foreign_delta_eok - 150.0).abs() < 1e-9);
+    assert_eq!((open_f.sample_count, open_f.traded), (1, true));
+    assert!((mid_f.foreign_delta_eok - (-100.0)).abs() < 1e-9);
+    assert_eq!((mid_f.sample_count, mid_f.traded), (1, true));
+    assert!((close_f.foreign_delta_eok - 270.0).abs() < 1e-9, "15:45까지 마감 구간에 포함한다");
+    assert_eq!((close_f.sample_count, close_f.traded), (2, true));
+    assert_eq!((main_f.traded, main_f.sample_count), (false, 0));
+    assert_eq!((late_f.traded, late_f.sample_count), (false, 0));
+
+    let dna_kosdaq = build_session_dna(at(today, 15, 45, 0), MarketOverviewScope::Kosdaq, &samples, None, None, &StockCatalog::default()).unwrap();
+    assert!(dna_kosdaq.windows.iter().all(|w| w.futures.is_none()));
+
+    let legacy_dna: server::market_overview::MarketOverviewSessionDna = serde_json::from_value(json!({
+        "day": "2026-11-09",
+        "activeWindow": null,
+        "krxTradeValueEok": 100.0,
+        "nxtTradeValueEok": 20.0,
+        "windows": [{
+            "id": "krxClose",
+            "label": "마감",
+            "timeRange": "14:30–15:30",
+            "foreignDeltaEok": 10.0,
+            "institutionDeltaEok": -5.0,
+            "individualDeltaEok": -5.0,
+            "programDeltaEok": 2.0,
+            "sampleCount": 1
+        }]
+    }))
+    .unwrap();
+    assert!(legacy_dna.windows[0].futures.is_none());
+}
