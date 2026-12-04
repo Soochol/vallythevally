@@ -39,7 +39,7 @@ const AFTER_HOURS_START_SECONDS = 15 * 3600 + 40 * 60;
 const EXTENDED_CLOSE_SECONDS = 20 * 3600;
 const AXIS_LABEL_MIN_END_GAP_SECONDS = 45 * 60;
 
-export const BOARD_NARROW_WIDTH_PX = 460;
+export const BOARD_COLUMNS = 5;
 
 const FOREIGN_HINTS: readonly string[] = [
   "JP모간",
@@ -286,21 +286,8 @@ export function barBinSeconds(cardWidth: number): number {
   return 60;
 }
 
-export function boardColumns(width: number): 1 | 2 {
-  return width < BOARD_NARROW_WIDTH_PX ? 1 : 2;
-}
-
-export function boardColumnRowCount(count: number, columns: 1 | 2): number {
-  if (columns === 1) return Math.max(1, count);
-  return Math.max(1, Math.ceil(count / 2));
-}
-
-export function isColumnEndCard(index: number, count: number, columns: 1 | 2, rowMajor: boolean): boolean {
-  if (count <= 0) return false;
-  if (columns === 1) return index === count - 1;
-  if (rowMajor) return index >= count - 2;
-  const rows = boardColumnRowCount(count, 2);
-  return index === rows - 1 || index === count - 1;
+export function isBottomRowCard(index: number, count: number): boolean {
+  return count > 0 && (count <= BOARD_COLUMNS || index >= BOARD_COLUMNS);
 }
 
 export function boardHourTicks(axis: BoardAxis): readonly UnixSeconds[] {

@@ -30,7 +30,7 @@ const INTERACTIVE_SELECTOR = [
 const TOLERANCE = 0.5;
 
 export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기( · .+)?$/ }).click();
   await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name, exact: true }).click();
 }
 

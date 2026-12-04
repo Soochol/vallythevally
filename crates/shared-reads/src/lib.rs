@@ -17,7 +17,7 @@ use server::clock::Clock;
 use server::financials::Financials;
 use server::shared_data::{Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::Screener;
-use server::shared_reads::{self as reads, CatalogStore, CollectedReads, CollectorPaths, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
+use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, CollectorPaths, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
 use server::symbols::{Directory, SymbolDirectory};
 
 pub const RANKING_BODY_LIMIT: usize = 4 * 1024;
@@ -98,6 +98,7 @@ pub struct Reads {
     overview: MarketOverview,
     overview_snapshots: MemorySnapshots,
     query: Option<Arc<QueryForward>>,
+    backtest: Arc<BacktestService>,
 }
 
 impl OverviewHost for Reads {
@@ -149,6 +150,11 @@ impl Reads {
     }
 
     pub fn with_market(config: &ReadsConfig, clock: Clock, market: Option<OperatorMarket>) -> Result<Arc<Reads>, ReadsError> {
+        let backtest = Arc::new(BacktestService::default().with_clock(clock.clone()));
+        Reads::with_backtest(config, clock, market, backtest)
+    }
+
+    pub fn with_backtest(config: &ReadsConfig, clock: Clock, market: Option<OperatorMarket>, backtest: Arc<BacktestService>) -> Result<Arc<Reads>, ReadsError> {
         let shared = SharedData::new();
         shared.enable(config.shared_dir.clone());
         shared.limit_snapshot_age(config.snapshot_stale_limit);
@@ -185,7 +191,7 @@ impl Reads {
         let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -313,6 +319,22 @@ impl Reads {
                     .with_state(PatternState { screener: screener.clone(), service: self.pattern.clone() }),
             );
         }
+        let backtest_vi = Router::new().route("/api/backtest/vi", get(backtest_vi)).with_state(self.collected.clone());
+        router = router.merge(backtest_vi);
+        if let Some(screener) = &self.screener {
+            let state = BacktestState { screener: screener.clone(), service: self.backtest.clone() };
+            router = router.merge(
+                Router::new()
+                    .route("/api/backtest/run", post(backtest_run))
+                    .route("/api/backtest/verdict", post(backtest_verdict))
+                    .route("/api/backtest/candidates", post(backtest_candidates))
+                    .route("/api/backtest/trace", post(backtest_trace))
+                    .route("/api/backtest/sweep", post(backtest_sweep))
+                    .route("/api/backtest/from-screen", post(reads::backtest_from_screen))
+                    .layer(DefaultBodyLimit::disable())
+                    .with_state(state),
+            );
+        }
         if let Some(market) = self.market.as_ref().filter(|_| self.query.is_none()) {
             router = router.merge(
                 Router::new()
@@ -396,6 +418,40 @@ async fn vi(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>
         Ok(card) => card.into_response(),
         Err(failure) => failure.into_response(),
     }
+}
+
+#[derive(Clone)]
+struct BacktestState {
+    screener: Arc<Screener>,
+    service: Arc<BacktestService>,
+}
+
+fn account_owner(account: ReadAccount) -> impl FnOnce(Option<&str>) -> Result<String, ReadFailure> {
+    move |_| Ok(format!("account:{}", account.0.to_base64url()))
+}
+
+async fn backtest_run(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    reads::backtest_run(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_verdict(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    reads::backtest_verdict(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_candidates(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    reads::backtest_candidates(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_trace(State(s): State<BacktestState>, body: Body) -> Response {
+    reads::backtest_trace(&s.screener, body).await.into_response()
+}
+
+async fn backtest_sweep(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {
+    reads::backtest_sweep(&s.screener, &s.service, body, account_owner(account)).await.into_response()
+}
+
+async fn backtest_vi(State(collected): State<Arc<CollectedReads>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    collected.backtest_vi(&q).await.into_response()
 }
 
 async fn run_screen(State(screener): State<Arc<Screener>>, body: Body) -> Response {

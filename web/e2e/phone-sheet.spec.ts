@@ -68,7 +68,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
   test("시트 손잡이를 30px 끌면 남고 120px 끌면 닫힌다", async ({ page }) => {
     await page.goto("/");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await openPhoneMoreItem(page, "시스템 설정");
+    await openPhoneMoreItem(page, "증권사 · 계좌");
 
     const dialog = page.getByRole("dialog", { name: "시스템 설정" });
     await expect(dialog).toBeVisible();

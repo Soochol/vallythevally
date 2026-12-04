@@ -278,7 +278,6 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".pg-gap",
   ".pm-day-row",
   ".br-row",
-  ".br-det-tr",
   ".wh-table tbody tr",
   ".mw-lr",
   ".bk .mw-qty-value",

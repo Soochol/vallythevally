@@ -155,9 +155,9 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     }),
     createFromPreset: (presetId: LayoutPresetId) => run(async () => {
       const preset = presetById(presetId);
-      const nextName = nextPresetLayoutName(preset.name, useLayoutsStore.getState().layouts);
       const saver = layoutAutosave().savers.layout;
       await saver.save();
+      const nextName = nextPresetLayoutName(preset.name, await refresh());
       const draft = layoutFromPreset(preset, deps.uuid(), nextName);
       const saved = await deps.put({ ...draft, windows: draft.windows.map(toWireWindow), revision: Date.now() });
       try {

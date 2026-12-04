@@ -6,6 +6,7 @@ export type CoachStepId =
   | "layout"
   | "watchlist"
   | "rail"
+  | "account"
   | "settings";
 
 export type CoachTargetAction = "advance" | "layout-menu" | "open-kiwoom";
@@ -61,6 +62,12 @@ export const COACH_STEPS: readonly CoachStep[] = Object.freeze([
     id: "rail",
     title: "오른쪽 세로 메뉴에서 다른 화면으로 이동하세요",
     body: "시장 종합·히트맵·ETF·백테스트 화면을 작업 영역을 유지한 채 빠르게 오갈 수 있습니다.",
+    action: "advance",
+  },
+  {
+    id: "account",
+    title: "테마·단축키·설정은 오른쪽 위 계정 단추로 옮겼습니다",
+    body: "왼쪽 세로 메뉴 아래에 있던 테마 전환, 단축키, 시스템 설정을 이 단추의 메뉴에서 엽니다.",
     action: "advance",
   },
   {

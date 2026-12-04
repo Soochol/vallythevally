@@ -15,7 +15,6 @@ export interface BrokerPrefs {
   readonly transferMode: TransferMode;
   readonly transferShowOther: boolean;
   readonly transferRangePreset: TransferRangePreset;
-  readonly transferDetailsOpen: boolean;
   readonly replayView: BrokerView;
   readonly replayCards: BrokerCards;
 }
@@ -24,7 +23,6 @@ export const DEFAULT_BROKER_PREFS: BrokerPrefs = {
   transferMode: "net",
   transferShowOther: true,
   transferRangePreset: "all",
-  transferDetailsOpen: false,
   replayView: "transfer",
   replayCards: "numbers",
 };
@@ -54,7 +52,6 @@ export function parseBrokerPrefs(raw: unknown): BrokerPrefs {
     transferMode: isTransferMode(raw.transferMode) ? raw.transferMode : DEFAULT_BROKER_PREFS.transferMode,
     transferShowOther: flag(raw.transferShowOther, DEFAULT_BROKER_PREFS.transferShowOther),
     transferRangePreset: isTransferRangePreset(raw.transferRangePreset) ? raw.transferRangePreset : DEFAULT_BROKER_PREFS.transferRangePreset,
-    transferDetailsOpen: flag(raw.transferDetailsOpen, DEFAULT_BROKER_PREFS.transferDetailsOpen),
     replayView: isBrokerView(raw.replayView) ? raw.replayView : DEFAULT_BROKER_PREFS.replayView,
     replayCards: isBrokerCards(raw.replayCards) ? raw.replayCards : DEFAULT_BROKER_PREFS.replayCards,
   };
@@ -65,7 +62,6 @@ export function mergeBrokerPrefs(current: BrokerPrefs, patch: Partial<BrokerPref
     transferMode: patch.transferMode ?? current.transferMode,
     transferShowOther: patch.transferShowOther ?? current.transferShowOther,
     transferRangePreset: patch.transferRangePreset ?? current.transferRangePreset,
-    transferDetailsOpen: patch.transferDetailsOpen ?? current.transferDetailsOpen,
     replayView: patch.replayView ?? current.replayView,
     replayCards: patch.replayCards ?? current.replayCards,
   };
@@ -73,7 +69,6 @@ export function mergeBrokerPrefs(current: BrokerPrefs, patch: Partial<BrokerPref
     next.transferMode === current.transferMode &&
     next.transferShowOther === current.transferShowOther &&
     next.transferRangePreset === current.transferRangePreset &&
-    next.transferDetailsOpen === current.transferDetailsOpen &&
     next.replayView === current.replayView &&
     next.replayCards === current.replayCards
   ) {
