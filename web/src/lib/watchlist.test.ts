@@ -36,30 +36,23 @@ import {
   rowExists,
   rowKey,
   transferSymbol,
-  ungroup,
   watchSections,
 } from "./watchlist";
 
 const list = ["005930", "000660", "035420"] as const;
-const flat: Watchlist = { id: "L", name: "기본", symbols: [...list], groups: [] };
-const symbolsOf = (l: Watchlist) => l.symbols;
+const flat: Watchlist = { id: "L", name: "기본", symbols: [...list], groups: [{ id: "G0", name: "기본", symbols: [...list] }] };
+const symbolsOf = (l: Watchlist) => l.groups[0]!.symbols;
 
 const grouped = (): Watchlist => ({
   id: "L",
   name: "기본",
   symbols: ["1", "2", "3", "4", "5", "6"],
-  groups: [{ id: "A", name: "반도체", symbols: ["4", "2"] }, { id: "B", name: "관찰", symbols: ["5"] }],
+  groups: [
+    { id: "A", name: "반도체", symbols: ["4", "2"] },
+    { id: "B", name: "관찰", symbols: ["5"] },
+    { id: "C", name: "기타", symbols: ["1", "3", "6"] },
+  ],
 });
-
-function expectInvariants(l: Watchlist) {
-  const members = new Set(l.symbols);
-  const grouped = l.groups.flatMap((g) => g.symbols);
-  expect(grouped.every((c) => members.has(c)), "그룹의 종목은 목록에 있다").toBe(true);
-  for (const group of l.groups) expect(new Set(group.symbols).size).toBe(group.symbols.length);
-  expect(members.size).toBe(l.symbols.length);
-  expect(new Set(l.groups.map((g) => g.name)).size).toBe(l.groups.length);
-  expect(new Set(l.groups.map((g) => g.id)).size).toBe(l.groups.length);
-}
 
 test("넣으면 끝에 붙고, 이미 있으면 그대로다", () => {
   expect(addSymbol(list, "IDX:001")).toEqual([...list, "IDX:001"]);
@@ -73,35 +66,36 @@ test("여러 종목을 넣으면 없던 것만 처음 나온 순서대로 끝에
 });
 
 test("지우면 그 종목만 빠지고, 없는 종목이면 그대로다", () => {
+  expect(removeSymbol(flat, "000660").symbols).toEqual(["005930", "035420"]);
   expect(symbolsOf(removeSymbol(flat, "000660"))).toEqual(["005930", "035420"]);
   expect(removeSymbol(flat, "999999")).toBe(flat);
 });
 
 test("그룹에 있는 종목을 지우면 그룹에서도 빠진다", () => {
   const after = removeSymbol(grouped(), "2");
-  expect(after).toEqual({ ...grouped(), symbols: ["1", "3", "4", "5", "6"], groups: [{ id: "A", name: "반도체", symbols: ["4"] }, grouped().groups[1]] });
-  expectInvariants(after);
+  expect(after).toEqual({ ...grouped(), symbols: ["1", "3", "4", "5", "6"], groups: [{ id: "A", name: "반도체", symbols: ["4"] }, grouped().groups[1], grouped().groups[2]] });
+  assertGrouped(after);
 });
 
 test("끌어 놓으면 그 자리로 옮긴다", () => {
-  expect(symbolsOf(moveSymbol(flat, { code: "035420", groupId: null }, 0))).toEqual(["035420", "005930", "000660"]);
-  expect(symbolsOf(moveSymbol(flat, { code: "005930", groupId: null }, 2))).toEqual(["000660", "035420", "005930"]);
-  expect(symbolsOf(moveSymbol(flat, { code: "005930", groupId: null }, 99))).toEqual(["000660", "035420", "005930"]);
-  expect(moveSymbol(flat, { code: "005930", groupId: null }, 0)).toBe(flat);
-  expect(moveSymbol(flat, { code: "999999", groupId: null }, 0)).toBe(flat);
+  expect(symbolsOf(moveSymbol(flat, { code: "035420", groupId: "G0" }, 0))).toEqual(["035420", "005930", "000660"]);
+  expect(symbolsOf(moveSymbol(flat, { code: "005930", groupId: "G0" }, 2))).toEqual(["000660", "035420", "005930"]);
+  expect(symbolsOf(moveSymbol(flat, { code: "005930", groupId: "G0" }, 99))).toEqual(["000660", "035420", "005930"]);
+  expect(moveSymbol(flat, { code: "005930", groupId: "G0" }, 0)).toBe(flat);
+  expect(moveSymbol(flat, { code: "999999", groupId: "G0" }, 0)).toBe(flat);
 });
 
 test("Alt+↑/↓는 한 칸씩 옮기고, 끝에서는 그대로다", () => {
-  expect(symbolsOf(moveSymbolBy(flat, { code: "000660", groupId: null }, -1))).toEqual(["000660", "005930", "035420"]);
-  expect(symbolsOf(moveSymbolBy(flat, { code: "000660", groupId: null }, 1))).toEqual(["005930", "035420", "000660"]);
-  expect(moveSymbolBy(flat, { code: "005930", groupId: null }, -1)).toBe(flat);
-  expect(moveSymbolBy(flat, { code: "035420", groupId: null }, 1)).toBe(flat);
+  expect(symbolsOf(moveSymbolBy(flat, { code: "000660", groupId: "G0" }, -1))).toEqual(["000660", "005930", "035420"]);
+  expect(symbolsOf(moveSymbolBy(flat, { code: "000660", groupId: "G0" }, 1))).toEqual(["005930", "035420", "000660"]);
+  expect(moveSymbolBy(flat, { code: "005930", groupId: "G0" }, -1)).toBe(flat);
+  expect(moveSymbolBy(flat, { code: "035420", groupId: "G0" }, 1)).toBe(flat);
 });
 
-test("화면 순서는 그룹 순서, 그룹 안 순서, 마지막에 그룹 없음을 목록 순서대로 둔다", () => {
-  expect(watchSections(grouped()).map((s) => [s.group?.id ?? null, s.symbols])).toEqual([["A", ["4", "2"]], ["B", ["5"]], [null, ["1", "3", "6"]]]);
+test("화면 순서는 그룹 순서와 각 그룹 안 순서를 따른다", () => {
+  expect(watchSections(grouped()).map((s) => [s.group.id, s.symbols])).toEqual([["A", ["4", "2"]], ["B", ["5"]], ["C", ["1", "3", "6"]]]);
   expect(displayOrder(grouped())).toEqual(["4", "2", "5", "1", "3", "6"]);
-  expect(watchSections(flat)).toEqual([{ group: null, symbols: flat.symbols }]);
+  expect(watchSections(flat)).toEqual([{ group: flat.groups[0], symbols: flat.groups[0]!.symbols }]);
 });
 
 test("그룹 안 종목은 그 그룹 안에서만 옮긴다", () => {
@@ -113,23 +107,17 @@ test("그룹 안 종목은 그 그룹 안에서만 옮긴다", () => {
   expect(moveSymbol(l, { code: "2", groupId: "A" }, 0).groups[0]!.symbols).toEqual(["2", "4"]);
 });
 
-test("그룹 없음의 종목은 그룹 없음 안에서 옮기고 그룹의 종목 자리는 그대로 둔다", () => {
-  const l = grouped();
-  const down = moveSymbolBy(l, { code: "3", groupId: null }, 1);
-  expect(down.symbols).toEqual(["1", "2", "6", "4", "5", "3"]);
-  expect(watchSections(down).at(-1)!.symbols).toEqual(["1", "6", "3"]);
-  expect(down.groups).toBe(l.groups);
-  expect(watchSections(moveSymbol(l, { code: "6", groupId: null }, 0)).at(-1)!.symbols).toEqual(["6", "1", "3"]);
-  expect(moveSymbolBy(l, { code: "1", groupId: null }, -1)).toBe(l);
-  expect(moveSymbolBy(l, { code: "6", groupId: null }, 1)).toBe(l);
-});
-
 test("그룹을 만들면 끝에 붙고, 이름이나 id가 겹치거나 100개면 그대로다", () => {
-  const made = createGroup(grouped(), "C", "새 그룹");
-  expect(made.groups.map((g) => [g.id, g.name, g.symbols])).toEqual([["A", "반도체", ["4", "2"]], ["B", "관찰", ["5"]], ["C", "새 그룹", []]]);
+  const made = createGroup(grouped(), "D", "새 그룹");
+  expect(made.groups.map((g) => [g.id, g.name, g.symbols])).toEqual([
+    ["A", "반도체", ["4", "2"]],
+    ["B", "관찰", ["5"]],
+    ["C", "기타", ["1", "3", "6"]],
+    ["D", "새 그룹", []],
+  ]);
   expect(made.symbols).toEqual(grouped().symbols);
   const l = grouped();
-  expect(createGroup(l, "C", "관찰")).toBe(l);
+  expect(createGroup(l, "D", "관찰")).toBe(l);
   expect(createGroup(l, "A", "다른 이름")).toBe(l);
   let full = flat;
   for (let i = 0; i < MAX_WATCH_GROUPS + 2; i++) full = createGroup(full, `G${i}`, `그룹 ${i}`);
@@ -137,9 +125,9 @@ test("그룹을 만들면 끝에 붙고, 이름이나 id가 겹치거나 100개�
 });
 
 test("종목을 넣어 그룹을 만들면 원래 그룹에도 남는다. 목록에 없는 종목은 넣지 않는다", () => {
-  const made = createGroup(grouped(), "C", "새 그룹", ["2", "9", "1"]);
-  expect(made.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["5"], ["2", "1"]]);
-  expectInvariants(made);
+  const made = createGroup(grouped(), "D", "새 그룹", ["2", "9", "1"]);
+  expect(made.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["5"], ["1", "3", "6"], ["2", "1"]]);
+  assertGrouped(made);
 });
 
 test("그룹 이름 바꾸기는 겹치는 이름이나 같은 이름이면 그대로다", () => {
@@ -152,101 +140,90 @@ test("그룹 이름 바꾸기는 겹치는 이름이나 같은 이름이면 그�
 
 test("그룹을 위·아래로 옮기고, 끝에서는 그대로다", () => {
   const l = grouped();
-  expect(moveGroupBy(l, "B", -1).groups.map((g) => g.id)).toEqual(["B", "A"]);
-  expect(moveGroupBy(l, "A", 1).groups.map((g) => g.id)).toEqual(["B", "A"]);
+  expect(moveGroupBy(l, "B", -1).groups.map((g) => g.id)).toEqual(["B", "A", "C"]);
+  expect(moveGroupBy(l, "A", 1).groups.map((g) => g.id)).toEqual(["B", "A", "C"]);
   expect(moveGroupBy(l, "A", -1)).toBe(l);
-  expect(moveGroupBy(l, "B", 1)).toBe(l);
+  expect(moveGroupBy(l, "C", 1)).toBe(l);
 });
 
-test("그룹을 풀면 종목은 그룹 없음으로 남고, 그룹을 지우면 종목도 빠진다", () => {
-  const loose = ungroup(grouped(), "A");
-  expect(loose.symbols).toEqual(grouped().symbols);
-  expect(loose.groups.map((g) => g.id)).toEqual(["B"]);
-  expect(watchSections(loose).at(-1)!.symbols).toEqual(["1", "2", "3", "4", "6"]);
+test("그룹을 지우면 그 그룹에만 있던 종목도 빠진다", () => {
   const gone = deleteGroup(grouped(), "A");
   expect(gone.symbols).toEqual(["1", "3", "5", "6"]);
-  expect(gone.groups.map((g) => g.id)).toEqual(["B"]);
+  expect(gone.groups.map((g) => g.id)).toEqual(["B", "C"]);
+  assertGrouped(gone);
   const l = grouped();
-  expect(ungroup(l, "Z")).toBe(l);
   expect(deleteGroup(l, "Z")).toBe(l);
 });
 
-const dropped = (l: Watchlist, row: { code: string; groupId: string | null }, target: DropTarget, how: DropHow = "move") => {
+const dropped = (l: Watchlist, row: { code: string; groupId: string }, target: DropTarget, how: DropHow = "move") => {
   const result = dropRow(l, row, target, how);
   if (!("list" in result)) throw new Error(result.refusal);
-  expectInvariants(result.list);
+  assertGrouped(result.list);
   return result.list;
 };
-const refusal = (l: Watchlist, row: { code: string; groupId: string | null }, target: DropTarget, how: DropHow = "move") => {
+const refusal = (l: Watchlist, row: { code: string; groupId: string }, target: DropTarget, how: DropHow = "move") => {
   const result = dropRow(l, row, target, how);
   return "refusal" in result ? result.refusal : null;
 };
 const groupsOf = (l: Watchlist) => l.groups.map((g) => g.symbols);
-const toEnd = (groupId: string | null): DropTarget => ({ groupId, before: null });
+const toEnd = (groupId: string): DropTarget => ({ groupId, before: null });
 
 test("다른 그룹 줄 위에 놓으면 그 줄 앞으로 옮기고 원래 그룹에서 빠진다", () => {
   const l = grouped();
-  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "5" }))).toEqual([["4"], ["2", "5"]]);
-  expect(groupsOf(dropped(l, { code: "1", groupId: null }, { groupId: "A", before: "2" }))).toEqual([["4", "1", "2"], ["5"]]);
+  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "5" }))).toEqual([["4"], ["2", "5"], ["1", "3", "6"]]);
+  expect(groupsOf(dropped(l, { code: "1", groupId: "C" }, { groupId: "A", before: "2" }))).toEqual([["4", "1", "2"], ["5"], ["3", "6"]]);
   expect(dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "5" }).symbols).toBe(l.symbols);
 });
 
 test("놓을 줄이 그 그룹에 없으면 맨 끝으로 옮긴다", () => {
   const l = grouped();
-  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "9" }))).toEqual([["4"], ["5", "2"]]);
+  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "9" }))).toEqual([["4"], ["5", "2"], ["1", "3", "6"]]);
 });
 
 test("그룹 머리에 놓으면 그 그룹 맨 끝으로 옮기며 메뉴의 옮기기·추가와 같은 결과다", () => {
   const l = grouped();
   const moved = dropped(l, { code: "2", groupId: "A" }, toEnd("B"));
-  expect(groupsOf(moved)).toEqual([["4"], ["5", "2"]]);
-  expect(groupsOf(dropped(l, { code: "1", groupId: null }, toEnd("A")))).toEqual([["4", "2", "1"], ["5"]]);
-  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, toEnd("B"), "copy"))).toEqual([["4", "2"], ["5", "2"]]);
+  expect(groupsOf(moved)).toEqual([["4"], ["5", "2"], ["1", "3", "6"]]);
+  expect(groupsOf(dropped(l, { code: "1", groupId: "C" }, toEnd("A")))).toEqual([["4", "2", "1"], ["5"], ["3", "6"]]);
+  expect(groupsOf(dropped(l, { code: "2", groupId: "A" }, toEnd("B"), "copy"))).toEqual([["4", "2"], ["5", "2"], ["1", "3", "6"]]);
 });
 
-test("복사는 원래 그룹에도 남기고, 그룹 없음에서 끈 줄은 복사로 놓아도 옮긴다", () => {
+test("복사는 원래 그룹에도 남긴다", () => {
   const l = grouped();
   const copied = dropped(l, { code: "2", groupId: "A" }, { groupId: "B", before: "5" }, "copy");
-  expect(groupsOf(copied)).toEqual([["4", "2"], ["2", "5"]]);
+  expect(groupsOf(copied)).toEqual([["4", "2"], ["2", "5"], ["1", "3", "6"]]);
   expect(copied.symbols).toBe(l.symbols);
-  const fromLoose = dropped(l, { code: "1", groupId: null }, toEnd("A"), "copy");
-  expect(groupsOf(fromLoose)).toEqual([["4", "2", "1"], ["5"]]);
-  expect(watchSections(fromLoose).at(-1)!.symbols).toEqual(["3", "6"]);
 });
 
 test("대상 그룹에 이미 같은 종목이 있으면 놓을 수 없고, 메뉴의 옮기기는 원래 소속만 뺀다", () => {
   const l = dropped(grouped(), { code: "2", groupId: "A" }, toEnd("B"), "copy");
   expect(refusal(l, { code: "2", groupId: "B" }, toEnd("A"))).toBe("already-in-group");
   expect(refusal(l, { code: "2", groupId: "B" }, { groupId: "A", before: "4" }, "copy")).toBe("already-in-group");
-  expect(groupsOf(dropped(l, { code: "2", groupId: "B" }, toEnd("A"), "move-merging"))).toEqual([["4", "2"], ["5"]]);
+  expect(groupsOf(dropped(l, { code: "2", groupId: "B" }, toEnd("A"), "move-merging"))).toEqual([["4", "2"], ["5"], ["1", "3", "6"]]);
   expect(refusal(l, { code: "2", groupId: "B" }, toEnd("A"), "move-merging")).toBeNull();
-});
-
-test("그룹 없음에 놓으면 원래 그룹에서 빼고, 다른 그룹에도 있으면 놓을 수 없다", () => {
-  const l = grouped();
-  const freed = dropped(l, { code: "4", groupId: "A" }, toEnd(null));
-  expect(groupsOf(freed)).toEqual([["2"], ["5"]]);
-  expect(watchSections(freed).at(-1)!.symbols).toEqual(["1", "3", "4", "6"]);
-  expect(freed.symbols).toBe(l.symbols);
-  expect(groupsOf(dropped(l, { code: "4", groupId: "A" }, { groupId: null, before: "1" }, "copy"))).toEqual([["2"], ["5"]]);
-  const shared = dropped(l, { code: "2", groupId: "A" }, toEnd("B"), "copy");
-  expect(refusal(shared, { code: "2", groupId: "A" }, toEnd(null))).toBe("in-other-group");
-  expect(refusal(shared, { code: "2", groupId: "B" }, toEnd(null))).toBe("in-other-group");
 });
 
 test("같은 구역이나 없는 줄·없는 그룹으로는 놓을 수 없다", () => {
   const l = grouped();
   expect(refusal(l, { code: "2", groupId: "A" }, toEnd("A"))).toBe("same-group");
-  expect(refusal(l, { code: "1", groupId: null }, toEnd(null))).toBe("same-group");
-  expect(refusal(l, { code: "1", groupId: null }, toEnd("Z"))).toBe("missing");
-  expect(refusal(l, { code: "9", groupId: null }, toEnd("A"))).toBe("missing");
+  expect(refusal(l, { code: "1", groupId: "C" }, toEnd("Z"))).toBe("missing");
+  expect(refusal(l, { code: "9", groupId: "C" }, toEnd("A"))).toBe("missing");
   expect(refusal(l, { code: "5", groupId: "A" }, toEnd("B"))).toBe("missing");
 });
 
 test("목록을 복제하면 그룹도 복제하고 그룹 id는 새로 만든다", () => {
   let n = 0;
   const copy = duplicateWatchlist(grouped(), "L2", "기본 복사", () => `new-${++n}`);
-  expect(copy).toEqual({ id: "L2", name: "기본 복사", symbols: grouped().symbols, groups: [{ id: "new-1", name: "반도체", symbols: ["4", "2"] }, { id: "new-2", name: "관찰", symbols: ["5"] }] });
+  expect(copy).toEqual({
+    id: "L2",
+    name: "기본 복사",
+    symbols: grouped().symbols,
+    groups: [
+      { id: "new-1", name: "반도체", symbols: ["4", "2"] },
+      { id: "new-2", name: "관찰", symbols: ["5"] },
+      { id: "new-3", name: "기타", symbols: ["1", "3", "6"] },
+    ],
+  });
 });
 
 test("새 그룹 이름은 비어 있는 가장 작은 번호이고, 그룹 이름은 목록 이름과 같은 규칙을 그 목록의 그룹끼리 적용한다", () => {
@@ -361,28 +338,28 @@ test("겹치는 그룹 행은 정렬·빼기·이동에서 서로 독립적이�
   expect(displayOrder(l)).toEqual(["4", "2", "5", "2", "1", "3", "6"]);
   const row = { code: "2", groupId: "B" };
   expect(rowKey(row)).not.toBe(rowKey({ ...row, groupId: "A" }));
-  expect(rowExists(l, { ...row, groupId: null })).toBe(false);
+  expect(rowExists(l, { ...row, groupId: "C" })).toBe(false);
   const moved = moveSymbol(l, row, 0);
-  expect(moved.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["2", "5"]]);
+  expect(moved.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["2", "5"], ["1", "3", "6"]]);
   const removed = removeRow(l, row);
-  expect(removed.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["5"]]);
+  expect(removed.groups.map((g) => g.symbols)).toEqual([["4", "2"], ["5"], ["1", "3", "6"]]);
   expect(removed.symbols).toBe(l.symbols);
   expect(removeRow(removed, row)).toBe(removed);
   expect(moveSymbol(removed, row, 0)).toBe(removed);
   const removedLast = removeRow(removed, { code: "2", groupId: "A" });
   expect(removedLast.symbols).not.toContain("2");
-  expect(removedLast.groups.map((g) => g.symbols)).toEqual([["4"], ["5"]]);
-  expect(removeSymbol(l, "2").groups.map((g) => g.symbols)).toEqual([["4"], ["5"]]);
-  expect(deleteGroup(l, "A")).toMatchObject({ symbols: ["1", "2", "3", "5", "6"], groups: [{ id: "B", symbols: ["5", "2"] }] });
-  expect(groupsOf(dropped(l, row, toEnd("A"), "move-merging"))).toEqual([["4", "2"], ["5"]]);
-  expectInvariants(l);
+  expect(removedLast.groups.map((g) => g.symbols)).toEqual([["4"], ["5"], ["1", "3", "6"]]);
+  expect(removeSymbol(l, "2").groups.map((g) => g.symbols)).toEqual([["4"], ["5"], ["1", "3", "6"]]);
+  expect(deleteGroup(l, "A")).toMatchObject({ symbols: ["1", "2", "3", "5", "6"], groups: [{ id: "B", symbols: ["5", "2"] }, { id: "C", symbols: ["1", "3", "6"] }] });
+  expect(groupsOf(dropped(l, row, toEnd("A"), "move-merging"))).toEqual([["4", "2"], ["5"], ["1", "3", "6"]]);
+  assertGrouped(l);
 });
 
 test("다른 목록으로 행을 옮겨도 원래 목록의 다른 그룹 소속은 남는다", () => {
   const l = dropped(grouped(), { code: "2", groupId: "A" }, toEnd("B"), "copy");
   const target: Watchlist = createWatchlist("T", "대상", "tg");
   const after = transferSymbol([l, target], "L", "T", { code: "2", groupId: "A" }, "move");
-  expect(after[0]).toMatchObject({ symbols: l.symbols, groups: [{ symbols: ["4"] }, { symbols: ["5", "2"] }] });
+  expect(after[0]).toMatchObject({ symbols: l.symbols, groups: [{ symbols: ["4"] }, { symbols: ["5", "2"] }, { symbols: ["1", "3", "6"] }] });
   expect(after[1]!.symbols).toEqual(["2"]);
   expect(after[1]!.groups[0]!.symbols).toEqual(["2"]);
   assertGrouped(after[1]!);
@@ -480,7 +457,12 @@ test("groupLooseSymbols는 0그룹을 기본으로, 혼합 미분류를 맨 끝 
   assertGrouped(fromEmpty);
   expect(groupLooseSymbols(fromEmpty, mk)).toBe(fromEmpty);
 
-  const mixed = grouped();
+  const mixed: Watchlist = {
+    id: "L",
+    name: "기본",
+    symbols: ["1", "2", "3", "4", "5", "6"],
+    groups: [{ id: "A", name: "반도체", symbols: ["4", "2"] }, { id: "B", name: "관찰", symbols: ["5"] }],
+  };
   const orderBefore = displayOrder(mixed);
   const fromMixed = groupLooseSymbols(mixed, mk);
   expect(fromMixed.groups).toEqual([

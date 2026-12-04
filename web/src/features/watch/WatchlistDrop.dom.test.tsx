@@ -164,7 +164,10 @@ test("이미 그룹에 있는 종목을 올린 채 드래그를 취소해도 추
     id: "L",
     name: "기본",
     symbols: ["005930"],
-    groups: [{ id: "g1", name: "반도체", symbols: ["005930"] }],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930"] },
+      { id: "g2", name: "2차전지", symbols: [] },
+    ],
   });
   renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
 

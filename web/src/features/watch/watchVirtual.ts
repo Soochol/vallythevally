@@ -58,7 +58,7 @@ export function planWatchVirtual(
 
   let totalVisibleRows = 0;
   for (const section of sections) {
-    if (grouped && section.group !== null && hidden.has(section.group.id)) continue;
+    if (grouped && hidden.has(section.group.id)) continue;
     totalVisibleRows += section.symbols.length;
   }
   const virtualize = totalVisibleRows > WATCH_VIRTUAL_THRESHOLD;
@@ -90,18 +90,12 @@ export function planWatchVirtual(
       continue;
     }
 
-    const isGroup = section.group !== null;
-    if (!isGroup && count === 0) {
-      slices.push({ start: 0, end: 0, paddingTop: 0, paddingBottom: 0, bodyTop: cursor });
-      continue;
-    }
-
     if (renderedSections > 0) cursor += viewport.groupGap;
     renderedSections += 1;
     cursor += viewport.headHeight;
     const bodyTop = cursor;
 
-    const isCollapsed = section.group !== null && hidden.has(section.group.id);
+    const isCollapsed = hidden.has(section.group.id);
     if (isCollapsed || count === 0) {
       slices.push({ start: 0, end: 0, paddingTop: 0, paddingBottom: 0, bodyTop });
       continue;
@@ -149,17 +143,16 @@ export function findWatchRowTop(
   let renderedSections = 0;
 
   for (const section of sections) {
-    const groupId = section.group?.id ?? null;
+    const groupId = section.group.id;
     const count = section.symbols.length;
     if (!grouped) {
       const index = section.symbols.findIndex((code) => rowKey({ code, groupId }) === targetKey);
       return index < 0 ? null : index * rowH;
     }
-    if (groupId === null && count === 0) continue;
     if (renderedSections > 0) cursor += metrics.groupGap;
     renderedSections += 1;
     cursor += metrics.headHeight;
-    if (groupId !== null && hidden.has(groupId)) continue;
+    if (hidden.has(groupId)) continue;
     const index = section.symbols.findIndex((code) => rowKey({ code, groupId }) === targetKey);
     if (index >= 0) return cursor + index * rowH;
     cursor += count * rowH;

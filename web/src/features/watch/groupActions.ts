@@ -37,13 +37,13 @@ export function startGroupByMove(list: Watchlist, onNaming: GroupNaming["onNamin
 export function putSymbolWithToast(
   list: Watchlist,
   symbol: { readonly code: SymbolCode; readonly name: string },
-  groupId: string | null,
+  groupId: string,
   before: SymbolCode | null = null,
 ): PutOutcome {
-  const targetGroup = groupId === null ? null : list.groups.find((g) => g.id === groupId);
+  const targetGroup = list.groups.find((g) => g.id === groupId);
   if (targetGroup === undefined) return "missing";
-  const targetName = targetGroup ? targetGroup.name : list.name;
-  const { outcome, undo } = useWatchlistStore.getState().put(list.id, symbol.code, groupId, before);
+  const targetName = list.groups.length > 1 ? targetGroup.name : list.name;
+  const { outcome, undo } = useWatchlistStore.getState().put(list.id, symbol.code, targetGroup.id, before);
   const selection = useSelectionStore.getState();
   if (outcome === "already") selection.showToast(`이미 ${targetName}에 있습니다`);
   else if (outcome === "added" || outcome === "joined") {

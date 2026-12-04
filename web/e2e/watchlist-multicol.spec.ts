@@ -130,6 +130,22 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
   });
 
+  test("2열 단일 그룹 목록은 그룹 머리 없이 열로 이어진다", async ({ page, scenario }) => {
+    const codes = makeCodes(24);
+    stubSyntheticSymbols(scenario, codes);
+    seedWatchlist(scenario, codes, [{ id: "g1", name: "기본", symbols: codes }]);
+
+    await page.goto("/");
+    await expect(row(page, codes[0]!)).toBeVisible();
+
+    await setWatchPanelSize(page, 820, 480);
+    await chooseColumns(page, "2열");
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    await expect(panel(page).getByRole("button", { name: /그룹 메뉴$/ })).toHaveCount(0);
+    expect(await panel(page).locator('[data-watch-column="0"] li[data-code]').count()).toBeGreaterThan(0);
+    expect(await panel(page).locator('[data-watch-column="1"] li[data-code]').count()).toBeGreaterThan(0);
+  });
+
   test("고정 3열을 고른 뒤 창 폭을 500px로 줄이면 2열로 축소되고 메뉴에 좁아서 2열 힌트를 보인다", async ({ page, scenario }) => {
     const codes = makeCodes(12);
     stubSyntheticSymbols(scenario, codes);

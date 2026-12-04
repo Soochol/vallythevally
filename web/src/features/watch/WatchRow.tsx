@@ -3,7 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
-import { MAX_WATCH_GROUPS, type Transfer, ungrouped, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
+import { MAX_WATCH_GROUPS, type Transfer, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -41,7 +41,7 @@ export interface RowDrag {
 interface RowProps {
   list: Watchlist;
   code: SymbolCode;
-  groupId: string | null;
+  groupId: string;
   index: number;
   columns: readonly WatchColumn[];
   template: React.CSSProperties;
@@ -90,10 +90,14 @@ function removeWatchRow(list: Watchlist, row: WatchRowRef, name: string, wholeLi
     return;
   }
   const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
-  if (undo) {
-    const scopeName = row.groupId !== null ? list.groups.find((g) => g.id === row.groupId)?.name ?? list.name : list.name;
-    useSelectionStore.getState().showToast(`${scopeName}에서 뺐습니다: ${name}`, undo);
-  }
+  if (!undo) return;
+  const updated = useWatchlistStore.getState().lists.find((l) => l.id === list.id);
+  const stillInGroup = updated?.groups.some((g) => g.symbols.includes(row.code)) ?? false;
+  const groupName = list.groups.find((g) => g.id === row.groupId)?.name ?? list.name;
+  useSelectionStore.getState().showToast(
+    stillInGroup ? `${groupName}에서 뺐습니다: ${name}` : `관심종목에서 뺐습니다: ${name}`,
+    undo,
+  );
 }
 
 interface SwipeGesture {
@@ -120,7 +124,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
   const name = info?.name ?? code;
   const ids = quoteCellIds(useId(), columns);
   const unknownId = `${ids.name}-unknown`;
-  const grouped = list.groups.length > 0;
+  const grouped = list.groups.length > 1;
 
   useEffect(() => {
     if (editing) setDragOffset(null);
@@ -275,7 +279,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
     <li
       data-code={code}
       data-row={rowKey(row)}
-      data-group-id={groupId ?? ""}
+      data-group-id={groupId}
       data-row-index={index}
       data-active={active || undefined}
       data-swiped={swipeOpen || undefined}
@@ -410,9 +414,11 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
     );
   }
 
-  const section = row.groupId === null ? ungrouped(list) : list.groups.find((g) => g.id === row.groupId)?.symbols ?? [];
+  const section = list.groups.find((g) => g.id === row.groupId)?.symbols ?? [];
   const index = section.indexOf(code);
   const last = index < 0 || index === section.length - 1;
+  const grouped = list.groups.length > 1;
+  const multiMembership = list.groups.filter((g) => g.symbols.includes(code)).length > 1;
   const openInCell = () => {
     const layoutStore = useLayoutStore.getState();
     const senderWindow = sender === null ? undefined : layoutStore.layout.windows.find((w) => w.id === sender);
@@ -445,8 +451,8 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
       { kind: "action", label: "다른 목록에 복사", icon: <CopyIcon />, disabled: others.length === 0, keepOpen: true, onSelect: () => onChangeKind("transfer") },
       common.copyCode,
       { kind: "separator" },
-      ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", icon: <CloseIcon />, hint: "Del", onSelect: () => remove() } satisfies MenuItem] : []),
-      { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: row.groupId === null ? "Del" : undefined, danger: true, onSelect: () => remove(true) },
+      ...(grouped ? [{ kind: "action", label: "이 그룹에서 빼기", icon: <CloseIcon />, hint: multiMembership ? "Del" : "Del · 마지막 소속", onSelect: () => remove() } satisfies MenuItem] : []),
+      { kind: "action", label: "관심종목에서 빼기", icon: <CloseIcon />, hint: grouped ? (multiMembership ? "모든 그룹" : undefined) : "Del", danger: true, onSelect: () => remove(true) },
     ];
   };
 
@@ -476,10 +482,6 @@ function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["on
   return [
     { kind: "heading", label: "그룹으로 옮기기" },
     ...list.groups.map((g): MenuItem => ({ kind: "radio", label: g.name, value: g.id, checked: g.id === row.groupId, onSelect: () => assign(g.id) })),
-    ...(row.groupId !== null ? [{ kind: "action", label: "이 그룹에서 빼기", onSelect: () => {
-      const undo = removalUndo(useWatchlistStore.getState().removeRowWithUndo(list.id, row));
-      if (undo) useSelectionStore.getState().showToast("그룹에서 뺐습니다", undo);
-    } } satisfies MenuItem] : []),
     { kind: "separator" },
     { kind: "action", label: "새 그룹…", icon: <PlusIcon />, disabled: list.groups.length >= MAX_WATCH_GROUPS, onSelect: () => {
       startGroupByMove(list, onNaming, row);
