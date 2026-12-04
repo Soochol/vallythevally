@@ -5,8 +5,7 @@ use serde_json::Value;
 use server::api::Market as ApiMarket;
 use server::kis::futures_flow::KisFuturesFlow;
 use server::market_overview::{
-    FuturesDayRecord, MarketOverview, Sample, SampleValue, futures_sample, investor_sample, is_futures_close_confirm_minute, is_futures_sampling_minute, is_sampling_minute, ledger_path,
-    minute_floor, observation_day, program_sample, record_day,
+    MarketOverview, Sample, SampleValue, confirm_futures_day, futures_sample, investor_sample, is_futures_sampling_minute, is_sampling_minute, minute_floor, program_sample,
 };
 use server::market_source::{FuturesFlowSource, IndexFutures, OverviewFeature, OverviewSource};
 use server::shared_data::Broker;
@@ -126,14 +125,8 @@ impl SharedJob for IntradaySamplesJob {
                     }
                 }
             }
-            if is_futures_close_confirm_minute(mark)
-                && owns_futures
-                && futures_source.as_ref().is_some_and(FuturesFlowSource::is_open)
-                && let Some(sample) = samples.latest_futures(now, IndexFutures::Kospi200)
-                && let Some(record) = FuturesDayRecord::from_sample(observation_day(now), &sample)
-                && let Err(e) = record_day(&ledger_path(call.shared_dir), record)
-            {
-                tracing::error!(error = %e, "지수선물 일별 원장을 쓰지 못했습니다");
+            if owns_futures {
+                confirm_futures_day(samples, call.shared_dir, mark, now);
             }
             Ok(())
         })

@@ -1,3 +1,4 @@
+import type { EtfAccumulationContributor } from "../../api/generated/EtfAccumulationContributor";
 import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulationDirection";
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
@@ -272,7 +273,9 @@ export function isMaInverseAligned(ma: EtfMaStates): boolean {
   return ma.ma20 === "below" && ma.ma60 === "below" && ma.ma120 === "below";
 }
 
-export type AccumulationCondition = "added" | "aligned" | "multi";
+export const ACCUMULATION_SURGE_THRESHOLD = 0.15;
+
+export type AccumulationCondition = "added" | "aligned" | "multi" | "surge";
 
 export function filterAccumulationRows(
   rows: readonly EtfAccumulationRow[],
@@ -285,13 +288,23 @@ export function filterAccumulationRows(
       if (conditions.has("added") && row.removedEtfCount <= 0) return false;
       if (conditions.has("aligned") && !isMaInverseAligned(row.ma)) return false;
       if (conditions.has("multi") && row.sellingEtfCount < 3) return false;
+      if (conditions.has("surge") && (row.medianRealChange === null || row.medianRealChange > -ACCUMULATION_SURGE_THRESHOLD)) return false;
       return true;
     }
     if (conditions.has("added") && row.addedEtfCount <= 0) return false;
     if (conditions.has("aligned") && maAlignedCount(row.ma) !== 3) return false;
     if (conditions.has("multi") && row.buyingEtfCount < 3) return false;
+    if (conditions.has("surge") && (row.medianRealChange === null || row.medianRealChange < ACCUMULATION_SURGE_THRESHOLD)) return false;
     return true;
   });
+}
+
+export function netWeightDeltaBps(contributors: readonly EtfAccumulationContributor[]): number {
+  let sum = 0;
+  for (const item of contributors) {
+    sum += (item.afterWeightBps ?? 0) - (item.beforeWeightBps ?? 0);
+  }
+  return sum;
 }
 
 export interface RadarSummary {

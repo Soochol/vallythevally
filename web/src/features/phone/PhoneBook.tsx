@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { WindowId } from "../../layout/kinds";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
@@ -15,11 +16,16 @@ import { useViSession, type ViViewState } from "../../stores/viSession";
 import { type BookView, stripTotals } from "../book/bookModel";
 import { visibleExpected } from "../book/sessionWindows";
 import { useBookFeed } from "../book/useBookFeed";
+import { replayReference, resolveReplayPreviousClose } from "../book-replay/replay";
+import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
+import { useTradesReplay } from "../book-replay/useTradesReplay";
+import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { viForExpected } from "../market-window/ladderMarket";
+import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import { tradeRows } from "../market-window/recentTrades";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
@@ -43,10 +49,10 @@ export function PhoneBook({ cell, info }: { cell: ChartWindowState; info: Symbol
     if (open && blocked) useSelectionStore.getState().closeDialog();
   }, [open, blocked]);
   if (!open || blocked) return null;
-  return <PhoneBookSheet key={cell.symbol} code={cell.symbol} info={info} />;
+  return <PhoneBookSheet key={cell.symbol} cellId={cell.id} code={cell.symbol} info={info} />;
 }
 
-function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | undefined }) {
+function PhoneBookSheet({ cellId, code, info }: { cellId: WindowId; code: SymbolCode; info: SymbolInfo | undefined }) {
   const titleId = useId();
   const closeDialog = useSelectionStore((s) => s.closeDialog);
   const beforeConnect = useBeforeConnect();
@@ -56,28 +62,54 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
   const [expanded, setExpanded] = useState(false);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  const liveEnabled = beforeConnect === null;
-  const feed = useBookFeed(code, venue, null, liveEnabled);
-  const tape = useTradeTape(marketSocket, code, venue, 1, liveEnabled && tab === "trades");
-  const trades = useMemo(() => tradeRows(tape.state, tape.state.historyVenue ?? venue), [tape.state, venue]);
+  const replayEnabled = useBookReplayEnabled(code, cellId);
+  const replay = useBookReplay(code, cellId);
+  const cursor = useWorkspaceReplayCursor(code, cellId);
+  const tradesReplay = useTradesReplay(code, cursor, venue, 0, cellId);
+  const activeReplay = tab === "book" ? replay : tradesReplay;
+  const gated = beforeConnect !== null && activeReplay.kind === "live";
+  const liveBookEnabled = beforeConnect === null && replay.kind === "live";
+  const liveTradesEnabled = beforeConnect === null && tradesReplay.kind === "live" && tab === "trades";
+
+  const feed = useBookFeed(code, venue, null, liveBookEnabled);
+  const tape = useTradeTape(marketSocket, code, venue, 1, liveTradesEnabled);
+  const liveTrades = useMemo(() => tradeRows(tape.state, tape.state.historyVenue ?? venue), [tape.state, venue]);
+  const replayTrades = useMemo(
+    () => (tradesReplay.kind === "past" ? tradesReplay.entries.filter((entry): entry is TradeRow => entry.kind === "trade") : []),
+    [tradesReplay],
+  );
+  const trades = tradesReplay.kind === "live" ? liveTrades : replayTrades;
 
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
   useEffect(() => {
-    if (!liveEnabled) return;
+    if (!liveBookEnabled && replay.kind !== "past") return;
     setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    if (!liveBookEnabled) return;
     const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), CLOCK_MS);
     return () => clearInterval(timer);
-  }, [liveEnabled, serverTimeOrigin]);
+  }, [liveBookEnabled, replay.kind, serverTimeOrigin]);
 
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");
   const nxtEnabled = info?.nxtEnabled === true;
   const expectedVi = viForExpected(venue, krxVi, nxtVi);
-  const view = feed.book.phase === "empty" ? null : feed.book.view;
-  const expected = view !== null ? visibleExpected(view.t, nowSeconds, view.expected, expectedVi, venue, nxtEnabled) : null;
-  const viState = useViSession(code, expectedVi, expected, liveEnabled, view !== null, view?.t ?? null);
-  const auctionState = useCallAuctionSession(code, venue, nxtEnabled, expected, liveEnabled && view !== null && viState.kind === "inactive", view?.t ?? null);
+  const liveView = feed.book.phase === "empty" ? null : feed.book.view;
+  const replayRef =
+    replay.kind === "past"
+      ? replayReference(replay.at, nowSeconds, { previousClose: feed.previousClose, bounds: { lower: null, upper: null } }, replay.previousClose)
+      : null;
+  const view = replay.kind === "live" ? liveView : replay.kind === "past" ? replay.book : null;
+  const lastPrice = replay.kind === "live" ? feed.lastPrice : replay.kind === "past" ? replay.lastPrice : null;
+  const previousClose = replay.kind === "live" ? feed.previousClose : replayRef?.previousClose ?? null;
+  const afterHours = replay.kind === "live" ? feed.afterHours?.totals ?? null : null;
+  const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled) : null;
+  const viState = useViSession(code, expectedVi, expected, liveBookEnabled, liveView !== null, liveView?.t ?? null);
+  const auctionState = useCallAuctionSession(code, venue, nxtEnabled, expected, liveBookEnabled && liveView !== null && viState.kind === "inactive", liveView?.t ?? null);
+  const tradesPreviousClose =
+    tradesReplay.kind === "past"
+      ? resolveReplayPreviousClose(tradesReplay.previousClose, cursor.kind === "pointed" && cursor.isToday, feed.previousClose)
+      : feed.previousClose;
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -121,8 +153,8 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
         <h2 id={titleId} className="min-w-0 flex-1 truncate text-l font-[600]">
           {info?.name ?? code} 호가
         </h2>
-        {venue !== appVenue && <VenueFallbackBadge />}
-        {tab === "book" && liveEnabled && (
+        {venue !== appVenue && replay.kind === "live" && <VenueFallbackBadge />}
+        {tab === "book" && !gated && (
           <button
             type="button"
             className="btn h-11 min-w-11 flex-none px-3 text-s"
@@ -137,41 +169,52 @@ function PhoneBookSheet({ code, info }: { code: SymbolCode; info: SymbolInfo | u
         </button>
       </div>
 
-      <div className="flex flex-none items-center justify-between border-b border-line px-4">
-        <div role="tablist" aria-label="호가 체결" className="ui-seg">
-          <button type="button" role="tab" aria-selected={tab === "book"} className="ui-seg-item" onClick={() => setTab("book")}>
-            호가
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "trades"} className="ui-seg-item" onClick={() => setTab("trades")}>
-            체결
-          </button>
+      <div className="flex min-h-0 flex-1 flex-col" data-testid="phone-book-body" data-replay={activeReplay.kind === "live" ? undefined : activeReplay.kind}>
+        <div className="flex flex-none items-center justify-between border-b border-line px-4">
+          <div role="tablist" aria-label="호가 체결" className="ui-seg">
+            <button type="button" role="tab" aria-selected={tab === "book"} className="ui-seg-item" onClick={() => setTab("book")}>
+              호가
+            </button>
+            <button type="button" role="tab" aria-selected={tab === "trades"} className="ui-seg-item" onClick={() => setTab("trades")}>
+              체결
+            </button>
+          </div>
         </div>
-      </div>
 
-      {beforeConnect !== null ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-          <BeforeConnectCard notice={beforeConnect} />
-        </div>
-      ) : tab === "book" ? (
-        <PhoneBookLadder
-          view={view}
-          afterHours={feed.afterHours?.totals ?? null}
-          lastPrice={feed.lastPrice}
-          previousClose={feed.previousClose}
-          depth={expanded ? 10 : 5}
-          failed={feed.snapshotFailed}
-          onRetry={feed.retry}
-          viState={viState}
-          auctionState={auctionState}
-        />
-      ) : (
-        <PhoneBookTrades
-          rows={trades}
-          previousClose={feed.previousClose}
-          status={tape.history}
-          onRetry={tape.retry}
-        />
-      )}
+        {gated ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+            <BeforeConnectCard notice={beforeConnect} />
+          </div>
+        ) : tab === "book" ? (
+          <PhoneBookLadder
+            view={view}
+            afterHours={afterHours}
+            lastPrice={lastPrice}
+            previousClose={previousClose}
+            depth={expanded ? 10 : 5}
+            failed={feed.snapshotFailed}
+            replayReason={replay.kind === "none" ? replay.reason : null}
+            onRetry={feed.retry}
+            viState={viState}
+            auctionState={auctionState}
+          />
+        ) : (
+          <PhoneBookTrades
+            rows={trades}
+            previousClose={tradesPreviousClose}
+            status={tradesReplay.kind === "live" ? tape.history : "ready"}
+            replayReason={tradesReplay.kind === "none" ? tradesReplay.reason : null}
+            isPast={tradesReplay.kind === "past"}
+            onRetry={tape.retry}
+          />
+        )}
+
+        {!gated && replayEnabled && (
+          <MarketStatusSlot testId="phone-book-status-slot">
+            <ReplayStatusLine view={activeReplay} subject={tab === "book" ? "호가" : "체결"} showVenueBadge />
+          </MarketStatusSlot>
+        )}
+      </div>
     </DialogFrame>
   );
 }
@@ -183,6 +226,7 @@ function PhoneBookLadder({
   previousClose,
   depth,
   failed,
+  replayReason,
   onRetry,
   viState,
   auctionState,
@@ -193,10 +237,18 @@ function PhoneBookLadder({
   previousClose: number | null;
   depth: 5 | 10;
   failed: boolean;
+  replayReason: string | null;
   onRetry: () => void;
   viState: ViViewState;
   auctionState: CallAuctionViewState;
 }) {
+  if (replayReason !== null) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <EmptyState title={replayReason} />
+      </div>
+    );
+  }
   if (view === null) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -301,13 +353,24 @@ function PhoneBookTrades({
   rows,
   previousClose,
   status,
+  replayReason,
+  isPast,
   onRetry,
 }: {
   rows: readonly TradeRow[];
   previousClose: number | null;
   status: "loading" | "ready" | "failed";
+  replayReason: string | null;
+  isPast: boolean;
   onRetry: () => void;
 }) {
+  if (replayReason !== null) {
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <EmptyState title={replayReason} />
+      </div>
+    );
+  }
   if (rows.length === 0) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -316,7 +379,7 @@ function PhoneBookTrades({
         ) : status === "loading" ? (
           <Skeleton label="체결 불러오는 중" shape="row" />
         ) : (
-          <EmptyState title="체결 내역이 없습니다" />
+          <EmptyState title={isPast ? "이 시각까지 기록된 체결이 없습니다" : "체결 내역이 없습니다"} />
         )}
       </div>
     );

@@ -12,13 +12,13 @@ use crate::userdata::{self, wire_name};
 pub const MAX_WINDOWS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Refusal {
+pub enum Refusal {
     Invalid(String),
     TooLarge { what: &'static str, limit: usize },
 }
 
 impl Refusal {
-    pub(crate) fn reason(&self) -> String {
+    pub fn reason(&self) -> String {
         match self {
             Refusal::Invalid(why) => why.clone(),
             Refusal::TooLarge { what, limit } => too_large_text(what, *limit),
@@ -106,37 +106,46 @@ fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Re
     Ok(())
 }
 
-pub(crate) fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
-    if all.themes.len() > MAX_HEATMAP_THEMES {
-        return Err(invalid(format!("테마는 {MAX_HEATMAP_THEMES}개까지입니다: {}개", all.themes.len())));
+pub fn validate_heatmap_themes<'a, S>(themes: impl ExactSizeIterator<Item = (&'a str, &'a str, S)>) -> Result<(), Refusal>
+where
+    S: ExactSizeIterator<Item = &'a str>,
+{
+    if themes.len() > MAX_HEATMAP_THEMES {
+        return Err(invalid(format!("테마는 {MAX_HEATMAP_THEMES}개까지입니다: {}개", themes.len())));
     }
     let (mut ids, mut names) = (HashSet::new(), HashSet::new());
-    for theme in &all.themes {
-        if theme.id.is_empty() || theme.id.len() > MAX_HEATMAP_THEME_ID_BYTES || !ids.insert(theme.id.as_str()) {
-            return Err(invalid(format!("테마 id가 비었거나 길거나 겹칩니다: {}", theme.id)));
+    for (id, raw_name, symbols) in themes {
+        if id.is_empty() || id.len() > MAX_HEATMAP_THEME_ID_BYTES || !ids.insert(id) {
+            return Err(invalid(format!("테마 id가 비었거나 길거나 겹칩니다: {id}")));
         }
-        let name = theme.name.trim();
-        if name.is_empty() || name != theme.name || name.chars().count() > MAX_HEATMAP_THEME_NAME_CHARS {
-            return Err(invalid(format!("테마 이름은 앞뒤 공백 없이 1~{MAX_HEATMAP_THEME_NAME_CHARS}자여야 합니다: {:?}", theme.name)));
+        let name = raw_name.trim();
+        if name.is_empty() || name != raw_name || name.chars().count() > MAX_HEATMAP_THEME_NAME_CHARS {
+            return Err(invalid(format!("테마 이름은 앞뒤 공백 없이 1~{MAX_HEATMAP_THEME_NAME_CHARS}자여야 합니다: {raw_name:?}")));
         }
         if !names.insert(name) {
             return Err(invalid(format!("같은 이름의 테마가 두 개 있습니다: {name}")));
         }
-        if theme.symbols.len() > MAX_HEATMAP_THEME_SYMBOLS {
-            return Err(invalid(format!("테마 {name}의 종목은 {MAX_HEATMAP_THEME_SYMBOLS}개까지입니다: {}개", theme.symbols.len())));
+        if symbols.len() > MAX_HEATMAP_THEME_SYMBOLS {
+            return Err(invalid(format!("테마 {name}의 종목은 {MAX_HEATMAP_THEME_SYMBOLS}개까지입니다: {}개", symbols.len())));
         }
         let mut seen = HashSet::new();
-        for code in &theme.symbols {
-            let symbol = parse_symbol(&code.0)?;
+        for code in symbols {
+            let symbol = parse_symbol(code)?;
             if matches!(symbol, Symbol::Index(_)) {
-                return Err(invalid(format!("테마 {name}에는 지수를 넣을 수 없습니다: {}", code.0)));
+                return Err(invalid(format!("테마 {name}에는 지수를 넣을 수 없습니다: {code}")));
             }
             if !seen.insert(symbol) {
-                return Err(invalid(format!("테마 {name}에 같은 종목이 두 번 있습니다: {}", code.0)));
+                return Err(invalid(format!("테마 {name}에 같은 종목이 두 번 있습니다: {code}")));
             }
         }
     }
     Ok(())
+}
+
+pub fn check_heatmap_themes(all: &HeatmapThemes) -> Result<(), Refusal> {
+    validate_heatmap_themes(
+        all.themes.iter().map(|theme| (theme.id.as_str(), theme.name.as_str(), theme.symbols.iter().map(|code| code.0.as_str()))),
+    )
 }
 
 const MAX_SCREENS: usize = 50;
@@ -299,6 +308,27 @@ fn check_index_intraday(
     Ok(())
 }
 
+const MAX_TAPE_MATRIX_SYMBOLS: usize = 12;
+
+fn check_tape_matrix(window_id: &str, symbols: &Option<Vec<api::SymbolCode>>) -> Result<(), Refusal> {
+    let Some(items) = symbols else {
+        return Ok(());
+    };
+    if items.len() > MAX_TAPE_MATRIX_SYMBOLS {
+        return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 최대 {MAX_TAPE_MATRIX_SYMBOLS}개입니다: {}개", items.len())));
+    }
+    let mut seen = HashSet::new();
+    for code in items {
+        if domain::StockCode::parse(&code.0).is_err() {
+            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목은 주식 코드여야 합니다: {}", code.0)));
+        }
+        if !seen.insert(code.0.as_str()) {
+            return Err(invalid(format!("창 {window_id}의 호가 미니 그리드 종목에 {}가 두 번 있습니다", code.0)));
+        }
+    }
+    Ok(())
+}
+
 fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
     let id = w.id.as_str();
     match &w.content {
@@ -312,12 +342,12 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
+        WindowContent::TapeMatrix { symbols, .. } => check_tape_matrix(id, symbols),
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
         | WindowContent::Scanner
         | WindowContent::Themes
-        | WindowContent::TapeMatrix
         | WindowContent::Whale
         | WindowContent::Investors { .. } => Ok(()),
     }
@@ -689,6 +719,72 @@ mod tests {
         ] {
             let win = serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": bad});
             assert!(serde_json::from_value::<api::LayoutWindow>(win).is_err());
+        }
+    }
+
+    #[test]
+    fn tape_matrix_window_validates_symbols_and_reads_legacy_documents() {
+        let legacy: api::LayoutWindow = serde_json::from_str(r#"{"id":"tm1","link":null,"kind":"tape_matrix"}"#).unwrap();
+        assert_eq!(
+            legacy.content,
+            WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None }
+        );
+        assert_eq!(serde_json::to_value(&legacy).unwrap(), serde_json::json!({"id": "tm1", "link": null, "kind": "tape_matrix"}));
+
+        let make_layout = |content: WindowContent| api::LayoutInput {
+            id: "L1".to_string(),
+            name: "호가".to_string(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: Some(api::LinkColor::A),
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(domain::Feed::Stock(domain::StockCode::parse("005930").unwrap(), domain::Venue::Combined)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("tm1".to_string()).unwrap(),
+                    link: None,
+                    content,
+                },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        let twelve: Vec<api::SymbolCode> = (0..12).map(|i| api::SymbolCode(format!("{:06}", 100_000 + i))).collect();
+        assert!(check_layout(
+            "L1",
+            &make_layout(WindowContent::TapeMatrix {
+                symbols: Some(twelve.clone()),
+                cols: Some(api::TapeMatrixCols::Three),
+                depth: Some(api::TapeMatrixDepth::Five),
+                show: Some(api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: false, skip: true }),
+            })
+        )
+        .is_ok());
+
+        let mut thirteen = twelve;
+        thirteen.push(api::SymbolCode("100012".into()));
+        assert!(check_layout(
+            "L1",
+            &make_layout(WindowContent::TapeMatrix { symbols: Some(thirteen), cols: None, depth: None, show: None })
+        )
+        .is_err());
+
+        for bad_symbols in [
+            vec![api::SymbolCode("IDX:001".into())],
+            vec![api::SymbolCode("BAD".into())],
+            vec![api::SymbolCode("005930".into()), api::SymbolCode("005930".into())],
+        ] {
+            assert!(check_layout(
+                "L1",
+                &make_layout(WindowContent::TapeMatrix { symbols: Some(bad_symbols), cols: None, depth: None, show: None })
+            )
+            .is_err());
         }
     }
 }

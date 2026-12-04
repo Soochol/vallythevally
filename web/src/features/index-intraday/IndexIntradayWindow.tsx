@@ -25,7 +25,7 @@ import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import "./indexIntraday.css";
 import { useIntradaySeries } from "./intradayData";
 import { IntradayPlot, type PlotSeriesEntry } from "./IntradayPlot";
-import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore } from "./percent";
+import { formatSignedPct } from "./percent";
 import {
   activeIndexSeries,
   DEFAULT_INDEX_ARRANGEMENT,
@@ -152,105 +152,71 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
   }, [selectedSeries, feed.series, view]);
 
   const hasCustomizedStyles = Boolean(view?.styles && Object.keys(view.styles).length > 0);
-  const showHud = hoverMinute !== null && plotEntries.length > 0;
 
   return (
     <div className="idx-win" data-index-intraday-window={id}>
       <div className="idx-head">
-        {showHud ? (
-          <div className="idx-hud" data-testid="idx-hud">
-            <span className="idx-hud-time">{formatMinuteClock(hoverMinute)}</span>
-            {plotEntries.map((entry) => {
-              const meta = INDEX_SERIES_META[entry.id];
-              const pt = pointAtOrBefore(entry.data.points, hoverMinute);
-              if (!pt) return null;
-              const cssColor = indicatorCssColor(entry.color, chartBg);
-              const pctText = formatSignedPct(pt.pct);
-              const sign = pt.pct > 0 ? "up" : pt.pct < 0 ? "down" : "flat";
-              return (
-                <span key={entry.id} className="idx-hud-item" data-series-hud={entry.id} data-value={pctText}>
-                  <i
-                    className="idx-swatch"
-                    style={{
-                      borderTopColor: cssColor,
-                      borderTopWidth: entry.width,
-                      borderTopStyle: meta.dashed ? "dashed" : "solid",
-                    }}
-                  />
-                  <span>{meta.shortName}</span>
-                  <span className="idx-hud-pct" data-sign={sign}>
+        <div className="idx-chips" role="group" aria-label="지수 시리즈">
+          {INDEX_SERIES_ORDER.map((seriesId) => {
+            const meta = INDEX_SERIES_META[seriesId];
+            const enabled = meta.available && selectedSeries.includes(seriesId);
+            const runtime = feed.series[seriesId];
+            const style = resolveSeriesStyle(seriesId, view);
+            const cssColor = indicatorCssColor(style.color, chartBg);
+            const pct = runtime?.data?.lastPct;
+            const pctText = pct !== undefined ? formatSignedPct(pct) : null;
+            const sign = pct === undefined ? "flat" : pct > 0 ? "up" : pct < 0 ? "down" : "flat";
+            const failed = enabled && runtime?.error !== null && runtime?.data === null;
+            const tooltip = !meta.available
+              ? meta.lockedReason
+              : failed
+                ? `${meta.name} 받기 실패 · 다시 시도`
+                : `${meta.name}${pctText ? ` ${pctText}` : ""}`;
+            return (
+              <Chip
+                key={seriesId}
+                size="xs"
+                className="idx-chip"
+                pressed={enabled}
+                disabled={!meta.available}
+                data-series-chip={seriesId}
+                data-locked={!meta.available ? "true" : undefined}
+                data-value={pctText ?? undefined}
+                aria-label={tooltip}
+                title={tooltip}
+                onPressedChange={(next) => {
+                  if (failed) {
+                    feed.retrySeries(seriesId);
+                  } else {
+                    toggleSeries(seriesId, next);
+                  }
+                }}
+                onDoubleClick={() => sendToLinkedChart(seriesId)}
+              >
+                <i
+                  className="idx-swatch"
+                  style={{
+                    borderTopColor: cssColor,
+                    borderTopWidth: style.width,
+                    borderTopStyle: meta.dashed ? "dashed" : "solid",
+                  }}
+                />
+                <span className="idx-chip-name">{meta.shortName}</span>
+                {!meta.available && <LockIcon size={10} />}
+                {failed && (
+                  <span className="idx-chip-err" aria-hidden="true">
+                    !
+                  </span>
+                )}
+                {enabled && pctText !== null && (
+                  <span className="idx-chip-pct" data-sign={sign}>
                     {pctText}
                   </span>
-                  <span className="idx-hud-price">
-                    {formatIndexPrice(pt.close)} ({formatSignedChange(pt.change)})
-                  </span>
-                </span>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="idx-chips" role="group" aria-label="지수 시리즈">
-            {INDEX_SERIES_ORDER.map((seriesId) => {
-              const meta = INDEX_SERIES_META[seriesId];
-              const enabled = meta.available && selectedSeries.includes(seriesId);
-              const runtime = feed.series[seriesId];
-              const style = resolveSeriesStyle(seriesId, view);
-              const cssColor = indicatorCssColor(style.color, chartBg);
-              const pct = runtime?.data?.lastPct;
-              const pctText = pct !== undefined ? formatSignedPct(pct) : null;
-              const sign = pct === undefined ? "flat" : pct > 0 ? "up" : pct < 0 ? "down" : "flat";
-              const failed = enabled && runtime?.error !== null && runtime?.data === null;
-              const tooltip = !meta.available
-                ? meta.lockedReason
-                : failed
-                  ? `${meta.name} 받기 실패 · 다시 시도`
-                  : `${meta.name}${pctText ? ` ${pctText}` : ""}`;
-              return (
-                <Chip
-                  key={seriesId}
-                  size="xs"
-                  className="idx-chip"
-                  pressed={enabled}
-                  disabled={!meta.available}
-                  data-series-chip={seriesId}
-                  data-locked={!meta.available ? "true" : undefined}
-                  data-value={pctText ?? undefined}
-                  aria-label={tooltip}
-                  title={tooltip}
-                  onPressedChange={(next) => {
-                    if (failed) {
-                      feed.retrySeries(seriesId);
-                    } else {
-                      toggleSeries(seriesId, next);
-                    }
-                  }}
-                  onDoubleClick={() => sendToLinkedChart(seriesId)}
-                >
-                  <i
-                    className="idx-swatch"
-                    style={{
-                      borderTopColor: cssColor,
-                      borderTopWidth: style.width,
-                      borderTopStyle: meta.dashed ? "dashed" : "solid",
-                    }}
-                  />
-                  <span className="idx-chip-name">{meta.shortName}</span>
-                  {!meta.available && <LockIcon size={10} />}
-                  {failed && (
-                    <span className="idx-chip-err" aria-hidden="true">
-                      !
-                    </span>
-                  )}
-                  {enabled && pctText !== null && (
-                    <span className="idx-chip-pct" data-sign={sign}>
-                      {pctText}
-                    </span>
-                  )}
-                </Chip>
-              );
-            })}
-          </div>
-        )}
+                )}
+              </Chip>
+            );
+          })}
+        </div>
 
         {feed.priorDayLabel !== null && (
           <Badge tone="warning" size="xs" className="idx-prior-badge">

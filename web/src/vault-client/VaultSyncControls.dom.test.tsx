@@ -30,19 +30,23 @@ test("계정을 바꾸면 그 계정의 판 번호와 다른 기기 알림만 �
   rememberVersion("acct-a", 3);
   stubFetch((call) => (call.pathname === "/v1/session" ? session() : call.pathname === "/v1/audit" ? { body: { records: [otherDownload], cursor: 3, more: false, headSeq: 3, headHash: "" } } : undefined));
   renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
-  await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("켜짐 · 3판"));
-  await screen.findByTestId("vault-sync-other-device");
+  await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("저장됨 · v3"));
+  expect(screen.getByRole("button", { name: "다시 저장" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "이 기기로 불러오기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "서버 저장 삭제" })).toBeTruthy();
+  expect((await screen.findByTestId("vault-sync-other-device")).textContent).toContain("암호화된 키를 불러왔습니다.");
   sessionAccount = "acct-b";
   act(() => useAccountStore.setState({ status: signedIn("acct-b") }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "동기화 켜기" }).hasAttribute("disabled")).toBe(false));
-  expect(screen.getByTestId("vault-sync-status").textContent).toBe("꺼짐");
+  await waitFor(() => expect(screen.getByRole("button", { name: "서버에 저장" }).hasAttribute("disabled")).toBe(false));
+  expect(screen.getByRole("button", { name: "저장된 키 불러오기" })).toBeTruthy();
+  expect(screen.getByTestId("vault-sync-status").textContent).toBe("미사용");
   expect(screen.queryByTestId("vault-sync-other-device")).toBeNull();
   sessionAccount = null;
   act(() => useAccountStore.setState({ status: { state: "signed_out" } }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "동기화 켜기" }).hasAttribute("disabled")).toBe(true));
+  await waitFor(() => expect(screen.getByRole("button", { name: "서버에 저장" }).hasAttribute("disabled")).toBe(true));
 });
 
-test("끄기가 두 번 충돌하면 최신 판 번호를 기억하고, 끈 뒤에는 다른 기기 알림을 지운다", async () => {
+test("삭제가 두 번 충돌하면 최신 버전을 기억하고, 삭제한 뒤에는 다른 기기 알림을 지운다", async () => {
   rememberVersion("acct-a", 3);
   const deletes: number[] = [];
   stubFetch((call) => {
@@ -57,10 +61,10 @@ test("끄기가 두 번 충돌하면 최신 판 번호를 기억하고, 끈 뒤�
   });
   renderWithProviders(<VaultSyncControls client={client} signer={signer} ready onStatus={() => {}} />);
   await screen.findByTestId("vault-sync-other-device");
-  fireEvent.click(screen.getByRole("button", { name: "동기화 끄기" }));
+  fireEvent.click(screen.getByRole("button", { name: "서버 저장 삭제" }));
   await screen.findByRole("alert");
   expect(deletes).toEqual([3, 7]);
-  expect(screen.getByTestId("vault-sync-status").textContent).toBe("켜짐 · 11판");
+  expect(screen.getByTestId("vault-sync-status").textContent).toBe("저장됨 · v11");
   deletes.length = 0;
   stubFetch((call) => {
     if (call.pathname === "/v1/session") return session();
@@ -70,8 +74,9 @@ test("끄기가 두 번 충돌하면 최신 판 번호를 기억하고, 끈 뒤�
     }
     return undefined;
   });
-  fireEvent.click(screen.getByRole("button", { name: "동기화 끄기" }));
-  await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("꺼짐"));
+  fireEvent.click(screen.getByRole("button", { name: "서버 저장 삭제" }));
+  await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("미사용"));
+  expect(await screen.findByText("서버 저장을 삭제했습니다.")).toBeTruthy();
   expect(deletes).toEqual([11]);
   expect(screen.queryByTestId("vault-sync-other-device")).toBeNull();
 });

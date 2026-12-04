@@ -4,7 +4,7 @@ import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayEvent } from "../api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 
-export type GatewayLink = "closed" | "connecting" | "open" | "no_keys";
+export type GatewayLink = "closed" | "connecting" | "backoff" | "open" | "no_keys";
 
 export interface GatewayTicket {
   readonly url: string;

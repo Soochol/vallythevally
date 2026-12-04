@@ -172,7 +172,7 @@ describe("게이트웨이 연결 워커", () => {
     hub.receive(a, { type: "call", callId: 3, call: { type: "open_orders", target: KIWOOM } });
     first.on.close(1006);
     expect(a.replies()).toEqual([{ type: "reply", callId: 3, outcome: null, sent: true }]);
-    expect(hub.linkState()).toBe("closed");
+    expect(hub.linkState()).toBe("backoff");
     advance(RECONNECT_DELAYS_MS[0]);
     expect(a.ticketAsks()).toBe(2);
     const second = open(a);

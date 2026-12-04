@@ -393,7 +393,7 @@ test("새 이름 저장은 거래원 전체 보기 범위를 새 레이아웃 ID
 });
 
 test("nextPresetLayoutName은 이름이 겹치면 숫자를 붙인다", () => {
-  expect(nextPresetLayoutName("단타", [{ id: "1", name: "기본", updatedAt: 0 }])).toBe("단타");
+  expect(nextPresetLayoutName("분석", [{ id: "1", name: "기본", updatedAt: 0 }])).toBe("분석");
   expect(nextPresetLayoutName("기본", [{ id: "1", name: "기본", updatedAt: 0 }])).toBe("기본 2");
   expect(
     nextPresetLayoutName("기본", [
@@ -407,28 +407,28 @@ test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 �
   const created: LayoutInput[] = [];
   useLayoutsStore.setState({ phase: "ready", layouts: [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] });
   const commands = setup({
-    uuid: () => "preset-scalp",
+    uuid: () => "preset-default-copy",
     put: async (value) => {
       created.push(value);
       return { ...value, updatedAt: 100 };
     },
     list: async () => [
       { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
-      { id: "preset-scalp", name: "단타", updatedAt: 100 },
+      { id: "preset-default-copy", name: "기본 2", updatedAt: 100 },
     ],
   });
 
-  await commands.createFromPreset("scalp");
+  await commands.createFromPreset("default");
 
   expect(created).toHaveLength(1);
-  expect(created[0]?.id).toBe("preset-scalp");
-  expect(created[0]?.name).toBe("단타");
-  expect(created[0]?.windows.map((window) => window.kind)).toEqual(["chart", "book", "trades", "watchlist", "ranking"]);
+  expect(created[0]?.id).toBe("preset-default-copy");
+  expect(created[0]?.name).toBe("기본 2");
+  expect(created[0]?.windows.map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
   expect(install).toHaveBeenCalledOnce();
-  expect(install.mock.calls[0]![0].layout.id).toBe("preset-scalp");
+  expect(install.mock.calls[0]![0].layout.id).toBe("preset-default-copy");
   expect(sent).toHaveLength(0);
   expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
-  expect(useLayoutsStore.getState().layouts.map((layout) => layout.name)).toEqual(["기본", "단타"]);
+  expect(useLayoutsStore.getState().layouts.map((layout) => layout.name)).toEqual(["기본", "기본 2"]);
 });
 
 test("createFromPreset은 같은 이름의 레이아웃이 있으면 숫자를 붙인다", async () => {

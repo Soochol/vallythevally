@@ -68,7 +68,7 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
         verified_rule(state, session.account, id, body).await?;
     }
     if let (DocumentKind::HeatmapThemes, Mutation::Put { body, .. }) = (kind, &mutation) {
-        verified_heatmap_themes(body).await?;
+        verified_heatmap_themes(body)?;
     }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
@@ -113,9 +113,9 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
     signed.verify(&key).map_err(refuse)
 }
 
-async fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {
+fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {
     let themes: server::api::HeatmapThemes = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
-    crate::heatmap_catalog::check_heatmap_themes(&themes).await
+    crate::heatmap_catalog::check_heatmap_themes(&themes)
 }
 
 #[derive(Deserialize)]

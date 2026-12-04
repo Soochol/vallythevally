@@ -70,6 +70,7 @@ pub fn sync_window(
     schedule: MarketDisclosureSchedule,
 ) -> (bool, String, String, String) {
     let backfill_start = today.add_days(-schedule.backfill_days.max(0));
+    let retention_start = today.add_days(-schedule.retention_days.max(0));
     let is_backfill = meta.and_then(|m| m.backfilled_through.as_deref()).is_none();
     let bgn_date = if is_backfill {
         backfill_start
@@ -79,7 +80,7 @@ pub fn sync_window(
             Some(last_polled_at) => {
                 let catchup_start = KstTime::from_unix(last_polled_at).kst_date().add_days(-1);
                 if catchup_start < default_start {
-                    if catchup_start < backfill_start { backfill_start } else { catchup_start }
+                    catchup_start.max(retention_start)
                 } else {
                     default_start
                 }
@@ -87,7 +88,7 @@ pub fn sync_window(
             None => default_start,
         }
     };
-    let prune_before = today.add_days(-schedule.retention_days.max(0)).yyyymmdd();
+    let prune_before = retention_start.yyyymmdd();
     (is_backfill, bgn_date.yyyymmdd(), today.yyyymmdd(), prune_before)
 }
 

@@ -620,6 +620,9 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<InvestorPreset>(),
         generated::<InvestorView>(),
         generated::<InvestorViewUnit>(),
+        generated::<TapeMatrixCols>(),
+        generated::<TapeMatrixDepth>(),
+        generated::<TapeMatrixShow>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

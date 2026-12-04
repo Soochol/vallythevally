@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
 import { useKiwoomKeys } from "../api/system";
@@ -12,7 +12,7 @@ import * as gatewayStart from "../gateway/start";
 import { useAccountStore } from "../stores/account";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
-import { isKeyGated, KeyGate, keyGateActionState, useIsKeyGated } from "./KeyGate";
+import { isKeyGated, KeyGate, keyGateActionState, nextGatewayUnlocked, useIsKeyGated } from "./KeyGate";
 import { useServerModeStore } from "./serverMode";
 
 const ACCOUNT_ID = "user-gate-1";
@@ -94,13 +94,41 @@ test("keyGateActionState와 isKeyGated는 진행·원격 금고·모드에 따�
   expect(isKeyGated("chart", true)).toBe(false);
 });
 
-test("useIsKeyGated는 공개 모드 주문 창을 게이트웨이 연결 상태에 따라 잠그거나 푼다", () => {
+test("nextGatewayUnlocked는 미연결·no_keys와 일시 재연결을 구분한다", () => {
+  expect(nextGatewayUnlocked(false, "closed")).toBe(false);
+  expect(nextGatewayUnlocked(false, "connecting")).toBe(false);
+  expect(nextGatewayUnlocked(false, "backoff")).toBe(false);
+  expect(nextGatewayUnlocked(false, "no_keys")).toBe(false);
+  expect(nextGatewayUnlocked(false, "open")).toBe(true);
+
+  expect(nextGatewayUnlocked(true, "open")).toBe(true);
+  expect(nextGatewayUnlocked(true, "connecting")).toBe(true);
+  expect(nextGatewayUnlocked(true, "backoff")).toBe(true);
+  expect(nextGatewayUnlocked(true, "no_keys")).toBe(false);
+  expect(nextGatewayUnlocked(true, "closed")).toBe(false);
+});
+
+test("useIsKeyGated는 공개 모드 주문 창을 일시 재연결 중에는 유지하고 no_keys·closed에서만 잠근다", () => {
   const emit = stubGatewayLink("closed");
   function Probe() {
     const gated = useIsKeyGated("order");
     return <span data-testid="probe">{gated ? "locked" : "open"}</span>;
   }
   const { client } = renderWithProviders(<Probe />);
+  expect(screen.getByTestId("probe").textContent).toBe("locked");
+  emit("connecting");
+  expect(screen.getByTestId("probe").textContent).toBe("locked");
+  emit("backoff");
+  expect(screen.getByTestId("probe").textContent).toBe("locked");
+  emit("open");
+  expect(screen.getByTestId("probe").textContent).toBe("open");
+  emit("backoff");
+  expect(screen.getByTestId("probe").textContent).toBe("open");
+  emit("connecting");
+  expect(screen.getByTestId("probe").textContent).toBe("open");
+  emit("open");
+  expect(screen.getByTestId("probe").textContent).toBe("open");
+  emit("no_keys");
   expect(screen.getByTestId("probe").textContent).toBe("locked");
   emit("open");
   expect(screen.getByTestId("probe").textContent).toBe("open");
@@ -189,6 +217,64 @@ test("게이트웨이에 연결되면 카드가 사라지고 연결 중에는 fe
 
     emit("open");
     expect(screen.queryByTestId("key-gate")).toBeNull();
+    client.clear();
+  } finally {
+    cleanupMeta();
+  }
+});
+
+test("게이트웨이가 일시 재연결하는 동안 KeyGate는 자식 주문 창을 언마운트하지 않고 no_keys에서만 카드로 돌아간다", async () => {
+  const cleanupMeta = installVaultMeta();
+  try {
+    const emit = stubGatewayLink("open");
+    const api = stubFetch(({ pathname, method }) => {
+      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+
+    let mounts = 0;
+    let unmounts = 0;
+    function ChildOrder() {
+      useEffect(() => {
+        mounts += 1;
+        return () => {
+          unmounts += 1;
+        };
+      }, []);
+      return <div data-testid="child-order">주문 본체</div>;
+    }
+
+    const { client } = renderWithProviders(
+      <KeyGate>
+        <ChildOrder />
+      </KeyGate>,
+    );
+    expect(screen.getByTestId("child-order")).toBeTruthy();
+    expect(mounts).toBe(1);
+    expect(unmounts).toBe(0);
+
+    emit("backoff");
+    expect(screen.getByTestId("child-order")).toBeTruthy();
+    expect(screen.queryByTestId("key-gate")).toBeNull();
+    expect(unmounts).toBe(0);
+
+    emit("connecting");
+    expect(screen.getByTestId("child-order")).toBeTruthy();
+    expect(screen.queryByTestId("key-gate")).toBeNull();
+    expect(unmounts).toBe(0);
+
+    emit("open");
+    expect(screen.getByTestId("child-order")).toBeTruthy();
+    expect(mounts).toBe(1);
+    expect(unmounts).toBe(0);
+    expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(0);
+
+    emit("no_keys");
+    expect(screen.queryByTestId("child-order")).toBeNull();
+    expect(screen.getByTestId("key-gate")).toBeTruthy();
+    expect(unmounts).toBe(1);
+    await waitFor(() => expect(api.callsTo("GET", "/v1/vault-blob")).toHaveLength(1));
+
     client.clear();
   } finally {
     cleanupMeta();

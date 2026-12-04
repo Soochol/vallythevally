@@ -57,13 +57,29 @@ describe("etfUrlState", () => {
       direction: "sell" as const,
       window: "20" as const,
       scope: "all" as const,
-      filters: ["added", "multi"] as const,
+      filters: ["added", "multi", "surge"] as const,
       selected: "000660",
       order: null,
+      limit: "50" as const,
+      scale: "lin" as const,
+      zoom: "hi" as const,
     };
     writeAccumulationState(query, custom);
-    expect(query.toString()).toBe("dir=sell&win=20&scope=all&f=added%2Cmulti&sel=000660");
+    expect(query.toString()).toBe("dir=sell&win=20&scope=all&f=added%2Cmulti%2Csurge&n=50&sc=lin&z=hi&sel=000660");
     expect(parseAccumulationState(query)).toEqual(custom);
+
+    const legacy = new URLSearchParams("dir=sell&win=20&scope=all&f=added,multi&sel=000660");
+    expect(parseAccumulationState(legacy)).toEqual({
+      direction: "sell",
+      window: "20",
+      scope: "all",
+      filters: ["added", "multi"],
+      selected: "000660",
+      order: null,
+      limit: "20",
+      scale: "log",
+      zoom: "all",
+    });
   });
 
   it("자금 흐름 상태가 기간·방향·대상·필터·정렬을 왕복한다", () => {
@@ -122,7 +138,7 @@ describe("etfUrlState", () => {
 
   it("모르는 값과 잘못된 조각은 기본값으로 읽는다", () => {
     const bogus = new URLSearchParams(
-      "style=weird&sort=nope&dir=sideways&win=999&scope=mars&f=bogus,,added,added&lens=x&xray=yes&kind=bad&range=partial&days=7&ov=unknown&view=grid&hstyle=bad&order=-",
+      "style=weird&sort=nope&dir=sideways&win=999&scope=mars&f=bogus,,added,added&n=100&sc=exp&z=mars&lens=x&xray=yes&kind=bad&range=partial&days=7&ov=unknown&view=grid&hstyle=bad&order=-",
     );
     expect(parseListState(bogus)).toEqual(DEFAULT_LIST_STATE);
     expect(parseAccumulationState(bogus)).toEqual({ ...DEFAULT_ACCUMULATION_STATE, filters: ["added"] });
@@ -155,7 +171,7 @@ describe("etfUrlState", () => {
 
   it("탭 전용 키 정리 시 목록 키와 공통 키는 남기고 탭 키만 지운다", () => {
     const query = new URLSearchParams(
-      "code=444200&tab=accumulation&basket=444200,091160&q=반도체&style=active&issuer=삼성&sort=aum&dir=sell&win=20&scope=all&f=added&sel=000660&lens=ma&xray=off&kind=buy&range=full&pair=2026-11-14&days=20&ov=aum&cmp=444200:091160&view=butterfly&hstyle=active&stock=005930&order=-weight",
+      "code=444200&tab=accumulation&basket=444200,091160&q=반도체&style=active&issuer=삼성&sort=aum&dir=sell&win=20&scope=all&f=added&n=50&sc=lin&z=hi&sel=000660&lens=ma&xray=off&kind=buy&range=full&pair=2026-11-14&days=20&ov=aum&cmp=444200:091160&view=butterfly&hstyle=active&stock=005930&order=-weight",
     );
     clearTabSpecificParams(query);
     expect(query.toString()).toBe("code=444200&tab=accumulation&basket=444200%2C091160&q=%EB%B0%98%EB%8F%84%EC%B2%B4&style=active&issuer=%EC%82%BC%EC%84%B1&sort=aum");

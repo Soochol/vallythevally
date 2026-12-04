@@ -3,7 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { WINDOW_KINDS, type WindowId, type WindowKind } from "../layout/kinds";
 import { useLayoutStore } from "./layout";
 import { useSelectionStore } from "./selection";
-import { addSymbolToTapeMatrix, MAX_TAPE_MATRIX_SYMBOLS } from "../features/tape-matrix/TapeMatrixWindow";
+import { MAX_TAPE_MATRIX_SYMBOLS } from "../features/tape-matrix/tapeMatrixConfig";
 
 export const SYMBOL_DRAG_MIME = "application/x-vally-symbol";
 
@@ -120,7 +120,7 @@ export function applySymbolDrop(
   surface: "panel" | "tab",
 ): void {
   if (kind === "tape_matrix") {
-    const result = addSymbolToTapeMatrix(windowId, payload.code);
+    const result = useLayoutStore.getState().addTapeMatrixSymbol(windowId, payload.code);
     if (result === "duplicate") {
       useSelectionStore.getState().showToast(`${payload.name}(${payload.code})는 이미 호가 미니 그리드에 있습니다`);
     } else if (result === "limit") {

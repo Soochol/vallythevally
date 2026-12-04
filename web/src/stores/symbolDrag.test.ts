@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
-import { addSymbolToTapeMatrix, loadTapeMatrixConfig } from "../features/tape-matrix/TapeMatrixWindow";
 import { applySymbolDrop, isSymbolDropKind, useSymbolDragStore } from "./symbolDrag";
 
 function installMemoryStorage() {
@@ -94,15 +93,17 @@ describe("symbolDrag", () => {
 
   it("adds symbols to tape_matrix and reports duplicates", () => {
     const id = windowId("tape_matrix");
-    expect(addSymbolToTapeMatrix(id, "005380")).toBe("added");
-    expect(loadTapeMatrixConfig(id).symbols).toContain("005380");
-    expect(addSymbolToTapeMatrix(id, "005380")).toBe("duplicate");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("added");
+    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("005380");
+    expect(useLayoutStore.getState().addTapeMatrixSymbol(id, "005380")).toBe("duplicate");
   });
 
   it("applies tape_matrix drop through applySymbolDrop", () => {
     const id = windowId("tape_matrix");
     applySymbolDrop(id, "tape_matrix", { code: "012450", name: "한화에어로스페이스", sourceWindow: windowId("watchlist") }, "panel");
-    expect(loadTapeMatrixConfig(id).symbols).toContain("012450");
+    const win = useLayoutStore.getState().layout.windows.find((w) => w.id === id);
+    expect(win && win.kind === "tape_matrix" ? win.symbols : null).toContain("012450");
   });
 
   it("updates a chartless link group through sendSymbol and linkedWindowSymbol", () => {
