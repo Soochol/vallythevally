@@ -3,6 +3,7 @@ use futures::future::BoxFuture;
 
 use super::{Priority, SourceError, SourceFailure};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Market};
+use crate::investor_days::{InvestorDay, InvestorUnit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -221,7 +222,7 @@ pub trait OverviewSource: Send + Sync + 'static {
     fn intraday_program(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<IntradayProgram>, SourceError>>;
     fn streaks(&self, side: StreakSide, market: Market, priority: Priority) -> BoxFuture<'_, Result<Vec<StreakRow>, SourceError>>;
 
-    fn stock_investors(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::InvestorNetSharesDay>, SourceError>>;
+    fn stock_investor_days(&self, code: StockCode, unit: InvestorUnit, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<InvestorDay>, SourceError>>;
     fn foreign_holdings(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::ForeignHoldingDay>, SourceError>>;
     fn stock_program_daily(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::StockProgramDailyDay>, SourceError>>;
 }

@@ -5,10 +5,11 @@ use serde::{Deserialize, Deserializer};
 use super::api::KisApiId;
 use super::market_rest::{date_of, failure_of, float, kis_priority, parse_body, signed_whole, whole};
 use super::rest::{KisPage, KisRequest, KisRest};
-use crate::api::{self, Market};
+use crate::api::{self, ApiErrorCode, ApiErrorReason, Market};
+use crate::investor_days::{InvestorDay, InvestorUnit};
 use crate::market_overview::MarketOverviewPeriod;
 use crate::market_source::{
-    DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, MarketIndexSnapshot, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, SectorFlow, SourceError, StreakRow,
+    DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, MarketIndexSnapshot, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, SectorFlow, SourceError, SourceFailure, StreakRow,
     StreakSide, TradingDay, protocol, unsupported,
 };
 
@@ -28,6 +29,7 @@ const SECTOR_SCREEN_CODE: &str = "20214";
 const ALL_SECTORS: &str = "0";
 const SECTOR_PAGE_BUDGET: usize = 5;
 const MILLION_WON_PER_EOK: f64 = 100.0;
+const WON_PER_MILLION: u64 = 1_000_000;
 const HISTORY_WINDOW_DAYS: i64 = 130;
 const LONGEST_PERIOD_DAYS: usize = MarketOverviewPeriod::Days60.days();
 const INDEX_DAY_PAGE_BUDGET: usize = 5;
@@ -121,7 +123,7 @@ impl KisOverview {
                 if !range.contains(day) {
                     continue;
                 }
-                match row.net_shares(day) {
+                match row.investor_day(day) {
                     Ok(net) => rows.days.push((day, net)),
                     Err(skipped) => rows.skipped.push(skipped),
                 }
@@ -136,11 +138,15 @@ impl KisOverview {
         Ok(rows)
     }
 
-    async fn estimated_today(&self, code: StockCode, today: KstDate, priority: Priority) -> Result<Option<api::InvestorNetSharesDay>, SourceError> {
+    async fn estimated_today(&self, code: StockCode, today: KstDate, priority: Priority) -> Result<Option<InvestorDay>, SourceError> {
         let body: EstimateBody = self.body(KisApiId::InvestorEstimate, vec![("MKSC_SHRN_ISCD", code.as_str().to_owned())], priority).await?;
         let latest = body.output2.iter().filter_map(|row| Some((whole(&row.bsop_hour_gb)?, row))).filter(|(_, row)| row.net().is_some()).max_by_key(|(slot, _)| *slot);
-        Ok(latest.and_then(|(_, row)| row.net()).map(|(foreign, institution)| api::InvestorNetSharesDay {
+        Ok(latest.and_then(|(_, row)| row.net()).map(|(foreign, institution)| InvestorDay {
             day: api::KstDate(today),
+            close_won: 0,
+            change_rate_bp: 0,
+            volume: 0,
+            turnover_million_won: 0,
             individual: 0,
             foreign,
             institution,
@@ -153,6 +159,7 @@ impl KisOverview {
             private_fund: 0,
             government: 0,
             other_corporation: 0,
+            domestic_foreign: 0,
         }))
     }
 }
@@ -369,8 +376,17 @@ impl OverviewSource for KisOverview {
         Box::pin(async move { Err(unsupported(OverviewFeature::Streaks)) })
     }
 
-    fn stock_investors(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::InvestorNetSharesDay>, SourceError>> {
+    fn stock_investor_days(&self, code: StockCode, unit: InvestorUnit, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<InvestorDay>, SourceError>> {
         Box::pin(async move {
+            if unit == InvestorUnit::Amount {
+                return Err(SourceError::Failed(SourceFailure {
+                    code: ApiErrorCode::BadRequest,
+                    reason: ApiErrorReason::UnsupportedBySource,
+                    message: "지금 쓰는 시세 공급원은 종목 투자자 금액(백만원) 단위를 받을 수 없습니다".to_owned(),
+                    retry_at: None,
+                    manual_action_required: false,
+                }));
+            }
             let today = now.kst_date();
             let mut rows = self.confirmed_stock_rows(code, range, priority).await?;
             let mut estimated_days = None;
@@ -424,13 +440,13 @@ impl OverviewSource for KisOverview {
 
 #[derive(Default)]
 struct StockRows {
-    days: Vec<(KstDate, api::InvestorNetSharesDay)>,
+    days: Vec<(KstDate, InvestorDay)>,
     skipped: Vec<api::SkippedDay>,
     reached: Option<KstDate>,
 }
 
 impl StockRows {
-    fn into_history(mut self, code: StockCode, range: DayRange, estimated_days: Option<Vec<api::KstDate>>) -> api::DayHistory<api::InvestorNetSharesDay> {
+    fn into_history(mut self, code: StockCode, range: DayRange, estimated_days: Option<Vec<api::KstDate>>) -> api::DayHistory<InvestorDay> {
         self.days.sort_by_key(|(day, _)| *day);
         self.days.dedup_by_key(|(day, _)| *day);
         self.skipped.sort_by_key(|s| s.day);
@@ -590,6 +606,11 @@ struct StockInvestorBody {
 #[serde(default)]
 struct StockInvestorRow {
     stck_bsop_date: String,
+    stck_clpr: String,
+    prdy_ctrt: String,
+    prdy_vrss_sign: String,
+    acml_vol: String,
+    acml_tr_pbmn: String,
     prsn_ntby_qty: String,
     frgn_ntby_qty: String,
     orgn_ntby_qty: String,
@@ -604,12 +625,16 @@ struct StockInvestorRow {
 }
 
 impl StockInvestorRow {
-    fn net_shares(&self, day: KstDate) -> Result<api::InvestorNetSharesDay, api::SkippedDay> {
+    fn investor_day(&self, day: KstDate) -> Result<InvestorDay, api::SkippedDay> {
         let read = |field: &'static str, text: &str| {
             signed_whole(text).ok_or_else(|| api::SkippedDay { day: api::KstDate(day), field: field.to_owned(), reason: format!("한투 {field} 열을 읽지 못했습니다: {:?}", text.trim()) })
         };
-        Ok(api::InvestorNetSharesDay {
+        Ok(InvestorDay {
             day: api::KstDate(day),
+            close_won: whole(&self.stck_clpr).unwrap_or(0),
+            change_rate_bp: signed_rate(&self.prdy_ctrt, &self.prdy_vrss_sign).map(|r| (r * 100.0).round() as i32).unwrap_or(0),
+            volume: whole(&self.acml_vol).unwrap_or(0),
+            turnover_million_won: whole(&self.acml_tr_pbmn).map(|won| won / WON_PER_MILLION).unwrap_or(0),
             individual: read("individual", &self.prsn_ntby_qty)?,
             foreign: read("foreign", &self.frgn_ntby_qty)?,
             institution: read("institution", &self.orgn_ntby_qty)?,
@@ -622,6 +647,7 @@ impl StockInvestorRow {
             private_fund: read("privateFund", &self.pe_fund_ntby_vol)?,
             government: 0,
             other_corporation: read("otherCorporation", &self.etc_corp_ntby_vol)?,
+            domestic_foreign: 0,
         })
     }
 }
@@ -658,4 +684,47 @@ struct PriceBody {
 struct PriceRow {
     frgn_hldn_qty: String,
     hts_frgn_ehrt: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kis_stock_investor_row_maps_optional_price_fields_and_defaults_when_absent() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let full = StockInvestorRow {
+            stck_bsop_date: "20261109".to_owned(),
+            stck_clpr: "71000".to_owned(),
+            prdy_ctrt: "2.35".to_owned(),
+            prdy_vrss_sign: "5".to_owned(),
+            acml_vol: "15000000".to_owned(),
+            acml_tr_pbmn: "1065000000000".to_owned(),
+            prsn_ntby_qty: "-100".to_owned(),
+            frgn_ntby_qty: "700".to_owned(),
+            orgn_ntby_qty: "60".to_owned(),
+            scrt_ntby_qty: "10".to_owned(),
+            insu_ntby_qty: "11".to_owned(),
+            ivtr_ntby_qty: "12".to_owned(),
+            mrbn_ntby_qty: "13".to_owned(),
+            bank_ntby_qty: "14".to_owned(),
+            fund_ntby_qty: "15".to_owned(),
+            pe_fund_ntby_vol: "16".to_owned(),
+            etc_corp_ntby_vol: "17".to_owned(),
+        };
+        let mapped = full.investor_day(day).unwrap();
+        assert_eq!((mapped.close_won, mapped.change_rate_bp, mapped.volume, mapped.turnover_million_won), (71_000, -235, 15_000_000, 1_065_000));
+        assert_eq!((mapped.individual, mapped.foreign, mapped.institution, mapped.government, mapped.domestic_foreign), (-100, 700, 60, 0, 0));
+
+        let minimal = StockInvestorRow {
+            stck_clpr: String::new(),
+            prdy_ctrt: String::new(),
+            prdy_vrss_sign: String::new(),
+            acml_vol: String::new(),
+            acml_tr_pbmn: String::new(),
+            ..full
+        };
+        let mapped = minimal.investor_day(day).unwrap();
+        assert_eq!((mapped.close_won, mapped.change_rate_bp, mapped.volume, mapped.turnover_million_won), (0, 0, 0, 0));
+    }
 }

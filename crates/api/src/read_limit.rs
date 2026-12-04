@@ -9,7 +9,7 @@ pub const SHARED_READS_PER_SEC: i64 = 30;
 pub const SHARED_READ_BURST: i64 = 150;
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
 const MILLI: i64 = 1000;
-pub const OPERATOR_SYMBOL_READS: [&str; 9] = ["day-summary", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "foreign-holdings"];
+pub const OPERATOR_SYMBOL_READS: [&str; 10] = ["day-summary", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "investor-days", "foreign-holdings"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadClass {
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn operator_paths_are_the_routes_that_can_reach_the_operator_key() {
-        for path in ["/api/bars", "/api/bars/jump", "/api/quotes", "/api/kiwoom-themes", "/api/kiwoom-themes/101", "/api/symbols/005930/trades", "/api/symbols/005930/order-book", "/api/symbols/005930/day-summary", "/api/symbols/005930/fundamentals", "/api/symbols/005930/trades/older", "/api/symbols/005930/program-trades", "/api/symbols/005930/program-series", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/foreign-holdings"] {
+        for path in ["/api/bars", "/api/bars/jump", "/api/quotes", "/api/kiwoom-themes", "/api/kiwoom-themes/101", "/api/symbols/005930/trades", "/api/symbols/005930/order-book", "/api/symbols/005930/day-summary", "/api/symbols/005930/fundamentals", "/api/symbols/005930/trades/older", "/api/symbols/005930/program-trades", "/api/symbols/005930/program-series", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/investor-days", "/api/symbols/005930/foreign-holdings"] {
             assert_eq!(ReadClass::of(path), ReadClass::Operator, "{path}");
         }
         for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/barsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {

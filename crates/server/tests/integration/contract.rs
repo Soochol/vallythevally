@@ -23,6 +23,7 @@ use server::market_overview::*;
 use server::etf::*;
 use server::heatmap_board::{HeatmapBoard, HeatmapBoardMember, HeatmapBoardTheme, HeatmapSource, HeatmapThemeOrder, HeatmapThemeSummary, KiwoomCatalogInfo, KiwoomCatalogState};
 use server::heatmap_flow::{HeatmapFlowPoint, HeatmapFlowSeries};
+use server::investor_days::{InvestorDay, InvestorDayHistory, InvestorUnit};
 use server::kiwoom_themes::{KiwoomLimitMove, KiwoomTheme, KiwoomThemeList, KiwoomThemeMember, KiwoomThemeMembers};
 use server::micro_series::{ForeignBrokerSeriesPage, ForeignBrokerSeriesPoint, MicroSeriesState, ProgramSeriesPage, ProgramSeriesPoint, TapeVelocityPage, TapeVelocityPoint, TickCvdPage, TickCvdPoint, VolumeProfileBin, VolumeProfilePage, WatchMicroPage, WatchMicroRow};
 use server::pattern_run::{PatternAlignment, PatternBar, PatternBarFeature, PatternBarPosition, PatternCandleDirection, PatternComponentScores, PatternMatchItem, PatternReferenceInput, PatternReferenceSummary, PatternSearchStats, PatternSimilarRequest, PatternSimilarResponse, PatternSlope, PatternTrendFrame};
@@ -290,6 +291,9 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<KiwoomUsageMinute>(),
         generated::<KiwoomUsageTr>(),
         generated::<InvestorNetSharesDay>(),
+        generated::<InvestorDay>(),
+        generated::<InvestorDayHistory>(),
+        generated::<InvestorUnit>(),
         generated::<KstDate>(),
         generated::<CrosshairScope>(),
         generated::<Layout>(),
@@ -600,6 +604,10 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<IndexArrangement>(),
         generated::<IndexSeriesStyle>(),
         generated::<IndexIntradayView>(),
+        generated::<InvestorPeriod>(),
+        generated::<InvestorPreset>(),
+        generated::<InvestorView>(),
+        generated::<InvestorViewUnit>(),
     ];
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()

@@ -60,11 +60,14 @@ struct Api {
 
 impl Api {
     async fn boot() -> Api {
+        Self::boot_at(&format!("{}203000", today().yyyymmdd())).await
+    }
+
+    async fn boot_at(clock: &str) -> Api {
         let fake = ScriptedTransport::new();
         fake.set_krx_market(market());
         let tmp = tempfile::tempdir().unwrap();
-        let clock = format!("{}203000", today().yyyymmdd());
-        let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new(&clock))]);
+        let server = Server::spawn_with(&fake, &tmp.path().join("run/server.lock"), tmp.path(), &[("VALLY_CLOCK_START", OsStr::new(clock))]);
         let base = format!("http://{}", server.addr().await);
         Api { server, fake, client: reqwest::Client::new(), base, _tmp: tmp }
     }
@@ -152,9 +155,13 @@ fn chain_through(code: &str, pages: usize) -> Vec<Option<String>> {
     std::iter::once(None).chain((1..pages).map(|n| Some(format!("{code}-{n}")))).collect()
 }
 
-fn pages_to_reach(code: &str, from: KstDate) -> usize {
-    let newest_first: Vec<KstDate> = stock(code).bars.iter().rev().map(|b| b.day).collect();
+fn pages_to_reach_from(code: &str, anchor: KstDate, from: KstDate) -> usize {
+    let newest_first: Vec<KstDate> = stock(code).bars.iter().rev().map(|b| b.day).filter(|d| *d <= anchor).collect();
     newest_first.iter().position(|d| *d <= from).unwrap() / PAGE_ROWS + 1
+}
+
+fn pages_to_reach(code: &str, from: KstDate) -> usize {
+    pages_to_reach_from(code, today(), from)
 }
 
 fn empty_answer(endpoint: &str) -> Value {
@@ -169,15 +176,20 @@ fn invalid_request() -> Value {
 
 #[tokio::test]
 async fn unreadable_dates_on_the_first_page_are_distinct_from_a_normal_empty_range() {
-    let api = Api::boot().await;
+    let mut warn_logs = String::new();
     for endpoint in [FOREIGN, NET_SHARES] {
+        let api = Api::boot().await;
         let original = api.kiwoom_first_page(endpoint, krx::COMMON).await;
         let mut absent = original.clone();
         absent[list(endpoint)].as_array_mut().unwrap().remove(0);
         api.fake.respond_with(api_id(endpoint), 200, absent);
         let (status, normal_empty) = api.history(endpoint, krx::COMMON, today(), today()).await;
         assert_eq!((status, &normal_empty["days"], &normal_empty["skippedDays"]), (200, &json!([]), &json!([])), "{endpoint}: {normal_empty}");
+        assert_eq!(undated_rows(&normal_empty), Vec::<String>::new());
+        drop(api);
+
         for raw in ["", "2026110X"] {
+            let api = Api::boot().await;
             let mut broken = original.clone();
             broken[list(endpoint)][0]["dt"] = json!(raw);
             api.fake.respond_with(api_id(endpoint), 200, broken);
@@ -185,11 +197,12 @@ async fn unreadable_dates_on_the_first_page_are_distinct_from_a_normal_empty_ran
             assert_eq!((status, &body["coverage"], &body["days"], &body["skippedDays"]), (200, &normal_empty["coverage"], &json!([]), &json!([])), "{endpoint}: {body}");
             assert_ne!(body, normal_empty, "{endpoint}: 날짜 오류가 정상 빈 기간으로 숨지 않는다");
             assert_eq!(undated_rows(&body), [raw], "{endpoint}: 날짜를 추측하지 않고 원문을 남긴다");
+            if raw == "2026110X" {
+                warn_logs.push_str(&api.logs().await);
+            }
         }
-        assert_eq!(undated_rows(&normal_empty), Vec::<String>::new());
     }
-    let logs = api.logs().await;
-    assert!(logs.lines().any(|l| l.contains("WARN") && l.contains("2026110X") && l.contains(krx::COMMON)), "{logs}");
+    assert!(warn_logs.lines().any(|l| l.contains("WARN") && l.contains("2026110X") && l.contains(krx::COMMON)), "{warn_logs}");
 }
 
 #[tokio::test]
@@ -320,11 +333,10 @@ async fn repeated_continuation_keys_or_undated_pages_stop_without_looping() {
 
 #[tokio::test]
 async fn an_empty_or_repeated_dated_page_still_ends_the_walk_even_with_a_next_key() {
-    let api = Api::boot().await;
     let newest = newest_first(krx::COMMON);
     for endpoint in [FOREIGN, NET_SHARES] {
         for repeat in [false, true] {
-            api.fake.reset();
+            let api = Api::boot().await;
             let mut page = if repeat { api.kiwoom_first_page(endpoint, krx::COMMON).await } else { empty_answer(endpoint) };
             page["_headers"] = json!({"cont-yn": "Y", "next-key": format!("{}-2", krx::COMMON)});
             api.fake.respond_with_for_key(api_id(endpoint), &format!("{}-1", krx::COMMON), 200, page);
@@ -342,9 +354,10 @@ async fn an_empty_or_repeated_dated_page_still_ends_the_walk_even_with_a_next_ke
 async fn a_range_over_several_pages_comes_back_whole_in_day_order_and_the_walk_stops_at_from() {
     let api = Api::boot().await;
     let (from, to) = (day(2025, 1, 2), day(2026, 6, 30));
-    let pages = pages_to_reach(krx::PRE_1985, from);
-    assert!(pages >= 3, "{pages}페이지: 여러 페이지에 걸친 기간이어야 한다");
-    for endpoint in [FOREIGN, NET_SHARES] {
+    let foreign_pages = pages_to_reach(krx::PRE_1985, from);
+    let investor_pages = pages_to_reach_from(krx::PRE_1985, to, from);
+    assert!(foreign_pages > investor_pages && investor_pages >= 3, "{foreign_pages} > {investor_pages}");
+    for (endpoint, pages) in [(FOREIGN, foreign_pages), (NET_SHARES, investor_pages)] {
         let (status, body) = api.history(endpoint, krx::PRE_1985, from, to).await;
         assert_eq!(status, 200, "{endpoint}: {body}");
         assert_eq!((&body["symbol"], &body["from"], &body["to"]), (&json!(krx::PRE_1985), &json!("2025-01-02"), &json!("2026-06-30")), "{endpoint}");
@@ -355,7 +368,7 @@ async fn a_range_over_several_pages_comes_back_whole_in_day_order_and_the_walk_s
         assert_eq!(api.chain(endpoint), chain_through(krx::PRE_1985, pages), "{endpoint}: from에 닿은 페이지에서 멈춘다");
     }
     let bodies: Vec<Value> = api.fake.calls().into_iter().filter(|c| c.api_id == "ka10059").map(|c| c.body).collect();
-    assert!(bodies.iter().all(|b| b["dt"] == today().yyyymmdd()), "ka10059는 언제나 오늘부터 거꾸로 받는다: {bodies:?}");
+    assert!(bodies.iter().all(|b| b["dt"] == to.yyyymmdd()), "ka10059는 범위 끝(to)부터 거꾸로 받는다: {bodies:?}");
 }
 
 #[tokio::test]
@@ -509,9 +522,83 @@ async fn bad_ranges_and_symbols_are_rejected_before_asking_kiwoom() {
         ("/api/symbols/110020/investor-net-shares?from=2026-11-06&to=2026-01-02", 400, "bad_request"),
         ("/api/symbols/IDX:001/investor-net-shares?from=2026-01-02&to=2026-11-06", 400, "bad_request"),
         ("/api/symbols/999999/foreign-holdings?from=2026-01-02&to=2026-11-06", 404, "unknown_symbol"),
+        ("/api/symbols/110020/investor-days?from=2026-01-02&to=2026-11-06", 400, "bad_request"),
+        ("/api/symbols/110020/investor-days?from=2026-01-02&to=2026-11-06&unit=eok", 400, "bad_request"),
     ] {
         let (got, body) = api.get(path).await;
         assert_eq!((got, &body["error"]["code"]), (status, &json!(code)), "{path}: {body}");
     }
     assert!(api.chain(FOREIGN).is_empty() && api.chain(NET_SHARES).is_empty());
+}
+
+#[tokio::test]
+async fn investor_days_caches_hits_extends_only_missing_past_range_and_shares_cache_with_net_shares() {
+    let api = Api::boot().await;
+    let recent_from = day(2026, 9, 1);
+    let older_from = day(2026, 1, 2);
+
+    let (status, first_amount) = api.get(&format!("/api/symbols/{}/investor-days?from={recent_from}&to={}&unit=amount", krx::PRE_1985, today())).await;
+    assert_eq!((status, &first_amount["unit"], &first_amount["coverage"]["kind"]), (200, &json!("amount"), &json!("whole_range")), "{first_amount}");
+    let after_first = api.chain(NET_SHARES).len();
+    assert!(after_first >= 1);
+    let first_amount_calls: Vec<Value> = api.fake.calls().into_iter().filter(|c| c.api_id == "ka10059").map(|c| c.body).collect();
+    assert!(first_amount_calls.iter().all(|b| b["amt_qty_tp"] == "1" && b["dt"] == today().yyyymmdd()));
+
+    let first_day = first_amount["days"].as_array().unwrap().last().unwrap();
+    let pre_1985 = stock(krx::PRE_1985);
+    let expected_amounts = investors::investor_amounts(&pre_1985);
+    let expected_last = expected_amounts.iter().find(|d| d.day == today()).unwrap();
+    let expected_bar = pre_1985.bars.iter().find(|b| b.day == today()).unwrap();
+    assert_eq!(first_day["closeWon"], json!(expected_bar.close));
+    assert_eq!(first_day["volume"], json!(expected_bar.volume));
+    assert_eq!(first_day["turnoverMillionWon"], json!(expected_bar.traded_million_won));
+    assert_eq!(first_day["individual"], json!(expected_last.net_shares[0]));
+    assert_eq!(first_day["domesticForeign"], json!(expected_last.net_shares[12]));
+
+    let (status, cached_amount) = api.get(&format!("/api/symbols/{}/investor-days?from={recent_from}&to={}&unit=amount", krx::PRE_1985, today())).await;
+    assert_eq!(status, 200);
+    assert_eq!(cached_amount, first_amount);
+    assert_eq!(api.chain(NET_SHARES).len(), after_first);
+
+    let (status, extended_amount) = api.get(&format!("/api/symbols/{}/investor-days?from={older_from}&to={}&unit=amount", krx::PRE_1985, today())).await;
+    assert_eq!((status, &extended_amount["coverage"]["kind"]), (200, &json!("whole_range")), "{extended_amount}");
+    let after_extend = api.chain(NET_SHARES).len();
+    assert!(after_extend > after_first);
+    let extend_calls: Vec<Value> = api.fake.calls().into_iter().filter(|c| c.api_id == "ka10059").skip(after_first).map(|c| c.body).collect();
+    assert!(extend_calls.iter().all(|b| b["amt_qty_tp"] == "1" && b["dt"] == recent_from.add_days(-1).yyyymmdd()), "{extend_calls:?}");
+    let extended_days = extended_amount["days"].as_array().unwrap();
+    assert!(extended_days.len() > first_amount["days"].as_array().unwrap().len());
+    assert_eq!(extended_days.last().unwrap(), first_day);
+
+    let (status, shares_days) = api.get(&format!("/api/symbols/{}/investor-days?from={recent_from}&to={}&unit=shares", krx::PRE_1985, today())).await;
+    assert_eq!((status, &shares_days["unit"]), (200, &json!("shares")));
+    let after_shares = api.chain(NET_SHARES).len();
+    assert!(after_shares > after_extend);
+    assert_ne!(shares_days["days"].as_array().unwrap().last().unwrap()["individual"], first_day["individual"]);
+
+    let (status, legacy) = api.history(NET_SHARES, krx::PRE_1985, recent_from, today()).await;
+    assert_eq!(status, 200);
+    assert_eq!(api.chain(NET_SHARES).len(), after_shares);
+    assert_eq!(legacy["days"].as_array().unwrap(), &expected_days(NET_SHARES, krx::PRE_1985, recent_from, today()));
+    assert!(legacy.get("unit").is_none());
+    let legacy_row = legacy["days"].as_array().unwrap().last().unwrap().as_object().unwrap();
+    assert_eq!(legacy_row.len(), 13);
+    assert!(!legacy_row.contains_key("closeWon") && !legacy_row.contains_key("domesticForeign"));
+}
+
+#[tokio::test]
+async fn investor_days_marks_today_estimated_during_intraday_while_net_shares_keeps_its_contract() {
+    let api = Api::boot_at(&format!("{}100000", today().yyyymmdd())).await;
+    let from = day(2026, 11, 2);
+
+    let (status, days_resp) = api.get(&format!("/api/symbols/{}/investor-days?from={from}&to={}&unit=shares", krx::COMMON, today())).await;
+    assert_eq!(status, 200, "{days_resp}");
+    assert_eq!(days_resp["estimatedDays"], json!([today().to_string()]));
+    let calls_after_days = api.chain(NET_SHARES).len();
+    assert_eq!(calls_after_days, 1);
+
+    let (status, legacy_resp) = api.history(NET_SHARES, krx::COMMON, from, today()).await;
+    assert_eq!(status, 200, "{legacy_resp}");
+    assert_eq!(api.chain(NET_SHARES).len(), calls_after_days);
+    assert!(legacy_resp.get("estimatedDays").is_none(), "{legacy_resp}");
 }

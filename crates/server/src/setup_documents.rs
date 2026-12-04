@@ -318,7 +318,8 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::TapeMatrix
-        | WindowContent::Whale => Ok(()),
+        | WindowContent::Whale
+        | WindowContent::Investors { .. } => Ok(()),
     }
 }
 
@@ -611,6 +612,83 @@ mod tests {
                 view: Some(api::IndexIntradayView { styles: Some(styles), ..Default::default() }),
             };
             assert_eq!(as_http(&check_layout("L1", &make_layout(content)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_width}");
+        }
+    }
+
+    #[test]
+    fn investors_view_round_trips_and_omits_defaults() {
+        let make_layout = |content: WindowContent| LayoutInput {
+            id: "L1".into(),
+            name: "기본".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: None,
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("inv1".to_string()).unwrap(),
+                    link: Some(api::LinkColor::A),
+                    content,
+                },
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+
+        for unit in [api::InvestorViewUnit::Eok, api::InvestorViewUnit::Million, api::InvestorViewUnit::Shares] {
+            for preset in [api::InvestorPreset::Auto, api::InvestorPreset::Summary, api::InvestorPreset::Major, api::InvestorPreset::All] {
+                for period in [api::InvestorPeriod::D5, api::InvestorPeriod::D20, api::InvestorPeriod::D60] {
+                    let view = api::InvestorView { unit, preset, period };
+                    assert!(check_layout("L1", &make_layout(WindowContent::Investors { view: Some(view) })).is_ok());
+                }
+            }
+        }
+
+        let default_win: api::LayoutWindow = serde_json::from_str(r#"{"id":"inv1","link":"a","kind":"investors","view":{"unit":"eok","preset":"auto","period":"d20"}}"#).unwrap();
+        assert_eq!(default_win.content, WindowContent::Investors { view: None });
+        assert_eq!(serde_json::to_value(&default_win).unwrap(), serde_json::json!({"id": "inv1", "link": "a", "kind": "investors"}));
+
+        let custom_win: api::LayoutWindow = serde_json::from_value(serde_json::json!({
+            "id": "inv1", "link": null, "kind": "investors",
+            "view": {"unit": "shares", "preset": "major", "period": "d60"}
+        })).unwrap();
+        assert_eq!(
+            custom_win.content,
+            WindowContent::Investors {
+                view: Some(api::InvestorView {
+                    unit: api::InvestorViewUnit::Shares,
+                    preset: api::InvestorPreset::Major,
+                    period: api::InvestorPeriod::D60,
+                }),
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(&custom_win).unwrap(),
+            serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": {"unit": "shares", "preset": "major", "period": "d60"}})
+        );
+
+        let explicit_default = api::LayoutWindow {
+            id: api::WindowId::try_from("inv1".to_string()).unwrap(),
+            link: None,
+            content: WindowContent::Investors { view: Some(api::InvestorView::DEFAULT) },
+        };
+        assert_eq!(serde_json::to_value(&explicit_default).unwrap(), serde_json::json!({"id": "inv1", "link": null, "kind": "investors"}));
+
+        for bad in [
+            serde_json::json!({"unit": "won", "preset": "auto", "period": "d20"}),
+            serde_json::json!({"unit": "eok", "preset": "wide", "period": "d20"}),
+            serde_json::json!({"unit": "eok", "preset": "auto", "period": "d10"}),
+            serde_json::json!({"unit": "eok"}),
+            serde_json::json!({}),
+        ] {
+            let win = serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": bad});
+            assert!(serde_json::from_value::<api::LayoutWindow>(win).is_err());
         }
     }
 }

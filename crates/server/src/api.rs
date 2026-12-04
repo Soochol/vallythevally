@@ -2848,6 +2848,77 @@ pub(crate) fn deserialize_index_intraday_view<'de, D: serde::Deserializer<'de>>(
     Ok(Option::<IndexIntradayView>::deserialize(deserializer)?.and_then(IndexIntradayView::normalized))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum InvestorViewUnit {
+    #[default]
+    Eok,
+    Million,
+    Shares,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum InvestorPreset {
+    #[default]
+    Auto,
+    Summary,
+    Major,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum InvestorPeriod {
+    D5,
+    #[default]
+    D20,
+    D60,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvestorView {
+    pub unit: InvestorViewUnit,
+    pub preset: InvestorPreset,
+    pub period: InvestorPeriod,
+}
+
+impl InvestorView {
+    pub const DEFAULT: Self = Self {
+        unit: InvestorViewUnit::Eok,
+        preset: InvestorPreset::Auto,
+        period: InvestorPeriod::D20,
+    };
+
+    pub const fn is_default(self) -> bool {
+        matches!(
+            self,
+            Self {
+                unit: InvestorViewUnit::Eok,
+                preset: InvestorPreset::Auto,
+                period: InvestorPeriod::D20,
+            }
+        )
+    }
+
+    pub const fn normalized(self) -> Option<Self> {
+        if self.is_default() { None } else { Some(self) }
+    }
+}
+
+fn is_default_investor_view(view: &Option<InvestorView>) -> bool {
+    view.is_none_or(InvestorView::is_default)
+}
+
+fn deserialize_investor_view<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<InvestorView>, D::Error> {
+    Ok(Option::<InvestorView>::deserialize(deserializer)?.and_then(InvestorView::normalized))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[ts(export)]
@@ -2936,6 +3007,11 @@ pub enum WindowContent {
         #[serde(default, deserialize_with = "deserialize_index_intraday_view", skip_serializing_if = "is_default_index_intraday_view")]
         #[ts(optional)]
         view: Option<IndexIntradayView>,
+    },
+    Investors {
+        #[serde(default, deserialize_with = "deserialize_investor_view", skip_serializing_if = "is_default_investor_view")]
+        #[ts(optional)]
+        view: Option<InvestorView>,
     },
 }
 
