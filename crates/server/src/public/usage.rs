@@ -16,6 +16,7 @@ pub enum Bundle {
     MarketOverview,
     ScreenerRun,
     ScreenerLive,
+    PatternSimilar,
     Board,
     Flow,
     Shared,
@@ -35,6 +36,8 @@ impl Bundle {
             Bundle::ScreenerRun
         } else if path == "/api/screener/live" {
             Bundle::ScreenerLive
+        } else if path == "/api/patterns/similar" {
+            Bundle::PatternSimilar
         } else if path == "/api/heatmap/board" {
             Bundle::Board
         } else if path == "/api/heatmap/flow" {
@@ -295,6 +298,7 @@ mod tests {
         }
         assert_eq!((Bundle::of_path("/api/heatmap/board"), Bundle::of_path("/api/heatmap/flow")), (Bundle::Board, Bundle::Flow));
         assert_eq!((Bundle::of_path("/api/screener/run"), Bundle::of_path("/api/screener/live")), (Bundle::ScreenerRun, Bundle::ScreenerLive));
+        assert_eq!(Bundle::of_path("/api/patterns/similar"), Bundle::PatternSimilar);
         assert_eq!(Bundle::of_path("/api/layoutsx"), Bundle::Shared);
     }
 

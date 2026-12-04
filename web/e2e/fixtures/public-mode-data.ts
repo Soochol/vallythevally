@@ -20,7 +20,7 @@ const refusal = (status: number, code: ApiError["error"]["code"], message: strin
 
 const failure = (status: number, code: string, message: string): FixtureReply => ({ status, body: { code, message } });
 const DOCUMENT_PATH = /^\/v1\/documents\/([a-z_]+)(?:\/([^/]+))?$/;
-const DOCUMENT_KINDS: readonly string[] = ["watchlists", "screens", "layouts", "drawings", "settings", "heatmap_themes", "accumulate_rules"] satisfies DocumentKind[];
+const DOCUMENT_KINDS: readonly string[] = ["watchlists", "screens", "layouts", "drawings", "settings", "heatmap_themes", "accumulate_rules", "similar_patterns"] satisfies DocumentKind[];
 
 export class PublicDocuments {
   private readonly stored = new Map<string, StoredDocument>();
@@ -30,6 +30,10 @@ export class PublicDocuments {
   read(kind: DocumentKind, id: string): StoredDocument | undefined {
     this.seedFromFixtures(kind, id);
     return this.stored.get(`${kind}/${id}`);
+  }
+
+  ids(kind: DocumentKind): string[] {
+    return [...this.stored.values()].filter((document) => document.kind === kind && !document.deleted).map((document) => document.id);
   }
 
   body(kind: DocumentKind, id: string): unknown {

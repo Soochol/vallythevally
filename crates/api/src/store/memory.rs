@@ -1,4 +1,4 @@
-use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -362,6 +362,13 @@ impl MemoryStore {
         };
         let old_size = current.map_or(0, |record| record.row.size);
         let is_new = current.is_none();
+        let becomes_live = !row.deleted && current.is_none_or(|record| record.row.deleted);
+        if let Some(cap) = kind.max_live_documents().filter(|_| becomes_live) {
+            let live = tables.documents.iter().filter(|((owner, owner_kind, _), record)| *owner == account && *owner_kind == kind && !record.row.deleted).count();
+            if live >= cap {
+                return DocumentOutcome::Invalid(KIND_FULL);
+            }
+        }
         let Some(owner) = tables.accounts.get_mut(&account) else { return DocumentOutcome::NotFound };
         let bytes = owner.document_bytes - old_size + row.size;
         let count = owner.document_count + usize::from(is_new);
