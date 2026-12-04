@@ -688,3 +688,37 @@ test("결과 목록을 아래로 스크롤해도 개수 줄과 결과 내 검색
   await expect(search).toBeVisible();
   expect((await search.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
 });
+
+test("사본 모드에서는 갱신·취소 단추와 전체 다시 받기 대신 수집기 데몬 상태를 보인다", async ({ scenario, screener, page }) => {
+  const base: ScreenerStatus = { ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-06" };
+  scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+  screener.showStatus({ ...base, writer: { state: "updating", at: 1_762_420_000 } });
+
+  await page.goto("/");
+  await openScreener(page);
+
+  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "updating");
+  await expect(updateBand(page)).toContainText("수집기 데몬 업데이트 중");
+  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
+
+  screener.showStatus({ ...base, writer: { state: "stale", at: 1_762_420_000 } });
+  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "stale");
+  await expect(updateBand(page)).toContainText("수집기 자료가 최신이 아닙니다");
+  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
+
+  screener.showStatus({ ...base, writer: { state: "not_running", at: 1_762_420_000 } });
+  await page.reload();
+  await openScreener(page);
+  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "not_running");
+  await expect(updateBand(page)).toContainText("수집기 데몬이 응답하지 않습니다");
+  await expect(updateBand(page).getByRole("button")).toHaveCount(0);
+
+  screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
+  await page.reload();
+  await openScreener(page);
+  await expect(updateBand(page)).toHaveAttribute("data-writer-state", "ready");
+  await expect(updateBand(page)).toContainText("수집기 최신");
+  await panel(page).getByRole("button", { name: "스크리너 메뉴" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /전체 다시 받기/ })).toHaveCount(0);
+});
