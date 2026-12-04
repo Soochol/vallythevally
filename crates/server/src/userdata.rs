@@ -238,6 +238,19 @@ struct StoredIndexIntradayWindow {
     view: Option<crate::api::IndexIntradayView>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredTapeMatrixWindow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    symbols: Option<Vec<SymbolCode>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cols: Option<crate::api::TapeMatrixCols>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    depth: Option<crate::api::TapeMatrixDepth>,
+    #[serde(default, deserialize_with = "crate::api::deserialize_tape_matrix_show", skip_serializing_if = "crate::api::is_default_tape_matrix_show")]
+    show: Option<crate::api::TapeMatrixShow>,
+}
+
 fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
     let id = WindowId::try_from(r.get::<String, _>("id")).map_err(|e| corrupt("창 id", e))?;
     let link: Option<String> = r.get("link");
@@ -306,6 +319,13 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
                 .and_then(InvestorView::normalized);
             WindowContent::Investors { view }
         }
+        "tape_matrix" => match r.get::<Option<String>, _>("tape_matrix") {
+            Some(raw) => {
+                let stored: StoredTapeMatrixWindow = serde_json::from_str(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?;
+                WindowContent::TapeMatrix { symbols: stored.symbols, cols: stored.cols, depth: stored.depth, show: stored.show }
+            }
+            None => WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None },
+        },
         "trades" | "book" | "program" | "premarket" => {
             let symbol: Option<String> = r.get("symbol");
             serde_json::from_value(serde_json::json!({ "kind": kind, "symbol": symbol })).map_err(|e| corrupt("창 종류", e))?
@@ -377,6 +397,7 @@ struct WindowRowColumns {
     watch_view: Option<String>,
     index_intraday: Option<String>,
     investor_view: Option<String>,
+    tape_matrix: Option<String>,
 }
 
 impl WindowRowColumns {
@@ -447,6 +468,25 @@ impl WindowRowColumns {
                     .map(|v| serde_json::to_string(&v).expect("InvestorView는 언제나 직렬화된다")),
                 ..Self::default()
             },
+            WindowContent::TapeMatrix { symbols, cols, depth, show } => {
+                let normalized_show = show.and_then(crate::api::TapeMatrixShow::normalized);
+                Self {
+                    tape_matrix: if symbols.is_none() && cols.is_none() && depth.is_none() && normalized_show.is_none() {
+                        None
+                    } else {
+                        Some(
+                            serde_json::to_string(&StoredTapeMatrixWindow {
+                                symbols: symbols.clone(),
+                                cols: *cols,
+                                depth: *depth,
+                                show: normalized_show,
+                            })
+                            .expect("StoredTapeMatrixWindow는 언제나 직렬화된다"),
+                        )
+                    },
+                    ..Self::default()
+                }
+            }
             WindowContent::Trades { symbol }
             | WindowContent::Book { symbol }
             | WindowContent::Program { symbol }
@@ -457,7 +497,6 @@ impl WindowRowColumns {
             WindowContent::Indicators
             | WindowContent::Scanner
             | WindowContent::Themes
-            | WindowContent::TapeMatrix
             | WindowContent::Whale => Self::default(),
         }
     }
@@ -493,7 +532,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
     for (position, w) in input.windows.iter().enumerate() {
         let cols = WindowRowColumns::from_content(&w.content);
         sqlx::query(
-            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen, ranking, broker_view, broker_cards, similar, watch_view, index_intraday, investor_view, tape_matrix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.id)
         .bind(w.id.as_str())
@@ -513,6 +552,7 @@ pub(crate) async fn store_layout(tx: &mut SqliteConnection, input: &LayoutInput,
         .bind(cols.watch_view)
         .bind(cols.index_intraday)
         .bind(cols.investor_view)
+        .bind(cols.tape_matrix)
         .execute(&mut *tx)
         .await?;
     }
@@ -1260,7 +1300,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
+                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)
@@ -1971,6 +2011,76 @@ mod tests {
             sqlx::query("UPDATE layout_windows SET investor_view = ? WHERE layout_id = 'L9' AND id = 'inv-none'").bind(corrupt_json).execute(&mut *tx).await.unwrap();
             tx.commit().await.unwrap();
             assert!(matches!(get_layout(&db, "L9").await, Err(StoreError::Db(_))), "{corrupt_json}");
+        }
+    }
+
+    #[tokio::test]
+    async fn tape_matrix_window_settings_roundtrip_and_default_show_is_omitted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        {
+            let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+            sqlx::migrate!("./migrations").run_to(42, &pool).await.unwrap();
+            sqlx::query("INSERT INTO layouts (id, name, sync, position, updated_at, revision) VALUES ('L-tm', '호가그리드', '{}', 1, 50, 1)").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, symbol, venue, period, chart_settings) VALUES ('L-tm', 'c', 0, 'chart', '005930', 'krx', 'D', '{}')").execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind) VALUES ('L-tm', 'tm-legacy', 1, 'tape_matrix')").execute(&pool).await.unwrap();
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        assert_eq!(
+            get_layout(&db, "L-tm").await.unwrap().windows[1].content,
+            WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None }
+        );
+        let custom_show = crate::api::TapeMatrixShow { rate: false, bars: true, totals: false, vi: true, skip: true };
+        let windows = vec![
+            chart("c", "005930", Some(Venue::Krx)),
+            LayoutWindow {
+                id: window_id("tm-none"),
+                link: None,
+                content: WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None },
+            },
+            LayoutWindow {
+                id: window_id("tm-default-show"),
+                link: None,
+                content: WindowContent::TapeMatrix {
+                    symbols: None,
+                    cols: None,
+                    depth: None,
+                    show: Some(crate::api::TapeMatrixShow::DEFAULT),
+                },
+            },
+            LayoutWindow {
+                id: window_id("tm-empty"),
+                link: None,
+                content: WindowContent::TapeMatrix { symbols: Some(vec![]), cols: None, depth: None, show: None },
+            },
+            LayoutWindow {
+                id: window_id("tm-custom"),
+                link: Some(LinkColor::A),
+                content: WindowContent::TapeMatrix {
+                    symbols: Some(vec![SymbolCode("005930".into()), SymbolCode("000660".into())]),
+                    cols: Some(crate::api::TapeMatrixCols::Three),
+                    depth: Some(crate::api::TapeMatrixDepth::Ten),
+                    show: Some(custom_show),
+                },
+            },
+        ];
+        let layout = layout_at("L-tm", "호가그리드", windows.clone(), 2);
+        assert!(crate::setup_documents::check_layout("L-tm", &layout).is_ok());
+        put_layout(&db, &layout, UnixSeconds(100)).await.unwrap();
+
+        let mut expected = windows;
+        expected[2].content = WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None };
+        assert_eq!(get_layout(&db, "L-tm").await.unwrap().windows, expected);
+
+        let stored_none: Option<String> = sqlx::query_scalar("SELECT tape_matrix FROM layout_windows WHERE layout_id = 'L-tm' AND id = 'tm-none'").fetch_one(db.read()).await.unwrap();
+        let stored_default: Option<String> = sqlx::query_scalar("SELECT tape_matrix FROM layout_windows WHERE layout_id = 'L-tm' AND id = 'tm-default-show'").fetch_one(db.read()).await.unwrap();
+        assert_eq!((stored_none, stored_default), (None, None));
+
+        {
+            let mut tx = db.begin_write().await.unwrap();
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-tm', 'bad1', 90, 'trades', '{}')").execute(&mut *tx).await.is_err());
+            assert!(sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, tape_matrix) VALUES ('L-tm', 'bad2', 91, 'tape_matrix', 'not-json')").execute(&mut *tx).await.is_err());
         }
     }
 }
