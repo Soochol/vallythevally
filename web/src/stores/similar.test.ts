@@ -131,6 +131,24 @@ describe("similar store", () => {
     expect(useSimilarStore.getState().windows[win]!.history).toHaveLength(1);
   });
 
+  it("shows how long to wait when the search is rate limited, and the server text otherwise", async () => {
+    const spy = vi.spyOn(api, "searchSimilarPatterns");
+    const retryAt = Math.floor(Date.now() / 1000) + 30;
+    spy.mockRejectedValueOnce(new ApiRequestError("internal", "서버 문구", { reason: "rate_limited", retryAt }));
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    const limited = useSimilarStore.getState().windows[win]!;
+    expect(limited.status).toBe("error");
+    expect(limited.error).toMatch(/^유사 패턴 검색이 너무 잦습니다\. (29|30)초 뒤 다시 검색하세요$/);
+
+    spy.mockRejectedValueOnce(new ApiRequestError("internal", "서버 문구", { reason: "rate_limited" }));
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    expect(useSimilarStore.getState().windows[win]!.error).toBe("유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요");
+
+    spy.mockRejectedValueOnce(new ApiRequestError("not_found", "종목이 없습니다"));
+    await useSimilarStore.getState().searchByBars(win, { code: "005930", start: "2026-10-01", end: "2026-10-05" });
+    expect(useSimilarStore.getState().windows[win]!.error).toBe("종목이 없습니다");
+  });
+
   it("transitions nav from case to free with resume when chart changes", async () => {
     vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce(
       makeResponse("005930", "2026-10-05", [makeMatch("000660", "SK하이닉스", "2024-07-31", 86)]),

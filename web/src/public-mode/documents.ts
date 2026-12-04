@@ -6,6 +6,8 @@ import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
+import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
@@ -20,6 +22,8 @@ const SINGLETON_ID = "main";
 const DEFAULT_WATCHLIST_ID = "01900000-0000-7000-8000-000000000002";
 const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
+const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
+const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
 
 interface Singleton {
   kind: DocumentKind;
@@ -141,6 +145,14 @@ export class DocumentAdapter {
       if (method === "GET") return (init) => this.getLayout(layoutId, init);
       if (method === "PUT") return (init) => this.putLayout(layoutId, init);
       if (method === "DELETE") return (init) => this.deleteLayout(layoutId, init);
+      return null;
+    }
+    if (url.pathname === SIMILAR_PATTERNS_PATH && method === "GET") return (init) => this.listSimilarPatterns(init);
+    const patternId = idAfter(url.pathname, `${SIMILAR_PATTERNS_PATH}/`);
+    if (patternId !== null) {
+      if (method === "GET") return (init) => this.getSimilarPattern(patternId, init);
+      if (method === "PUT") return (init) => this.putSimilarPattern(patternId, init);
+      if (method === "DELETE") return (init) => this.deleteSimilarPattern(patternId, init);
       return null;
     }
     const drawingId = idAfter(url.pathname, "/api/drawings/");
@@ -297,6 +309,34 @@ export class DocumentAdapter {
     return this.noContent();
   }
 
+  private async listSimilarPatterns(options: SendOptions): Promise<Response> {
+    const res = await this.call("GET", `${DOCUMENTS_PATH}/similar_patterns`, undefined, options);
+    if (!res.ok) throw refusalOf(await readFailure(res));
+    const documents = (await res.json()) as StoredDocument[];
+    for (const document of documents) this.remember(document);
+    const summaries = documents.flatMap((document) => patternSummary(document) ?? []);
+    summaries.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+    return this.ok(summaries);
+  }
+
+  private async getSimilarPattern(id: string, options: SendOptions): Promise<Response> {
+    const document = await this.readDocument("similar_patterns", id, options);
+    if (document === null || !isRecord(document.body)) return legacyFailure(404, "not_found", noSuchPattern(id));
+    return this.ok({ ...document.body, updatedAt: secondsOf(document) });
+  }
+
+  private async putSimilarPattern(id: string, init: RequestInit): Promise<Response> {
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const document = await this.writeDocument("similar_patterns", id, body, init);
+    return this.ok({ ...body, updatedAt: secondsOf(document) });
+  }
+
+  private async deleteSimilarPattern(id: string, options: SendOptions): Promise<Response> {
+    const removal = await this.removeDocument("similar_patterns", id, options);
+    if (removal === "conflict") return legacyFailure(409, "conflict", "다른 곳에서 먼저 바뀌어 지우지 못했습니다");
+    return this.noContent();
+  }
+
   private async drawingSnapshot(symbol: string, options: SendOptions, refresh = false): Promise<DrawingSnapshot> {
     const known = this.drawings.get(symbol);
     if (known && !refresh) return known;
@@ -378,6 +418,32 @@ function idAfter(pathname: string, prefix: string): string | null {
   if (!pathname.startsWith(prefix) || pathname.length === prefix.length) return null;
   const id = decodeURIComponent(pathname.slice(prefix.length));
   return id.includes("/") ? null : id;
+}
+
+function patternSummary(document: StoredDocument): SimilarPatternSummary | null {
+  if (!isRecord(document.body)) return null;
+  const body = document.body as unknown as SimilarPatternInput;
+  const { ref } = body;
+  return {
+    id: document.id,
+    name: body.name,
+    memo: body.memo,
+    tags: body.tags,
+    code: ref.code,
+    stockName: ref.name,
+    start: ref.start,
+    end: ref.end,
+    barCount: ref.barCount,
+    frame: ref.frame,
+    bars: ref.bars,
+    coreStartIndex: ref.coreStartIndex,
+    filters: body.filters,
+    bookmarkCount: body.bookmarks.length,
+    snapshotCount: body.snapshot.length,
+    savedLastDay: body.savedLastDay,
+    revision: body.revision,
+    updatedAt: secondsOf(document),
+  };
 }
 
 function layoutName(body: unknown): string {

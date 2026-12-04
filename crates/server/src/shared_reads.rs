@@ -78,6 +78,25 @@ pub fn invalid(message: impl Into<String>) -> ApiFailure {
 
 pub use crate::screener::store::Store as ScreenerStore;
 
+pub async fn search_similar_patterns(pattern: &crate::pattern_run::PatternService, screener: &std::sync::Arc<crate::screener::Screener>, account_key: &str, body: axum::body::Body) -> Result<axum::Json<crate::pattern_run::PatternSimilarResponse>, ApiFailure> {
+    let request: crate::pattern_run::PatternSimilarRequest = crate::user_routes::read_json(body, crate::pattern_run::BODY_LIMIT, "유사 패턴 검색 본문").await?;
+    let owner = format!("account:{account_key}");
+    let generation_source = screener.clone();
+    let edition_source = screener.clone();
+    let response = pattern
+        .search_with(
+            request,
+            &owner,
+            move || generation_source.generation_hint(),
+            move || {
+                let screener = edition_source.clone();
+                async move { screener.current_edition().await }
+            },
+        )
+        .await?;
+    Ok(axum::Json(response))
+}
+
 pub struct NoBroker;
 
 fn no_broker_failure() -> crate::market_source::SourceError {

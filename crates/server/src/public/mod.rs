@@ -175,7 +175,7 @@ impl PublicListener {
             .merge(crate::fresh_walls::routes())
             .merge(screener)
             .merge(crate::backtest_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
-            .merge(crate::pattern_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
+            .merge(crate::pattern_run::routes().route_layer(axum::Extension(crate::http::PublicRoute)).route_layer(from_fn_with_state(runtime.clone(), shared_guard::pattern_similar)))
             .merge(crate::script_assist::routes().route_layer(axum::Extension(crate::http::PublicRoute)))
             .merge(crate::collector::routes())
             .merge(extra)
