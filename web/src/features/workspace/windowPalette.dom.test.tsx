@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { listGroups } from "../../layout/dock/tree";
+import { DEFAULT_LAYOUT, fittedDock, useLayoutStore } from "../../stores/layout";
+import { AddWindowMenu } from "./AddWindowMenu";
+
+beforeEach(() => {
+  if (!HTMLElement.prototype.showPopover) {
+    HTMLElement.prototype.showPopover = function () {
+      this.setAttribute("data-popover-open", "");
+    };
+  }
+  if (!HTMLElement.prototype.hidePopover) {
+    HTMLElement.prototype.hidePopover = function () {
+      this.removeAttribute("data-popover-open");
+    };
+  }
+  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), revision: 0, steps: [], canvasArea: null, lastUsedLink: null });
+});
+
+afterEach(cleanup);
+
+describe("AddWindowMenu 묶음 + 팔레트", () => {
+  test("targetGroup 트리거는 같은 2열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
+    const initialDock = fittedDock(useLayoutStore.getState().layout);
+    const firstGroup = listGroups(initialDock.root)[0];
+    expect(firstGroup).toBeDefined();
+    if (!firstGroup) return;
+
+    render(<AddWindowMenu targetGroup={firstGroup.id} />);
+    const trigger = screen.getByRole("button", { name: "이 묶음에 창 더하기" });
+    expect(trigger.className).toContain("dock-add");
+
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+    expect(menu.className).toContain("window-palette");
+    expect(within(menu).getByText("묶음 1에 탭으로 더하기")).toBeTruthy();
+
+    for (const label of ["차트·분석", "호가·체결", "수급", "종목 찾기"]) {
+      expect(within(menu).getByRole("group", { name: label })).toBeTruthy();
+    }
+
+    const filter = within(menu).getByRole("textbox", { name: "창 종류 찾기" });
+    expect(document.activeElement).toBe(filter);
+
+    fireEvent.change(filter, { target: { value: "ㅊㄱ" } });
+    const trades = within(menu).getByRole("menuitem", { name: /^체결/ });
+    fireEvent.click(trades, { shiftKey: true });
+
+    expect(screen.getByRole("menu", { name: "창 더하기" })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: /^체결/ }).textContent).toContain("1개 열림");
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^체결/ }), { shiftKey: false });
+    expect(screen.queryByRole("menu", { name: "창 더하기" })).toBeNull();
+
+    const updatedDock = fittedDock(useLayoutStore.getState().layout);
+    const updatedGroup = listGroups(updatedDock.root).find((group) => group.id === firstGroup.id);
+    const addedTrades = useLayoutStore.getState().layout.windows.filter((window) => window.kind === "trades");
+    expect(addedTrades).toHaveLength(2);
+    for (const window of addedTrades) {
+      expect(updatedGroup?.tabs).toContain(window.id);
+    }
+  });
+});
