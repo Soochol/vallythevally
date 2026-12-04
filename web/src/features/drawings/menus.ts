@@ -27,6 +27,7 @@ import type { MenuItem } from "../menu/Menu";
 import { formatShortDay } from "../replay-core/replayModel";
 import { canCopyImage, saveSnapshot } from "../snapshot/saveSnapshot";
 import { secondOfDay } from "../trades/tape";
+import { symbolMembershipHint } from "../watch/WatchGroupPickerMenu";
 
 export interface TickReplayMenuContext {
   readonly days: ReadonlySet<string>;
@@ -114,12 +115,38 @@ function jumpItems(surface: DrawingSurface): MenuItem[] {
   return anchor ? [{ kind: "action", label: anchor.label, icon: glyph("M4 12h13M12 6l6 6-6 6M21 5v14"), hint: shortcutOf(keys, "jump"), onSelect: () => void jumpToBar(surface.cellId) }] : [];
 }
 
-function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickReplayMenuContext | null): MenuItem[] {
+function chartItems(
+  surface: DrawingSurface,
+  at: ScreenPoint,
+  tickReplay: TickReplayMenuContext | null,
+  onOpenWatchPicker?: () => void,
+): MenuItem[] {
   const view = surface.host.view(); const point = surface.pointAt(at);
   if (!view || !point) return [];
   const keys = currentActionKeys();
   const toast = useSelectionStore.getState().showToast;
-  const watchlist = activeWatchlist(useWatchlistStore.getState().lists, useUiStore.getState().prefs.activeWatchlistId);
+  const lists = useWatchlistStore.getState().lists;
+  const watchlist = activeWatchlist(lists, useUiStore.getState().prefs.activeWatchlistId);
+  const openGroupPicker = watchlist.groups.length > 1 && onOpenWatchPicker !== undefined;
+  const watchAction: MenuItem = openGroupPicker
+    ? {
+      kind: "action",
+      label: "관심종목에 넣기",
+      icon: createElement(PlusIcon),
+      hint: symbolMembershipHint(lists, watchlist.id, view.symbol),
+      keepOpen: true,
+      onSelect: onOpenWatchPicker,
+    }
+    : {
+      kind: "action",
+      label: "관심종목에 넣기",
+      icon: createElement(PlusIcon),
+      disabled: watchlist.symbols.includes(view.symbol),
+      onSelect: () => {
+        useWatchlistStore.getState().add(watchlist.id, view.symbol);
+        toast(`${watchlist.name}에 넣었습니다`);
+      },
+    };
   const barTime = surface.barTimeAt(at);
   const dateActions = [
     ...pastViewItems(surface, view.period, barTime),
@@ -129,7 +156,7 @@ function chartItems(surface: DrawingSurface, at: ScreenPoint, tickReplay: TickRe
     { kind: "heading", label: [point.target.format(point.price), ...(point.t === null ? [] : [formatBarTime(point.t, view.period)])].join(" · ") },
     ...(dateActions.length > 0 ? [...dateActions, { kind: "separator" as const }] : []),
     { kind: "action", label: point.target.key === "price" ? "이 가격에 수평선" : "이 값에 수평선", icon: glyph(DRAWING_ICONS.hline), hint: shortcutPreferringAlt(keys, toolActionId("hline")), onSelect: () => surface.placeHorizontalLine(at) },
-    { kind: "action", label: "관심종목에 넣기", icon: createElement(PlusIcon), disabled: watchlist.symbols.includes(view.symbol), onSelect: () => { useWatchlistStore.getState().add(watchlist.id, view.symbol); toast(`${watchlist.name}에 넣었습니다`); } },
+    watchAction,
     { kind: "action", label: "축 자동 맞춤", icon: createElement(ExpandIcon, { size: 14 }), onSelect: () => surface.fitPriceScale(at) },
     ...jumpItems(surface),
     { kind: "separator" },
@@ -146,6 +173,7 @@ export function drawingMenu(
   more = false,
   toggleMore: () => void = () => {},
   tickReplay: TickReplayMenuContext | null = null,
+  onOpenWatchPicker?: () => void,
 ): MenuItem[] {
   const session = useDrawingSession.getState(); const prefs = useUiStore.getState().prefs.drawing;
   const selected = surface.selected();
@@ -157,7 +185,7 @@ export function drawingMenu(
     const removable = here.filter((d) => !d.locked && !prefs.lockAll);
     const periodLabel = view ? `${PERIOD_LABEL[view.period]}봉` : "이 주기";
     return [
-      ...(at ? chartItems(surface, at, tickReplay) : []),
+      ...(at ? chartItems(surface, at, tickReplay, onOpenWatchPicker) : []),
       { kind: "heading", label: here.length === all.length ? `드로잉 ${here.length}개` : `드로잉 ${here.length}개 · 모든 봉 주기 ${all.length}개` },
       ...(session.clip ? [action("붙여넣기", () => surface.paste())] : []),
       { kind: "check", label: "모든 드로잉 숨기기", checked: prefs.hideAll, onSelect: () => useUiStore.getState().setDrawingPrefs({ hideAll: !useUiStore.getState().prefs.drawing.hideAll }) },

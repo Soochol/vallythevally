@@ -161,3 +161,49 @@ test("넣을 곳 알약은 그룹이 1개면 목록 이름을 보이고 2개 이
   });
   expect(screen.getByRole("button", { name: "넣을 곳: 반도체" })).toBeTruthy();
 });
+
+test("다른 목록에 복사·옮기기는 대상 목록에 그룹이 2개 이상이면 그룹 선택 하위 메뉴를 연다", async () => {
+  useWatchlistStore.getState().load(
+    [
+      {
+        id: "L1",
+        name: "기본",
+        symbols: ["005930"],
+        groups: [{ id: "g1", name: "기본", symbols: ["005930"] }],
+      },
+      {
+        id: "L2",
+        name: "목표",
+        symbols: ["000660"],
+        groups: [
+          { id: "t1", name: "선도", symbols: ["000660"] },
+          { id: "t2", name: "관찰", symbols: [] },
+        ],
+      },
+    ],
+    10,
+  );
+  useUiStore.setState((s) => ({
+    ...s,
+    prefs: { ...DEFAULT_UI_PREFS, activeWatchlistId: "L1", collapsedWatchGroups: [] },
+  }));
+  renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
+
+  const row = document.querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!;
+  fireEvent.contextMenu(row);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "다른 목록에 복사" }));
+
+  const transferMenu = await screen.findByRole("menu", { name: /다른 목록으로$/ });
+  const copyTargets = Array.from(transferMenu.querySelectorAll('[role="menuitem"]'));
+  fireEvent.click(copyTargets[1]!);
+
+  const groupMenu = await screen.findByRole("menu", { name: /목표 그룹 선택$/ });
+  expect(groupMenu.textContent).toContain("목표 · 복사할 그룹");
+  fireEvent.click(screen.getByRole("menuitem", { name: /^관찰/ }));
+
+  const target = useWatchlistStore.getState().lists.find((l) => l.id === "L2")!;
+  expect(target.groups).toEqual([
+    { id: "t1", name: "선도", symbols: ["000660"] },
+    { id: "t2", name: "관찰", symbols: ["005930"] },
+  ]);
+});

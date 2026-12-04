@@ -395,6 +395,10 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
   const info = useSymbolInfo(code).data;
   const lists = useWatchlistStore((s) => s.lists);
   const others = lists.filter((l) => l.id !== list.id);
+  const [transferTarget, setTransferTarget] = useState<{ listId: string; how: Transfer } | null>(null);
+  useEffect(() => {
+    if (menu.kind !== "transfer") setTransferTarget(null);
+  }, [menu.kind]);
 
   if (menu.kind === "addGroup") {
     const canGoBack = list.symbols.includes(code);
@@ -456,15 +460,27 @@ export function WatchRowMenu({ list, menu, variant, sender, selection, root, foc
     ];
   };
 
+  const transferDest = menu.kind === "transfer" && transferTarget !== null
+    ? others.find((l) => l.id === transferTarget.listId) ?? null
+    : null;
+
   return (
     <Menu
-      key={menu.kind}
-      label={`${name} ${MENU_LABEL[menu.kind]}`}
+      key={transferDest ? `transfer-${transferDest.id}-${transferTarget!.how}` : menu.kind}
+      label={transferDest ? `${name} ${transferDest.name} 그룹 선택` : `${name} ${MENU_LABEL[menu.kind]}`}
       root={root}
       focusTarget={focusTarget}
       style={{ left: menu.x, top: menu.y }}
       className="overflow-auto"
-      items={menu.kind === "actions" ? actionItems() : menu.kind === "group" ? groupItems(list, row, onNaming, onMoved) : transferItems(list, row, name, others)}
+      items={
+        menu.kind === "actions"
+          ? actionItems()
+          : menu.kind === "group"
+            ? groupItems(list, row, onNaming, onMoved)
+            : transferDest
+              ? transferGroupItems(list, transferDest, row, name, transferTarget!.how, () => setTransferTarget(null))
+              : transferItems(list, row, name, others, (listId, how) => setTransferTarget({ listId, how }))
+      }
       onClose={onClose}
     />
   );
@@ -489,7 +505,13 @@ function groupItems(list: Watchlist, row: WatchRowRef, onNaming: GroupNaming["on
   ];
 }
 
-function transferItems(list: Watchlist, row: WatchRowRef, name: string, others: readonly Watchlist[]): MenuItem[] {
+function transferItems(
+  list: Watchlist,
+  row: WatchRowRef,
+  name: string,
+  others: readonly Watchlist[],
+  pickGroup: (listId: string, how: Transfer) => void,
+): MenuItem[] {
   const { code } = row;
   const send = (to: Watchlist, how: Transfer) => {
     const { showToast } = useSelectionStore.getState();
@@ -497,11 +519,51 @@ function transferItems(list: Watchlist, row: WatchRowRef, name: string, others: 
     useWatchlistStore.getState().transfer(list.id, to.id, row, how);
     showToast(`${how === "move" ? "옮겼습니다" : "복사했습니다"}: ${name} → ${to.name}`);
   };
+  const itemFor = (to: Watchlist, how: Transfer): MenuItem =>
+    to.groups.length > 1
+      ? { kind: "action", label: to.name, hint: `${to.groups.length}개 그룹`, keepOpen: true, onSelect: () => pickGroup(to.id, how) }
+      : { kind: "action", label: to.name, onSelect: () => send(to, how) };
   return [
     { kind: "heading", label: "다른 목록으로 옮기기" },
-    ...others.map((l): MenuItem => ({ kind: "action", label: l.name, onSelect: () => send(l, "move") })),
+    ...others.map((l) => itemFor(l, "move")),
     { kind: "separator" },
     { kind: "heading", label: "다른 목록에 복사" },
-    ...others.map((l): MenuItem => ({ kind: "action", label: l.name, onSelect: () => send(l, "copy") })),
+    ...others.map((l) => itemFor(l, "copy")),
+  ];
+}
+
+function transferGroupItems(
+  list: Watchlist,
+  to: Watchlist,
+  row: WatchRowRef,
+  name: string,
+  how: Transfer,
+  onBack: () => void,
+): MenuItem[] {
+  const { code } = row;
+  const verb = how === "move" ? "옮겼습니다" : "복사했습니다";
+  const sendToGroup = (groupId: string, groupName: string) => {
+    const { showToast } = useSelectionStore.getState();
+    const target = to.groups.find((g) => g.id === groupId);
+    if (target?.symbols.includes(code) && how === "copy") {
+      showToast(`${name}은 이미 ${to.name} · ${groupName}에 있습니다`);
+      return;
+    }
+    useWatchlistStore.getState().transfer(list.id, to.id, row, how, groupId);
+    showToast(`${verb}: ${name} → ${to.name} · ${groupName}`);
+  };
+  return [
+    { kind: "action", label: "뒤로", keepOpen: true, onSelect: onBack },
+    { kind: "separator" },
+    { kind: "heading", label: `${to.name} · ${how === "move" ? "옮길 그룹" : "복사할 그룹"}` },
+    ...to.groups.map((g): MenuItem => {
+      const present = g.symbols.includes(code);
+      return {
+        kind: "action",
+        label: g.name,
+        hint: present ? "이미 있음" : `${g.symbols.length}`,
+        onSelect: () => sendToGroup(g.id, g.name),
+      };
+    }),
   ];
 }

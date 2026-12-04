@@ -59,7 +59,7 @@ test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바
   await expect(menu(page)).toHaveCount(0);
   await expect(listMenu(page)).toBeVisible();
   await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^선도/ })).toHaveAttribute("aria-checked", "true");
-  await expect(listMenu(page).getByRole("menuitemcheckbox", { name: /^그룹 없음/ })).toBeDisabled();
+  await expect(listMenu(page).getByText("그룹 없음")).toHaveCount(0);
   await listMenu(page).getByRole("menuitemcheckbox", { name: /^관찰/ }).click();
   await expect(listMenu(page)).toBeVisible();
   await expect(toast(page)).toContainText(`${first!.name} · 관찰에 넣었습니다`);
@@ -69,7 +69,7 @@ test("우클릭은 머리와 네 항목의 메뉴를 열고 칸의 종목을 바
   ]);
   await listMenu(page).getByRole("tab", { name: /^반도체/ }).click();
   await listMenu(page).getByRole("menuitemcheckbox", { name: /^핵심/ }).click();
-  await expect(toast(page)).toContainText(`${first!.name} · 핵심에 넣었습니다`);
+  await expect(toast(page)).toContainText(`${first!.name} · 반도체에 넣었습니다`);
   await pollSaved(() => scenario.documents.watchlists().lists[1]!).toMatchObject({
     symbols: [first!.symbol],
     groups: [{ name: "핵심", symbols: [first!.symbol] }],

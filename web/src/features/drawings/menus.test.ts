@@ -4,6 +4,8 @@ import type { Period } from "../../api/generated/Period";
 import type { DrawingSurface } from "../../chart/drawings/DrawingSurface";
 import { windowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useUiStore } from "../../stores/ui";
+import { useWatchlistStore } from "../../stores/watchlist";
 import type { MenuItem } from "../menu/Menu";
 import { drawingMenu } from "./menus";
 
@@ -204,5 +206,42 @@ describe("drawingMenu past-view item", () => {
       { x: 100, y: 120 },
     );
     expect(findPastViewItem(items)).toBeUndefined();
+  });
+
+  test("관심종목에 넣기는 단일 그룹이면 즉시 추가하고 그룹이 2개 이상이면 그룹 피커 콜백을 keepOpen으로 연다", () => {
+    const findWatchItem = (items: readonly MenuItem[]) =>
+      items.find((item): item is Extract<MenuItem, { kind: "action" }> => item.kind === "action" && item.label === "관심종목에 넣기");
+    useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, activeWatchlistId: "L" } }));
+
+    useWatchlistStore.getState().load(
+      [{ id: "L", name: "기본", symbols: [], groups: [{ id: "g1", name: "기본", symbols: [] }] }],
+      1,
+    );
+    const openPicker = vi.fn();
+    const singleItem = findWatchItem(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 }, false, () => {}, null, openPicker));
+    expect(singleItem?.disabled).toBe(false);
+    expect(singleItem?.keepOpen).toBeUndefined();
+    singleItem?.onSelect();
+    expect(openPicker).not.toHaveBeenCalled();
+    expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["005930"]);
+
+    useWatchlistStore.getState().load(
+      [{
+        id: "L",
+        name: "기본",
+        symbols: ["005930"],
+        groups: [
+          { id: "g1", name: "반도체", symbols: ["005930"] },
+          { id: "g2", name: "AI", symbols: [] },
+        ],
+      }],
+      2,
+    );
+    const multiItem = findWatchItem(drawingMenu(makeSurface({ period: "D", bars: dailyBars, barTime: dailyBars[0]!.t }), true, { x: 100, y: 120 }, false, () => {}, null, openPicker));
+    expect(multiItem?.disabled).toBeUndefined();
+    expect(multiItem?.keepOpen).toBe(true);
+    expect(multiItem?.hint).toBe("반도체 ▸");
+    multiItem?.onSelect();
+    expect(openPicker).toHaveBeenCalledTimes(1);
   });
 });
