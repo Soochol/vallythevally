@@ -7,6 +7,7 @@ use contract::documents::*;
 use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
+use contract::heatmap_catalog::*;
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
@@ -153,6 +154,10 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<VaultBlobDelete>(),
         generated::<BarVenue>(),
         generated::<GatewayBar>(),
+        generated::<CatalogTheme>(),
+        generated::<HeatmapCatalog>(),
+        generated::<HeatmapCatalogPublish>(),
+        generated::<CatalogConflict>(),
     ]
 }
 
@@ -205,6 +210,7 @@ fn client_requests_have_no_account_identifier_field() {
         KeyBundle::decl(),
         BrokerKey::decl(),
         BrokerToken::decl(),
+        HeatmapCatalogPublish::decl(),
     ];
     let forbidden = ["account", "accountId", "account_id", "tenant", "tenantId", "user", "userId", "owner"];
     for declaration in requests {

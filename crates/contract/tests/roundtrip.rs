@@ -829,3 +829,39 @@ fn a_lease_bundle_holds_the_same_keys_a_vault_bundle_would() {
     assert!(!LeaseBundle { keys: vec![BrokerKey { hts_id: Some("ID".into()), ..key("synthetic-d") }], order_allowed: true }.valid(), "키움 키에 HTS ID");
     assert!(!LeaseBundle { keys: Vec::new(), order_allowed: true }.valid());
 }
+
+#[test]
+fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
+    use contract::audit::AuditEvent;
+    use contract::heatmap_catalog::{CatalogConflict, CatalogTheme, HeatmapCatalog, HeatmapCatalogPublish};
+    use contract::session::{LoginProvider, SessionView};
+
+    let catalog = HeatmapCatalog {
+        version: 3,
+        updated_at_ms: 1_764_460_800_000,
+        themes: vec![CatalogTheme { id: "t-001".into(), name: "반도체".into(), symbols: vec![symbol("005930"), symbol("000660")] }],
+    };
+    let catalog_json = serde_json::to_string(&catalog).unwrap();
+    assert_eq!(serde_json::from_str::<HeatmapCatalog>(&catalog_json).unwrap(), catalog);
+    assert_eq!(HeatmapCatalog::empty(), HeatmapCatalog { version: 0, updated_at_ms: 0, themes: Vec::new() });
+
+    let publish = HeatmapCatalogPublish { base_version: 3, themes: catalog.themes.clone(), note: Some("12월 정리".into()) };
+    let publish_json = serde_json::to_string(&publish).unwrap();
+    assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(&publish_json).unwrap(), publish);
+    let without_note = r#"{"baseVersion":0,"themes":[]}"#;
+    assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(without_note).unwrap(), HeatmapCatalogPublish { base_version: 0, themes: Vec::new(), note: None });
+    assert!(serde_json::from_str::<HeatmapCatalogPublish>(r#"{"baseVersion":0,"themes":[],"extra":true}"#).is_err());
+    assert!(serde_json::from_str::<HeatmapCatalogPublish>(r#"{"baseVersion":0,"themes":[{"id":"t-1","name":"반도체","symbols":["005930"],"extra":1}]}"#).is_err());
+
+    let conflict = CatalogConflict { code: "version_conflict".into(), latest: catalog };
+    assert_eq!(serde_json::from_str::<CatalogConflict>(&serde_json::to_string(&conflict).unwrap()).unwrap(), conflict);
+
+    let event = AuditEvent::HeatmapCatalogPublished { version: 4, themes: 51, symbols: 469, added: 3, removed: 1, changed: 5 };
+    let event_json = serde_json::to_string(&event).unwrap();
+    assert_eq!(event_json, r#"{"type":"heatmap_catalog_published","version":4,"themes":51,"symbols":469,"added":3,"removed":1,"changed":5}"#);
+    assert_eq!(serde_json::from_str::<AuditEvent>(&event_json).unwrap(), event);
+
+    let legacy_session = format!(r#"{{"account":"{}","provider":"google","createdAt":10,"deviceKeyBound":true}}"#, account(1).to_base64url());
+    let decoded: SessionView = serde_json::from_str(&legacy_session).unwrap();
+    assert_eq!(decoded, SessionView { account: account(1), provider: LoginProvider::Google, created_at: 10, device_key_bound: true, catalog_editor: false });
+}

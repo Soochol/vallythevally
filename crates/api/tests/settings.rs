@@ -84,3 +84,33 @@ fn the_query_pool_socket_comes_with_the_shared_folder_and_replaces_the_operator_
     assert!(refusal(&[shared, ("TIKK_API_QUERY_SOCKET", "relative.sock")]).contains("절대 경로"));
     assert!(refusal(&[socket]).contains("TIKK_API_SHARED_DIR"));
 }
+
+#[test]
+fn catalog_editors_and_token_are_validated_at_startup() {
+    use contract::ticket::AccountId;
+    const INTERNAL: &str = "internal-token-internal-token-0123456789";
+    const CATALOG: &str = "catalog-token-catalog-token-9876543210ab";
+    let first = AccountId::from_bytes([1; 16]);
+    let second = AccountId::from_bytes([2; 16]);
+    let list = format!("{}, {}", first.to_base64url(), second.to_base64url());
+
+    let bare = Settings::from_values(&values(&[])).unwrap();
+    assert!(bare.config.catalog_editors.is_empty());
+    assert!(bare.config.catalog_token.is_none());
+
+    let settings = Settings::from_values(&values(&[
+        ("TIKK_API_INTERNAL_TOKEN", INTERNAL),
+        ("TIKK_API_CATALOG_TOKEN", CATALOG),
+        ("TIKK_API_CATALOG_EDITORS", &list),
+    ]))
+    .unwrap();
+    assert_eq!(settings.config.catalog_editors.len(), 2);
+    assert!(settings.config.catalog_editors.contains(&first));
+    assert!(settings.config.catalog_editors.contains(&second));
+    assert_eq!(settings.config.catalog_token.as_ref().map(|token| token.expose()), Some(CATALOG));
+
+    assert!(refusal(&[("TIKK_API_CATALOG_EDITORS", "not-an-account")]).contains("TIKK_API_CATALOG_EDITORS"));
+    assert!(refusal(&[("TIKK_API_CATALOG_EDITORS", &format!("{},", first.to_base64url()))]).contains("TIKK_API_CATALOG_EDITORS"));
+    assert!(refusal(&[("TIKK_API_CATALOG_TOKEN", "too-short")]).contains("32자"));
+    assert!(refusal(&[("TIKK_API_INTERNAL_TOKEN", INTERNAL), ("TIKK_API_CATALOG_TOKEN", INTERNAL)]).contains("TIKK_API_CATALOG_TOKEN"));
+}

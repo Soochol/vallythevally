@@ -351,13 +351,19 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     Ok(with_cookie(response, &clear))
 }
 
-fn view(record: &SessionRecord) -> SessionView {
-    SessionView { account: record.account, provider: record.provider, created_at: record.created_at, device_key_bound: record.device_key.is_some() }
+fn view(state: &AppState, record: &SessionRecord) -> SessionView {
+    SessionView {
+        account: record.account,
+        provider: record.provider,
+        created_at: record.created_at,
+        device_key_bound: record.device_key.is_some(),
+        catalog_editor: state.config.catalog_editors.contains(&record.account),
+    }
 }
 
 async fn current_session(State(state): Shared, headers: HeaderMap) -> Response {
     let response = match state.session(&headers).await {
-        Ok((_, record)) => Json(view(&record)).into_response(),
+        Ok((_, record)) => Json(view(&state, &record)).into_response(),
         Err(error) => error.into_response(),
     };
     state.vault_cors(&headers, response)
@@ -418,9 +424,9 @@ async fn bind_device_key(State(state): Shared, headers: HeaderMap, body: Bytes) 
     match bound {
         DeviceBind::Bound => {
             state.store.append_audit(record.account, state.clock.now_ms(), Some(key.fingerprint()), AuditEvent::DeviceKeyBound).await?;
-            Ok(Json(SessionView { device_key_bound: true, ..view(&record) }))
+            Ok(Json(SessionView { device_key_bound: true, ..view(&state, &record) }))
         }
-        DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&record) })),
+        DeviceBind::AlreadyBound => Ok(Json(SessionView { device_key_bound: true, ..view(&state, &record) })),
         DeviceBind::OtherKeyBound => Err(ApiError::device_key_bound()),
         DeviceBind::NoSession => Err(ApiError::unauthorized()),
     }

@@ -38,6 +38,8 @@ pub struct SessionView {
     #[ts(type = "number")]
     pub created_at: i64,
     pub device_key_bound: bool,
+    #[serde(default)]
+    pub catalog_editor: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
