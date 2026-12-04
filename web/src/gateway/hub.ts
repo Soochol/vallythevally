@@ -109,8 +109,9 @@ export class GatewayHub {
         return this.link.session ? "open" : "connecting";
       case "no_keys":
         return "no_keys";
-      case "closed":
       case "backoff":
+        return "backoff";
+      case "closed":
         return "closed";
       case "waiting_ticket":
         return "connecting";

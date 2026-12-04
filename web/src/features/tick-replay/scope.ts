@@ -28,6 +28,17 @@ export function matchesTickReplayWindow(
   return win !== undefined && (win.id === target.cellId || win.link === target.link);
 }
 
+export function isOtherLinkTickReplay(
+  layout: EditableLayout,
+  windowId: WindowId | undefined,
+  code: SymbolCode,
+  target: TickReplayTarget,
+): boolean {
+  if (code !== target.symbol || target.link === null || windowId === undefined) return false;
+  const win = layout.windows.find((w) => w.id === windowId);
+  return win !== undefined && win.id !== target.cellId && win.link !== target.link;
+}
+
 export function shouldStopTickReplayOnLayout(
   layout: EditableLayout,
   groupSymbols: GroupSymbols,
@@ -55,6 +66,16 @@ export function useTickReplayMatch(
     state.kind === "active" && code !== undefined && matchesTickReplayWindow(s.layout, windowId, code, state.target),
   );
   return state.kind === "active" && matched ? state : null;
+}
+
+export function useOtherLinkTickReplay(
+  windowId: WindowId | undefined,
+  code: SymbolCode | undefined,
+): boolean {
+  const state = useTickReplayStore((s) => s.state);
+  return useLayoutStore((s) =>
+    state.kind === "active" && code !== undefined && isOtherLinkTickReplay(s.layout, windowId, code, state.target),
+  );
 }
 
 export function useTickReplayFrame(engine: ReplayEngine | null): ReplayEngineFrame | null {

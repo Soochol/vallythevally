@@ -2919,6 +2919,78 @@ fn deserialize_investor_view<'de, D: serde::Deserializer<'de>>(deserializer: D) 
     Ok(Option::<InvestorView>::deserialize(deserializer)?.and_then(InvestorView::normalized))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum TapeMatrixCols {
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "2")]
+    Two,
+    #[serde(rename = "3")]
+    Three,
+    #[serde(rename = "4")]
+    Four,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum TapeMatrixDepth {
+    #[default]
+    #[serde(rename = "fit")]
+    Fit,
+    #[serde(rename = "5")]
+    Five,
+    #[serde(rename = "10")]
+    Ten,
+}
+
+const fn tape_matrix_default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TapeMatrixShow {
+    #[serde(default = "tape_matrix_default_true")]
+    pub rate: bool,
+    #[serde(default = "tape_matrix_default_true")]
+    pub bars: bool,
+    #[serde(default = "tape_matrix_default_true")]
+    pub totals: bool,
+    #[serde(default = "tape_matrix_default_true")]
+    pub vi: bool,
+    #[serde(default)]
+    pub skip: bool,
+}
+
+impl TapeMatrixShow {
+    pub const DEFAULT: Self = Self { rate: true, bars: true, totals: true, vi: true, skip: false };
+
+    pub const fn is_default(self) -> bool {
+        self.rate && self.bars && self.totals && self.vi && !self.skip
+    }
+
+    pub const fn normalized(self) -> Option<Self> {
+        if self.is_default() { None } else { Some(self) }
+    }
+}
+
+impl Default for TapeMatrixShow {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+pub(crate) fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool {
+    show.is_none_or(TapeMatrixShow::is_default)
+}
+
+pub(crate) fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
+    Ok(Option::<TapeMatrixShow>::deserialize(deserializer)?.and_then(TapeMatrixShow::normalized))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[ts(export)]
@@ -2989,7 +3061,20 @@ pub enum WindowContent {
     Scanner,
     Themes,
     #[serde(rename = "tape_matrix")]
-    TapeMatrix,
+    TapeMatrix {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        symbols: Option<Vec<SymbolCode>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        cols: Option<TapeMatrixCols>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        depth: Option<TapeMatrixDepth>,
+        #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
+        #[ts(optional)]
+        show: Option<TapeMatrixShow>,
+    },
     Whale,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]

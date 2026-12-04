@@ -6,7 +6,7 @@ import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
-import { restore, type RestoreSources } from "./restore";
+import { readDraftWindows, restore, type RestoreSources } from "./restore";
 import type { Unsaved } from "./saver";
 
 const SERVER_LISTS = [
@@ -444,14 +444,13 @@ test("관심종목 창의 비기본 view는 toWireWindow 왕복에서 유지되�
   expect("view" in wires[3]!).toBe(false);
 });
 
-test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이고 공개 모드에서만 coach를 pending으로 적는다", async () => {
+test("저장된 레이아웃도 화면 상태 문서도 없을 때 공개 모드에서만 coach를 pending으로 적는다", async () => {
   const base = sources({ layouts: [] });
   const freshPublic = await restore({
     ...base,
     publicMode: true,
     uiState: async () => ({ theme: "dark", revision: 0 }),
   });
-  expect(freshPublic.fresh).toBe(true);
   expect(freshPublic.ui.extra.coach).toBe("pending");
   expect(freshPublic.uiDirty).toBe(true);
 
@@ -460,7 +459,6 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: false,
     uiState: async () => ({ theme: "dark", revision: 0 }),
   });
-  expect(freshLocal.fresh).toBe(true);
   expect(freshLocal.ui.extra.coach).toBeUndefined();
 
   const layoutOnlyMissing = await restore({
@@ -468,7 +466,6 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: true,
     uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 0 }),
   });
-  expect(layoutOnlyMissing.fresh).toBe(false);
   expect(layoutOnlyMissing.ui.extra.coach).toBeUndefined();
 
   const existingAccount = await restore({
@@ -476,6 +473,56 @@ test("저장된 레이아웃도 화면 상태 문서도 없을 때만 fresh이�
     publicMode: true,
     uiState: async () => ({ lastLayoutId: "L1", theme: "dark", revision: 5, future: "ok" }),
   });
-  expect(existingAccount.fresh).toBe(false);
   expect(existingAccount.ui.extra).toEqual({ future: "ok" });
+});
+
+test("호가 미니 그리드 창의 설정은 restore·toWireWindow 왕복에서 유지되고 기본값은 생략되며 잘못된 초안은 거부한다", async () => {
+  const stored: Layout = {
+    ...layout("L1", cell({})),
+    windows: [
+      cell({}),
+      {
+        id: "tm-custom",
+        link: "a",
+        kind: "tape_matrix",
+        symbols: ["005930", "000660"],
+        cols: "3",
+        depth: "10",
+        show: { rate: false, bars: true, totals: false, vi: true, skip: true },
+      },
+      {
+        id: "tm-default",
+        link: null,
+        kind: "tape_matrix",
+        cols: "auto",
+        depth: "fit",
+        show: { rate: true, bars: true, totals: true, vi: true, skip: false },
+      },
+      { id: "tm-empty", link: null, kind: "tape_matrix", symbols: [] },
+      { id: "tm-legacy", link: null, kind: "tape_matrix" },
+    ],
+  };
+  const r = await restore(sources({ layouts: [stored] }));
+  const wires = r.layout.windows.slice(1).map(toWireWindow);
+  expect(wires).toEqual([
+    {
+      id: "tm-custom",
+      link: "a",
+      kind: "tape_matrix",
+      symbols: ["005930", "000660"],
+      cols: "3",
+      depth: "10",
+      show: { rate: false, bars: true, totals: false, vi: true, skip: true },
+    },
+    { id: "tm-default", link: null, kind: "tape_matrix" },
+    { id: "tm-empty", link: null, kind: "tape_matrix", symbols: [] },
+    { id: "tm-legacy", link: null, kind: "tape_matrix" },
+  ]);
+
+  expect(readDraftWindows([cell({}), { id: "tm-ok", link: null, kind: "tape_matrix", symbols: ["005930"], cols: "2", depth: "5" }])).not.toBeNull();
+  const thirteen = Array.from({ length: 13 }, (_, index) => String(100000 + index));
+  expect(readDraftWindows([cell({}), { id: "tm-many", link: null, kind: "tape_matrix", symbols: thirteen }])).toBeNull();
+  expect(readDraftWindows([cell({}), { id: "tm-bad", link: null, kind: "tape_matrix", symbols: ["IDX:001"] }])).toBeNull();
+  expect(readDraftWindows([cell({}), { id: "tm-dup", link: null, kind: "tape_matrix", symbols: ["005930", "005930"] }])).toBeNull();
+  expect(readDraftWindows([cell({}), { id: "tm-cols", link: null, kind: "tape_matrix", cols: "9" }])).toBeNull();
 });

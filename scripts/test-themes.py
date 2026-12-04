@@ -538,6 +538,65 @@ class CatalogCliTests(unittest.TestCase):
         self.assertNotIn(self.TOKEN, out)
         self.assertNotIn(self.TOKEN, err)
 
+    def test_catalog_refuses_302_redirect_without_leaking_authorization_token(self):
+        received = []
+
+        class TrapHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def capture(self):
+                received.append((self.command, self.path, self.headers.get("Authorization")))
+                raw = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            do_GET = capture
+            do_PUT = capture
+
+        trap = ThreadingHTTPServer(("127.0.0.1", 0), TrapHandler)
+        trap_url = f"http://127.0.0.1:{trap.server_address[1]}/steal"
+        threading.Thread(target=trap.serve_forever, daemon=True).start()
+        self.addCleanup(trap.server_close)
+        self.addCleanup(trap.shutdown)
+
+        class RedirectHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def redirect(self):
+                self.send_response(302)
+                self.send_header("Location", trap_url)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_GET = redirect
+            do_PUT = redirect
+
+        redirector = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+        redirector_url = f"http://127.0.0.1:{redirector.server_address[1]}"
+        threading.Thread(target=redirector.serve_forever, daemon=True).start()
+        self.addCleanup(redirector.server_close)
+        self.addCleanup(redirector.shutdown)
+
+        code, out, err = self.run_cli("catalog", "show", "--to", redirector_url, token=self.TOKEN)
+        self.assertEqual(code, 1)
+        self.assertIn("302", err)
+        self.assertEqual(received, [])
+        self.assertNotIn(self.TOKEN, out)
+        self.assertNotIn(self.TOKEN, err)
+
+        self.source.seed(("AI 반도체", ["005930"]))
+        code, out, err = self.run_cli("catalog", "publish", "--to", redirector_url, token=self.TOKEN)
+        self.assertEqual(code, 1)
+        self.assertIn("302", err)
+        self.assertEqual(received, [])
+        self.assertNotIn(self.TOKEN, out)
+        self.assertNotIn(self.TOKEN, err)
+
 
 if __name__ == "__main__":
     unittest.main()

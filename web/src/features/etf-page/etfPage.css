@@ -219,41 +219,40 @@
 .etf-radar-legend span[data-tone="aligned"]::before { background: var(--etf-kind-increased); }
 .etf-radar-legend span[data-tone="removed"]::before { background: var(--etf-kind-removed); }
 .etf-radar-legend span[data-tone="inverse"]::before { background: var(--etf-kind-decreased); }
-.etf-radar-stage { position: relative; width: 100%; overflow-x: auto; border-radius: var(--r-m); background: var(--etf-inset); box-shadow: inset 0 0 0 var(--size-1) var(--line); }
-.etf-radar-svg { display: block; width: 100%; height: auto; }
-.etf-radar-lane { fill: color-mix(in srgb, var(--text) 3%, transparent); }
-.etf-radar-lane-divider { stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.2; stroke-dasharray: 5 4; }
-.etf-radar-lane-label { fill: var(--accent); font-size: var(--fs-xs); font-weight: 700; }
-.etf-radar-lane-label[data-direction="sell"] { fill: var(--warning); }
-.etf-radar-lane-tick { fill: var(--accent); font-size: var(--fs-s); font-weight: 600; }
-.etf-radar-lane-tick[data-direction="sell"] { fill: var(--warning); }
-.etf-radar-tick { fill: var(--text-2); font-size: var(--fs-s); font-weight: 500; font-variant-numeric: tabular-nums; }
-.etf-radar-axis-title { fill: var(--text-name); font-size: var(--fs-s); font-weight: 600; }
-.etf-radar-zone { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent); stroke-dasharray: 5 4; stroke-width: 1.4; }
-.etf-radar-zone[data-direction="sell"] { fill: color-mix(in srgb, var(--down) 11%, transparent); stroke: var(--down); }
-.etf-radar-zone-pill rect { fill: color-mix(in srgb, var(--bg) 82%, transparent); stroke: color-mix(in srgb, var(--accent) 50%, transparent); stroke-width: 1; }
-.etf-radar-zone-pill[data-direction="sell"] rect { stroke: color-mix(in srgb, var(--down) 50%, transparent); }
-.etf-radar-zone-label { fill: var(--accent); font-size: var(--fs-xs); font-weight: 700; }
-.etf-radar-zone-label[data-direction="sell"] { fill: var(--down); }
-.etf-radar-guides line { stroke: color-mix(in srgb, var(--text) 32%, transparent); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
-.etf-radar-bubble { cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.etf-radar-bubble[data-dimmed="true"] { opacity: 0.24; }
-.etf-radar-bubble:focus-visible { outline: none; }
-.etf-radar-ring { fill: none; stroke: color-mix(in srgb, var(--series-1) 34%, transparent); stroke-width: 1.5; pointer-events: none; }
-.etf-radar-bubble[data-tone="added"] .etf-radar-ring { stroke: color-mix(in srgb, var(--etf-kind-added) 34%, transparent); }
-.etf-radar-bubble[data-tone="aligned"] .etf-radar-ring { stroke: color-mix(in srgb, var(--etf-kind-increased) 34%, transparent); }
-.etf-radar-bubble[data-tone="removed"] .etf-radar-ring { stroke: color-mix(in srgb, var(--etf-kind-removed) 34%, transparent); }
-.etf-radar-bubble[data-tone="inverse"] .etf-radar-ring { stroke: color-mix(in srgb, var(--etf-kind-decreased) 34%, transparent); }
-.etf-radar-circle { fill: color-mix(in srgb, var(--series-1) 34%, transparent); stroke: var(--series-1); stroke-width: 2; transition: stroke-width var(--dur-fast) var(--ease); }
-.etf-radar-bubble[data-tone="added"] .etf-radar-circle { fill: color-mix(in srgb, var(--etf-kind-added) 34%, transparent); stroke: var(--etf-kind-added); }
-.etf-radar-bubble[data-tone="aligned"] .etf-radar-circle { fill: color-mix(in srgb, var(--etf-kind-increased) 34%, transparent); stroke: var(--etf-kind-increased); }
-.etf-radar-bubble[data-tone="removed"] .etf-radar-circle { fill: color-mix(in srgb, var(--etf-kind-removed) 34%, transparent); stroke: var(--etf-kind-removed); }
-.etf-radar-bubble[data-tone="inverse"] .etf-radar-circle { fill: color-mix(in srgb, var(--etf-kind-decreased) 34%, transparent); stroke: var(--etf-kind-decreased); }
-.etf-radar-bubble:hover .etf-radar-circle, .etf-radar-bubble[data-selected="true"] .etf-radar-circle { stroke: var(--tile-ink-strong); stroke-width: 3; }
-.etf-radar-bubble:focus-visible .etf-radar-circle { stroke: var(--text); stroke-width: 3; }
-.etf-radar-count { fill: var(--tile-ink-strong); font-size: var(--fs-s); font-weight: 700; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--bg); stroke-width: 2; pointer-events: none; }
-.etf-radar-label { fill: var(--text-name); font-size: var(--fs-xs); font-weight: 500; paint-order: stroke; stroke: var(--etf-inset); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
-.etf-radar-label[data-strong="true"] { fill: var(--tile-ink-strong); font-size: var(--fs-s); font-weight: 700; }
+.etf-radar-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-4) var(--size-12); padding: var(--size-4) 0; border-top: var(--size-1) solid var(--line); }
+.etf-radar-tool-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); }
+.etf-radar-tool-label { color: var(--text-3); font-size: var(--fs-xs); }
+.etf-radar-stage { position: relative; width: 100%; overflow: hidden; border-radius: var(--r-m); background: var(--etf-inset); box-shadow: inset 0 0 0 var(--size-1) var(--line); touch-action: pan-y; }
+.etf-radar-svg { display: block; width: 100%; height: auto; user-select: none; }
+.etf-radar-svg:focus-visible { outline: var(--size-2) solid var(--series-1); outline-offset: calc(-1 * var(--size-2)); }
+.etf-radar-lane { fill: color-mix(in srgb, var(--text) 4%, transparent); }
+.etf-radar-lane-divider { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 5 4; }
+.etf-radar-lane-tick { fill: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.etf-radar-tick { fill: var(--text-2); font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.etf-radar-axis-title { fill: var(--text-2); font-size: var(--fs-xs); font-weight: 500; }
+.etf-radar-zone { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-dasharray: 5 4; stroke-width: 1; }
+.etf-radar-zone[data-direction="sell"] { fill: color-mix(in srgb, var(--down) 9%, transparent); stroke: var(--down); }
+.etf-radar-zone-label { fill: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.etf-radar-guides line { stroke: var(--text-2); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.etf-radar-ghost { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 3 2; pointer-events: none; }
+.etf-radar-brush { fill: color-mix(in srgb, var(--series-1) 16%, transparent); stroke: var(--series-1); stroke-width: 1; pointer-events: none; }
+.etf-radar-overlay { fill: transparent; cursor: crosshair; }
+.etf-radar-bubble, .etf-radar-dot { --radar-tone: var(--series-1); transition: opacity var(--dur-fast) var(--ease); }
+.etf-radar-bubble[data-tone="added"], .etf-radar-dot[data-tone="added"] { --radar-tone: var(--etf-kind-added); }
+.etf-radar-bubble[data-tone="aligned"], .etf-radar-dot[data-tone="aligned"] { --radar-tone: var(--etf-kind-increased); }
+.etf-radar-bubble[data-tone="removed"], .etf-radar-dot[data-tone="removed"] { --radar-tone: var(--etf-kind-removed); }
+.etf-radar-bubble[data-tone="inverse"], .etf-radar-dot[data-tone="inverse"] { --radar-tone: var(--etf-kind-decreased); }
+.etf-radar-circle { fill: color-mix(in srgb, var(--radar-tone) 30%, transparent); stroke: var(--radar-tone); stroke-width: 1.5; transition: stroke-width var(--dur-fast) var(--ease); }
+.etf-radar-bubble[data-selected="true"] .etf-radar-circle, .etf-radar-bubble[data-hovered="true"] .etf-radar-circle { stroke: var(--text); stroke-width: 2.5; fill: color-mix(in srgb, var(--radar-tone) 55%, transparent); }
+.etf-radar-dot { fill: var(--radar-tone); opacity: 0.5; }
+.etf-radar-dot[data-selected="true"], .etf-radar-dot[data-hovered="true"] { opacity: 1; stroke: var(--text); stroke-width: 2; }
+.etf-radar-stage[data-has-hover="true"] .etf-radar-bubble:not([data-hovered="true"]):not([data-selected="true"]) { opacity: 0.3; }
+.etf-radar-stage[data-has-hover="true"] .etf-radar-dot:not([data-hovered="true"]):not([data-selected="true"]) { opacity: 0.2; }
+.etf-radar-stage[data-has-hover="true"] .etf-radar-label:not([data-strong="true"]) { opacity: 0.35; }
+.etf-radar-count { fill: var(--tile-ink-strong); font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--etf-inset); stroke-width: 2; pointer-events: none; }
+.etf-radar-leader { stroke: var(--text-3); stroke-width: 1; pointer-events: none; }
+.etf-radar-label { fill: var(--text-name); font-size: var(--fs-s); font-weight: 600; paint-order: stroke; stroke: var(--etf-inset); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
+.etf-radar-label[data-strong="true"] { fill: var(--text); font-weight: 700; }
 .etf-radar-tooltip { position: absolute; z-index: 10; width: var(--size-240); padding: var(--size-10) var(--size-12); border-radius: var(--r-l); background: var(--glass-solid); box-shadow: 0 0 0 var(--size-1) color-mix(in srgb, var(--accent) 45%, var(--line-strong)), var(--shadow-s); font-size: var(--fs-xs); pointer-events: none; }
 .etf-radar-tt-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--size-8); margin-bottom: var(--size-6); }
 .etf-radar-tt-head strong { font-size: var(--fs-m); font-weight: 700; color: var(--text); }
@@ -267,6 +266,9 @@
 .etf-radar-tt-funds { display: flex; flex-direction: column; gap: var(--size-3); margin: 0; padding: var(--size-6) 0 0; border-top: var(--size-1) solid var(--line); list-style: none; color: var(--text-2); }
 .etf-radar-tt-funds li { display: flex; justify-content: space-between; gap: var(--size-8); }
 .etf-radar-tt-fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etf-radar-tt-foot { margin-top: var(--size-6); color: var(--text-3); font-size: var(--fs-xs); }
+.etf-radar-foot { display: flex; flex-wrap: wrap; gap: var(--size-4) var(--size-12); padding: var(--size-2) 0 0; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.etf-radar-foot strong { color: var(--text-2); font-weight: 600; }
 
 .etf-overlap-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--size-12); align-items: start; }
 .etf-matrix { width: 100%; border-collapse: separate; border-spacing: var(--size-4); font-size: var(--fs-s); table-layout: fixed; }
@@ -350,18 +352,39 @@
 .etf-controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-10); }
 .etf-controls-sep { width: var(--size-1); height: var(--size-16); background: var(--line-strong); flex: none; }
 .etf-controls-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.etf-acc-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "radar table"; gap: var(--size-12); align-items: start; }
-.etf-acc-split[data-has-detail="true"] { grid-template-areas: "radar table" "detail detail"; }
-.etf-acc-split[data-empty="true"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "table"; }
-.etf-acc-radar { grid-area: radar; }
-.etf-acc-table { grid-area: table; }
+.etf-acc-spot { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--size-8); min-width: 0; }
+.etf-acc-spot-card { display: flex; flex-direction: column; gap: var(--size-4); min-width: 0; padding: var(--size-8) var(--size-10); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); text-align: left; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.etf-acc-spot-card:hover, .etf-acc-spot-card[data-hovered="true"] { border-color: var(--line-strong); background: var(--hover); }
+.etf-acc-spot-card[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset var(--size-2) 0 0 var(--accent); }
+.etf-acc-spot-top { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4); min-width: 0; }
+.etf-acc-spot-rank { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.etf-acc-spot-name { color: var(--text-name); font-size: var(--fs-m); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etf-acc-spot-metric { display: flex; align-items: baseline; justify-content: space-between; gap: var(--size-6); }
+.etf-acc-spot-metric strong { color: var(--text); font-size: var(--fs-l); font-weight: 700; line-height: 1.1; }
+.etf-acc-spot-metric small { margin-left: var(--size-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; }
+.etf-acc-spot-change { font-size: var(--fs-s); font-weight: 600; }
+.etf-acc-spot-change[data-direction="up"] { color: var(--up); }
+.etf-acc-spot-change[data-direction="down"] { color: var(--down); }
+.etf-acc-spot-strip { display: flex; gap: var(--size-2); height: var(--size-4); }
+.etf-acc-spot-strip i { flex: 1; border-radius: var(--r-s); background: var(--series-1); }
+.etf-acc-spot-strip i[data-kind="added"] { background: var(--etf-kind-added); }
+.etf-acc-spot-strip i[data-kind="increased"] { background: var(--etf-kind-increased); }
+.etf-acc-spot-strip i[data-kind="removed"] { background: var(--etf-kind-removed); }
+.etf-acc-spot-strip i[data-kind="decreased"] { background: var(--etf-kind-decreased); }
+.etf-acc-spot-sub { display: flex; align-items: center; gap: var(--size-6); }
+.etf-acc-split { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "radar table" "detail table"; grid-template-rows: auto 1fr; gap: var(--size-12); align-items: start; }
+.etf-acc-split[data-empty="true"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "table"; grid-template-rows: auto; }
+.etf-acc-radar { grid-area: radar; gap: var(--size-6); }
+.etf-acc-table { grid-area: table; container-type: inline-size; container-name: etf-acc-table; }
 .etf-acc-detail { grid-area: detail; }
-.etf-acc-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-12); margin-left: auto; }
+.etf-acc-head-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--size-8); margin-left: auto; }
 .etf-acc-head-right .etf-ma-legend { margin: 0; }
+.etf-acc-search { width: var(--size-140); }
 .etf-acc-scroll { --etf-acc-row-h: var(--size-32); --etf-acc-thead-h: var(--size-34); position: relative; max-height: calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)); overflow: auto; scroll-padding-top: var(--etf-acc-thead-h); scrollbar-width: thin; box-shadow: inset 0 calc(-1 * var(--size-1)) 0 var(--line-strong); }
 .etf-acc-scroll .etf-table { border-collapse: separate; border-spacing: 0; }
 .etf-acc-scroll .etf-table thead th { position: sticky; top: 0; z-index: 2; height: var(--etf-acc-thead-h); padding: 0 var(--size-6); background: var(--etf-card-bg); box-shadow: inset 0 calc(-1 * var(--size-1)) 0 var(--line-strong); }
 .etf-acc-scroll .etf-table td { height: var(--etf-acc-row-h); padding: 0 var(--size-6); border-top: 0; box-shadow: inset 0 var(--size-1) 0 var(--line); white-space: nowrap; }
+.etf-acc-scroll .etf-table tbody tr[data-hovered="true"] { background: var(--hover); }
 .etf-acc-scroll .etf-table tbody tr[data-expanded="true"] td:first-child { box-shadow: inset 0 var(--size-1) 0 var(--line), inset var(--size-2) 0 0 var(--accent); }
 .etf-acc-scroll .etf-ma-cell { align-items: center; }
 .etf-acc-scroll .etf-acc-stock-td { width: 100%; max-width: 0; }
@@ -369,26 +392,49 @@
 .etf-acc-stock-cell .etf-row-name { min-width: 0; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .etf-acc-stock-cell .etf-row-code { flex: none; }
 .etf-acc-scroll .etf-row-actions .btn { height: var(--ctl-xs); min-height: var(--ctl-xs); padding: 0 var(--size-6); }
+.etf-acc-bubble-dot { display: inline-block; width: var(--size-6); height: var(--size-6); margin-right: var(--size-4); border-radius: var(--r-round); background: var(--series-1); vertical-align: var(--size-1); }
+.etf-acc-bubble-dot[data-tone="added"] { background: var(--etf-kind-added); }
+.etf-acc-bubble-dot[data-tone="aligned"] { background: var(--etf-kind-increased); }
+.etf-acc-bubble-dot[data-tone="removed"] { background: var(--etf-kind-removed); }
+.etf-acc-bubble-dot[data-tone="inverse"] { background: var(--etf-kind-decreased); }
+.etf-acc-mini-bar { display: inline-block; width: var(--size-32); height: var(--size-4); margin-right: var(--size-6); background: var(--line); vertical-align: middle; }
+.etf-acc-mini-bar i { display: block; height: 100%; background: var(--series-1); }
+.etf-acc-mini-bar i[data-direction="up"] { background: var(--up); }
+.etf-acc-mini-bar i[data-direction="down"] { background: var(--down); }
+.etf-acc-col-act { display: none; }
 .etf-acc-count { font-weight: 600; }
 .etf-acc-added { margin-left: var(--size-5); padding: var(--size-1) var(--size-5); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); }
 .etf-acc-removed { margin-left: var(--size-5); padding: var(--size-1) var(--size-5); border-radius: var(--r-pill); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-xs); }
 .etf-table tbody tr[data-expanded="true"] { background: var(--accent-soft); }
 .etf-table tbody tr[data-expanded="true"] .etf-row-code { color: var(--text-2); }
-.etf-acc-contrib { padding: var(--size-6) 0; }
-.etf-acc-contrib-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size-260), 1fr)); gap: var(--size-8); margin: 0; padding: 0; list-style: none; }
+.etf-acc-insp-empty { margin: 0; padding: var(--size-20) var(--size-10); color: var(--text-3); font-size: var(--fs-s); text-align: center; }
+.etf-acc-insp-body { display: flex; flex-direction: column; gap: var(--size-8); }
+.etf-acc-insp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--size-6); }
+.etf-acc-insp-head strong { font-size: var(--fs-m); font-weight: 700; color: var(--text); }
+.etf-acc-insp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--size-6); margin: 0; }
+.etf-acc-insp-stats > div { padding: var(--size-6) var(--size-8); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); min-width: 0; }
+.etf-acc-insp-stats dt { color: var(--text-3); font-size: var(--fs-xs); }
+.etf-acc-insp-stats dd { margin: var(--size-2) 0 0; color: var(--text); font-size: var(--fs-m); font-weight: 700; }
+.etf-acc-insp-stats dd[data-direction="up"] { color: var(--up); }
+.etf-acc-insp-stats dd[data-direction="down"] { color: var(--down); }
+.etf-acc-insp-stats dd small { display: block; margin-top: var(--size-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 400; }
+.etf-acc-insp-actions { margin-left: 0; }
+.etf-acc-contrib { padding: var(--size-2) 0; }
+.etf-acc-contrib-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size-240), 1fr)); gap: var(--size-8); margin: 0; padding: 0; list-style: none; }
 .etf-acc-contrib-item { display: flex; flex-direction: column; gap: var(--size-6); padding: var(--size-8) var(--size-10); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--etf-inset); }
 .etf-acc-contrib-top { display: flex; align-items: center; justify-content: space-between; gap: var(--size-8); }
 .etf-acc-fund-link { display: inline-flex; min-width: 0; align-items: center; gap: var(--size-6); color: var(--text); font-size: var(--fs-s); text-align: left; }
 .etf-acc-fund-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .etf-acc-fund-link:hover .etf-acc-fund-name { color: var(--accent); }
-.etf-acc-contrib-meta { display: inline-flex; align-items: center; gap: var(--size-8); font-size: var(--fs-xs); }
-.etf-acc-contrib-change { min-width: var(--size-54); }
+.etf-acc-contrib-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--size-6); font-size: var(--fs-xs); }
+.etf-acc-contrib-change { min-width: var(--size-48); }
 .etf-acc-contrib-change[data-direction="up"] { color: var(--up); }
 .etf-acc-contrib-change[data-direction="down"] { color: var(--down); }
-.etf-acc-contrib-weight { min-width: var(--size-48); color: var(--text-2); }
-.etf-acc-contrib-bar { height: var(--size-3); border-radius: var(--r-pill); background: var(--raised); overflow: hidden; }
-.etf-acc-contrib-bar i { display: block; height: 100%; background: var(--accent); }
+.etf-acc-contrib-weight { margin-left: auto; color: var(--text-2); }
+.etf-acc-contrib-bar { position: relative; height: var(--size-6); border-radius: var(--r-pill); background: var(--line); }
+.etf-acc-contrib-bar i { position: absolute; inset: 0 auto 0 0; display: block; height: 100%; border-radius: var(--r-pill); background: var(--series-1); }
 .etf-acc-contrib-bar i[data-direction="sell"] { background: var(--down); }
+.etf-acc-contrib-before { position: absolute; top: calc(-1 * var(--size-2)); bottom: calc(-1 * var(--size-2)); width: var(--size-2); background: var(--text-2); }
 .etf-similar-issuer { color: var(--text-3); font-size: var(--fs-xs); }
 
 .etf-flow-kpi[data-direction="up"] { color: var(--up); }
@@ -479,14 +525,25 @@
 .etf-shares-graceful { display: flex; flex-direction: column; gap: var(--size-4); padding: var(--size-12); border: var(--size-1) solid color-mix(in srgb, var(--success) 32%, var(--line)); border-radius: var(--r-m); background: var(--success-soft); color: var(--text-2); font-size: var(--fs-xs); }
 .etf-shares-graceful strong { color: var(--success); font-size: var(--fs-s); }
 
+@container etf-main (width >= 76rem) {
+  .etf-acc-split { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) var(--size-340); grid-template-areas: "radar table detail"; grid-template-rows: auto; }
+}
+
+@container etf-acc-table (width < 30rem) {
+  .etf-acc-mini-bar, .etf-acc-stock-cell .etf-row-code { display: none; }
+}
+
 @container etf-main (width < 68.75rem) {
-  .etf-acc-split, .etf-overlap-top, .etf-alpha-grid, .etf-flow-split-grid, .etf-shares-setup { grid-template-columns: minmax(0, 1fr); }
-  .etf-acc-split { grid-template-areas: "table" "radar"; }
-  .etf-acc-split[data-has-detail="true"] { grid-template-areas: "table" "detail" "radar"; }
+  .etf-overlap-top, .etf-alpha-grid, .etf-flow-split-grid, .etf-shares-setup { grid-template-columns: minmax(0, 1fr); }
   .etf-hide-m { display: none; }
 }
 
 @container etf-main (width < 56.25rem) {
+  .etf-acc-spot { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(var(--size-168), 44%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--size-4); }
+  .etf-acc-spot-card { scroll-snap-align: start; }
+  .etf-acc-split { grid-template-columns: minmax(0, 1fr); grid-template-areas: "radar" "detail" "table"; grid-template-rows: auto; }
+  .etf-acc-detail[data-empty="true"] { display: none; }
+  .etf-acc-col-act { display: table-cell; }
   .etf-hide-s { display: none; }
 }
 
@@ -557,6 +614,10 @@
   .etf-acc-scroll { --etf-acc-row-h: calc(var(--touch-min) + var(--size-10) + var(--size-1)); --etf-acc-thead-h: calc(var(--touch-min) + var(--size-10) + var(--size-1)); max-height: min(calc(var(--etf-acc-thead-h) + 10 * var(--etf-acc-row-h)), 50dvh); }
   .etf-acc-scroll .etf-row-actions .btn { height: var(--touch-min); min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-12); }
   .etf-acc-scroll .etf-acc-stock-td { width: auto; max-width: none; }
+  .etf-acc-col-act { display: table-cell; }
+  .etf-acc-mini-bar, .etf-acc-stock-cell .etf-row-code { display: none; }
+  .etf-acc-search { width: 100%; }
+  .etf-acc-insp-actions .btn { flex: 1; }
   .etf-acc-hint { display: none; }
   .etf-inline-search-wrap { width: 100%; }
   .etf-sort-btn { min-height: var(--touch-min); min-width: var(--touch-min); }

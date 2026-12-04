@@ -1,8 +1,10 @@
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
 import { collectorAllowed, useCollectorAccess } from "../api/collector";
 import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { DialogFrame } from "../features/dialog/DialogParts";
 import { useCoachStore } from "../features/coach/coachStore";
+import { pageOfPath, pathOfPage } from "../features/page-rail/pages";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
 import { ChartIcon, ChevronIcon, CloseIcon, CogIcon, KeyboardIcon, UserIcon } from "../features/icons";
 import { DensitySection } from "../features/system-settings/DensitySection";
@@ -73,6 +75,8 @@ function renderMenuContent(
 export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   const vault = readVaultLocation();
   const close = useSelectionStore((s) => s.closeDialog);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const ids = useId();
   const collector = collectorAllowed(useCollectorAccess());
@@ -142,7 +146,12 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
               {renderMenuContent(current.id, vault, desktop, () => {
                 close();
-                useCoachStore.getState().startReplay();
+                if (pageOfPath(pathname) === "workspace") {
+                  useCoachStore.getState().startReplay();
+                } else {
+                  useCoachStore.getState().requestReplay();
+                  void navigate(pathOfPage("workspace"));
+                }
               })}
             </div>
           </section>

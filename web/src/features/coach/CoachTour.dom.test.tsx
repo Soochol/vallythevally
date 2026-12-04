@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { DEFAULT_UI_PREFS, readCoachState } from "../../persist/uiState";
+import { pageOfPath } from "../page-rail/pages";
 import { SystemSettingsDialog } from "../system-settings/SystemSettingsDialog";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useAccountStore } from "../../stores/account";
@@ -199,4 +201,77 @@ test("공개 시스템 설정 일반 탭의 화면 안내 다시 보기는 설�
   expect(screen.queryByTestId("coach-tour")).toBeNull();
   expect(readCoachState(useUiStore.getState().extra)).toBe("done");
   client.clear();
+});
+
+test("워크스페이스 밖 페이지의 시스템 설정에서 화면 안내 다시 보기를 누르면 작업 영역으로 이동한 뒤 투어가 열린다", () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/collector/access") return { body: { access: "denied" } };
+    return { body: {} };
+  });
+  useUiStore.getState().load(DEFAULT_UI_PREFS, { coach: "done" });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+
+  function RoutedHost() {
+    const { pathname } = useLocation();
+    const page = pageOfPath(pathname) ?? "workspace";
+    return (
+      <>
+        <span data-testid="current-path">{pathname}</span>
+        <SystemSettingsDialog />
+        <CoachTourHost page={page} />
+      </>
+    );
+  }
+
+  const { client } = renderWithProviders(<RoutedHost />, { route: "/heatmap" });
+  expect(screen.getByTestId("current-path").textContent).toBe("/heatmap");
+  expect(screen.queryByTestId("coach-tour")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "화면 안내 다시 보기" }));
+  expect(screen.getByTestId("current-path").textContent).toBe("/");
+  expect(useSelectionStore.getState().dialog).toBeNull();
+  expect(screen.getByTestId("coach-tour")).toBeTruthy();
+  expect(screen.getByTestId("coach-tour").getAttribute("data-coach-step")).toBe("search");
+  expect(readCoachState(useUiStore.getState().extra)).toBe("done");
+  client.clear();
+});
+
+test("투어 카드 버튼에 초점이 있으면 Space 기본 동작을 막지 않고 카드 밖 Space는 막으며 1단계는 / 단축키만 안내한다", () => {
+  const bubbleHotkey = vi.fn();
+  window.addEventListener("keydown", bubbleHotkey);
+  try {
+    renderWithProviders(<CoachTourHost page="workspace" />);
+    const tour = screen.getByTestId("coach-tour");
+    expect(tour.textContent).toContain("/");
+    expect(tour.textContent).not.toContain("Ctrl+K");
+
+    const nextButton = screen.getByRole("button", { name: "다음" });
+    nextButton.focus();
+    const nextSpace = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    nextButton.dispatchEvent(nextSpace);
+    expect(nextSpace.defaultPrevented).toBe(false);
+    expect(bubbleHotkey).not.toHaveBeenCalled();
+
+    fireEvent.click(nextButton);
+    expect(tour.getAttribute("data-coach-step")).toBe("replay");
+
+    const prevButton = screen.getByRole("button", { name: "이전" });
+    prevButton.focus();
+    const prevSpace = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    prevButton.dispatchEvent(prevSpace);
+    expect(prevSpace.defaultPrevented).toBe(false);
+
+    const skipButton = screen.getByRole("button", { name: "건너뛰기 (Esc)" });
+    skipButton.focus();
+    const skipSpace = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    skipButton.dispatchEvent(skipSpace);
+    expect(skipSpace.defaultPrevented).toBe(false);
+
+    const outsideSpace = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(outsideSpace);
+    expect(outsideSpace.defaultPrevented).toBe(true);
+    expect(bubbleHotkey).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", bubbleHotkey);
+  }
 });

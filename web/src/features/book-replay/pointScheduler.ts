@@ -42,6 +42,6 @@ export const replayPointScheduler = createReplayPointScheduler(
   },
 );
 
-useBookReplayStore.subscribe((state) => {
-  if (state.pointed === null) replayPointScheduler.cancel();
+useBookReplayStore.subscribe((state, prev) => {
+  if (prev.pointed !== null && state.pointed === null) replayPointScheduler.cancel();
 });
