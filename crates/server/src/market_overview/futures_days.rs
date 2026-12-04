@@ -7,7 +7,7 @@ use domain::{KstDate, KstTime};
 use serde::{Deserialize, Serialize};
 
 use super::samples::{Sample, SampleBook, SampleValue};
-use super::session::{futures_close_confirm_at, is_futures_close_confirm_window, observation_day};
+use super::session::{futures_closing_sample_from, is_futures_close_confirm_window, observation_day};
 use crate::api;
 use crate::market_source::IndexFutures;
 
@@ -125,7 +125,7 @@ pub fn confirm_futures_day(samples: &SampleBook, root: &Path, mark: KstTime, now
     if samples.futures_day_confirmed(day, IndexFutures::Kospi200) {
         return;
     }
-    let Some(sample) = samples.latest_futures(now, IndexFutures::Kospi200).filter(|sample| sample.at >= futures_close_confirm_at(day).unix()) else {
+    let Some(sample) = samples.latest_futures(now, IndexFutures::Kospi200).filter(|sample| sample.at >= futures_closing_sample_from(day).unix()) else {
         return;
     };
     let Some(record) = FuturesDayRecord::from_sample(day, &sample) else {
@@ -261,10 +261,10 @@ mod tests {
         assert!(!book.futures_day_confirmed(observed, IndexFutures::Kospi200));
         assert!(read_records(&ledger_path(tmp.path())).unwrap().is_none());
 
-        book.record(at(15, 46), futures_sample(at(15, 46)), book.ticket()).await;
-        confirm_futures_day(&book, tmp.path(), at(15, 46), at(15, 46));
+        book.record(at(15, 45), futures_sample(at(15, 45)), book.ticket()).await;
+        confirm_futures_day(&book, tmp.path(), at(15, 47), at(15, 47));
         assert!(book.futures_day_confirmed(observed, IndexFutures::Kospi200));
         let (rows, _) = read_records(&ledger_path(tmp.path())).unwrap().unwrap();
-        assert_eq!((rows.len(), rows[0].closed_at), (1, at(15, 46).unix()));
+        assert_eq!((rows.len(), rows[0].closed_at), (1, at(15, 45).unix()));
     }
 }

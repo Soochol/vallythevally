@@ -13,6 +13,7 @@ const TRADING_STARTS: TimeOfDay = at(8, 0);
 const FUTURES_OPENS: TimeOfDay = at(8, 45);
 const REGULAR_OPENS: TimeOfDay = at(9, 0);
 const REGULAR_CLOSES: TimeOfDay = at(15, 30);
+const FUTURES_CLOSES: TimeOfDay = at(15, 45);
 const FUTURES_CLOSE_CONFIRM: TimeOfDay = at(15, 46);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
 const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
@@ -50,6 +51,10 @@ pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
 
 pub fn futures_close_confirm_at(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, FUTURES_CLOSE_CONFIRM)
+}
+
+pub fn futures_closing_sample_from(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, FUTURES_CLOSES)
 }
 
 pub fn observation_day(now: KstTime) -> KstDate {
