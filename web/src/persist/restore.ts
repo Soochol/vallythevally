@@ -9,6 +9,7 @@ import { parseChartSettingsBundle } from "../chart/settings";
 import { MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import { isBrokerBoardScope, isBrokerCards, isBrokerView, type BrokerBoardScope } from "../features/brokers/prefs";
+import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../features/index-intraday/series";
 import { isRanking } from "../features/ranking/rankingShape";
 import { isSimilarLastRef, isSimilarWindowFilters } from "../features/similar/similarShape";
 import { alignLinks, DEFAULT_LAYOUT, isWatchView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
@@ -78,6 +79,10 @@ function isDraftWindow(w: unknown): w is LayoutWindow {
   }
   if (w.kind === "similar") {
     return (absent(w.lastRef) || isSimilarLastRef(w.lastRef)) && (absent(w.filters) || isSimilarWindowFilters(w.filters));
+  }
+  if (w.kind === "index_intraday") {
+    const validSeries = absent(w.series) || (Array.isArray(w.series) && w.series.every((item) => typeof item === "string"));
+    return validSeries && (absent(w.view) || isIndexIntradayView(w.view));
   }
   if (w.kind === "ranking") return isRanking(w.ranking);
   if (w.kind === "order") return w.venue === "combined" || w.venue === "krx" || w.venue === "nxt";
@@ -224,6 +229,16 @@ function restoreWindow(raw: LayoutWindow): WindowState {
         ...(raw.lastRef ? { lastRef: raw.lastRef } : {}),
         ...(raw.filters ? { filters: raw.filters } : {}),
       };
+    case "index_intraday": {
+      const series = normalizeIndexSeries(raw.series);
+      const view = normalizeIndexIntradayView(raw.view);
+      return {
+        ...base,
+        kind: raw.kind,
+        ...(series !== undefined ? { series } : {}),
+        ...(view !== undefined ? { view } : {}),
+      };
+    }
     case "indicators":
     case "scanner":
     case "themes":

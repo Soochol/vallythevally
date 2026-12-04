@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import type { IndexIntradayView } from "../api/generated/IndexIntradayView";
+import type { IndexSeries } from "../api/generated/IndexSeries";
 import type { LayoutSync } from "../api/generated/LayoutSync";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import type { LinkColor } from "../api/generated/LinkColor";
@@ -47,6 +49,7 @@ import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, typ
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../features/brokers/prefs";
+import { normalizeIndexIntradayView, normalizeIndexSeries, sameIndexIntradayView, sameIndexSeries } from "../features/index-intraday/series";
 import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
@@ -148,7 +151,8 @@ export type BrokersWindowState = { id: WindowId; link: LinkColor | null; kind: "
 export type OrderWindowState = { id: WindowId; link: LinkColor | null; kind: "order"; venue: Venue; symbol?: SymbolCode };
 export type RankingWindowState = { id: WindowId; link: LinkColor | null; kind: "ranking"; ranking: Ranking };
 export type SimilarWindowState = { id: WindowId; link: LinkColor | null; kind: "similar"; lastRef?: SimilarLastRef; filters?: SimilarWindowFilters };
-export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState;
+export type IndexIntradayWindowState = { id: WindowId; link: LinkColor | null; kind: "index_intraday"; series?: IndexSeries[]; view?: IndexIntradayView };
+export type OtherWindowState = { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "tape_matrix" | "whale" } | WatchlistWindowState | ScreenerWindowState | PinnableWindowState | BrokersWindowState | OrderWindowState | RankingWindowState | SimilarWindowState | IndexIntradayWindowState;
 
 export const DEFAULT_ORDER_VENUE: Venue = "krx";
 
@@ -274,6 +278,7 @@ interface LayoutState {
   setWindowScreen(window: WindowId, screen: string | null): void;
   setWindowRanking(window: WindowId, ranking: Ranking): void;
   setWindowSimilar(window: WindowId, patch: { lastRef?: SimilarLastRef | null; filters?: SimilarWindowFilters | null }): void;
+  setWindowIndexIntraday(window: WindowId, patch: { series?: readonly IndexSeries[] | null; view?: IndexIntradayView | null }): void;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
@@ -836,6 +841,17 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const next: SimilarWindowState = { id: w.id, link: w.link, kind: "similar" };
         if (nextLastRef !== undefined) next.lastRef = nextLastRef;
         if (nextFilters !== undefined) next.filters = nextFilters;
+        return next;
+      }),
+    setWindowIndexIntraday: (id, patch) =>
+      patchWindows((w) => {
+        if (w.id !== id || w.kind !== "index_intraday") return w;
+        const nextSeries = patch.series === null ? undefined : patch.series !== undefined ? normalizeIndexSeries(patch.series) : w.series;
+        const nextView = patch.view === null ? undefined : patch.view !== undefined ? normalizeIndexIntradayView(patch.view) : w.view;
+        if (sameIndexSeries(w.series, nextSeries) && sameIndexIntradayView(w.view, nextView)) return w;
+        const next: IndexIntradayWindowState = { id: w.id, link: w.link, kind: "index_intraday" };
+        if (nextSeries !== undefined) next.series = nextSeries;
+        if (nextView !== undefined) next.view = nextView;
         return next;
       }),
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),

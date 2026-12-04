@@ -239,6 +239,12 @@ export const MarketIcon = ({ size }: P) => (
     <path d="M3 21h18" />
   </Icon>
 );
+export const IndexIntradayIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M3 16l4.5-5 4 2.5L16 7l5 4" />
+    <path d="M3 19l5-2.5 4 1.5 4.5-5.5L21 15" />
+  </Icon>
+);
 export const HeatmapIcon = ({ size }: P) => (
   <Icon size={size}>
     <rect x="3" y="3" width="8" height="10" rx="1.5" />
