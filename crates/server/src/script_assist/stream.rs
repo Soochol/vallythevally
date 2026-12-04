@@ -19,8 +19,15 @@ fn frame(event: &AssistEvent) -> Event {
 }
 
 pub fn event_stream(started: Started) -> Response {
+    event_stream_holding(started, ())
+}
+
+pub fn event_stream_holding<G: Send + 'static>(started: Started, guard: G) -> Response {
     let (sender, receiver) = mpsc::channel(EVENT_BACKLOG);
-    tokio::spawn(started.run(sender));
+    tokio::spawn(async move {
+        let _guard = guard;
+        started.run(sender).await
+    });
     let body = stream::unfold(receiver, |mut receiver| async move { receiver.recv().await.map(|event| (Ok::<_, Infallible>(frame(&event)), receiver)) });
     let mut response = Sse::new(body).keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive")).into_response();
     let headers = response.headers_mut();

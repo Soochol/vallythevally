@@ -48,15 +48,17 @@ export interface AskOptions {
   onProgress?: (progress: AssistProgress) => void;
 }
 
-async function refusalOf(response: Response): Promise<Error> {
-  const text = await response.clone().text();
+function parsedJson(text: string): unknown {
   try {
-    const body: unknown = JSON.parse(text);
-    if (isRefusal(body)) return new AssistRefusedError(body, response.status);
+    return JSON.parse(text);
   } catch {
-    // 본문이 JSON이 아니면 아래 공용 오류로 넘긴다.
+    return null;
   }
-  return responseError(response);
+}
+
+async function refusalOf(response: Response): Promise<Error> {
+  const body = parsedJson(await response.clone().text());
+  return isRefusal(body) ? new AssistRefusedError(body, response.status) : responseError(response);
 }
 
 export async function askAssist(request: ScriptAssistRequest, options: AskOptions = {}): Promise<ScriptAssistResponse> {

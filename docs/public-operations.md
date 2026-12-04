@@ -100,6 +100,8 @@ VALLY_COLLECTOR_ADMINS=<provider:subject>
 ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 ```
 
+다중 사용자 `tikk-api`의 env 파일에는 `TIKK_API_ANTHROPIC_API_KEY`를 둔다(예: `deploy/multiuser/api.env.example`). 이 키도 서버 PC 환경에만 있다.
+
 `VALLY_PUBLIC_ORIGIN`이 IdP callback 주소(`https://tikk.trading/v1/auth/google/callback`, `https://tikk.trading/v1/auth/naver/callback`)를 만든다. `VALLY_COLLECTOR_ADMINS`를 쓰면 `VALLY_COLLECTOR_SOCKET`도 필요하다. `ANTHROPIC_API_KEY`는 백테스트 AI 도우미의 운영자 키이고, 없으면 AI 도우미만 꺼진다. 모델·한도 설정은 [`backtest-api.md`](backtest-api.md)에 있다. 배포는 승인 뒤 `orch deploy run`으로 반영한다.
 
 ## 공개 입구: Cloudflare Tunnel (ADR 0059)
@@ -123,6 +125,20 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **엣지 속도 제한**: `/v1/auth/*/start`와 `/v1/session/*/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
 
 공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 대안인 VPS + Caddy(Let's Encrypt) 구성은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)와 [계정 서버 운영](account-server-operations.md)을 본다.
+
+## AI 보조 운영(`tikk-api`)
+
+백테스트 AI 도우미는 운영자 키 하나로 모든 계정이 쓴다([ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)). 비용 통제는 세 겹이다.
+
+- **개인 한도.** 계정당 하루 30회·한 달 300회·하루 30만·한 달 300만 토큰(`TIKK_API_AI_*`). 시도마다 1회로 센다. 계정별 덮어쓰기와 차단은 `ai_limits`(등급 `free`·`plus`·`blocked`)에 넣는다. 화면이 없어 운영자가 DB에 넣는다.
+- **전역 예산.** 하루(KST) 10달러(`TIKK_API_AI_DAILY_BUDGET_USD`). 시도 전에 최악 비용을 잡아 두므로 예산을 넘지 않는다. 80%에 처음 닿은 날 `AI 보조 하루 예산이 경고 비율에 닿았습니다` 경고 로그가 한 번 남는다. 닫히면 사용자는 503 `ai_budget_exhausted`를 받고 개인 사용량은 줄지 않는다. 다음 KST 자정에 다시 열린다.
+- **공급자 차단기.** 연속 실패가 `TIKK_API_AI_BREAKER_FAILURES`번이면 `TIKK_API_AI_BREAKER_COOLDOWN_SECS`초 동안 공급자를 부르지 않고 503 `ai_upstream_paused`를 준다. 키가 거절되면(401·403) 한 번에 열린다. 닫힘 시간이 지나면 다음 요청 하나가 시험 호출이 된다.
+
+살펴볼 것.
+
+- 지금 열린 예약이 오래 남으면(`ai_reservations`) `ai_expire`가 돌고 있는지 본다. 프로세스가 죽어도 120초 뒤 잡아 둔 값으로 정산된다.
+- 사용량 요약은 `ai_ops_summary`(일별 호출·토큰·비용, 상위 계정 해시 앞 8자리, 공급자 상태 코드, 지연 p50·p95)다. 말·코드·응답은 어디에도 저장하지 않는다.
+- 키를 바꾸거나 끄려면 env를 고치고 재시작한다. 키가 없으면 AI 보조만 `AI 보조 꺼짐`이 되고 0층 해석기는 그대로 돈다.
 
 ## 운영 단계 P0~P5
 
