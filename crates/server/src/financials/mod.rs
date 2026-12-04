@@ -2,6 +2,7 @@ pub mod client;
 pub mod calculate;
 pub mod company_records;
 mod control;
+pub mod market_disclosures;
 pub mod model;
 mod routes;
 mod response;

@@ -17,7 +17,7 @@ use super::session_dna::{build_session_dna, build_session_dna_with_venue_eok};
 use super::{OverviewHost, shared};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use crate::api::{self, ApiErrorCode, Market, SymbolCode, UnixSeconds};
-use crate::financials::store::SecurityDisclosures;
+use crate::financials::store::MarketDisclosure;
 use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::kiwoom_themes::{StoredCatalog, StoredTheme};
 use crate::market_source::Priority;
@@ -36,7 +36,7 @@ pub struct ProInputs<'a> {
     pub themes_catalog: Option<&'a StoredCatalog>,
     pub rankings: Option<&'a MergedRankings>,
     pub samples: &'a [Sample],
-    pub disclosures: Option<&'a [SecurityDisclosures]>,
+    pub disclosures: Option<&'a [MarketDisclosure]>,
     pub catalog: &'a StockCatalog,
     pub closes: &'a HashMap<StockCode, Vec<(KstDate, Price)>>,
     pub latest_day: Option<KstDate>,
@@ -111,7 +111,7 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
         Some(value) => MarketOverviewPart::Ok { value },
         None => not_prepared("공용 순위 자료가 없어 호가 압력과 외국인·프로그램 집중도를 계산할 수 없습니다"),
     };
-    let disclosures = match build_disclosure_radar(inputs.disclosures, inputs.scope, inputs.catalog, &live_rates) {
+    let disclosures = match build_disclosure_radar(inputs.disclosures, inputs.now.kst_date(), inputs.scope, inputs.catalog, &live_rates) {
         Some(value) => MarketOverviewPart::Ok { value },
         None => not_prepared("재무 DB에 공시 자료가 없어 핵심 공시 레이더를 만들 수 없습니다"),
     };
@@ -501,7 +501,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         .flatten()
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, weekend));
     let samples = collect_samples(host, policy, now, scope);
-    let disclosures = host.overview_book().load_security_disclosures().await;
+    let disclosures = host.overview_book().load_market_disclosures().await;
     let mut card = derive_pro_card(&ProInputs {
         now,
         scope,

@@ -18,7 +18,7 @@ use server::app::{ApplicationInputs, application};
 use server::clock::Clock;
 use server::config::Secret;
 use server::financials::model::{Collection, Company, Security};
-use server::financials::store::{SecurityDisclosures, Store as FinancialStore};
+use server::financials::store::{MarketDisclosure, Store as FinancialStore};
 use server::http::{AppState, PublicRoute, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
@@ -150,6 +150,29 @@ fn ranking_entry(ranking: &Ranking, as_of: i64, rows: Vec<SharedRankingRow>) -> 
             broker: Broker::Kiwoom,
             page_rows: vec![],
         }),
+    }
+}
+
+fn market_disclosure(
+    stock_code: &str,
+    corp_name: &str,
+    report_nm: &str,
+    rcept_no: &str,
+    rcept_dt: &str,
+    pblntf_ty: &str,
+    rm: &str,
+) -> MarketDisclosure {
+    MarketDisclosure {
+        rcept_no: rcept_no.into(),
+        rcept_dt: rcept_dt.into(),
+        corp_code: format!("00{stock_code}"),
+        stock_code: stock_code.into(),
+        corp_name: corp_name.into(),
+        report_nm: report_nm.into(),
+        pblntf_ty: pblntf_ty.into(),
+        flr_nm: corp_name.into(),
+        rm: rm.into(),
+        fetched_at: AS_OF,
     }
 }
 
@@ -408,23 +431,35 @@ fn disclosure_classifier_and_radar_filter_sort_dedupe_and_cap() {
     assert_eq!(classify_report("임원ㆍ주요주주특정증권등소유상황보고서"), None);
 
     let mut records = Vec::new();
-    let mut list = Vec::new();
     for i in 0..35u32 {
-        list.push(disclosure_map(
+        records.push(market_disclosure(
+            "005930",
+            "삼성전자",
             "단일판매ㆍ공급계약체결",
             &format!("20261109{:06}", i + 1),
             "20261109",
-            "삼성전자",
+            "I",
             "유",
         ));
     }
-    list.push(disclosure_map("단일판매ㆍ공급계약체결", "20261109000035", "20261109", "삼성전자", "유"));
-    list.push(disclosure_map("기타경영사항(자율공시)", "20261109000099", "20261109", "삼성전자", "유"));
-    records.push(SecurityDisclosures {
-        stock_code: "005930".into(),
-        company_name: "삼성전자".into(),
-        disclosures: list,
-    });
+    records.push(market_disclosure(
+        "005930",
+        "삼성전자",
+        "단일판매ㆍ공급계약체결",
+        "20261109000035",
+        "20261109",
+        "I",
+        "유",
+    ));
+    records.push(market_disclosure(
+        "005930",
+        "삼성전자",
+        "기타경영사항(자율공시)",
+        "20261109000099",
+        "20261109",
+        "I",
+        "유",
+    ));
     let catalog = StockCatalog::from_listed(&[ListedMeta {
         code: StockCode::parse("005930").unwrap(),
         name: "삼성전자".into(),
@@ -434,7 +469,7 @@ fn disclosure_classifier_and_radar_filter_sort_dedupe_and_cap() {
     }]);
     let mut rates = HashMap::new();
     rates.insert(StockCode::parse("005930").unwrap(), 3.25);
-    let radar = build_disclosure_radar(Some(&records), MarketOverviewScope::Kospi, &catalog, &rates).unwrap();
+    let radar = build_disclosure_radar(Some(&records), day(2026, 11, 9), MarketOverviewScope::Kospi, &catalog, &rates).unwrap();
     assert_eq!(radar.total_matched, 35);
     assert_eq!(radar.counts.contract, 35);
     assert_eq!(radar.items.len(), 30);
@@ -650,46 +685,16 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
 
     let fin_store = FinancialStore::open(&h.financial_db).await.unwrap();
     fin_store
-        .save_security(&Security {
-            stock_code: "005930".into(),
-            company: Company { corp_code: "00126380".into(), name: "삼성전자".into(), fiscal_month: Some(12) },
-            share_class: None,
-            share_class_reason: None,
-            evidence: "test".into(),
-        })
-        .await
-        .unwrap();
-    fin_store
-        .save_security(&Security {
-            stock_code: "247540".into(),
-            company: Company { corp_code: "01139266".into(), name: "에코프로비엠".into(), fiscal_month: Some(12) },
-            share_class: None,
-            share_class_reason: None,
-            evidence: "test".into(),
-        })
-        .await
-        .unwrap();
-    fin_store
-        .save(
-            "00126380",
-            &Collection {
-                disclosures: vec![
-                    disclosure_map("단일판매ㆍ공급계약체결", "20261109000101", "20261109", "삼성전자", "유"),
-                    disclosure_map("자기주식취득결정", "20261108000050", "20261108", "삼성전자", "유"),
-                    disclosure_map("임원ㆍ주요주주특정증권등소유상황보고서", "20261109000999", "20261109", "삼성전자", "유"),
-                ],
-                ..Collection::default()
-            },
-        )
-        .await
-        .unwrap();
-    fin_store
-        .save(
-            "01139266",
-            &Collection {
-                disclosures: vec![disclosure_map("유상증자결정", "20261109000202", "20261109", "에코프로비엠", "코")],
-                ..Collection::default()
-            },
+        .upsert_market_disclosures(
+            &[
+                market_disclosure("005930", "삼성전자", "단일판매ㆍ공급계약체결", "20261109000101", "20261109", "I", "유"),
+                market_disclosure("005930", "삼성전자", "자기주식취득결정", "20261108000050", "20261108", "B", "유"),
+                market_disclosure("005930", "삼성전자", "임원ㆍ주요주주특정증권등소유상황보고서", "20261109000999", "20261109", "E", "유"),
+                market_disclosure("247540", "에코프로비엠", "유상증자결정", "20261109000202", "20261109", "B", "코"),
+            ],
+            "20261010",
+            AS_OF,
+            Some("20261109"),
         )
         .await
         .unwrap();
@@ -810,7 +815,7 @@ struct SyntheticProFixture {
     last_day: KstDate,
     trading_days: Vec<KstDate>,
     samples: Vec<Sample>,
-    disclosures: Vec<SecurityDisclosures>,
+    disclosures: Vec<MarketDisclosure>,
 }
 
 fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
@@ -875,16 +880,27 @@ fn synthetic_2600_pro_fixture() -> SyntheticProFixture {
             });
         }
     }
-    let mut disclosures = Vec::with_capacity(200);
+    let mut disclosures = Vec::with_capacity(400);
     for (i, stock_code) in all_codes.iter().enumerate().take(200) {
-        disclosures.push(SecurityDisclosures {
-            stock_code: stock_code.clone(),
-            company_name: format!("종목{i:04}"),
-            disclosures: vec![
-                disclosure_map("단일판매ㆍ공급계약체결", &format!("20261109{:06}", i + 1), "20261109", "회사", "유"),
-                disclosure_map("임원ㆍ주요주주특정증권등소유상황보고서", &format!("20261108{:06}", i + 1), "20261108", "회사", "유"),
-            ],
-        });
+        let corp_name = format!("종목{i:04}");
+        disclosures.push(market_disclosure(
+            stock_code,
+            &corp_name,
+            "단일판매ㆍ공급계약체결",
+            &format!("20261109{:06}", i + 1),
+            "20261109",
+            "I",
+            "유",
+        ));
+        disclosures.push(market_disclosure(
+            stock_code,
+            &corp_name,
+            "임원ㆍ주요주주특정증권등소유상황보고서",
+            &format!("20261108{:06}", i + 1),
+            "20261108",
+            "E",
+            "유",
+        ));
     }
     let catalog = StockCatalog::from_listed(&listed);
     let make_loaded = |kind: DataKind, stocks: Vec<SnapshotRow>| Loaded {
@@ -1106,22 +1122,11 @@ async fn zero_current_won_in_combined_snapshot_is_excluded_from_live_rates() {
 
     let fin_store = FinancialStore::open(&h.financial_db).await.unwrap();
     fin_store
-        .save_security(&Security {
-            stock_code: "005930".into(),
-            company: Company { corp_code: "00126380".into(), name: "삼성전자".into(), fiscal_month: Some(12) },
-            share_class: None,
-            share_class_reason: None,
-            evidence: "test".into(),
-        })
-        .await
-        .unwrap();
-    fin_store
-        .save(
-            "00126380",
-            &Collection {
-                disclosures: vec![disclosure_map("단일판매ㆍ공급계약체결", "20261109000101", "20261109", "삼성전자", "유")],
-                ..Collection::default()
-            },
+        .upsert_market_disclosures(
+            &[market_disclosure("005930", "삼성전자", "단일판매ㆍ공급계약체결", "20261109000101", "20261109", "I", "유")],
+            "20261010",
+            AS_OF,
+            Some("20261109"),
         )
         .await
         .unwrap();
@@ -1475,12 +1480,12 @@ async fn disclosure_cache_skips_reload_on_unrelated_wal_writes_and_refreshes_on_
         })
         .await
         .unwrap();
-    let initial_disclosures = vec![disclosure_map("단일판매ㆍ공급계약체결", "20261109000101", "20261109", "삼성전자", "유")];
+    let initial_row = market_disclosure("005930", "삼성전자", "단일판매ㆍ공급계약체결", "20261109000101", "20261109", "I", "유");
     fin_store
-        .save("00126380", &Collection { disclosures: initial_disclosures.clone(), ..Collection::default() })
+        .upsert_market_disclosures(std::slice::from_ref(&initial_row), "20261010", AS_OF, Some("20261109"))
         .await
         .unwrap();
-    let rev_before = fin_store.disclosures_revision().await.unwrap().unwrap();
+    let rev_before = fin_store.market_disclosures_revision().await.unwrap().unwrap();
     h.state.market_overview.set_financial_db_path(Some(h.financial_db.clone()));
 
     let (status, first) = h.get("/api/market-overview/pro?scope=all").await;
@@ -1491,22 +1496,25 @@ async fn disclosure_cache_skips_reload_on_unrelated_wal_writes_and_refreshes_on_
     fin_store
         .save(
             "00126380",
-            &Collection { disclosures: initial_disclosures.clone(), last_checked_at: Some(AS_OF), ..Collection::default() },
+            &Collection {
+                disclosures: vec![disclosure_map("사업보고서 (2025.12)", "20260331000001", "20260331", "삼성전자", "유")],
+                last_checked_at: Some(AS_OF),
+                ..Collection::default()
+            },
         )
         .await
         .unwrap();
-    assert_eq!(fin_store.disclosures_revision().await.unwrap(), Some(rev_before));
+    assert_eq!(fin_store.market_disclosures_revision().await.unwrap(), Some(rev_before));
     let (status, same) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(status, 200, "{same}");
     assert_eq!(same["disclosures"]["value"]["totalMatched"], 1);
 
-    let mut updated = initial_disclosures;
-    updated.push(disclosure_map("자기주식취득결정", "20261109000202", "20261109", "삼성전자", "유"));
+    let second_row = market_disclosure("005930", "삼성전자", "자기주식취득결정", "20261109000202", "20261109", "B", "유");
     fin_store
-        .save("00126380", &Collection { disclosures: updated, ..Collection::default() })
+        .upsert_market_disclosures(&[initial_row, second_row], "20261010", AS_OF + 300, None)
         .await
         .unwrap();
-    assert!(fin_store.disclosures_revision().await.unwrap().unwrap() > rev_before);
+    assert!(fin_store.market_disclosures_revision().await.unwrap().unwrap() > rev_before);
 
     let (status, refreshed) = h.get("/api/market-overview/pro?scope=all").await;
     assert_eq!(status, 200, "{refreshed}");
