@@ -320,6 +320,8 @@ impl Daemon {
             Err(error) => {
                 if done.origin == UpdateOrigin::AutoRefetch {
                     self.watch.record_failure(now);
+                } else {
+                    self.schedule.record_closing_failed(now);
                 }
                 if let Some(unreachable) = self.feed.last_unreachable() {
                     self.state = DaemonRunState::FeedUnavailable { error: unreachable };
