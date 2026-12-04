@@ -51,6 +51,10 @@ export function isCatalogAvailable(catalog: HeatmapCatalog | undefined): catalog
   return catalog !== undefined && catalog.version > 0 && catalog.themes.length > 0;
 }
 
+export function parseCatalogSeenVersion(raw: unknown): number {
+  return typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : 0;
+}
+
 export function catalogSymbolCount(themes: readonly { readonly symbols: readonly SymbolCode[] }[]): number {
   let total = 0;
   for (const theme of themes) total += theme.symbols.length;
@@ -63,12 +67,12 @@ export function formatCatalogUpdatedDate(updatedAtMs: number): string {
   return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일`;
 }
 
-export function importCatalogThemes(
+function planCatalogImport(
   mine: readonly HeatmapTheme[],
   catalog: readonly CatalogTheme[],
   pickedIds: ReadonlySet<string>,
   mode: CatalogImportMode,
-  newId: (catalogId: string) => string,
+  newId?: (catalogId: string) => string,
 ): CatalogImportResult {
   const picked = catalog.filter((theme) => pickedIds.has(theme.id));
   const added: string[] = [];
@@ -80,7 +84,7 @@ export function importCatalogThemes(
 
   if (picked.length === 0) {
     return {
-      themes: mine.map((theme) => ({ ...theme, symbols: [...theme.symbols] })),
+      themes: newId ? mine.map((theme) => ({ ...theme, symbols: [...theme.symbols] })) : [],
       report: { mode, added, updated, skipped, overThemeLimit },
       addedIds,
       updatedIds,
@@ -92,15 +96,17 @@ export function importCatalogThemes(
     const seenNames = new Set<string>();
     for (const theme of picked) {
       if (seenNames.has(theme.name)) continue;
-      if (next.length >= MAX_THEMES) {
+      if (seenNames.size >= MAX_THEMES) {
         overThemeLimit.push(theme.name);
         continue;
       }
-      const id = newId(theme.id);
-      next.push({ id, name: theme.name, symbols: cleanSymbols(theme.symbols) });
       seenNames.add(theme.name);
       added.push(theme.name);
-      addedIds.push(id);
+      if (newId) {
+        const id = newId(theme.id);
+        next.push({ id, name: theme.name, symbols: cleanSymbols(theme.symbols) });
+        addedIds.push(id);
+      }
     }
     return {
       themes: next,
@@ -110,28 +116,37 @@ export function importCatalogThemes(
     };
   }
 
-  const next = mine.map((theme) => ({ ...theme, symbols: [...theme.symbols] }));
+  const next = newId ? mine.map((theme) => ({ ...theme, symbols: [...theme.symbols] })) : [];
+  const indexByName = new Map(mine.map((theme, index) => [theme.name, index] as const));
+  let total = mine.length;
+
   for (const theme of picked) {
-    const existingIndex = next.findIndex((candidate) => candidate.name === theme.name);
-    if (existingIndex >= 0) {
+    const existingIndex = indexByName.get(theme.name);
+    if (existingIndex !== undefined) {
       if (mode === "update-same") {
-        const existing = next[existingIndex]!;
-        next[existingIndex] = { ...existing, symbols: cleanSymbols(theme.symbols) };
         updated.push(theme.name);
-        updatedIds.push(existing.id);
+        const existing = next[existingIndex];
+        if (existing !== undefined) {
+          next[existingIndex] = { ...existing, symbols: cleanSymbols(theme.symbols) };
+          updatedIds.push(existing.id);
+        }
       } else {
         skipped.push(theme.name);
       }
       continue;
     }
-    if (next.length >= MAX_THEMES) {
+    if (total >= MAX_THEMES) {
       overThemeLimit.push(theme.name);
       continue;
     }
-    const id = newId(theme.id);
-    next.push({ id, name: theme.name, symbols: cleanSymbols(theme.symbols) });
+    indexByName.set(theme.name, total);
+    total += 1;
     added.push(theme.name);
-    addedIds.push(id);
+    if (newId) {
+      const id = newId(theme.id);
+      next.push({ id, name: theme.name, symbols: cleanSymbols(theme.symbols) });
+      addedIds.push(id);
+    }
   }
   return {
     themes: next,
@@ -141,47 +156,23 @@ export function importCatalogThemes(
   };
 }
 
+export function importCatalogThemes(
+  mine: readonly HeatmapTheme[],
+  catalog: readonly CatalogTheme[],
+  pickedIds: ReadonlySet<string>,
+  mode: CatalogImportMode,
+  newId: (catalogId: string) => string,
+): CatalogImportResult {
+  return planCatalogImport(mine, catalog, pickedIds, mode, newId);
+}
+
 export function previewCatalogImport(
   mine: readonly HeatmapTheme[],
   catalog: readonly CatalogTheme[],
   pickedIds: ReadonlySet<string>,
   mode: CatalogImportMode,
 ): CatalogImportReport {
-  const picked = catalog.filter((theme) => pickedIds.has(theme.id));
-  const added: string[] = [];
-  const updated: string[] = [];
-  const skipped: string[] = [];
-  const overThemeLimit: string[] = [];
-  if (picked.length === 0) return { mode, added, updated, skipped, overThemeLimit };
-  if (mode === "replace") {
-    const seenNames = new Set<string>();
-    for (const theme of picked) {
-      if (seenNames.has(theme.name)) continue;
-      if (seenNames.size >= MAX_THEMES) overThemeLimit.push(theme.name);
-      else {
-        seenNames.add(theme.name);
-        added.push(theme.name);
-      }
-    }
-    return { mode, added, updated, skipped, overThemeLimit };
-  }
-  const existingNames = new Set(mine.map((theme) => theme.name));
-  let total = mine.length;
-  for (const theme of picked) {
-    if (existingNames.has(theme.name)) {
-      if (mode === "update-same") updated.push(theme.name);
-      else skipped.push(theme.name);
-      continue;
-    }
-    if (total >= MAX_THEMES) {
-      overThemeLimit.push(theme.name);
-      continue;
-    }
-    existingNames.add(theme.name);
-    total += 1;
-    added.push(theme.name);
-  }
-  return { mode, added, updated, skipped, overThemeLimit };
+  return planCatalogImport(mine, catalog, pickedIds, mode).report;
 }
 
 export function importCatalogNotices(report: CatalogImportReport): string[] {

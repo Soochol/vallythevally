@@ -9,6 +9,7 @@ import {
   importCatalogThemes,
   isCatalogAvailable,
   isCatalogDiffEmpty,
+  parseCatalogSeenVersion,
   previewCatalogImport,
 } from "./heatmapCatalog";
 import { MAX_THEMES } from "./heatmapThemes";
@@ -215,5 +216,14 @@ describe("카탈로그 표시 도우미", () => {
     expect(formatCatalogUpdatedDate(dec3Kst)).toBe("12월 3일");
     expect(formatCatalogUpdatedDate(0)).toBe("");
     expect(catalogSymbolCount(CATALOG)).toBe(6);
+  });
+
+  test("heatmapCatalogSeen 버전 파싱은 양의 정수만 받아들인다", () => {
+    expect(parseCatalogSeenVersion(12)).toBe(12);
+    expect(parseCatalogSeenVersion(0)).toBe(0);
+    expect(parseCatalogSeenVersion(-3)).toBe(0);
+    expect(parseCatalogSeenVersion(1.5)).toBe(0);
+    expect(parseCatalogSeenVersion("12")).toBe(0);
+    expect(parseCatalogSeenVersion(undefined)).toBe(0);
   });
 });

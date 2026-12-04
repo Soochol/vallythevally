@@ -1,8 +1,12 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import { ApiRequestError } from "../api/http";
-import { loginStartPath, readSession, SESSION_PATH, statusOfSession } from "./session";
+import { loginStartPath, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+
+beforeEach(() => {
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+});
 
 describe("세션 응답을 계정 상태로 바꾼다", () => {
   test("provider와 만든 시각이 있으면 로그인한 상태다", () => {
@@ -40,4 +44,23 @@ describe("로그인 상태 읽기", () => {
 test("로그인 시작 경로는 provider마다 하나다", () => {
   expect(loginStartPath("google")).toBe("/v1/session/google/start");
   expect(loginStartPath("naver")).toBe("/v1/session/naver/start");
+});
+
+describe("catalogEditor 세션 권한 반영", () => {
+  test("catalogEditor가 true일 때만 운영자 권한을 저장하고 빠지거나 false면 false로 둔다", async () => {
+    expect(parseSessionView({ provider: "google", createdAt: 5, account: "acct-op", catalogEditor: true })?.catalogEditor).toBe(true);
+    expect(parseSessionView({ provider: "google", createdAt: 5, account: "acct-user" })?.catalogEditor).toBe(false);
+
+    await readSession(reply(200, { provider: "google", createdAt: 5, account: "acct-op", catalogEditor: true }));
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: true, accountId: "acct-op" });
+
+    await readSession(reply(200, { provider: "google", createdAt: 6, account: "acct-user", catalogEditor: false }));
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, accountId: "acct-user" });
+  });
+
+  test("401 응답은 저장된 catalogEditor 권한을 초기화한다", async () => {
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
+    expect(await readSession(reply(401, { code: "unauthorized" }))).toEqual({ state: "signed_out" });
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, accountId: null });
+  });
 });

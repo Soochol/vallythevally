@@ -6,7 +6,10 @@ import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { HeatmapThemes } from "../../api/generated/HeatmapThemes";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { useServerModeStore } from "../../public-mode/serverMode";
+import { useSessionCapabilitiesStore } from "../../public-mode/session";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -117,6 +120,9 @@ function setupHeatmap(
 
 beforeEach(() => {
   useServerModeStore.setState({ kind: "local" });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+  useAccountStore.setState({ status: null, pushes: 0, loginFailure: null });
+  useUiStore.setState((state) => ({ extra: {}, revision: state.revision }));
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
   useWatchlistStore.setState({
     revision: 10,
@@ -405,4 +411,50 @@ test("공용 모드 사용 중 화면에서 테마 추가 팝오버의 서버 �
   fireEvent.click(within(dlg).getByRole("button", { name: "3개 가져오기" }));
   await waitFor(() => expect(env.getDoc().themes.map((t) => t.name)).toEqual(["반도체", "지주", "이차전지"]));
   client.clear();
+});
+
+test("갱신 점은 catalog.version > heatmapCatalogSeen일 때 보이고 대화상자를 열면 해제되며, 운영자 칸은 catalogEditor만 본다", async () => {
+  useServerModeStore.setState({ kind: "public" });
+  useAccountStore.setState({
+    status: {
+      state: "signed_in",
+      provider: "google",
+      accountId: "acct-op",
+      signedInAt: 100,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    },
+  });
+  useUiStore.setState((state) => ({ extra: { heatmapCatalogSeen: 10 }, revision: state.revision }));
+  const env = setupHeatmap(INITIAL_THEMES, { catalog: SAMPLE_CATALOG });
+  const view1 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+
+  await screen.findByRole("region", { name: "반도체 목록" });
+  const addBtn = screen.getByRole("button", { name: /^테마 추가$/ });
+  await waitFor(() => expect(addBtn.getAttribute("data-catalog-updated")).toBe("true"));
+
+  fireEvent.click(addBtn);
+  const pop = await screen.findByRole("dialog", { name: "테마 추가" });
+  expect(within(pop).getByText("12월 3일 갱신")).toBeTruthy();
+  expect(within(pop).queryByText("운영자")).toBeNull();
+  expect(within(pop).queryByRole("button", { name: /서버 공용 테마로 게시/ })).toBeNull();
+
+  fireEvent.click(within(pop).getByRole("button", { name: /서버에서 가져오기/ }));
+  await screen.findByRole("dialog", { name: "서버 추천 테마 가져오기" });
+  expect(useUiStore.getState().extra.heatmapCatalogSeen).toBe(12);
+  expect(addBtn.getAttribute("data-catalog-updated")).toBeNull();
+  view1.client.clear();
+  view1.unmount();
+
+  useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
+  const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  await screen.findByRole("region", { name: "반도체 목록" });
+  await waitFor(() => expect(env.catalogHits.length).toBeGreaterThanOrEqual(2));
+
+  fireEvent.click(screen.getByRole("button", { name: /^테마 추가$/ }));
+  const opPop = await screen.findByRole("dialog", { name: "테마 추가" });
+  expect(within(opPop).getByText("운영자")).toBeTruthy();
+  fireEvent.click(within(opPop).getByRole("button", { name: /서버 공용 테마로 게시/ }));
+  const pubDlg = await screen.findByRole("dialog", { name: "서버 공용 테마로 게시" });
+  expect(within(pubDlg).getByRole("button", { name: "v13로 게시" })).toBeTruthy();
+  view2.client.clear();
 });
