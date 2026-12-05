@@ -5,6 +5,7 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
+import { originOf, withoutCurrent } from "../features/grid/savedSource";
 import { useOutageStore } from "../features/status/outageStore";
 import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
 import { ApiRequestError, getJson } from "./http";
@@ -37,11 +38,20 @@ function userKeyFallbackFor(error: unknown, q: BarsQuery): Promise<BarsPage> | n
   return userKeyBars?.(q) ?? null;
 }
 
+function noteServed(page: BarsPage): BarsPage {
+  const outage = useOutageStore.getState();
+  if (originOf(page) === "saved") {
+    outage.reportOutage(serverSecondsNow(), null, true);
+    return withoutCurrent(page);
+  }
+  outage.clearOutage();
+  outage.noteRecovery();
+  return page;
+}
+
 async function settleUserKey(fallback: Promise<BarsPage>): Promise<BarsPage> {
   try {
-    const page = await fallback;
-    useOutageStore.getState().clearOutage();
-    return page;
+    return noteServed(await fallback);
   } catch (error) {
     if (error instanceof ApiRequestError && isUpstreamMaintenance(error)) useOutageStore.getState().reportOutage(serverSecondsNow(), error.retryAt);
     throw error;
@@ -54,9 +64,7 @@ export async function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
   try {
-    const page = await getJson<BarsPage>(`/api/bars?${params}`, signal);
-    useOutageStore.getState().clearOutage();
-    return page;
+    return noteServed(await getJson<BarsPage>(`/api/bars?${params}`, signal));
   } catch (error) {
     const fallback = userKeyFallbackFor(error, q);
     if (!fallback) throw error;

@@ -31,6 +31,8 @@ import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+import { SavedBadge } from "./SavedBadge";
+import type { ChartSource } from "./savedSource";
 import { CellState } from "./CellState";
 import { openSystemSettings } from "../system-settings/open";
 import { NOT_CONNECTED_FALLBACK, beforeConnect } from "../status/beforeConnect";
@@ -122,6 +124,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [corner, setCorner] = useState({ width: 72, height: 28 });
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
+  const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
+  const [source, setSource] = useState<ChartSource | null>(null);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -146,10 +150,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onPanelStretch: (stretches) => useLayoutStore.getState().setPanelStretches(cellIdRef.current, stretches),
       onCompareRemove: (code) => useLayoutStore.getState().removeCompare(cellIdRef.current, code),
       onCorner: setCorner,
+      onSource: setSource,
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);
     setSymbolAnchor(c.symbolAnchor);
+    setSourceAnchor(c.sourceAnchor);
     return () => {
       c.dispose();
       ctl.current = null;
@@ -306,6 +312,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <div ref={chartEl} className={chartBoxClass} />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
+      {sourceAnchor && source !== null && createPortal(<SavedBadge source={source} />, sourceAnchor)}
       {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />

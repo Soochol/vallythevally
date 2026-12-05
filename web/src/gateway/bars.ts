@@ -21,7 +21,7 @@ function failureOf(error: GatewayError): ApiRequestError {
     case "rate_limited":
       return new ApiRequestError("kiwoom_unavailable", "내 키의 봉 조회 한도에 걸렸습니다", { reason: "rate_limited", retryAt });
     case "broker_unavailable":
-      return new ApiRequestError("kiwoom_unavailable", "내 키로도 받지 못했습니다. 증권사가 점검 중이거나 응답하지 않습니다", { reason: BROKER_DOWN_REASON, retryAt });
+      return new ApiRequestError("kiwoom_unavailable", "내 키로도 시세를 잠시 받지 못하고 있습니다", { reason: BROKER_DOWN_REASON, retryAt });
     case "not_connected":
       return new ApiRequestError("kiwoom_unavailable", "내 키가 연결되어 있지 않습니다. 키를 연결한 뒤 다시 시도하세요", { reason: "not_connected" });
     case "token_invalid":

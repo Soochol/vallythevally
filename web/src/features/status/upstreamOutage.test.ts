@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { savedBadgeText, savedDetailLines } from "../grid/savedSource";
+import { EDGE_LABEL } from "../grid/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
 const failure = (code: string, reason: string | null, retryAt: number | null = null) => ({ code, reason, retryAt });
@@ -30,9 +32,9 @@ describe("실패 원인", () => {
 });
 
 describe("원인별 문구", () => {
-  test("점검은 시각이 있으면 기다릴 시간을, 없으면 점검 뒤를 안내한다", () => {
-    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30), NOW)).toEqual({ title: "키움이 점검 중인 것으로 보입니다", detail: "30초 뒤 다시 시도할 수 있습니다" });
-    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE), NOW)).toEqual({ title: "키움이 점검 중인 것으로 보입니다", detail: "점검이 끝나면 다시 시도하세요" });
+  test("시세 중단은 시각이 있으면 기다릴 시간을, 없으면 잠시 뒤를 안내한다", () => {
+    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30), NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "30초 뒤 다시 시도합니다" });
+    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE), NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "잠시 뒤 다시 시도하세요" });
   });
 
   test("공용 조회 한도와 서버 연결 실패는 서로 다른 말로 한다", () => {
@@ -45,8 +47,8 @@ describe("원인별 문구", () => {
   });
 
   test("봉을 유지하는 줄은 원인과 함께 실시간이 아님을 밝힌다", () => {
-    expect(keptBarsLine(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 20), NOW)).toBe("키움 점검·장애로 새로 받지 못했습니다. 보던 봉을 그대로 보여 드립니다. 실시간이 아닙니다. 20초 뒤 다시 시도할 수 있습니다.");
-    expect(keptBarsLine(failure("network", null), NOW)).toContain("서버에 연결하지 못했습니다");
+    expect(keptBarsLine(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 20), NOW)).toBe("새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다. 20초 뒤 다시 시도합니다.");
+    expect(keptBarsLine(failure("network", null), NOW)).toContain("서버에 연결하지 못해");
     expect(keptBarsLine(failure("kiwoom_unavailable", "kiwoom_error"), NOW)).toContain("실시간이 아닙니다");
   });
 });
@@ -54,11 +56,45 @@ describe("원인별 문구", () => {
 describe("전역 배너", () => {
   test("점검이 시작된 시각과 쉬는 기능을 알린다", () => {
     const since = Date.parse("2026-12-05T08:41:00+09:00") / 1000;
-    expect(outageBannerText({ since })).toBe("키움이 점검 중인 것으로 보입니다(08:41부터). 새 시세를 받지 못합니다. 실시간 호가·주문은 쉽니다");
+    expect(outageBannerText({ since, saved: false })).toBe("실시간 시세가 잠시 멈췄습니다(08:41부터). 새 시세를 받지 못합니다. 실시간 호가·주문은 잠시 쉽니다");
+    expect(outageBannerText({ since, saved: true })).toBe("실시간 시세가 잠시 멈췄습니다(08:41부터). 저장된 자료로 보여 드립니다. 실시간 호가·주문은 잠시 쉽니다");
   });
 
   test("다음 확인 시각이 있으면 자세히에 적는다", () => {
     expect(outageBannerDetail({ retryAt: NOW + 120 }, NOW)).toContain("다음 확인은 2분 뒤입니다.");
     expect(outageBannerDetail({ retryAt: null }, NOW)).not.toContain("다음 확인");
+  });
+});
+
+describe("사용자에게 보이는 장애 문구", () => {
+  const FORBIDDEN = /키움|점검|장애/;
+  const errors = [
+    failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30),
+    failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE),
+    failure("kiwoom_unavailable", "rate_limited", NOW + 4),
+    failure("network", null),
+    failure("kiwoom_unavailable", "kiwoom_error"),
+  ];
+
+  test("증권사 이름과 점검·장애 표현이 나오지 않고 실시간이 아님은 계속 알린다", () => {
+    const outage = { since: NOW, retryAt: NOW + 45 };
+    const source = { origin: "saved", saved: { closedThrough: "2026-12-04", asOf: NOW, coverageFrom: NOW, venueBasis: "krx" }, nextCheckAt: NOW + 30 } as const;
+    const texts = [
+      ...errors.flatMap((error) => {
+        const cause = causeText(error, NOW);
+        return [cause?.title ?? "", cause?.detail ?? "", keptBarsLine(error, NOW)];
+      }),
+      outageBannerText({ since: NOW, saved: false }),
+      outageBannerText({ since: NOW, saved: true }),
+      outageBannerDetail(outage, NOW),
+      outageBannerDetail({ retryAt: null }, NOW),
+      savedBadgeText(source.saved),
+      ...savedDetailLines(source, NOW),
+      ...savedDetailLines({ origin: "saved", saved: null, nextCheckAt: null }, NOW),
+      EDGE_LABEL,
+    ];
+    for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
+    for (const error of errors) expect(keptBarsLine(error, NOW)).toContain("실시간이 아닙니다");
+    expect(outageBannerText({ since: NOW, saved: true })).toContain("실시간 호가·주문은 잠시 쉽니다");
   });
 });

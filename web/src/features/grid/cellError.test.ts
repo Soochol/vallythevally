@@ -45,7 +45,7 @@ test("과거 페이지 실패는 서버 문장을 붙이고, 사람이 고쳐야
 });
 
 test("점검 응답은 점검 문구와 기다릴 시간을 보이고 다시 시도 버튼을 둔다", () => {
-  expect(cellErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ title: "키움이 점검 중인 것으로 보입니다", detail: "45초 뒤 다시 시도할 수 있습니다", actions: ["retry"] });
+  expect(cellErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "45초 뒤 다시 시도합니다", actions: ["retry"] });
 });
 
 test("공용 조회 한도는 몰렸다는 문구로, 서버에 닿지 못한 실패는 연결 문구로 보인다", () => {
@@ -55,7 +55,7 @@ test("공용 조회 한도는 몰렸다는 문구로, 서버에 닿지 못한 �
 });
 
 test("봉을 유지한 칸의 줄은 점검 원인과 다시 시도를 준다", () => {
-  expect(keptBarsView(maintenance(null), "005930", NOW)).toEqual({ text: "키움 점검·장애로 새로 받지 못했습니다. 보던 봉을 그대로 보여 드립니다. 실시간이 아닙니다.", retry: true });
+  expect(keptBarsView(maintenance(null), "005930", NOW)).toEqual({ text: "새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.", retry: true });
   const stopped = new ApiRequestError("kiwoom_auth_failed", "키움 인증 실패", { reason: "auth_blocked", manualActionRequired: true });
   expect(keptBarsView(stopped, "005930", NOW).retry).toBe(false);
 });
