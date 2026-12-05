@@ -6,6 +6,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import type { Period } from "../api/generated/Period";
+import type { MarketSocketLike, SubEvent } from "../api/socket";
 import type { CellStatus, ControllerDeps } from "./ChartController";
 import type { ChartSource } from "../features/grid/savedSource";
 import { useOutageStore } from "../features/status/outageStore";
@@ -76,7 +77,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
         dataByIndex: () => null,
         barsInLogicalRange: () => null,
         priceToCoordinate: () => 100,
-        createPriceLine: () => ({}),
+        createPriceLine: () => ({ applyOptions: () => {} }),
         removePriceLine: () => {},
         attachPrimitive: () => {},
         detachPrimitive: () => {},
@@ -135,7 +136,7 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-function open(extra: Partial<ControllerDeps> = {}) {
+function open(extra: Partial<ControllerDeps> = {}, period: Period = "D") {
   const el = document.createElement("div");
   Object.defineProperty(el, "clientWidth", { value: 800, configurable: true });
   Object.defineProperty(el, "clientHeight", { value: 400, configurable: true });
@@ -153,13 +154,13 @@ function open(extra: Partial<ControllerDeps> = {}) {
   const view: CellView = {
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
-    period: "D",
+    period,
     settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10 },
     info: undefined,
     keepDateOnPeriodChange: false,
   };
   controller.apply(view);
-  return { controller, fetches, statuses };
+  return { controller, fetches, statuses, view };
 }
 
 describe("ChartController 새로 받기 실패", () => {
@@ -269,6 +270,32 @@ describe("ChartController 저장 자료", () => {
     expect(statuses.at(-1)).not.toMatchObject({ refreshError: { code: expect.anything() } });
     await vi.advanceTimersByTimeAsync(40_000);
     expect(fetches.length).toBeGreaterThan(0);
+    controller.dispose();
+  });
+
+  test("저장 자료를 보는 동안 온 실시간 봉은 정규장만 보기를 바꿔도 화면에 되살아나지 않는다", async () => {
+    const listeners = new Set<(event: SubEvent) => void>();
+    const socket: MarketSocketLike = {
+      subscribe: (_key, listener) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      subscribeFeed: () => () => {},
+      watch: () => () => {},
+      setWatch: () => {},
+      onQuotes: () => () => {},
+    };
+    const minute = kst("2026-12-04T10:00:00");
+    const saved = { ...pageOf("1m", [bar(minute, 69_000), bar(minute + 60, 70_000)]), source: "saved", closedThrough: "2026-12-04", venueBasis: "krx" } as unknown as BarsPage;
+    const { controller, fetches, statuses, view } = open({ socket }, "1m");
+    fetches.shift()!.resolve(saved);
+    await settle();
+    expect(statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: minute + 60, c: 70_000 } });
+    for (const listener of listeners) listener({ type: "bar", sub: "sub-1", seq: 1, bar: bar(minute + 120, 99_000) });
+    await settle();
+    controller.apply({ ...view, settings: { ...view.settings, regularHoursOnly: !view.settings.regularHoursOnly } });
+    await settle();
+    expect(statuses.at(-1)).toMatchObject({ kind: "ready", latest: { t: minute + 60, c: 70_000 } });
     controller.dispose();
   });
 });
