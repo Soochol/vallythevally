@@ -432,6 +432,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -448,6 +449,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 진단: 상류 응답 없음".to_owned(),
                 retry_at: Some(clock().now().plus_secs(60)),
                 manual_action_required: false,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -471,6 +473,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -494,6 +497,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -1173,7 +1177,7 @@ impl server::market_source::OverviewSource for FakeOverview {
     fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
         if self.program_unreachable {
             self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
-            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false };
+            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false, link_interrupted: false };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         self.record("program-daily", range)

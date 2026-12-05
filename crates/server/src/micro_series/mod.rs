@@ -1707,7 +1707,7 @@ fn is_fallback_source_error(err: &SourceError) -> bool {
     matches!(
         err,
         SourceError::Failed(failure)
-            if matches!(failure.reason, api::ApiErrorReason::NotConnected | api::ApiErrorReason::UnsupportedBySource)
+            if failure.kiwoom_unusable() || failure.reason == api::ApiErrorReason::UnsupportedBySource
     )
 }
 

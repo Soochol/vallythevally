@@ -28,11 +28,13 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
             Category::AuthBlocked if f.detail() == Some(super::error::CodeKey::Rest(8050)) => Problem::AuthBlocked8050,
             Category::AuthBlocked => Problem::KeyNeedsCheck,
             Category::AuthIndeterminate | Category::TokenInvalid => Problem::AuthUncertain,
-            Category::RateLimit | Category::Transient | Category::UpstreamDown => Problem::Network,
+            Category::RateLimit => Problem::Network,
+            Category::Transient | Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::PathStopped,
         },
         KiwoomError::TokenFile(_) => Problem::TokenFileUnusable,
-        KiwoomError::NotConnected | KiwoomError::Interrupted { .. } => Problem::Network,
+        KiwoomError::Interrupted { .. } => Problem::UpstreamNotAnswering,
+        KiwoomError::NotConnected => Problem::Network,
     };
     LinkFailure { problem, retry_at: error.retry_at(), message: error.user_message() }
 }
@@ -218,14 +220,18 @@ impl Link {
     }
 
     fn join_or_start(&self, acknowledged: bool) -> (bool, Flight) {
+        self.0.engine.join_or_start(acknowledged, self.launcher(acknowledged))
+    }
+
+    fn launcher(&self, acknowledged: bool) -> impl FnOnce(u64) -> futures::future::BoxFuture<'static, LinkState> + use<> {
         let link = self.clone();
-        self.0.engine.join_or_start(acknowledged, move |epoch| {
+        move |epoch| {
             Box::pin(async move {
                 let outcome = link.run_connect(acknowledged, epoch).await.unwrap_or_else(|Stale| link.state());
                 link.0.engine.clear_flight_if_current(epoch);
                 outcome
             })
-        })
+        }
     }
 
     async fn run_connect(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
@@ -237,6 +243,7 @@ impl Link {
                     self.0.released_8050.lock().expect("8050 잠금").take();
                     return (outcome, true);
                 } else if self.restore_unsent_8050() {
+                    self.0.rest.set_access(Access::Closed);
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
                     return (Ok(blocked), false);
@@ -373,7 +380,7 @@ impl Link {
             }
             if matches!(link.0.rest.access(), Access::Interrupted { .. }) {
                 tracing::info!(%at, "키움이 응답하지 않아 닫아 둔 연결을 다시 엽니다");
-                link.connect_in_background();
+                drop(link.0.engine.join_or_start_in_epoch(epoch, false, link.launcher(false)));
             }
         });
     }
@@ -385,7 +392,7 @@ impl Link {
                 Ok(()) => return Ok(()),
                 Err(error) => error,
             };
-            if matches!(error, KiwoomError::Gated { cause: GateCause::IssueInterval, .. }) {
+            if matches!(error, KiwoomError::Gated { cause: GateCause::IssueInterval, .. }) || error.upstream_down() {
                 return Err(error);
             }
             let Some(retry_at) = error.retry_at() else {

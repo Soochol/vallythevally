@@ -37,7 +37,7 @@ export function countsDownSeconds(link: KiwoomLinkStatus | null): boolean {
 
 export function linkAction(link: KiwoomLinkStatus): LinkAction | null {
   if (link.state === "disconnected") return { kind: "connect", retryAt: null };
-  if (link.state === "failed" && link.problem === "network" && !link.needsAcknowledgement) return { kind: "retry", retryAt: link.retryAt };
+  if (link.state === "failed" && (link.problem === "network" || link.problem === "upstreamNotAnswering") && !link.needsAcknowledgement) return { kind: "retry", retryAt: link.retryAt };
   return null;
 }
 

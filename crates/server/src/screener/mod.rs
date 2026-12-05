@@ -1625,6 +1625,7 @@ fn refuse_without_kiwoom_key(st: &AppState) -> Result<(), ApiFailure> {
         message: "스크리너 갱신은 연결된 키움 키가 있어야 합니다. 지금은 연결된 키움 키가 없습니다".to_owned(),
         retry_at: None,
         manual_action_required: false,
+        link_interrupted: false,
     };
     Err(Lookup::ScreenerUpdate.failure(BarError::Source(refusal), st.clock.now()))
 }
