@@ -9,15 +9,11 @@ const DENSITIES = ["compact", "spacious"] as const;
 
 const SYMBOLS = ["005930", "000660", "035420", "005380", "051910", "068270"];
 
-async function useTheme(page: Page, themeKey: string): Promise<void> {
-  await page.addInitScript((theme) => localStorage.setItem("vally.theme", theme), themeKey);
-}
-
-async function openAt(page: Page, density: string, url: string): Promise<void> {
-  await page.goto(url);
-  await page.evaluate((rowDensity) => localStorage.setItem("vally.density", rowDensity), density);
-  await page.reload();
-}
+const useLook = (page: Page, themeKey: string, density: string) =>
+  page.addInitScript(([theme, rowDensity]) => {
+    localStorage.setItem("vally.theme", theme!);
+    localStorage.setItem("vally.density", rowDensity!);
+  }, [themeKey, density]);
 
 function seedWatchlist(scenario: Scenario): void {
   const current = scenario.documents.watchlists();
@@ -58,72 +54,68 @@ function serveOrderBook(scenario: Scenario): void {
 const shot = (page: Page, name: string): Promise<Buffer> => page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: false });
 
 for (const themeKey of THEME_KEYS) {
-  test(`촬영: ${themeKey} 작업 영역`, async ({ page, scenario }) => {
-    await useTheme(page, themeKey);
-    seedWatchlist(scenario);
-    serveTape(scenario);
-    addWindows(scenario, []);
-    for (const density of DENSITIES) {
-      await openAt(page, density, "/?symbol=005930");
-      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      await shot(page, `${themeKey}-${density}-workspace`);
-    }
-  });
+  for (const density of DENSITIES) {
+    const look = `${themeKey}-${density}`;
 
-  test(`촬영: ${themeKey} 차트와 호가`, async ({ page, scenario }) => {
-    await useTheme(page, themeKey);
-    serveOrderBook(scenario);
-    serveTape(scenario);
-    addWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "trades", link: null, kind: "trades" }]);
-    for (const density of DENSITIES) {
-      await openAt(page, density, "/?symbol=005930");
+    test(`촬영: ${look} 작업 영역`, async ({ page, scenario }) => {
+      await useLook(page, themeKey, density);
+      seedWatchlist(scenario);
+      serveTape(scenario);
+      await page.goto("/?symbol=005930");
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      await shot(page, `${look}-workspace`);
+    });
+
+    test(`촬영: ${look} 차트와 호가`, async ({ page, scenario }) => {
+      await useLook(page, themeKey, density);
+      serveOrderBook(scenario);
+      serveTape(scenario);
+      addWindows(scenario, [{ id: "book", link: null, kind: "book" }, { id: "trades", link: null, kind: "trades" }]);
+      await page.goto("/?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       await activateWindowById(page, "book");
       await expect(page.getByTestId("book-window")).toBeVisible();
-      await shot(page, `${themeKey}-${density}-chart-book`);
-    }
-  });
+      await shot(page, `${look}-chart-book`);
+    });
 
-  test(`촬영: ${themeKey} 관심종목`, async ({ page, scenario }) => {
-    await useTheme(page, themeKey);
-    seedWatchlist(scenario);
-    serveTape(scenario);
-    addWindows(scenario, []);
-    for (const density of DENSITIES) {
-      await openAt(page, density, "/?symbol=005930");
+    test(`촬영: ${look} 관심종목`, async ({ page, scenario }) => {
+      await useLook(page, themeKey, density);
+      seedWatchlist(scenario);
+      serveTape(scenario);
+      await page.goto("/?symbol=005930");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       const frame = canvasWindow(page, "watchlist");
       await expect(frame).toContainText("삼성전자");
-      await frame.screenshot({ path: test.info().outputPath(`${themeKey}-${density}-watchlist.png`) });
-    }
-  });
+      await frame.screenshot({ path: test.info().outputPath(`${look}-watchlist.png`) });
+    });
 
-  test(`촬영: ${themeKey} 시장 종합`, async ({ page, scenario }) => {
-    await useTheme(page, themeKey);
-    serveMarketRankings(scenario);
-    for (const density of DENSITIES) {
-      await openAt(page, density, "/market");
+    test(`촬영: ${look} 시장 종합`, async ({ page, scenario }) => {
+      await useLook(page, themeKey, density);
+      serveMarketRankings(scenario);
+      await page.goto("/market");
       await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-      await shot(page, `${themeKey}-${density}-market`);
-    }
-  });
+      await shot(page, `${look}-market`);
+    });
+  }
 }
 
 test.describe("휴대폰", () => {
   test.use(PHONE);
 
   for (const themeKey of THEME_KEYS) {
-    test(`촬영: ${themeKey} 휴대폰 차트와 관심종목`, async ({ page, scenario }) => {
-    await useTheme(page, themeKey);
-      seedWatchlist(scenario);
-      for (const density of DENSITIES) {
-        await openAt(page, density, "/?symbol=005930");
+    for (const density of DENSITIES) {
+      const look = `${themeKey}-${density}`;
+
+      test(`촬영: ${look} 휴대폰 차트와 관심종목`, async ({ page, scenario }) => {
+        await useLook(page, themeKey, density);
+        seedWatchlist(scenario);
+        await page.goto("/?symbol=005930");
         await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-        await shot(page, `${themeKey}-${density}-phone-chart`);
+        await shot(page, `${look}-phone-chart`);
         await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
         await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
-        await shot(page, `${themeKey}-${density}-phone-watchlist`);
-      }
-    });
+        await shot(page, `${look}-phone-watchlist`);
+      });
+    }
   }
 });
