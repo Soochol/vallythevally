@@ -1,5 +1,6 @@
-import { isValidElement, memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import { isValidElement, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
 import { type BookLevel, type LadderRow, ROWS_ABOVE_BASE } from "./ladder";
 import { replayChangeFade, replayGlow } from "./flash";
@@ -36,13 +37,54 @@ const DAY_TAG_META: Readonly<Record<DayTagKind, { readonly short: string; readon
 
 const DAY_TAG_ORDER: readonly DayTagKind[] = ["open", "high", "low"];
 
-function dayTagKey(price: number | null, repeat: boolean, dayPrices: DayPrices | null | undefined): string {
+const RENEW_MARK = "*";
+
+function dayTagKey(price: number | null, repeat: boolean, dayPrices: DayPrices | null | undefined, renewed: ReadonlySet<DayTagKind>): string {
   if (price === null || repeat || !dayPrices) return "";
   let key = "";
   for (const kind of DAY_TAG_ORDER) {
-    if (dayPrices[kind] === price) key = key === "" ? kind : `${key},${kind}`;
+    if (dayPrices[kind] !== price) continue;
+    const tag = renewed.has(kind) ? `${kind}${RENEW_MARK}` : kind;
+    key = key === "" ? tag : `${key},${tag}`;
   }
   return key;
+}
+
+const EMPTY_RENEWED: ReadonlySet<DayTagKind> = new Set();
+
+function useRenewedDayTags(dayPrices: DayPrices | null | undefined): ReadonlySet<DayTagKind> {
+  const previous = useRef<DayPrices | null>(dayPrices ?? null);
+  const [renewed, setRenewed] = useState<ReadonlySet<DayTagKind>>(EMPTY_RENEWED);
+  const high = dayPrices?.high ?? null;
+  const low = dayPrices?.low ?? null;
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = dayPrices ?? null;
+    if (before === null) return;
+    const changed = new Set<DayTagKind>();
+    if (high !== null && before.high !== null && high > before.high) changed.add("high");
+    if (low !== null && before.low !== null && low < before.low) changed.add("low");
+    if (changed.size === 0) return;
+    setRenewed(changed);
+    const timer = setTimeout(() => setRenewed(EMPTY_RENEWED), PULSE_MS);
+    return () => clearTimeout(timer);
+  }, [high, low]);
+  return renewed;
+}
+
+const LIMIT_RATE = 0.3;
+const LIMIT_TOLERANCE = 0.005;
+
+type LimitSide = "up" | "down";
+
+export function limitSideOf(rows: readonly LadderRow[], previousClose: number | null): LimitSide | null {
+  if (previousClose === null || !(previousClose > 0)) return null;
+  const index = rows.findIndex((row) => row.current);
+  const price = rows[index]?.price;
+  if (price === null || price === undefined) return null;
+  if (index > 0 && rows.slice(0, index).every((row) => row.price === null) && price * (1 + LIMIT_TOLERANCE) >= previousClose * (1 + LIMIT_RATE)) return "up";
+  if (index < rows.length - 1 && rows.slice(index + 1).every((row) => row.price === null) && price * (1 - LIMIT_TOLERANCE) <= previousClose * (1 - LIMIT_RATE)) return "down";
+  return null;
 }
 
 interface Props {
@@ -110,16 +152,18 @@ const sameProps = (a: object, b: object): boolean => {
 const sameNode = (a: ReactNode, b: ReactNode): boolean =>
   Object.is(a, b) || (isValidElement(a) && isValidElement(b) && a.type === b.type && a.key === b.key && sameProps(a.props as object, b.props as object));
 
-function Price({ row, previousClose, rateShown, markTitle, dayTags }: { row: LadderRow; previousClose: number | null; rateShown: boolean; markTitle: string | null; dayTags: string }) {
+function Price({ row, previousClose, rateShown, markTitle, dayTags, limit }: { row: LadderRow; previousClose: number | null; rateShown: boolean; markTitle: string | null; dayTags: string; limit: LimitSide | null }) {
   if (row.price === null) return <div className="mw-px" />;
   const tone = priceTone(row.price, previousClose);
-  const kinds = dayTags === "" ? [] : (dayTags.split(",") as DayTagKind[]);
+  const tags = dayTags === "" ? [] : dayTags.split(",").map((tag) => ({ kind: tag.replace(RENEW_MARK, "") as DayTagKind, renewed: tag.endsWith(RENEW_MARK) }));
+  const hasTags = tags.length > 0 || limit !== null;
   return (
-    <div className={`mw-px ${TONE[tone]}`}>
-      {kinds.length > 0 && (
-        <span className="mw-px-tags" data-testid="ladder-day-tags" title={kinds.map((kind) => DAY_TAG_META[kind].label).join(" · ")}>
-          {kinds.map((kind) => (
-            <i key={kind} className="mw-px-tag" data-kind={kind} data-testid={`ladder-day-tag-${kind}`}>{DAY_TAG_META[kind].short}</i>
+    <div className={`mw-px ${TONE[tone]}`} data-limit={limit ?? undefined}>
+      {hasTags && (
+        <span className="mw-px-tags" data-testid="ladder-day-tags" title={tags.map(({ kind }) => DAY_TAG_META[kind].label).join(" · ")}>
+          {limit !== null && <i className="mw-px-limit" data-side={limit} data-testid="ladder-limit">{limit === "up" ? "상한" : "하한"}</i>}
+          {tags.map(({ kind, renewed }) => (
+            <i key={kind} className="mw-px-tag" data-kind={kind} data-renew={renewed ? "" : undefined} data-testid={`ladder-day-tag-${kind}`}>{DAY_TAG_META[kind].short}</i>
           ))}
         </span>
       )}
@@ -140,6 +184,7 @@ interface LineProps {
   readonly rateShown: boolean;
   readonly markTitle: string | null;
   readonly dayTags: string;
+  readonly limit: LimitSide | null;
   readonly expected: boolean;
   readonly left: ReactNode;
   readonly right: ReactNode;
@@ -148,9 +193,9 @@ interface LineProps {
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.expected === b.expected && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.expected === b.expected && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, expected, left, right, onRowPointerEnter, onRowPointerLeave }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, expected, left, right, onRowPointerEnter, onRowPointerLeave }: LineProps) {
   const price = row.price;
   return (
     <div
@@ -166,7 +211,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
     >
       {left}
       {row.ask ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} /> : <div className="mw-qty" data-side="ask" />}
-      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} />
+      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} limit={limit} />
       {row.bid ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} /> : <div className="mw-qty" data-side="bid" />}
       {right}
     </div>
@@ -181,15 +226,29 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
   const cardRows = infoCardRows(rows);
+  const renewed = useRenewedDayTags(dayPrices);
+  const limit = limitSideOf(rows, previousClose);
+  const currentIndex = rows.findIndex((row) => row.current);
+  const previousIndex = useRef(currentIndex);
+  const jumped = previousIndex.current < 0 || currentIndex < 0 || Math.abs(currentIndex - previousIndex.current) >= 2;
+  useEffect(() => {
+    previousIndex.current = currentIndex;
+  }, [currentIndex]);
   return (
     <div className="mw-ladder" data-testid="price-ladder">
       {rows.map((row, index) => (
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}
-          dayTags={dayTagKey(row.price, row.repeat, dayPrices)}
+          dayTags={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
+          limit={row.current ? limit : null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} />
       ))}
+      {currentIndex >= 0 && (
+        <div className="mw-current-layer" data-testid="ladder-current-box" data-jump={jumped ? "" : undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>
+          <div className="mw-current-box" style={{ gridColumn: slots?.left ? 3 : 2 }} />
+        </div>
+      )}
       {cardRows > 0 && rowSlots?.infoCard && (
         <div className="mw-info-layer" data-testid="ladder-info-layer" style={{ gridTemplateColumns: columns, top: "var(--s2)", height: `calc(${cardRows} * var(--mw-row-h, var(--size-24)))` }}>
           <div className="mw-info-cell" style={{ gridColumn: slots?.left ? 4 : 3 }}>{rowSlots.infoCard(cardRows)}</div>
