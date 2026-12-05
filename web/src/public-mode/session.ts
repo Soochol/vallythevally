@@ -26,18 +26,32 @@ export const useSessionCapabilitiesStore = create<SessionCapabilitiesStore>()(()
   accountId: null,
 }));
 
+export interface SessionProfile {
+  readonly nickname: string | null;
+  readonly email: string | null;
+}
+
+const NO_PROFILE: SessionProfile = { nickname: null, email: null };
+
+export const useSessionProfileStore = create<SessionProfile>()(() => NO_PROFILE);
+
 interface ParsedSession {
   readonly status: Extract<AccountStatus, { state: "signed_in" }>;
   readonly catalogEditor: boolean;
+  readonly profile: SessionProfile;
 }
+
+const textOrNull = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
-  const { provider, createdAt, account, catalogEditor } = body as {
+  const { provider, createdAt, account, catalogEditor, nickname, email } = body as {
     provider?: unknown;
     createdAt?: unknown;
     account?: unknown;
     catalogEditor?: unknown;
+    nickname?: unknown;
+    email?: unknown;
   };
   if (!isProvider(provider) || typeof createdAt !== "number" || !Number.isFinite(createdAt)) return null;
   return {
@@ -49,6 +63,7 @@ export function parseSessionView(body: unknown): ParsedSession | null {
       sync: NO_SYNC,
     },
     catalogEditor: catalogEditor === true,
+    profile: { nickname: textOrNull(nickname), email: textOrNull(email) },
   };
 }
 
@@ -69,11 +84,13 @@ export async function readSession(fetcher: typeof fetch = fetch): Promise<Accoun
   const res = await fetcher(SESSION_PATH, { method: "GET", headers: { Accept: "application/json" } });
   if (res.status === 401) {
     useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+    useSessionProfileStore.setState(NO_PROFILE);
     return { state: "signed_out" };
   }
   if (!res.ok) throw new ApiRequestError("internal", `로그인 상태를 읽지 못했습니다 (HTTP ${res.status})`);
   const parsed = parseSessionView(await res.json());
   if (parsed === null) throw new ApiRequestError("internal", "로그인 상태 응답이 올바르지 않습니다");
   useSessionCapabilitiesStore.setState({ catalogEditor: parsed.catalogEditor, accountId: parsed.status.accountId });
+  useSessionProfileStore.setState(parsed.profile);
   return parsed.status;
 }

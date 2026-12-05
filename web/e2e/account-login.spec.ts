@@ -77,7 +77,7 @@ test.describe("1440×900", () => {
     await expect(naverButton.locator('svg[aria-hidden="true"]')).toHaveCount(1);
     const naverBox = await naverButton.boundingBox();
     expect(naverBox?.height).toBe(44);
-    await expect(page.getByText("로그인한 계정의 고유 번호만 받습니다. 이메일과 이름은 받지 않습니다.")).toBeVisible();
+    await expect(page.getByText("네이버 로그인은 고유 식별자·닉네임·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다. Google 로그인은 고유 번호만 받습니다.")).toBeVisible();
     await expect(page.getByText(/Google과 네이버는 서로 다른 계정/)).toBeVisible();
 
     await page.getByRole("button", { name: "Google로 로그인" }).click();
@@ -122,7 +122,7 @@ test.describe("1440×900", () => {
 
     await openAccountMenu(page);
     const panel = dialog(page).getByRole("tabpanel");
-    await expect(panel.getByText("Google", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("region", { name: "내 정보" }).getByText("Google", { exact: true })).toBeVisible();
     await expect(panel.getByText(ACCOUNT_ID.slice(0, 8), { exact: true })).toBeVisible();
     await expect(panel.getByText(ACCOUNT_ID)).toHaveCount(0);
     await expect(panel.getByText("2026-11-09 09:30")).toBeVisible();

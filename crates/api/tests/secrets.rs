@@ -50,6 +50,9 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     let logs = captured_logs();
     let harness = Harness::start().await;
     let device = Device::new();
+    let private_email = "private.person@mail.example.test";
+    harness.idp.set_email(private_email);
+    harness.idp.set_nickname("비밀닉네임");
     let mut secrets = vec![common::GOOGLE_SECRET.to_owned(), common::NAVER_SECRET.to_owned(), URL_SAFE_NO_PAD.encode(common::TICKET_SEED)];
 
     let mut google = harness.login("google", "secretive").await;
@@ -94,6 +97,8 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     let log_text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log_text.contains("로그인"), "로그가 실제로 잡혀야 한다");
     assert!(log_text.contains("IdP 로그인 실패"));
+    assert!(!log_text.contains(private_email), "로그에 이메일이 있다");
+    assert!(!audit_text.contains(private_email), "감사 로그에 이메일이 있다");
     secrets.retain(|secret| !secret.is_empty());
     assert!(secrets.contains(&code) && secrets.len() >= 9, "{secrets:?}");
     for secret in &secrets {
