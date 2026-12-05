@@ -606,6 +606,37 @@ systemctl --user is-active vally-server.service
 
 데몬이 남긴 상태 파일(`screener-copy.status.json`)이 있어야 사본을 읽는 서버가 상태의 `writer`를 싣는다. 파일이 없으면 `writer`를 싣지 않아 화면에 수집기 데몬 경고가 뜨지 않는다. 되돌린 뒤에도 파일이 남으면 하트비트가 낡아 `tikk-api` 사용자에게 응답 없음 배너가 계속 뜨므로 위 `rm -f`로 지운다.
 
+## 키움 상류 상태 보기
+
+키움이 점검 페이지나 502·503·504로 답하면 조회는 공유 관문(Outage 관문)으로 늦춰지고 스스로 복구한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 상태는 운영자 리스너에서만 본다. 공개 주소에는 이 경로가 없다.
+
+```sh
+curl -sS http://127.0.0.1:8080/api/system/kiwoom/health
+```
+
+- `health.phase`: `up`·`suspect`·`outage`·`probing`·`recovering`. `nextProbeMs`는 다음 확인 시각(Unix 밀리초)이다.
+- `gates.shared`: 공유 관문이 닫혔으면 사유(`reason`), 열리는 시각(`until`, Unix 초), 확인 요청 중인지(`probing`). 열려 있으면 `null`이다. `upstreamDownSince`는 상류 장애를 처음 본 시각이다.
+- `gates.paths`: TR(`apiId`)마다 닫힌 경로 관문(`stopped: false`)과 멈춘 경로(`stopped: true`). 칸은 `shared`와 같다.
+
+텔레그램이 설정돼 있으면 `outage`로 들어갈 때(P1), 다시 `up`이 될 때(해소), 응답 형식 오류로 TR 하나의 긴 경로 관문이 처음 닫힐 때(P2) 알림이 간다.
+
+멈춘 경로를 원인을 고친 뒤 바로 풀려면 서버를 다시 켜는 대신:
+
+```sh
+curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/paths/reset
+```
+
+경로 멈춤, 경로 관문, 긴 경로 관문 횟수가 모두 풀린다. 공유 관문과 인증 멈춤은 그대로다. 인증 멈춤은 시스템 설정에서 다시 연결해 푼다.
+
+상류 장애 중 차트 봉은 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 자동으로 채워진다. 응답의 `source`가 `saved`다. 장애 판정을 기다리지 않고 미리 저장 자료로만 답하게 하려면(최대 24시간):
+
+```sh
+curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/saved-only -H 'content-type: application/json' -d "{\"until\": $(( $(date +%s) + 3600 ))}"
+curl -sS -X DELETE http://127.0.0.1:8080/api/system/kiwoom/saved-only
+```
+
+지금 값은 `health` 응답의 `savedOnlyUntil`(Unix 초, 꺼져 있으면 `null`)이다. 서버를 다시 켜면 풀린다.
+
 ## 시세 공급원 바꾸기
 
 시세 공급원은 키 목록의 키(키움이든 한투든) 가운데 하나다. 고른 값은 `kiwoom-keys.json`에 남아 서버를 다시 켜도 이어진다. 바꾸는 규칙은 [ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이다.

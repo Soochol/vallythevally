@@ -8,7 +8,7 @@ use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Page, Priority};
 use server::kiwoom::transport::Transport;
 use tokio::sync::{Notify, watch};
 
-use crate::breaker::{Admission, Breaker, Health, Outcome};
+use crate::breaker::{Admission, Breaker, CoolingCause, Health, Outcome};
 use crate::lane::{Lane, LaneId, LaneSpec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +76,10 @@ fn continuation_refusal(admission: Admission) -> PoolError {
 pub struct LaneReport {
     pub name: String,
     pub health: Health,
+    pub cooling_cause: Option<CoolingCause>,
     pub in_flight: usize,
+    pub stopped_paths: usize,
+    pub path_gates: usize,
 }
 
 struct LaneState {
@@ -170,8 +173,29 @@ impl RestPool {
 
     pub fn report(&self) -> Vec<LaneReport> {
         let now = self.clock.now();
+        let paths: Vec<(usize, usize)> = self
+            .lanes
+            .iter()
+            .map(|lane| {
+                let paths = lane.rest.gates().paths;
+                let stopped = paths.iter().filter(|path| path.stopped).count();
+                (stopped, paths.len() - stopped)
+            })
+            .collect();
         let lanes = self.lock();
-        self.lanes.iter().zip(&lanes.states).map(|(lane, state)| LaneReport { name: lane.name.clone(), health: state.breaker.health_at(now), in_flight: state.in_flight }).collect()
+        self.lanes
+            .iter()
+            .zip(&lanes.states)
+            .zip(paths)
+            .map(|((lane, state), (stopped_paths, path_gates))| LaneReport {
+                name: lane.name.clone(),
+                health: state.breaker.health_at(now),
+                cooling_cause: state.breaker.cooling_cause_at(now),
+                in_flight: state.in_flight,
+                stopped_paths,
+                path_gates,
+            })
+            .collect()
     }
 
     pub fn outage(&self) -> Option<PoolError> {

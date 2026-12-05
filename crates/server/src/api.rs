@@ -170,6 +170,29 @@ pub struct BarsPage {
     /// 이 스냅숏이 반영한 마지막 seq. #2·#3에서는 언제나 null.
     #[ts(type = "number | null")]
     pub seq: Option<u64>,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub provenance: BarsProvenance,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BarsProvenance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<contract::source::MarketOrigin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub closed_through: Option<KstDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub as_of: Option<UnixSeconds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub coverage_from: Option<UnixSeconds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub venue_basis: Option<Venue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -3900,6 +3923,41 @@ pub enum ApiErrorReason {
     NotConfigured,
 }
 
+impl ApiErrorReason {
+    pub const fn upstream_text(self) -> Option<&'static str> {
+        use ApiErrorReason::*;
+        match self {
+            RateLimited => Some("요청이 많아 잠시 기다립니다"),
+            KiwoomUnreachable => Some("증권사 서버에 닿지 못했습니다"),
+            KiwoomTimeout => Some("증권사 서버가 제때 답하지 않았습니다"),
+            KiwoomError => Some("증권사 서버가 요청을 처리하지 못했습니다"),
+            TokenInvalid => Some("접속 토큰이 더 이상 유효하지 않습니다"),
+            AuthBlocked => Some("인증이 거절돼 조회와 토큰 발급을 멈췄습니다. 앱키·시크릿을 확인하고 시스템 설정에서 새 키를 저장하세요"),
+            AuthIndeterminate => Some("인증 결과를 확인하지 못해 곧바로 다시 발급하지 않습니다"),
+            IssueInterval => Some("토큰 발급 간격을 기다립니다"),
+            TokenFile => Some("토큰 파일을 쓸 수 없어 토큰을 발급하지 않습니다. 파일을 고친 뒤 시스템 설정에서 토큰 파일을 다시 확인하세요"),
+            SymbolMismatch => Some("종목이나 시장 정보가 없습니다"),
+            InvalidRequest | BusinessRejected => Some("증권사가 이 요청을 거절했습니다"),
+            Unsupported => Some("이 계좌에서 지원하지 않는 기능이라 이 조회를 멈췄습니다"),
+            UnknownFailure => Some("증권사 서버가 알 수 없는 실패를 돌려줬습니다"),
+            Protocol => Some("증권사 응답 형식이 예상과 다릅니다"),
+            UpstreamMaintenance => Some("증권사 서버가 지금 응답하지 않습니다"),
+            NotConnected => Some("증권사에 연결하지 않았습니다. 시스템 설정에서 연결하세요"),
+            SymbolListLoading | MissingDay | Updating | DataChanged | RefetchStarted | RefetchInProgress | RefetchRequired | StaleData | OrdersOff | AccountChanged | UnsupportedBySource
+            | MinuteUnavailable | WriterElsewhere | NotConfigured => None,
+        }
+    }
+
+    pub fn upstream_message(self, known: Option<&str>, retry_at: Option<domain::KstTime>) -> Option<String> {
+        let text = self.upstream_text()?;
+        let known = known.map(|known| format!(". {known}")).unwrap_or_default();
+        Some(match retry_at {
+            Some(at) => format!("{text}{known}. {at}에 다시 시도합니다"),
+            None => format!("{text}{known}"),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -4783,6 +4841,7 @@ mod tests {
             current: None,
             next_before: Some(UnixSeconds(1_793_890_800)),
             seq: None,
+            provenance: BarsProvenance::default(),
         };
         assert_eq!(
             serde_json::to_value(&page).unwrap(),
