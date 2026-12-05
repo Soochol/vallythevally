@@ -68,7 +68,7 @@ test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionV
   ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", text: "키 확인 필요: 시스템 설정에서 확인하세요" }],
   ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요" }],
   ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
-  ["사유 없는 실패는 서버 문장", { state: "failed", problem: null }, { tone: "red", text: "서버 문장" }],
+  ["사유 없는 실패는 서버 문장 없이 중립 문구", { state: "failed", problem: null }, { tone: "red", text: "시세에 연결하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요" }],
   ["연결됨은 실시간 문장 그대로", { state: "connected" }, { tone: "mint", text: "실시간 연결됨" }],
 ])("연결 상태 저장소: %s", (_name, patch, expected) => {
   expect(connectionView(open({}), MON_1000, link(patch))).toMatchObject(expected);

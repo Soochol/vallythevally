@@ -1,3 +1,4 @@
+import { LINK_FAILED_TEXT } from "./linkText";
 import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -65,7 +66,7 @@ function failureText(link: KiwoomLinkStatus): string {
     case "pathStopped":
       return "실시간 멈춤: 서버를 다시 켜야 합니다";
     case null:
-      return link.message;
+      return LINK_FAILED_TEXT;
     default: {
       const _exhaustive: never = link.problem;
       return _exhaustive;

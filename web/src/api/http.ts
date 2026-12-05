@@ -127,7 +127,7 @@ function readResume(err: { reason?: unknown; retryAt?: unknown; manualActionRequ
 
 function shownError(code: ApiErrorCode, serverMessage: string, resume: Resume): ApiRequestError {
   const failure = { code, reason: resume.reason, retryAt: null, manualActionRequired: resume.manualActionRequired };
-  return isVendorFailure(failure) ? new ApiRequestError(code, neutralFailureMessage(failure), { ...resume, serverMessage }) : new ApiRequestError(code, serverMessage, resume);
+  return isVendorFailure(failure, serverMessage) ? new ApiRequestError(code, neutralFailureMessage(failure, serverMessage), { ...resume, serverMessage }) : new ApiRequestError(code, serverMessage, resume);
 }
 
 async function parseError(res: Response): Promise<ApiRequestError> {

@@ -97,16 +97,34 @@ const VENDOR_REASONS: readonly (ApiErrorReason | null)[] = [
   "issue_interval", "token_file", "business_rejected", "upstream_maintenance", "unknown_failure",
 ];
 
-export function isVendorFailure(error: Failure & { manualActionRequired: boolean }): boolean {
-  if (error.reason === "rate_limited") return false;
+const VENDOR_MARK = /키움|한투|증권사|\b(?:ka|kt|kc|ks)\d{5}\b|HTTP|return_code|return_msg|\[\d{3,}/i;
+
+const KNOWN_REJECTIONS: readonly (readonly [RegExp, string])[] = [
+  [/장이 열리지 않는 날/, "장이 열리지 않는 날입니다"],
+  [/매도할 잔고|보유하지 않은 종목/, "매도할 잔고가 부족합니다"],
+  [/호가 ?단위/, "호가 단위에 맞지 않는 가격입니다"],
+  [/가격 범위|제한폭|상한가|하한가/, "가격 제한폭을 벗어난 주문입니다"],
+  [/수량 ?단위|주문 ?단위/, "주문 수량 단위가 맞지 않습니다"],
+  [/거래 ?정지|매매 ?정지/, "거래가 정지된 종목입니다"],
+  [/(?:주문|매수) ?가능 ?(?:금액|수량|금)|증거금|예수금|금액이 부족|잔고 ?부족/, "주문 가능 금액이 부족합니다"],
+  [/신용계좌 전용/, "신용계좌 전용 조회입니다"],
+  [/거래소 구분/, "거래소 구분이 올바르지 않습니다"],
+];
+
+export function knownRejectionText(serverMessage: string): string | null {
+  return KNOWN_REJECTIONS.find(([pattern]) => pattern.test(serverMessage))?.[1] ?? null;
+}
+
+export function isVendorFailure(error: Failure & { manualActionRequired: boolean }, serverMessage = ""): boolean {
+  if (error.reason === "rate_limited") return VENDOR_MARK.test(serverMessage);
   return error.manualActionRequired || VENDOR_CODES.includes(error.code) || VENDOR_REASONS.includes(error.reason);
 }
 
-export function neutralFailureMessage(error: Failure & { manualActionRequired: boolean }): string {
+export function neutralFailureMessage(error: Failure & { manualActionRequired: boolean }, serverMessage = ""): string {
   if (error.manualActionRequired) return manualActionDetail(error.reason);
   const cause = causeText({ ...error, retryAt: null }, 0);
   if (cause) return `${cause.title}. ${cause.detail}`;
-  if (error.reason === "business_rejected") return "요청이 받아들여지지 않았습니다. 입력을 확인하세요";
+  if (error.reason === "business_rejected") return knownRejectionText(serverMessage) ?? "요청이 받아들여지지 않았습니다. 입력을 확인하세요";
   return neutralFailureDetail(error, 0);
 }
 
