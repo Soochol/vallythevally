@@ -356,7 +356,7 @@ async fn broker_token_refusals_map_to_categories_without_exposing_raw_codes() {
     let http = reqwest::Client::new();
     let a = tenant(1, CELL);
     let send = |broker: Broker, nonce: u8| {
-        let bundle = KeyBundle { token_return_key: vault_return_key(&VAULT_SEED), ..bundle(vec![common::key(broker, "k")]) };
+        let bundle = KeyBundle { token_return_key: vault_return_key(&VAULT_SEED), ..bundle(vec![common::key(broker, &format!("k{nonce}"))]) };
         let body = seal_keys(&bundle, &key.public_key(), key.recipient(), &a, NOW_SECS + 60, [nonce; 16]).to_bytes().unwrap();
         http.post(format!("http://{base}/v1/keys")).header("Origin", VAULT).header("Authorization", format!("Bearer {}", gw_ticket(1))).header("Content-Type", "application/octet-stream").body(body).send()
     };

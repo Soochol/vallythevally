@@ -174,6 +174,11 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         Start::Fresh(done) => done,
     };
     let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false };
+    if command.target().broker == Broker::Kiwoom
+        && let Some(unavailable) = call.upstream_blocked()
+    {
+        return Err(unavailable);
+    }
     if cash_only {
         crate::desk::within_cash(call, port, command).await?;
     }
@@ -224,7 +229,16 @@ where
     loop {
         call.admit(&route.fingerprint, window, Priority::Order).await.map_err(Sent::Refused)?;
         match send().await {
-            Ok(page) => return Ok(page),
+            Ok(page) => {
+                if matches!(route.credential, CallCredential::Kiwoom { .. }) {
+                    call.upstream_up();
+                }
+                return Ok(page);
+            }
+            Err(CallFailure::UpstreamDown) => {
+                call.upstream_down();
+                return Err(Sent::Unknown);
+            }
             Err(CallFailure::RateLimited { allowance }) if limited < ORDER_RATE_LIMIT_RESENDS => {
                 limited += 1;
                 tracing::warn!(limited, "주문이 한도 초과로 거절되어 창이 비면 다시 보낸다");
@@ -240,17 +254,25 @@ where
 async fn route_for<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef) -> Result<Route, Sent> {
     let routes = call.cell.lock().expect("셀 잠금").actor(call.ctx).map(|actor| actor.routes(target)).ok_or_else(|| refused(GatewayErrorCode::NotConnected))?;
     let single = routes.len() == 1;
+    let mut unreachable = None;
     for route in routes {
         match target.broker {
             Broker::Kiwoom => match kiwoom_serves(call, port, &route, target).await {
                 Ok(true) => return Ok(route),
-                Ok(false) | Err(_) => continue,
+                Ok(false) => continue,
+                Err(failure) => {
+                    unreachable.get_or_insert(failure);
+                    continue;
+                }
             },
             Broker::Kis if route.verified.is_some() || single => return Ok(route),
             Broker::Kis => continue,
         }
     }
-    Err(refused(GatewayErrorCode::UnknownBrokerAccount))
+    Err(match unreachable {
+        Some(failure) => Sent::Refused(failure),
+        None => refused(GatewayErrorCode::UnknownBrokerAccount),
+    })
 }
 
 fn origin_of(origins: Vec<OrderOrigin>, original: &OrderNo) -> Result<OrderOrigin, Sent> {

@@ -1,0 +1,95 @@
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use broker_gw::*;
+use common::synthetic::*;
+use common::*;
+use contract::Broker;
+use contract::gateway::{GatewayCall, GatewayErrorCode, GatewayReply};
+
+fn maintenance() -> Reply {
+    (200, None, "<html><body>서비스 점검 중입니다</body></html>".to_owned())
+}
+
+async fn balance(desk: &Desk, ctx: &TenantCtx) -> Result<GatewayReply, contract::gateway::GatewayError> {
+    desk.call(ctx, GatewayCall::Balance { target: kiwoom_target(ACCOUNT) }).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_page_closes_the_gate_and_later_calls_fail_fast_with_a_retry_time() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("ka00001", maintenance());
+    let first = balance(&desk, &ctx).await.unwrap_err();
+    assert_eq!((first.code, first.manual_action_required), (GatewayErrorCode::BrokerUnavailable, false));
+    assert_eq!(first.retry_at_ms, Some(desk.now() + 30_000));
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 1);
+
+    tokio::time::advance(Duration::from_secs(10)).await;
+    let waiting = balance(&desk, &ctx).await.unwrap_err();
+    assert_eq!(waiting.retry_at_ms, first.retry_at_ms);
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 1);
+
+    tokio::time::advance(Duration::from_secs(21)).await;
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert!(balance(&desk, &ctx).await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_probe_interval_grows_while_the_page_stays_and_only_one_call_probes() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    let mut waits = Vec::new();
+    for _ in 0..5 {
+        desk.kiwoom.queue("ka00001", maintenance());
+        let before = desk.now();
+        let error = balance(&desk, &ctx).await.unwrap_err();
+        waits.push(error.retry_at_ms.unwrap() - before);
+        tokio::time::advance(Duration::from_millis(u64::try_from(error.retry_at_ms.unwrap() - before).unwrap())).await;
+    }
+    assert_eq!(waits, [30_000, 60_000, 120_000, 300_000, 300_000]);
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_gateway_failure_does_not_close_the_gate() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("ka00001", (500, None, r#"{"return_code":1,"return_msg":"[9999:알 수 없는 오류]"}"#.to_owned()));
+    assert_eq!(balance(&desk, &ctx).await.unwrap_err().retry_at_ms, None);
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_issue_during_maintenance_is_not_retried_for_ten_minutes() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    let keys = || bundle(vec![key(Broker::Kiwoom, "kw")]);
+    desk.kiwoom.queue("au10001", maintenance());
+    let first = connect(&desk.cell, &desk.transports, &ctx, keys(), desk.now()).await.unwrap_err();
+    assert_eq!(first, ConnectError::Broker { code: GatewayErrorCode::BrokerUnavailable, refusal: Some(contract::gateway::BrokerRefusal::BrokerDown) });
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 1);
+
+    tokio::time::advance(Duration::from_secs(9 * 60)).await;
+    assert_eq!(connect(&desk.cell, &desk.transports, &ctx, keys(), desk.now()).await.unwrap_err(), first);
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 1);
+
+    tokio::time::advance(Duration::from_secs(61)).await;
+    assert!(connect(&desk.cell, &desk.transports, &ctx, keys(), desk.now()).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn another_key_can_still_issue_while_one_key_waits() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    desk.kiwoom.queue("au10001", maintenance());
+    assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), bundle(vec![key(Broker::Kiwoom, "one")]), desk.now()).await.is_err());
+    assert!(connect(&desk.cell, &desk.transports, &tenant(2, CELL), bundle(vec![key(Broker::Kiwoom, "two")]), desk.now()).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 2);
+}

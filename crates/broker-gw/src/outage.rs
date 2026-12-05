@@ -1,0 +1,85 @@
+pub const OUTAGE_WAITS_MS: [i64; 4] = [30_000, 60_000, 120_000, 300_000];
+pub const ISSUE_RETRY_MS: i64 = 600_000;
+
+#[derive(Debug, Default)]
+pub(crate) struct UpstreamGate {
+    failures: usize,
+    closed_until_ms: i64,
+    probing: bool,
+}
+
+fn wait_after(failures: usize) -> i64 {
+    OUTAGE_WAITS_MS[failures.saturating_sub(1).min(OUTAGE_WAITS_MS.len() - 1)]
+}
+
+impl UpstreamGate {
+    pub(crate) fn closed_until(&self, now_ms: i64) -> Option<i64> {
+        (now_ms < self.closed_until_ms).then_some(self.closed_until_ms)
+    }
+
+    pub(crate) fn permit(&mut self, now_ms: i64) -> Result<(), i64> {
+        if let Some(until) = self.closed_until(now_ms) {
+            return Err(until);
+        }
+        if self.failures > 0 {
+            self.probing = true;
+            self.closed_until_ms = now_ms + wait_after(self.failures);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn down(&mut self, now_ms: i64) -> i64 {
+        if self.closed_until(now_ms).is_some() && !self.probing {
+            return self.closed_until_ms;
+        }
+        self.probing = false;
+        self.failures = self.failures.saturating_add(1);
+        self.closed_until_ms = now_ms + wait_after(self.failures);
+        self.closed_until_ms
+    }
+
+    pub(crate) fn up(&mut self) {
+        *self = UpstreamGate::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_grow_to_the_cap_and_a_success_resets_them() {
+        let mut gate = UpstreamGate::default();
+        let mut now = 1_000;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            assert_eq!(gate.permit(now), Ok(()));
+            waits.push(gate.down(now) - now);
+            now = gate.closed_until(now).unwrap();
+        }
+        assert_eq!(waits, [30_000, 60_000, 120_000, 300_000, 300_000, 300_000]);
+        assert_eq!(gate.permit(now), Ok(()));
+        gate.up();
+        assert_eq!(gate.closed_until(now), None);
+        assert_eq!(gate.down(now) - now, 30_000);
+    }
+
+    #[test]
+    fn a_closed_gate_lets_one_probe_through_per_window() {
+        let mut gate = UpstreamGate::default();
+        gate.down(0);
+        assert_eq!(gate.permit(10_000), Err(30_000));
+        assert_eq!(gate.permit(30_000), Ok(()));
+        assert_eq!(gate.permit(31_000), Err(60_000));
+    }
+
+    #[test]
+    fn late_failures_from_before_the_gate_closed_do_not_escalate() {
+        let mut gate = UpstreamGate::default();
+        let first = gate.down(0);
+        assert_eq!(gate.down(1_000), first);
+        assert_eq!(gate.down(2_000), first);
+        assert_eq!(gate.permit(first), Ok(()));
+        assert_eq!(gate.down(first + 100) - (first + 100), 60_000);
+    }
+}
