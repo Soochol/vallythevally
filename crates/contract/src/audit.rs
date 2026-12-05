@@ -88,6 +88,27 @@ pub struct OrderUnresolved {
 #[ts(export, export_to = "contract/")]
 pub struct OrderUnresolvedList {
     pub orders: Vec<OrderUnresolved>,
+    #[serde(default)]
+    pub claimed: Vec<OrderNo>,
+}
+
+pub fn claimed_order_nos<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEvent)>, now_ms: i64) -> Vec<OrderNo> {
+    let mut claimed: Vec<OrderNo> = Vec::new();
+    for (at_ms, event) in events {
+        if now_ms.saturating_sub(at_ms) > UNRESOLVED_ORDER_WINDOW_MS {
+            continue;
+        }
+        let AuditEvent::OrderResult { result, .. } = event else { continue };
+        let (OrderAuditResult::Accepted { order_no } | OrderAuditResult::Resolved { order_no: Some(order_no), .. }) = result else { continue };
+        if !claimed.contains(order_no) {
+            claimed.push(order_no.clone());
+        }
+    }
+    claimed
+}
+
+pub fn unresolved_list<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEvent)> + Clone, now_ms: i64) -> OrderUnresolvedList {
+    OrderUnresolvedList { orders: unresolved_orders(events.clone(), now_ms), claimed: claimed_order_nos(events, now_ms) }
 }
 
 pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEvent)>, now_ms: i64) -> Vec<OrderUnresolved> {
@@ -300,6 +321,19 @@ mod tests {
         let open = unresolved_orders(events.iter().map(|(at, event)| (*at, event)), 10_000);
         let keys: Vec<_> = open.iter().map(|order| (order.idempotency_key.as_str().to_owned(), order.at_ms)).collect();
         assert_eq!(keys, vec![("order-key-000000002".to_owned(), 2_000), ("order-key-000000003".to_owned(), 3_000)]);
+    }
+
+    #[test]
+    fn accepted_and_user_resolved_order_numbers_in_the_window_are_claimed() {
+        let events = [
+            (0, result("order-key-000000001", OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() })),
+            (1_000, result("order-key-000000002", OrderAuditResult::Accepted { order_no: OrderNo::parse("2").unwrap() })),
+            (2_000, result("order-key-000000003", OrderAuditResult::Resolved { order_no: Some(OrderNo::parse("3").unwrap()), by: OrderResolvedBy::User })),
+            (3_000, result("order-key-000000004", OrderAuditResult::Resolved { order_no: None, by: OrderResolvedBy::Probe })),
+            (4_000, result("order-key-000000005", OrderAuditResult::Accepted { order_no: OrderNo::parse("2").unwrap() })),
+        ];
+        let claimed = claimed_order_nos(events.iter().map(|(at, event)| (*at, event)), UNRESOLVED_ORDER_WINDOW_MS + 500);
+        assert_eq!(claimed, vec![OrderNo::parse("2").unwrap(), OrderNo::parse("3").unwrap()]);
     }
 
     #[test]

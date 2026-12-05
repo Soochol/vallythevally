@@ -4,7 +4,7 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use contract::audit::{AuditEvent, MAX_AUDIT_PAGE, OrderUnresolvedList, UNRESOLVED_ORDER_WINDOW_MS, unresolved_orders};
+use contract::audit::{AuditEvent, MAX_AUDIT_PAGE, OrderUnresolvedList, UNRESOLVED_ORDER_WINDOW_MS, unresolved_list};
 use contract::ticket::AccountId;
 
 use crate::app::{AppState, Shared};
@@ -50,5 +50,5 @@ async fn unresolved(State(state): Shared, headers: HeaderMap, Query(query): Quer
         }
         upper = after;
     }
-    Ok(Json(OrderUnresolvedList { orders: unresolved_orders(events.iter().map(|(at_ms, event)| (*at_ms, event)), now_ms) }))
+    Ok(Json(unresolved_list(events.iter().map(|(at_ms, event)| (*at_ms, event)), now_ms)))
 }

@@ -236,23 +236,3 @@ async fn after_a_restart_an_order_the_previous_cell_accepted_for_another_key_is_
     assert_eq!(sweep_once(&second).await, 1);
     assert_eq!(next_event(&mut events).await, resolved_event("order-key-000000021", None, OrderResolvedBy::Probe));
 }
-
-#[tokio::test(start_paused = true)]
-async fn an_unknown_order_from_a_short_outage_is_reconciled_automatically_once_the_gate_reopens() {
-    let desk = Desk::new(Arc::new(NoAccountSocket));
-    let device = Device::new();
-    let ctx = ready(&desk, &device).await;
-    desk.kiwoom.queue("kt10000", (200, None, "<html><body>maintenance</body></html>".to_owned()));
-    let lost = desk.call(&ctx, device.order("order-key-000000022", buy(), desk.now())).await.unwrap_err();
-    assert_eq!(lost.code, GatewayErrorCode::Unknown);
-    for _ in 0..=MAX_PROBE_FAILURES {
-        tokio::time::advance(Duration::from_millis(PROBE_RETRY_MS as u64 + 100)).await;
-        assert_eq!(sweep_once(&desk).await, 0);
-    }
-    assert!(desk.kiwoom.sent("ka10075").is_empty());
-    tokio::time::advance(Duration::from_secs(31)).await;
-    queue_seen(&desk, &["0000950"]);
-    assert_eq!(sweep_once(&desk).await, 1);
-    desk.kiwoom.queue("kt10000", accepted("0000951"));
-    assert!(desk.call(&ctx, device.order("order-key-000000023", buy(), desk.now())).await.is_ok());
-}

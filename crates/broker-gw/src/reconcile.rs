@@ -208,7 +208,7 @@ pub(crate) async fn revive<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditS
     let mut cell = call.cell.lock().expect("셀 잠금");
     let events = cell.events_of(call.ctx.account());
     let Some(book) = cell.book(call.ctx, now) else { return false };
-    let Some(orders) = listed else {
+    let Some(listed) = listed else {
         book.set_revival(Revival::Idle);
         book.retry_revival_at(now + REVIVAL_RETRY_MS);
         return false;
@@ -216,7 +216,8 @@ pub(crate) async fn revive<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditS
     if !book.watching_notices() {
         book.watch_notices(events.subscribe());
     }
-    for order in orders {
+    book.claim(listed.claimed);
+    for order in listed.orders {
         if book.record(&order.idempotency_key).is_some() {
             continue;
         }

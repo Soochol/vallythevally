@@ -69,6 +69,7 @@ pub struct OrderBook {
     switch_signed_at: i64,
     used_ms: i64,
     unresolved: Vec<Unresolved>,
+    claimed: HashSet<OrderNo>,
     revival: Revival,
     revival_after_ms: i64,
     notices: Option<tokio::sync::broadcast::Receiver<GatewayEvent>>,
@@ -76,7 +77,7 @@ pub struct OrderBook {
 
 impl OrderBook {
     pub(crate) fn new(now_ms: i64) -> OrderBook {
-        OrderBook { records: HashMap::new(), keys: VecDeque::new(), switch_signed_at: i64::MIN, used_ms: now_ms, unresolved: Vec::new(), revival: Revival::Idle, revival_after_ms: i64::MIN, notices: None }
+        OrderBook { records: HashMap::new(), keys: VecDeque::new(), switch_signed_at: i64::MIN, used_ms: now_ms, unresolved: Vec::new(), claimed: HashSet::new(), revival: Revival::Idle, revival_after_ms: i64::MIN, notices: None }
     }
 
     pub(crate) fn touch(&mut self, now_ms: i64) {
@@ -211,14 +212,16 @@ impl OrderBook {
         }
     }
 
+    pub(crate) fn claim(&mut self, order_nos: impl IntoIterator<Item = OrderNo>) {
+        self.claimed.extend(order_nos);
+    }
+
     pub(crate) fn known_order_nos(&self) -> HashSet<OrderNo> {
-        self.records
-            .values()
-            .filter_map(|record| match &record.state {
-                OrderState::Done(GatewayOutcome::Ok { reply: contract::gateway::GatewayReply::OrderAccepted { order_no, .. } }) => Some(order_no.clone()),
-                _ => None,
-            })
-            .collect()
+        let accepted = self.records.values().filter_map(|record| match &record.state {
+            OrderState::Done(GatewayOutcome::Ok { reply: contract::gateway::GatewayReply::OrderAccepted { order_no, .. } }) => Some(order_no.clone()),
+            _ => None,
+        });
+        self.claimed.iter().cloned().chain(accepted).collect()
     }
 
     pub fn settled(&self, key: &IdempotencyKey) -> Option<bool> {
