@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -499,6 +499,7 @@ impl PgStore {
         let current = current.as_ref().and_then(loaded);
         let row = match decide(kind, current.as_ref().map(|document| &document.row), mutation) {
             Decision::Write(row) => row,
+            Decision::Conflict if current.is_none() => return Ok(DocumentOutcome::Gone),
             Decision::Conflict => return Ok(DocumentOutcome::Conflict(current.map(|document| document.stored()))),
             Decision::NotFound => return Ok(DocumentOutcome::NotFound),
             Decision::Invalid(reason) => return Ok(DocumentOutcome::Invalid(reason)),
@@ -512,18 +513,20 @@ impl PgStore {
         }
         let old_size = current.as_ref().map_or(0, |document| document.row.size);
         let mut bytes = usize::try_from(document_bytes).unwrap_or(usize::MAX).saturating_sub(old_size).saturating_add(row.size);
+        let mut purged_through = 0_i64;
         let mut count = usize::try_from(document_count).unwrap_or(usize::MAX).saturating_add(usize::from(current.is_none()));
         if count > MAX_ACCOUNT_DOCUMENTS && current.is_none() {
             let excess = i64::try_from(count - MAX_ACCOUNT_DOCUMENTS).unwrap_or(i64::MAX);
-            let purged: Vec<i64> = sqlx::query_scalar(
-                "DELETE FROM documents WHERE (account_id, kind, id) IN (SELECT account_id, kind, id FROM documents WHERE account_id = $1 AND deleted ORDER BY seq LIMIT $2) RETURNING size",
+            let purged: Vec<(i64, i64)> = sqlx::query_as(
+                "DELETE FROM documents WHERE (account_id, kind, id) IN (SELECT account_id, kind, id FROM documents WHERE account_id = $1 AND deleted ORDER BY seq LIMIT $2) RETURNING size, seq",
             )
             .bind(owner)
             .bind(excess)
             .fetch_all(&mut *transaction)
             .await?;
             count -= purged.len();
-            bytes = bytes.saturating_sub(purged.iter().map(|size| usize::try_from(*size).unwrap_or(0)).sum());
+            bytes = bytes.saturating_sub(purged.iter().map(|(size, _)| usize::try_from(*size).unwrap_or(0)).sum());
+            purged_through = purged.iter().map(|(_, seq)| *seq).max().unwrap_or(0);
         }
         if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
             return Ok(DocumentOutcome::AccountFull);
@@ -544,10 +547,11 @@ impl PgStore {
         .bind(now_ms)
         .execute(&mut *transaction)
         .await?;
-        sqlx::query("UPDATE accounts SET document_seq = $1, document_bytes = $2, document_count = $3 WHERE id = $4")
+        sqlx::query("UPDATE accounts SET document_seq = $1, document_bytes = $2, document_count = $3, purged_through_seq = GREATEST(purged_through_seq, $4) WHERE id = $5")
             .bind(seq)
             .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
             .bind(i64::try_from(count).unwrap_or(i64::MAX))
+            .bind(purged_through)
             .bind(owner)
             .execute(&mut *transaction)
             .await?;
@@ -566,8 +570,12 @@ impl PgStore {
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
             .fetch_all(&self.pool)
             .await?;
-        let head: Option<i64> = sqlx::query_scalar("SELECT document_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
-        Ok(page(rows.iter().filter_map(loaded).map(|document| document.change()).collect(), after, limit, head.unwrap_or(0)))
+        let counters = sqlx::query("SELECT document_seq, purged_through_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let (head, purged_through): (i64, i64) = counters.map_or((0, 0), |row| (row.get("document_seq"), row.get("purged_through_seq")));
+        if after < purged_through {
+            return Ok(resync_page(head));
+        }
+        Ok(page(rows.iter().filter_map(loaded).map(|document| document.change()).collect(), after, limit, head))
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

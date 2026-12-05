@@ -63,6 +63,29 @@ pub enum AttemptOutcome {
     UpstreamError,
     Timeout,
     Cancelled,
+    Expired,
+}
+
+impl AttemptOutcome {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            AttemptOutcome::Compiled => "compiled",
+            AttemptOutcome::CompileFailed => "compile_failed",
+            AttemptOutcome::Refused => "refused",
+            AttemptOutcome::Cut => "cut",
+            AttemptOutcome::Unreadable => "unreadable",
+            AttemptOutcome::UpstreamError => "upstream_error",
+            AttemptOutcome::Timeout => "timeout",
+            AttemptOutcome::Cancelled => "cancelled",
+            AttemptOutcome::Expired => "expired",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pacing {
+    Enforced,
+    Exempt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +113,10 @@ pub enum BudgetState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerFailure(pub String);
 
+impl LedgerFailure {
+    pub const USER_REASON: &'static str = "AI 사용량을 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요";
+}
+
 impl std::fmt::Display for LedgerFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
@@ -98,7 +125,7 @@ impl std::fmt::Display for LedgerFailure {
 
 pub trait AssistLedger: Send + Sync {
     fn usage<'a>(&'a self, key: &'a QuotaKey, now: KstTime) -> BoxFuture<'a, Result<AssistUsage, LedgerFailure>>;
-    fn reserve<'a>(&'a self, key: &'a QuotaKey, hold: Hold, now: KstTime) -> BoxFuture<'a, Result<Admission, LedgerFailure>>;
+    fn reserve<'a>(&'a self, key: &'a QuotaKey, hold: Hold, now: KstTime, pacing: Pacing) -> BoxFuture<'a, Result<Admission, LedgerFailure>>;
     fn settle<'a>(&'a self, reservation: ReservationId, spend: Spend, now: KstTime) -> BoxFuture<'a, Result<(), LedgerFailure>>;
     fn budget_state<'a>(&'a self, now: KstTime) -> BoxFuture<'a, Result<BudgetState, LedgerFailure>>;
 }

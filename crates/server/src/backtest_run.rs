@@ -26,7 +26,7 @@ pub use crate::backtest_trades::BacktestExitReason;
 use crate::backtest_trades::{exit_reason, trade_columns, BacktestTradeColumns};
 use backtest::metrics::hundredths;
 use crate::clock::Clock;
-use crate::compute_gate::{LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
+use crate::compute_gate::{CancelOnDrop, LruCache, MAX_IDLE_LANES, OwnerLanes, Stop, locked, resolve_owner};
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::screener::Screener;
 use crate::screener::memory::{Edition, PeriodBars};
@@ -384,6 +384,32 @@ impl BacktestService {
             .map_err(|_| ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)))?;
         let _waiting = Waiting(&self.waiting);
         self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{label} 실행 자리를 얻지 못했습니다")))
+    }
+
+    pub(crate) async fn permit_counted(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        if let Ok(permit) = self.permits.try_acquire() {
+            return Some(permit);
+        }
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let _waiting = Waiting(&self.waiting);
+        self.permits.acquire().await.ok()
+    }
+
+    pub async fn trace(&self, edition: Arc<Edition>, strategy: Strategy, code: String) -> Result<BacktestTrace, ApiFailure> {
+        let _permit = self.permit("타점").await?;
+        let deadline = Instant::now() + self.time_limit;
+        let cancel = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+        let flag = cancel.0.clone();
+        let outcome = tokio::task::spawn_blocking(move || {
+            let should_stop = || if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None };
+            trace(&edition, &strategy, &code, &should_stop)
+        })
+        .await
+        .map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("타점 계산이 끝나지 못했습니다: {e}")))?;
+        outcome.map_err(|failure| match failure {
+            TraceFailure::Api(failure) => failure,
+            TraceFailure::Stopped(stop) => stopped(stop, self.time_limit),
+        })
     }
 
     pub fn cached_count(&self) -> usize {
@@ -806,13 +832,30 @@ pub struct BacktestTrace {
 
 pub const TRACE_BARS: usize = 5_000;
 
-pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<BacktestTrace, ApiFailure> {
+pub enum TraceFailure {
+    Api(ApiFailure),
+    Stopped(Stop),
+}
+
+impl From<ApiFailure> for TraceFailure {
+    fn from(failure: ApiFailure) -> Self {
+        TraceFailure::Api(failure)
+    }
+}
+
+impl From<Stop> for TraceFailure {
+    fn from(stop: Stop) -> Self {
+        TraceFailure::Stopped(stop)
+    }
+}
+
+pub fn trace(edition: &Edition, strategy: &Strategy, code: &str, should_stop: &(dyn Fn() -> Option<Stop> + Sync)) -> Result<BacktestTrace, TraceFailure> {
     refuse_minute(strategy)?;
     let rules = strategy.rules();
-    let Some(period) = domain_period(rules.period) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
+    let Some(period) = domain_period(rules.period) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다").into()) };
     let stock_code = domain::StockCode::parse(code).map_err(|_| ApiFailure::bad_request(format!("종목코드 형식이 아닙니다: {code}")))?;
-    let Some(position) = edition.stock_position(&stock_code) else { return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {code}"))) };
-    let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다")) };
+    let Some(position) = edition.stock_position(&stock_code) else { return Err(ApiFailure::new(api::ApiErrorCode::NotFound, format!("메모리 판에 없는 종목입니다: {code}")).into()) };
+    let Some(prepared) = crate::backtest_input::prepare(edition, strategy) else { return Err(ApiFailure::bad_request("이 주기는 서버에서 돌리지 않습니다").into()) };
     let bars = prepared.bars;
     let range = bars.range(position);
     let data = prepared.data(position);
@@ -839,8 +882,7 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<Backt
         evaluation.set_param(ParamId(id as u16), value).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     }
     if strategy.has_cross() {
-        let never = || None;
-        let provided = crate::backtest_input::cross_columns(&prepared, strategy, &never).map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, "횡단면 순위를 계산하지 못했습니다"))?;
+        let provided = crate::backtest_input::cross_columns(&prepared, strategy, should_stop)?;
         let own = prepared.stocks.iter().position(|&s| s == position);
         for (k, node) in strategy.cross_nodes().iter().enumerate() {
             let column = match (own, node.kind) {
@@ -850,6 +892,9 @@ pub fn trace(edition: &Edition, strategy: &Strategy, code: &str) -> Result<Backt
             };
             evaluation.provide(node.id, column);
         }
+    }
+    if let Some(stop) = should_stop() {
+        return Err(stop.into());
     }
     evaluation.run().map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let inside = |i: usize| {
@@ -928,14 +973,14 @@ pub async fn from_screen(body: Body) -> Result<Json<BacktestFromScreen>, ApiFail
     Ok(Json(BacktestFromScreen { source: converted.source, conditions: converted.conditions as u32, unsupported: converted.unsupported }))
 }
 
-pub async fn trace_from(screener: &Screener, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
+pub async fn trace_from(screener: &Screener, service: &BacktestService, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
     let request: BacktestTraceRequest = read_json(body, BODY_LIMIT, "백테스트 타점 본문").await?;
     let program = compile_program(&request.source)?;
     let overrides: Vec<(ParamId, f64)> = request.params.iter().map(|p| (ParamId(p.id), p.value)).collect();
     let strategy = Strategy::with_params(program, &overrides).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let edition = screener.current_edition().await?;
     let code = request.code;
-    tokio::task::spawn_blocking(move || trace(&edition, &strategy, &code)).await.map_err(|e| ApiFailure::new(api::ApiErrorCode::Internal, format!("타점 계산이 끝나지 못했습니다: {e}")))?.map(Json)
+    service.trace(edition, strategy, code).await.map(Json)
 }
 
 pub async fn run_from(screener: &Screener, service: &BacktestService, body: Body, owner_of: impl FnOnce(Option<&str>) -> Result<String, ApiFailure>) -> Result<Json<BacktestResponse>, ApiFailure> {
@@ -965,7 +1010,7 @@ async fn run_candidates(State(st): State<Arc<AppState>>, public: Option<Extensio
 
 async fn run_trace(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestTrace>, ApiFailure> {
     require_signed_in(&public, &principal)?;
-    trace_from(&st.screener, body).await
+    trace_from(&st.screener, &st.backtest, body).await
 }
 
 async fn run(State(st): State<Arc<AppState>>, public: Option<Extension<PublicRoute>>, principal: Option<Extension<crate::public::Principal>>, body: Body) -> Result<Json<BacktestResponse>, ApiFailure> {
@@ -1381,6 +1426,41 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_trace_takes_a_run_slot_and_is_refused_like_a_run_when_the_queue_is_full() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 80);
+        let (_dir, store) = market(3, &days);
+        let edition = edition(&store);
+        let strategy = || Strategy::new(script::compile("buy(when=close > sma(close, 5))\nplot(sma(close, 5), \"평균\")\n").unwrap()).unwrap();
+        let service = Arc::new(BacktestService::new(1, TIME_LIMIT).with_queue_limit(1));
+        let held = service.permits.acquire().await.unwrap();
+        let waiter = tokio::spawn({
+            let (service, edition, strategy) = (service.clone(), edition.clone(), strategy());
+            async move { service.trace(edition, strategy, "300001".into()).await }
+        });
+        while service.waiting_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let refused = service.trace(edition.clone(), strategy(), "300001".into()).await.unwrap_err().into_body();
+        assert_eq!(refused.code, api::ApiErrorCode::KiwoomUnavailable);
+        let refused_run = service.run(edition, request(SOURCE), "other").await.unwrap_err().into_body();
+        assert_eq!(refused_run.code, refused.code);
+        drop(held);
+        assert_eq!(waiter.await.unwrap().unwrap().code, "300001");
+    }
+
+    #[tokio::test]
+    async fn a_trace_over_the_time_limit_stops_including_the_cross_section_pass() {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 80);
+        let (_dir, store) = market(3, &days);
+        let edition = edition(&store);
+        let strategy = || Strategy::new(script::compile("buy(when=rank_top(roc(close, 10), 2))\nplot(close, \"종가\")\n").unwrap()).unwrap();
+        let strict = BacktestService::new(1, Duration::ZERO);
+        let body = strict.trace(edition.clone(), strategy(), "300001".into()).await.unwrap_err().into_body();
+        assert!(body.message.contains("실행 시간 한도"), "{}", body.message);
+        assert!(BacktestService::default().trace(edition, strategy(), "300001".into()).await.is_ok());
+    }
+
+    #[tokio::test]
     async fn a_newer_run_of_the_same_owner_cancels_the_older_and_the_cancelled_one_is_not_cached() {
         let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 200);
         let (_dir, store) = market(8, &days);
@@ -1456,14 +1536,14 @@ pub(crate) mod tests {
         assert_eq!(param.at, BacktestSpan { line: 2, col: 11, end_line: 2, end_col: 13 });
     }
 
-    #[test]
-    fn the_trace_gives_one_stocks_bars_and_plot_lines_inside_the_strategy_range() {
+    #[tokio::test]
+    async fn the_trace_gives_one_stocks_bars_and_plot_lines_inside_the_strategy_range() {
         let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 80);
         let (_dir, store) = market(3, &days);
         let edition = edition(&store);
         let source = "strategy(\"가\", start=\"2024-02-01\")\nn = param(5, 2, 20)\nbuy(when=close > sma(close, n))\nplot(sma(close, n), \"평균\")\nplot(close * 2, \"두 배\")\n";
         let strategy = Strategy::with_params(script::compile(source).unwrap(), &[(ParamId(0), 3.0)]).unwrap();
-        let traced = trace(&edition, &strategy, "300001").unwrap();
+        let traced = trace(&edition, &strategy, "300001", &|| None).ok().unwrap();
         assert_eq!((traced.code.as_str(), traced.name.as_str(), traced.period.as_str()), ("300001", "가상300001", "1D"));
         assert_eq!(traced.bars.first().unwrap().date, "2024-02-01");
         assert_eq!(traced.bars.len(), days.iter().filter(|d| **d >= KstDate::new(2024, 2, 1).unwrap()).count());
@@ -1473,8 +1553,9 @@ pub(crate) mod tests {
         let last = traced.bars.len() - 1;
         let expected = (closes[last] + closes[last - 1] + closes[last - 2]) / 3.0;
         assert!((traced.plots[0].values[last].unwrap() - expected).abs() < 1e-6, "param 덮어쓰기(3)가 반영된다");
-        assert_eq!(trace(&edition, &strategy, "999999").unwrap_err().into_body().code, api::ApiErrorCode::NotFound);
-        assert_eq!(trace(&edition, &strategy, "x").unwrap_err().into_body().code, api::ApiErrorCode::BadRequest);
+        let service = BacktestService::default();
+        assert_eq!(service.trace(edition.clone(), Strategy::with_params(script::compile(source).unwrap(), &[(ParamId(0), 3.0)]).unwrap(), "999999".into()).await.unwrap_err().into_body().code, api::ApiErrorCode::NotFound);
+        assert_eq!(service.trace(edition, Strategy::with_params(script::compile(source).unwrap(), &[(ParamId(0), 3.0)]).unwrap(), "x".into()).await.unwrap_err().into_body().code, api::ApiErrorCode::BadRequest);
     }
 
     #[tokio::test]

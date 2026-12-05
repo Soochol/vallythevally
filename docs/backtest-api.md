@@ -153,7 +153,7 @@
 - 단일 사용자 서버: 사용자 자료 DB의 `llm_usage(user_id, day, calls, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_micros)`(마이그레이션 0044)와 계정별 한도 `llm_limits`.
 - `tikk-api`(Postgres, 마이그레이션 `0013_ai_usage.sql`): `accounts.ai_quota_key`(로그인 공급자·주체의 해시 `sha256("tikk-ai-quota:{provider}:{subject}")`, 계정을 지웠다 다시 가입해도 같다), `ai_usage_days`(계정·KST 날짜별 호출·토큰·비용·잡아 둔 값), `ai_budget_days`(날짜별 전역 비용·잡아 둔 값·경고 시각), `ai_reservations`, `ai_limits`(계정별 등급 `free`·`plus`·`blocked`와 한도 덮어쓰기), `ai_events`(시도별 결과·토큰·비용·지연, 말·코드·응답 본문은 없다). 날짜는 주입한 시계의 KST 날짜이고 DB `now()`를 쓰지 않는다.
 - 보관: 사용량 줄은 지난달 1일부터, 사건은 90일, 전역 예산 줄은 13개월이다(`ai_expire`가 1분마다 치운다).
-- 운영 요약은 `ai_ops_summary`(일별 호출·토큰·비용, 비용 상위 계정의 앞 8자리 해시, 공급자 상태 코드 분포, 지연 p50·p95)다. 사용자 식별 정보는 없다.
+- 운영 요약 도구는 없다. `ai_events`를 SQL로 직접 집계한다. 사용자 식별 정보는 없다.
 
 ### 설정
 

@@ -291,7 +291,18 @@ pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, job: Sw
             let _ = send.send(stopped(stop, done, time_limit)).await;
             return;
         }
-        let Ok(_permit) = service.permits.acquire().await else { return };
+        let permit = tokio::select! {
+            permit = service.permit_counted() => permit,
+            _ = send.closed() => {
+                cancel.store(true, Ordering::SeqCst);
+                return;
+            }
+            _ = cancelled(&cancel) => {
+                let _ = send.send(stopped(Stop::Cancelled, done, time_limit)).await;
+                return;
+            }
+        };
+        let Some(_permit) = permit else { return };
         let (edition, program, batch_cells, flag) = (edition.clone(), program.clone(), batch.to_vec(), cancel.clone());
         let outcome = tokio::task::spawn_blocking(move || run_batch(&edition, &program, &batch_cells, segment, &|| if flag.load(Ordering::SeqCst) { Some(Stop::Cancelled) } else if Instant::now() >= deadline { Some(Stop::TimeLimit) } else { None })).await;
         let outcomes = match outcome {
@@ -318,6 +329,12 @@ pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, job: Sw
         }
     }
     let _ = send.send(SweepEvent::Done { cells: done, elapsed_ms: started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32 }).await;
+}
+
+async fn cancelled(flag: &AtomicBool) {
+    while !flag.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 fn stopped(stop: Stop, cells: u32, limit: Duration) -> SweepEvent {
@@ -464,6 +481,52 @@ mod tests {
         assert!(matches!(events.last(), Some(SweepEvent::Stopped { cells, .. }) if *cells as usize == SWEEP_BATCH));
         let (events, _) = events_of(None, true).await;
         assert_eq!(events, [SweepEvent::Stopped { reason: "취소했거나 새 스윕이 들어와 멈췄습니다".into(), cells: 0 }]);
+    }
+
+    async fn waiting_sweep(service: &Arc<BacktestService>, owner_cancel: Arc<AtomicBool>) -> (tokio::task::JoinHandle<()>, tokio::sync::mpsc::Receiver<SweepEvent>) {
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 260);
+        let (_dir, store) = market(6, &days);
+        let edition = Arc::new(Edition::load(&store).unwrap());
+        let program = script::compile(SOURCE).unwrap();
+        let (_, _, all) = cells(&program, 0, Some(1)).unwrap();
+        let (send, receive) = tokio::sync::mpsc::channel(64);
+        let task = tokio::spawn(drive(service.clone(), edition, SweepJob { program, cells: all, segment: SweepSegment::All }, owner_cancel, SWEEP_TIME_LIMIT, send));
+        while service.waiting_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        (task, receive)
+    }
+
+    #[tokio::test]
+    async fn a_sweep_waiting_for_a_slot_fills_the_queue_so_other_accounts_are_refused() {
+        let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(1));
+        let held = service.occupy().await;
+        assert!(service.refuse_if_queue_full("스윕").is_ok());
+        let (task, receive) = waiting_sweep(&service, Arc::new(AtomicBool::new(false))).await;
+        assert_eq!(service.waiting_count(), 1);
+        let refused = service.refuse_if_queue_full("스윕").unwrap_err().into_body();
+        assert_eq!(refused.code, crate::api::ApiErrorCode::KiwoomUnavailable);
+        drop(receive);
+        task.await.unwrap();
+        assert_eq!(service.waiting_count(), 0);
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn a_disconnect_or_a_newer_sweep_stops_a_sweep_that_is_still_waiting_for_a_slot() {
+        let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(1));
+        let held = service.occupy().await;
+        let (task, receive) = waiting_sweep(&service, Arc::new(AtomicBool::new(false))).await;
+        drop(receive);
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("끊긴 스윕은 자리를 기다리지 않는다").unwrap();
+        assert_eq!(service.waiting_count(), 0);
+        let replaced = Arc::new(AtomicBool::new(false));
+        let (task, mut receive) = waiting_sweep(&service, replaced.clone()).await;
+        replaced.store(true, Ordering::SeqCst);
+        tokio::time::timeout(Duration::from_secs(5), task).await.expect("새 스윕이 들어오면 기다리던 스윕이 멈춘다").unwrap();
+        assert!(matches!(receive.recv().await, Some(SweepEvent::Stopped { cells: 0, .. })));
+        assert_eq!(service.waiting_count(), 0);
+        drop(held);
     }
 
     #[tokio::test]

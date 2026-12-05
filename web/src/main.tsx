@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import { installSourceCheck } from "./api/http";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { CollectorPage } from "./features/collector-board/CollectorPage";
@@ -10,10 +11,13 @@ import { takeLoginFailure } from "./features/account/loginFailure";
 import { ALL_PAGES, JOURNAL_ANALYTICS_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
+import { scriptCompiles } from "./public-mode/sourceCheck";
 import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
 import { startRealtime } from "./stores/realtime";
 import "./styles/index.css";
+
+installSourceCheck(scriptCompiles);
 
 const queryClient = new QueryClient({
   defaultOptions: {

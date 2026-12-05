@@ -31,6 +31,7 @@ class FakeApi {
     if (method === "GET") return current ? Response.json(current) : Response.json({ code: "document_not_found", message: "문서가 없습니다" }, { status: 404 });
     const request = body as { readVersion?: number; baseVersion?: number; ops?: { op: string; itemId: string; item?: unknown }[]; body?: unknown };
     const expected = request.readVersion ?? request.baseVersion;
+    if (expected !== undefined && expected > 0 && current === undefined) return Response.json({ code: "document_gone", latest: null }, { status: 409 });
     if (expected !== undefined && expected !== (current?.version ?? 0)) return Response.json({ code: "version_conflict", latest: current ?? null }, { status: 409 });
     const next = (version: number, content: unknown, deleted = false): StoredDocument => {
       const document: StoredDocument = { kind: kind as DocumentKind, id, version, deleted, body: content, updatedAtMs: NOW_MS };
@@ -48,9 +49,10 @@ class FakeApi {
   };
 }
 
+const compilesUnlessSmaa = async (source: string) => !source.includes("smaa");
 const setup = () => {
   const api = new FakeApi();
-  return { api, adapter: new DocumentAdapter(api.fetch) };
+  return { api, adapter: new DocumentAdapter(api.fetch, compilesUnlessSmaa) };
 };
 const init = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code;
@@ -250,7 +252,7 @@ describe("유사 패턴", () => {
       (request.method ?? "GET") === "GET"
         ? Response.json({ code: "document_not_found", message: "문서가 없습니다" }, { status: 404 })
         : Response.json({ code: "invalid_request", message: "이 종류의 문서가 상한 개수에 도달했습니다" }, { status: 400 });
-    const res = await new DocumentAdapter(full).handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 1)));
+    const res = await new DocumentAdapter(full, compilesUnlessSmaa).handle("/api/setup/similar-patterns/p1", init("PUT", pattern("p1", "눌림", 1)));
     expect(res.status).toBe(400);
     expect(await errorCode(res)).toBe("bad_request");
   });
@@ -299,7 +301,7 @@ describe("드로잉", () => {
   test("새 탭이 다시 보내는 지우기도 종목을 몰라도 지운다", async () => {
     const { api, adapter } = setup();
     await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", 1)));
-    const reopened = new DocumentAdapter(api.fetch);
+    const reopened = new DocumentAdapter(api.fetch, compilesUnlessSmaa);
     expect((await reopened.handle("/api/drawings/d1", init("DELETE"))).status).toBe(204);
     expect(api.stored.get("drawings/005930")?.body).toEqual({ items: {} });
   });
@@ -307,7 +309,7 @@ describe("드로잉", () => {
   test("다른 탭이 지운 드로잉을 지우기 전 편집이 되살리지 않는다", async () => {
     const { api, adapter } = setup();
     await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", 1)));
-    await new DocumentAdapter(api.fetch).handle("/api/drawings/d1", init("DELETE"));
+    await new DocumentAdapter(api.fetch, compilesUnlessSmaa).handle("/api/drawings/d1", init("DELETE"));
     expect(await errorCode(await adapter.handle("/api/drawings/d1", init("PUT", drawing("d1", NOW_MS - 1))))).toBe("stale_revision");
     expect(api.stored.get("drawings/005930")?.body).toEqual({ items: {} });
     expect((await adapter.handle("/api/drawings/d2", init("PUT", drawing("d2", 2)))).status).toBe(200);
@@ -319,7 +321,7 @@ describe("지운 문서", () => {
     const { api, adapter } = setup();
     await adapter.handle("/api/layouts/a", init("PUT", layout("a", "첫째", 1)));
     await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", 1)));
-    expect((await new DocumentAdapter(api.fetch).handle("/api/layouts/b", init("DELETE"))).status).toBe(204);
+    expect((await new DocumentAdapter(api.fetch, compilesUnlessSmaa).handle("/api/layouts/b", init("DELETE"))).status).toBe(204);
     expect(await errorCode(await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", NOW_MS - 1))))).toBe("stale_revision");
     expect(api.stored.get("layouts/b")?.deleted).toBe(true);
     expect((await adapter.handle("/api/layouts/b", init("PUT", layout("b", "둘째", NOW_MS + 1)))).status).toBe(200);
@@ -339,6 +341,25 @@ describe("전략", () => {
     expect(summaries).toEqual([{ id: "a", name: "가", lastRun: null, revision: 1, updatedAt: NOW_MS / 1000, compiles: true }]);
     expect(await (await adapter.handle("/api/strategies/a", init("GET"))).json()).toEqual({ ...strategy("a", 1, "가"), updatedAt: NOW_MS / 1000 });
     expect((await adapter.handle("/api/strategies/none", init("GET"))).status).toBe(404);
+  });
+
+  test("목록의 compiles는 전략 코드를 실제로 검사한 결과다", async () => {
+    const { api, adapter } = setup();
+    api.put("strategies", "ok", strategy("ok", 1, "정상"));
+    api.put("strategies", "bad", { ...strategy("bad", 1, "깨짐"), source: "buy(when=smaa(close, 5) > 1)\n" });
+    const summaries = (await (await adapter.handle("/api/strategies", init("GET"))).json()) as { id: string; compiles: boolean }[];
+    expect(summaries.map(({ id, compiles }) => [id, compiles]).sort()).toEqual([["bad", false], ["ok", true]]);
+  });
+
+  test("서버가 회수해 없는 문서를 옛 버전으로 저장하면 되살리지 않고 거절한다", async () => {
+    const { api, adapter } = setup();
+    api.put("strategies", "a", strategy("a", 1, "가"));
+    expect((await adapter.handle("/api/strategies/a", init("GET"))).status).toBe(200);
+    api.stored.delete("strategies/a");
+    const res = await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 2, "가")));
+    expect(res.status).toBe(409);
+    expect(api.stored.has("strategies/a")).toBe(false);
+    expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
   });
 
   test("저장은 읽은 버전으로 본문 그대로 PUT하고, 더 새 revision이 있으면 stale_revision으로 거절한다", async () => {

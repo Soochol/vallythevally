@@ -64,21 +64,19 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     let kind = key_of(kind, id)?;
     let (_, session) = state.session(headers).await?;
     let mutation = mutation()?;
-    if let (DocumentKind::AccumulateRules, Mutation::Put { body, .. }) = (kind, &mutation) {
-        verified_rule(state, session.account, id, body).await?;
-    }
-    if let (DocumentKind::HeatmapThemes, Mutation::Put { body, .. }) = (kind, &mutation) {
-        verified_heatmap_themes(body)?;
-    }
-    if let (DocumentKind::SimilarPatterns, Mutation::Put { body, .. }) = (kind, &mutation) {
-        verified_similar_pattern(body)?;
-    }
-    if let (DocumentKind::Strategies, Mutation::Put { body, .. }) = (kind, &mutation) {
-        server::shared_reads::check_strategy_document(id, body).map_err(ApiError::invalid_request_message)?;
+    if let Mutation::Put { body, .. } = &mutation {
+        match kind {
+            DocumentKind::AccumulateRules => verified_rule(state, session.account, id, body).await?,
+            DocumentKind::HeatmapThemes => verified_heatmap_themes(body)?,
+            DocumentKind::SimilarPatterns => server::shared_reads::check_similar_pattern_document(id, body).map_err(ApiError::invalid_request_message)?,
+            DocumentKind::Strategies => server::shared_reads::check_strategy_document(id, body).map_err(ApiError::invalid_request_message)?,
+            _ => {}
+        }
     }
     Ok(match state.store.mutate_document(session.account, kind, id, mutation, state.clock.now_ms()).await? {
         DocumentOutcome::Written(document) => Json(document).into_response(),
         DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
+        DocumentOutcome::Gone => (StatusCode::CONFLICT, Json(DocumentConflict { code: "document_gone".to_owned(), latest: None })).into_response(),
         DocumentOutcome::NotFound => ApiError::document_not_found().into_response(),
         DocumentOutcome::Invalid(reason) => ApiError::invalid_request(reason).into_response(),
         DocumentOutcome::AccountFull => ApiError::account_documents_full().into_response(),
@@ -119,16 +117,6 @@ async fn verified_rule(state: &AppState, account: AccountId, id: &str, body: &se
     signed.verify(&key).map_err(refuse)
 }
 
-fn verified_similar_pattern(body: &serde_json::Value) -> Result<(), ApiError> {
-    let shaped = body.as_object().is_some_and(|fields| {
-        let text = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_string);
-        let list = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_array);
-        let object = |name: &str| fields.get(name).is_some_and(serde_json::Value::is_object);
-        text("name") && text("memo") && list("tags") && object("ref") && object("filters") && list("bookmarks") && list("snapshot")
-    });
-    if shaped { Ok(()) } else { Err(ApiError::invalid_request("유사 패턴 형식이 맞지 않습니다")) }
-}
-
 fn verified_heatmap_themes(body: &serde_json::Value) -> Result<(), ApiError> {
     let themes: server::api::HeatmapThemes = serde_json::from_value(body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
     crate::heatmap_catalog::check_heatmap_themes(&themes)
@@ -163,6 +151,8 @@ struct Feed {
     receiver: broadcast::Receiver<ChangeSignal>,
     pending: VecDeque<DocumentChange>,
     last: i64,
+    resync_head: Option<i64>,
+    ended: bool,
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
@@ -177,6 +167,12 @@ impl Feed {
         let mut cursor = self.last;
         loop {
             let page = self.state.store.changes(self.account, cursor, MAX_CHANGES_PAGE).await?;
+            if page.resync {
+                self.pending.clear();
+                self.last = page.head;
+                self.resync_head = Some(page.head);
+                return Ok(());
+            }
             cursor = page.cursor;
             self.last = self.last.min(page.head);
             self.pending.extend(page.changes);
@@ -192,8 +188,13 @@ impl Feed {
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Feed)> {
         loop {
-            if *self.shutdown.borrow() {
+            if *self.shutdown.borrow() || self.ended {
                 return None;
+            }
+            if let Some(head) = self.resync_head.take() {
+                self.ended = true;
+                let event = Event::default().id(head.to_string()).event("resync").data("{}");
+                return Some((Ok(event), self));
             }
             if let Some(change) = self.pending.pop_front() {
                 if change.seq <= self.last {
@@ -236,7 +237,7 @@ async fn events(State(state): Shared, Query(query): Query<EventsQuery>, headers:
     let (token, session) = state.session(&headers).await?;
     let resume = headers.get("last-event-id").and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok());
     let receiver = state.store.subscribe_changes();
-    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
+    let mut feed = Feed { state: state.clone(), session: token, account: session.account, receiver, pending: VecDeque::new(), resync_head: None, ended: false, last: resume.or(query.after).unwrap_or(0), shutdown: state.shutdown.clone() };
     feed.catch_up().await?;
     Ok(Sse::new(futures_util::stream::unfold(feed, Feed::next)).keep_alive(KeepAlive::default()))
 }

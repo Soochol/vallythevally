@@ -26,19 +26,37 @@ struct Fake {
     calls: AtomicUsize,
     entered: Notify,
     gate: Option<Notify>,
+    aborted: AtomicUsize,
+}
+
+struct Unfinished<'a> {
+    aborted: &'a AtomicUsize,
+    finished: bool,
+}
+
+impl Drop for Unfinished<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.aborted.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 
 impl Fake {
     fn new(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
-        Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: None })
+        Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: None, aborted: AtomicUsize::new(0) })
     }
 
     fn gated(replies: Vec<Result<Reply, ProviderFailure>>) -> Arc<Fake> {
-        Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: Some(Notify::new()) })
+        Arc::new(Fake { replies: Mutex::new(replies.into()), calls: AtomicUsize::new(0), entered: Notify::new(), gate: Some(Notify::new()), aborted: AtomicUsize::new(0) })
     }
 
     fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
+    }
+
+    fn aborted(&self) -> usize {
+        self.aborted.load(Ordering::SeqCst)
     }
 
     fn release(&self) {
@@ -51,11 +69,13 @@ impl Fake {
 impl Provider for Fake {
     fn ask<'a>(&'a self, _body: &'a Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
         Box::pin(async move {
+            let mut unfinished = Unfinished { aborted: &self.aborted, finished: false };
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.entered.notify_one();
             if let Some(gate) = &self.gate {
                 gate.notified().await;
             }
+            unfinished.finished = true;
             self.replies.lock().unwrap().pop_front().expect("정한 답보다 많이 물었다")
         })
     }
@@ -239,6 +259,61 @@ async fn too_many_concurrent_questions_get_503_busy_before_anything_is_reserved(
     fake.release();
     running.await.unwrap();
     assert_eq!(fake.calls(), 1);
+}
+
+#[tokio::test]
+async fn a_retry_inside_one_request_is_not_held_to_the_minimum_interval() {
+    let fake = Fake::new(vec![code(BAD), code(GOOD)]);
+    let mut paced = config();
+    paced.settings.min_interval_secs = 5;
+    let harness = harness(paced, Some(fake.clone())).await;
+    let mut alice = harness.login("google", "alice").await;
+    let text = alice.post("/api/script/assist", &ask_body("손절 10%로")).await.text().await.unwrap();
+    let result = result_of(&text);
+    assert_eq!((result["kind"].as_str(), result["attempts"].as_u64()), (Some("done"), Some(2)), "{result}");
+    refusal(alice.post("/api/script/assist", &ask_body("또")).await, 429, "ai_too_soon").await;
+    assert_eq!(fake.calls(), 2);
+}
+
+#[tokio::test]
+async fn dropped_connections_free_their_slots_at_once_so_a_third_user_is_not_told_busy() {
+    let fake = Fake::gated(vec![code(GOOD)]);
+    let mut narrow = config();
+    narrow.max_concurrent = 2;
+    let harness = harness(narrow, Some(fake.clone())).await;
+    let mut alice = harness.login("google", "alice").await;
+    let mut bob = harness.login("naver", "bob").await;
+    let mut carol = harness.login("google", "carol").await;
+    let first = tokio::spawn(async move { alice.post("/api/script/assist", &ask_body("하나")).await.text().await });
+    let second = tokio::spawn(async move { bob.post("/api/script/assist", &ask_body("둘")).await.text().await });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while fake.calls() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("두 요청이 공급자에 닿는다");
+    first.abort();
+    second.abort();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while fake.aborted() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("끊긴 요청은 공급자 응답을 기다리지 않고 중단된다");
+    fake.release();
+    let mut third = None;
+    for _ in 0..100 {
+        let response = carol.post("/api/script/assist", &ask_body("셋")).await;
+        if response.status() != 503 {
+            third = Some(response);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let text = third.expect("끊긴 요청이 자리를 풀어 세 번째 사용자는 ai_busy를 받지 않는다").text().await.unwrap();
+    assert_eq!(result_of(&text)["kind"], "done");
 }
 
 #[tokio::test]

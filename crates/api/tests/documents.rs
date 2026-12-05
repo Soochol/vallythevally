@@ -166,7 +166,7 @@ async fn the_change_feed_pages_by_cursor_and_keeps_the_latest_state() {
     let rest = changes(&mut browser, &format!("?after={}&limit=2", first.cursor)).await;
     assert_eq!(rest.changes.iter().map(|change| (change.kind, change.seq)).collect::<Vec<_>>(), vec![(DocumentKind::Settings, 4)]);
     assert!(!rest.more);
-    assert_eq!(changes(&mut browser, &format!("?after={}", rest.cursor)).await, DocumentChanges { changes: vec![], cursor: 4, more: false, head: 4 });
+    assert_eq!(changes(&mut browser, &format!("?after={}", rest.cursor)).await, DocumentChanges { changes: vec![], cursor: 4, more: false, head: 4, resync: false });
 }
 
 async fn next_change(response: &mut reqwest::Response, buffer: &mut String) -> DocumentChange {
@@ -253,7 +253,7 @@ async fn a_cursor_past_the_head_still_receives_new_changes() {
     let mut watcher = harness.login("google", "ahead").await;
     let mut writer = harness.login("google", "ahead").await;
     let mut stream = get(&mut watcher, "/v1/document-events?after=1000").await;
-    assert_eq!(changes(&mut watcher, "?after=1000").await, DocumentChanges { changes: vec![], cursor: 0, more: false, head: 0 });
+    assert_eq!(changes(&mut watcher, "?after=1000").await, DocumentChanges { changes: vec![], cursor: 0, more: false, head: 0, resync: false });
     written(put(&mut writer, "/v1/documents/settings/main", 0, json!({})).await).await;
     let mut buffer = String::new();
     assert_eq!(next_change(&mut stream, &mut buffer).await.seq, 1);
@@ -281,6 +281,39 @@ async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_sta
     let full = store.mutate_document(account, DocumentKind::Layouts, "another", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
     assert_eq!(full, DocumentOutcome::AccountFull, "살아 있는 문서가 가득 차면 여전히 막는다");
     assert_eq!(store.documents(account, DocumentKind::Layouts).await.unwrap().len(), MAX_ACCOUNT_DOCUMENTS);
+}
+
+#[tokio::test]
+async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write_to_it_is_refused() {
+    use api::documents::Mutation;
+    use api::store::{AccountSlot, DocumentOutcome};
+    use contract::session::LoginProvider;
+    let store = common::fresh_store().await;
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "watermark", 0, 10).await.unwrap() else { panic!() };
+    for index in 0..MAX_ACCOUNT_DOCUMENTS {
+        let id = format!("l{index}");
+        let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+        assert!(matches!(outcome, DocumentOutcome::Written(_)), "{index}");
+    }
+    let removed = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Delete { read_version: 1 }, 0).await.unwrap();
+    assert!(matches!(removed, DocumentOutcome::Written(_)));
+    let before = store.changes(account, MAX_ACCOUNT_DOCUMENTS as i64, 5).await.unwrap();
+    assert!(!before.resync);
+    assert!(before.changes.iter().any(|change| change.id == "l0" && change.deleted), "회수 전 오래된 커서는 삭제 표시를 받는다");
+    let reclaimed = store.mutate_document(account, DocumentKind::Layouts, "one-more", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert!(matches!(reclaimed, DocumentOutcome::Written(_)));
+    assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap(), None);
+    let stale = store.changes(account, MAX_ACCOUNT_DOCUMENTS as i64, 5).await.unwrap();
+    assert!(stale.resync, "회수된 삭제 표시보다 오래된 커서는 다시 받아야 한다");
+    assert!(stale.changes.is_empty());
+    assert_eq!(stale.cursor, stale.head);
+    let caught_up = store.changes(account, stale.head, 5).await.unwrap();
+    assert!(!caught_up.resync);
+    let revived = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 2, body: json!({"back": true}) }, 0).await.unwrap();
+    assert_eq!(revived, DocumentOutcome::Gone, "회수된 삭제 문서를 옛 버전으로 되살리지 않는다");
+    let deleted_again = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Delete { read_version: 2 }, 0).await.unwrap();
+    assert_eq!(deleted_again, DocumentOutcome::Gone);
+    assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap(), None);
 }
 
 fn rule(id: &str, won: u64, expires_at_ms: i64) -> AccumulateRule {
@@ -377,7 +410,21 @@ async fn personal_heatmap_themes_put_validates_theme_rules() {
 }
 
 fn similar_pattern(id: &str) -> serde_json::Value {
-    json!({"id": id, "name": "눌림", "memo": "", "tags": [], "ref": {"code": "005930", "name": "삼성전자"}, "filters": {}, "bookmarks": [], "snapshot": [], "savedLastDay": null, "revision": 5})
+    let feature = json!({"body": 0.5, "upperTail": 0.1, "lowerTail": 0.1, "gap": 0.0, "volRatio": 0.2, "ma5Dist": 0.3, "ma20Dist": 0.6, "dir": "up"});
+    let frame = json!({"alignment": "full_bullish", "slope20": "up", "slope60": "up", "position": "above5"});
+    let filters = json!({"align": true, "pos": false, "dtw": false, "vol": "off", "slope": "off", "slope60": false, "barPosition": false, "dir": "all", "period": "all", "scope": "all"});
+    json!({
+        "id": id,
+        "name": "눌림",
+        "memo": "",
+        "tags": [],
+        "ref": {"code": "005930", "name": "삼성전자", "start": "2026-10-01", "end": "2026-10-05", "market": "kospi", "barCount": 3, "features": [feature, feature, feature], "frame": frame, "bars": [], "coreStartIndex": 0},
+        "filters": filters,
+        "bookmarks": [],
+        "snapshot": [],
+        "savedLastDay": "2026-10-05",
+        "revision": 5
+    })
 }
 
 #[tokio::test]
@@ -391,6 +438,28 @@ async fn a_similar_pattern_with_a_wrong_shaped_body_is_refused_while_the_full_sh
     assert!(listed.is_empty());
     let pattern = similar_pattern("p1");
     assert_eq!(written(put(&mut alice, "/v1/documents/similar_patterns/p1", 0, pattern.clone()).await).await.body, Some(pattern));
+}
+
+#[tokio::test]
+async fn a_similar_pattern_gets_the_same_checks_as_the_single_user_path() {
+    let harness = Harness::start().await;
+    let mut alice = harness.login("google", "alice-checks").await;
+    let path = "/v1/documents/similar_patterns/p1";
+    let mut other_id = similar_pattern("p1");
+    other_id["id"] = json!("p2");
+    let mut blank_name = similar_pattern("p1");
+    blank_name["name"] = json!("  ");
+    let mut nul_memo = similar_pattern("p1");
+    nul_memo["memo"] = json!("a\u{0}b");
+    let mut padded_name = similar_pattern("p1");
+    padded_name["name"] = json!(" 눌림");
+    let mut negative_revision = similar_pattern("p1");
+    negative_revision["revision"] = json!(-1);
+    for bad in [other_id, blank_name, nul_memo, padded_name, negative_revision] {
+        assert_eq!(error_code(put(&mut alice, path, 0, bad).await).await, (400, "invalid_request".to_owned()));
+    }
+    let listed: Vec<StoredDocument> = get(&mut alice, "/v1/documents/similar_patterns").await.json().await.unwrap();
+    assert!(listed.is_empty());
 }
 
 fn strategy(id: &str, revision: i64) -> Value {

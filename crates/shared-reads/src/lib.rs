@@ -443,7 +443,7 @@ async fn backtest_candidates(State(s): State<BacktestState>, Extension(account):
 }
 
 async fn backtest_trace(State(s): State<BacktestState>, body: Body) -> Response {
-    reads::backtest_trace(&s.screener, body).await.into_response()
+    reads::backtest_trace(&s.screener, &s.service, body).await.into_response()
 }
 
 async fn backtest_sweep(State(s): State<BacktestState>, Extension(account): Extension<ReadAccount>, body: Body) -> Response {

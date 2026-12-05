@@ -1,6 +1,6 @@
 import { useKiwoomStore } from "../stores/kiwoom";
 import { isMockEnvironment } from "../stores/kiwoomLink";
-import { DocumentAdapter } from "../public-mode/documents";
+import { DocumentAdapter, type SourceCheck } from "../public-mode/documents";
 import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
@@ -199,7 +199,13 @@ export async function sendNoContent(method: "POST" | "DELETE", path: string, jso
   await request(path, { method, body: json, signal: opts.signal, headers: { "Content-Type": "application/json", ...opts.headers } });
 }
 
-const documentAdapter = new DocumentAdapter((url, init) => fetch(url, init));
+let sourceCheck: SourceCheck = async () => true;
+
+export function installSourceCheck(check: SourceCheck): void {
+  sourceCheck = check;
+}
+
+const documentAdapter = new DocumentAdapter((url, init) => fetch(url, init), (source) => sourceCheck(source));
 
 const retryHold = new RetryHold<ApiRequestError>(() => serverNow(useServerClock.getState().serverTimeOrigin));
 

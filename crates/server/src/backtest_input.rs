@@ -406,7 +406,7 @@ mod tests {
         let weekly = strategy("buy(when=close > tf(\"1W\", sma(close, 4)))\nsell(when=close < tf(\"1W\", sma(close, 2)))\nplot(tf(\"1W\", close), \"지난주 종가\")\n");
         let result = compute(&edition, &weekly, &never).unwrap();
         assert!(result.trade_count > 0, "{result:?}");
-        let traced = crate::backtest_run::trace(&edition, &weekly, "300000").unwrap();
+        let traced = crate::backtest_run::trace(&edition, &weekly, "300000", &never).ok().unwrap();
         assert!(traced.plots[0].values.iter().flatten().count() > 100);
         let source = "k = param(2, 1, 3, step=1)\nbuy(when=rank_top(roc(close, 10), k), rank=roc(close, 10))\ntime_stop(5)\n";
         let program = script::compile(source).unwrap();
