@@ -14,6 +14,7 @@ import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/u
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
+import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
 import { RatioBar, Segmented } from "../market-window/parts";
 import { formatQuantity } from "../market-window/format";
@@ -204,6 +205,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           <TradesSettingsPopover />
         </div>
       </div>
+      <RelayLimitNotice code={code} />
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
         {replay.kind === "none" ? (

@@ -1,5 +1,6 @@
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useKiwoomStore } from "../../stores/kiwoom";
+import { RelayLimitChip } from "../relay-limits/RelayLimitChip";
 import { Attribution } from "./attribution";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
 import { FinancialStatus } from "./FinancialStatus";
@@ -28,6 +29,7 @@ export function StatusBar() {
       ) : (
         !publicMode && <ConnectionIndicator view={connection} short />
       )}
+      <RelayLimitChip />
       <MarketClock />
       <SaveStatus />
       {!publicMode && <SyncIndicator />}

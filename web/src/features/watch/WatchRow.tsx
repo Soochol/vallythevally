@@ -17,6 +17,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
+import { NotRealtimeBadge } from "../relay-limits/NotRealtimeBadge";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
 import { WatchViBadge } from "./WatchViBadge";
@@ -281,6 +282,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
         <SymbolName id={ids.name} name={name} code={code} />
         <WatchViBadge id={ids.kvi} code={code} market="krx" />
         <WatchViBadge id={ids.nvi} code={code} market="nxt" />
+        <NotRealtimeBadge code={code} />
       </span>
       {unknown ? (
         <span id={unknownId} className={columns.length > 0 ? "text-right text-row-sub text-text-3" : "sr-only"} style={columns.length > 0 ? { gridColumn: `span ${columns.length}` } : undefined}>
