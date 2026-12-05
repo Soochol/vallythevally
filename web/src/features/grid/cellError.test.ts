@@ -28,7 +28,7 @@ test("서버에 닿지 못해도 다시 시도할 수 있다", () => {
 
 test("사람이 고쳐야 하는 실패는 다시 시도 대신 시스템 설정 열기 버튼을 준다", () => {
   const stopped = new ApiRequestError("kiwoom_auth_failed", "키움 인증 실패", { reason: "auth_blocked", manualActionRequired: true });
-  expect(cellErrorView(stopped, "005930")).toEqual({ title: "조회가 멈췄습니다", detail: "키움 인증 실패", actions: ["systemSettings"] });
+  expect(cellErrorView(stopped, "005930")).toEqual({ title: "조회가 멈췄습니다", detail: "등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요", actions: ["systemSettings"] });
   const path = new ApiRequestError("internal", "응답 형식이 다릅니다", { reason: "protocol", manualActionRequired: true });
   expect(cellErrorView(path, "005930").actions).toEqual(["systemSettings"]);
 });
@@ -55,10 +55,11 @@ test("서버가 점검 문구를 실어 보낸 과거 봉 실패도 칸에는 �
     new ApiRequestError("kiwoom_unavailable", serverText),
     new ApiRequestError("network", serverText),
     new ApiRequestError("kiwoom_auth_failed", serverText, { manualActionRequired: true }),
+    ...(["auth_blocked", "auth_indeterminate", "token_invalid", "token_file", "issue_interval", "not_configured", "protocol"] as const).map((reason) => new ApiRequestError("kiwoom_auth_failed", `${serverText} [8050]`, { reason, manualActionRequired: true })),
   ];
   for (const error of errors) {
     const view = cellErrorView(error, "005930", NOW);
-    for (const text of [olderErrorView(error, "005930", NOW).text, view.title, error.manualActionRequired ? "" : (view.detail ?? ""), keptBarsView(error, "005930", NOW).text]) expect(text).not.toMatch(/키움|한투|ka\d{5}|HTTP|점검|장애/);
+    for (const text of [olderErrorView(error, "005930", NOW).text, view.title, view.detail ?? "", keptBarsView(error, "005930", NOW).text]) expect(text).not.toMatch(/키움|한투|ka\d{5}|\[\d+\]|HTTP|점검|장애/);
   }
 });
 

@@ -63,10 +63,21 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
 
 
 
-export const MANUAL_ACTION_DETAIL = "시스템 설정에서 연결 상태를 확인하세요";
+const MANUAL_ACTION_DETAIL: Partial<Record<ApiErrorReason, string>> = {
+  auth_blocked: "등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요",
+  auth_indeterminate: "인증 결과를 확인하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요",
+  token_invalid: "인증이 만료되었습니다. 시스템 설정에서 다시 연결하세요",
+  token_file: "저장된 인증 정보를 읽지 못했습니다. 시스템 설정에서 다시 연결하세요",
+  issue_interval: "인증을 다시 받을 수 있을 때까지 기다려야 합니다. 잠시 뒤 시스템 설정에서 확인하세요",
+  not_configured: "연결 설정이 없습니다. 시스템 설정에서 연결을 설정하세요",
+};
+
+export function manualActionDetail(reason: ApiErrorReason | null): string {
+  return (reason === null ? undefined : MANUAL_ACTION_DETAIL[reason]) ?? "시스템 설정에서 연결 상태를 확인하세요";
+}
 
 export function neutralFailureDetail(error: Failure & { manualActionRequired?: boolean }, now: UnixSeconds): string {
-  if (error.manualActionRequired === true) return MANUAL_ACTION_DETAIL;
+  if (error.manualActionRequired === true) return manualActionDetail(error.reason);
   const cause = causeText(error, now);
   if (cause) return cause.detail;
   switch (error.reason) {
