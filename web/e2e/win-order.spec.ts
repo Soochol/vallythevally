@@ -1160,7 +1160,7 @@ test("비시세 키움 계좌는 시세 키가 아니라 자기 키의 연결 �
   api.accounts[SECOND_ACCOUNT] = accountData({ holdings: [HELD] });
   await openOrderWindow(page, scenario);
 
-  await expect(page.getByTestId("order-gate")).toContainText("키움에 연결되지 않아 주문할 수 없습니다");
+  await expect(page.getByTestId("order-gate")).toContainText("연결되지 않아 주문할 수 없습니다");
   await page.locator('button[data-testid="account-label"]').click();
   await page.getByTestId("account-option").nth(1).click();
   await expect(page.getByTestId("order-gate")).toHaveCount(0);
@@ -1174,7 +1174,7 @@ test("비시세 키움 계좌는 시세 키가 아니라 자기 키의 연결 �
     keyEntry("k2", "위탁 2", disconnected, { market: false }),
   );
   scenario.live.emit({ type: "kiwoom_link", status: CONNECTED_KIWOOM });
-  await expect(page.getByTestId("order-gate")).toContainText("키움에 연결되지 않아 주문할 수 없습니다");
+  await expect(page.getByTestId("order-gate")).toContainText("연결되지 않아 주문할 수 없습니다");
   await cellAt(page, "buy", 70_000).dblclick();
   expect(writesTo(api, "place")).toHaveLength(1);
 });

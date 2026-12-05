@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
@@ -30,8 +29,7 @@ export interface OrderAccess {
   readonly reason: string | null;
 }
 
-const disconnectedReason = (broker: Broker): string =>
-  broker === "kis" ? "한투에 연결되지 않아 주문할 수 없습니다" : "키움에 연결되지 않아 주문할 수 없습니다";
+export const DISCONNECTED_REASON = "연결되지 않아 주문할 수 없습니다";
 
 export function orderAccessOf(
   choice: OrderAccountChoice,
@@ -43,9 +41,9 @@ export function orderAccessOf(
   const account = current.keyId === null ? undefined : choice.accounts.find((item) => item.keyId === current.keyId);
   const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
   if (key !== undefined) {
-    if (key.link.state !== "connected") return { open: false, reason: disconnectedReason(current.broker) };
+    if (key.link.state !== "connected") return { open: false, reason: DISCONNECTED_REASON };
   } else if (current.broker !== "kis" && (account === undefined || account.market) && marketLink !== null && marketLink.state !== "connected") {
-    return { open: false, reason: disconnectedReason(current.broker) };
+    return { open: false, reason: DISCONNECTED_REASON };
   }
   if (current.state !== "on") return { open: false, reason: current.message || "주문 사용이 꺼져 있습니다" };
   return { open: true, reason: null };
