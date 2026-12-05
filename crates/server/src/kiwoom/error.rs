@@ -370,6 +370,10 @@ impl Failure {
         &self.note
     }
 
+    pub fn answered_with_envelope(&self) -> bool {
+        self.category != UpstreamDown && self.return_code.is_some()
+    }
+
     pub fn category(&self) -> Category {
         self.category
     }

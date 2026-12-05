@@ -672,16 +672,20 @@ impl Queue {
     }
 
     fn note_envelope(&mut self, failure: Option<&Failure>, now: KstTime) {
-        match failure.map(Failure::category) {
-            Some(Category::UpstreamDown) => {
-                self.upstream_down_since.get_or_insert(now);
-            }
-            Some(_) => {}
-            None => {
-                if let Some(since) = self.upstream_down_since.take() {
-                    tracing::info!(%since, "키움이 다시 정상 봉투로 응답합니다");
-                }
-            }
+        match failure {
+            Some(failure) if failure.category() == Category::UpstreamDown => self.note_upstream_down(now),
+            Some(failure) if !failure.answered_with_envelope() => {}
+            _ => self.end_upstream_down(),
+        }
+    }
+
+    fn note_upstream_down(&mut self, now: KstTime) {
+        self.upstream_down_since.get_or_insert(now);
+    }
+
+    fn end_upstream_down(&mut self) {
+        if let Some(since) = self.upstream_down_since.take() {
+            tracing::info!(%since, "키움이 다시 정상 봉투로 응답합니다");
         }
     }
 
@@ -1328,8 +1332,10 @@ impl Inner {
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
                     let mut q = self.lock();
-                    if let Err(failure) = &judged {
-                        q.note_envelope(Some(failure), self.clock.now());
+                    if let Err(failure) = &judged
+                        && failure.category() == Category::UpstreamDown
+                    {
+                        q.note_upstream_down(self.clock.now());
                     }
                     if self.auth.rebind_gen() != expected_rebind_gen {
                         q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
@@ -1345,7 +1351,11 @@ impl Inner {
                             if failure.category() == Category::RateLimit {
                                 self.note_rate_limited(&mut q, &failure, None);
                             }
+                            let answered_with_envelope = failure.answered_with_envelope();
                             let (err, pending_halt) = self.settle(&mut q, failure);
+                            if answered_with_envelope {
+                                q.end_upstream_down();
+                            }
                             (Err(err), pending_halt)
                         }
                     }
@@ -1599,10 +1609,6 @@ impl Inner {
         }
         let (err, pending_halt) = match (cause.policy().stop, failure.policy().stop) {
             (closed, again) if closed.closes_shared_gate() && again.closes_shared_gate() => (self.close_gate(q, failure, misses.saturating_add(1)), None),
-            (Stop::AuthGate, Stop::AuthGate) if q.upstream_down() => {
-                tracing::warn!(api_id = failure.api_id().as_str(), "{failure}. 키움 상류 장애 중이라 전체를 멈추지 않고 정상 응답 뒤에 다시 판정합니다");
-                (self.close_gate(q, failure, misses.saturating_add(1)), None)
-            }
             (Stop::AuthGate, Stop::AuthGate) => {
                 tracing::error!(api_id = failure.api_id().as_str(), "{failure}. 10분 뒤 확인도 실패해 조회와 토큰 발급을 멈춥니다");
                 let pending_halt = self.auth.halt_in_memory(failure.clone(), self.clock.now());
@@ -1626,7 +1632,6 @@ impl Inner {
             Category::InvalidRequest | Category::BatchLimit => tracing::error!(api_id, "{failure}. 우리 코드의 버그입니다"),
             _ => {}
         }
-        let upstream_down = q.upstream_down();
         let job = q.jobs.get_mut(&id).expect("send_market이 확인했다");
         if job.once.is_some() {
             if self.resends_order_write(job, &failure) {
@@ -1663,10 +1668,6 @@ impl Inner {
                     tracing::warn!(api_id, "요청 개수 초과가 세 번이라 실패로 돌려줍니다");
                 }
                 again
-            }
-            Retry::RefreshTokenOnce if job.resent_after_invalid_token && upstream_down => {
-                tracing::warn!(api_id, "새 토큰으로도 토큰 무효 응답을 받았지만 키움 상류 장애 중이라 전체를 멈추지 않고 정상 응답 뒤에 다시 판정합니다");
-                false
             }
             Retry::RefreshTokenOnce if job.resent_after_invalid_token => {
                 tracing::error!(api_id, "새 토큰으로도 토큰 무효 응답을 받았습니다. 조회와 토큰 발급을 멈춥니다");
@@ -2664,36 +2665,46 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_ambiguous_auth_failure_during_an_outage_is_judged_again_after_kiwoom_answers() {
-        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), indeterminate(), indeterminate(), list_ok(), indeterminate(), indeterminate()])));
+    async fn an_ambiguous_auth_failure_that_kiwoom_keeps_answering_after_an_outage_halts() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), indeterminate(), indeterminate()])));
         let rest = rest(&fake);
         rest.set_jitter(Jitter::none());
         assert_eq!(gated_for(&rest, &call_k(&rest, 0, Priority::Screen).await.unwrap_err()), Some(30));
+        assert!(rest.upstream_down_since().is_some());
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert_eq!(gated_for(&rest, &call_k(&rest, 1, Priority::Screen).await.unwrap_err()), Some(MIN_ISSUE_INTERVAL_SECS));
+        assert!(rest.upstream_down_since().is_none(), "점검이 아닌 형식 맞는 봉투를 받으면 상류 장애 표시를 지운다");
+        assert!(rest.halted().is_none());
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
-        let held = call_k(&rest, 2, Priority::Screen).await.unwrap_err();
-        assert_eq!((category(Some(held.clone())), gated_for(&rest, &held)), (Some(Category::AuthIndeterminate), Some(MIN_ISSUE_INTERVAL_SECS)));
-        assert!(rest.halted().is_none(), "상류 장애 중에는 전체 멈춤으로 올리지 않는다");
-        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
-        call_k(&rest, 3, Priority::Screen).await.unwrap();
-        assert!(rest.upstream_down_since().is_none());
-        call_k(&rest, 4, Priority::Screen).await.unwrap_err();
-        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
-        assert!(matches!(call_k(&rest, 5, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthIndeterminate));
-        assert!(rest.halted().is_some(), "정상 응답 뒤에는 원래대로 판정한다");
+        assert!(matches!(call_k(&rest, 2, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthIndeterminate));
+        assert!(rest.halted().is_some(), "점검 뒤 인증 불확실이 계속되면 원래대로 멈춘다");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_invalid_token_twice_during_an_outage_does_not_halt_everything() {
+    async fn a_real_auth_failure_after_one_outage_halts_instead_of_probing_forever() {
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counter = sent.clone();
+        let fake = fake_with(Duration::ZERO, move |_| if counter.fetch_add(1, Ordering::SeqCst) == 0 { maintenance_page() } else { indeterminate() });
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        let _ = call_k(&rest, 0, Priority::Screen).await;
+        for i in 1..10 {
+            tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64 + 30)).await;
+            let _ = call_k(&rest, i, Priority::Screen).await;
+        }
+        assert!(rest.halted().is_some());
+        assert!(fake.market_sent().len() <= 4, "멈춘 뒤에는 확인 요청도 보내지 않는다: {}", fake.market_sent().len());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_invalid_token_twice_after_an_outage_halts_everything() {
         let fake = Arc::new(FakeTransport::new(Duration::ZERO, replies(vec![maintenance_page(), invalid_token(), invalid_token(), list_ok()])));
         let (rest, _guards) = rest_with_saved_token(&fake);
         rest.set_jitter(Jitter::none());
         call_k(&rest, 0, Priority::Screen).await.unwrap_err();
         tokio::time::sleep(Duration::from_secs(30)).await;
-        assert_eq!(category(call_k(&rest, 1, Priority::Screen).await.err()), Some(Category::TokenInvalid));
-        assert!(rest.halted().is_none());
-        call_k(&rest, 2, Priority::Screen).await.unwrap();
+        assert!(matches!(call_k(&rest, 1, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::TokenInvalid));
+        assert!(rest.halted().is_some());
     }
 
     #[tokio::test(start_paused = true)]
