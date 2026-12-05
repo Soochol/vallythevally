@@ -239,7 +239,9 @@ fn brokers_serve_only_what_they_can_deliver() {
 
     assert!(serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
     assert!(!serves(Broker::Kiwoom, &demand("IDX:001", FeedChannel::Index, FeedVenue::Krx)));
-    assert!(!serves(Broker::Kis, &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
+    assert!(serves(Broker::Kis, &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
+    assert!(!serves(Broker::Kis, &demand("IDX:001", FeedChannel::Index, FeedVenue::Krx)));
+    assert!(!serves(Broker::Kis, &demand("005930", FeedChannel::Index, FeedVenue::Combined)));
     assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Index, FeedVenue::Combined)));
 
     for channel in [FeedChannel::Program, FeedChannel::Brokers, FeedChannel::AfterHours] {
