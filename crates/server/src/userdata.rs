@@ -238,19 +238,6 @@ struct StoredIndexIntradayWindow {
     view: Option<crate::api::IndexIntradayView>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredTapeMatrixWindow {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    symbols: Option<Vec<SymbolCode>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cols: Option<crate::api::TapeMatrixCols>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    depth: Option<crate::api::TapeMatrixDepth>,
-    #[serde(default, deserialize_with = "crate::api::deserialize_tape_matrix_show", skip_serializing_if = "crate::api::is_default_tape_matrix_show")]
-    show: Option<crate::api::TapeMatrixShow>,
-}
-
 fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
     let id = WindowId::try_from(r.get::<String, _>("id")).map_err(|e| corrupt("창 id", e))?;
     let link: Option<String> = r.get("link");
@@ -321,7 +308,7 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
         }
         "tape_matrix" => match r.get::<Option<String>, _>("tape_matrix") {
             Some(raw) => {
-                let stored: StoredTapeMatrixWindow = serde_json::from_str(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?;
+                let stored = serde_json::from_str::<crate::api::TapeMatrixSettings>(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?.normalized();
                 WindowContent::TapeMatrix { symbols: stored.symbols, cols: stored.cols, depth: stored.depth, show: stored.show }
             }
             None => WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None },
@@ -469,21 +456,9 @@ impl WindowRowColumns {
                 ..Self::default()
             },
             WindowContent::TapeMatrix { symbols, cols, depth, show } => {
-                let normalized_show = show.and_then(crate::api::TapeMatrixShow::normalized);
+                let settings = crate::api::TapeMatrixSettings { symbols: symbols.clone(), cols: *cols, depth: *depth, show: *show }.normalized();
                 Self {
-                    tape_matrix: if symbols.is_none() && cols.is_none() && depth.is_none() && normalized_show.is_none() {
-                        None
-                    } else {
-                        Some(
-                            serde_json::to_string(&StoredTapeMatrixWindow {
-                                symbols: symbols.clone(),
-                                cols: *cols,
-                                depth: *depth,
-                                show: normalized_show,
-                            })
-                            .expect("StoredTapeMatrixWindow는 언제나 직렬화된다"),
-                        )
-                    },
+                    tape_matrix: (!settings.is_empty()).then(|| serde_json::to_string(&settings).expect("TapeMatrixSettings는 언제나 직렬화된다")),
                     ..Self::default()
                 }
             }
@@ -2012,6 +1987,25 @@ mod tests {
             tx.commit().await.unwrap();
             assert!(matches!(get_layout(&db, "L9").await, Err(StoreError::Db(_))), "{corrupt_json}");
         }
+    }
+
+    #[test]
+    fn tape_matrix_settings_normalize_defaults_and_read_legacy_json() {
+        use crate::api::{TapeMatrixCols, TapeMatrixDepth, TapeMatrixSettings, TapeMatrixShow};
+        let defaults = TapeMatrixSettings {
+            symbols: None,
+            cols: Some(TapeMatrixCols::Auto),
+            depth: Some(TapeMatrixDepth::Fit),
+            show: Some(TapeMatrixShow::DEFAULT),
+        };
+        assert!(defaults.clone().normalized().is_empty());
+        let legacy: TapeMatrixSettings = serde_json::from_str(r#"{"symbols":["005930"],"cols":"auto","depth":"10","show":{"rate":true,"bars":true,"totals":true,"vi":true,"skip":false}}"#).unwrap();
+        let normalized = legacy.normalized();
+        assert_eq!(normalized.depth, Some(TapeMatrixDepth::Ten));
+        assert_eq!((normalized.cols, normalized.show), (None, None));
+        let partial: TapeMatrixSettings = serde_json::from_str(r#"{"show":{"rate":false}}"#).unwrap();
+        assert_eq!(partial.show, Some(TapeMatrixShow { rate: false, bars: true, totals: true, vi: true, skip: false }));
+        assert_eq!(serde_json::to_string(&defaults.normalized()).unwrap(), "{}");
     }
 
     #[tokio::test]

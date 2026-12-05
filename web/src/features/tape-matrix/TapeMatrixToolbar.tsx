@@ -12,6 +12,7 @@ import { Segmented } from "../ui/Segmented";
 import {
   type GridCols,
   MAX_TAPE_MATRIX_SYMBOLS,
+  tapeMatrixAddNotice,
   type TapeDepth,
   type TapeMatrixConfig,
   type TapeMatrixShow,
@@ -100,7 +101,7 @@ export function TapeSearchPopover({
     try {
       if (isStockCode(upper)) {
         if (symbols.includes(upper)) {
-          useSelectionStore.getState().showToast(`${upper}는 이미 호가 미니 그리드에 있습니다`);
+          useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", upper)!);
           setDraft("");
           return;
         }

@@ -5,10 +5,14 @@ import { priceToneClass } from "./TapeCard";
 import { appendFromGroup, collectWatchlistEntries, fillFromGroup, groupStockSymbols } from "./TapeGroupMenu";
 import { maxFitColumns, tapeGridLayout } from "./tapeGridLayout";
 import {
+  checkTapeMatrixAdd,
   DEFAULT_TAPE_MATRIX_SHOW,
   MAX_TAPE_MATRIX_SYMBOLS,
   normalizeTapeMatrixConfig,
+  normalizeTapeMatrixShow,
+  normalizeTapeMatrixShowOption,
   readLegacyTapeMatrixConfig,
+  tapeMatrixAddNotice,
 } from "./tapeMatrixConfig";
 
 describe("priceToneClass", () => {
@@ -186,5 +190,24 @@ describe("TapeGroupMenu helpers", () => {
 
     const full = tapeGridLayout({ bodyWidth: 720, bodyHeight: 434, count: 12, cols: "auto", depth: "fit", showTotals: true, allowGhost: true });
     expect(full.ghost).toBe(false);
+  });
+});
+
+describe("tapeMatrixConfig 공통 헬퍼", () => {
+  it("show는 빠진 키를 기본값으로 채우고 기본값이면 생략한다", () => {
+    expect(normalizeTapeMatrixShow({ rate: false, vi: "x" })).toEqual({ ...DEFAULT_TAPE_MATRIX_SHOW, rate: false });
+    expect(normalizeTapeMatrixShowOption({ ...DEFAULT_TAPE_MATRIX_SHOW })).toBeUndefined();
+    expect(normalizeTapeMatrixShowOption({ ...DEFAULT_TAPE_MATRIX_SHOW, skip: true })).toEqual({ ...DEFAULT_TAPE_MATRIX_SHOW, skip: true });
+  });
+
+  it("종목 추가 검사와 문구가 한 곳에서 나온다", () => {
+    const full = Array.from({ length: MAX_TAPE_MATRIX_SYMBOLS }, (_, i) => String(100000 + i));
+    expect(checkTapeMatrixAdd(["005930"], "005930")).toBe("duplicate");
+    expect(checkTapeMatrixAdd(full, "005930")).toBe("limit");
+    expect(checkTapeMatrixAdd(["005930"], "000660")).toBe("added");
+    expect(tapeMatrixAddNotice("duplicate", "005930", "삼성전자")).toBe("삼성전자(005930)는 이미 호가 미니 그리드에 있습니다");
+    expect(tapeMatrixAddNotice("duplicate", "005930")).toBe("005930는 이미 호가 미니 그리드에 있습니다");
+    expect(tapeMatrixAddNotice("limit", "005930")).toBe(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
+    expect(tapeMatrixAddNotice("added", "005930")).toBeNull();
   });
 });
