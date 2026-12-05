@@ -22,14 +22,7 @@ pub trait MarketRequest: sealed::Sealed + Serialize + Send + Sync {
 }
 
 /// 거래소는 종목코드 접미사로 고른다(kiwoom.md 3·12·13절). 키움 종목코드는 이 함수로만 만든다.
-pub fn kiwoom_stock_code(code: StockCode, venue: Venue) -> String {
-    let suffix = match venue {
-        Venue::Combined => "_AL",
-        Venue::Krx => "",
-        Venue::Nxt => "_NX",
-    };
-    format!("{}{suffix}", code.as_str())
-}
+pub use kiwoom_core::realtime::kiwoom_stock_code;
 
 const ADJUSTED_PRICE: &str = "1";
 
