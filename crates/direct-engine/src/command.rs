@@ -1,6 +1,6 @@
 use contract::SymbolCode;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{IdempotencyKey, OrderCommand};
+use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,4 +15,14 @@ pub enum Command {
     Reconnect,
     SetOrderSwitch { enabled: bool, signed_at_ms: i64 },
     PlaceOrder { key: IdempotencyKey, command: OrderCommand },
+    ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
+    ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevivedOrder {
+    pub key: IdempotencyKey,
+    pub command: OrderCommand,
+    pub at_ms: i64,
 }

@@ -171,6 +171,10 @@ impl<C: Clone, W> OrderBook<C, W> {
         self.unresolved.iter().filter(|entry| entry.phase == Phase::Probing && entry.due_ms <= now_ms).cloned().collect()
     }
 
+    pub fn next_due_ms(&self) -> Option<i64> {
+        self.unresolved.iter().filter(|entry| entry.phase == Phase::Probing && entry.due_ms != i64::MAX).map(|entry| entry.due_ms).min()
+    }
+
     pub fn wake_account(&mut self, target: &BrokerAccountRef, order_no: Option<&OrderNo>, now_ms: i64) {
         for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && entry.command.target() == target) {
             entry.due_ms = entry.due_ms.min(now_ms);
@@ -279,6 +283,19 @@ mod tests {
         assert_eq!((due[0].key.clone(), due[0].noticed.clone()), (key("order-0001-aaaa"), Some(order_no)));
         book.wake_all(600);
         assert_eq!(book.due(600).len(), 2);
+    }
+
+    #[test]
+    fn the_next_due_time_ignores_manual_orders_and_probes_in_flight() {
+        let mut book = Book::new(0);
+        assert_eq!(book.next_due_ms(), None);
+        book.hold(Unresolved::new(1, key("order-0001-aaaa"), place("12345678"), 100, 700));
+        book.hold(Unresolved::new(1, key("order-0002-bbbb"), place("12345678"), 100, 300));
+        book.hold(Unresolved::new(1, key("order-0003-cccc"), place("12345678"), 100, 100));
+        book.unresolved_mut(&key("order-0003-cccc")).unwrap().phase = Phase::Manual;
+        assert_eq!(book.next_due_ms(), Some(300));
+        book.unresolved_mut(&key("order-0002-bbbb")).unwrap().due_ms = i64::MAX;
+        assert_eq!(book.next_due_ms(), Some(700));
     }
 
     #[test]

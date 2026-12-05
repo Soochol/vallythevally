@@ -42,13 +42,15 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 자리 풀이 키별로 나눈다 |
 | `Reconnect` | 8050 정지 뒤 사용자가 누르는 "다시 연결" |
 | `SetOrderSwitch { enabled, signed_at_ms }` | 주문 스위치. 더 새 서명만 받는다. 기본은 꺼짐 |
-| `PlaceOrder { key, command }` | 주문. 지금은 키움 `Place`만 보낸다(아래 참고) |
+| `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
+| `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
+| `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
 
 ## 출력 `Output`
 
 | 출력 | 호스트가 할 일 |
 |---|---|
-| `Http(HttpCall)` | `path`로 증권사 주소에 POST. 헤더 `api-id`=`api_id`, `content-type: application/json;charset=UTF-8`, `token`이 있으면 `authorization: Bearer`. 결과를 `Input::Http { id }`로 돌려준다 |
+| `Http(HttpCall)` | `path`로 증권사 주소에 POST. 헤더 `api-id`=`api_id`, `content-type: application/json;charset=UTF-8`, `token`이 있으면 `authorization: Bearer`, `continue_key`가 있으면 `cont-yn: Y`와 `next-key`. 결과를 `Input::Http { id }`로 돌려준다. 응답 헤더가 `cont-yn: Y`이면 `Answered`의 `next_key`에 `next-key` 값을 담는다 |
 | `WsOpen { key }` | 그 키의 계좌 WebSocket을 연다. 열리면 `WsOpened` |
 | `WsSend { key, text }` | 소켓으로 글을 보낸다 |
 | `WsClose { key }` | 소켓을 닫는다 |
@@ -65,7 +67,9 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `Account { target, update }` | 계좌 실시간 알림. 자기 키의 계좌와 맞는 것만 나온다 |
 | `OrderSwitch { enabled }` | 스위치 현재 값 |
 | `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
-| `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 대조가 필요하다 |
+| `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 엔진이 조회로 대조한다 |
+| `OrderResolved { key, order_no, by }` | 대조·확정이 끝났다. `by`는 `probe`·`fill_notice`·`user`이고 `order_no`가 없으면 내지 않은 것이다 |
+| `OrderRefusal { key, text }` | 거절 결과 옆에 보여도 되는 중립 문구. 증권사 이름·코드가 없는 사유만 나온다(지금은 주문 불가 종목 하나) |
 
 ## 키와 토큰
 
@@ -82,7 +86,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 `PlaceOrder`는 다음 순서로 거른다.
 
-1. 증권사가 키움이 아니거나 `Place`가 아니면 `unsupported`(한투는 웹에서 직결하지 않고, 정정·취소는 아직 엔진에 없다).
+1. 증권사가 키움이 아니면 `unsupported`(한투는 웹에서 직결하지 않는다).
 2. 프로필 기능 집합 밖이면 `unsupported`.
 3. 장부의 같은 멱등 키: 다른 내용이면 `idempotency_conflict`, 진행 중이면 기다렸다가 `duplicate: true`로 같은 결과, 끝났으면 `duplicate: true`로 같은 결과.
 4. 스위치가 꺼져 있으면 `order_switch_off`.
@@ -93,7 +97,11 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 보낸 뒤의 결과: 연결도 못 한 실패는 장부에서 지우고 `broker_unavailable`(같은 키로 다시 보낼 수 있다). 응답을 못 읽었거나 응답 단계 실패는 `Unknown`(수동 확인 필요)으로 남기고 `OrderUnresolved`를 낸다.
 
-의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증은 호스트가 `PlaceOrder`를 넣기 전에 한다. 불확정 주문의 조회 대조와 되살리기는 `broker-core`의 `judge`·장부를 쓰며 엔진 호스트 단계(vault-2·desk-2)에서 붙인다.
+정정(`kt10002`)과 취소(`kt10003`)는 같은 순서를 거치되 시장가 정정은 `unsupported`이고 울타리는 걸리지 않는다(취소는 막지 않는다). 보내기 전에 미결 목록(`ka10075`)을 쪽 번호가 끝날 때까지 읽어 원주문의 거래소 경로와 남은 수량을 찾는다. 원주문이 목록에 없으면 `business_rejected`로 거절하고 아무것도 보내지 않으며 같은 멱등 키로 다시 보낼 수 있다. 쪽은 최대 20쪽이고 같은 `next_key`가 되풀이되면 `unknown`으로 멈춘다. 취소 수량이 없으면 남은 수량 전체다.
+
+`Place`의 결과를 모르면 엔진이 `Tick`에서 대조한다. 같은 계좌의 키로 미결 목록과 오늘 체결 목록(`kt00007`)을 읽고 `broker-core`의 `judge`로 가린다. 찾으면 `OrderResolved`(`probe`, 같은 계좌의 체결 알림이 먼저 알려 준 번호면 `fill_notice`)이고, 두 번 연달아 없으면 내지 않은 것으로 확정한다. 후보가 둘 이상이거나, 읽지 못한 답이 세 번 이어지거나, 보낸 날이 지났으면 `manual`로 두어 사용자가 `ResolveOrder`로 확정할 때까지 새 `Place`를 `unknown_pending`(`manual_action_required`)으로 막는다. 대조 읽기는 주문보다 낮은 순위(`Recovery`)로 한도 창에 든다.
+
+의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증, 확정 결과 기록은 호스트가 한다. 호스트는 `OrderResolved`와 `OrderResult`를 감사에 남기고, 시작할 때 `GET /v1/orders/unresolved`의 목록을 `ReviveOrders`로 넣는다.
 
 ## 시세 소켓
 

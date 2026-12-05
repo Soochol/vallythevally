@@ -47,7 +47,7 @@ fn events(outputs: &[Output]) -> Vec<&EngineEvent> {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned() }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
 }
 
 fn result_of<'a>(outputs: &'a [Output], key: &IdempotencyKey) -> Vec<&'a GatewayOutcome> {
@@ -250,8 +250,8 @@ fn an_order_is_refused_while_the_switch_is_off_and_when_the_command_is_outside_t
     rig.orders_on();
     let kis = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kis, broker_account: account(1) }, symbol: symbol(5930), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Market, quantity: 1 };
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("b"), command: kis }), &idem("b")), vec![&refused(GatewayErrorCode::Unsupported)]);
-    let amend = OrderCommand::Cancel { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, symbol: symbol(5930), original_order_no: contract::gateway::OrderNo::parse("1").unwrap(), quantity: None };
-    assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("c"), command: amend }), &idem("c")), vec![&refused(GatewayErrorCode::Unsupported)]);
+    let market_amend = OrderCommand::Amend { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(1) }, symbol: symbol(5930), original_order_no: contract::gateway::OrderNo::parse("1").unwrap(), price: OrderPrice::Market, quantity: 1 };
+    assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("c"), command: market_amend }), &idem("c")), vec![&refused(GatewayErrorCode::Unsupported)]);
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("d"), command: place(1, 0) }), &idem("d")), vec![&refused(GatewayErrorCode::BusinessRejected)]);
     assert_eq!(result_of(&rig.command(Command::PlaceOrder { key: idem("e"), command: place(7, 1) }), &idem("e")), vec![&refused(GatewayErrorCode::UnknownBrokerAccount)]);
 }
@@ -318,13 +318,13 @@ fn a_sixth_order_in_the_same_second_waits_for_the_window_and_a_rate_reply_is_res
     rig.orders_on();
     let mut call = http_calls(&rig.command(Command::PlaceOrder { key: idem("r"), command: place(1, 1) }))[0].id;
     for _ in 0..2 {
-        let resent = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned() });
+        let resent = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None });
         assert!(result_of(&resent, &idem("r")).is_empty());
         rig.now = rig.engine.next_wake_ms().unwrap_or(rig.now);
         let released = if http_calls(&resent).is_empty() { rig.send(Input::Tick) } else { resent };
         call = http_calls(&released)[0].id;
     }
-    let last = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned() });
+    let last = rig.reply(call, HttpResult::Answered { status: 429, body: RATE_BODY.to_owned(), next_key: None });
     assert_eq!(result_of(&last, &idem("r")), vec![&refused(GatewayErrorCode::RateLimited)]);
 }
 
