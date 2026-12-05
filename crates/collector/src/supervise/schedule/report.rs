@@ -37,12 +37,13 @@ pub(super) struct Reporter {
     telegram: Option<AlertTelegram>,
     announced_supervised: Vec<Alert>,
     notes_flushed: bool,
+    context: watch::Sender<MarketContext>,
 }
 
 impl Reporter {
     pub(super) fn new(clock: Clock, data_dir: PathBuf, date: u32) -> Reporter {
         let sender = watch::channel(DaemonStatus { date, phase: DayPhase::OffHours, ..DaemonStatus::default() }).0;
-        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Vec::new(), supervised: None, shared: SharedReport::default(), shared_jobs: None, shared_jobs_warning: None, announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false }
+        Reporter { sender, clock, data_dir, date, phase: DayPhase::OffHours, universe_changes: None, observation_day: None, own_alerts: Vec::new(), supervised: None, shared: SharedReport::default(), shared_jobs: None, shared_jobs_warning: None, announced_shared: Vec::new(), telegram: None, announced_supervised: Vec::new(), notes_flushed: false, context: watch::channel(MarketContext::new(date, market_phase(DayPhase::OffHours), market_observation(None))).0 }
     }
 
     pub(super) fn use_telegram(&mut self, telegram: Option<AlertTelegram>) {
@@ -68,9 +69,15 @@ impl Reporter {
 
     pub(super) fn follow_query_pool(&self, mut report: watch::Receiver<QueryReport>) -> tokio::task::JoinHandle<()> {
         let sender = self.sender.clone();
+        let telegram = self.telegram.clone();
+        let context = self.context.subscribe();
         tokio::spawn(async move {
             loop {
                 let latest = Some(report.borrow_and_update().clone());
+                if let (Some(telegram), Some(source)) = (&telegram, latest.as_ref().and_then(|latest| latest.source.as_ref())) {
+                    let ctx = *context.borrow();
+                    telegram.observe_source(ctx, source);
+                }
                 sender.send_if_modified(|status| std::mem::replace(&mut status.query_pool, latest.clone()) != latest);
                 if report.changed().await.is_err() {
                     return;
@@ -227,6 +234,7 @@ impl Reporter {
             shared_jobs: self.shared_jobs,
             query_pool: None,
         };
+        self.context.send_replace(self.market_context());
         self.sender.send_if_modified(|current| {
             let status = DaemonStatus { query_pool: current.query_pool.clone(), ..status };
             let changed = *current != status;

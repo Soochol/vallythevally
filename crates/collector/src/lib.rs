@@ -21,6 +21,7 @@ pub mod shared;
 pub mod supervise;
 pub mod turnover;
 pub mod universe;
+mod upstream;
 pub mod verify;
 
 pub const DEFAULT_DATA_DIR: &str = "data/hoga";

@@ -430,6 +430,8 @@ universe/<YYYYMMDD>.after.json      마감 뒤 목록과 아침 목록의 차이
 | `reason` | 경우 |
 |---|---|
 | `fetch_failed` | 조회가 실패했다 |
+| `upstream_down` | 조회 원천이 응답하지 않았다(빈 본문·HTML·JSON이 아닌 글·HTTP 502~504). 토큰을 받지 못해 조회를 부르지 못한 경우도 같다. 이때는 조회 없이 `carry_previous_morning`이 이전 목록으로 그날 파일을 쓴다 |
+| `empty` | 비교할 이전 목록이 없는데 받은 목록이 0종목이다. 대체할 목록이 없으므로 `NoFallback`으로 끝나고 그날 목록 파일은 쓰지 않는다 |
 | `shrunk` | 종목 수가 가장 최근 목록보다 3% 넘게 줄었다. 정확히 3%는 쓴다 |
 | `cut_off` | 연속조회가 쪽 수 상한에 닿았는데 다음 쪽이 남았다 |
 
@@ -654,6 +656,7 @@ data/hoga/calendar/
 - 자식의 `token_invalid`를 받으면 그 세대를 무효로 하고 10분 간격이 지난 뒤 새 토큰을 보낸다. 그 사이 자식은 `waiting_for_token`으로 하트비트를 계속 낸다. 이미 더 새 토큰이 있으면 그것을 다시 보낸다.
 - `Control::reissue_token_at(키, 시각)`이 장중에 키마다 다른 시각에 재발급하는 입구다. 마감 뒤 재발급의 엇갈림은 이 입구가 아니라 상주 계층이 자기 `KeyTokens`로 한다(감독 데몬 절).
 - 8050이나 그 밖의 발급 정지(앱키 거절, 토큰 파일을 읽을 수 없음)를 받은 키는 멈춤이다. 8050은 사건 기록에 `8050`이 든 까닭으로 남는다.
+- 발급 응답이 상류 장애(`UpstreamDown`: 빈 본문·HTML·JSON이 아닌 글·HTTP 502~504, [ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md))이면 `Issue::UpstreamDown(대기)`로 다음 발급 간격 뒤에 다시 한다. 키를 멈추지 않는다. 멈춤 판정(`KiwoomError::manual_action_required`)은 경로 멈춤(`Stopped`)과 토큰 파일 오류만 보고, 상류 장애는 거기에 들지 않는다. 아침 단계(`open_rest`)는 세 번 시도해도 못 받으면 `Halt::UpstreamDown`으로 끝낸다. 아침 목록 단계에서는 그날을 접지 않고 이전 목록으로 이어 간다.
 - 토큰 값과 앱키는 사건 기록과 로그에 쓰지 않는다.
 
 ### 자식과 재시작
@@ -695,7 +698,7 @@ data/hoga/calendar/
 | `market_open_seen` | `key`, `deadline` | 처음 온 `market_open`. `deadline`은 대조 마감 시각 |
 | `market_open_missing` | `deadline` | 마감 시각까지 `market_open`이 없었다 |
 | `market_open_not_checked` | `reason` | 개장 뒤에 시작해 대조하지 않았다 |
-| `index_checked` | `result`(`agrees`·`disagrees`·`undetermined`·`failed`), `mismatch`, `detail` | 마감 뒤 코스피 지수 일봉 대조 |
+| `index_checked` | `result`(`agrees`·`disagrees`·`undetermined`·`failed`), `mismatch`, `detail` | 마감 뒤 코스피 지수 일봉 대조. 조회 원천이 응답하지 않으면(`upstream_down`) 기록하지 않아 `complete.json`의 결과가 `not_recorded`로 남고 다음 마감 뒤 단계에서 다시 한다 |
 | `shared_job_moved` | `job`, `from`, `to` | 공용 자료 키 `from`이 멈춰 그 일을 같은 일의 다른 키로 옮겼다. 맡을 키가 남지 않았으면 `to`가 `null`이다. 같은 시각에 `key_stopped`가 먼저 적힌다 |
 
 ### 상태 모양과 로그
@@ -745,10 +748,14 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - 자식은 `rest-pool`의 `RestPool`을 만들고 토큰 파일을 1초마다 잠금 없이 읽어 따라간다. 발급하지 않으므로 조회 풀의 8005는 데몬의 발급으로 이어지지 않는다. 데몬 쪽 자리는 `lanes` 말고는 자식에게 보내는 것이 없고 자식의 `token_invalid`도 듣지 않는다.
 - 자식은 5초마다 `lanes` 사건(차선마다 `name`, `health`, `in_flight`)을 보내고 이것이 하트비트다. 데몬은 하트비트를 잃거나 자식이 끝나면 `collect` 자식과 같은 간격(1·2·5·10·30초)으로 다시 띄우되, 종일 도는 일이라 재시작 한도는 두지 않는다. 자식에는 `PR_SET_PDEATHSIG`를 건다.
 - 상태 API `status.query_pool`과 `collector status` 표에 자식 상태와 차선마다 건강 상태가 나온다([상태 API](collector-status-api.md)).
+- 자식은 1초마다 풀의 차선 보고를 `SourceMonitor`(`src/query/health.rs`)에 먹여 원천 상태(`up`·`suspect`·`outage`·`probing`·`recovering`)를 판단한다. 차선이 쉬기 시작하면 실패, 쉰 차선이 다시 열리면 성공으로 `server::market_source::health::BrokerHealth`(`REST_POLICY`)에 넣는다. 토큰 없음·정지(`NoToken`·`Halted`)는 원천 문제가 아니라서 넣지 않는다. 열린 차선을 한 번도 못 본 동안은 상태를 말하지 않는다. 상태가 바뀌면 `source` 사건을 바로, 아니면 5초 하트비트에 `lanes`와 함께 보내고, 데몬은 그것을 `query_pool.source`에 싣는다. 자식이 끝나거나 다시 뜨면 비운다.
+- `query.sock`의 모든 응답에는 상태를 알 때 머리말 `x-tikk-source-health: kiwoom=<phase>`가 붙는다(`HealthBoard::absorb_header`가 받는 형식). 상태를 모르면 머리말이 없고, 받는 쪽은 없음을 모름(Unknown)으로 읽는다.
+- 쉼의 원인(한도 초과인지 응답 없음인지)은 풀이 구분해 알려 주지 않아서, 차선이 쉬는 것은 모두 원천 응답 없음의 근거로 센다.
 - 배정표에서 `keys: ["pool"]`인 공용 자료 일은 데몬이 07:55에 `assign` 명령으로 넘기고, 자식이 그 일을 `Market::Pool`로 돌린다([공용 자료](collector-shared-data.md#키-배정표)). 다시 띄운 자식에도 그날 배정을 다시 보낸다. 자식은 1분마다 `job_stats`를 보내고 데몬은 그것을 로그에 남긴다(실패한 일은 경고).
 - 풀은 `Background` 요청을 공용 몫으로 보고 전체 동시 칸(차선 수 × 8)의 15%(올림)를 보장한다. 몫 안의 공용 요청은 차선 한도를 넘어 받고 `ScreenBulk`로 올려 보내며, 몫을 넘는 공용 요청은 실패하지 않고 앞의 공용 요청이 끝나기를 기다린다. 공용 요청은 차선의 화면 칸 수와 따로 세므로, 열린 차선이 하나만 남아도 그 차선의 화면 칸 8개는 그대로 화면 요청이 쓴다. 토큰을 잃거나 닫힌 차선의 연속조회는 공용 몫이 차 있어도 기다리지 않고 바로 `LaneLost`다. 공용 일이 없으면 화면 요청이 모든 칸을 쓴다. 차선별 화면 예약 2칸은 그대로다.
 - 데몬은 조회 풀 자식에 `--socket <상태 소켓 폴더>/query.sock`을 준다. 자식은 차선을 받으면 `shared_reads::Reads`를 풀 기반 시세 공급원(`PooledSource`, 개요는 `KiwoomOverview`)으로 만들어 그 소켓(권한 600, 잠금 파일, 남은 소켓 정리는 상태 소켓과 같다)에서 공용 읽기와 같은 HTTP 경로(`/api/bars`, `/api/bars/jump`, `/api/symbols/{code}/fundamentals`·`day-summary`·`order-book`·`trades` 등)를 답한다. 수집 파일 우선 읽기(L0)와 `BarService`(L1)는 공용 읽기의 것을 그대로 쓴다. 같은 시리즈를 키움이 답하는 동안 동시에 묻는 요청은 키움 조회 한 번을 같이 쓰고, 최신 쪽을 받은 뒤 3초 안에 다시 묻는 요청은 메모리로 답한다(`BarService::reusing_latest_for`, 공용 읽기의 `ReadsConfig.latest_reuse`). 키움 테마도 풀(`ThemePages`)로 답한다. 소켓은 첫 차선을 받아 공용 폴더를 한 번 읽은 뒤에 열고, 차선이 바뀌면 소켓은 그대로 두고 새 풀로 만든 읽기로 안쪽 라우터만 바꾼다(이때 봉 캐시는 새로 쌓는다). 소켓을 열지 못하면 자식은 그 이유를 남기고 끝나 데몬이 다시 띄운다. 자식이 끝나면 소켓 파일을 지운다.
 - 같은 `query.sock`은 스크리너 프로세스(`collector screener run`) 전용 내부 경로 두 개도 함께 받는다. `GET /internal/screener/daily`는 `ka10081` 일봉 한 쪽을 차선(`lane`) 고정과 `Priority::Background` 공유 몫으로 돌려주고, `POST /internal/screener/day-quotes`는 최대 100종목의 `ka10095` 당일 시세(기준가·거래일 포함)를 돌려준다. 두 경로는 `shared_reads::QUERY_PATHS`에 넣지 않으므로 `tikk-api`로 열리지 않는다.
+- 텔레그램: 데몬이 `query_pool.source`를 따라 원천이 `outage`가 되면 한 번, `up`으로 돌아오면 한 번 보낸다(`stage_degraded`, 대상 `source_outage`). 그 사이의 `probing`·`recovering`·`outage` 오르내림은 같은 사건으로 묶어 더 보내지 않는다. 문구에 증권사 이름과 점검·장애 표현은 쓰지 않는다. 서버에서 처음 스키마 파손을 알리는 경로는 이 묶음과 별개다.
 - 시험: `src/query.rs`의 단위 시험이 합성 토큰 파일로 차선 보고와 새 토큰 파일 따라가기를, `src/supervise/query.rs`가 가짜 띄우개로 `lanes` 전달·재시작·하트비트 잃음을, `tests/supervise_day.rs`가 데몬이 장 밖에도 조회 풀을 띄우고 예비 키를 빼며 상태 응답에 차선을 싣는 것을 확인한다.
 
 ## 감독 데몬
