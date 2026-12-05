@@ -41,8 +41,8 @@ fn todays_file_gives_the_collected_set_and_the_stocks_of_each_key() {
     assert_eq!(
         current.by_key,
         vec![
-            KeyStocks { name: "live-1".to_owned(), stocks: vec![code("005930"), code("000660")] },
-            KeyStocks { name: "live-2".to_owned(), stocks: vec![code("035420")] },
+            KeyStocks { name: "live-1".to_owned(), stocks: vec![code("005930"), code("000660")], market_types: vec![] },
+            KeyStocks { name: "live-2".to_owned(), stocks: vec![code("035420")], market_types: vec![] },
         ]
     );
     assert!(!reader.refresh(TODAY));
@@ -107,4 +107,17 @@ fn unknown_fields_are_tolerated_and_invalid_codes_are_skipped() {
     let mut reader = CollectedReader::new(dir);
     assert!(reader.refresh(TODAY));
     assert_eq!(reader.current().by_key[0].stocks, vec![code("005930"), code("000660")]);
+}
+
+#[test]
+fn the_tap_plan_names_the_keys_that_carry_the_index_and_vi_market_types() {
+    let dir = plan_dir("tap_plan");
+    let mut body = plan(TODAY, &[("live-1", &["005930"]), ("live-2", &["000660"]), ("spare-1", &[])]);
+    body["keys"][0]["market_types"] = serde_json::json!(["0J", "0U", "0s"]);
+    body["keys"][1]["market_types"] = serde_json::json!(["1h"]);
+    write_plan(&dir, TODAY, body);
+    let mut reader = CollectedReader::new(dir);
+    assert!(reader.refresh(TODAY));
+    let tap = reader.current().tap_plan();
+    assert_eq!(tap.keys.iter().map(|key| (key.name.0.as_str(), key.stocks.len(), key.carries_index, key.carries_vi)).collect::<Vec<_>>(), vec![("live-1", 1, true, false), ("live-2", 1, false, true), ("spare-1", 0, false, false)]);
 }

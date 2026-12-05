@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use contract::SymbolCode;
+use feed_ingest::{KeyName, TapKeyPlan, TapPlan};
 use serde::Deserialize;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::server::HubHandle;
@@ -18,6 +20,7 @@ pub const COLLECTED_POLL: Duration = Duration::from_secs(30);
 pub struct KeyStocks {
     pub name: String,
     pub stocks: Vec<SymbolCode>,
+    pub market_types: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -37,7 +40,12 @@ struct PlanDocument {
 struct PlanKey {
     name: String,
     stocks: Vec<String>,
+    #[serde(default)]
+    market_types: Vec<String>,
 }
+
+const INDEX_MARKET_TYPE: &str = "0J";
+const VI_MARKET_TYPE: &str = "1h";
 
 fn plan_path(dir: &Path, date: u32) -> PathBuf {
     dir.join(format!("{date}.json"))
@@ -62,9 +70,21 @@ fn read_document(dir: &Path, date: u32) -> Result<Option<CollectedStocks>, Strin
     for key in document.keys {
         let stocks: Vec<SymbolCode> = key.stocks.iter().filter_map(|stock| SymbolCode::parse(stock).ok()).collect();
         all.extend(stocks.iter().cloned());
-        by_key.push(KeyStocks { name: key.name, stocks });
+        by_key.push(KeyStocks { name: key.name, stocks, market_types: key.market_types });
     }
     Ok(Some(CollectedStocks { all: Arc::new(all), by_key }))
+}
+
+impl CollectedStocks {
+    pub fn tap_plan(&self) -> TapPlan {
+        let carries = |key: &KeyStocks, market_type: &str| key.market_types.iter().any(|carried| carried == market_type);
+        let keys = self
+            .by_key
+            .iter()
+            .map(|key| TapKeyPlan { name: KeyName(key.name.clone()), stocks: key.stocks.clone(), carries_index: carries(key, INDEX_MARKET_TYPE), carries_vi: carries(key, VI_MARKET_TYPE) })
+            .collect();
+        TapPlan { keys }
+    }
 }
 
 pub struct CollectedReader {
@@ -114,10 +134,16 @@ async fn refreshed(mut reader: CollectedReader, date: u32) -> (CollectedReader, 
     .expect("수집 종목 읽기 작업은 중단되지 않는다")
 }
 
-pub async fn spawn_collected_watcher(dir: PathBuf, today: impl Fn() -> u32 + Send + 'static, hub: HubHandle, poll: Duration) -> JoinHandle<()> {
+pub struct CollectedWatcher {
+    pub task: JoinHandle<()>,
+    pub plan: watch::Receiver<Arc<TapPlan>>,
+}
+
+pub async fn spawn_collected_watcher(dir: PathBuf, today: impl Fn() -> u32 + Send + 'static, hub: HubHandle, poll: Duration) -> CollectedWatcher {
     let (reader, _) = refreshed(CollectedReader::new(dir), today()).await;
     let delivered = hub.send_collected(Arc::clone(&reader.current().all)).await;
-    tokio::spawn(async move {
+    let (plan_tx, plan) = watch::channel(Arc::new(reader.current().tap_plan()));
+    let task = tokio::spawn(async move {
         let mut reader = reader;
         if !delivered {
             return;
@@ -126,9 +152,13 @@ pub async fn spawn_collected_watcher(dir: PathBuf, today: impl Fn() -> u32 + Sen
             tokio::time::sleep(poll).await;
             let (next, changed) = refreshed(reader, today()).await;
             reader = next;
-            if changed && !hub.send_collected(Arc::clone(&reader.current().all)).await {
-                return;
+            if changed {
+                plan_tx.send_replace(Arc::new(reader.current().tap_plan()));
+                if !hub.send_collected(Arc::clone(&reader.current().all)).await {
+                    return;
+                }
             }
         }
-    })
+    });
+    CollectedWatcher { task, plan }
 }

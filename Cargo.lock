@@ -1277,6 +1277,8 @@ version = "0.1.0"
 dependencies = [
  "contract",
  "domain",
+ "serde",
+ "serde_json",
  "server",
  "tokio",
  "tracing",

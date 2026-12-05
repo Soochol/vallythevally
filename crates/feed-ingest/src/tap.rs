@@ -1,0 +1,709 @@
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use contract::SymbolCode;
+use contract::feed::{FeedChannel, FeedVenue, SourceState};
+use contract::ingest::{DemandKey, IngestEvent, MarketData};
+use domain::{IndexCode, KstTime, Symbol, Volume};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use server::clock::Clock;
+use server::kiwoom::wire::{self, RealItem, WsFrame};
+use server::market_source::stream::{DayTotals, RealTick, StreamEvent};
+use server::market_source::vi::ViSignal;
+use tokio::io::AsyncReadExt;
+use tokio::net::UnixStream;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{Duration, Instant, sleep, sleep_until};
+
+use crate::broker::{BarWants, Normalizer};
+use crate::demand::DemandBook;
+use crate::engine::{COMMAND_BUFFER, IngestCommand, IngestConfig, SESSION_EVENT_BUFFER};
+use crate::expected::NxtListing;
+use crate::pool::KeyName;
+
+pub const TAP_FOLDER: &str = "hub-tap-v1";
+pub const SOCKET_SUFFIX: &str = ".sock";
+pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+pub const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
+const LENGTH_BYTES: usize = 4;
+const FIXED_BODY_BYTES: usize = 9;
+const READ_BYTES: usize = 64 * 1024;
+const VI_SETTLE_TICK_SECS: i64 = 5;
+
+pub fn socket_path(dir: &Path, key: &KeyName) -> PathBuf {
+    dir.join(TAP_FOLDER).join(format!("{}{SOCKET_SUFFIX}", key.0))
+}
+
+fn safe_key_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 40 && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TapKind {
+    Frame,
+    LinkUp,
+    LinkDown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TapRecord {
+    pub recv_ms: i64,
+    pub kind: TapKind,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TapFormatError(pub String);
+
+#[derive(Debug, Default)]
+pub struct TapDecoder {
+    buffer: Vec<u8>,
+}
+
+impl TapDecoder {
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<TapRecord>, TapFormatError> {
+        self.buffer.extend_from_slice(bytes);
+        let mut records = Vec::new();
+        let mut consumed = 0;
+        loop {
+            let rest = &self.buffer[consumed..];
+            let Some((length, after_length)) = rest.split_first_chunk::<LENGTH_BYTES>() else { break };
+            let body_len = u32::from_le_bytes(*length) as usize;
+            if !(FIXED_BODY_BYTES..=MAX_RECORD_BYTES).contains(&body_len) {
+                return Err(TapFormatError(format!("본문 길이 {body_len}가 맞지 않습니다")));
+            }
+            if after_length.len() < body_len {
+                break;
+            }
+            let (recv_ms, kind_and_payload) = after_length[..body_len].split_first_chunk::<8>().expect("본문은 9바이트 이상이다");
+            let kind = match kind_and_payload[0] {
+                0 => TapKind::Frame,
+                1 => TapKind::LinkUp,
+                2 => TapKind::LinkDown,
+                other => return Err(TapFormatError(format!("모르는 종류 {other}"))),
+            };
+            records.push(TapRecord { recv_ms: i64::from_le_bytes(*recv_ms), kind, payload: kind_and_payload[1..].to_vec() });
+            consumed += LENGTH_BYTES + body_len;
+        }
+        self.buffer.drain(..consumed);
+        Ok(records)
+    }
+
+    pub fn clear(&mut self) {
+        self.buffer.clear();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TapKeyPlan {
+    pub name: KeyName,
+    pub stocks: Vec<SymbolCode>,
+    pub carries_index: bool,
+    pub carries_vi: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TapPlan {
+    pub keys: Vec<TapKeyPlan>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TapConfig {
+    pub dir: PathBuf,
+    pub reconnect: Duration,
+    pub ingest: IngestConfig,
+}
+
+impl TapConfig {
+    pub fn new(dir: PathBuf) -> TapConfig {
+        TapConfig { dir, reconnect: RECONNECT_DELAY, ingest: IngestConfig::default() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct StockWants {
+    trades: bool,
+    book: bool,
+    program: bool,
+    brokers: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Wanted {
+    stocks: HashMap<String, StockWants>,
+    indexes: HashSet<String>,
+    vi: bool,
+}
+
+fn tap_serves(demand: &DemandKey) -> bool {
+    match demand.channel {
+        FeedChannel::Trades | FeedChannel::Bars | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::Index | FeedChannel::Vi => true,
+        FeedChannel::Book => demand.venue == FeedVenue::Combined,
+        FeedChannel::AfterHours | FeedChannel::Quote | FeedChannel::Whales => false,
+    }
+}
+
+impl Wanted {
+    fn from_demand(desired: &BTreeSet<DemandKey>) -> Wanted {
+        let mut wanted = Wanted::default();
+        for demand in desired.iter().filter(|demand| tap_serves(demand)) {
+            let symbol = demand.symbol.as_str();
+            match demand.channel {
+                FeedChannel::Index => {
+                    if let Some(code) = symbol.strip_prefix("IDX:") {
+                        wanted.indexes.insert(code.to_owned());
+                    }
+                }
+                FeedChannel::Vi => wanted.vi = true,
+                channel => {
+                    let stock = wanted.stocks.entry(symbol.to_owned()).or_default();
+                    match channel {
+                        FeedChannel::Trades | FeedChannel::Bars => stock.trades = true,
+                        FeedChannel::Book => stock.book = true,
+                        FeedChannel::Program => stock.program = true,
+                        _ => stock.brokers = true,
+                    }
+                }
+            }
+        }
+        wanted
+    }
+
+    fn wants(&self, kind: &str, item: &str) -> bool {
+        let stock = |pick: fn(&StockWants) -> bool| self.stocks.get(item.strip_suffix("_AL").unwrap_or(item)).is_some_and(pick);
+        match kind {
+            "0B" => stock(|wants| wants.trades),
+            "0D" => stock(|wants| wants.book),
+            "0w" => stock(|wants| wants.program),
+            "0F" => stock(|wants| wants.brokers),
+            "0J" => self.indexes.contains(item),
+            "1h" => self.vi,
+            _ => false,
+        }
+    }
+}
+
+struct Shared {
+    wanted: Wanted,
+    desired: BTreeSet<DemandKey>,
+}
+
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    trnm: Cow<'a, str>,
+    #[serde(borrow, default)]
+    data: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct EntryHead<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'a, str>,
+    #[serde(borrow)]
+    item: Cow<'a, str>,
+}
+
+fn wanted_entries<'a>(text: &'a str, wanted: &Wanted) -> Vec<&'a str> {
+    let Ok(envelope) = serde_json::from_str::<Envelope<'a>>(text) else { return Vec::new() };
+    if envelope.trnm != "REAL" {
+        return Vec::new();
+    }
+    envelope
+        .data
+        .into_iter()
+        .filter(|entry| serde_json::from_str::<EntryHead<'_>>(entry.get()).is_ok_and(|head| wanted.wants(&head.kind, &head.item)))
+        .map(|entry| entry.get())
+        .collect()
+}
+
+fn received_at(recv_ms: i64) -> KstTime {
+    KstTime::from_unix(recv_ms.div_euclid(1000))
+}
+
+struct Interpreter {
+    normalizer: Normalizer,
+    bars: BarWants,
+    index_cumulative: HashMap<IndexCode, u64>,
+    last_at: Option<KstTime>,
+}
+
+impl Interpreter {
+    fn new() -> Interpreter {
+        let bars = BarWants::default();
+        Interpreter { normalizer: Normalizer::new(bars.clone(), NxtListing::default()), bars, index_cumulative: HashMap::new(), last_at: None }
+    }
+
+    fn advance(&mut self, at: KstTime) -> KstTime {
+        let next = self.last_at.map_or(at, |seen| seen.max(at));
+        self.last_at = Some(next);
+        next
+    }
+
+    fn data(events: Vec<crate::engine::SessionEvent>) -> Vec<MarketData> {
+        events.into_iter().filter_map(|event| if let crate::engine::SessionEvent::Data(data) = event { Some(data) } else { None }).collect()
+    }
+
+    fn frame(&mut self, text: &str, wanted: &Wanted, recv_ms: i64) -> Vec<MarketData> {
+        let entries = wanted_entries(text, wanted);
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let at = self.advance(received_at(recv_ms));
+        let narrowed = format!(r#"{{"trnm":"REAL","data":[{}]}}"#, entries.join(","));
+        let Ok(WsFrame::Real(items)) = wire::parse_ws_frame(&narrowed) else { return Vec::new() };
+        let mut out = Vec::new();
+        for item in items {
+            let event = match item {
+                Ok(RealItem::Trade(tick)) => StreamEvent::Tick { tick, received_at: at },
+                Ok(RealItem::Index { index, hhmmss, price, cumulative, change_centi }) => {
+                    let before = self.index_cumulative.insert(index, cumulative);
+                    let qty = before.map_or(0, |before| cumulative.saturating_sub(before));
+                    let day = change_centi.map(|change_centi| DayTotals { change_centi, cumulative: Volume(cumulative), traded_million_won: None });
+                    let tick = RealTick { symbol: Symbol::Index(index), hhmmss, price, qty: Volume(qty), exchange: None, day, strength_centi: None, same_time_ratio_centi: None, side: None };
+                    StreamEvent::Tick { tick, received_at: at }
+                }
+                Ok(RealItem::Book(book)) => StreamEvent::Book { book, received_at: at },
+                Ok(RealItem::Program(row)) => StreamEvent::Program { row, received_at: at },
+                Ok(RealItem::Broker(snapshot)) => StreamEvent::Broker { snapshot, received_at: at },
+                Ok(RealItem::Vi(alert)) => StreamEvent::Vi { signal: ViSignal::Alert(alert), received_at: at },
+                Ok(_) => continue,
+                Err(error) => {
+                    tracing::debug!(%error, "수집 탭 프레임 항목을 읽지 못해 버린다");
+                    continue;
+                }
+            };
+            out.extend(Self::data(self.normalizer.push(event)));
+        }
+        out
+    }
+
+    fn link(&mut self, live: bool, recv_ms: i64) -> Vec<MarketData> {
+        let at = self.advance(received_at(recv_ms));
+        self.index_cumulative.clear();
+        if live {
+            let mut out = Self::data(self.normalizer.push(StreamEvent::Live { since: at }));
+            out.push(self.normalizer.vi_snapshot(at));
+            out
+        } else {
+            Self::data(self.normalizer.push(StreamEvent::Down { at }))
+        }
+    }
+
+    fn reset(&mut self, at: KstTime) -> Vec<MarketData> {
+        self.index_cumulative.clear();
+        let advanced = self.advance(at);
+        Self::data(self.normalizer.push(StreamEvent::Down { at: advanced }))
+    }
+
+    fn settle(&mut self, clock_now: KstTime) -> Option<MarketData> {
+        let now = self.advance(clock_now);
+        self.normalizer.settle(now)
+    }
+}
+
+#[derive(Debug)]
+enum KeyMsg {
+    Socket(bool),
+    Link(bool),
+    Data(MarketData),
+}
+
+struct KeyTask {
+    name: KeyName,
+    path: PathBuf,
+    reconnect: Duration,
+    clock: Clock,
+    shared: watch::Receiver<Arc<Shared>>,
+    events: mpsc::Sender<(KeyName, KeyMsg)>,
+}
+
+impl KeyTask {
+    async fn send(&self, message: KeyMsg) -> bool {
+        self.events.send((self.name.clone(), message)).await.is_ok()
+    }
+
+    async fn send_all(&self, data: Vec<MarketData>) -> bool {
+        for data in data {
+            if !self.send(KeyMsg::Data(data)).await {
+                return false;
+            }
+        }
+        true
+    }
+
+    async fn run(mut self) {
+        let mut interpreter = Interpreter::new();
+        loop {
+            let Ok(stream) = UnixStream::connect(&self.path).await else {
+                sleep(self.reconnect).await;
+                continue;
+            };
+            if !self.send(KeyMsg::Socket(true)).await {
+                return;
+            }
+            let now = self.clock.now();
+            let reset = interpreter.reset(now);
+            if !self.send_all(reset).await || !self.send_all(vec![interpreter.normalizer.vi_snapshot(now)]).await {
+                return;
+            }
+            if !self.serve(stream, &mut interpreter).await {
+                return;
+            }
+            if !self.send(KeyMsg::Socket(false)).await {
+                return;
+            }
+            sleep(self.reconnect).await;
+        }
+    }
+
+    async fn serve(&mut self, mut stream: UnixStream, interpreter: &mut Interpreter) -> bool {
+        let mut decoder = TapDecoder::default();
+        let mut buffer = vec![0u8; READ_BYTES];
+        let mut seen = self.shared.borrow_and_update().clone();
+        interpreter.bars.replace(&seen.desired);
+        let mut next_tick = self.clock.now().plus_secs(VI_SETTLE_TICK_SECS);
+        loop {
+            tokio::select! {
+                changed = self.shared.changed() => {
+                    if changed.is_err() {
+                        return false;
+                    }
+                    seen = self.shared.borrow_and_update().clone();
+                    interpreter.bars.replace(&seen.desired);
+                }
+                () = self.clock.sleep_until(next_tick) => {
+                    let now = self.clock.now();
+                    next_tick = now.plus_secs(VI_SETTLE_TICK_SECS);
+                    if let Some(vi) = interpreter.settle(now) && !self.send(KeyMsg::Data(vi)).await {
+                        return false;
+                    }
+                }
+                read = stream.read(&mut buffer) => {
+                    let count = match read {
+                        Ok(0) | Err(_) => return true,
+                        Ok(count) => count,
+                    };
+                    let Ok(records) = decoder.push(&buffer[..count]) else {
+                        tracing::warn!(key = %self.name.0, "수집 탭 레코드 형식이 틀려 연결을 다시 맺는다");
+                        return true;
+                    };
+                    for record in records {
+                        let output = match record.kind {
+                            TapKind::Frame => match std::str::from_utf8(&record.payload) {
+                                Ok(text) => interpreter.frame(text, &seen.wanted, record.recv_ms),
+                                Err(_) => Vec::new(),
+                            },
+                            TapKind::LinkUp | TapKind::LinkDown => {
+                                let live = record.kind == TapKind::LinkUp;
+                                if !self.send(KeyMsg::Link(live)).await {
+                                    return false;
+                                }
+                                interpreter.link(live, record.recv_ms)
+                            }
+                        };
+                        if !self.send_all(output).await {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct KeyState {
+    socket: bool,
+    live: Option<bool>,
+}
+
+impl KeyState {
+    fn up(self) -> bool {
+        self.socket && self.live != Some(false)
+    }
+}
+
+struct Coordinator {
+    config: TapConfig,
+    clock: Clock,
+    book: DemandBook,
+    homes: HashMap<SymbolCode, KeyName>,
+    index_home: Option<KeyName>,
+    vi_home: Option<KeyName>,
+    overrides: HashMap<SymbolCode, KeyName>,
+    states: BTreeMap<KeyName, KeyState>,
+    tasks: BTreeMap<KeyName, AbortOnDrop>,
+    announced: BTreeSet<DemandKey>,
+    shared: watch::Sender<Arc<Shared>>,
+    events: mpsc::Sender<(KeyName, KeyMsg)>,
+    outlet: mpsc::Sender<IngestEvent>,
+}
+
+pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapPlan>>, outlet: mpsc::Sender<IngestEvent>) -> (mpsc::Sender<IngestCommand>, JoinHandle<()>) {
+    let (commands, command_rx) = mpsc::channel(COMMAND_BUFFER);
+    let (events, event_rx) = mpsc::channel(SESSION_EVENT_BUFFER);
+    let book = DemandBook::new(config.ingest.always.clone(), config.ingest.linger);
+    let initial = Arc::new(Shared { wanted: Wanted::from_demand(&book.desired()), desired: book.desired() });
+    let (shared, _) = watch::channel(initial);
+    let coordinator = Coordinator {
+        config,
+        clock,
+        book,
+        homes: HashMap::new(),
+        index_home: None,
+        vi_home: None,
+        overrides: HashMap::new(),
+        states: BTreeMap::new(),
+        tasks: BTreeMap::new(),
+        announced: BTreeSet::new(),
+        shared,
+        events,
+        outlet,
+    };
+    (commands, tokio::spawn(coordinator.run(command_rx, event_rx, plan)))
+}
+
+impl Coordinator {
+    async fn run(mut self, mut commands: mpsc::Receiver<IngestCommand>, mut events: mpsc::Receiver<(KeyName, KeyMsg)>, mut plan: watch::Receiver<Arc<TapPlan>>) {
+        let initial = plan.borrow_and_update().clone();
+        self.apply_plan(&initial);
+        self.reconcile().await;
+        let mut plan_open = true;
+        loop {
+            let expiry = self.book.next_expiry();
+            tokio::select! {
+                command = commands.recv() => match command {
+                    Some(IngestCommand::Demand(demand)) => {
+                        self.book.set_hub(demand.hub, demand.keys.into_iter().collect(), Instant::now());
+                        self.reconcile().await;
+                    }
+                    Some(IngestCommand::HubGone(hub)) => {
+                        self.book.drop_hub(hub, Instant::now());
+                        self.reconcile().await;
+                    }
+                    None => return,
+                },
+                changed = plan.changed(), if plan_open => match changed {
+                    Ok(()) => {
+                        let next = plan.borrow_and_update().clone();
+                        self.apply_plan(&next);
+                        self.reconcile().await;
+                    }
+                    Err(_) => plan_open = false,
+                },
+                Some((name, message)) = events.recv() => self.on_key(name, message).await,
+                () = sleep_until(expiry.unwrap_or_else(Instant::now)), if expiry.is_some() => {
+                    if self.book.expire(Instant::now()) {
+                        self.reconcile().await;
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_plan(&mut self, plan: &TapPlan) {
+        self.homes.clear();
+        self.overrides.clear();
+        self.index_home = None;
+        self.vi_home = None;
+        let names: BTreeSet<KeyName> = plan.keys.iter().filter(|key| safe_key_name(&key.name.0)).map(|key| key.name.clone()).collect();
+        for key in plan.keys.iter().filter(|key| names.contains(&key.name)) {
+            for stock in &key.stocks {
+                self.homes.insert(stock.clone(), key.name.clone());
+            }
+            if key.carries_index {
+                self.index_home = Some(key.name.clone());
+            }
+            if key.carries_vi {
+                self.vi_home = Some(key.name.clone());
+            }
+        }
+        self.tasks.retain(|name, _| names.contains(name));
+        self.states.retain(|name, _| names.contains(name));
+        for name in names {
+            if self.tasks.contains_key(&name) {
+                continue;
+            }
+            let task = KeyTask { name: name.clone(), path: socket_path(&self.config.dir, &name), reconnect: self.config.reconnect, clock: self.clock.clone(), shared: self.shared.subscribe(), events: self.events.clone() };
+            self.states.insert(name.clone(), KeyState::default());
+            self.tasks.insert(name, AbortOnDrop(tokio::spawn(task.run())));
+        }
+    }
+
+    fn serving_key(&self, demand: &DemandKey) -> Option<&KeyName> {
+        match demand.channel {
+            FeedChannel::Vi => self.vi_home.as_ref(),
+            FeedChannel::Index => self.index_home.as_ref(),
+            _ if tap_serves(demand) => self.overrides.get(&demand.symbol).or_else(|| self.homes.get(&demand.symbol)),
+            _ => None,
+        }
+    }
+
+    fn interrupted(&self, demand: &DemandKey) -> bool {
+        self.serving_key(demand).and_then(|name| self.states.get(name)).is_none_or(|state| !state.up())
+    }
+
+    async fn emit(&self, key: DemandKey, state: SourceState) {
+        let _ = self.outlet.send(IngestEvent::Source { key, state }).await;
+    }
+
+    async fn reconcile(&mut self) {
+        let desired = self.book.desired();
+        self.shared.send_if_modified(|shared| {
+            if shared.desired == desired {
+                return false;
+            }
+            *shared = Arc::new(Shared { wanted: Wanted::from_demand(&desired), desired: desired.clone() });
+            true
+        });
+        let gone: Vec<DemandKey> = self.announced.iter().filter(|key| !desired.contains(*key)).cloned().collect();
+        for key in gone {
+            self.announced.remove(&key);
+            self.emit(key, SourceState::Restored).await;
+        }
+        for key in desired {
+            let down = self.interrupted(&key);
+            if down && self.announced.insert(key.clone()) {
+                self.emit(key, SourceState::Interrupted).await;
+            } else if !down && self.announced.remove(&key) {
+                self.emit(key, SourceState::Restored).await;
+            }
+        }
+    }
+
+    async fn on_key(&mut self, name: KeyName, message: KeyMsg) {
+        match message {
+            KeyMsg::Socket(connected) => {
+                if let Some(state) = self.states.get_mut(&name) {
+                    *state = KeyState { socket: connected, live: None };
+                }
+                self.reconcile().await;
+            }
+            KeyMsg::Link(live) => {
+                if let Some(state) = self.states.get_mut(&name) {
+                    state.live = Some(live);
+                }
+                self.reconcile().await;
+            }
+            KeyMsg::Data(data) => self.on_data(name, data).await,
+        }
+    }
+
+    async fn on_data(&mut self, name: KeyName, data: MarketData) {
+        let key = data.key();
+        if !self.shared.borrow().desired.contains(&key) {
+            return;
+        }
+        match key.channel {
+            FeedChannel::Vi if self.vi_home.as_ref() != Some(&name) => return,
+            FeedChannel::Index if self.index_home.as_ref() != Some(&name) => return,
+            FeedChannel::Vi | FeedChannel::Index => {}
+            _ => {
+                if self.serving_key(&key) != Some(&name) {
+                    self.overrides.insert(key.symbol.clone(), name);
+                    self.reconcile().await;
+                }
+            }
+        }
+        if self.announced.remove(&key) {
+            self.emit(key, SourceState::Restored).await;
+        }
+        let _ = self.outlet.send(IngestEvent::Data { data }).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(recv_ms: i64, kind: u8, payload: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&u32::try_from(FIXED_BODY_BYTES + payload.len()).unwrap().to_le_bytes());
+        bytes.extend_from_slice(&recv_ms.to_le_bytes());
+        bytes.push(kind);
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    #[test]
+    fn the_decoder_follows_the_documented_byte_table_across_split_reads() {
+        let mut bytes = record(0x0102_0304_0506_0708, 1, b"");
+        bytes.extend(record(-5, 0, "{\"trnm\":\"REAL\"}".as_bytes()));
+        bytes.extend(record(9, 2, b""));
+        assert_eq!(&bytes[..13], [9, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1, 1]);
+        let mut decoder = TapDecoder::default();
+        let mut seen = Vec::new();
+        for chunk in bytes.chunks(5) {
+            seen.extend(decoder.push(chunk).unwrap());
+        }
+        assert_eq!(seen.iter().map(|record| (record.recv_ms, record.kind)).collect::<Vec<_>>(), vec![(0x0102_0304_0506_0708, TapKind::LinkUp), (-5, TapKind::Frame), (9, TapKind::LinkDown)]);
+        assert_eq!(seen[1].payload, "{\"trnm\":\"REAL\"}".as_bytes());
+    }
+
+    #[test]
+    fn the_decoder_refuses_unknown_kinds_and_bad_lengths() {
+        assert!(TapDecoder::default().push(&record(1, 7, b"")).is_err());
+        assert!(TapDecoder::default().push(&5u32.to_le_bytes()).is_err());
+        assert!(TapDecoder::default().push(&u32::MAX.to_le_bytes()).is_err());
+    }
+
+    fn demand(symbol: &str, channel: FeedChannel) -> DemandKey {
+        DemandKey { symbol: SymbolCode::parse(symbol).unwrap(), channel, venue: FeedVenue::Combined }
+    }
+
+    fn real(entries: &[(&str, &str)]) -> String {
+        let data: Vec<_> = entries.iter().map(|(kind, item)| serde_json::json!({ "type": kind, "item": item, "values": { "20": "broken" } })).collect();
+        serde_json::json!({ "trnm": "REAL", "data": data }).to_string()
+    }
+
+    #[test]
+    fn only_demanded_entries_are_picked_for_parsing() {
+        let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades), demand("000660", FeedChannel::Book), demand("IDX:001", FeedChannel::Index), DemandKey::vi()]));
+        let text = real(&[("0B", "005930_AL"), ("0B", "000660_AL"), ("0B", "035420_AL"), ("0D", "000660_AL"), ("0D", "005930_AL"), ("0J", "001"), ("0J", "101"), ("1h", "005930"), ("0w", "005930_AL"), ("0E", "005930_AL")]);
+        let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| serde_json::from_str::<serde_json::Value>(entry).unwrap()).map(|entry| format!("{}:{}", entry["type"].as_str().unwrap(), entry["item"].as_str().unwrap())).collect();
+        assert_eq!(picked, vec!["0B:005930_AL", "0D:000660_AL", "0J:001", "1h:005930"]);
+    }
+
+    #[test]
+    fn frames_that_are_not_real_or_not_json_pick_nothing() {
+        let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades)]));
+        for text in ["", "not json", r#"{"trnm":"PING"}"#, r#"{"trnm":"REG","return_code":0}"#, r#"{"trnm":"REAL"}"#, r#"[1,2]"#] {
+            assert!(wanted_entries(text, &wanted).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_frame_for_nothing_demanded_is_not_interpreted_at_all() {
+        let mut interpreter = Interpreter::new();
+        let nothing = Wanted::default();
+        assert!(interpreter.frame(&real(&[("0B", "005930_AL")]), &nothing, 1_796_000_000_000).is_empty());
+        assert_eq!(interpreter.last_at, None);
+    }
+
+    #[test]
+    fn channels_the_collector_does_not_carry_are_not_served() {
+        assert!(!tap_serves(&demand("005930", FeedChannel::AfterHours)));
+        assert!(!tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Book, venue: FeedVenue::Krx }));
+        assert!(tap_serves(&DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Nxt }));
+    }
+
+    #[test]
+    fn key_names_that_cannot_be_a_socket_file_are_refused() {
+        assert!(safe_key_name("live-1"));
+        assert!(!safe_key_name("../x"));
+        assert!(!safe_key_name(""));
+    }
+}

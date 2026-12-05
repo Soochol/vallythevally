@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
-use feed_hub::node::{NodeSettings, parse_env_file};
+use feed_hub::node::{FeedSource, NodeSettings, parse_env_file};
 use feed_ingest::KeyRole;
 
 const APP_KEY: &str = "FAKE-feed-app-key";
@@ -109,4 +109,41 @@ fn bad_key_pools_are_refused_without_echoing_the_secrets() {
 fn env_files_keep_json_values_whole() {
     let parsed = parse_env_file("# 노드\nTIKK_FEED_KEYS=[{\"a\":\"b=c\"}]\n");
     assert_eq!(parsed.get("TIKK_FEED_KEYS").map(String::as_str), Some("[{\"a\":\"b=c\"}]"));
+}
+
+fn tap_values() -> HashMap<String, String> {
+    let mut custom = values(serde_json::json!([]));
+    custom.remove("TIKK_FEED_KEYS");
+    custom.insert("TIKK_FEED_SOURCE".to_owned(), "tap".to_owned());
+    custom.insert("TIKK_FEED_TAP_DIR".to_owned(), "/run/tikk/hub".to_owned());
+    custom.insert("TIKK_FEED_COLLECTOR_PLAN_DIR".to_owned(), "/srv/tikk/collector/plan".to_owned());
+    custom
+}
+
+#[test]
+fn the_source_defaults_to_keys_and_tap_needs_no_keys() {
+    let keys = NodeSettings::from_values(&values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]))).unwrap();
+    assert_eq!((keys.source, keys.tap_dir), (FeedSource::Keys, None));
+
+    let tap = NodeSettings::from_values(&tap_values()).unwrap();
+    assert_eq!((tap.source, tap.tap_dir, tap.keys.len()), (FeedSource::Tap, Some(PathBuf::from("/run/tikk/hub")), 0));
+    assert_eq!(tap.collector_plan_dir, Some(PathBuf::from("/srv/tikk/collector/plan")));
+}
+
+#[test]
+fn the_tap_source_needs_both_folders_and_a_known_name() {
+    for (missing, expected) in [("TIKK_FEED_TAP_DIR", "TIKK_FEED_TAP_DIR"), ("TIKK_FEED_COLLECTOR_PLAN_DIR", "TIKK_FEED_COLLECTOR_PLAN_DIR")] {
+        let mut custom = tap_values();
+        custom.remove(missing);
+        assert!(error(&custom).contains(expected), "{missing}");
+    }
+    let mut relative = tap_values();
+    relative.insert("TIKK_FEED_TAP_DIR".to_owned(), "hub".to_owned());
+    assert!(error(&relative).contains("TIKK_FEED_TAP_DIR"));
+    let mut unknown = tap_values();
+    unknown.insert("TIKK_FEED_SOURCE".to_owned(), "both".to_owned());
+    assert!(error(&unknown).contains("TIKK_FEED_SOURCE"));
+    let mut keys_without_keys = tap_values();
+    keys_without_keys.insert("TIKK_FEED_SOURCE".to_owned(), "keys".to_owned());
+    assert!(error(&keys_without_keys).contains("TIKK_FEED_KEYS"));
 }

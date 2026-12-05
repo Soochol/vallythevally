@@ -12,7 +12,7 @@ use feed_hub::collected::spawn_collected_watcher;
 use feed_hub::{DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubConfig, HubHandle, Now, router, spawn_hub};
 use feed_ingest::broker::{BarWants, Normalizer, StreamSession, forward, serves};
 use feed_ingest::expected::NxtListing;
-use feed_ingest::{IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn as spawn_ingest};
+use feed_ingest::{IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, TapConfig, TapKeyPlan, TapPlan, spawn as spawn_ingest, spawn_tap};
 use futures_util::{SinkExt, StreamExt};
 use server::clock::Clock;
 use server::kiwoom::stream::KiwoomSeats;
@@ -74,7 +74,11 @@ async fn start_with(config: HubConfig, max_connections_per_account: usize) -> Ru
 }
 
 async fn connect(running: &Running, ticket: &str) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
-    let request = format!("{}/v1/feed?ticket={ticket}", running.base).into_client_request().unwrap();
+    connect_to(&running.base, ticket).await
+}
+
+async fn connect_to(base: &str, ticket: &str) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
+    let request = format!("{base}/v1/feed?ticket={ticket}").into_client_request().unwrap();
     match tokio_tungstenite::connect_async(request).await {
         Ok((socket, _)) => Ok(socket),
         Err(tokio_tungstenite::tungstenite::Error::Http(response)) => Err(response.status().as_u16()),
@@ -260,6 +264,75 @@ async fn the_collector_plan_limits_stocks_and_a_changed_plan_rejects_the_dropped
     write(&["000660"]);
     let dropped = next_control(&mut socket).await;
     assert!(matches!(&dropped, FeedServerMessage::Rejected { symbol, reason: FeedRejectReason::NotCollected, .. } if symbol.as_str() == "005930"), "{dropped:?}");
+}
+
+fn tap_record(recv_ms: i64, kind: u8, payload: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&u32::try_from(9 + payload.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(&recv_ms.to_le_bytes());
+    bytes.push(kind);
+    bytes.extend_from_slice(payload.as_bytes());
+    bytes
+}
+
+async fn next_source_state(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> contract::feed::SourceState {
+    loop {
+        if let FeedServerMessage::Source { state, channel: FeedChannel::Trades, .. } = next_control(socket).await {
+            return state;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_reaches_late_subscribers() {
+    use tokio::io::AsyncWriteExt;
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("t").join("e2e");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
+    let listener = tokio::net::UnixListener::bind(dir.join("hub-tap-v1").join("live-1.sock")).unwrap();
+
+    let (ingest_events, ingest_rx) = mpsc::channel(64);
+    let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
+    let (hub, _hub_task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
+    let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
+    let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
+    let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
+    let (commands, _tap) = spawn_tap(TapConfig::new(dir.clone()), Clock::fake(start), plan_rx, ingest_events);
+    tokio::spawn(async move {
+        while let Some(demand) = demand_rx.recv().await {
+            if commands.send(IngestCommand::Demand(demand)).await.is_err() {
+                return;
+            }
+        }
+    });
+    let app = router(hub, signer().public_key(), Fixed, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT);
+    let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("ws://{}", tcp.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
+
+    let (mut collector, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut first = connect_to(&base, &ticket(Audience::Rt, NOW)).await.unwrap();
+    assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let at = (start.unix() + 1) * 1000;
+    let frame = serde_json::json!({"trnm": "REAL", "data": [{"type": "0B", "item": "005930_AL", "values": {"20": "093001", "10": "71200", "15": "+5", "13": "100", "9081": "KRX", "11": "0"}}]}).to_string();
+    collector.write_all(&tap_record(at, 0, &frame)).await.unwrap();
+    let message = timeout(Duration::from_secs(5), first.next()).await.unwrap().unwrap().unwrap();
+    let Message::Binary(bytes) = message else { panic!("{message:?}") };
+    let decoded = FeedFrame::decode(&bytes).unwrap();
+    assert!(matches!(&decoded.body, FeedBody::Trades(prints) if prints.len() == 1 && prints[0].price == 71_200 && prints[0].quantity == 5), "{decoded:?}");
+
+    collector.write_all(&tap_record(at + 1000, 2, "")).await.unwrap();
+    assert_eq!(next_source_state(&mut first).await, contract::feed::SourceState::Interrupted);
+    let mut late = connect_to(&base, &ticket_for(AccountId::from_bytes([9; 16]), Audience::Rt, NOW)).await.unwrap();
+    assert!(matches!(subscribe_to(&mut late, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert_eq!(next_source_state(&mut late).await, contract::feed::SourceState::Interrupted);
+
+    collector.write_all(&tap_record(at + 2000, 1, "")).await.unwrap();
+    assert_eq!(next_source_state(&mut first).await, contract::feed::SourceState::Restored);
+    assert_eq!(next_source_state(&mut late).await, contract::feed::SourceState::Restored);
 }
 
 struct BackfillStream {

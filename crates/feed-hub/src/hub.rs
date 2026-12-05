@@ -72,7 +72,7 @@ pub struct Hub {
     config: HubConfig,
     registry: Registry,
     streams: HashMap<StreamKey, Stream>,
-    whale_sources: HashMap<StreamKey, SourceState>,
+    sources: HashMap<StreamKey, SourceState>,
     conns: HashMap<ConnId, Conn>,
     demand: BTreeSet<DemandKey>,
     demand_changed: bool,
@@ -91,7 +91,7 @@ impl Hub {
             config,
             registry: Registry::default(),
             streams: HashMap::new(),
-            whale_sources: HashMap::new(),
+            sources: HashMap::new(),
             conns: HashMap::new(),
             demand: BTreeSet::new(),
             demand_changed: false,
@@ -194,7 +194,7 @@ impl Hub {
                     }
                 }
                 conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
-                if let Some(state) = self.whale_sources.get(&key) {
+                if let Some(state) = self.sources.get(&key) {
                     conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
                 }
                 self.demand_changed = true;
@@ -226,8 +226,10 @@ impl Hub {
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
-                if key.channel == FeedChannel::Whales {
-                    self.whale_sources.insert(key, state);
+                if key.channel == FeedChannel::Whales || state == SourceState::Interrupted {
+                    self.sources.insert(key, state);
+                } else {
+                    self.sources.remove(&key);
                 }
                 let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {

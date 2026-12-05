@@ -33,7 +33,15 @@ pub struct NodeKey {
     pub app_secret: SecretText,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedSource {
+    Keys,
+    Tap,
+}
+
 pub struct NodeSettings {
+    pub source: FeedSource,
+    pub tap_dir: Option<PathBuf>,
     pub bind: SocketAddr,
     pub hub: HubId,
     pub ticket_key: TicketPublicKey,
@@ -112,6 +120,24 @@ impl NodeSettings {
         };
         let shared_dir = absolute_dir("TIKK_FEED_SHARED_DIR")?;
         let collector_plan_dir = absolute_dir("TIKK_FEED_COLLECTOR_PLAN_DIR")?;
+        let source = match get("TIKK_FEED_SOURCE") {
+            None | Some("keys") => FeedSource::Keys,
+            Some("tap") => FeedSource::Tap,
+            Some(_) => return fail("TIKK_FEED_SOURCE는 tap 또는 keys입니다"),
+        };
+        let tap_dir = absolute_dir("TIKK_FEED_TAP_DIR")?;
+        if source == FeedSource::Tap {
+            if tap_dir.is_none() {
+                return fail("TIKK_FEED_SOURCE=tap에는 TIKK_FEED_TAP_DIR가 필요합니다");
+            }
+            if collector_plan_dir.is_none() {
+                return fail("TIKK_FEED_SOURCE=tap에는 TIKK_FEED_COLLECTOR_PLAN_DIR가 필요합니다");
+            }
+        }
+        let keys = match source {
+            FeedSource::Keys => parse_keys(required("TIKK_FEED_KEYS")?)?,
+            FeedSource::Tap => Vec::new(),
+        };
         let account_symbols = match get("TIKK_FEED_ACCOUNT_SYMBOLS") {
             None => DEFAULT_ACCOUNT_SYMBOLS,
             Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_ACCOUNT_SYMBOLS는 1 이상 정수여야 합니다".into()))?,
@@ -120,7 +146,9 @@ impl NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
             ticket_key: TicketPublicKey::from_base64url(required("TIKK_FEED_TICKET_PUBLIC_KEY")?).map_err(|_| NodeError("TIKK_FEED_TICKET_PUBLIC_KEY는 32바이트 base64url이어야 합니다".into()))?,
-            keys: parse_keys(required("TIKK_FEED_KEYS")?)?,
+            keys,
+            source,
+            tap_dir,
             max_connections_per_account,
             shared_dir,
             account_symbols,
