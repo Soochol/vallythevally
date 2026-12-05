@@ -11,6 +11,7 @@ use contract::heatmap_catalog::*;
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
+use contract::source::MarketOrigin;
 use contract::ticket::*;
 use contract::vault_blob::{VaultBlob, VaultBlobConflict, VaultBlobDelete, VaultBlobPut, VaultBlobView, VaultKdf};
 use contract::{Broker, SymbolCode};
@@ -37,6 +38,7 @@ fn all_generated() -> Vec<(String, String)> {
     vec![
         generated::<SymbolCode>(),
         generated::<Broker>(),
+        generated::<MarketOrigin>(),
         generated::<SecretText>(),
         generated::<FeedChannel>(),
         generated::<FeedVenue>(),
