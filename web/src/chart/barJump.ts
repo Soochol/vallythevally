@@ -119,7 +119,7 @@ export function jumpNotice(results: readonly JumpResult[], date: KstDate): strin
   if (moved.length > 0) parts.push(`${labels(moved)} 차트를 ${date} 기준으로 옮겼습니다`);
   for (const r of results.filter((r) => r.outcome === "previous")) parts.push(`${PERIOD_LABEL[r.period]} 차트는 그 날 ${barKind(r.period)}이 없어 직전 봉까지 보입니다`);
   for (const r of results.filter((r) => r.outcome === "empty")) {
-    parts.push(isIntraday(r.period) ? `${date} 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다` : `${date} ${barKind(r.period)}을 받을 수 없습니다`);
+    parts.push(isIntraday(r.period) ? `${date} 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다` : `${date} ${barKind(r.period)}을 받을 수 없습니다`);
   }
   for (const r of results.filter((r) => r.outcome === "failed")) parts.push(`${barKind(r.period)}을 받지 못했습니다`);
   return parts.length === 0 ? null : [...new Set(parts)].join(" ");

@@ -7,7 +7,7 @@ import { MarketClock } from "./MarketClock";
 import { SaveStatus } from "./SaveStatus";
 import { SyncIndicator } from "./SyncIndicator";
 
-const STOPPED_TEXT = "키움 조회 멈춤";
+const STOPPED_TEXT = "시세 조회 멈춤";
 
 export function StatusBar() {
   const stopped = useKiwoomStore((s) => s.stopped);
@@ -23,7 +23,7 @@ export function StatusBar() {
         </span>
       ) : notice ? (
         <span role="status" className="min-w-0 truncate font-semibold text-warning" title={notice}>
-          키움 응답이 늦습니다
+          시세 응답이 늦습니다
         </span>
       ) : (
         !publicMode && <ConnectionIndicator view={connection} short />

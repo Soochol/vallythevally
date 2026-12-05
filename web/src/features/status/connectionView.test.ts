@@ -24,16 +24,16 @@ test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "
     "reconnecting은 since를 보인다",
     open({ realtime: "reconnecting" }),
     MON_1000,
-    { tone: "amber", pulse: false, text: "키움에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", pulse: false, text: "시세에 다시 연결하는 중 (14:02부터)" },
   ],
   ["backfilling", open({ backfilling: true }), MON_1000, { tone: "amber", pulse: false, text: "끊긴 구간 메우는 중" }],
   [
     "reconnecting이 backfilling보다 먼저",
     open({ realtime: "reconnecting", backfilling: true }),
     MON_1000,
-    { tone: "amber", pulse: false, text: "키움에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", pulse: false, text: "시세에 다시 연결하는 중 (14:02부터)" },
   ],
-  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", pulse: false, text: "키움에 연결하지 않았습니다" }],
+  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", pulse: false, text: "시세에 연결하지 않았습니다" }],
 ])("%s", (_name, c, now, expected) => {
   expect(connectionView(c, now)).toEqual({ ...expected, action: null });
 });
@@ -56,14 +56,14 @@ test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionV
   ["키 없음", { state: "noKey" }, { tone: "gray", pulse: false, text: "키움 키가 없습니다: 시스템 설정에서 넣으세요" }],
   ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", pulse: false, text: "키는 저장됨 · 연결하지 않았습니다" }],
   ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", pulse: false, text: "연결을 끊어 두었습니다" }],
-  ["연결 중", { state: "connecting" }, { tone: "amber", pulse: false, text: "키움에 연결하는 중" }],
-  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", pulse: false, text: "키움에 연결하는 중 · 토큰" }],
+  ["연결 중", { state: "connecting" }, { tone: "amber", pulse: false, text: "시세에 연결하는 중" }],
+  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", pulse: false, text: "시세에 연결하는 중 · 토큰" }],
   ["연결 중, 대기 단계", { state: "connecting", step: "issueInterval", retryAt: MON_1000 + 432 }, { tone: "amber", pulse: false, text: "발급 간격 대기 · 7:12 뒤 저절로 연결" }],
-  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", pulse: false, text: "키움 토큰 발급 간격을 기다리는 중" }],
-  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", pulse: false, text: "키움 인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요" }],
-  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", pulse: false, text: "키움에 닿지 못했습니다: 네트워크를 확인하세요" }],
-  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", pulse: false, text: "키움 인증 차단: 시스템 설정에서 확인하세요" }],
-  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", pulse: false, text: "키움 키 확인 필요: 시스템 설정에서 확인하세요" }],
+  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", pulse: false, text: "토큰 발급 간격을 기다리는 중" }],
+  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", pulse: false, text: "인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요" }],
+  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", pulse: false, text: "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요" }],
+  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", pulse: false, text: "시세 인증 차단: 시스템 설정에서 확인하세요" }],
+  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", pulse: false, text: "키 확인 필요: 시스템 설정에서 확인하세요" }],
   ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", pulse: false, text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요" }],
   ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", pulse: false, text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
   ["사유 없는 실패는 서버 문장", { state: "failed", problem: null }, { tone: "red", pulse: false, text: "서버 문장" }],
@@ -117,9 +117,9 @@ describe("상태 줄의 바로 연결 단추", () => {
   });
 });
 
-test("시세 공급원이 한투이면 문장에 한투 이름이 붙고 키움이면 그대로다", () => {
+test("시세 공급원이 한투이면 연결됨·장 닫힘에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
   expect(connectionView(open({}), MON_1000, null, "kis").text).toBe("한투 실시간 연결됨");
   expect(connectionView(open({}), MON_1000, null, "kiwoom").text).toBe("실시간 연결됨");
-  expect(connectionView(open({ realtime: "notConnected" }), MON_1000, null, "kis").text).toBe("한투에 연결하지 않았습니다");
-  expect(connectionView(open({ realtime: "reconnecting" }), MON_1000, null, "kis").text).toBe("한투에 다시 연결하는 중 (14:02부터)");
+  expect(connectionView(open({ realtime: "notConnected" }), MON_1000, null, "kis").text).toBe("시세에 연결하지 않았습니다");
+  expect(connectionView(open({ realtime: "reconnecting" }), MON_1000, null, "kis").text).toBe("시세에 다시 연결하는 중 (14:02부터)");
 });

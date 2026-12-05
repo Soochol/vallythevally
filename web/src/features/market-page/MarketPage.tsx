@@ -160,7 +160,7 @@ export function MarketPage() {
     >
       {!connected ? (
         <div className="mk-before-connect">
-          <EmptyState title="키움 연결 전입니다" action="시스템 설정 열기" onAction={() => openSystemSettings("kiwoom")}>
+          <EmptyState title="시세 연결 전입니다" action="시스템 설정 열기" onAction={() => openSystemSettings("kiwoom")}>
             {link?.message && <p>{link.message}</p>}
           </EmptyState>
         </div>

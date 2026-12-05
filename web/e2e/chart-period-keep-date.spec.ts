@@ -214,7 +214,7 @@ test("토글 켜짐에서 1년 밖 과거 일봉을 5분봉으로 바꾸면 최�
   held.reply({ body: { symbol: SYMBOL, venue: "combined", period: "5m", date, bars: [], nextBefore: null, unadjustedDays: [] } });
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
-  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다`);
+  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다`);
 
   const latest5m = scenario.market.page({ symbol: SYMBOL, period: "5m" }).current!.t;
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest5m));

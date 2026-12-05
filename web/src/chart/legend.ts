@@ -228,6 +228,8 @@ export class Legend {
   readonly symbolAnchor = el("span", "pointer-events-auto inline-flex min-w-0 max-w-full items-center");
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
+  readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
+  private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly period = el("span", "flex-none text-s text-text-3");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
@@ -304,6 +306,8 @@ export class Legend {
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
     this.notice.hidden = true;
+    this.closedTag.dataset.closedTag = "";
+    this.closedTag.title = "저장된 종가입니다. 실시간이 아닙니다.";
     this.price.row.dataset.priceRow = "";
     this.ohlc.dataset.ohlc = "";
     this.price.fields.fetched.title = "실시간이 아니라 조회로 받은 값";
@@ -320,6 +324,7 @@ export class Legend {
       this.fit("content");
     });
     this.presentationMutations.observe(this.venueAnchor, { subtree: true, childList: true, characterData: true, attributes: true });
+    this.presentationMutations.observe(this.sourceAnchor, { subtree: true, childList: true, characterData: true });
     this.presentationMutations.observe(this.symbolAnchor, { subtree: true, childList: true, characterData: true });
     document.fonts.addEventListener("loadingdone", this.fontsChanged);
     void document.fonts.ready.then(this.fontsChanged);
@@ -370,6 +375,18 @@ export class Legend {
   }
 
   /** 머리줄 끝의 짧은 안내(구독 오류). null이면 숨긴다. */
+  setClosed(closed: boolean): void {
+    if (this.closedTag.isConnected === closed) return;
+    if (closed) {
+      this.venueAnchor.after(this.sourceAnchor);
+      this.notice.before(this.closedTag);
+    } else {
+      this.sourceAnchor.remove();
+      this.closedTag.remove();
+    }
+    this.fit("content");
+  }
+
   setNotice(text: string | null): void {
     if (this.notice.textContent === (text ?? "") && this.notice.hidden === (text === null)) return;
     this.notice.textContent = text ?? "";
@@ -403,7 +420,7 @@ export class Legend {
 
   private mountPriceRow(): void {
     if (!this.display.showLegend) return;
-    this.notice.before(this.price.row);
+    (this.closedTag.isConnected ? this.closedTag : this.notice).before(this.price.row);
     this.body.prepend(this.ohlcLine);
   }
 

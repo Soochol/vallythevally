@@ -303,5 +303,5 @@ test("로컬 모드에서 키움 미연결(503 kiwoom_unavailable)이면 연결 
 
   const gate = page.getByTestId("investors-connect-gate");
   await expect(gate).toBeVisible();
-  await expect(gate).toContainText("키움 연결 전입니다");
+  await expect(gate).toContainText("시세 연결 전입니다");
 });

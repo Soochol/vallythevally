@@ -2,11 +2,14 @@ import { useRef, useState } from "react";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { Popover } from "../overlay/Popover";
-import { WarningIcon } from "../icons";
+import { CloseIcon, WarningIcon } from "../icons";
 import { openSystemSettings } from "../system-settings/open";
 import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
+import { useOutageStore } from "./outageStore";
+import { outageBannerDetail, outageBannerText } from "./upstreamOutage";
+import { useServerTime } from "./useServerTime";
 
 type BannerTone = "warning" | "danger";
 
@@ -16,6 +19,7 @@ interface Banner {
   text: string;
   detail: string | null;
   action: { label: string; run(): void } | null;
+  dismiss?: () => void;
 }
 
 const TONE_FACE: Record<BannerTone, { face: string; icon: string }> = {
@@ -25,6 +29,8 @@ const TONE_FACE: Record<BannerTone, { face: string; icon: string }> = {
 
 function useBanner(): Banner | null {
   const stopped = useKiwoomStore((s) => s.stopped);
+  const outage = useOutageStore((s) => s.outage);
+  const now = useServerTime("minute");
   const publicMode = usePublicMode();
   const connection = useConnectionView();
   const { restart } = useConnectKiwoom();
@@ -33,7 +39,10 @@ function useBanner(): Banner | null {
     return { id: "offline", tone: "warning", text: "서버에 닿지 못해 기본 화면으로 열었습니다. 바꾼 것은 저장되지 않습니다", detail: offline, action: { label: "다시 불러오기", run: () => location.reload() } };
   }
   if (stopped) {
-    return { id: "stopped", tone: "danger", text: "키움 조회가 멈췄습니다. 시스템 설정에서 확인하세요", detail: stopped, action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") } };
+    return { id: "stopped", tone: "danger", text: "시세 조회가 멈췄습니다. 시스템 설정에서 확인하세요", detail: stopped, action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") } };
+  }
+  if (outage && !outage.dismissed) {
+    return { id: "outage", tone: "warning", text: outageBannerText(outage), detail: outageBannerDetail(outage, now), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
   }
   if (!publicMode && connection.tone === "red") {
     return { id: "connection", tone: "danger", text: connection.text, detail: null, action: connection.action?.kind === "restart" ? { label: connection.action.label, run: restart } : null };
@@ -69,6 +78,7 @@ export function ShellBanner() {
       <span className="min-w-0 flex-1 truncate" title={banner.text}>{banner.text}</span>
       {banner.detail && <Details text={banner.detail} />}
       {banner.action && <button type="button" className="btn btn-sm flex-none" onClick={banner.action.run}>{banner.action.label}</button>}
+      {banner.dismiss && <button type="button" className="btn-ghost btn-sm flex-none" aria-label="닫기" onClick={banner.dismiss}><CloseIcon size={14} /></button>}
     </div>
   );
 }

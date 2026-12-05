@@ -16,6 +16,9 @@ import {
 import { AxisLabelCache } from "./axisLabelCache";
 import { AXIS_WIDTH, axisPriceFormat, invalidateAxisMeasureCache, priceAxisWidth, snapAxisWidth, type AxisGeometry } from "./axisFormat";
 import type { LastPriceHost } from "./lastPriceTag";
+import { SavedMode } from "../features/grid/savedMode";
+import { useOutageStore } from "../features/status/outageStore";
+import type { ChartSource } from "../features/grid/savedSource";
 import { fetchBarsPage, fetchJumpPage } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { DayHistory } from "../api/generated/DayHistory";
@@ -87,7 +90,7 @@ const STATUS_INTERVAL_MS = 250;
 
 const SUB_ERROR_TEXT: Record<SubErrorCode, string> = {
   realtime_limit: "실시간 한도 초과: 조회 값만 보입니다",
-  kiwoom_unavailable: "키움 조회 실패: 잠시 뒤 다시 시도합니다",
+  kiwoom_unavailable: "시세를 잠시 받지 못합니다: 잠시 뒤 다시 시도합니다",
   unknown_symbol: "실시간 시세가 없는 종목: 조회 값만 보입니다",
   bad_request: "실시간 구독 실패: 조회 값만 보입니다",
 };
@@ -166,6 +169,7 @@ export type CellStatus =
       isCurrent: boolean;
       olderError: ApiRequestError | null;
       olderLoading: boolean;
+      refreshError?: ApiRequestError | null;
       /** 분봉의 가장 이른 봉이 보이고 더 받을 과거가 없다(U1: 분봉은 최근 1년까지). */
       intradayEnd: boolean;
     }
@@ -235,6 +239,7 @@ export interface ControllerDeps {
   onCorner?: (corner: { width: number; height: number }) => void;
   onJumpBadge?: (state: JumpBadgeState | null) => void;
   onNotice?: (message: string) => void;
+  onSource?: (source: ChartSource | null) => void;
 }
 
 export interface ChartViewportSnapshot {
@@ -283,6 +288,7 @@ export class ChartController {
   private lastLeftAxisWidth = 0;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
+  get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
   private readonly feed: JumpableFeed;
   private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   private readonly onNotice?: (message: string) => void;
@@ -345,6 +351,7 @@ export class ChartController {
   private lastAxisCeil: number | null = null;
   private lastAxisFontSize: number | null = null;
   private readonly onCorner: ControllerDeps["onCorner"];
+  private readonly savedMode: SavedMode;
   private readonly onNarrowChange = (): void => {
     this.narrow = this.narrowMedia.matches;
     this.paneLayoutDirty = true;
@@ -464,8 +471,35 @@ export class ChartController {
       onMerge: (indicatorId, targetPanelId) => deps.onIndicatorMerge?.(indicatorId, targetPanelId),
       onSplit: (indicatorId, insertAt) => deps.onIndicatorSplit?.(indicatorId, insertAt),
     });
+    const fetchLatest = deps.fetchPage ?? fetchBarsPage;
+    this.savedMode = new SavedMode({
+      container: el,
+      series: () => this.main.api,
+      bars: () => this.bars,
+      coordinateOf: (t) => {
+        const x = this.chart.timeScale().timeToCoordinate(toChartTime(t));
+        return x === null ? null : x + this.plotLeftOffset();
+      },
+      axisHeight: () => this.chart.timeScale().height(),
+      lineColor: () => this.tokens.text2,
+      probe: (signal) => {
+        const view = this.view;
+        return view ? fetchLatest({ symbol: view.symbol, venue: view.venue, period: view.period }, signal) : Promise.reject(new ApiRequestError("internal", "열린 봉 열이 없습니다"));
+      },
+      replace: () => {
+        if (this.disposed || this.tickReplay !== null || this.feed.activeDate !== null || this.view === null) {
+          this.savedMode.replaceFailed();
+          return;
+        }
+        this.feed.reload();
+      },
+      onSource: (source) => {
+        this.legend.setClosed(source !== null);
+        deps.onSource?.(source);
+      },
+    });
     this.feed = new JumpableFeed(
-      deps.fetchPage ?? fetchBarsPage,
+      this.savedMode.observe(fetchLatest),
       deps.fetchJump ?? fetchJumpPage,
       {
         reset: (h) => this.onReset(h),
@@ -657,6 +691,7 @@ export class ChartController {
         this.initialRange.release();
         this.ready = null;
         this.legend.setNotice(null);
+        this.savedMode.reset();
         this.setBars([]);
         this.indicators.clear();
         this.onStatus({ kind: "loading" });
@@ -1059,6 +1094,7 @@ export class ChartController {
       this.lastJumpBadge = null;
       this.onJumpBadge?.(null);
     }
+    this.savedMode.dispose();
     this.fineBars.dispose();
     this.compare.dispose();
     this.indicators.dispose();
@@ -1092,6 +1128,7 @@ export class ChartController {
 
   private notifyViewport(): void {
     if (this.disposed) return;
+    this.savedMode?.layout();
     for (const listener of this.viewportListeners) listener();
   }
 
@@ -1204,6 +1241,7 @@ export class ChartController {
       return this.main.api.priceFormatter().format(price);
     },
     textColor: () => this.tokens.onData,
+    hidden: () => this.savedMode?.active ?? false,
   };
 
   private percentBase(): number | null {
@@ -1378,6 +1416,7 @@ export class ChartController {
     setMainData(this.main, bars);
     this.compare.realign(bars);
     this.exposeBarsToE2e();
+    this.savedMode?.sync();
     this.notifyViewport();
   }
 
@@ -1459,6 +1498,10 @@ export class ChartController {
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
     this.rawHistory = raw;
     if (this.tickReplay !== null) return;
+    if (this.savedMode.active) {
+      useOutageStore.getState().noteRecovery();
+      return;
+    }
     if (this.dayCutoffState.kind !== "live") {
       this.realtimeSeen = true;
       this.lastRealtimeAt = nowSeconds();
@@ -1852,6 +1895,7 @@ export class ChartController {
         if (notice) this.onNotice?.(notice);
       }
     }
+    const replacing = this.savedMode.consumeReplace() && this.ready !== null && pendingKeep === null && !fromExitingJump;
     const h = this.deriveHistory(raw);
     this.history = h;
     this.hoverIndex = null;
@@ -1859,12 +1903,19 @@ export class ChartController {
     this.realtimeSeen = false;
     if (this.realtimeLive) this.stalledAt = null;
     const bars = displayBars(h);
-    this.withDataGuard(() => {
+    const applyBars = (): void => {
       this.setBars(bars);
       this.indicators.reset(h);
       this.syncFinancials();
-      if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.fitInitialRange();
-    });
+    };
+    if (replacing && bars.length > 0) {
+      this.preserveTime(applyBars);
+    } else {
+      this.withDataGuard(() => {
+        applyBars();
+        if (bars.length > 0 && pendingKeep === null && !fromExitingJump) this.fitInitialRange();
+      });
+    }
     if (fromExitingJump) {
       this.ready = null;
       return;
@@ -2786,7 +2837,7 @@ export class ChartController {
     this.notifyViewport();
   }
 
-  private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd">>): void {
+  private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd" | "refreshError">>): void {
     if (!this.ready) return;
     this.ready = { ...this.ready, ...patch };
     this.onStatus(this.ready);
@@ -2802,10 +2853,16 @@ export class ChartController {
   }
 
   private onFailed(error: ApiRequestError, clearRaw = true): void {
+    const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
     if (this.tickReplay !== null) return;
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");
+      return;
+    }
+    if (this.savedMode.replaceFailed()) return;
+    if (clearRaw && !leavingJump && this.keepsShownBars(error)) {
+      this.keepShownBars(error);
       return;
     }
     this.dayCutoffState = LIVE_DAY_CUTOFF;
@@ -2820,6 +2877,26 @@ export class ChartController {
     this.renderBadge();
     this.renderLegend();
     this.onStatus({ kind: "error", error });
+  }
+
+  private keepsShownBars(error: ApiRequestError): boolean {
+    return this.pendingKeep === null && this.feed.activeDate === null && this.history !== null && this.bars.length > 0 && error.code !== "unknown_symbol";
+  }
+
+  private keepShownBars(error: ApiRequestError): void {
+    const latest = this.bars[this.bars.length - 1]!;
+    this.ready = {
+      kind: "ready",
+      latest,
+      prev: this.bars[this.bars.length - 2] ?? null,
+      isCurrent: false,
+      olderError: null,
+      olderLoading: false,
+      intradayEnd: this.ready?.intradayEnd ?? false,
+      refreshError: error,
+    };
+    this.onStatus(this.ready);
+    this.renderBadge();
   }
 
   private paneBounds(): PaneBounds[] {

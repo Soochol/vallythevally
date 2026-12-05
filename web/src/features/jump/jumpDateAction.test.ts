@@ -65,7 +65,7 @@ describe("jumpDateAction", () => {
 
     ctrl.jumpToDate.mockResolvedValueOnce("empty");
     await jumpCellToDate(CELL, "2024-11-05");
-    expect(toast).toHaveBeenLastCalledWith("2024-11-05 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다");
+    expect(toast).toHaveBeenLastCalledWith("2024-11-05 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다");
 
     ctrl.jumpToDate.mockResolvedValueOnce("failed");
     await jumpCellToDate(CELL, "2026-11-05");

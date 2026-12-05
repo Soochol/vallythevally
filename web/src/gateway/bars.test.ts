@@ -55,4 +55,16 @@ describe("내 키 봉 폴백", () => {
     const silent = new GatewayBars({ call: async () => Promise.reject(new GatewayUnanswered(true)) });
     await expect(silent.page({ symbol: "005930", venue: "krx", period: "D" })).rejects.toMatchObject({ code: "network" });
   });
+
+  test("게이트웨이 오류 코드는 원인별 사유와 문장으로 보존한다", async () => {
+    const failures = async (error: Record<string, unknown>) => {
+      const { bars } = harness([{ status: "err", error } as unknown as GatewayOutcome]);
+      return bars.page({ symbol: "005930", venue: "krx", period: "D" }).catch((x: unknown) => x);
+    };
+    expect(await failures({ code: "broker_unavailable", retryAtMs: 1_700_000_000_500, manualActionRequired: false })).toMatchObject({ code: "kiwoom_unavailable", reason: "upstream_maintenance", retryAt: 1_700_000_001 });
+    expect(await failures({ code: "not_connected", manualActionRequired: false })).toMatchObject({ reason: "not_connected", message: expect.stringContaining("연결되어 있지 않습니다") });
+    expect(await failures({ code: "token_invalid", manualActionRequired: false })).toMatchObject({ reason: "token_invalid", message: expect.stringContaining("만료") });
+    expect(await failures({ code: "auth_blocked", manualActionRequired: true })).toMatchObject({ reason: "auth_blocked", manualActionRequired: false, message: expect.stringContaining("차단") });
+    expect(await failures({ code: "unknown", manualActionRequired: false })).toMatchObject({ code: "kiwoom_unavailable", reason: null, message: "운영자 키로 봉을 받지 못했고 내 키로도 받지 못했습니다" });
+  });
 });

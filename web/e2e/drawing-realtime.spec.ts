@@ -86,7 +86,7 @@ test("drawings survive realtime updates, series replacement, resync and controll
   await expectDrawing();
 
   scenario.live.status({ realtime: "reconnecting", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await expect(page.getByRole("contentinfo")).toContainText("키움에 다시 연결하는 중");
+  await expect(page.getByRole("contentinfo")).toContainText("시세에 다시 연결하는 중");
   scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
   await expect(page.getByRole("contentinfo")).not.toContainText("다시 연결하는 중");
   await pushPrice(scenario, page, 204_000, "100004");

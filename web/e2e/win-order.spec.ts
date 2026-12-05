@@ -429,7 +429,7 @@ test("매수 가능 조회가 거절되면 칸이 -로 남고 거절 문장을 t
   const buyable = page.getByTestId("summary-buyable");
   await expect(buyable).toHaveAttribute("title", message);
   await expect(buyable.locator("b")).toHaveText("-");
-  await expect(page.getByText("키움 조회 멈춤")).toHaveCount(0);
+  await expect(page.getByText("시세 조회 멈춤")).toHaveCount(0);
 });
 
 test("결과 불명이면 새 주문 칸을 막고 조회로 확인하면 풀린다", async ({ page, scenario }) => {
