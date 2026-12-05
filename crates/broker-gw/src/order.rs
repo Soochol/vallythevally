@@ -130,6 +130,7 @@ enum Start {
     Fresh(tokio::sync::watch::Sender<Option<GatewayOutcome>>),
     Wait(tokio::sync::watch::Receiver<Option<GatewayOutcome>>),
     Done(GatewayOutcome),
+    Fenced(bool),
 }
 
 pub(crate) async fn place<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, order: &SignedOrder, cash_only: bool) -> Result<GatewayReply, GatewayError> {
@@ -169,10 +170,7 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
                 OrderState::Done(outcome) => Start::Done(outcome.clone()),
             },
             None if !switch_on => return Err(error(GatewayErrorCode::OrderSwitchOff)),
-            None if matches!(command, OrderCommand::Place { .. }) && book.fence(command.target()).is_some() => {
-                let manual = book.fence(command.target()).unwrap_or(false);
-                return Err(GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual });
-            }
+            None if matches!(command, OrderCommand::Place { .. }) && book.fence(command.target()).is_some() => Start::Fenced(book.fence(command.target()).unwrap_or(false)),
             None => Start::Fresh(book.begin(key.clone(), command.clone())),
         }
     };
@@ -181,6 +179,14 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         Start::Wait(mut waiting) => {
             let outcome = waiting.wait_for(Option::is_some).await.ok().and_then(|seen| seen.clone()).unwrap_or_else(unknown_outcome);
             return duplicated(call, audit, &key, &outcome).await;
+        }
+        Start::Fenced(manual) => {
+            if AnyAdapter::of(command.target().broker).guards_upstream()
+                && let Some(unavailable) = call.upstream_blocked()
+            {
+                return Err(unavailable);
+            }
+            return Err(GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual });
         }
         Start::Fresh(done) => done,
     };
