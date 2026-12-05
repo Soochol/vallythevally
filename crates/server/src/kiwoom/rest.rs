@@ -88,6 +88,10 @@ impl Jitter {
     }
 }
 
+pub(crate) fn spread_outage_wait(wait: Duration) -> Duration {
+    Jitter::random().spread(wait)
+}
+
 impl Default for Jitter {
     fn default() -> Jitter {
         Jitter::random()

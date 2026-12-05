@@ -11,7 +11,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::connect_async;
 
 use super::error::{Category, CodeKey, WsRejection, classify};
-use super::rest::{Access, KiwoomRest};
+use super::rest::{Access, KiwoomRest, spread_outage_wait};
 use super::vi::ViBackfill;
 pub use super::wire::{AccountEvent, AccountFill, AccountKind};
 use super::wire::{self, RealItem, RealType, Registrations, WsControl, WsFrame};
@@ -115,7 +115,7 @@ impl KiwoomStream {
         let access = rest.watch_access();
         let account = stream.account.clone();
         let account_wanted = account.wanted.subscribe();
-        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: restart_requests, auto_retries: AutoRetries::default() };
+        let session = Session { connector, rest, clock, timings, desired, access, events, account, account_wanted, account_registered: false, account_refused: None, registers_vi, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: restart_requests, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new() };
         tokio::spawn(session.run());
         (stream, rx)
     }
@@ -176,6 +176,8 @@ impl MarketStream for KiwoomStream {
 
 const EVENT_BUFFER: usize = 4096;
 const BACKOFF: [Duration; 5] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(10)];
+const OUTAGE_BACKOFF: [Duration; 3] = [Duration::from_secs(30), Duration::from_secs(60), Duration::from_secs(120)];
+const REPEATED_FAILURE_LOG_EVERY: Duration = Duration::from_secs(5 * 60);
 const DROP_WARN_EVERY: Duration = Duration::from_secs(60);
 const STABLE: Duration = Duration::from_secs(60);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(1);
@@ -200,6 +202,9 @@ pub(crate) struct Timings {
     pub silence: Duration,
     /// n번째 다시 연결 전에 쉬는 시간. 끝 값을 계속 쓴다.
     pub backoff: [Duration; 5],
+    pub outage_backoff: [Duration; 3],
+    pub spread: fn(Duration) -> Duration,
+    pub repeated_failure_log_every: Duration,
     pub live_resets_backoff_after: Duration,
     /// 키움 REG 유량은 공개 기록으로 약 초당 5회다(kiwoom-ws-errors.md).
     pub rate_limit_pause: Duration,
@@ -207,13 +212,76 @@ pub(crate) struct Timings {
 
 impl Default for Timings {
     fn default() -> Timings {
-        Timings { control: Duration::from_secs(5), control_cap: CONTROL_CAP, silence: Duration::from_secs(30), backoff: BACKOFF, live_resets_backoff_after: STABLE, rate_limit_pause: RATE_LIMIT_PAUSE, reg_spacing: REG_SPACING, halt_retry_after: HALT_RETRY_AFTER }
+        Timings {
+            control: Duration::from_secs(5),
+            control_cap: CONTROL_CAP,
+            silence: Duration::from_secs(30),
+            backoff: BACKOFF,
+            outage_backoff: OUTAGE_BACKOFF,
+            spread: spread_outage_wait,
+            repeated_failure_log_every: REPEATED_FAILURE_LOG_EVERY,
+            live_resets_backoff_after: STABLE,
+            rate_limit_pause: RATE_LIMIT_PAUSE,
+            reg_spacing: REG_SPACING,
+            halt_retry_after: HALT_RETRY_AFTER,
+        }
     }
 }
 
 impl Timings {
     fn backoff(&self, attempt: u32) -> Duration {
         self.backoff[(attempt as usize).min(self.backoff.len() - 1)]
+    }
+
+    fn outage_backoff(&self, attempt: u32) -> Duration {
+        (self.spread)(self.outage_backoff[(attempt as usize).min(self.outage_backoff.len() - 1)])
+    }
+}
+
+struct RepeatedFailures {
+    cause: Option<String>,
+    logged_at: Option<Instant>,
+    unlogged: u32,
+}
+
+impl RepeatedFailures {
+    fn new() -> RepeatedFailures {
+        RepeatedFailures { cause: None, logged_at: None, unlogged: 0 }
+    }
+
+    fn note(&mut self, cause: String, now: Instant, every: Duration) -> Option<u32> {
+        let same = self.cause.as_ref() == Some(&cause);
+        if same && self.logged_at.is_some_and(|at| now.saturating_duration_since(at) < every) {
+            self.unlogged += 1;
+            return None;
+        }
+        let unlogged = if same { std::mem::take(&mut self.unlogged) } else { 0 };
+        self.unlogged = 0;
+        self.cause = Some(cause);
+        self.logged_at = Some(now);
+        Some(unlogged)
+    }
+
+    fn quiet(&self) -> bool {
+        self.unlogged > 0
+    }
+
+    fn clear(&mut self) -> u32 {
+        std::mem::replace(self, RepeatedFailures::new()).unlogged
+    }
+}
+
+fn gateway_status(e: &WsError) -> Option<u16> {
+    match e {
+        WsError::Http(response) => Some(response.status().as_u16()).filter(|status| (502..=504).contains(status)),
+        _ => None,
+    }
+}
+
+fn failure_cause(e: &WsError) -> String {
+    match e {
+        WsError::Http(response) => format!("HTTP {}", response.status().as_u16()),
+        other => other.to_string(),
     }
 }
 
@@ -423,6 +491,8 @@ struct Session {
     dropped: Dropped,
     restart: watch::Receiver<u64>,
     auto_retries: AutoRetries,
+    handshake_down: bool,
+    connect_failures: RepeatedFailures,
 }
 
 trait SessionSocket: Sink<Message, Error = WsError> + Stream<Item = Result<Message, WsError>> + Unpin + Send {}
@@ -526,8 +596,14 @@ impl Session {
             };
             match &state {
                 SessionState::Disconnected { retry_at, attempt } => {
-                    tracing::info!(from, to = "Disconnected", attempt, after_ms = retry_at.saturating_duration_since(Instant::now()).as_millis() as u64, "키움 WebSocket 상태")
+                    let after_ms = retry_at.saturating_duration_since(Instant::now()).as_millis() as u64;
+                    if self.connect_failures.quiet() {
+                        tracing::debug!(from, to = "Disconnected", attempt, after_ms, "키움 WebSocket 상태");
+                    } else {
+                        tracing::info!(from, to = "Disconnected", attempt, after_ms, "키움 WebSocket 상태");
+                    }
                 }
+                next if self.connect_failures.quiet() => tracing::debug!(from, to = next.name(), "키움 WebSocket 상태"),
                 next => tracing::info!(from, to = next.name(), "키움 WebSocket 상태"),
             }
         }
@@ -548,8 +624,23 @@ impl Session {
         Some(true)
     }
 
+    fn upstream_down(&self) -> bool {
+        self.handshake_down || self.rest.upstream_down_since().is_some()
+    }
+
     fn retry_later(&self, attempt: u32) -> SessionState {
-        SessionState::Disconnected { retry_at: Instant::now() + self.timings.backoff(attempt), attempt: attempt + 1 }
+        let wait = if self.upstream_down() { self.timings.outage_backoff(attempt) } else { self.timings.backoff(attempt) };
+        SessionState::Disconnected { retry_at: Instant::now() + wait, attempt: attempt + 1 }
+    }
+
+    fn connect_failed(&mut self, cause: String, error: &dyn std::fmt::Display) {
+        let Some(unlogged) = self.connect_failures.note(cause, Instant::now(), self.timings.repeated_failure_log_every) else { return };
+        let upstream_down = self.upstream_down();
+        if unlogged == 0 {
+            tracing::warn!(%error, upstream_down, "키움 WebSocket에 연결하지 못했습니다");
+        } else {
+            tracing::warn!(%error, upstream_down, unlogged, "키움 WebSocket에 같은 이유로 계속 연결하지 못합니다. 지난 로그 뒤 실패를 한 줄로 묶었습니다");
+        }
     }
 
     fn next_after_close(&mut self, end: End, attempt: u32) -> SessionState {
@@ -609,13 +700,18 @@ impl Session {
             _ = self.access.wait_for(|access| *access != Access::Open) => return SessionState::Disconnected { retry_at: Instant::now(), attempt },
         };
         match connected {
-            Ok(Ok(ws)) => SessionState::LoggingIn { conn: Conn::new(ws, self.timings.silence), attempt },
+            Ok(Ok(ws)) => {
+                self.handshake_down = false;
+                SessionState::LoggingIn { conn: Conn::new(ws, self.timings.silence), attempt }
+            }
             Ok(Err(e)) => {
-                tracing::warn!(error = %e, "키움 WebSocket에 연결하지 못했습니다");
+                self.handshake_down = gateway_status(&e).is_some();
+                self.connect_failed(failure_cause(&e), &e);
                 self.retry_later(attempt)
             }
             Err(_) => {
-                tracing::warn!(timeout_ms = self.timings.control.as_millis() as u64, "키움 WebSocket 연결이 시간 안에 끝나지 않았습니다");
+                let waited = format!("{}ms 안에 연결이 끝나지 않았습니다", self.timings.control.as_millis());
+                self.connect_failed("timeout".to_owned(), &waited);
                 self.retry_later(attempt)
             }
         }
@@ -686,6 +782,10 @@ impl Session {
         }
         let since = self.clock.now();
         self.budget = TokenBudget::Fresh;
+        let unlogged = self.connect_failures.clear();
+        if unlogged > 0 {
+            tracing::info!(unlogged, "키움 WebSocket에 다시 연결했습니다. 로그로 묶었던 연결 실패가 있었습니다");
+        }
         self.events.send(StreamEvent::Live { since }).await.ok()?;
         Some(SessionState::Live { conn, since, accepted, attempt })
     }
@@ -1021,7 +1121,19 @@ pub(crate) mod tests {
     }
 
     fn fast() -> Timings {
-        Timings { control: Duration::from_millis(500), control_cap: Duration::from_secs(2), silence: Duration::from_secs(30), backoff: [Duration::from_millis(50); 5], live_resets_backoff_after: Duration::from_secs(60), rate_limit_pause: Duration::from_millis(300), reg_spacing: Duration::ZERO, halt_retry_after: HALT_RETRY_AFTER }
+        Timings {
+            control: Duration::from_millis(500),
+            control_cap: Duration::from_secs(2),
+            silence: Duration::from_secs(30),
+            backoff: [Duration::from_millis(50); 5],
+            outage_backoff: OUTAGE_BACKOFF,
+            spread: |wait| wait,
+            repeated_failure_log_every: REPEATED_FAILURE_LOG_EVERY,
+            live_resets_backoff_after: Duration::from_secs(60),
+            rate_limit_pause: Duration::from_millis(300),
+            reg_spacing: Duration::ZERO,
+            halt_retry_after: HALT_RETRY_AFTER,
+        }
     }
 
     fn clock() -> Clock {
@@ -1125,6 +1237,7 @@ pub(crate) mod tests {
         OkThenFlood,
         AfterLate { late: u32, own: u32 },
         Refuse,
+        Gateway(u16),
         TicksThenOk { ticks: u32, every: Duration },
         FloodThenOk { ticks: usize },
     }
@@ -1215,8 +1328,13 @@ pub(crate) mod tests {
             Box::pin(async move {
                 let (incoming_tx, incoming) = unbounded();
                 self.frames.lock().unwrap().push(incoming_tx.clone());
-                if matches!((self.script)(conn, "CONNECT", 1), Reply::Refuse) {
-                    return Err(WsError::ConnectionClosed);
+                match (self.script)(conn, "CONNECT", 1) {
+                    Reply::Refuse => return Err(WsError::ConnectionClosed),
+                    Reply::Gateway(status) => {
+                        let response = tokio_tungstenite::tungstenite::http::Response::builder().status(status).body(None).unwrap();
+                        return Err(WsError::Http(Box::new(response)));
+                    }
+                    _ => {}
                 }
                 let (outgoing, mut outgoing_rx) = unbounded();
                 let (script, seen) = (self.script.clone(), self.seen.clone());
@@ -1627,6 +1745,39 @@ pub(crate) mod tests {
         assert_eq!(regs.len(), 2);
         assert_eq!(regs[1] - regs[0], fast().rate_limit_pause);
         assert_eq!(peer.logins(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_gateway_error_on_the_handshake_for_forty_minutes_backs_off_to_two_minutes_and_logs_a_line_every_five() {
+        let down = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let gateway = down.clone();
+        let peer = Peer::new(move |_, trnm, _| if trnm == "CONNECT" && gateway.load(Ordering::SeqCst) { Reply::Gateway(502) } else { Reply::Ok });
+        start_capturing_logs_of_this_thread();
+        let (_stream, mut events, _) = peer.start(fast(), &[samsung()]);
+        tokio::time::sleep(Duration::from_secs(40 * 60)).await;
+        let attempts = peer.attempts.load(Ordering::SeqCst);
+        let logs = logs_captured_on_this_thread();
+        let warns = logs.lines().filter(|line| line.contains("WARN")).count();
+        assert_eq!(attempts, 22, "0초, 30초 뒤, 1분 뒤, 그 뒤로 2분마다\n{logs}");
+        assert!(attempts <= 25 && warns <= 9, "시도 {attempts}번, WARN {warns}줄\n{logs}");
+        assert_eq!(logs.lines().filter(|line| line.contains("INFO") && line.contains("키움 WebSocket 상태")).count(), 1 + 2 * warns, "첫 시도와 로그를 남긴 실패의 상태 줄만 INFO로 남긴다\n{logs}");
+        assert!(logs.contains("unlogged="), "{logs}");
+
+        down.store(false, Ordering::SeqCst);
+        let waited_from = Instant::now();
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        assert!(waited_from.elapsed() <= OUTAGE_BACKOFF[2]);
+        assert!(logs_captured_on_this_thread().contains("키움 WebSocket에 다시 연결했습니다"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_connection_keeps_the_short_backoff() {
+        let peer = Peer::new(|conn, trnm, _| if trnm == "CONNECT" && conn < 3 { Reply::Refuse } else { Reply::Ok });
+        let timings = Timings { backoff: [Duration::from_millis(100), Duration::from_millis(300), Duration::from_millis(700), Duration::from_millis(700), Duration::from_millis(700)], ..fast() };
+        let started = Instant::now();
+        let (_stream, mut events, _) = peer.start(timings, &[samsung()]);
+        assert!(matches!(next(&mut events).await, StreamEvent::Live { .. }));
+        assert_eq!(started.elapsed(), Duration::from_millis(100 + 300 + 700), "상류 장애가 아닌 연결 실패는 기존 간격을 쓴다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -2044,7 +2195,7 @@ pub(crate) mod tests {
         let clock = clock();
         let (rest, _) = rest(&clock);
         let access = rest.watch_access();
-        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: Restart::new().1, auto_retries: AutoRetries::default() };
+        let session = Session { connector: Box::new(peer.clone()), rest, clock, timings: Timings { reg_spacing: Duration::ZERO, ..Timings::default() }, desired, access, events: events_tx, account: stream.account_feed(), account_wanted: stream.account_feed().wanted.subscribe(), account_registered: false, account_refused: None, registers_vi: false, budget: TokenBudget::Fresh, rebuild: ControlBudget::Fresh, dropped: Dropped::default(), restart: Restart::new().1, auto_retries: AutoRetries::default(), handshake_down: false, connect_failures: RepeatedFailures::new() };
         let sender = session.events.clone();
         stream.set_desired(trades_only([samsung()].into()));
         tokio::spawn(session.run());
