@@ -326,6 +326,14 @@ impl Drop for Waiting<'_> {
     }
 }
 
+pub(crate) struct QueuedSweep(Arc<BacktestService>);
+
+impl Drop for QueuedSweep {
+    fn drop(&mut self) {
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl Default for BacktestService {
     fn default() -> Self {
         BacktestService::new(CONCURRENT_RUNS, TIME_LIMIT)
@@ -368,11 +376,11 @@ impl BacktestService {
         self.waiting.load(Ordering::SeqCst)
     }
 
-    pub(crate) fn refuse_if_queue_full(&self, label: &str) -> Result<(), ApiFailure> {
-        if self.permits.available_permits() == 0 && self.waiting_count() >= self.max_waiting {
-            return Err(ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)));
-        }
-        Ok(())
+    pub(crate) fn queue_sweep(self: &Arc<Self>, label: &str) -> Result<QueuedSweep, ApiFailure> {
+        self.waiting
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| (waiting < self.max_waiting + self.permits.available_permits()).then_some(waiting + 1))
+            .map_err(|_| ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)))?;
+        Ok(QueuedSweep(self.clone()))
     }
 
     async fn permit(&self, label: &'static str) -> Result<tokio::sync::SemaphorePermit<'_>, ApiFailure> {
@@ -386,12 +394,15 @@ impl BacktestService {
         self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{label} 실행 자리를 얻지 못했습니다")))
     }
 
-    pub(crate) async fn permit_counted(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+    pub(crate) async fn permit_counted(&self, queued: Option<QueuedSweep>) -> Option<tokio::sync::SemaphorePermit<'_>> {
         if let Ok(permit) = self.permits.try_acquire() {
             return Some(permit);
         }
-        self.waiting.fetch_add(1, Ordering::SeqCst);
-        let _waiting = Waiting(&self.waiting);
+        let _own = queued.is_none().then(|| {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            Waiting(&self.waiting)
+        });
+        let _queued = queued;
         self.permits.acquire().await.ok()
     }
 

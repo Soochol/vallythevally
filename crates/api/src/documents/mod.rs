@@ -1,6 +1,6 @@
 mod decide;
 
-pub use decide::{Decision, DocumentRow, Mutation, decide};
+pub use decide::{Decision, DocumentRow, Mutation, decide, recreated_above};
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;

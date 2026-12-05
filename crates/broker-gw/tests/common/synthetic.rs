@@ -31,6 +31,7 @@ pub struct SyntheticKiwoom {
     pub queued: Mutex<HashMap<String, VecDeque<Reply>>>,
     pub lost: Mutex<HashMap<String, usize>>,
     pub hang: Mutex<std::collections::HashSet<String>>,
+    pub delays: Mutex<HashMap<String, VecDeque<std::time::Duration>>>,
 }
 
 pub fn ok(body: serde_json::Value) -> String {
@@ -43,6 +44,10 @@ pub fn ok(body: serde_json::Value) -> String {
 impl SyntheticKiwoom {
     pub fn queue(&self, api: &str, reply: Reply) {
         self.queued.lock().unwrap().entry(api.to_owned()).or_default().push_back(reply);
+    }
+
+    pub fn delay_next(&self, api: &str, by: std::time::Duration) {
+        self.delays.lock().unwrap().entry(api.to_owned()).or_default().push_back(by);
     }
 
     pub fn sent(&self, api: &str) -> Vec<KiwoomSent> {
@@ -76,7 +81,13 @@ impl KiwoomTransport for SyntheticKiwoom {
             return Box::pin(std::future::pending());
         }
         let (status, next_key, body) = self.queued.lock().unwrap().get_mut(&api).and_then(VecDeque::pop_front).unwrap_or_else(|| Self::default_reply(&api));
-        Box::pin(async move { Ok(KiwoomResponse { status, next_key, body }) })
+        let delay = self.delays.lock().unwrap().get_mut(&api).and_then(VecDeque::pop_front);
+        Box::pin(async move {
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            Ok(KiwoomResponse { status, next_key, body })
+        })
     }
 }
 

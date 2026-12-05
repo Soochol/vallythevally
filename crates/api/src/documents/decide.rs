@@ -60,6 +60,11 @@ fn checked_body(kind: DocumentKind, body: Value) -> Result<(Value, usize), &'sta
     Ok((body, size))
 }
 
+pub fn recreated_above(mut row: DocumentRow, purged_through_seq: i64) -> DocumentRow {
+    row.version = row.version.max(purged_through_seq.saturating_add(1));
+    row
+}
+
 fn live(current: Option<&DocumentRow>) -> Option<&DocumentRow> {
     current.filter(|row| !row.deleted)
 }
@@ -127,6 +132,14 @@ mod tests {
         assert_eq!((written.version, written.deleted), (4, false));
         let Decision::Write(created) = decide(DocumentKind::Settings, None, Mutation::Put { read_version: 0, body: json!({}) }) else { panic!() };
         assert_eq!(created.version, 1);
+    }
+
+    #[test]
+    fn a_recreated_document_starts_above_the_reclaimed_watermark() {
+        let fresh = row(1, Some(json!({})));
+        assert_eq!(recreated_above(fresh.clone(), 0).version, 1);
+        assert_eq!(recreated_above(fresh.clone(), 7).version, 8);
+        assert_eq!(recreated_above(row(9, Some(json!({}))), 3).version, 9);
     }
 
     #[test]
