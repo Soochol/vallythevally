@@ -459,6 +459,14 @@ impl Screener {
         self.with_store(move |store| store.bars_from(code, from)).await
     }
 
+    pub async fn day_bars_between(&self, code: domain::StockCode, from: KstDate, to: KstDate) -> Result<Vec<store::DayBar>, StoreError> {
+        self.with_store(move |store| store.bars_between(code, from, to)).await
+    }
+
+    pub async fn last_day_bar(&self, code: domain::StockCode) -> Result<Option<KstDate>, StoreError> {
+        self.with_store(move |store| store.last_bar_day(code)).await
+    }
+
     pub async fn daily_codes(&self) -> Result<Vec<domain::StockCode>, StoreError> {
         self.with_store(Store::daily_codes).await
     }
