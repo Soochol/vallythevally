@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BarsPage } from "../../api/generated/BarsPage";
-import { originOf, probeDelaySeconds, savedBadgeText, savedDetailLines, savedInfoOf, signalDelaySeconds, stalestOrigin, withoutCurrent } from "./savedSource";
+import { probeDelaySeconds, signalDelaySeconds } from "../../lib/backoff";
+import { originOf, savedBadgeText, savedDetailLines, savedInfoOf, stalestOrigin, withoutCurrent } from "./savedSource";
 
 const page = (extra: Record<string, unknown> = {}): BarsPage => ({ bars: [], current: null, nextBefore: null, ...extra }) as unknown as BarsPage;
 

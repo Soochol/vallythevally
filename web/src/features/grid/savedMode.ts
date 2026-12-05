@@ -6,7 +6,8 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FetchPage } from "../../chart/barFeed";
 import { useOutageStore } from "../status/outageStore";
 import { serverSecondsNow } from "../status/upstreamOutage";
-import { type ChartSource, originOf, probeDelaySeconds, type SavedInfo, savedInfoOf, signalDelaySeconds, stalestOrigin, withoutCurrent } from "./savedSource";
+import { probeDelaySeconds, signalDelaySeconds } from "../../lib/backoff";
+import { type ChartSource, originOf, type SavedInfo, savedInfoOf, stalestOrigin, withoutCurrent } from "./savedSource";
 
 export const CLOSE_LINE_TITLE = "종가";
 export const EDGE_LABEL = "이전은 복구 뒤";

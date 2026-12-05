@@ -6,7 +6,7 @@ import type { WatchMicroRow } from "../api/generated/WatchMicroRow";
 import { ApiRequestError } from "../api/http";
 import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
-import { retryDelayMs } from "../public-mode/backoff";
+import { retryDelayMs } from "../lib/backoff";
 import { watchMicroChunk } from "../public-mode/sharedLimits";
 import { serverNow, useServerClock } from "./serverClock";
 
@@ -174,8 +174,9 @@ export class WatchMicroBook {
         return;
       }
       this.failures += 1;
-      const delayMs = retryDelayMs(this.failures, error, this.nowMs(), this.random);
-      this.heldUntilMs = error instanceof ApiRequestError && error.retryAt !== null ? this.nowMs() + delayMs : 0;
+      const retryAt = error instanceof ApiRequestError ? error.retryAt : null;
+      const delayMs = retryDelayMs(this.failures, retryAt, this.nowMs(), this.random);
+      this.heldUntilMs = retryAt !== null ? this.nowMs() + delayMs : 0;
       this.pollAfter(delayMs);
     }
   }

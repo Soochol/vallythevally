@@ -16,7 +16,7 @@ import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { BACKOFF_STEPS_MS, retryDelayMs } from "./backoff";
+import { BACKOFF_STEPS_MS, retryDelayMs } from "../lib/backoff";
 import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 
 export const PUBLIC_MINUTE_BAR_POLL_MS = 5_000;
@@ -129,8 +129,9 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
         shared.down = true;
         for (const member of [...shared.members]) member.link?.(false, nowSeconds(deps));
       }
-      delayMs = retryDelayMs(failures, error, deps.nowMs(), random);
-      remember({ failures, untilMs: deps.nowMs() + delayMs, serverHeld: error instanceof ApiRequestError && error.retryAt !== null });
+      const retryAt = error instanceof ApiRequestError ? error.retryAt : null;
+      delayMs = retryDelayMs(failures, retryAt, deps.nowMs(), random);
+      remember({ failures, untilMs: deps.nowMs() + delayMs, serverHeld: retryAt !== null });
     }
     abort = null;
     schedule(delayMs);
