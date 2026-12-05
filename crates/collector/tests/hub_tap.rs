@@ -87,8 +87,11 @@ async fn without_a_client_a_hundred_thousand_frames_are_all_dropped_idle_and_not
         }
     }
     feed.on_link(BASE_MS, true);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
     assert_eq!(feed.hub_queued(), Some(0));
-    assert_eq!(stats.snapshot(), HubTapLine { connected: false, sent: 0, dropped: 0, dropped_idle: 100_001 });
+    assert_eq!(stats.snapshot(), HubTapLine { connected: false, sent: 0, dropped: 0, dropped_idle: 100_000 });
     drop(feed);
     worker.finish().await;
 }
@@ -122,6 +125,45 @@ async fn a_connected_client_receives_every_record_in_order_with_the_original_byt
         assert_eq!(records[2 + number].payload, frames[number].as_str().as_bytes());
     }
     assert_eq!(stats.snapshot(), HubTapLine { connected: true, sent: 302, dropped: 0, dropped_idle: 0 });
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_connects_late_first_gets_the_current_link_state() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    feed.on_link(BASE_MS + 10, true);
+    feed.offer_frame(BASE_MS + 11, &frame(1));
+    feed.on_link(BASE_MS + 20, false);
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    let mut first = connected_client(dir.path(), &stats).await;
+    let marker = frame(2);
+    feed.offer_frame(BASE_MS + 30, &marker);
+    let records = read_records(&mut first, 2).await;
+    assert_eq!(records[0], DecodedRecord { recv_ms: BASE_MS + 20, kind: RecordKind::LinkDown, payload: Vec::new() });
+    assert_eq!(records[1], DecodedRecord { recv_ms: BASE_MS + 30, kind: RecordKind::Frame, payload: marker.as_str().as_bytes().to_vec() });
+
+    feed.on_link(BASE_MS + 40, true);
+    tokio::time::sleep(Duration::from_millis(3)).await;
+    let mut second = UnixStream::connect(socket_path(dir.path(), &key())).await.unwrap();
+    let records = read_records(&mut second, 1).await;
+    assert_eq!(records[0], DecodedRecord { recv_ms: BASE_MS + 40, kind: RecordKind::LinkUp, payload: Vec::new() });
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_that_connects_before_any_link_event_gets_no_link_record() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    let mut client = connected_client(dir.path(), &stats).await;
+    let marker = frame(3);
+    feed.offer_frame(BASE_MS, &marker);
+    let records = read_records(&mut client, 1).await;
+    assert_eq!(records[0].kind, RecordKind::Frame);
     drop(feed);
     worker.finish().await;
 }
@@ -264,12 +306,33 @@ async fn a_stale_socket_file_is_replaced_and_an_unusable_folder_leaves_collectio
     worker.finish().await;
 }
 
-async fn probe_run(frames: &[(i64, Utf8Bytes)], mode: Mode) -> (f64, f64) {
+fn process_cpu_ms() -> f64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<&str> = stat[stat.rfind(')').unwrap() + 2..].split_whitespace().collect();
+    let ticks: f64 = fields[11].parse::<f64>().unwrap() + fields[12].parse::<f64>().unwrap();
+    ticks * 10.0
+}
+
+fn thread_cpu_ms() -> f64 {
+    let schedstat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    schedstat.split_whitespace().next().unwrap().parse::<f64>().unwrap() / 1_000_000.0
+}
+
+struct Probe {
+    offer_wall_ms: f64,
+    offer_cpu_ms: f64,
+    total_wall_ms: f64,
+    process_cpu_ms: f64,
+}
+
+async fn probe_run(frames: &[(i64, Utf8Bytes)], mode: Mode) -> Probe {
     const CHUNK_SIZE: usize = 10_000;
     let dir = tempdir().unwrap();
     let hub_dir = tempdir().unwrap();
     let mut offering_ms = 0.0;
+    let mut offer_cpu_ms = 0.0;
     let mut total_ms = 0.0;
+    let cpu_started = process_cpu_ms();
     for chunk in frames.chunks(CHUNK_SIZE) {
         let mut config = LiveTapConfig::for_shared_dir(dir.path().to_path_buf(), &key());
         if mode != Mode::Off {
@@ -288,9 +351,11 @@ async fn probe_run(frames: &[(i64, Utf8Bytes)], mode: Mode) -> (f64, f64) {
             None
         };
         let started = Instant::now();
+        let thread_started = thread_cpu_ms();
         for (recv_ms, text) in chunk {
             feed.offer_frame(*recv_ms, text);
         }
+        offer_cpu_ms += thread_cpu_ms() - thread_started;
         offering_ms += started.elapsed().as_secs_f64() * 1000.0;
         drop(feed);
         worker.finish().await;
@@ -299,7 +364,7 @@ async fn probe_run(frames: &[(i64, Utf8Bytes)], mode: Mode) -> (f64, f64) {
             let _ = reader.await;
         }
     }
-    (offering_ms, total_ms)
+    Probe { offer_wall_ms: offering_ms, offer_cpu_ms, total_wall_ms: total_ms, process_cpu_ms: process_cpu_ms() - cpu_started }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -309,40 +374,47 @@ enum Mode {
     Connected,
 }
 
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(|a, b| a.total_cmp(b));
-    values[values.len() / 2]
+type Pick = fn(&Probe) -> f64;
+
+fn lowest(values: &[f64]) -> f64 {
+    values.iter().copied().fold(f64::INFINITY, f64::min)
 }
 
 #[ignore]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hub_tap_perf_probe_50k_frames_with_the_tap_off_idle_and_connected() {
     const TOTAL_FRAMES: usize = 50_000;
-    const TRIALS: usize = 5;
+    const TRIALS: usize = 7;
 
     let frames: Vec<(i64, Utf8Bytes)> = (0..TOTAL_FRAMES).map(|number| (BASE_MS + number as i64 * 10, frame(number))).collect();
-    for mode in [Mode::Off, Mode::NoClient, Mode::Connected] {
+    let modes = [Mode::Off, Mode::NoClient, Mode::Connected];
+    for mode in modes {
         let _ = probe_run(&frames, mode).await;
     }
-    let mut results: Vec<(Mode, Vec<f64>, Vec<f64>)> = [Mode::Off, Mode::NoClient, Mode::Connected].map(|mode| (mode, Vec::new(), Vec::new())).into();
+    let mut runs: Vec<Vec<Probe>> = modes.iter().map(|_| Vec::new()).collect();
     for _ in 0..TRIALS {
-        for (mode, offering, total) in &mut results {
-            let (offered_ms, finished_ms) = probe_run(&frames, *mode).await;
-            offering.push(offered_ms);
-            total.push(finished_ms);
+        for (mode, results) in modes.iter().zip(&mut runs) {
+            results.push(probe_run(&frames, *mode).await);
         }
     }
-    let base_offer = median(results[0].1.clone());
-    let base_total = median(results[0].2.clone());
-    for (mode, offering, total) in &results {
-        let (offer_median, total_median) = (median(offering.clone()), median(total.clone()));
-        println!(
-            "hub_perf_probe: mode={mode:?} frames={TOTAL_FRAMES} trials={TRIALS} offer_ms={offer_median:.1} total_ms={total_median:.1} offer_delta_pct={:.2} total_delta_pct={:.2} total_fps={:.0}",
-            (offer_median - base_offer) / base_offer * 100.0,
-            (total_median - base_total) / base_total * 100.0,
-            TOTAL_FRAMES as f64 / (total_median / 1000.0),
-        );
+    let best = |results: &[Probe], pick: Pick| lowest(&results.iter().map(pick).collect::<Vec<_>>());
+    let columns: [(&str, Pick); 4] = [
+        ("offer_wall_ms", |run| run.offer_wall_ms),
+        ("offer_cpu_ms", |run| run.offer_cpu_ms),
+        ("total_wall_ms", |run| run.total_wall_ms),
+        ("process_cpu_ms", |run| run.process_cpu_ms),
+    ];
+    for (mode, results) in modes.iter().zip(&runs) {
+        let mut line = format!("hub_perf_probe: mode={mode:?} frames={TOTAL_FRAMES} trials={TRIALS} (최솟값)");
+        for (name, pick) in columns {
+            let (value, base) = (best(results, pick), best(&runs[0], pick));
+            line.push_str(&format!(" {name}={value:.1}({:+.1}%)", (value - base) / base * 100.0));
+        }
+        println!("{line}");
     }
-    let idle_total = median(results[1].2.clone());
-    assert!((idle_total - base_total) / base_total * 100.0 <= 10.0, "탭 켬·연결 없음이 탭 끔보다 10%를 넘게 느리다");
+    for (mode, results) in modes.iter().zip(&runs).skip(1) {
+        let (value, base) = (best(results, |run| run.total_wall_ms), best(&runs[0], |run| run.total_wall_ms));
+        let change = (value - base) / base * 100.0;
+        assert!(change <= 10.0, "{mode:?}이 탭 끔보다 총 시간이 10%를 넘게 느리다: {change:.2}%");
+    }
 }

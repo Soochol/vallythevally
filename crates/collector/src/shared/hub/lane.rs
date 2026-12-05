@@ -10,7 +10,8 @@ use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep_until};
+use tokio::sync::mpsc::error::TryRecvError;
+use tokio::time::{Instant, Interval, sleep_until};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use super::socket::{FOLDER_MODE, MAX_BATCH_BYTES, RecordKind, SOCKET_MODE, encode_record, socket_path};
@@ -65,9 +66,7 @@ impl HubFeed {
     }
 
     pub fn link(&self, recv_ms: i64, live: bool) {
-        if self.admit() {
-            self.enqueue(HubInput::Link { recv_ms, live });
-        }
+        self.enqueue(HubInput::Link { recv_ms, live });
     }
 
     pub fn queued(&self) -> usize {
@@ -137,7 +136,6 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
 struct Batch {
     bytes: Vec<u8>,
     records: u64,
-    started: Option<Instant>,
 }
 
 impl Batch {
@@ -148,7 +146,6 @@ impl Batch {
             HubInput::Link { recv_ms, live: false } => encode_record(&mut self.bytes, *recv_ms, RecordKind::LinkDown, &[]),
         }
         self.records += 1;
-        self.started.get_or_insert_with(Instant::now);
     }
 
     fn is_full(&self) -> bool {
@@ -158,7 +155,6 @@ impl Batch {
     fn clear(&mut self) {
         self.bytes.clear();
         self.records = 0;
-        self.started = None;
     }
 }
 
@@ -256,6 +252,8 @@ impl Link {
 
 struct Lane {
     link: Option<Link>,
+    poll: Option<Interval>,
+    last_link: Option<(i64, bool)>,
     batch: Batch,
     stats: Arc<HubStats>,
     events: Events,
@@ -265,12 +263,18 @@ impl Lane {
     fn connect(&mut self, stream: UnixStream) {
         self.close_link();
         self.link = Some(Link::new(stream));
+        self.poll = Some(delayed_interval(BATCH_WINDOW));
         self.stats.connected.store(true, Ordering::Relaxed);
+        if let Some((recv_ms, live)) = self.last_link {
+            self.batch.add(&HubInput::Link { recv_ms, live });
+            self.flush();
+        }
         self.report();
     }
 
     fn close_link(&mut self) {
         let was_connected = self.link.take().is_some();
+        self.poll = None;
         self.stats.dropped.fetch_add(self.batch.records, Ordering::Relaxed);
         self.batch.clear();
         if was_connected {
@@ -284,11 +288,35 @@ impl Lane {
     }
 
     fn receive(&mut self, input: &HubInput) {
+        if let HubInput::Link { recv_ms, live } = input {
+            self.last_link = Some((*recv_ms, *live));
+        }
         if self.link.is_none() {
-            self.stats.dropped_idle.fetch_add(1, Ordering::Relaxed);
+            if matches!(input, HubInput::Frame { .. }) {
+                self.stats.dropped_idle.fetch_add(1, Ordering::Relaxed);
+            }
             return;
         }
         self.batch.add(input);
+    }
+
+    fn drain(&mut self, frames: &mut mpsc::Receiver<HubInput>) -> bool {
+        loop {
+            while !self.batch.is_full() {
+                match frames.try_recv() {
+                    Ok(input) => self.receive(&input),
+                    Err(TryRecvError::Empty) => {
+                        self.flush();
+                        return false;
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        self.flush();
+                        return true;
+                    }
+                }
+            }
+            self.flush();
+        }
     }
 
     fn flush(&mut self) {
@@ -342,6 +370,19 @@ async fn readable(link: &Option<Link>) -> io::Result<()> {
     }
 }
 
+async fn polled(poll: &mut Option<Interval>) {
+    match poll {
+        Some(poll) => {
+            poll.tick().await;
+        }
+        None => pending().await,
+    }
+}
+
+async fn queued(frames: &mut mpsc::Receiver<HubInput>, waiting: bool) -> Option<HubInput> {
+    if waiting { frames.recv().await } else { pending().await }
+}
+
 async fn until(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => sleep_until(deadline).await,
@@ -350,32 +391,25 @@ async fn until(deadline: Option<Instant>) {
 }
 
 async fn run(mut frames: mpsc::Receiver<HubInput>, listener: UnixListener, path: PathBuf, stats: Arc<HubStats>, events: Events) {
-    let mut lane = Lane { link: None, batch: Batch::default(), stats, events };
+    let mut lane = Lane { link: None, poll: None, last_link: None, batch: Batch::default(), stats, events };
     let mut report = delayed_interval(REPORT_EVERY);
     loop {
-        let flush_at = lane.batch.started.map(|started| started + BATCH_WINDOW);
         let stall_at = lane.link.as_ref().and_then(|link| link.blocked_since).map(|since| since + STALL_LIMIT);
+        let waiting_for_input = lane.link.is_none();
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => lane.connect(stream),
                 Err(error) => tracing::warn!(%error, "허브 탭 연결을 받지 못했습니다"),
             },
-            received = frames.recv() => match received {
-                Some(input) => {
-                    lane.receive(&input);
-                    while !lane.batch.is_full() {
-                        match frames.try_recv() {
-                            Ok(more) => lane.receive(&more),
-                            Err(_) => break,
-                        }
-                    }
-                    if lane.batch.is_full() {
-                        lane.flush();
-                    }
-                }
+            received = queued(&mut frames, waiting_for_input) => match received {
+                Some(input) => lane.receive(&input),
                 None => break,
             },
-            () = until(flush_at) => lane.flush(),
+            () = polled(&mut lane.poll) => {
+                if lane.drain(&mut frames) {
+                    break;
+                }
+            }
             () = until(stall_at) => {
                 tracing::warn!("허브 탭 연결이 1초 넘게 막혀 끊습니다");
                 lane.close_link();
