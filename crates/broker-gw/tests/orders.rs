@@ -494,3 +494,19 @@ async fn a_maintenance_page_on_the_account_lookup_before_the_first_send_does_not
     assert!(matches!(retry, GatewayReply::OrderAccepted { duplicate: false, .. }));
     assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_account_lookup_that_cannot_be_read_before_the_first_send_does_not_pin_the_idempotency_key() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("ka00001", (200, None, ok(serde_json::json!({}))));
+    let first = desk.call(&ctx, GatewayCall::Order { order: device.order("unreadable-order-01", buy(1), desk.now()), cash_only: false }).await.unwrap_err();
+    assert_eq!((first.code, first.retry_at_ms, first.manual_action_required), (GatewayErrorCode::BrokerUnavailable, None, false));
+    assert!(desk.kiwoom.sent("kt10000").is_empty());
+
+    desk.kiwoom.queue("kt10000", accepted("0000502"));
+    let retry = desk.call(&ctx, GatewayCall::Order { order: device.order("unreadable-order-01", buy(1), desk.now()), cash_only: false }).await.unwrap();
+    assert!(matches!(retry, GatewayReply::OrderAccepted { duplicate: false, .. }));
+    assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
+}

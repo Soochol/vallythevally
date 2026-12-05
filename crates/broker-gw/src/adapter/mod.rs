@@ -82,6 +82,7 @@ pub(crate) enum Pages {
 
 pub(crate) enum Sent {
     Accepted(OrderNo),
+    Unsent(GatewayError),
     Refused(GatewayError),
     Unknown,
 }
@@ -128,16 +129,16 @@ where
     let guards_upstream = AnyAdapter::of(route.session.broker()).guards_upstream();
     let mut limited = 0u8;
     loop {
-        call.admit(&route.fingerprint, window, Priority::Order).await.map_err(Sent::Refused)?;
+        call.admit(&route.fingerprint, window, Priority::Order).await.map_err(Sent::Unsent)?;
         match send().await {
             Ok(page) => {
                 if guards_upstream {
-                    call.upstream_up();
+                    call.upstream_up(None);
                 }
                 return Ok(page);
             }
             Err(CallFailure::UpstreamDown) => {
-                call.upstream_down();
+                call.upstream_down(None);
                 return Err(Sent::Unknown);
             }
             Err(CallFailure::RateLimited { allowance }) if limited < ORDER_RATE_LIMIT_RESENDS => {

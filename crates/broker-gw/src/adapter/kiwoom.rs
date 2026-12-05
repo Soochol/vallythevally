@@ -237,13 +237,13 @@ async fn kiwoom_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port:
         }
         OrderCommand::Amend { symbol, original_order_no, price, quantity, .. } => {
             let OrderPrice::Limit { price } = price else { return Err(refused(GatewayErrorCode::Unsupported)) };
-            let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Refused)?;
-            let origin = origin_of(account::kiwoom_order_origins(&pages).map_err(|reason| Sent::Refused(unreadable(reason)))?, original_order_no)?;
+            let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Unsent)?;
+            let origin = origin_of(account::kiwoom_order_origins(&pages).map_err(|reason| Sent::Unsent(unreadable(reason)))?, original_order_no)?;
             (TradingApiId::Kt10002, json!({ "dmst_stex_tp": origin.route, "orig_ord_no": origin.order_no.as_str(), "stk_cd": symbol.as_str(), "mdfy_qty": quantity.to_string(), "mdfy_uv": price.to_string() }))
         }
         OrderCommand::Cancel { symbol, original_order_no, quantity, .. } => {
-            let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Refused)?;
-            let origin = origin_of(account::kiwoom_order_origins(&pages).map_err(|reason| Sent::Refused(unreadable(reason)))?, original_order_no)?;
+            let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Unsent)?;
+            let origin = origin_of(account::kiwoom_order_origins(&pages).map_err(|reason| Sent::Unsent(unreadable(reason)))?, original_order_no)?;
             (TradingApiId::Kt10003, json!({ "dmst_stex_tp": origin.route, "orig_ord_no": origin.order_no.as_str(), "stk_cd": symbol.as_str(), "cncl_qty": quantity.unwrap_or(origin.remaining).to_string() }))
         }
     };
