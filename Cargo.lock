@@ -3253,6 +3253,7 @@ dependencies = [
  "base64 0.22.1",
  "brotli",
  "cbc",
+ "contract",
  "domain",
  "duckdb",
  "encoding_rs",
