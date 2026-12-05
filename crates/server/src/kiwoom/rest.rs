@@ -26,7 +26,7 @@ use super::upstream::{self, Upstream, UpstreamNotice};
 use crate::market_source::health::{HealthPhase, SourceHealthReport, Witness};
 use super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use super::wire::TokenResponse;
-use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, UnixSeconds};
+use crate::api::{ApiErrorCode, ApiErrorReason, KiwoomEnvironment, LinkClosure, UnixSeconds};
 use crate::clock::Clock;
 use crate::config::Secret;
 use domain::KstTime;
@@ -161,6 +161,7 @@ pub enum Access {
     Closed,
     Interrupted { retry_at: Option<KstTime> },
     Connecting,
+    Reconnecting,
     Open,
 }
 
@@ -169,11 +170,22 @@ impl Access {
         matches!(self, Access::Closed | Access::Interrupted { .. })
     }
 
+    pub fn is_connecting(self) -> bool {
+        matches!(self, Access::Connecting | Access::Reconnecting)
+    }
+
     fn refusal(self, halted: impl FnOnce() -> Option<KiwoomError>) -> Option<KiwoomError> {
         match self {
             Access::Closed => Some(KiwoomError::NotConnected),
             Access::Interrupted { retry_at } => Some(halted().unwrap_or(KiwoomError::Interrupted { retry_at })),
-            Access::Connecting | Access::Open => None,
+            Access::Connecting | Access::Reconnecting | Access::Open => None,
+        }
+    }
+
+    fn reader_refusal(self, halted: impl FnOnce() -> Option<KiwoomError>) -> Option<KiwoomError> {
+        match self {
+            Access::Reconnecting => Some(halted().unwrap_or(KiwoomError::Interrupted { retry_at: None })),
+            other => other.refusal(halted),
         }
     }
 }
@@ -204,12 +216,12 @@ impl KiwoomError {
         matches!(self, KiwoomError::Stopped(_) | KiwoomError::TokenFile(_))
     }
 
-    pub fn link_interrupted(&self) -> bool {
-        matches!(self, KiwoomError::Interrupted { .. })
+    pub fn link_closure(&self) -> LinkClosure {
+        if matches!(self, KiwoomError::Interrupted { .. }) { LinkClosure::Interrupted } else { LinkClosure::NotClosed }
     }
 
     pub fn kiwoom_unusable(&self) -> bool {
-        self.shown_reason().kiwoom_unusable(self.link_interrupted())
+        self.shown_reason().kiwoom_unusable(self.link_closure())
     }
 
     pub fn upstream_down(&self) -> bool {
@@ -225,13 +237,17 @@ impl KiwoomError {
     }
 
     pub fn user_message(&self) -> String {
+        self.user_message_retrying_at(self.retry_at())
+    }
+
+    pub fn user_message_retrying_at(&self, retry_at: Option<KstTime>) -> String {
         let failure = self.failure();
         if failure.is_some_and(|f| f.category() == Category::AuthBlocked && f.detail() == Some(error::CodeKey::Rest(8050))) {
             return AUTH_8050_TEXT.to_owned();
         }
         let shown = self.shown();
         let vendor = failure.and_then(Failure::vendor_reason).and_then(error::VendorReason::known_text);
-        shown.reason.upstream_message(vendor, shown.retry_at).unwrap_or_else(|| self.to_string())
+        shown.reason.upstream_message(vendor, retry_at).unwrap_or_else(|| self.to_string())
     }
 
     pub fn shown(&self) -> Shown {
@@ -883,7 +899,7 @@ impl KiwoomRest {
     pub fn blocked(&self) -> Option<KiwoomError> {
         let auth = &self.inner.auth;
         let now = self.inner.clock.now();
-        if let Some(refusal) = self.inner.access_refusal() {
+        if let Some(refusal) = self.inner.reader_refusal() {
             return Some(refusal);
         }
         self.halted().or_else(|| {
@@ -1095,6 +1111,11 @@ impl Inner {
     fn access_refusal(&self) -> Option<KiwoomError> {
         let access = *self.access.borrow();
         access.refusal(|| self.auth.halted().map(KiwoomError::from))
+    }
+
+    fn reader_refusal(&self) -> Option<KiwoomError> {
+        let access = *self.access.borrow();
+        access.reader_refusal(|| self.auth.halted().map(KiwoomError::from))
     }
 
     fn lock(&self) -> MutexGuard<'_, Queue> {
@@ -1453,7 +1474,7 @@ impl Inner {
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
                     let mut q = self.lock();
-                    let connecting = *self.access.borrow() == Access::Connecting;
+                    let connecting = self.access.borrow().is_connecting();
                     q.upstream.issue_answered(judged.as_ref().err(), connecting, self.clock.now());
                     if self.auth.rebind_gen() != expected_rebind_gen {
                         q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
@@ -2866,6 +2887,19 @@ mod tests {
         let closed = call_k(&rest, 1, Priority::Screen).await.unwrap_err();
         assert_eq!((closed.clone(), closed.shown().reason), (KiwoomError::NotConnected, ApiErrorReason::NotConnected), "키가 없거나 끈 연결은 그대로 미연결이다");
         assert!(fake.market_sent().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_after_an_interruption_lets_its_own_requests_through_while_readers_still_see_the_closed_link() {
+        let fake = fake_with(Duration::ZERO, |_| list_ok());
+        let rest = rest(&fake);
+        rest.set_access(Access::Reconnecting);
+        assert_eq!(rest.blocked(), Some(KiwoomError::Interrupted { retry_at: None }), "읽는 쪽은 닫힌 연결로 본다");
+        call_k(&rest, 0, Priority::Screen).await.unwrap();
+        assert_eq!(fake.market_sent().len(), 1, "다시 연결하는 중의 요청은 나간다");
+
+        rest.set_access(Access::Connecting);
+        assert_eq!(rest.blocked(), None, "처음 연결하는 중은 읽는 쪽에도 닫히지 않는다");
     }
 
     #[tokio::test(start_paused = true)]

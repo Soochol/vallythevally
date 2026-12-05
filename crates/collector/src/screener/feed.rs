@@ -121,14 +121,7 @@ fn bar_error_of(error: SocketHttpError) -> BarError {
     match error {
         SocketHttpError::Unreachable(message) | SocketHttpError::Protocol(message) => BarError::Internal(message),
         SocketHttpError::Status(status, body) => BarError::Internal(format!("조회 풀 HTTP {status} 응답: {body}")),
-        SocketHttpError::Api(_, api_err) => BarError::Source(SourceFailure {
-            code: api_err.error.code,
-            reason: api_err.error.reason.unwrap_or(ApiErrorReason::UnknownFailure),
-            message: api_err.error.message,
-            retry_at: api_err.error.retry_at.map(|ts| KstTime::from_unix(ts.0)),
-            manual_action_required: api_err.error.manual_action_required,
-            link_interrupted: false,
-        }),
+        SocketHttpError::Api(_, api_err) => BarError::Source(SourceFailure::new(api_err.error.code, api_err.error.reason.unwrap_or(ApiErrorReason::UnknownFailure), api_err.error.message).retrying_at(api_err.error.retry_at.map(|ts| KstTime::from_unix(ts.0))).requiring_manual_action_if(api_err.error.manual_action_required).closed_as(api_err.error.link_closure)),
     }
 }
 

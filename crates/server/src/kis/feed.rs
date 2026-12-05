@@ -30,7 +30,7 @@ pub struct KisFeedParts {
 }
 
 fn not_connected() -> SourceError {
-    SourceError::Failed(SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason: ApiErrorReason::NotConnected, message: NOT_CONNECTED_MESSAGE.into(), retry_at: None, manual_action_required: false, link_interrupted: false })
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomUnavailable, ApiErrorReason::NotConnected, NOT_CONNECTED_MESSAGE))
 }
 
 fn link_open(state: &LinkState) -> bool {

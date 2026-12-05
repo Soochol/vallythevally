@@ -172,6 +172,7 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
             reason: Some(server::api::ApiErrorReason::RateLimited),
             retry_at: Some(server::api::UnixSeconds(retry_at)),
             manual_action_required: false,
+            link_closure: server::api::LinkClosure::NotClosed,
         },
     };
     let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();

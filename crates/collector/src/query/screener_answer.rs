@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use domain::{KstDate, StockCode, Venue};
 use rest_pool::{PoolError, RestPool};
-use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
+use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
 use server::kiwoom::api::{DailyChart, StockQuotes};
 use server::kiwoom::market_source::KiwoomPages;
 use server::kiwoom::wire::{parse_krx_daily, parse_krx_quotes};
@@ -35,6 +35,7 @@ impl AnswerError {
             reason: None,
             retry_at: None,
             manual_action_required: false,
+            link_closure: LinkClosure::NotClosed,
         })
     }
 
@@ -45,6 +46,7 @@ impl AnswerError {
             reason: None,
             retry_at: None,
             manual_action_required: false,
+            link_closure: LinkClosure::NotClosed,
         })
     }
 
@@ -57,6 +59,7 @@ impl AnswerError {
                 reason: Some(ApiErrorReason::Protocol),
                 retry_at: None,
                 manual_action_required: false,
+                link_closure: LinkClosure::NotClosed,
             }),
             SourceError::Failed(failure) => AnswerError(ApiErrorBody {
                 code: failure.code,
@@ -64,6 +67,7 @@ impl AnswerError {
                 reason: Some(failure.reason),
                 retry_at: failure.retry_at.map(|at| UnixSeconds(at.unix())),
                 manual_action_required: failure.manual_action_required,
+                link_closure: failure.link_closure,
             }),
         }
     }
