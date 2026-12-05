@@ -26,6 +26,7 @@ pub mod config;
 pub mod db;
 pub mod drawing_api;
 pub mod drawings;
+pub mod engine_host;
 pub mod etf;
 pub mod expected_history;
 pub mod fundamentals;

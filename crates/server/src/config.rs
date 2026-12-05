@@ -214,6 +214,7 @@ pub struct Config {
     pub kis_token_path: Option<PathBuf>,
     /// 시험용. 서버 시계가 이 KST 시각에서 시작해 실제 시간만큼 흐른다. 실제 키움 주소와 함께 주면 시작하지 않는다.
     pub clock_start: Option<KstTime>,
+    pub engine_token_host: bool,
     pub lock_path: PathBuf,
     pub token_path: PathBuf,
     pub kiwoom_key_path: PathBuf,
@@ -550,6 +551,11 @@ impl Config {
             kis_ws_url,
             kis_token_path: None,
             clock_start,
+            engine_token_host: match vars.get("VALLY_ENGINE_TOKEN").map(String::as_str) {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(ConfigError(format!("VALLY_ENGINE_TOKEN은 on이나 off입니다: {other}"))),
+            },
             lock_path: match vars.get("VALLY_LOCK_PATH") {
                 Some(p) => PathBuf::from(p),
                 None => state_default(default_lock())?,

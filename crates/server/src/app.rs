@@ -445,6 +445,12 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         Some(key) => KiwoomAuth::new(key.credentials.app_key.clone(), key.credentials.app_secret.clone(), Some(token_file_for(&key.paths))),
         None => KiwoomAuth::keyless(Some(TokenFile::new(config.token_path.clone(), lock).with_environment(config.kiwoom_environment))),
     };
+    let kiwoom: Arc<dyn Transport> = if config.engine_token_host {
+        let host = crate::engine_host::EngineHost::spawn(clock.clone(), Arc::new(crate::engine_host::TransportIo::new(kiwoom.clone())), None);
+        Arc::new(crate::engine_host::LeaseTransport::new(kiwoom, host.handle))
+    } else {
+        kiwoom
+    };
     let lane_transport = kiwoom.clone();
     let rest = match kiwoom_spacing {
         None => KiwoomRest::for_environment(kiwoom, auth, clock.clone(), config.kiwoom_environment),
