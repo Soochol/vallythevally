@@ -189,6 +189,15 @@ for (const theme of THEME_KEYS) {
       }
     });
 
+    it("고른 면(--accent-soft) 위 본문 글자와 방향 틴트 면 위 방향색이 4.5:1 이상이다", () => {
+      const picked = over(color("--accent-soft"), surfaces["--surface"]);
+      expect(ratio("--text", picked), `${theme} --text × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      expect(ratio("--text-2", picked), `${theme} --text-2 × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      for (const [side, tint] of [["--up", "--up-soft"], ["--down", "--down-soft"]] as const) {
+        expect(ratio(side, over(color(tint), surfaces["--surface"])), `${theme} ${side} × ${tint}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
+
     it("보합색 --flat이 창 바탕 --surface 위에서 4.5:1 이상이다", () => {
       expect(ratio("--flat", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     });
