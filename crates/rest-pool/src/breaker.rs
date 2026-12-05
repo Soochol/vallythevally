@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use domain::KstTime;
 use server::kiwoom::error::Category;
-use server::kiwoom::rest::KiwoomError;
+use server::kiwoom::rest::{GateCause, KiwoomError};
 
 const COOL_DOWN_SECS: i64 = 60;
 const TRANSIENT_STREAK_LIMIT: u32 = 3;
@@ -43,6 +43,7 @@ impl Outcome {
         let Err(error) = result else { return Outcome::Answered };
         match error {
             KiwoomError::NotConnected | KiwoomError::TokenFile(_) => Outcome::TokenLost,
+            KiwoomError::Gated { cause: GateCause::Failure(failure), .. } if failure.policy().stop.closes_path_gate() => Outcome::PathStopped,
             KiwoomError::Gated { until, .. } => Outcome::Gated { until: *until },
             KiwoomError::Stopped(failure) => match failure.category() {
                 Category::AuthBlocked => Outcome::Halted,
