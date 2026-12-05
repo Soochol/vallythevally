@@ -362,6 +362,20 @@ describe("전략", () => {
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
   });
 
+  test("document_gone을 받은 뒤 같은 옛 저장을 다시 보내도 되살리지 않고, 더 새 편집만 새 문서로 쓴다", async () => {
+    const { api, adapter } = setup();
+    api.put("strategies", "a", strategy("a", 1, "가"));
+    expect((await adapter.handle("/api/strategies/a", init("GET"))).status).toBe(200);
+    api.stored.delete("strategies/a");
+    expect((await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 2, "가")))).status).toBe(409);
+    const again = await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 2, "가")));
+    expect(await errorCode(again)).toBe("stale_revision");
+    expect(api.stored.has("strategies/a")).toBe(false);
+    expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    expect((await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 3, "가")))).status).toBe(200);
+    expect(api.stored.get("strategies/a")?.body).toMatchObject({ revision: 3 });
+  });
+
   test("저장은 읽은 버전으로 본문 그대로 PUT하고, 더 새 revision이 있으면 stale_revision으로 거절한다", async () => {
     const { api, adapter } = setup();
     const saved = await adapter.handle("/api/strategies/a", init("PUT", strategy("a", 5)));
