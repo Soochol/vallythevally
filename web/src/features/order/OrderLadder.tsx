@@ -1,5 +1,6 @@
-import { memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
+import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
@@ -14,6 +15,7 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
+import { reportOrderFill, wasOrderFilled } from "./orderSound";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
@@ -110,10 +112,88 @@ interface CellProps {
   readonly previewQuantity: number;
   readonly buyRatio: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
+  readonly fill: FillView | undefined;
   readonly api: CellApi;
 }
 
 const HEAD_COLUMNS = ladderColumns(true, true);
+
+const FILL_GHOST_MS = 900;
+const SETTLE_MS = 600;
+const NO_GHOSTS: ReadonlyMap<string, PriceGroup> = new Map();
+
+type FillView = { readonly kind: "partial" | "full"; readonly ratio: number };
+
+const ordersOf = (groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<string, TradingOpenOrder> => {
+  const orders = new Map<string, TradingOpenOrder>();
+  for (const group of groups.values()) {
+    for (const order of group.orders) orders.set(order.orderNo, order);
+  }
+  return orders;
+};
+
+function fillViewOf(group: PriceGroup, ghost: boolean): FillView | undefined {
+  if (ghost) return { kind: "full", ratio: 1 };
+  if (group.pending) return undefined;
+  let total = 0;
+  let open = 0;
+  for (const order of group.orders) {
+    total += order.quantity;
+    open += order.openQuantity;
+  }
+  return total > open && total > 0 ? { kind: "partial", ratio: (total - open) / total } : undefined;
+}
+
+function useFilledGhosts(groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<string, PriceGroup> {
+  const [ghosts, setGhosts] = useState(NO_GHOSTS);
+  const previous = useRef<ReadonlyMap<string, TradingOpenOrder>>(new Map());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const next = ordersOf(groups);
+    const born = new Map<string, PriceGroup>();
+    for (const [orderNo, before] of previous.current) {
+      if (!wasOrderFilled(orderNo)) continue;
+      const after = next.get(orderNo);
+      const remaining = after?.openQuantity ?? 0;
+      if (remaining >= before.openQuantity) continue;
+      reportOrderFill({ orderNo, code: before.code, side: before.side, price: before.price, filledQuantity: before.quantity - remaining, remaining });
+      const key = groupKey(before.side, before.price);
+      if (after === undefined && !groups.has(key)) born.set(key, { side: before.side, price: before.price, quantity: before.openQuantity, orders: [before] });
+    }
+    previous.current = next;
+    if (born.size === 0) return;
+    setGhosts((current) => new Map([...current, ...born]));
+    for (const key of born.keys()) {
+      clearTimeout(timers.current.get(key));
+      timers.current.set(key, setTimeout(() => {
+        timers.current.delete(key);
+        setGhosts((current) => {
+          const rest = new Map(current);
+          rest.delete(key);
+          return rest;
+        });
+      }, FILL_GHOST_MS));
+    }
+  }, [groups]);
+  useEffect(() => () => {
+    for (const timer of timers.current.values()) clearTimeout(timer);
+  }, []);
+  return ghosts;
+}
+
+function useSettled(pending: PriceGroup["pending"], present: boolean): boolean {
+  const [settled, setSettled] = useState(false);
+  const wasSending = useRef(false);
+  useEffect(() => {
+    const accepted = wasSending.current && pending === undefined && present;
+    wasSending.current = pending === "sending";
+    if (!accepted) return;
+    setSettled(true);
+    const timer = setTimeout(() => setSettled(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [pending, present]);
+  return settled;
+}
 
 type LadderHeadSlot =
   | { readonly kind: "replay"; readonly onUnlock: () => void; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
@@ -269,7 +349,8 @@ function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu:
   openMenu({ x: rect.left + rect.width / 2, y: rect.bottom, group });
 }
 
-const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, api }: CellProps) {
+const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable, replayLocked, previewQuantity, buyRatio, buying, fill, api }: CellProps) {
+  const settled = useSettled(group?.pending, group !== undefined);
   const canEdit = writable && !replayLocked;
   const hovered = useStoreValue(api.hover, (cell) => cell !== null && cell.side === side && cell.rowKey === rowKey);
   const targeted = useStoreValue(api.drag.views, (view) =>
@@ -310,7 +391,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
       }}
     >
       {group
-        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-disabled={canEdit ? undefined : ""} data-dragging={chipDragging ? "" : undefined} data-pending={group.pending}
+        ? <button type="button" className="od-chip" data-testid="order-chip" data-side={side} data-price={price} data-disabled={canEdit ? undefined : ""} data-dragging={chipDragging ? "" : undefined} data-pending={group.pending} data-settled={settled ? "" : undefined} data-fill={fill?.kind} style={fill ? { "--fill-ratio": fill.ratio } as CSSProperties : undefined}
             title={replayLocked ? REPLAY_LOCKED_TEXT : CHIP_TITLE}
             aria-label={`${SIDE_LABEL[side]} ${formatPrice(price, false)}원 ${formatShares(group.quantity)} 주문${group.pending ? ` ${PENDING_TEXT[group.pending]}` : ""}`}
             onPointerDown={(e) => {
@@ -334,7 +415,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
               openChipMenuAt(e.currentTarget, group, api.openMenu);
             }}
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!group.pending) api.openMenu({ x: e.clientX, y: e.clientY, group }); }}>
-            {group.quantity.toLocaleString("ko-KR")}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}
+            {group.quantity.toLocaleString("ko-KR")}{group.pending && <span className="od-chip-state"> {PENDING_CHIP_TEXT[group.pending]}</span>}{settled && <span className="od-chip-check" aria-hidden="true">✓</span>}
           </button>
         : showsPreview && <span className="od-preview" data-testid="order-preview" data-over={previewTone === "over" ? "" : undefined} data-margin={previewTone === "margin" ? "" : undefined}>{previewText(side, cellQuantity)}</span>}
     </div>
@@ -419,12 +500,17 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     if (exploring) measureRange();
   };
 
+  const filledGhosts = useFilledGhosts(groups);
   const repeated = exploring ? null : repeatedPrices(rows);
   const cell = (slot: "left" | "right") => (row: LadderRow): ReactNode => {
     const side = SIDE_OF_SLOT[slot];
     if (row.price === null) return <div className="od-cell" data-empty="" data-side={side} />;
-    const group = chipVisible(side, row, repeated) ? groups.get(groupKey(side, row.price)) : undefined;
-    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} api={api} />;
+    const key = groupKey(side, row.price);
+    const live = chipVisible(side, row, repeated) ? groups.get(key) : undefined;
+    const ghost = live === undefined && chipVisible(side, row, repeated) ? filledGhosts.get(key) : undefined;
+    const group = live ?? ghost;
+    const fill = group === undefined ? undefined : fillViewOf(group, ghost !== undefined);
+    return <OrderCell rowKey={row.key} side={side} price={row.price} group={group} writable={writable} replayLocked={replayLocked} previewQuantity={previewQuantity} buyRatio={buyRatio} buying={buying} fill={fill} api={api} />;
   };
   const slots = { left: cell("left"), right: cell("right") };
 

@@ -5,6 +5,7 @@ import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
 import { ApiRequestError } from "../../api/http";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
+import type { OrderFillReport } from "./orderSound";
 import type { PendingState } from "./pendingWrites";
 
 export const MARGIN_SETTLEMENT_TEXT = "결제일(D+2)까지 입금";
@@ -84,6 +85,11 @@ export function statusOfCommand(command: OrderCommand, broker: Broker): OrderSta
       return { tone: "info", text: `줄 서는 중 · ${describe(command)}` };
   }
 }
+
+export const statusOfFill = (report: OrderFillReport): OrderStatus => ({
+  tone: "ok",
+  text: `체결 · ${SIDE_LABEL[report.side]} ${report.filledQuantity.toLocaleString("ko-KR")} · ${formatPrice(report.price, false)}원${report.remaining > 0 ? ` · 남음 ${report.remaining.toLocaleString("ko-KR")}` : ""}`,
+});
 
 export function withMargin(status: OrderStatus, margin: number): OrderStatus {
   if (margin <= 0 || status.tone !== "ok") return status;

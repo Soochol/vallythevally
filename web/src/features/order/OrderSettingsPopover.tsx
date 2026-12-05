@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { Venue } from "../../api/generated/Venue";
+import { hapticsSupported, isHapticsEnabled, setHapticsEnabled, subscribeHaptics } from "../../lib/haptics";
 import { CogIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
@@ -9,6 +10,8 @@ import { LadderSpacingField } from "./LadderSpacingField";
 import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "./orderSettings";
 import { primeOrderSound } from "./orderSound";
 import { MOCK_KRX_ONLY_TEXT, REJECT_TEXT } from "./statusText";
+
+const HAPTICS_LABEL = "주문 진동";
 
 const MOCK_DISABLED_ROUTES: readonly Venue[] = ["combined", "nxt"];
 
@@ -61,6 +64,7 @@ function PresetInput({ settings, index, label, onChange }: PresetInputProps) {
 export function OrderSettingsPopover({ settings, venue, mock, nxtNotTraded, holding, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const haptics = useSyncExternalStore(subscribeHaptics, isHapticsEnabled);
 
   return (
     <div className="od-settings">
@@ -108,6 +112,12 @@ export function OrderSettingsPopover({ settings, venue, mock, nxtNotTraded, hold
               {key === "averageDot" && !holding && <small>보유 종목일 때 보입니다</small>}
             </label>
           ))}
+          {hapticsSupported() && (
+            <label className="od-settings-flag" title="접수·체결·거절을 폰 진동으로 알립니다. 이 기기에만 적용">
+              <input type="checkbox" checked={haptics} onChange={(e) => setHapticsEnabled(e.target.checked)} />
+              {HAPTICS_LABEL}
+            </label>
+          )}
           <TradeHighlightField />
         </Popover>
       )}
