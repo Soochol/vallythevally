@@ -9,6 +9,7 @@ pub mod heatmap_catalog;
 pub mod ingest;
 pub mod secret;
 pub mod session;
+pub mod source;
 pub mod ticket;
 pub mod vault_blob;
 mod wire;
