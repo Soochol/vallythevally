@@ -1,13 +1,37 @@
 import type { BarsPage } from "../api/generated/BarsPage";
+import type { ApiErrorReason } from "../api/generated/ApiErrorReason";
 import type { BarVenue } from "../api/generated/contract/BarVenue";
+import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayBar } from "../api/generated/contract/GatewayBar";
 import type { BarsQuery } from "../api/bars";
 import { ApiRequestError } from "../api/http";
+import { UPSTREAM_MAINTENANCE } from "../features/status/upstreamOutage";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
 const FALLBACK_TEXT = "운영자 키로 봉을 받지 못했고 내 키로도 받지 못했습니다";
+const BROKER_DOWN_REASON = UPSTREAM_MAINTENANCE as string as ApiErrorReason;
 export const MAX_SEEK_PAGES = 5;
+
+const retryAtOf = (error: GatewayError) => (error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000));
+
+function failureOf(error: GatewayError): ApiRequestError {
+  const retryAt = retryAtOf(error);
+  switch (error.code) {
+    case "rate_limited":
+      return new ApiRequestError("kiwoom_unavailable", "내 키의 봉 조회 한도에 걸렸습니다", { reason: "rate_limited", retryAt });
+    case "broker_unavailable":
+      return new ApiRequestError("kiwoom_unavailable", "내 키로도 시세를 잠시 받지 못하고 있습니다", { reason: BROKER_DOWN_REASON, retryAt });
+    case "not_connected":
+      return new ApiRequestError("kiwoom_unavailable", "내 키가 연결되어 있지 않습니다. 키를 연결한 뒤 다시 시도하세요", { reason: "not_connected" });
+    case "token_invalid":
+      return new ApiRequestError("kiwoom_unavailable", "내 키의 토큰이 만료되었습니다. 키를 다시 연결하세요", { reason: "token_invalid" });
+    case "auth_blocked":
+      return new ApiRequestError("kiwoom_unavailable", "내 키가 증권사에서 차단되었습니다. 증권사 설정을 확인하세요", { reason: "auth_blocked" });
+    default:
+      return new ApiRequestError("kiwoom_unavailable", FALLBACK_TEXT);
+  }
+}
 
 const barOf = (bar: GatewayBar) => ({ t: bar.t, o: bar.openCenti / 100, h: bar.highCenti / 100, l: bar.lowCenti / 100, c: bar.closeCenti / 100, v: bar.volume });
 
@@ -24,8 +48,8 @@ export class GatewayBars {
       if (error instanceof GatewayUnanswered) throw new ApiRequestError("network", FALLBACK_TEXT);
       throw error;
     }
-    if (outcome.status !== "ok" && outcome.error.code === "rate_limited") throw new ApiRequestError("kiwoom_unavailable", "내 키의 봉 조회 한도에 걸렸습니다", { reason: "rate_limited", retryAt: outcome.error.retryAtMs === undefined ? null : Math.ceil(outcome.error.retryAtMs / 1000) });
-    if (outcome.status !== "ok" || outcome.reply.type !== "bars") throw new ApiRequestError("kiwoom_unavailable", FALLBACK_TEXT);
+    if (outcome.status !== "ok") throw failureOf(outcome.error);
+    if (outcome.reply.type !== "bars") throw new ApiRequestError("kiwoom_unavailable", FALLBACK_TEXT);
     if (outcome.reply.unknownSymbol) throw new ApiRequestError("unknown_symbol", `종목 ${query.symbol}을 찾을 수 없습니다`);
     return outcome.reply;
   }

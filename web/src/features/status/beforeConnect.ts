@@ -32,18 +32,18 @@ const currentBroker = (): Broker => useKiwoomLinkStore.getState().source?.broker
 function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<BeforeConnect, "title" | "next"> {
   switch (problem) {
     case "authBlocked8050":
-      return { title: `${name}이 이 PC의 IP를 거절했습니다(8050)`, next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
+      return { title: "이 PC의 IP가 거절되었습니다(8050)", next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
     case "network":
-      return { title: `${name}에 닿지 못했습니다`, next: "네트워크를 확인한 뒤 다시 시도하세요." };
+      return { title: "시세 연결에 닿지 못했습니다", next: "네트워크를 확인한 뒤 다시 시도하세요." };
     case "pathStopped":
       return { title: "실시간 연결이 멈췄습니다", next: "서버를 다시 켠 뒤 화면을 새로 고치세요." };
     case "keyNeedsCheck":
-      return { title: `${name}에 연결하지 못했습니다`, next: "시스템 설정에서 앱키와 시크릿을 다시 확인하세요." };
+      return { title: "시세에 연결하지 못했습니다", next: "시스템 설정에서 앱키와 시크릿을 다시 확인하세요." };
     case "tokenFileUnusable":
     case "keyFileUnusable":
-      return { title: `${name}에 연결하지 못했습니다`, next: "시스템 설정에서 파일 위치와 권한을 확인하세요." };
+      return { title: "시세에 연결하지 못했습니다", next: "시스템 설정에서 파일 위치와 권한을 확인하세요." };
     default:
-      return { title: `${name}에 연결하지 못했습니다`, next: null };
+      return { title: "시세에 연결하지 못했습니다", next: null };
   }
 }
 
@@ -67,14 +67,14 @@ export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker = cu
     case "disconnected":
       return {
         ...base,
-        title: `${name}에 연결하지 않았습니다`,
+        title: "시세에 연결하지 않았습니다",
         detail: "연결하면 차트와 시세를 볼 수 있습니다.",
         note: link.atStart === "keptDisconnected" ? KEPT_DISCONNECTED_NOTE : null,
         action: linkAction(link),
       };
     case "connecting":
-      if (link.step === "issueInterval") return { ...base, title: `${name}에 연결하는 중입니다`, detail: "", note: `기다리는 동안 ${name}에 아무것도 보내지 않습니다`, waitingUntil: { retryAt: link.retryAt } };
-      return { ...base, title: `${name}에 연결하는 중입니다`, detail: link.step ? `단계 · ${STEP_NAMES[link.step]}` : "연결되면 차트가 보입니다." };
+      if (link.step === "issueInterval") return { ...base, title: "시세에 연결하는 중입니다", detail: "", note: "기다리는 동안 아무것도 보내지 않습니다", waitingUntil: { retryAt: link.retryAt } };
+      return { ...base, title: "시세에 연결하는 중입니다", detail: link.step ? `단계 · ${STEP_NAMES[link.step]}` : "연결되면 차트가 보입니다." };
     case "failed": {
       const action = linkAction(link);
       return { ...base, ...failedText(link.problem, name), detail: link.message, action, canOpenSettings: action === null };
@@ -88,7 +88,7 @@ export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker = cu
   }
 }
 
-export const NOT_CONNECTED_FALLBACK: BeforeConnect = { ...base, title: "키움에 연결하지 않았습니다", detail: "연결하면 차트와 시세를 볼 수 있습니다.", canOpenSettings: true };
+export const NOT_CONNECTED_FALLBACK: BeforeConnect = { ...base, title: "시세에 연결하지 않았습니다", detail: "연결하면 차트와 시세를 볼 수 있습니다.", canOpenSettings: true };
 
 export function useBeforeConnect(): BeforeConnect | null {
   return beforeConnect(useKiwoomLinkStore((s) => s.status));

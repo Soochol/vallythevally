@@ -5,10 +5,10 @@ import type { MarketSourceStatus } from "../api/generated/MarketSourceStatus";
 
 const KIS_MESSAGE: Record<KiwoomLinkStatus["state"], string> = {
   noKey: "한투 키가 없습니다",
-  disconnected: "한투에 연결하지 않았습니다",
-  connecting: "한투에 연결하는 중입니다",
-  connected: "한투에 연결되어 있습니다",
-  failed: "한투에 연결하지 못했습니다",
+  disconnected: "시세에 연결하지 않았습니다",
+  connecting: "시세에 연결하는 중입니다",
+  connected: "시세에 연결되어 있습니다",
+  failed: "시세에 연결하지 못했습니다",
 };
 
 export function marketLinkOf(kiwoom: KiwoomLinkStatus | null, source: MarketSourceStatus | null): KiwoomLinkStatus | null {

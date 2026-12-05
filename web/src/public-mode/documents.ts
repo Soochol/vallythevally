@@ -244,10 +244,11 @@ export class DocumentAdapter {
     return this.versions.get(cacheKey(kind, id)) ?? 0;
   }
 
-  private forgetGone(kind: DocumentKind, id: string) {
+  private forgetGone(kind: DocumentKind, id: string, refusedRevision = Number.NEGATIVE_INFINITY) {
     const key = cacheKey(kind, id);
     this.versions.delete(key);
-    this.deletedAtMs.delete(key);
+    const deletedAt = Math.max(this.deletedAtMs.get(key) ?? Number.NEGATIVE_INFINITY, refusedRevision);
+    if (Number.isFinite(deletedAt)) this.deletedAtMs.set(key, deletedAt);
   }
 
   private async writeDocument(kind: DocumentKind, id: string, body: unknown, options: SendOptions): Promise<StoredDocument> {
@@ -262,7 +263,7 @@ export class DocumentAdapter {
       }
       const failure = await readFailure(res);
       if (failure.code === "document_gone") {
-        this.forgetGone(kind, id);
+        this.forgetGone(kind, id, revisionOf(body));
         throw new Refusal(legacyFailure(409, "conflict", GONE_MESSAGE));
       }
       if (failure.code !== "version_conflict") throw refusalOf(failure);

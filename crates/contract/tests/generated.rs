@@ -3,6 +3,7 @@ use std::process::Command;
 
 use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateLeaseGrant, AccumulateLeaseView, AccumulateOrderKind, AccumulatePlan, AccumulateRunRecord, AccumulateRule, AccumulateRuleId, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
 use contract::audit::*;
+use contract::broker_profile::*;
 use contract::documents::*;
 use contract::envelope::*;
 use contract::feed::*;
@@ -134,6 +135,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<DocumentChanges>(),
         generated::<VaultSyncAction>(),
         generated::<OrderAuditResult>(),
+        generated::<OrderResolvedBy>(),
         generated::<AuditEvent>(),
         generated::<AuditEntry>(),
         generated::<AuditRecord>(),
@@ -164,13 +166,26 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<HeatmapCatalog>(),
         generated::<HeatmapCatalogPublish>(),
         generated::<CatalogConflict>(),
+        generated::<KeyField>(),
+        generated::<TokenPolicy>(),
+        generated::<SecretRetention>(),
+        generated::<EgressRule>(),
+        generated::<ClientOrderId>(),
+        generated::<MockRule>(),
+        generated::<AmendRule>(),
+        generated::<FillNotice>(),
+        generated::<PriceKind>(),
+        generated::<PriceKinds>(),
+        generated::<VenueSet>(),
+        generated::<TradingCapabilities>(),
+        generated::<BrokerProfile>(),
     ]
 }
 
 #[test]
 fn generated_typescript_matches_the_committed_files() {
     let ours = all_generated();
-    let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")]).lines().map(|line| format!("contract/{}", line.trim_start_matches(&format!("{DIR}/")))).collect();
+    let mut committed: Vec<String> = git(&["ls-tree", "-r", "--name-only", "HEAD", &format!("{DIR}/")]).lines().map(|line| format!("contract/{}", line.trim_start_matches(&format!("{DIR}/")))).collect();
     committed.sort();
     let mut names: Vec<String> = ours.iter().map(|(file, _)| file.clone()).collect();
     names.sort();
@@ -179,6 +194,17 @@ fn generated_typescript_matches_the_committed_files() {
         let head = git(&["show", &format!("HEAD:web/src/api/generated/{file}")]);
         assert_eq!(text, head, "{file}가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
     }
+}
+
+#[test]
+fn the_broker_profile_data_module_matches_the_committed_file() {
+    let text = broker_profiles_module();
+    let path = repo_root().join("web/src/api/generated/brokerProfiles.ts");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&path, &text).expect("brokerProfiles.ts를 쓸 수 없습니다");
+    }
+    let head = git(&["show", "HEAD:web/src/api/generated/brokerProfiles.ts"]);
+    assert_eq!(text, head, "brokerProfiles.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
 }
 
 fn field_names(declaration: &str) -> Vec<String> {

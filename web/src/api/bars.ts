@@ -5,6 +5,9 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
+import { originOf, withoutCurrent } from "../features/grid/savedSource";
+import { useOutageStore } from "../features/status/outageStore";
+import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
 import { ApiRequestError, getJson } from "./http";
 
 /** 칸 하나가 그리는 봉 열. 이것이 바뀌면 시리즈 세대를 올린다(D1). */
@@ -29,18 +32,43 @@ export function setUserKeyBars(fallback: BarsFallback | null): void {
   userKeyBars = fallback;
 }
 
+function userKeyFallbackFor(error: unknown, q: BarsQuery): Promise<BarsPage> | null {
+  if (!(error instanceof ApiRequestError) || error.code !== "kiwoom_unavailable") return null;
+  if (error.reason === "rate_limited" || isUpstreamMaintenance(error)) return null;
+  return userKeyBars?.(q) ?? null;
+}
+
+function noteServed(page: BarsPage): BarsPage {
+  const outage = useOutageStore.getState();
+  if (originOf(page) === "saved") {
+    outage.reportOutage(serverSecondsNow(), null, true);
+    return withoutCurrent(page);
+  }
+  outage.clearOutage();
+  outage.noteRecovery();
+  return page;
+}
+
+async function settleUserKey(fallback: Promise<BarsPage>): Promise<BarsPage> {
+  try {
+    return noteServed(await fallback);
+  } catch (error) {
+    if (error instanceof ApiRequestError && isUpstreamMaintenance(error)) useOutageStore.getState().reportOutage(serverSecondsNow(), error.retryAt);
+    throw error;
+  }
+}
+
 /** `GET /api/bars`. 봉은 React Query가 아니라 칸의 컨트롤러가 갖는다(frontend.md §5.2). */
 export async function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
   try {
-    return await getJson<BarsPage>(`/api/bars?${params}`, signal);
+    return noteServed(await getJson<BarsPage>(`/api/bars?${params}`, signal));
   } catch (error) {
-    const operatorDown = error instanceof ApiRequestError && error.code === "kiwoom_unavailable" && error.reason !== "rate_limited";
-    const fallback = operatorDown ? userKeyBars?.(q) : null;
+    const fallback = userKeyFallbackFor(error, q);
     if (!fallback) throw error;
-    return fallback;
+    return settleUserKey(fallback);
   }
 }
 

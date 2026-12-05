@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
@@ -13,8 +14,8 @@ const KIS_REF = "kis:12345678-01";
 const ACCOUNTS: GatewayReply = {
   type: "accounts",
   items: [
-    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움" },
-    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투" },
+    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움", capabilities: BROKER_PROFILE.kiwoom.trading },
+    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투", capabilities: BROKER_PROFILE.kis.trading },
   ],
   orderSwitch: true,
 };

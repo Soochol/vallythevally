@@ -1,5 +1,6 @@
 pub mod accumulate;
 pub mod audit;
+pub mod broker_profile;
 pub mod device;
 pub mod documents;
 pub mod envelope;
@@ -70,10 +71,7 @@ pub enum Broker {
 
 impl Broker {
     pub const fn wire(self) -> u8 {
-        match self {
-            Broker::Kiwoom => 1,
-            Broker::Kis => 2,
-        }
+        self.profile().wire
     }
 
     pub const fn label(self) -> &'static str {

@@ -1,0 +1,101 @@
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { formatKstClock } from "../../chart/time";
+import { serverNow, useServerClock } from "../../stores/serverClock";
+
+export const UPSTREAM_MAINTENANCE = "upstream_maintenance";
+
+const CROWDED_REASONS: readonly (string | null)[] = ["rate_limited", "operator_limited"];
+
+export type FailureCause = "upstream" | "crowded" | "network" | "other";
+
+interface Failure {
+  code: string;
+  reason: string | null;
+  retryAt: UnixSeconds | null;
+}
+
+export function isUpstreamMaintenance(error: Pick<Failure, "reason">): boolean {
+  return error.reason === UPSTREAM_MAINTENANCE;
+}
+
+export function failureCause(error: Failure): FailureCause {
+  if (error.code === "network") return "network";
+  if (isUpstreamMaintenance(error)) return "upstream";
+  if (CROWDED_REASONS.includes(error.reason)) return "crowded";
+  return "other";
+}
+
+export function serverSecondsNow(): UnixSeconds {
+  return Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+}
+
+export function waitPhrase(retryAt: UnixSeconds | null, now: UnixSeconds): string | null {
+  if (retryAt === null) return null;
+  const seconds = Math.ceil(retryAt - now);
+  if (seconds <= 0) return "곧";
+  return seconds < 60 ? `${seconds}초 뒤` : `${Math.ceil(seconds / 60)}분 뒤`;
+}
+
+export interface CauseText {
+  title: string;
+  detail: string;
+}
+
+export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
+  const wait = waitPhrase(error.retryAt, now);
+  const cause = failureCause(error);
+  switch (cause) {
+    case "upstream":
+      return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도합니다` : "잠시 뒤 다시 시도하세요" };
+    case "crowded":
+      return { title: "공용 조회가 몰렸습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
+    case "network":
+      return { title: "서버에 연결하지 못했습니다", detail: "네트워크를 확인한 뒤 다시 시도하세요" };
+    case "other":
+      return null;
+    default: {
+      const _exhaustive: never = cause;
+      return _exhaustive;
+    }
+  }
+}
+
+
+
+export function keptBarsLine(error: Failure, now: UnixSeconds): string {
+  const wait = waitPhrase(error.retryAt, now);
+  const tail = wait ? ` ${wait} 다시 시도합니다.` : "";
+  const cause = failureCause(error);
+  switch (cause) {
+    case "upstream":
+      return `새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.${tail}`;
+    case "crowded":
+      return `공용 조회가 몰려 새로 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.${tail}`;
+    case "network":
+      return "서버에 연결하지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.";
+    case "other":
+      return "새로 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다.";
+    default: {
+      const _exhaustive: never = cause;
+      return _exhaustive;
+    }
+  }
+}
+
+export interface Outage {
+  since: UnixSeconds;
+  retryAt: UnixSeconds | null;
+  saved: boolean;
+  dismissed: boolean;
+}
+
+export function outageBannerText(outage: Pick<Outage, "since" | "saved">): string {
+  const head = `실시간 시세가 잠시 멈췄습니다(${formatKstClock(outage.since)}부터).`;
+  return outage.saved ? `${head} 저장된 자료로 보여 드립니다. 실시간 호가·주문은 잠시 쉽니다` : `${head} 새 시세를 받지 못합니다. 실시간 호가·주문은 잠시 쉽니다`;
+}
+
+export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSeconds): string {
+  const wait = waitPhrase(outage.retryAt, now);
+  const next = wait ? ` 다음 확인은 ${wait}입니다.` : "";
+  return `새 시세를 받지 못하는 동안 이미 받은 봉은 그대로 보입니다. 시세가 다시 들어오면 칸의 다시 시도로 새로 받으세요.${next}`;
+}

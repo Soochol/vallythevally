@@ -60,7 +60,7 @@ describe("시세 공급원 상태", () => {
     receiveKiwoomLinkPush(status({ state: "noKey", keySource: "none", message: "키가 없습니다" }));
     expect(useKiwoomLinkStore.getState().status?.state).toBe("noKey");
     receiveMarketSourcePush(kisSource());
-    expect(useKiwoomLinkStore.getState().status).toMatchObject({ state: "connected", message: "한투에 연결되어 있습니다" });
+    expect(useKiwoomLinkStore.getState().status).toMatchObject({ state: "connected", message: "시세에 연결되어 있습니다" });
     expect(useKiwoomLinkStore.getState().kiwoom?.state).toBe("noKey");
     receiveMarketSourcePush(kisSource({ broker: "kiwoom" }));
     expect(useKiwoomLinkStore.getState().status?.state).toBe("noKey");

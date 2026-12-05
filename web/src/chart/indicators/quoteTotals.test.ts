@@ -101,7 +101,7 @@ test("분당 거래대금 이동평균은 첫 봉 구간과 날짜 경계를 이
 test("단위별 범례 서식을 만든다", () => {
   expect(formatQuoteTotalValue("shares", 61_287)).toBe("6만");
   expect(formatQuoteTotalValue("won", 12_340_000_000)).toBe("123억");
-  expect(formatQuoteTotalValue("density", 1_234_000_000)).toBe("12.34억/1%");
+  expect(formatQuoteTotalValue("density", 1_234_000_000)).toBe("12.3억/1%");
   expect(formatQuoteTotalValue("turnover", 12.36)).toBe("12.4분/1%");
   expect(formatQuoteTotalValue("turnover", 0)).toBe("0.0분/1%");
   expect(formatQuoteTotalValue("density", null)).toBe("—");

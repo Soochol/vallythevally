@@ -53,7 +53,7 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
   screener.showStatus(readyStatus());
   scenario.documents.saveScreens({ screens: [{ id: "high", name: "고점", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 60, recentBars: 1 }] }], revision: 1 });
   await open(page);
-  await expect(guide(page).getByRole("heading", { name: "키움에 연결하지 않았습니다" })).toBeVisible();
+  await expect(guide(page).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
 
   const watch = page.getByRole("complementary", { name: "관심종목" });
   await expect(watch.getByText("저장된 목록 · 시세 없음")).toBeVisible();
@@ -63,7 +63,7 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
 
   await page.keyboard.press("/");
   const search = page.getByRole("dialog", { name: "종목 검색" });
-  await expect(search.getByText("키움에 연결하면 검색할 수 있습니다")).toBeVisible();
+  await expect(search.getByText("시세에 연결하면 검색할 수 있습니다")).toBeVisible();
   await expect(search.getByRole("button", { name: "연결", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
 
@@ -83,10 +83,10 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
 test("8050: 상태 줄은 짧은 붉은 문장이고 띠가 이유를 말하며 누르면 키움 연결 내용이 열린다", async ({ page, scenario }) => {
   beforeConnect(scenario, blocked);
   await open(page);
-  const sentence = statusBar(page).getByRole("button", { name: "키움 인증 차단" });
+  const sentence = statusBar(page).getByRole("button", { name: "시세 인증 차단" });
   await expect(sentence).toBeVisible();
   await expect(sentence.locator(".conn-dot")).toHaveAttribute("data-tone", "red");
-  await expect(page.getByTestId("shell-banner")).toContainText("키움 인증 차단: 시스템 설정에서 확인하세요");
+  await expect(page.getByTestId("shell-banner")).toContainText("시세 인증 차단: 시스템 설정에서 확인하세요");
   await sentence.click();
   await expect(dialog(page).getByRole("tabpanel")).toContainText("키움이 지정단말기 인증을 거절했습니다");
 });
@@ -122,7 +122,7 @@ test("대기 단계: 상태 줄과 카드에 남은 시간이 보이고 줄며 �
   await open(page);
   await expect(statusBar(page)).toContainText(/발급 간격 대기 · \d:\d\d 뒤 저절로 연결/);
   await expect(guide(page)).toContainText(/발급 간격 대기 · \d:\d\d 뒤 저절로 연결/);
-  await expect(guide(page)).toContainText("기다리는 동안 키움에 아무것도 보내지 않습니다");
+  await expect(guide(page)).toContainText("기다리는 동안 아무것도 보내지 않습니다");
   await expect(guide(page).getByRole("button")).toHaveCount(0);
   await expect(statusBar(page).getByRole("button", { name: "키움에 연결" })).toHaveCount(0);
   const first = await statusBar(page).innerText();
@@ -187,7 +187,7 @@ test("연결 중 다른 이유로 실패한 차트도 연결됨이 되면 다시
     return { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 닿지 못했습니다", reason: "kiwoom_unreachable", retryAt: null, manualActionRequired: false } } };
   });
   await open(page);
-  await expect(guide(page).getByRole("heading", { name: "키움에 연결하는 중입니다" })).toBeVisible();
+  await expect(guide(page).getByRole("heading", { name: "시세에 연결하는 중입니다" })).toBeVisible();
   await expect(guide(page).getByRole("button")).toHaveCount(0);
   failing = false;
   scenario.reply("/api/quotes", { body: [] });
@@ -204,7 +204,7 @@ test("연결 안 함에서 검색 창은 Enter로 숨은 종목을 열지 않는
   await open(page);
   await page.keyboard.press("/");
   const search = page.getByRole("dialog", { name: "종목 검색" });
-  await expect(search.getByText("키움에 연결하면 검색할 수 있습니다")).toBeVisible();
+  await expect(search.getByText("시세에 연결하면 검색할 수 있습니다")).toBeVisible();
   await expect(search.getByRole("combobox", { name: "종목 검색" })).toHaveAttribute("aria-expanded", "false");
   await expect(search.getByRole("combobox", { name: "종목 검색" })).not.toHaveAttribute("aria-controls");
   await page.keyboard.press("Enter");

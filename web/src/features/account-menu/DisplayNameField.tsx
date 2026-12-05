@@ -27,6 +27,11 @@ export function DisplayNameField({ autoFocus = false, onDone }: Props) {
   const commitOnUnmount = useRef(commit);
   commitOnUnmount.current = commit;
   useEffect(() => () => commitOnUnmount.current(), []);
+  useEffect(() => {
+    const commitWhenHidden = () => { if (document.visibilityState === "hidden") commitOnUnmount.current(); };
+    document.addEventListener("visibilitychange", commitWhenHidden, true);
+    return () => document.removeEventListener("visibilitychange", commitWhenHidden, true);
+  }, []);
 
   return (
     <div className="acct-name-field">

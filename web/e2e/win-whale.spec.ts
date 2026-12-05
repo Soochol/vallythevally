@@ -60,7 +60,7 @@ test("고래 체결 단일 표는 1천 프리셋·커스텀 금액·종목명 �
   await expect(tooltip).toBeVisible();
   await expect(tooltip).toContainText("SK하이닉스");
   await expect(tooltip).toContainText("36.2억 (15회)");
-  await expect(tooltip).toContainText("5.20억 (3회)");
+  await expect(tooltip).toContainText("5.2억 (3회)");
   await expect(tooltip).toContainText("+31.0억");
 
   await win.getByRole("radiogroup", { name: "최소 금액" }).getByRole("radio", { name: "1천" }).click();
@@ -219,7 +219,7 @@ test("좁은 폭 340px~460px에서 머리 무넘침·종목명 64px 확보·누�
   const cumCell = firstRow.getByTestId("whale-cum-cell");
   await expect(nameCell).toHaveText("SK하이닉스");
   await expect(nameCell).not.toContainText("000660");
-  await expect(cumCell).toContainText("+123.4억");
+  await expect(cumCell).toContainText("+123억");
 
   for (const width of [460, 420, 380, 340]) {
     await win.evaluate((el, w) => {

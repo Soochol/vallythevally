@@ -316,6 +316,35 @@ async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write
     assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap(), None);
 }
 
+#[tokio::test]
+async fn a_recreated_reclaimed_id_starts_above_every_version_a_device_could_have_read() {
+    use api::documents::Mutation;
+    use api::store::{AccountSlot, DocumentOutcome};
+    use contract::session::LoginProvider;
+    let store = common::fresh_store().await;
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "restart", 0, 10).await.unwrap() else { panic!() };
+    for index in 0..MAX_ACCOUNT_DOCUMENTS {
+        let id = format!("l{index}");
+        let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({"by": "x-old"}) }, 0).await.unwrap();
+        assert!(matches!(outcome, DocumentOutcome::Written(_)), "{index}");
+    }
+    let removed = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Delete { read_version: 1 }, 0).await.unwrap();
+    assert!(matches!(removed, DocumentOutcome::Written(_)));
+    let reclaimed = store.mutate_document(account, DocumentKind::Layouts, "one-more", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
+    assert!(matches!(reclaimed, DocumentOutcome::Written(_)));
+    assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap(), None);
+    let removed = store.mutate_document(account, DocumentKind::Layouts, "l1", Mutation::Delete { read_version: 1 }, 0).await.unwrap();
+    assert!(matches!(removed, DocumentOutcome::Written(_)));
+
+    let DocumentOutcome::Written(recreated) = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 0, body: json!({"by": "y-new"}) }, 0).await.unwrap() else { panic!() };
+    assert!(recreated.version > 2, "회수 전에 읽을 수 있던 버전 {} 위에서 시작해야 한다", recreated.version);
+    let stale = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: 1, body: json!({"by": "x-stale"}) }, 0).await.unwrap();
+    assert!(matches!(stale, DocumentOutcome::Conflict(Some(_))), "{stale:?}");
+    assert_eq!(store.document(account, DocumentKind::Layouts, "l0").await.unwrap().unwrap().body, Some(json!({"by": "y-new"})));
+    let next = store.mutate_document(account, DocumentKind::Layouts, "l0", Mutation::Put { read_version: recreated.version, body: json!({"by": "y-next"}) }, 0).await.unwrap();
+    assert!(matches!(next, DocumentOutcome::Written(written) if written.version == recreated.version + 1));
+}
+
 fn rule(id: &str, won: u64, expires_at_ms: i64) -> AccumulateRule {
     AccumulateRule {
         id: AccumulateRuleId::parse(id).unwrap(),

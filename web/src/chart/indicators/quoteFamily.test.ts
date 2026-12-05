@@ -415,7 +415,7 @@ describe("QuoteIndicatorController", () => {
 
     const wonRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "won" } }, T0 as UnixSeconds, TOKENS, null);
     expect(wonRow.name).toBe("총잔량 금액");
-    expect(wonRow.values.map((v) => v.text)).toEqual(["61.29억", "111억"]);
+    expect(wonRow.values.map((v) => v.text)).toEqual(["61.3억", "111억"]);
 
     const densityRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "density" } }, T0 as UnixSeconds, TOKENS, null);
     expect(densityRow.name).toBe("총잔량 밀도");

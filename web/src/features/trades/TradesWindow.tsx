@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
+import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
 import { tapeRowHeightPx } from "../../persist/density";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
@@ -22,10 +23,17 @@ import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey } from "./tape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey, type TapeEntry } from "./tape";
 import { useOlderTrades } from "./useOlderTrades";
 import { useTradeTape } from "./useTradeTape";
 import "./trades.css";
+
+const BUSY_SCAN_ROWS = 32;
+
+function isBusy(entries: readonly TapeEntry[]): boolean {
+  const recent = entries.slice(0, BUSY_SCAN_ROWS).map((entry) => (entry.kind === "trade" && entry.origin === "live" ? entry.receivedAt : 0));
+  return countRecent(recent, Date.now()) > BUSY_WINDOW_PER_SECOND;
+}
 
 export function TradesWindow({ id }: { id: WindowId }) {
   const venue = useVenue();
@@ -213,7 +221,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                 <span role="columnheader">체결가</span>
                 <span role="columnheader">체결량</span>
               </div>
-              <div ref={windowed.list} className="tr-rows" style={windowed.spacing}>
+              <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
                 {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
                   entry.kind === "gap" ? (
                     <div key={entry.key} role="row" className="tr-gap" data-testid="trade-gap">

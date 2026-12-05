@@ -7,6 +7,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
+import { useOutagePausedInterval } from "../status/useOutagePause";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderAccountChoice } from "./orderAccount";
@@ -101,6 +102,8 @@ export function useOrderData(
 ): OrderBoardData {
   const client = useQueryClient();
   const scope = account ?? NO_ACCOUNT;
+  const pollMs = useOutagePausedInterval(POLL_MS);
+  const slowPollMs = useOutagePausedInterval(POLL_MS * 3);
   useGatewayAccountUpdates(open ? account : null, () => {
     void client.invalidateQueries({ queryKey: [...ORDER_QUERY_KEY, scope] });
   });
@@ -109,8 +112,8 @@ export function useOrderData(
       invalidateOrdersOnStaleError(client, error);
       throw error;
     });
-  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => fetchOpenOrders(account, signal)), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
-  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: POLL_MS, staleTime: 0, retry: false });
+  const openOrders = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "open"], queryFn: ({ signal }) => guardOrders(() => fetchOpenOrders(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, retry: false });
+  const commands = useQuery({ queryKey: [...ORDER_QUERY_KEY, scope, "commands"], queryFn: ({ signal }) => guardOrders(() => fetchCommands(account, signal)), enabled: open, refetchInterval: pollMs, staleTime: 0, retry: false });
   const executions = useQuery({
     queryKey: [...ORDER_QUERY_KEY, scope, "executions"],
     queryFn: ({ signal }) =>
@@ -120,12 +123,12 @@ export function useOrderData(
         return data;
       }),
     enabled: open,
-    refetchInterval: POLL_MS * 3,
+    refetchInterval: slowPollMs,
     staleTime: POLL_MS,
     retry: false,
   });
   const orderableEnabled = open && referencePrice !== null;
-  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: POLL_MS * 3, staleTime: POLL_MS, retry: false });
+  const buyable = useQuery({ queryKey: [...ORDERABLE_QUERY_KEY, scope, code, "buy"], queryFn: ({ signal }) => guardOrders(() => fetchOrderable(account, code, "buy", referencePrice!, signal)), enabled: orderableEnabled, refetchInterval: slowPollMs, staleTime: POLL_MS, retry: false });
   const balance = balanceState.data;
   const orders = openOrders.data?.orders;
   const writes = useSyncExternalStore(pendingWrites.subscribe, pendingWrites.snapshot);

@@ -29,10 +29,9 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
 
   await openSystemSettings(page);
   await dialog(page).getByRole("tab", { name: /^일반/ }).click();
-  await dialog(page).getByRole("radiogroup", { name: "스타일", exact: true }).getByRole("radio", { name: "카본 벤토", exact: true }).click();
-  await expect(root(page)).toHaveAttribute("data-style", "carbon");
+  await expect(dialog(page).getByRole("radiogroup", { name: "스타일", exact: true }).getByRole("radio")).toHaveText(["잉크 원장", "소프트 카드"]);
 
-  await dialog(page).getByRole("radiogroup", { name: "스타일", exact: true }).getByRole("radio", { name: "소프트 벤토", exact: true }).click();
+  await dialog(page).getByRole("radiogroup", { name: "스타일", exact: true }).getByRole("radio", { name: "소프트 카드", exact: true }).click();
   await dialog(page).getByRole("radiogroup", { name: "색상 모드", exact: true }).getByRole("radio", { name: "화이트", exact: true }).click();
   await dialog(page).getByRole("slider", { name: "목록 밀도", exact: true }).fill("4");
 
@@ -52,7 +51,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await expect(root(page)).toHaveAttribute("data-theme", "light");
 });
 
-test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", async ({ page, scenario }) => {
+test("소프트 카드에서 붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     ...layout.windows,
@@ -99,9 +98,9 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
       limited: false,
     },
   }));
-  await page.addInitScript(() => localStorage.setItem("vally.theme", "glass-dark"));
+  await page.addInitScript(() => localStorage.setItem("vally.theme", "bento-dark"));
   await page.goto("/?symbol=005930");
-  await expect(root(page)).toHaveAttribute("data-style", "glass");
+  await expect(root(page)).toHaveAttribute("data-style", "bento");
 
   await activateWindowById(page, "book");
   await page.locator('[data-canvas-window="book"]').evaluate((el) => { el.style.width = "380px"; });
@@ -123,3 +122,21 @@ test("glass 테마에서 붙박이 열 머리와 가림 면 배경은 불투명(
   await page.getByTestId("scanner-window").locator(".scn-body").evaluate((el) => { el.scrollTop = 120; });
   expect(alphaOf(await scnHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
 });
+
+for (const retired of ["carbon", "glass", "forest"]) {
+  for (const mode of ["dark", "light"]) {
+    test(`옛 ${retired}-${mode} 저장값은 같은 모드의 잉크 원장으로 열리고 새 값으로 다시 저장된다`, async ({ page }) => {
+      await page.addInitScript((value) => {
+        if (sessionStorage.getItem("seeded") === null) {
+          localStorage.setItem("vally.theme", value);
+          sessionStorage.setItem("seeded", "1");
+        }
+      }, `${retired}-${mode}`);
+      await page.goto("/?symbol=005930");
+      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      await expect(root(page)).toHaveAttribute("data-style", "editorial");
+      await expect(root(page)).toHaveAttribute("data-theme", mode);
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe(`editorial-${mode}`);
+    });
+  }
+}
