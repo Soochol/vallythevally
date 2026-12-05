@@ -95,3 +95,24 @@ test("시세가 돌아오면 0~20초 흩어진 한 번의 다시 받기로 저�
   await expect(banner(page)).toHaveCount(0);
   expect(afterRecovery.length).toBeLessThanOrEqual(2);
 });
+
+test("공개 모드의 봉 갱신은 실패가 이어지면 간격을 늘려 다시 묻는다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION);
+  const polls: number[] = [];
+  scenario.on("/api/bars", (input) => {
+    const query = new URL(input.url()).searchParams;
+    if (query.get("limit") !== "2") return { body: scenario.market.page({ symbol: "086520" }) };
+    if (query.get("symbol") === "086520") polls.push(1);
+    return maintenanceReply(null);
+  });
+  await page.clock.install({ time: new Date("2026-12-07T10:00:00+09:00") });
+  await page.goto("/?symbol=086520");
+  await expect.poll(() => polls.length).toBeGreaterThanOrEqual(1);
+  const first = polls.length;
+  await page.clock.runFor(19_000);
+  await expect.poll(() => polls.length).toBe(first + 1);
+  await page.clock.runFor(36_000);
+  await expect.poll(() => polls.length).toBe(first + 2);
+  await page.clock.runFor(10_000);
+  expect(polls.length).toBe(first + 2);
+});

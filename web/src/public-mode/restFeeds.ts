@@ -16,11 +16,12 @@ import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
+import { BACKOFF_STEPS_MS, retryDelayMs } from "./backoff";
 import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 
 export const PUBLIC_MINUTE_BAR_POLL_MS = 5_000;
 export const PUBLIC_DAY_BAR_POLL_MS = 30_000;
-export const PUBLIC_RETRY_MS = 15_000;
+export const PUBLIC_RETRY_MS = BACKOFF_STEPS_MS[0]!;
 export const PUBLIC_TRADES_POLL_MS = 3_000;
 const PUBLIC_BOOK_POLL_MS = 5_000;
 const PUBLIC_PROGRAM_POLL_MS = 10_000;
@@ -33,6 +34,7 @@ export interface PollDeps {
   readonly hidden: () => boolean;
   readonly nowMs: () => number;
   readonly getJson: <T>(path: string, signal: AbortSignal) => Promise<T>;
+  readonly random?: () => number;
 }
 
 const browserPollDeps: PollDeps = {
@@ -46,6 +48,7 @@ const browserPollDeps: PollDeps = {
 interface PollSpec<T> {
   readonly path: () => string;
   readonly intervalMs: number;
+  readonly shareKey?: string;
   readonly receive: (reply: T) => void;
   readonly stop: (code: SubErrorCode) => void;
   readonly link?: (live: boolean, at: number) => void;
@@ -60,10 +63,32 @@ function terminalError(error: unknown): SubErrorCode | null {
 
 const nowSeconds = (deps: PollDeps): number => Math.floor(deps.nowMs() / 1000);
 
-function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
+interface Shared {
+  readonly members: Set<PollSpec<unknown>>;
+  last: { readonly reply: unknown } | null;
+  down: boolean;
+  close: () => void;
+}
+
+interface Cooldown {
+  readonly failures: number;
+  readonly untilMs: number;
+}
+
+interface PollBook {
+  readonly shared: Map<string, Shared>;
+  readonly cooldowns: Map<string, Cooldown>;
+}
+
+const pollBooks = new WeakMap<PollDeps, PollBook>();
+const COOLDOWN_MEMORY_MS = BACKOFF_STEPS_MS[BACKOFF_STEPS_MS.length - 1]! * 2;
+
+function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void, cooldown: Cooldown | null, remember: (cooldown: Cooldown | null) => void): Shared {
+  const random = deps.random ?? Math.random;
+  const shared: Shared = { members: new Set(), last: null, down: false, close: () => {} };
   let closed = false;
   let attempted = false;
-  let down = false;
+  let failures = cooldown?.failures ?? 0;
   let timer: unknown = null;
   let abort: AbortController | null = null;
   const schedule = (delayMs: number) => {
@@ -72,40 +97,102 @@ function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
   const poll = async (): Promise<void> => {
     timer = null;
     if (closed) return;
-    if (attempted && deps.hidden()) return schedule(spec.intervalMs);
+    if (attempted && deps.hidden()) return schedule(first.intervalMs);
     attempted = true;
     abort = new AbortController();
-    let delayMs = spec.intervalMs;
+    let delayMs = first.intervalMs;
     try {
-      const reply = await deps.getJson<T>(spec.path(), abort.signal);
+      const reply = await deps.getJson<unknown>(first.path(), abort.signal);
       if (closed) return;
-      if (down) {
-        down = false;
-        spec.link?.(true, nowSeconds(deps));
+      failures = 0;
+      remember(null);
+      shared.last = { reply };
+      if (shared.down) {
+        shared.down = false;
+        for (const member of [...shared.members]) member.link?.(true, nowSeconds(deps));
       }
-      spec.receive(reply);
+      for (const member of [...shared.members]) member.receive(reply);
     } catch (error) {
       if (closed) return;
       const terminal = terminalError(error);
       if (terminal !== null) {
         closed = true;
-        return spec.stop(terminal);
+        forget();
+        for (const member of [...shared.members]) member.stop(terminal);
+        return;
       }
-      if (!down) {
-        down = true;
-        spec.link?.(false, nowSeconds(deps));
+      failures += 1;
+      if (!shared.down) {
+        shared.down = true;
+        for (const member of [...shared.members]) member.link?.(false, nowSeconds(deps));
       }
-      delayMs = PUBLIC_RETRY_MS;
+      delayMs = retryDelayMs(failures, error, deps.nowMs(), random);
+      remember({ failures, untilMs: deps.nowMs() + delayMs });
     }
     abort = null;
     schedule(delayMs);
   };
-  void poll();
-  return () => {
+  shared.close = () => {
     closed = true;
+    forget();
     abort?.abort();
     if (timer !== null) deps.clear(timer);
     timer = null;
+  };
+  shared.members.add(first);
+  const waitMs = cooldown === null ? 0 : cooldown.untilMs - deps.nowMs();
+  if (waitMs > 0) {
+    shared.down = true;
+    attempted = true;
+    queueMicrotask(() => {
+      if (!closed && shared.members.has(first)) first.link?.(false, nowSeconds(deps));
+    });
+    schedule(waitMs);
+  } else {
+    void poll();
+  }
+  return shared;
+}
+
+function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
+  const member = spec as PollSpec<unknown>;
+  const book = pollBooks.get(deps) ?? { shared: new Map<string, Shared>(), cooldowns: new Map<string, Cooldown>() };
+  pollBooks.set(deps, book);
+  const key = spec.shareKey === undefined ? null : `${spec.intervalMs}|${spec.shareKey}`;
+  let shared = key === null ? undefined : book.shared.get(key);
+  let joined = true;
+  if (shared === undefined) {
+    const recorded = key === null ? undefined : book.cooldowns.get(key);
+    const cooldown = recorded !== undefined && deps.nowMs() - recorded.untilMs < COOLDOWN_MEMORY_MS ? recorded : null;
+    const created = openShared(
+      deps,
+      member,
+      () => {
+        if (key !== null && book.shared.get(key) === created) book.shared.delete(key);
+      },
+      cooldown,
+      (next) => {
+        if (key === null) return;
+        if (next === null) book.cooldowns.delete(key);
+        else book.cooldowns.set(key, next);
+      },
+    );
+    shared = created;
+    if (key !== null) book.shared.set(key, created);
+  } else {
+    const existing = shared;
+    existing.members.add(member);
+    queueMicrotask(() => {
+      if (!joined || !existing.members.has(member)) return;
+      if (existing.down) member.link?.(false, nowSeconds(deps));
+      if (existing.last !== null) member.receive(existing.last.reply);
+    });
+  }
+  const owner = shared;
+  return () => {
+    joined = false;
+    owner.members.delete(member);
+    if (owner.members.size === 0) owner.close();
   };
 }
 
@@ -119,6 +206,7 @@ function barSpec(sub: string, key: SeriesKey, deliver: (event: SubEvent) => void
   const path = `/api/bars?${params}`;
   return {
     path: () => path,
+    shareKey: path,
     intervalMs: isDayPeriod(key.period) ? PUBLIC_DAY_BAR_POLL_MS : PUBLIC_MINUTE_BAR_POLL_MS,
     stop: (code) => deliver({ type: "sub_error", sub, code }),
     receive: (page) => {
@@ -161,11 +249,12 @@ interface FeedContext {
   readonly deliver: (event: FeedEvent) => void;
 }
 
-function feedSpec<T>(context: FeedContext, intervalMs: number, path: (deps: PollDeps) => string, receive: (reply: T, deps: PollDeps) => void): FeedStart {
+function feedSpec<T>(context: FeedContext, intervalMs: number, path: (deps: PollDeps) => string, receive: (reply: T, deps: PollDeps) => void, shared = true): FeedStart {
   const { sub, deliver } = context;
   return (deps) =>
     startRestPoll<T>(deps, {
       path: () => path(deps),
+      shareKey: shared ? path(deps) : undefined,
       intervalMs,
       receive: (reply) => receive(reply, deps),
       stop: (code) => deliver({ type: "sub_error", sub, code }),
@@ -226,6 +315,7 @@ function brokersStart(context: FeedContext): FeedStart {
       after = day.cursor;
       for (const brokers of inTimeOrder(day.snapshots)) context.deliver({ type: "feed_brokers", sub: context.sub, brokers });
     },
+    false,
   );
 }
 
@@ -305,6 +395,7 @@ function quotesSpec(symbols: readonly SymbolCode[], venue: Venue, emit: (event: 
   const path = `/api/quotes?symbols=${symbols.map(encodeURIComponent).join(",")}&venue=${venue}`;
   return {
     path: () => path,
+    shareKey: path,
     intervalMs: PUBLIC_QUOTES_POLL_MS,
     receive: (quotes) => emit({ type: "quotes", venue, quotes }),
     stop: () => {},

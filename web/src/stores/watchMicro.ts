@@ -6,7 +6,9 @@ import type { WatchMicroRow } from "../api/generated/WatchMicroRow";
 import { ApiRequestError } from "../api/http";
 import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
+import { retryDelayMs } from "../public-mode/backoff";
 import { watchMicroChunk } from "../public-mode/sharedLimits";
+import { serverNow, useServerClock } from "./serverClock";
 
 export interface WatchMicroEntry {
   readonly programNetMillionWon: number | undefined;
@@ -36,8 +38,13 @@ export class WatchMicroBook {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private controller: AbortController | null = null;
   private status: MicroSeriesState | "idle" = "idle";
+  private failures = 0;
 
-  constructor(private readonly fetchBatch: FetchBatch) {}
+  constructor(
+    private readonly fetchBatch: FetchBatch,
+    private readonly random: () => number = Math.random,
+    private readonly nowMs: () => number = () => serverNow(useServerClock.getState().serverTimeOrigin),
+  ) {}
 
   lease(symbols: readonly SymbolCode[]): () => void {
     this.leases.add(symbols);
@@ -106,6 +113,7 @@ export class WatchMicroBook {
     const next = [...seen];
     if (sameList(next, this.watched)) return;
     this.watched = next;
+    this.failures = 0;
     this.stopPolling();
     if (next.length === 0) return;
     if (this.status === "disabled") return;
@@ -135,6 +143,7 @@ export class WatchMicroBook {
         this.setStatus("disabled");
         return;
       }
+      this.failures = 0;
       this.setStatus("ready");
       for (const code of symbols) {
         const row = merged.get(code);
@@ -153,21 +162,23 @@ export class WatchMicroBook {
           this.notify(code);
         }
       }
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        void this.poll();
-      }, POLL_MS);
+      this.pollAfter(POLL_MS);
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof ApiRequestError && error.code === "not_found") {
         this.setStatus("disabled");
         return;
       }
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        void this.poll();
-      }, POLL_MS);
+      this.failures += 1;
+      this.pollAfter(retryDelayMs(this.failures, error, this.nowMs(), this.random));
     }
+  }
+
+  private pollAfter(delayMs: number): void {
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.poll();
+    }, delayMs);
   }
 
   private notify(code: SymbolCode): void {
