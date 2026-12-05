@@ -59,7 +59,7 @@ test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 �
 test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
-    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, keyFileProblem: null } satisfies KiwoomKeyList };
+    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, ipHalt: null, keyFileProblem: null } satisfies KiwoomKeyList };
     return { body: {} };
   });
 

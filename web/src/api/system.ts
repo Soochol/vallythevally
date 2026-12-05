@@ -11,7 +11,7 @@ import type { KiwoomKeyAdd } from "./generated/KiwoomKeyAdd";
 import type { KiwoomKeyAlias } from "./generated/KiwoomKeyAlias";
 import type { KiwoomKeyInput } from "./generated/KiwoomKeyInput";
 import type { KiwoomKeyList } from "./generated/KiwoomKeyList";
-import type { KiwoomMarketKeyInput } from "./generated/KiwoomMarketKeyInput";
+import type { KiwoomKeyDisabledInput } from "./generated/KiwoomKeyDisabledInput";
 import type { KiwoomUsage } from "./generated/KiwoomUsage";
 import type { OrdersAccountCheck } from "./generated/OrdersAccountCheck";
 import type { OrdersStatus } from "./generated/OrdersStatus";
@@ -95,7 +95,7 @@ export const renameKiwoomKey = (keyId: string, input: KiwoomKeyAlias) => putJson
 export const replaceKiwoomKey = (keyId: string, input: KiwoomKeyInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/key"), input);
 export const replaceKisAccount = (keyId: string, input: KisAccountInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/account"), input);
 export const removeKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("DELETE", keyPath(keyId), "{}");
-export const designateMarketKey = (input: KiwoomMarketKeyInput) => putJson<KiwoomKeyList>(`${KIWOOM}/market-key`, input);
+export const setKeyDisabled = (keyId: string, input: KiwoomKeyDisabledInput) => putJson<KiwoomKeyList>(keyPath(keyId, "/disabled"), input);
 export const connectKiwoomKey = (keyId: string, input: KiwoomConnectInput) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/connect"), JSON.stringify(input));
 export const disconnectKiwoomKey = (keyId: string) => sendJson<KiwoomKeyList>("POST", keyPath(keyId, "/disconnect"), "{}");
 

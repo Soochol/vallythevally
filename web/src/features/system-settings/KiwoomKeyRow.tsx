@@ -4,7 +4,7 @@ import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 import type { KisAccountListing } from "../../api/generated/KisAccountListing";
-import { connectKiwoomKey, disconnectKiwoomKey, loadKiwoomLink, removeKiwoomKey, renameKiwoomKey, replaceKiwoomKey, replaceKisAccount, storeKiwoomKeys } from "../../api/system";
+import { connectKiwoomKey, disconnectKiwoomKey, loadKiwoomLink, removeKiwoomKey, renameKiwoomKey, replaceKiwoomKey, replaceKisAccount, setKeyDisabled, storeKiwoomKeys } from "../../api/system";
 import { ChevronIcon } from "../icons";
 import { confirmAction } from "../overlay/Confirm";
 import { Badge, type BadgeTone } from "../ui/Badge";
@@ -13,7 +13,7 @@ import { CommandAlert, FormActions, KeyFields, KisAccountFields } from "./Kiwoom
 import { ReadOnlyRow, SaveNote } from "./KiwoomKeyForm";
 import { KiwoomRowOrders } from "./KiwoomRowOrders";
 import { Confirm } from "./KiwoomStatusCard";
-import { accountRequest, editRequest, emptyEntry, fieldErrors, keyEntryReducer, reasonTone, removeText, shortReason } from "./kiwoomKeys";
+import { accountRequest, disableText, editRequest, emptyEntry, fieldErrors, keyEntryReducer, keyReason, reasonTone, removeText } from "./kiwoomKeys";
 import { connectBlockReason, IN_USE_ELSEWHERE_NOTICE, keySaveNote, maskedAppKey, NO_CONFIRMATIONS } from "./kiwoomPanel";
 import { linkDotTone } from "./linkDot";
 import { accountNumberOf, orderInUse, orderMarkOf } from "./orderUse";
@@ -34,7 +34,7 @@ interface Props {
 const ORDER_TAG_TONE = { on: "warning", off: "neutral", warn: "danger" } as const satisfies Record<"on" | "off" | "warn", BadgeTone>;
 
 export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle, onOpenIpHelp }: Props) {
-  const reason = shortReason(entry.link, now, entry.broker);
+  const reason = keyReason(entry, now);
   const listing = kisListingOf(entry);
   const mark = order ? orderMarkOf(order.state) : null;
   const showMark = mark !== null && mark.tone !== "off";
@@ -46,12 +46,13 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={linkDotTone(entry.link)} />
           <span className="min-w-0 truncate font-semibold text-text">{entry.alias}</span>
           {entry.market && <Badge tone="accent">시세</Badge>}
+          {entry.disabled && <Badge>쓰지 않음</Badge>}
           {entry.source === "env" && <Badge>{mock ? "모의투자" : ".env"}</Badge>}
           {showMark && <span className="flex-none" data-testid="key-order-mark" data-tone={mark.tone}><Badge tone={markTone}>{mark.text}</Badge></span>}
         </span>
         <span className="flex min-w-0 items-center gap-2 max-md:basis-full max-md:pl-4">
           {listing ? <span className="flex-none text-s text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="flex-none text-s text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
-          {reason && <span className={`min-w-0 truncate text-s ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
+          {reason && <span className={`min-w-0 truncate text-s ${entry.disabled ? "text-text-2" : reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
           <span aria-hidden="true" className={`ml-auto flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
         </span>
       </button>
@@ -123,8 +124,9 @@ function KeyDetails({ entry, order, keys, mock, now, onOpenIpHelp }: { entry: Ki
         )}
         {listing && <KisAccountSection entry={entry} listing={listing} keep={keep} locked={locked} />}
       </Part>
-      {order && <KiwoomRowOrders entry={entry} order={order} mock={mock} />}
-      {!entry.market && <RowConnection entry={entry} now={now} keep={keep} />}
+      <UseOnThisPc entry={entry} keep={keep} />
+      {order && !entry.disabled && <KiwoomRowOrders entry={entry} order={order} mock={mock} />}
+      {!entry.market && !entry.disabled && <RowConnection entry={entry} now={now} keep={keep} />}
       <CommandAlert error={command.error} mapped={Object.keys(errors).length > 0} />
       {entry.source !== "env" && !editing && (
         <div className="flex justify-end">
@@ -132,6 +134,29 @@ function KeyDetails({ entry, order, keys, mock, now, onOpenIpHelp }: { entry: Ki
         </div>
       )}
     </div>
+  );
+}
+
+function UseOnThisPc({ entry, keep }: { entry: KiwoomKey; keep(list: KiwoomKeyList): Promise<void> }) {
+  const command = useCommand();
+  const toggle = async () => {
+    if (!entry.disabled) {
+      const text = disableText(entry);
+      if (!(await confirmAction(text.title, { action: "쓰지 않기", detail: text.detail }))) return;
+    }
+    await command.run(async () => {
+      await keep(await setKeyDisabled(entry.keyId, { disabled: !entry.disabled }));
+      await loadKiwoomLink();
+    });
+  };
+  return (
+    <Part title="이 PC">
+      <p className="text-s text-text-2">{entry.disabled ? "이 PC에서는 이 키로 시세·주문·쌓기를 하지 않고 연결도 닫아 둡니다" : "이 PC에서만 이 키를 쓰지 않게 할 수 있습니다. 다른 PC와 설정 동기화에는 들어가지 않습니다"}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn" disabled={command.busy} onClick={() => void toggle()}>{entry.disabled ? "이 키 다시 쓰기" : "이 키 쓰지 않기"}</button>
+      </div>
+      <CommandAlert error={command.error} mapped={false} />
+    </Part>
   );
 }
 
