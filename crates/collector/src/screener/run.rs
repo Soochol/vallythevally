@@ -9,6 +9,7 @@ use server::bars::BarError;
 use server::clock::Clock;
 use server::screener::acquire_writer_lock;
 use server::screener::feed::{CalendarUse, ScreenerFeed, calendar_need_day, calendar_target};
+use server::screener::refetch_policy::AUTO_REFETCH_MAX_SYMBOLS;
 use server::screener::status_file::{CopyStatusFile, DaemonRunState, ExportRecord, RefetchSummaryStatus, STATUS_FILE_VERSION, status_file_path};
 use server::screener::store::Store;
 use server::screener::update::{UpdateKind, UpdateRunner, refill_listing_from_feed};
@@ -20,7 +21,7 @@ use super::config::{RUN_SPEC, RunConfig, SOCKET_FILE_NAME};
 use super::feed::QuerySocketFeed;
 use super::schedule::{DEFAULT_POLL_INTERVAL, HEARTBEAT_INTERVAL, ScheduleAction, ScheduleState, next_check_at};
 use super::socket::{self, ControlRequest};
-use super::watch::{AUTO_REFETCH_MAX_SYMBOLS, AdjustmentWatch, WatchOutcome};
+use super::watch::{AdjustmentWatch, WatchOutcome};
 use super::wire::{Command, Reply};
 use crate::args::Arguments;
 use crate::collect::config::process_variables;
@@ -267,11 +268,15 @@ impl Daemon {
                     refused = Some("이미 스크리너 갱신이 진행 중입니다".to_owned());
                 } else {
                     self.schedule.paused = false;
+                    self.watch.record_manual_start();
                     let kind = if full { UpdateKind::Full } else { UpdateKind::Normal };
                     self.spawn_job(kind, UpdateOrigin::Manual, 0);
                 }
             }
             Command::Cancel => {
+                if self.active.is_some() {
+                    self.watch.record_cancel(self.clock.now());
+                }
                 self.cancel_active();
                 self.state = if self.schedule.paused { DaemonRunState::Paused } else { DaemonRunState::Idle };
                 self.write_status_file();
@@ -305,9 +310,7 @@ impl Daemon {
         let now = self.clock.now();
         match done.result {
             Ok(()) => {
-                if done.origin == UpdateOrigin::AutoRefetch {
-                    self.watch.record_success();
-                }
+                self.watch.record_success();
                 let _ = self.ingest_micro_best_effort().await;
                 self.schedule.seed_micro_stamp(daily_micro_dir_fingerprint(&self.config.shared_dir));
                 self.refresh_store_meta().await;

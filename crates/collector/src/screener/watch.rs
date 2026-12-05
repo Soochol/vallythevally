@@ -2,14 +2,11 @@ use std::sync::Arc;
 
 use domain::{KstDate, KstTime};
 use server::screener::memory::Edition;
+use server::screener::refetch_policy::{AUTO_REFETCH_MAX_SYMBOLS, AutoRefetchPolicy};
 use server::screener::store::{Store, StoreError};
 use server::screener::{detect_snapshot_adjustments, detect_snapshot_resolved_mismatches};
 use server::shared_data::{Loaded, SnapshotBody};
 
-pub const AUTO_REFETCH_MAX_SYMBOLS: usize = 20;
-pub const AUTO_REFETCH_COOLDOWN_SECS: i64 = 60;
-pub const AUTO_REFETCH_BACKOFF_SECS: [i64; 3] = [60, 180, 600];
-pub const AUTO_REFETCH_MAX_DAILY_RETRIES: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchOutcome {
@@ -23,24 +20,24 @@ pub enum WatchOutcome {
 pub struct AdjustmentWatch {
     seen_snapshot: Option<(i64, i64)>,
     cached_edition: Option<(u64, Arc<Edition>)>,
-    last_attempt_at: Option<KstTime>,
-    consecutive_failures: u32,
-    failure_day: Option<KstDate>,
+    policy: AutoRefetchPolicy,
 }
 
 impl AdjustmentWatch {
     pub fn record_success(&mut self) {
-        self.consecutive_failures = 0;
-        self.failure_day = None;
+        self.policy.record_success();
     }
 
     pub fn record_failure(&mut self, now: KstTime) {
-        if self.failure_day != Some(now.kst_date()) {
-            self.consecutive_failures = 0;
-            self.failure_day = Some(now.kst_date());
-        }
-        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        self.last_attempt_at = Some(now);
+        self.policy.record_failure(now);
+    }
+
+    pub fn record_manual_start(&mut self) {
+        self.policy.record_manual_start();
+    }
+
+    pub fn record_cancel(&mut self, now: KstTime) {
+        self.policy.record_cancel(now);
     }
 
     fn edition_for(&mut self, store: &Store) -> Result<Arc<Edition>, StoreError> {
@@ -75,10 +72,7 @@ impl AdjustmentWatch {
         }
         self.seen_snapshot = Some(sig);
 
-        if self.failure_day.is_some_and(|day| day != now.kst_date()) {
-            self.consecutive_failures = 0;
-            self.failure_day = None;
-        }
+        self.policy.roll_day(now);
         let Some(target) = KstDate::parse_yyyymmdd(&loaded.header.observation_date) else {
             return Ok(WatchOutcome::None);
         };
@@ -104,21 +98,10 @@ impl AdjustmentWatch {
         if !adjustments.is_empty() && !store.require_refetch(&adjustments, Some(generation))? {
             return Ok(WatchOutcome::Deferred);
         }
-        if self.consecutive_failures >= AUTO_REFETCH_MAX_DAILY_RETRIES {
+        if self.policy.daily_cap_reached() || self.policy.cancel_hold_until(now).is_some() || self.policy.cooldown_until(now).is_some() {
             return Ok(WatchOutcome::Deferred);
         }
-        let wait_secs = match self.consecutive_failures {
-            0 => AUTO_REFETCH_COOLDOWN_SECS,
-            1 => AUTO_REFETCH_BACKOFF_SECS[0],
-            2 => AUTO_REFETCH_BACKOFF_SECS[1],
-            _ => AUTO_REFETCH_BACKOFF_SECS[2],
-        };
-        if let Some(last) = self.last_attempt_at
-            && now.unix() < last.unix() + wait_secs
-        {
-            return Ok(WatchOutcome::Deferred);
-        }
-        self.last_attempt_at = Some(now);
+        self.policy.record_attempt(now);
         Ok(WatchOutcome::StartRefetch { count: total_pending })
     }
 }
@@ -134,7 +117,9 @@ mod tests {
     use server::screener::store::{DayBar, Store, Write};
     use server::shared_data::{DataKind, Header, Loaded, SnapshotBody, SnapshotRow};
 
-    use super::{AUTO_REFETCH_MAX_DAILY_RETRIES, AUTO_REFETCH_MAX_SYMBOLS, AdjustmentWatch, WatchOutcome};
+    use server::screener::refetch_policy::{AUTO_REFETCH_MAX_DAILY_RETRIES, AUTO_REFETCH_MAX_SYMBOLS};
+
+    use super::{AdjustmentWatch, WatchOutcome};
 
     fn day(y: i32, m: u8, d: u8) -> KstDate {
         KstDate::new(y, m, d).unwrap()
@@ -208,6 +193,29 @@ mod tests {
         }
         let t_later = KstTime::from_kst_civil(d2, TimeOfDay::hms(14, 0, 0).unwrap());
         assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 3), t_later).unwrap(), WatchOutcome::Deferred);
+    }
+
+    #[test]
+    fn watcher_holds_after_a_cancel_and_a_manual_start_releases_the_hold_and_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let d1 = day(2026, 11, 5);
+        let d2 = day(2026, 11, 6);
+        let store = seeded_store(dir.path(), 1, d1);
+        let mut watch = AdjustmentWatch::default();
+        let cancelled = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 0, 0).unwrap());
+        watch.record_cancel(cancelled);
+        let during_hold = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 1, 59).unwrap());
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 1), during_hold).unwrap(), WatchOutcome::Deferred);
+        let after_hold = KstTime::from_kst_civil(d2, TimeOfDay::hms(10, 2, 0).unwrap());
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 2), after_hold).unwrap(), WatchOutcome::StartRefetch { count: 1 });
+
+        for attempt in 0..AUTO_REFETCH_MAX_DAILY_RETRIES {
+            watch.record_failure(KstTime::from_kst_civil(d2, TimeOfDay::hms(11, attempt, 0).unwrap()));
+        }
+        watch.record_cancel(after_hold);
+        watch.record_manual_start();
+        let later = KstTime::from_kst_civil(d2, TimeOfDay::hms(14, 0, 0).unwrap());
+        assert_eq!(watch.observe_now(&store, &split_snapshot(d2, 1, 3), later).unwrap(), WatchOutcome::StartRefetch { count: 1 });
     }
 
     #[test]
