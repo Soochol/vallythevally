@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::market_source::health::UpstreamFault;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {
     RateLimited,
@@ -72,11 +74,19 @@ impl Category {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BodyShape {
+    Json,
+    BrokenJson,
+    Foreign,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     category: Category,
     status: Option<u16>,
     code: Option<String>,
+    body: BodyShape,
 }
 
 impl Failure {
@@ -96,8 +106,31 @@ impl Failure {
         self.status
     }
 
+    pub fn fault(&self) -> Option<UpstreamFault> {
+        match self.category {
+            Category::RateLimited => Some(UpstreamFault::Limited),
+            Category::TokenInvalid | Category::IssueLimited | Category::AuthBlocked => Some(UpstreamFault::Auth),
+            Category::BusinessRejected | Category::SeatsExceeded | Category::InUseElsewhere => None,
+            Category::Unknown => self.fault_of_shape(),
+        }
+    }
+
+    fn fault_of_shape(&self) -> Option<UpstreamFault> {
+        match (self.status?, self.body) {
+            (502..=504, _) => Some(UpstreamFault::Down),
+            (500..=599 | 200, BodyShape::Foreign) => Some(UpstreamFault::Down),
+            (500..=599, _) | (200, BodyShape::BrokenJson) => Some(UpstreamFault::Flaky),
+            (200, BodyShape::Json) => Some(UpstreamFault::Schema),
+            _ => None,
+        }
+    }
+
     fn new(category: Category, status: Option<u16>, code: Option<String>) -> Self {
-        Failure { category, status, code }
+        Failure { category, status, code, body: BodyShape::Json }
+    }
+
+    fn of_body(self, envelope: &Envelope, body: &str) -> Self {
+        Failure { body: envelope.shape(body), ..self }
     }
 }
 
@@ -123,11 +156,21 @@ struct Envelope {
     msg_cd: Option<String>,
     #[serde(default)]
     error_code: Option<String>,
+    #[serde(skip)]
+    readable: bool,
 }
 
 impl Envelope {
     fn parse(body: &str) -> Envelope {
-        serde_json::from_str(body).unwrap_or_default()
+        serde_json::from_str(body).map_or_else(|_| Envelope::default(), |envelope| Envelope { readable: true, ..envelope })
+    }
+
+    fn shape(&self, body: &str) -> BodyShape {
+        match (self.readable, body.trim_start().starts_with('{')) {
+            (true, true) => BodyShape::Json,
+            (_, true) => BodyShape::BrokenJson,
+            (_, false) => BodyShape::Foreign,
+        }
     }
 
     fn code(&self) -> Option<String> {
@@ -151,7 +194,7 @@ pub fn judge_market(status: u16, body: &str) -> Option<Failure> {
         None if status == 200 && envelope.rt_cd.is_some() => Category::BusinessRejected,
         None => Category::Unknown,
     };
-    Some(Failure::new(category, Some(status), code))
+    Some(Failure::new(category, Some(status), code).of_body(&envelope, body))
 }
 
 pub fn judge_issue(status: u16, body: &str) -> Option<Failure> {
@@ -166,7 +209,7 @@ pub fn judge_issue(status: u16, body: &str) -> Option<Failure> {
         None if (400..500).contains(&status) => Category::AuthBlocked,
         None => Category::Unknown,
     };
-    Some(Failure::new(category, Some(status), code))
+    Some(Failure::new(category, Some(status), code).of_body(&envelope, body))
 }
 
 pub fn judge_control(rt_cd: &str, msg_cd: &str) -> Option<Failure> {
@@ -242,6 +285,69 @@ mod tests {
         assert_eq!(blocked.category(), Category::AuthBlocked);
         assert_eq!(judge_issue(500, "").unwrap().category(), Category::Unknown);
         assert!(judge_issue(200, r#"{"access_token":"FAKE-TOKEN","expires_in":86400}"#).is_none());
+    }
+
+    fn market_fault(status: u16, body: &str) -> Option<UpstreamFault> {
+        judge_market(status, body).unwrap().fault()
+    }
+
+    #[test]
+    fn a_gateway_failure_or_a_foreign_body_means_the_upstream_is_down() {
+        for status in [502, 503, 504] {
+            for body in ["", "<html>FAKE-MAINTENANCE</html>", r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#] {
+                assert_eq!(market_fault(status, body), Some(UpstreamFault::Down), "{status} {body}");
+            }
+        }
+        for status in [200, 500] {
+            for body in ["", "<html>FAKE-MAINTENANCE</html>", "[]"] {
+                assert_eq!(market_fault(status, body), Some(UpstreamFault::Down), "{status} {body}");
+            }
+        }
+    }
+
+    #[test]
+    fn other_server_errors_and_cut_json_are_flaky() {
+        assert_eq!(market_fault(500, r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#), Some(UpstreamFault::Flaky));
+        assert_eq!(market_fault(501, r#"{"rt_cd":"#), Some(UpstreamFault::Flaky));
+        assert_eq!(market_fault(200, r#"{"rt_cd":"0","output":{"#), Some(UpstreamFault::Flaky));
+    }
+
+    #[test]
+    fn a_json_answer_without_the_envelope_is_a_schema_fault() {
+        assert_eq!(market_fault(200, r#"{"output":{}}"#), Some(UpstreamFault::Schema));
+    }
+
+    #[test]
+    fn a_known_code_decides_before_the_status_or_the_body() {
+        let body = |code: &str| format!(r#"{{"rt_cd":"1","msg_cd":"{code}"}}"#);
+        assert_eq!(market_fault(503, &body("EGW00201")), Some(UpstreamFault::Limited));
+        assert_eq!(market_fault(502, &body("EGW00121")), Some(UpstreamFault::Auth));
+        assert_eq!(market_fault(200, &body("EGW00123")), Some(UpstreamFault::Auth));
+        assert_eq!(market_fault(500, &body("OPSP8996")), None);
+        assert_eq!(market_fault(502, &body("OPSP0008")), None);
+    }
+
+    #[test]
+    fn a_business_rejection_or_a_client_error_says_nothing_about_the_upstream() {
+        assert_eq!(market_fault(200, r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"x"}"#), None);
+        for status in [400, 401, 404, 429] {
+            assert_eq!(market_fault(status, "<html></html>"), None, "{status}");
+        }
+    }
+
+    #[test]
+    fn issue_failures_are_auth_unless_the_gateway_is_down() {
+        assert_eq!(judge_issue(403, r#"{"error_code":"EGW00133"}"#).unwrap().fault(), Some(UpstreamFault::Auth));
+        assert_eq!(judge_issue(403, r#"{"error_code":"EGW00999"}"#).unwrap().fault(), Some(UpstreamFault::Auth));
+        assert_eq!(judge_issue(502, "<html></html>").unwrap().fault(), Some(UpstreamFault::Down));
+        assert_eq!(judge_issue(500, r#"{"error_description":"x"}"#).unwrap().fault(), Some(UpstreamFault::Flaky));
+    }
+
+    #[test]
+    fn control_rejections_have_no_fault() {
+        for (rt_cd, msg_cd) in [("9", "OPSP8996"), ("9", "OPSP0008"), ("9", "OPSQ2000")] {
+            assert_eq!(judge_control(rt_cd, msg_cd).unwrap().fault(), None, "{msg_cd}");
+        }
     }
 
     #[test]

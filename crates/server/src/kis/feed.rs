@@ -10,6 +10,7 @@ use super::link::{KisLane, SourceDuty};
 use super::market_rest::KisMarket;
 use super::market_stream::{KisMarketStream, KisSeats};
 use super::master::MasterDownload;
+use super::rest::KisRest;
 use super::stream::{Connector, StreamStatus};
 use crate::api::{self, ApiErrorCode, ApiErrorReason};
 use crate::clock::Clock;
@@ -39,12 +40,19 @@ fn link_open(state: &LinkState) -> bool {
 
 pub struct KisSource {
     market: KisMarket,
-    lane: KisLane,
+    lane: Option<KisLane>,
 }
 
 impl KisSource {
+    pub fn standalone(rest: KisRest, clock: Clock, master: Arc<dyn MasterDownload>) -> Arc<dyn MarketSource> {
+        Arc::new(KisSource { market: KisMarket::new(rest, clock, master), lane: None })
+    }
+
     fn gate(&self) -> Result<(), SourceError> {
-        if link_open(&self.lane.link.state()) { Ok(()) } else { Err(not_connected()) }
+        match &self.lane {
+            Some(lane) if !link_open(&lane.link.state()) => Err(not_connected()),
+            Some(_) | None => Ok(()),
+        }
     }
 
     fn gated<'a, T: Send + 'a>(&'a self, call: impl FnOnce(&'a KisMarket) -> BoxFuture<'a, Result<T, SourceError>>) -> BoxFuture<'a, Result<T, SourceError>> {
@@ -70,7 +78,8 @@ impl MarketSource for KisSource {
 
     fn until_outage(&self) -> BoxFuture<'_, SourceError> {
         Box::pin(async move {
-            let mut state = self.lane.link.subscribe();
+            let Some(lane) = &self.lane else { return self.market.until_outage().await };
+            let mut state = lane.link.subscribe();
             tokio::select! {
                 error = self.market.until_outage() => error,
                 _ = state.wait_for(|state| !link_open(state)) => not_connected(),
@@ -166,7 +175,7 @@ pub struct KisSupply {
 impl KisFeed {
     pub fn supply(lane: KisLane, parts: KisFeedParts, clock: Clock, directory: watch::Receiver<Option<Arc<Directory>>>) -> KisSupply {
         let market = KisMarket::new(lane.rest.clone(), clock.clone(), parts.master.clone());
-        let source: Arc<dyn MarketSource> = Arc::new(KisSource { market, lane: lane.clone() });
+        let source: Arc<dyn MarketSource> = Arc::new(KisSource { market, lane: Some(lane.clone()) });
         let (events, received) = mpsc::channel(FEED_BUFFER);
         let seats = Arc::new(KisSeats::with_notices(0, lane.notices.clone()));
         let feed = Arc::new(KisFeed {
@@ -358,7 +367,6 @@ mod tests {
     use crate::kis::auth::KisAuth;
     use crate::kis::link::KisLink;
     use crate::kis::master::{MasterError, MasterMarket};
-    use crate::kis::rest::KisRest;
     use crate::kis::stream::Socket;
     use crate::kis::transport::{HttpRequest, HttpResponse, Transport, TransportError};
     use crate::market_source::stream::StreamKind;
@@ -385,6 +393,66 @@ mod tests {
         fn download(&self, market: MasterMarket) -> BoxFuture<'static, Result<Vec<u8>, MasterError>> {
             Box::pin(async move { Err(MasterError::Empty(market)) })
         }
+    }
+
+    #[derive(Default)]
+    struct RecordingTransport {
+        paths: Mutex<Vec<&'static str>>,
+    }
+
+    impl RecordingTransport {
+        fn paths(&self) -> Vec<&'static str> {
+            self.paths.lock().unwrap().clone()
+        }
+    }
+
+    impl Transport for RecordingTransport {
+        fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            self.paths.lock().unwrap().push(req.path);
+            let body = if req.path == "/oauth2/tokenP" { r#"{"access_token":"FAKE-KIS-TOKEN-standalone","expires_in":86400}"#.to_owned() } else { String::new() };
+            let status = if req.path == "/oauth2/tokenP" { 200 } else { 503 };
+            Box::pin(async move { Ok(HttpResponse { status, tr_cont: None, body }) })
+        }
+    }
+
+    fn rest_over(transport: Arc<RecordingTransport>, dir: &std::path::Path, clock: Clock) -> KisRest {
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-standalone".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-standalone".into()),
+        };
+        let auth = KisAuth::new(credentials, dir.join("state/kis-token.json"), transport.clone(), clock);
+        KisRest::new(transport, auth)
+    }
+
+    #[tokio::test]
+    async fn a_standalone_source_asks_the_market_without_any_link_and_never_for_a_realtime_approval() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 7).unwrap(), 10, 0, 0));
+        let transport = Arc::new(RecordingTransport::default());
+        let source = KisSource::standalone(rest_over(transport.clone(), dir.path(), clock.clone()), clock, Arc::new(EmptyMaster));
+        let code = domain::StockCode::parse("005930").unwrap();
+        let answer = source.fundamentals(code, Priority::Screen).await;
+        let Err(SourceError::Failed(failure)) = answer else { panic!("합성 응답은 503이다: {answer:?}") };
+        assert_ne!(failure.reason, ApiErrorReason::NotConnected, "{failure:?}");
+        assert!(source.outage().is_none());
+        let paths = transport.paths();
+        assert!(paths.len() >= 2 && paths.contains(&"/oauth2/tokenP"), "{paths:?} {failure:?}");
+        assert!(!paths.contains(&"/oauth2/Approval"), "{paths:?}");
+    }
+
+    #[tokio::test]
+    async fn a_source_with_a_lane_stays_gated_until_its_link_is_connected() {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Clock::fake(kst(KstDate::new(2026, 12, 7).unwrap(), 10, 0, 0));
+        let transport = Arc::new(RecordingTransport::default());
+        let lane = KisLink::lane(rest_over(transport.clone(), dir.path(), clock.clone()), clock.clone());
+        let parts = KisFeedParts { connect: Arc::new(|| Box::new(PendingConnector)), master: Arc::new(EmptyMaster) };
+        let (_dir_tx, dir_rx) = watch::channel(None);
+        let source = KisFeed::supply(lane, parts, clock, dir_rx).source;
+        let answer = source.fundamentals(domain::StockCode::parse("005930").unwrap(), Priority::Screen).await;
+        let Err(SourceError::Failed(failure)) = answer else { panic!("연결 전에는 막힌다: {answer:?}") };
+        assert_eq!(failure.reason, ApiErrorReason::NotConnected);
+        assert!(transport.paths().is_empty());
     }
 
     #[tokio::test]

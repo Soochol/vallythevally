@@ -1,6 +1,7 @@
 pub mod active;
 pub mod control;
 mod error;
+pub mod failover;
 mod feature;
 #[path = "futures.rs"]
 mod index_futures;
