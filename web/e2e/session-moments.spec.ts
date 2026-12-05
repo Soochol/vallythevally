@@ -122,7 +122,7 @@ test.describe("장 마감 15:29:45", () => {
     await page.clock.install({ time: scenario.now });
     await page.goto("/");
     await pauseClock(page);
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장 마감 동시호가");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장후 동시호가");
     await advanceTo(page, "15:30:00");
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
     await advanceBy(page, 4);

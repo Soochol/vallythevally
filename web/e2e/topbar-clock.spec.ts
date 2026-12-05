@@ -10,7 +10,7 @@ test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱�
   await expect(clock).toBeVisible();
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");
   await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
-  await expect(clock).toHaveAttribute("data-session", "정규장");
+  await expect(clock).toHaveAttribute("data-session", "regular");
 
   await page.clock.fastForward(1000);
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:01");
