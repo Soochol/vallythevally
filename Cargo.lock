@@ -1110,6 +1110,7 @@ version = "0.1.0"
 dependencies = [
  "broker-core",
  "contract",
+ "domain",
  "kiwoom-core",
  "serde",
  "serde_json",

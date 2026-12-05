@@ -59,8 +59,9 @@ let wake: Option<i64> = engine.next_wake_ms();
 | 사건 | 뜻 |
 |---|---|
 | `Key { key, view }` | 키 상태 `issuing`·`ready`·`waiting`·`disabled`·`unsupported`·`blocked { reason, since_ms }`. 바뀔 때만 나온다 |
-| `Seats { subscribe, release, overflow, pool }` | 자리 변화. `subscribe`·`release`는 (종목, 키) 목록이고 `overflow`는 자리 밖 종목이다. `pool`은 `running` 또는 `ip_registration_needed { since_ms }` |
+| `Seats { subscribe, release, overflow, pool }` | 자리 변화. `subscribe`·`release`는 (종목, 키) 목록이고 `overflow`는 자리 밖 종목이다. `pool`은 `running` 또는 `ip_registration_needed { since_ms }`. 시세 `REG`·`REMOVE`는 엔진이 이 변화를 보고 직접 보낸다 |
 | `Session { key, state }` | 계좌 소켓 상태(`connected`·`reconnecting`·`auth_blocked`·`key_in_use_elsewhere`) |
+| `Market { key, data }` | 그 키 소켓으로 받은 시세. `data`는 허브와 같은 `contract::ingest::MarketData`(통합 시장의 `trades`·`book`·`program`·`brokers`)다. 비밀이 없다 |
 | `Account { target, update }` | 계좌 실시간 알림. 자기 키의 계좌와 맞는 것만 나온다 |
 | `OrderSwitch { enabled }` | 스위치 현재 값 |
 | `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
@@ -75,7 +76,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 ## 계좌 소켓
 
-`WsOpened` → `LOGIN` → 성공이면 계좌 `REG`(`00`·`04`) → 성공이면 `connected`. `PING`은 그대로 돌려 보낸다. 닫히면 5초 뒤 `Tick`에서 다시 열도록 `WsOpen`을 낸다. 시크릿 없는 프레임 해석은 `kiwoom-core/src/ws.rs`의 `parse_ws_frame`이다. 계좌 번호는 프레임 안에 두고 `Debug`에 찍지 않는다.
+`WsOpened` → `LOGIN` → 성공이면 계좌 `REG`(`00`·`04`) → 성공이면 `connected`이고, 그 뒤에 시세 `REG`를 보낸다. `PING`은 그대로 돌려 보낸다. 닫히면 5초 뒤 `Tick`에서 다시 열도록 `WsOpen`을 낸다. 시크릿 없는 프레임 해석은 `kiwoom-core/src/ws.rs`의 `parse_ws_frame`이다(`REAL` 글은 계좌 항목과 구독한 시세 항목을 한 번에 읽는다). 계좌 번호는 프레임 안에 두고 `Debug`에 찍지 않는다.
 
 ## 주문
 
@@ -92,7 +93,18 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 보낸 뒤의 결과: 연결도 못 한 실패는 장부에서 지우고 `broker_unavailable`(같은 키로 다시 보낼 수 있다). 응답을 못 읽었거나 응답 단계 실패는 `Unknown`(수동 확인 필요)으로 남기고 `OrderUnresolved`를 낸다.
 
-의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증은 호스트가 `PlaceOrder`를 넣기 전에 한다. 불확정 주문의 조회 대조와 되살리기는 `broker-core`의 `judge`·장부를 쓰며 엔진 호스트 단계(vault-2·desk-2)에서 붙인다. 시세 WebSocket 등록 글(`REG`)과 종목별 실시간 해석도 그 단계에서 `Seats` 사건을 받아 붙인다.
+의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증은 호스트가 `PlaceOrder`를 넣기 전에 한다. 불확정 주문의 조회 대조와 되살리기는 `broker-core`의 `judge`·장부를 쓰며 엔진 호스트 단계(vault-2·desk-2)에서 붙인다.
+
+## 시세 소켓
+
+시세는 계좌와 같은 소켓으로 받는다. 등록과 종목별 해석을 엔진이 하고 호스트는 `Output`만 실행한다(Q88).
+
+- **등록**: `Seats`의 `subscribe`·`release`가 키마다 원하는 종목(`desired`)을 바꾼다. 그 키 소켓이 `connected`일 때만 `REG`·`REMOVE`를 `WsSend`로 낸다. 항목은 `<종목>_AL`, 타입은 `0B`·`0D`·`0w`·`0F`다(`kiwoom-core`의 `MARKET_TYPES`).
+- **한 번에 하나**: 응답에 요청 번호가 없어서 글 하나를 보내면 `REG`·`REMOVE` 응답을 받고서야 다음 글을 보낸다. `REG` 글 하나는 (타입, 종목) 쌍 50개까지(`REG_BATCH`, `server`의 시세 소켓과 같은 값)다. 해지가 먼저고, `REMOVE`는 타입 하나씩 보낸다(`0B`와 `0J`를 섞으면 거절된다).
+- **응답 시간 제한**: 글을 보낸 뒤 10초 안에 응답이 없으면 소켓을 닫고 5초 뒤 `Tick`에서 다시 연다. `next_wake_ms`가 이 시각도 낸다.
+- **다시 열림·정지**: 소켓이 닫히면 등록 기록을 지우고, 다시 `connected`가 되면 그 키의 `desired` 전체를 다시 등록한다. 8050으로 풀이 멈추면 `REMOVE` 없이 소켓만 닫고, `Reconnect` 뒤 다시 등록한다.
+- **해석**: `REAL` 글은 받은 글마다 JSON을 한 번만 읽는다. 항목의 `type`과 `item`이 그 키가 원하는 것이 아니면 값을 읽지 않고 버린다. 읽은 항목은 `kiwoom-core`의 `to_market_data`로 `MarketData`가 되어 `Market` 사건으로 나간다. 받은 시각은 `step`의 `now_ms`다.
+- **탐침**: `crates/direct-engine/tests/market.rs`의 `probe_ten_thousand_real_frames_…`(`#[ignore]`)가 1만 글(반은 원하지 않는 종목)을 `step`에 넣는 시간을 잰다. `cargo test -p direct-engine --test market -- --ignored --nocapture`로 돌린다.
 
 ## JSON 모양
 

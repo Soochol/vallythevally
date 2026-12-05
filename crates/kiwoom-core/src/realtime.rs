@@ -249,6 +249,10 @@ impl RealType {
 
 pub type Registrations = BTreeSet<(RealType, Symbol)>;
 
+pub const MARKET_TYPES: [RealType; 4] = [RealType::Trade, RealType::Book, RealType::Program, RealType::Broker];
+
+pub const REG_BATCH: usize = 50;
+
 impl From<StreamKind> for RealType {
     fn from(kind: StreamKind) -> RealType {
         match kind {
