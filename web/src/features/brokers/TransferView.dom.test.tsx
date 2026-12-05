@@ -241,3 +241,18 @@ test("60분 프리셋은 전체·60분·30분·10분·피크 순서로 노출되
   expect(screen.getByTestId("broker-transfer-preset-last60").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByTestId("broker-transfer-range").textContent).toBe(shortFullRange);
 });
+
+test("이벤트 핀은 키보드로 포커스해 Enter·Space로 고를 수 있고 경로는 접근 가능한 이름이 있다", () => {
+  render(<TransferView snapshots={SNAPSHOTS} gapBefore={GAP_BEFORE} gaps={[]} bars={BARS} axis={AXIS} />);
+  const pin = screen.getAllByTestId("broker-transfer-pin")[0]!;
+  expect(pin.getAttribute("tabindex")).toBe("0");
+  expect(pin.getAttribute("role")).toBe("button");
+  expect(pin.getAttribute("aria-label")).toMatch(/\d{2}:\d{2} 이동 이벤트 선택/);
+  expect(pin.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.keyDown(pin, { key: "Enter" });
+  expect(screen.getByTestId("broker-transfer-preset-all").getAttribute("aria-pressed")).toBe("false");
+  expect(screen.getAllByTestId("broker-transfer-pin")[0]!.getAttribute("aria-pressed")).toBe("true");
+  for (const link of screen.getAllByTestId("broker-transfer-link")) {
+    expect(link.getAttribute("aria-label")).toMatch(/에서 .+로 .+ 추정 이동/);
+  }
+});

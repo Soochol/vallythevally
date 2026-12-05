@@ -56,6 +56,7 @@ test("표시 이름을 정하면 아바타가 이니셜로 바뀌고 셋업에 �
   await avatar(page).click();
   await menu(page).getByRole("menuitem", { name: "이름 정하기" }).click();
   await menu(page).getByRole("textbox", { name: "표시 이름(선택)" }).fill("수진");
+  await page.keyboard.press("Enter");
   await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("수");
   await expect(avatar(page)).toHaveAccessibleName(/수진 계정 메뉴/);
   await pollSaved(() => (scenario.documents.uiState() as { profile?: { displayName: string | null } }).profile?.displayName).toBe("수진");

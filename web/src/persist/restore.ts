@@ -16,7 +16,7 @@ import {
   hasStoredTapeMatrixFields,
   isTapeMatrixDraftFields,
   restoreTapeMatrixFields,
-  takeLegacyTapeMatrixConfig,
+  readLegacyTapeMatrixConfig,
 } from "../features/tape-matrix/tapeMatrixConfig";
 import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
@@ -181,11 +181,16 @@ export interface RestoredLayout {
 export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">): Promise<RestoredLayout> {
   const local = newer(src.unsaved("layout"), layoutPath(stored.id), stored.revision);
   const opened = (local && asLayout(local.value, stored)) || stored;
-  const restoredWindows = opened.windows.map(restoreWindow);
+  let migratedLegacy = false;
+  const restoredWindows = opened.windows.map((w) => {
+    const restoredWindow = restoreWindow(w);
+    if (w.kind === "tape_matrix" && !hasStoredTapeMatrixFields(w) && readLegacyTapeMatrixConfig(restoredWindow.id) !== null) migratedLegacy = true;
+    return restoredWindow;
+  });
   const linkedWindows = alignLinks(restoredWindows);
   return {
     layout: { id: opened.id, name: opened.name, sync: opened.sync, windows: linkedWindows, placement: parsePlacement(opened.placement) },
-    dirty: opened !== stored || linkedWindows !== restoredWindows,
+    dirty: opened !== stored || linkedWindows !== restoredWindows || migratedLegacy,
     serverCharts: stored.windows.filter((w) => w.kind === "chart").map((w) => w.id),
     serverRevision: stored.revision,
     revision: Math.max(stored.revision, opened !== stored ? (local?.revision ?? 0) : 0),
@@ -262,7 +267,7 @@ function restoreWindow(raw: LayoutWindow): WindowState {
       return { ...base, kind: raw.kind, ...(view ? { view } : {}) };
     }
     case "tape_matrix": {
-      const fields = hasStoredTapeMatrixFields(raw) ? raw : (takeLegacyTapeMatrixConfig(base.id) ?? raw);
+      const fields = hasStoredTapeMatrixFields(raw) ? raw : (readLegacyTapeMatrixConfig(base.id) ?? raw);
       return { ...base, kind: raw.kind, ...restoreTapeMatrixFields(fields) };
     }
     case "indicators":

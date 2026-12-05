@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { Popover } from "../overlay/Popover";
 import { AccountAvatar } from "./AccountAvatar";
 import { AccountMenuBody } from "./AccountMenu";
@@ -10,7 +10,12 @@ export function AccountMenuButton() {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const escapeFirst = useRef<(() => boolean) | null>(null);
   if (view === null) return null;
+  const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-name-field, .acct-confirm") !== null) return;
+    setOpen(false);
+  };
   return (
     <div className="acct-menu-anchor">
       <button
@@ -35,9 +40,10 @@ export function AccountMenuButton() {
           role="menu"
           aria-label="계정 메뉴"
           className="acct-pop"
-          onClose={() => setOpen(false)}
+          onKeyDown={closeOnTabOut}
+          onClose={(reason) => { if (reason === "escape" && escapeFirst.current?.()) return; setOpen(false); }}
         >
-          <AccountMenuBody view={view} panel={panel} onDone={() => setOpen(false)} />
+          <AccountMenuBody view={view} panel={panel} escapeRef={escapeFirst} onDone={() => setOpen(false)} />
         </Popover>
       )}
     </div>

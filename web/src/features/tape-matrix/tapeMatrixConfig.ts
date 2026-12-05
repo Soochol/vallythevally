@@ -240,13 +240,10 @@ export function readLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | nul
   }
 }
 
-export function takeLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | null {
-  const config = readLegacyTapeMatrixConfig(id);
-  if (config === null) return null;
+export function discardLegacyTapeMatrixConfig(id: WindowId): void {
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}${id}`);
   } catch {
-    return config;
+    return;
   }
-  return config;
 }

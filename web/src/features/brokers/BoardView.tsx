@@ -1,7 +1,7 @@
 import { type CSSProperties, memo, type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatPrice, MINUS } from "../../lib/format";
+import { formatPrice, formatVolume, MINUS } from "../../lib/format";
 import type { BrokerCards } from "../../stores/layout";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { visibleRowRange } from "../order/priceRange";
@@ -28,9 +28,12 @@ import {
 import { axisGapRanges, estimatedAvgPrice, type AxisGapRange } from "./history";
 
 const signed = (value: number) => withSign(value, formatQuantity(Math.abs(value)).replace("-", MINUS));
+const COMPACT_FROM = 100_000;
+const signedCompact = (value: number) => (Math.abs(value) >= COMPACT_FROM ? withSign(value, formatVolume(Math.abs(value))) : signed(value));
 const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "none");
 const BAR_VIEW_WIDTH = 600;
 const BAR_VIEW_HEIGHT = 40;
+const CARD_GRID_STYLE = { "--br-cols": BOARD_COLUMNS, "--br-rows": Math.ceil(TOP_BROKER_LIMIT / BOARD_COLUMNS) } as CSSProperties;
 const NUMBER_ROW_HEIGHT_PX = 16;
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VISIBLE_ROWS = 5;
@@ -117,6 +120,18 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(NUMBER_VIEWPORT_HEIGHT_PX);
 
+  const nums = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const node = nums.current;
+    if (node === null) return;
+    const measure = () => setViewportHeight((prev) => (node.clientHeight > 0 && node.clientHeight !== prev ? node.clientHeight : prev));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   const handleScroll = useCallback((event: UIEvent<HTMLSpanElement>) => {
     const el = event.currentTarget;
     const nextTop = Math.floor(el.scrollTop / NUMBER_ROW_HEIGHT_PX) * NUMBER_ROW_HEIGHT_PX;
@@ -134,6 +149,7 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
 
   return (
     <span
+      ref={nums}
       className="br-nums"
       data-testid="broker-numbers"
       data-mode="numbers"
@@ -163,7 +179,7 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
                   {formatClock(event.t).slice(0, 5)}
                   {big && <span className="br-num-dot" aria-hidden />}
                 </i>
-                <em data-tone={tone}>{signed(event.net)}</em>
+                <em data-tone={tone} title={signed(event.net)}>{signedCompact(event.net)}</em>
               </span>
             );
           })}
@@ -277,8 +293,8 @@ const BrokerCard = memo(function BrokerCard({
         <span className="br-rank" data-testid="broker-rank" data-top={rank <= 3 ? "" : undefined}>
           {String(rank).padStart(2, "0")}
         </span>
-        <span className="br-card-cum" data-testid="broker-cumulative" data-tone={cumulative === null ? "none" : signedTone(cumulative)}>
-          {cumulative === null ? "-" : signed(cumulative)}
+        <span className="br-card-cum" data-testid="broker-cumulative" data-tone={cumulative === null ? "none" : signedTone(cumulative)} title={cumulative === null ? undefined : signed(cumulative)}>
+          {cumulative === null ? "-" : signedCompact(cumulative)}
         </span>
       </div>
       <span className="br-mag" data-testid="broker-magnitude" title="상위 10 중 최대 대비 규모 · 관측 전체 대비 비중">
@@ -403,7 +419,7 @@ export function BoardView({
 
   return (
     <div ref={containerRef} className="br-body" style={cursorStyle} onPointerLeave={() => handleHoverRatio(null)}>
-      <div className="br-cards" data-mode={mode} data-all={hasOverflow ? "" : undefined}>
+      <div className="br-cards" data-mode={mode} data-all={hasOverflow ? "" : undefined} style={CARD_GRID_STYLE}>
         {tracks.map((track, index) => (
           <BrokerCard
             key={track.code}

@@ -260,14 +260,18 @@ test("숫자 모드는 표 머리 없이 시각·증감 목록과 큰 건 강조
   await expectFiveByTwo(cards);
 
   const kiwoom = card(page, "키움");
-  await expect(win.getByTestId("broker-number-summary")).toHaveCount(0);
-  await expect(win.getByTestId("broker-number-head")).toHaveCount(0);
   await expect(kiwoom).toHaveAttribute("title", /키움 · \d+건/);
 
   const firstRow = kiwoom.getByTestId("broker-number-row").first();
   await expect(firstRow).toHaveAttribute("data-big", "");
   await expect(firstRow).toHaveAttribute("data-side", "up");
   await expect(firstRow.locator(".br-num-dot")).toHaveCount(1);
+  const dotAndColor = await firstRow.evaluate((row) => ({
+    dot: getComputedStyle(row.querySelector(".br-num-dot")!).backgroundColor,
+    up: getComputedStyle(row).getPropertyValue("--up").trim(),
+  }));
+  expect(dotAndColor.dot).not.toBe("rgba(0, 0, 0, 0)");
+  expect(dotAndColor.up).not.toBe("");
   const rowHeight = await firstRow.evaluate((el) => el.getBoundingClientRect().height);
   expect(Math.round(rowHeight)).toBe(16);
   const listHeight = await kiwoom.getByTestId("broker-numbers").evaluate((el) => el.clientHeight);

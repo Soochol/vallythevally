@@ -75,16 +75,6 @@ interface WatchlistState {
   dropRow(list: string, row: WatchRowRef, target: DropTarget, how: DropHow): void;
 }
 
-const looseGroupIds = new Map<string, string>();
-
-function stableLooseGroupId(list: Watchlist): string {
-  const known = looseGroupIds.get(list.id);
-  if (known !== undefined && !list.groups.some((g) => g.id === known)) return known;
-  const created = crypto.randomUUID();
-  looseGroupIds.set(list.id, created);
-  return created;
-}
-
 export const useWatchlistStore = create<WatchlistState>()((set, get) => {
   const edit = (f: (lists: readonly Watchlist[]) => readonly Watchlist[]) =>
     set((s) => {
@@ -124,7 +114,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     revision: 0,
     loadedRevision: null,
     load: (lists, revision) => set((s) => {
-      const normalized = normalizeWatchlists(lists, stableLooseGroupId).lists;
+      const normalized = normalizeWatchlists(lists).lists;
       const next = normalized.map((incoming) => {
         const current = s.lists.find((l) => l.id === incoming.id);
         return current && sameWatchlist(current, incoming) ? current : incoming;

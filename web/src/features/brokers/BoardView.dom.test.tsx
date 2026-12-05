@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -238,7 +238,6 @@ test("복합 모드는 건수·추정가를 한 줄에 보이고 최근 건 목�
   expect(lines[0]!.querySelector('[data-testid="broker-event-count"]')!.textContent).toBe("4");
   expect(lines[0]!.querySelector('[data-testid="broker-est-price"]')!.textContent).toBe("72,000");
   expect(lines[0]!.querySelector('[data-testid="broker-est-price"]')!.getAttribute("title")).toBe("추정매수가");
-  expect(screen.queryByTestId("broker-rail-recent")).toBeNull();
   expect(screen.queryAllByTestId("broker-number-row")).toHaveLength(0);
 
   expect(lines[1]!.querySelector('[data-testid="broker-est-price"]')!.getAttribute("title")).toBe("추정매도가");
@@ -288,8 +287,6 @@ test("숫자 모드는 표 머리 없이 시각/증감 2열 목록과 큰 건 �
   expect(grid.getAttribute("data-mode")).toBe("numbers");
   expect(grid.style.gridTemplateRows).toBe("");
 
-  expect(screen.queryByTestId("broker-number-summary")).toBeNull();
-  expect(screen.queryByTestId("broker-number-head")).toBeNull();
   expect(screen.getByTestId("broker-card").getAttribute("title")).toBe("키움 · 4건");
   expect(screen.getByTestId("broker-magnitude").textContent).toBe("50%");
 
@@ -303,4 +300,41 @@ test("숫자 모드는 표 머리 없이 시각/증감 2열 목록과 큰 건 �
   expect(rows[2]!.hasAttribute("data-big")).toBe(true);
   expect(rows[2]!.getAttribute("data-side")).toBe("up");
   expect(rows[2]!.querySelector(".br-num-dot")).not.toBeNull();
+});
+
+test("큰 값은 만·억으로 줄이고 전체 값은 title에 둔다", () => {
+  const track: BrokerTrack = {
+    code: "151",
+    name: "키움",
+    cumulative: 12_345_678,
+    events: [
+      { t: at("09:01:00"), net: 123_456, cumulative: 123_456, first: true, gap: false },
+      { t: at("09:02:00"), net: 12_222_222, cumulative: 12_345_678, first: false, gap: false },
+    ],
+  };
+  render(<BoardView tracks={[track]} totalAbs={12_345_678} axis={AXIS} gaps={[]} mode="numbers" cursor={null} onCursor={() => {}} />);
+  const cumulative = screen.getByTestId("broker-cumulative");
+  expect(cumulative.textContent).toBe("+1,235만");
+  expect(cumulative.getAttribute("title")).toBe("+12,345,678");
+  const rows = screen.getAllByTestId("broker-number-row");
+  expect(rows[1]!.textContent).toBe("09:01+12만");
+  expect(rows[1]!.querySelector("em")!.getAttribute("title")).toBe("+123,456");
+});
+
+test("숫자 목록은 카드 높이가 바뀌면 보이는 줄 수를 다시 잰다", () => {
+  const measured: (() => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { measured.push(callback); }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const events = Array.from({ length: 60 }, (_, index) => ({ t: at("09:00:00") + index * 5, net: 10, cumulative: 10 * (index + 1), first: index === 0, gap: false }));
+  const track: BrokerTrack = { code: "151", name: "키움", cumulative: 600, events };
+  render(<BoardView tracks={[track]} totalAbs={600} axis={AXIS} gaps={[]} mode="numbers" cursor={null} onCursor={() => {}} />);
+  const before = screen.getAllByTestId("broker-number-row").length;
+  const nums = screen.getByTestId("broker-numbers");
+  Object.defineProperty(nums, "clientHeight", { configurable: true, value: 640 });
+  act(() => measured.forEach((callback) => callback()));
+  expect(screen.getAllByTestId("broker-number-row").length).toBeGreaterThan(before);
 });

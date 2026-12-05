@@ -39,9 +39,17 @@ describe("accountMenuView", () => {
     expect(local.head.canRename).toBe(false);
   });
 
-  it("signed_out이나 미확인이면 메뉴가 없다", () => {
+  it("signed_out이면 메뉴가 없고 상태를 모르면 설정 전용 메뉴다", () => {
     expect(view({ state: "signed_out" }, null)).toBeNull();
-    expect(view(null, null)).toBeNull();
+    const unknown = view(null, null)!;
+    expect(unknown.items.map((item) => item.id)).toEqual(["kiwoom", "general"]);
+    expect([unknown.canLogout, unknown.head.canRename, unknown.trigger.label]).toEqual([false, false, "설정"]);
+  });
+
+  it("설정 단축키 힌트는 단축키가 여는 첫 설정 항목에만 붙는다", () => {
+    const withKey = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, settingsKey: "Alt+," })!;
+    expect(withKey.items.map((item) => [item.id, item.hint])).toEqual([["account", null], ["kiwoom", "Alt+,"], ["general", null]]);
+    expect(view(signedIn, null)!.items.every((item) => item.hint === null)).toBe(true);
   });
 
   it("키가 없으면 start_wizard, 빨강이면 fix다", () => {

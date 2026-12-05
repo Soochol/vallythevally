@@ -542,7 +542,7 @@ export function layoutSankey(
     return { width, height, srcNodes: [], dstNodes: [], links: [] };
   }
   const padTop = 22;
-  const padBottom = 10;
+  const padBottom = 24;
   const nodeW = width < 420 ? 10 : 14;
   const nodeGap = height < 240 ? 5 : 8;
   const labelSpace = Math.min(156, Math.max(88, Math.round(width * 0.25)));
