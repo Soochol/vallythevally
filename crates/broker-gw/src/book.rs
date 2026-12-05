@@ -221,10 +221,6 @@ impl OrderBook {
             .collect()
     }
 
-    pub(crate) fn has_unresolved(&self) -> bool {
-        !self.unresolved.is_empty()
-    }
-
     pub fn settled(&self, key: &IdempotencyKey) -> Option<bool> {
         self.records.get(key).map(|record| matches!(record.state, OrderState::Done(_)))
     }
