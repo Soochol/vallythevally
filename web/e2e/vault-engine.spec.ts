@@ -1,17 +1,9 @@
-import type { FrameLocator, Page } from "@playwright/test";
-import { toBase64url } from "../src/vault/bytes";
-import { keyFingerprint } from "../src/vault/store";
-import { bookFrame, IP_REJECTED, SyntheticKiwoom, type SyntheticSocket, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { cell, expect, fixedWait, test as base } from "./harness";
+import { expect, fixedWait, test as base } from "./harness";
 
 const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
-const ENGINE_VERSION = 1;
-const KEY_ONE = { label: "주계좌", appKey: "SYNTH-APPKEY-engine-one", appSecret: "SYNTH-SECRET-engine-one" };
-const KEY_TWO = { label: "보조계좌", appKey: "SYNTH-APPKEY-engine-two", appSecret: "SYNTH-SECRET-engine-two" };
-const MARKET_TYPES = ["0B", "0D", "0w", "0F"];
-
-type Reply = { type: string; [field: string]: unknown };
 
 const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway }>({
   kiwoom: async ({}, use) => {
@@ -27,66 +19,7 @@ const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway }>
   },
 });
 
-test.use({ launchOptions: { chromiumSandbox: true, args: ["--ignore-certificate-errors", "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksForWorkers,PrivateNetworkAccessForWorkers,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"] } });
-
-const vault = (page: Page): FrameLocator => page.frameLocator('iframe[title="엔진 시험 금고"]');
-
-const fingerprintOf = async (appKey: string) => toBase64url(await keyFingerprint({ broker: "kiwoom", appKey }));
-
-async function mountVault(page: Page): Promise<void> {
-  await page.evaluate(
-    async ({ origin }) => {
-      const store: unknown[] = [];
-      (window as unknown as { vaultReplies: unknown[] }).vaultReplies = store;
-      window.addEventListener("message", (event) => {
-        if (event.origin === origin) store.push(event.data);
-      });
-      const iframe = document.createElement("iframe");
-      iframe.title = "엔진 시험 금고";      iframe.src = `${origin}/vault.html`;
-      document.body.append(iframe);
-    },
-    { origin: VAULT_ORIGIN },
-  );
-  await expect.poll(() => replies(page).then((all) => all.some((reply) => reply.type === "ready"))).toBe(true);
-}
-
-const replies = (page: Page): Promise<Reply[]> => page.evaluate(() => (window as unknown as { vaultReplies: Reply[] }).vaultReplies.slice());
-
-const typed = async (page: Page, type: string) => (await replies(page)).filter((reply) => reply.type === type);
-
-async function post(page: Page, message: Record<string, unknown>): Promise<void> {
-  await page.evaluate(({ origin, message: body }) => document.querySelector("iframe")!.contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, message });
-}
-
-async function saveVaultKey(page: Page, key: { label: string; appKey: string; appSecret: string }): Promise<void> {
-  const frame = vault(page);
-  await frame.getByRole("textbox", { name: "키 이름" }).fill(key.label);
-  await frame.getByRole("textbox", { name: "앱키" }).fill(key.appKey);
-  await frame.getByLabel("시크릿").fill(key.appSecret);
-  await frame.getByRole("button", { name: "키 저장" }).click();
-  await expect(frame.getByText(`키움 · ${key.label}`)).toBeVisible();
-}
-
-async function openVaultWithTwoKeys(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await mountVault(page);
-  await saveVaultKey(page, KEY_ONE);
-  await saveVaultKey(page, KEY_TWO);
-}
-
-async function startEngine(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
-  await post(page, { type: "engine_hello", id: 1, version: ENGINE_VERSION });
-  await expect.poll(async () => (await typed(page, "engine_ready")).length).toBe(1);
-  await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length).toBe(2);
-}
-
-const ownerOf = (kiwoom: SyntheticKiwoom, appKey: string): SyntheticSocket => kiwoom.sockets.find((socket) => JSON.stringify(socket.trnm("LOGIN")).includes(appKey))!;
-
-const everything = (kiwoom: SyntheticKiwoom): string[] => kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket));
-
-const wanted = (symbols: string[]) => symbols.flatMap((symbol) => MARKET_TYPES.map((type) => `${type}:${symbol}_AL`)).sort();
+test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 등록하고 체결·호가를 앱 포트로 돌려준다", async ({ page, kiwoom, gateway }) => {
   void gateway;

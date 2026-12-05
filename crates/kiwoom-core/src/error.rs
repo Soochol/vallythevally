@@ -93,6 +93,8 @@ use Category::*;
 use CodeKey::{Rest, WsClose, WsControl};
 use Rule::{Candidate, Known};
 
+pub const UNORDERABLE_SYMBOL_TEXT: &str = "이 종목은 선택한 시장에서 주문할 수 없습니다";
+
 pub const CODE_TABLE: &[(CodeKey, Rule)] = &[
     (Rest(1501), Known(InvalidRequest, Official)),
     (Rest(1504), Known(InvalidRequest, Official)),
@@ -415,6 +417,10 @@ impl Failure {
         self.return_code
     }
 
+    pub fn neutral_text(&self) -> Option<&'static str> {
+        (self.category() == BusinessRejected && self.detail == Some(Rest(1904))).then_some(UNORDERABLE_SYMBOL_TEXT)
+    }
+
     pub fn detail(&self) -> Option<CodeKey> {
         self.detail
     }
@@ -490,7 +496,7 @@ impl fmt::Display for Failure {
                 _ => write!(f, "키움이 일시적으로 응답하지 못했습니다({ev})"),
             },
             InvalidRequest | BatchLimit => write!(f, "키움이 요청을 거절했습니다({ev}){note}"),
-            BusinessRejected if self.detail == Some(Rest(1904)) => f.write_str("이 종목은 선택한 시장에서 주문할 수 없습니다"),
+            BusinessRejected if let Some(text) = self.neutral_text() => f.write_str(text),
             BusinessRejected => match self.vendor_reason.and_then(VendorReason::known_text) {
                 Some(text) => write!(f, "키움이 이 조회를 거절했습니다({ev}){note}. {text}"),
                 None => write!(f, "키움이 이 조회를 거절했습니다({ev}){note}"),
@@ -834,6 +840,7 @@ mod tests {
         assert_eq!(policy(Phase::of(failure.api_id()), failure.category()), Policy { retry: Retry::Never, stop: Stop::Nothing });
         assert_eq!(failure.to_string(), "이 종목은 선택한 시장에서 주문할 수 없습니다");
         assert!(!failure.to_string().contains("NXT") && !failure.to_string().contains("키움"));
+        assert_eq!(failure.neutral_text(), Some(UNORDERABLE_SYMBOL_TEXT));
         let paging = judge(ApiId::Ka10081, 200, r#"{"return_code": 2, "return_msg": "next-key 값 형식이 올바르지 않습니다[1518:API ID=ka10081]"}"#).unwrap_err();
         assert_eq!((paging.category(), policy(Phase::Market, paging.category()).stop), (InvalidRequest, Stop::Nothing));
     }

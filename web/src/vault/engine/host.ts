@@ -17,7 +17,7 @@ export interface HostSocket {
 export interface HostDeps {
   readonly engine: EngineLike;
   readonly endpoints: EngineEndpoints;
-  readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ readonly status: number; text(): Promise<string> }>;
+  readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ readonly status: number; readonly headers?: { get(name: string): string | null }; text(): Promise<string> }>;
   readonly openSocket: (url: string) => HostSocket;
   readonly now: () => number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
@@ -25,6 +25,7 @@ export interface HostDeps {
 }
 
 const SOCKET_OPEN = 1;
+const ORDER_PATH = "/api/dostk/ordr";
 
 function failed(stage: EngineFailStage, timedOut: boolean): EngineHttpResult {
   return { type: "failed", stage, timedOut };
@@ -131,6 +132,10 @@ export class EngineHost {
   private http(call: EngineHttpCall): void {
     const headers: Record<string, string> = { "api-id": call.apiId, "content-type": "application/json;charset=UTF-8" };
     if (call.token !== null) headers.authorization = `Bearer ${call.token}`;
+    if (call.continueKey !== undefined) {
+      headers["cont-yn"] = "Y";
+      headers["next-key"] = call.continueKey;
+    }
     const abort = new AbortController();
     let timedOut = false;
     const timer = this.deps.setTimer(() => {
@@ -142,12 +147,14 @@ export class EngineHost {
       .then(
         async (response): Promise<EngineHttpResult> => {
           try {
-            return { type: "answered", status: response.status, body: await response.text() };
+            const body = await response.text();
+            const nextKey = response.headers?.get("cont-yn") === "Y" ? response.headers.get("next-key") : null;
+            return nextKey ? { type: "answered", status: response.status, body, nextKey } : { type: "answered", status: response.status, body };
           } catch {
             return failed(timedOut ? "await_response" : "read_body", timedOut);
           }
         },
-        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed("connect", false)),
+        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed(call.path === ORDER_PATH ? "await_response" : "connect", false)),
       )
       .then((result) => {
         this.deps.clearTimer(timer);

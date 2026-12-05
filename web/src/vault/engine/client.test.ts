@@ -29,11 +29,23 @@ function rig(options: { sharedWorker?: boolean; module?: Promise<ArrayBuffer> } 
     unavailable: (reason) => log.push(`unavailable:${reason}`),
     event: (event: EngineAppEvent) => log.push(`event:${event.type}`),
     market: (data: readonly EngineMarketData[]) => log.push(`market:${data.length}`),
+    orderEvent: (event) => log.push(`order:${event.type}`),
   };
   let opened = 0;
   const client = new EngineClient({ openPort: options.sharedWorker === false ? null : () => { opened += 1; return port; }, loadModule: () => options.module ?? Promise.resolve(new ArrayBuffer(4)), endpoints: ENDPOINTS }, sink);
   return { client, port, log, opened: () => opened };
 }
+
+describe("금고 페이지의 엔진 클라이언트 주문 길", () => {
+  test("주문 명령은 order 메시지로 보내고 주문 사건은 싱크로 넘긴다", () => {
+    const r = rig();
+    r.client.hello();
+    r.client.order({ type: "set_order_switch", enabled: true, signedAtMs: 5 });
+    expect(r.port.sent.at(-1)).toEqual({ type: "order", command: { type: "set_order_switch", enabled: true, signedAtMs: 5 } });
+    r.port.fromWorker({ type: "order_event", event: { type: "order_switch", enabled: true } });
+    expect(r.log).toEqual(["order:order_switch"]);
+  });
+});
 
 describe("금고 페이지의 엔진 클라이언트", () => {
   test("SharedWorker가 없으면 불가 사유만 알리고 아무것도 열지 않는다", () => {

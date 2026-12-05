@@ -6,6 +6,13 @@ import { ExternalLinkIcon } from "../icons";
 import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
 import type { IpToRegister, WizardMode } from "./flow";
 
+export interface DirectIpCheck {
+  ip: string | null;
+  error: string | null;
+  checking: boolean;
+  onCheck(): void;
+}
+
 interface IpRegisterCardProps {
   mode: WizardMode;
   broker?: Broker;
@@ -18,9 +25,23 @@ interface IpRegisterCardProps {
   checkingIp?: boolean;
   ipError?: string | null;
   lastCheckedText?: string | null;
+  directIp?: DirectIpCheck;
 }
 
-export function IpRegisterCard({
+export function IpRegisterCard(props: IpRegisterCardProps) {
+  const guide = BROKER_GUIDE[props.broker ?? "kiwoom"];
+  return (
+    <div className="flex flex-col gap-3">
+      <ul aria-label={`${guide.shortName} 안내`} className="flex flex-col gap-1 rounded-m border border-line bg-surface p-3 text-s text-text-2">
+        <li>{guide.placementNote}</li>
+        <li>{guide.accountNote}</li>
+      </ul>
+      <PrepareList {...props} />
+    </div>
+  );
+}
+
+function PrepareList({
   mode,
   broker = "kiwoom",
   ipInfo,
@@ -32,6 +53,7 @@ export function IpRegisterCard({
   checkingIp = false,
   ipError = null,
   lastCheckedText = null,
+  directIp,
 }: IpRegisterCardProps) {
   const { copiedText, copy } = useClipboardCopy();
   const isPublic = mode === "public";
@@ -39,6 +61,7 @@ export function IpRegisterCard({
   const guide = BROKER_GUIDE[broker];
   const egress = BROKER_PROFILE[broker].egress;
   const showIp = egress !== "not_required";
+  const webDirect = BROKER_PROFILE[broker].placement.web === "direct";
 
   return (
     <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
@@ -81,6 +104,20 @@ export function IpRegisterCard({
                     IP 다시 불러오기
                   </button>
                 )}
+              </div>
+            )}
+            {webDirect && directIp && (
+              <div aria-label="이 PC에서 직접 연결하는 IP" role="group" className="flex flex-col gap-2 rounded-m border border-line bg-surface p-3">
+                <PathLine nodes={["내 브라우저", guide.shortName]} highlightIndex={0} />
+                <p className="text-s text-text-2">
+                  이 PC의 공인 IP를 증권사 포털에 한 번 등록하면 모든 키에 적용됩니다. 다른 PC에서도 쓰려면 그 PC에서도 IP를 확인해 같은 목록에 더하세요.
+                </p>
+                <button type="button" className="btn btn-sm self-start" disabled={directIp.checking} onClick={directIp.onCheck}>
+                  이 PC의 공인 IP 확인
+                </button>
+                <p className="text-s text-text-3">누를 때만 외부 확인 서비스(api.ipify.org)를 한 번 부릅니다. 키와 토큰은 보내지 않습니다.</p>
+                {directIp.ip && <IpCopyChip ip={directIp.ip} copied={copiedText === directIp.ip} onCopy={(value) => void copy(value)} />}
+                {directIp.error && <p role="alert" className="text-s text-danger">{directIp.error}</p>}
               </div>
             )}
           </>

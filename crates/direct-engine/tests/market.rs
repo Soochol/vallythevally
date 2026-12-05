@@ -71,7 +71,7 @@ fn registered(message: &Value) -> Vec<(String, String)> {
 }
 
 fn answer(body: &str) -> HttpResult {
-    HttpResult::Answered { status: 200, body: body.to_owned() }
+    HttpResult::Answered { status: 200, body: body.to_owned(), next_key: None }
 }
 
 fn trade_frame(code: &str, price: u32) -> String {

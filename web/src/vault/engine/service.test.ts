@@ -49,6 +49,50 @@ function rig(options: { owns?: boolean; failLoad?: boolean } = {}) {
   return { service, clock, commands, send, start, emit: (event: EngineEvent) => onEvent(event), starts: () => starts, disposed: () => disposed };
 }
 
+describe("엔진 서비스 주문 길", () => {
+  test("주문 명령은 실행 중인 엔진에만 가고, 주문 사건은 모든 포트에 알리되 나중 포트에 되풀이하지 않는다", async () => {
+    const r = rig();
+    const a = new Port();
+    const b = new Port();
+    await r.send(a, { type: "order", command: { type: "set_order_switch", enabled: true, signedAtMs: 1 } });
+    expect(r.commands).toEqual([]);
+    await r.start(a);
+    await r.send(a, { type: "order", command: { type: "set_order_switch", enabled: true, signedAtMs: 2 } });
+    expect(r.commands).toEqual([{ type: "set_order_switch", enabled: true, signedAtMs: 2 }]);
+    await r.send(b, { type: "hello", endpoints: ENDPOINTS });
+    r.emit({ type: "order_unresolved", key: "order-key-0000000001" } as EngineEvent);
+    r.emit({ type: "order_result", key: "order-key-0000000001", outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } } as EngineEvent);
+    expect(a.got.filter((message) => message.type === "order_event").map((message) => (message as { event: { type: string } }).event.type)).toEqual(["order_unresolved", "order_result"]);
+    expect(b.got.filter((message) => message.type === "order_event")).toHaveLength(2);
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    expect(late.types()).toEqual(["ready"]);
+  });
+
+  test("키의 계좌 알림은 나중에 온 포트에도 되풀이하고, 잠그면 지운다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    r.emit({ type: "key_account", key: KEY_A, account: "5000000100" } as EngineEvent);
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    expect(late.got.filter((message) => message.type === "event")).toEqual([{ type: "event", event: { type: "key_account", key: KEY_A, account: "5000000100" } }]);
+    await r.send(a, { type: "lock" });
+    const after = new Port();
+    await r.send(after, { type: "hello", endpoints: ENDPOINTS });
+    expect(after.got.filter((message) => message.type === "event")).toEqual([]);
+  });
+
+  test("잠긴 뒤에는 주문 명령을 엔진에 넣지 않는다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    await r.send(a, { type: "lock" });
+    await r.send(a, { type: "order", command: { type: "resolve_order", key: "order-key-0000000001", orderNo: null } });
+    expect(r.commands.filter((command) => command.type === "resolve_order")).toEqual([]);
+  });
+});
+
 describe("엔진 서비스(워커 안)", () => {
   test("첫 인사에는 모듈을 요구하고, 모듈을 받으면 준비됐다고 알린다. 둘째 탭은 모듈을 다시 요구하지 않는다", async () => {
     const r = rig();

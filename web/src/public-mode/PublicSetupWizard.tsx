@@ -96,6 +96,9 @@ function PublicVaultWizard({
   const [broker, setBroker] = useState<Broker | null>(() => initialProgress.broker ?? null);
   const [ipInfo, setIpInfo] = useState<IpToRegister>({ kind: "gateway_unavailable" });
   const [loadingIp, setLoadingIp] = useState(true);
+  const [directIp, setDirectIp] = useState<string | null>(null);
+  const [directIpError, setDirectIpError] = useState<string | null>(null);
+  const [directIpChecking, setDirectIpChecking] = useState(false);
   const [ipConfirmed, setIpConfirmed] = useState(() => initialProgress.ipConfirmedAt !== null);
   const [storage, setStorage] = useState<StorageChoice>(() => initialProgress.storageChosen ?? "local");
   const [syncAck, setSyncAck] = useState(false);
@@ -226,6 +229,21 @@ function PublicVaultWizard({
   const handleFinish = () => {
     clearWizardProgress(accountId);
     handleClose();
+  };
+
+  const handleCheckDirectIp = async () => {
+    setDirectIpChecking(true);
+    setDirectIpError(null);
+    try {
+      const reply = await client.requestPublicIp();
+      if (!mounted.current) return;
+      if (reply.type === "public_ip") setDirectIp(reply.ip);
+      else setDirectIpError(FAILURE_TEXT[reply.code]);
+    } catch {
+      if (mounted.current) setDirectIpError(FAILURE_TEXT.ip_check_failed);
+    } finally {
+      if (mounted.current) setDirectIpChecking(false);
+    }
   };
 
   const handleSelectBroker = (next: Broker) => {
@@ -465,6 +483,7 @@ function PublicVaultWizard({
             keysStored={facts.keysStored}
             onRetryGatewayIp={() => void loadEgress()}
             checkingIp={loadingIp}
+            directIp={vaultReady ? { ip: directIp, error: directIpError, checking: directIpChecking, onCheck: () => void handleCheckDirectIp() } : undefined}
           />
         )}
 

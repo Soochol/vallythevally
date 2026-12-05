@@ -1,7 +1,8 @@
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::ingest::MarketData;
-use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey};
+use contract::audit::OrderResolvedBy;
+use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey, OrderNo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +35,7 @@ pub enum KeyView {
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum EngineEvent {
     Key { key: BrokerKeyFingerprint, view: KeyView },
+    KeyAccount { key: BrokerKeyFingerprint, account: BrokerAccountNo },
     Seats { subscribe: Vec<(SymbolCode, BrokerKeyFingerprint)>, release: Vec<(SymbolCode, BrokerKeyFingerprint)>, overflow: Vec<SymbolCode>, pool: PoolView },
     Session { key: BrokerKeyFingerprint, state: BrokerSessionState },
     Market { key: BrokerKeyFingerprint, data: Vec<MarketData> },
@@ -41,4 +43,7 @@ pub enum EngineEvent {
     OrderSwitch { enabled: bool },
     OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },
     OrderUnresolved { key: IdempotencyKey },
+    OrderRefusal { key: IdempotencyKey, text: String },
+    OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
+    AccountQueryResult { request: u64, outcome: GatewayOutcome },
 }

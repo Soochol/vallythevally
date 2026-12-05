@@ -14,6 +14,8 @@ pub struct HttpCall {
     pub api_id: String,
     pub token: Option<SecretText>,
     pub body: SecretText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continue_key: Option<String>,
 }
 
 impl fmt::Debug for HttpCall {
@@ -33,7 +35,12 @@ pub enum FailStage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum HttpResult {
-    Answered { status: u16, body: String },
+    Answered {
+        status: u16,
+        body: String,
+        #[serde(default)]
+        next_key: Option<String>,
+    },
     Failed { stage: FailStage, timed_out: bool },
 }
 

@@ -1,5 +1,5 @@
 use contract::SymbolCode;
-use contract::gateway::{OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{OrderNo, OrderPrice, OrderSide, OrderVenue};
 use serde_json::{Value, json};
 
 use crate::api_id::TradingApiId;
@@ -18,6 +18,14 @@ pub fn place_request(symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, pr
     (api, json!({ "dmst_stex_tp": broker_core::account::venue_code(venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
 }
 
+pub fn amend_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32, price: u32) -> (TradingApiId, Value) {
+    (TradingApiId::Kt10002, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "mdfy_qty": quantity.to_string(), "mdfy_uv": price.to_string() }))
+}
+
+pub fn cancel_request(route: &str, original: &OrderNo, symbol: &SymbolCode, quantity: u32) -> (TradingApiId, Value) {
+    (TradingApiId::Kt10003, json!({ "dmst_stex_tp": route, "orig_ord_no": original.as_str(), "stk_cd": symbol.as_str(), "cncl_qty": quantity.to_string() }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,5 +40,17 @@ mod tests {
         assert_eq!(api, TradingApiId::Kt10001);
         assert_eq!(body, json!({"dmst_stex_tp": "SOR", "stk_cd": "005930", "ord_qty": "1", "ord_uv": "", "trde_tp": "3"}));
         assert_eq!(place_request(&code, OrderSide::Buy, OrderVenue::Nxt, OrderPrice::BestLimit, 1).1["trde_tp"], "6");
+    }
+
+    #[test]
+    fn an_amend_names_the_route_the_original_order_sits_on_and_a_cancel_carries_the_quantity_to_cancel() {
+        let code = SymbolCode::parse("005930").unwrap();
+        let original = OrderNo::parse("0000123").unwrap();
+        let (api, body) = amend_request("KRX", &original, &code, 4, 70_500);
+        assert_eq!(api, TradingApiId::Kt10002);
+        assert_eq!(body, json!({"dmst_stex_tp": "KRX", "orig_ord_no": "0000123", "stk_cd": "005930", "mdfy_qty": "4", "mdfy_uv": "70500"}));
+        let (api, body) = cancel_request("SOR", &original, &code, 2);
+        assert_eq!(api, TradingApiId::Kt10003);
+        assert_eq!(body, json!({"dmst_stex_tp": "SOR", "orig_ord_no": "0000123", "stk_cd": "005930", "cncl_qty": "2"}));
     }
 }
