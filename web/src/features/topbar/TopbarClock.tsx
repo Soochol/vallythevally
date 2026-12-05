@@ -3,6 +3,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClockSeconds } from "../../chart/time";
 import { marketSession } from "../../lib/marketSession";
 import { serverNow, useServerClock } from "../../stores/serverClock";
+import { SessionMoments } from "../session-moments/SessionMoments";
 
 function nextSecondDelayMs(nowMs: number): number {
   const remainder = ((Math.floor(nowMs) % 1000) + 1000) % 1000;
@@ -39,6 +40,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     >
       <span className="topbar-clock-time">{clockText}</span>
       <span className="topbar-clock-session">{session}</span>
+      <SessionMoments nowSec={nowSec} session={session} />
     </time>
   );
 }
