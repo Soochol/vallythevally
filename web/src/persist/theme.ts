@@ -1,4 +1,4 @@
-export type ThemeStyle = "editorial" | "bento" | "carbon" | "glass" | "forest";
+export type ThemeStyle = "editorial" | "bento";
 export type ThemeMode = "dark" | "light";
 export type ThemeKey = `${ThemeStyle}-${ThemeMode}`;
 
@@ -7,19 +7,13 @@ export interface Theme {
   readonly mode: ThemeMode;
 }
 
-export const THEME_STYLES = ["editorial", "bento", "carbon", "glass", "forest"] as const satisfies readonly ThemeStyle[];
+export const THEME_STYLES = ["editorial", "bento"] as const satisfies readonly ThemeStyle[];
 export const THEME_MODES = ["dark", "light"] as const satisfies readonly ThemeMode[];
 export const THEME_KEYS = [
   "editorial-dark",
   "editorial-light",
   "bento-dark",
   "bento-light",
-  "carbon-dark",
-  "carbon-light",
-  "glass-dark",
-  "glass-light",
-  "forest-dark",
-  "forest-light",
 ] as const satisfies readonly ThemeKey[];
 
 export const THEME_STORAGE_KEY = "vally.theme";
@@ -30,11 +24,8 @@ export const DEFAULT_THEME_KEY: ThemeKey = "editorial-dark";
 export const DEFAULT_THEME: Theme = { style: DEFAULT_THEME_STYLE, mode: DEFAULT_THEME_MODE };
 
 export const THEME_STYLE_OPTIONS = [
-  { value: "editorial", label: "에디토리얼" },
-  { value: "bento", label: "소프트 벤토" },
-  { value: "carbon", label: "카본 벤토" },
-  { value: "glass", label: "플로팅 글래스" },
-  { value: "forest", label: "포레스트" },
+  { value: "editorial", label: "잉크 원장" },
+  { value: "bento", label: "소프트 카드" },
 ] as const satisfies readonly { value: ThemeStyle; label: string }[];
 
 export const THEME_MODE_OPTIONS = [
@@ -47,21 +38,21 @@ const THEME_BY_KEY: Record<ThemeKey, Theme> = {
   "editorial-light": { style: "editorial", mode: "light" },
   "bento-dark": { style: "bento", mode: "dark" },
   "bento-light": { style: "bento", mode: "light" },
-  "carbon-dark": { style: "carbon", mode: "dark" },
-  "carbon-light": { style: "carbon", mode: "light" },
-  "glass-dark": { style: "glass", mode: "dark" },
-  "glass-light": { style: "glass", mode: "light" },
-  "forest-dark": { style: "forest", mode: "dark" },
-  "forest-light": { style: "forest", mode: "light" },
 };
 
 const LEGACY_THEME_MAP: Record<string, Theme> = {
   dark: THEME_BY_KEY["editorial-dark"],
   light: THEME_BY_KEY["editorial-light"],
   bento: THEME_BY_KEY["bento-dark"],
-  carbon: THEME_BY_KEY["carbon-dark"],
-  glass: THEME_BY_KEY["glass-dark"],
-  forest: THEME_BY_KEY["forest-dark"],
+  "carbon-dark": THEME_BY_KEY["editorial-dark"],
+  "carbon-light": THEME_BY_KEY["editorial-light"],
+  "glass-dark": THEME_BY_KEY["editorial-dark"],
+  "glass-light": THEME_BY_KEY["editorial-light"],
+  "forest-dark": THEME_BY_KEY["editorial-dark"],
+  "forest-light": THEME_BY_KEY["editorial-light"],
+  carbon: THEME_BY_KEY["editorial-dark"],
+  glass: THEME_BY_KEY["editorial-dark"],
+  forest: THEME_BY_KEY["editorial-dark"],
 };
 
 const isThemeStyle = (raw: unknown): raw is ThemeStyle => typeof raw === "string" && (THEME_STYLES as readonly string[]).includes(raw);
@@ -157,8 +148,23 @@ export function chooseThemeMode(mode: ThemeMode): void {
   chooseTheme({ style: appliedThemeStyle(), mode });
 }
 
+const storedValueOf = (storage: () => ThemeStorage | null): string | null => {
+  try {
+    return storage()?.getItem(THEME_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export function readStoredThemeMigrating(storage: () => ThemeStorage | null = browserStorage): Theme {
+  const theme = readTheme(storage);
+  const stored = storedValueOf(storage);
+  if (stored !== null && stored !== themeKeyOf(theme)) writeTheme(theme, storage);
+  return theme;
+}
+
 export function applyStoredTheme(): Theme {
-  const theme = readTheme();
+  const theme = readStoredThemeMigrating();
   applyTheme(theme);
   followThemeOfOtherTabs();
   return theme;

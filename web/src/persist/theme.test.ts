@@ -6,6 +6,7 @@ import {
   appliedThemeStyle,
   applyTheme,
   parseTheme,
+  readStoredThemeMigrating,
   readTheme,
   subscribeTheme,
   THEME_KEYS,
@@ -43,20 +44,45 @@ describe("화면 테마 저장", () => {
     expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "dark" }))).toEqual({ style: "editorial", mode: "dark" });
     expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "light" }))).toEqual({ style: "editorial", mode: "light" });
     expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "bento" }))).toEqual({ style: "bento", mode: "dark" });
-    expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "carbon" }))).toEqual({ style: "carbon", mode: "dark" });
-    expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "glass" }))).toEqual({ style: "glass", mode: "dark" });
+    expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "carbon" }))).toEqual({ style: "editorial", mode: "dark" });
+    expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "glass" }))).toEqual({ style: "editorial", mode: "dark" });
+    expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: "forest" }))).toEqual({ style: "editorial", mode: "dark" });
+  });
+
+  test("없앤 스타일의 저장값은 같은 모드의 잉크 원장으로 읽는다", () => {
+    for (const style of ["carbon", "glass", "forest"]) {
+      expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: `${style}-dark` }))).toEqual({ style: "editorial", mode: "dark" });
+      expect(readTheme(() => memory({ [THEME_STORAGE_KEY]: `${style}-light` }))).toEqual({ style: "editorial", mode: "light" });
+    }
+    expect(parseTheme("bento-light")).toEqual({ style: "bento", mode: "light" });
+  });
+
+  test("없앤 스타일의 저장값은 읽을 때 새 값으로 다시 저장하고 유효한 값은 건드리지 않는다", () => {
+    const retired = memory({ [THEME_STORAGE_KEY]: "forest-light" });
+    expect(readStoredThemeMigrating(() => retired)).toEqual({ style: "editorial", mode: "light" });
+    expect(retired.values.get(THEME_STORAGE_KEY)).toBe("editorial-light");
+    const bare = memory({ [THEME_STORAGE_KEY]: "glass" });
+    readStoredThemeMigrating(() => bare);
+    expect(bare.values.get(THEME_STORAGE_KEY)).toBe("editorial-dark");
+    const current = memory({ [THEME_STORAGE_KEY]: "bento-dark" });
+    readStoredThemeMigrating(() => current);
+    expect(current.values.get(THEME_STORAGE_KEY)).toBe("bento-dark");
+    const empty = memory();
+    readStoredThemeMigrating(() => empty);
+    expect(empty.values.has(THEME_STORAGE_KEY)).toBe(false);
+    expect(() => readStoredThemeMigrating(blocked)).not.toThrow();
   });
 
   test("저장소를 쓸 수 없으면 에디토리얼 다크로 동작한다", () => {
     expect(readTheme(blocked)).toEqual({ style: "editorial", mode: "dark" });
     expect(readTheme(() => ({ getItem: blocked, setItem: blocked }))).toEqual({ style: "editorial", mode: "dark" });
     expect(() => writeTheme({ style: "bento", mode: "light" }, blocked)).not.toThrow();
-    expect(() => writeTheme({ style: "glass", mode: "light" }, () => ({ getItem: blocked, setItem: blocked }))).not.toThrow();
+    expect(() => writeTheme({ style: "editorial", mode: "light" }, () => ({ getItem: blocked, setItem: blocked }))).not.toThrow();
   });
 
-  test("열 가지 스타일·모드 조합을 모두 저장하고 다시 읽는다", () => {
+  test("네 가지 스타일·모드 조합을 모두 저장하고 다시 읽는다", () => {
     const storage = memory();
-    expect(THEME_KEYS).toHaveLength(10);
+    expect(THEME_KEYS).toHaveLength(4);
     for (const key of THEME_KEYS) {
       const theme = themeFromKey(key);
       writeTheme(theme, () => storage);
@@ -75,15 +101,15 @@ describe("화면 테마 저장", () => {
     const unsubscribe = subscribeTheme(() => seen.push(appliedThemeKey(root)));
     applyTheme({ style: "editorial", mode: "light" }, root);
     applyTheme({ style: "bento", mode: "light" }, root);
-    applyTheme({ style: "glass", mode: "light" }, root);
-    expect(root.dataset.style).toBe("glass");
-    expect(root.dataset.theme).toBe("light");
-    expect(appliedThemeStyle(root)).toBe("glass");
-    expect(appliedThemeMode(root)).toBe("light");
-    expect(seen).toEqual(["editorial-light", "bento-light", "glass-light"]);
+    applyTheme({ style: "bento", mode: "dark" }, root);
+    expect(root.dataset.style).toBe("bento");
+    expect(root.dataset.theme).toBe("dark");
+    expect(appliedThemeStyle(root)).toBe("bento");
+    expect(appliedThemeMode(root)).toBe("dark");
+    expect(seen).toEqual(["editorial-light", "bento-light", "bento-dark"]);
     unsubscribe();
     applyTheme({ style: "editorial", mode: "dark" }, root);
-    expect(seen).toEqual(["editorial-light", "bento-light", "glass-light"]);
+    expect(seen).toEqual(["editorial-light", "bento-light", "bento-dark"]);
   });
 
   test("문서 뿌리에 data-style 없이 기존 data-theme만 있어도 올바르게 읽는다", () => {

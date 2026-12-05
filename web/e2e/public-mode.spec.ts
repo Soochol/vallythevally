@@ -378,7 +378,7 @@ test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 
   await expect(dlg.getByRole("tab", { name: /^일반/ })).toHaveAttribute("aria-selected", "true");
 
   const themeSection = dlg.getByRole("region", { name: "화면 스타일과 색상" });
-  await themeSection.getByRole("radio", { name: "소프트 벤토" }).click();
+  await themeSection.getByRole("radio", { name: "소프트 카드" }).click();
   await themeSection.getByRole("radio", { name: "화이트" }).click();
   const densitySection = dlg.getByRole("region", { name: "목록 밀도" });
   await densitySection.getByRole("slider", { name: "목록 밀도" }).fill("1");
