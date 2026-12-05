@@ -8,7 +8,7 @@ use tokio::sync::{broadcast, watch};
 use super::api::Endpoint;
 use super::error::Failure;
 use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
-use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, Witness};
+use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, UpstreamFault, Witness};
 
 const NOTICE_BACKLOG: usize = 16;
 const REST_TARGET: &str = "kiwoom-rest";
@@ -27,6 +27,7 @@ pub(crate) struct Upstream {
     phase: watch::Sender<HealthPhase>,
     notices: broadcast::Sender<UpstreamNotice>,
     outage_began: Option<KstTime>,
+    down_unanswered: bool,
 }
 
 impl Default for Upstream {
@@ -39,6 +40,7 @@ impl Default for Upstream {
             phase: watch::channel(HealthPhase::Up).0,
             notices: broadcast::channel(NOTICE_BACKLOG).0,
             outage_began: None,
+            down_unanswered: false,
         }
     }
 }
@@ -115,13 +117,22 @@ impl Upstream {
             Some(fault) => HealthSignal::Failed { witness, fault },
             None => HealthSignal::Served { witness },
         };
+        match signal {
+            HealthSignal::Failed { fault: UpstreamFault::Down, .. } => self.down_unanswered = true,
+            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => self.down_unanswered = false,
+            _ => {}
+        }
         let at = self.instant(now);
         let moved = self.health.observe(signal, at);
         self.moved(moved, now);
     }
 
     pub(crate) fn down(&self) -> bool {
-        matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing | HealthPhase::Recovering)
+        matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing)
+    }
+
+    pub(crate) fn take_issue_exemption(&mut self) -> bool {
+        std::mem::take(&mut self.down_unanswered)
     }
 
     pub(crate) fn down_since(&self) -> Option<KstTime> {
@@ -186,6 +197,7 @@ mod tests {
     use super::*;
     use crate::alert::{MemorySink, Severity};
     use crate::kiwoom::api::ApiId;
+    use crate::kiwoom::error;
 
     #[tokio::test]
     async fn each_notice_becomes_one_operator_alert_with_its_own_code_and_target() {
@@ -213,6 +225,36 @@ mod tests {
             ]
         );
         assert!(sink.messages()[2].plain.contains("ka10099") && sink.messages()[2].html.contains("<b>"));
+    }
+
+    #[test]
+    fn the_phase_after_a_successful_probe_is_not_down_for_reconnect_pacing() {
+        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        let mut upstream = Upstream::default();
+        let start = KstTime::from_unix(1_800_000_000);
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start);
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), Some(&page), start.plus_secs(1));
+        assert!(upstream.down());
+        upstream.answered(Witness::CANARY, None, start.plus_secs(35));
+        assert_eq!(upstream.report(start.plus_secs(35)).phase, HealthPhase::Recovering);
+        assert!(!upstream.down());
+    }
+
+    #[test]
+    fn the_first_issue_auth_failure_after_a_down_answer_is_exempt_once_and_a_market_envelope_clears_it() {
+        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        let mut upstream = Upstream::default();
+        let start = KstTime::from_unix(1_800_000_000);
+        assert!(!upstream.take_issue_exemption());
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start);
+        assert!(upstream.take_issue_exemption());
+        assert!(!upstream.take_issue_exemption());
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start.plus_secs(1));
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), None, start.plus_secs(2));
+        assert!(!upstream.take_issue_exemption());
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), start.plus_secs(3));
+        upstream.answered(witness_of(Endpoint::ISSUE), None, start.plus_secs(4));
+        assert!(upstream.take_issue_exemption(), "발급 응답은 판정 전에 표시를 지우지 않는다");
     }
 
     #[test]
