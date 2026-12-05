@@ -53,7 +53,7 @@ function dayTagKey(price: number | null, repeat: boolean, dayPrices: DayPrices |
 
 const EMPTY_RENEWED: ReadonlySet<DayTagKind> = new Set();
 
-function useRenewedDayTags(dayPrices: DayPrices | null | undefined): ReadonlySet<DayTagKind> {
+export function useRenewedDayTags(dayPrices: DayPrices | null | undefined): ReadonlySet<DayTagKind> {
   const previous = useRef<DayPrices | null>(dayPrices ?? null);
   const [renewed, setRenewed] = useState<ReadonlySet<DayTagKind>>(EMPTY_RENEWED);
   const high = dayPrices?.high ?? null;
@@ -65,8 +65,8 @@ function useRenewedDayTags(dayPrices: DayPrices | null | undefined): ReadonlySet
     const changed = new Set<DayTagKind>();
     if (high !== null && before.high !== null && high > before.high) changed.add("high");
     if (low !== null && before.low !== null && low < before.low) changed.add("low");
+    setRenewed(changed.size === 0 ? EMPTY_RENEWED : changed);
     if (changed.size === 0) return;
-    setRenewed(changed);
     const timer = setTimeout(() => setRenewed(EMPTY_RENEWED), PULSE_MS);
     return () => clearTimeout(timer);
   }, [high, low]);
