@@ -9,7 +9,7 @@ use contract::ticket::{AccountId, CellId};
 use crate::actor::{Actor, Credential, KeySlot, Presence};
 use crate::broker::{BrokerFailure, BrokerPort};
 use crate::lease::{LeaseKey, LeaseTable};
-use crate::outage::{ISSUE_RETRY_MS, UpstreamGate};
+use crate::outage::{ISSUE_RETRY_MS, Probe, UpstreamGate};
 use crate::limit::RateWindows;
 use crate::proof::{GatewaySecret, KeyDigest};
 use crate::tenant::TenantCtx;
@@ -119,8 +119,12 @@ impl<L: LeaseTable> Cell<L> {
         self.actors.is_empty()
     }
 
-    pub(crate) fn kiwoom_permit(&mut self, now_ms: i64) -> Result<(), i64> {
+    pub(crate) fn kiwoom_permit(&mut self, now_ms: i64) -> Result<Option<Probe>, i64> {
         self.kiwoom_gate.permit(now_ms)
+    }
+
+    pub(crate) fn kiwoom_abandon(&mut self, probe: Probe) {
+        self.kiwoom_gate.abandon(probe);
     }
 
     pub(crate) fn kiwoom_closed_until(&self, now_ms: i64) -> Option<i64> {

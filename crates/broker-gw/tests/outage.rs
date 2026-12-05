@@ -93,3 +93,67 @@ async fn another_key_can_still_issue_while_one_key_waits() {
     assert!(connect(&desk.cell, &desk.transports, &tenant(2, CELL), bundle(vec![key(Broker::Kiwoom, "two")]), desk.now()).await.is_ok());
     assert_eq!(desk.kiwoom.sent("au10001").len(), 2);
 }
+
+async fn closed_gate_with_the_window_over(desk: &Desk, ctx: &TenantCtx) {
+    desk.kiwoom.queue("ka00001", maintenance());
+    let first = balance(desk, ctx).await.unwrap_err();
+    assert_eq!(first.retry_at_ms, Some(desk.now() + 30_000));
+    tokio::time::advance(Duration::from_secs(31)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_answered_with_a_non_maintenance_error_does_not_close_the_next_window() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    closed_gate_with_the_window_over(&desk, &ctx).await;
+
+    desk.kiwoom.queue("ka00001", (500, None, r#"{"return_code":1,"return_msg":"[9999:알 수 없는 오류]"}"#.to_owned()));
+    assert_eq!(balance(&desk, &ctx).await.unwrap_err().retry_at_ms, None);
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_probe_that_never_reached_the_broker_hands_its_slot_back() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    closed_gate_with_the_window_over(&desk, &ctx).await;
+
+    desk.kiwoom.lost.lock().unwrap().insert("ka00001".to_owned(), 1);
+    assert_eq!(balance(&desk, &ctx).await.unwrap_err().retry_at_ms, None);
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cancelled_probe_hands_its_slot_back() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    closed_gate_with_the_window_over(&desk, &ctx).await;
+
+    desk.kiwoom.hang.lock().unwrap().insert("ka00001".to_owned());
+    assert!(tokio::time::timeout(Duration::from_secs(5), balance(&desk, &ctx)).await.is_err());
+    desk.kiwoom.hang.lock().unwrap().clear();
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_one_call_probes_while_the_probe_is_still_in_flight() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    closed_gate_with_the_window_over(&desk, &ctx).await;
+
+    desk.kiwoom.hang.lock().unwrap().insert("ka00001".to_owned());
+    let (probe, other) = tokio::join!(tokio::time::timeout(Duration::from_secs(5), balance(&desk, &ctx)), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        balance(&desk, &ctx).await
+    });
+    assert!(probe.is_err());
+    assert_eq!(other.unwrap_err().code, GatewayErrorCode::BrokerUnavailable);
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 2);
+}
