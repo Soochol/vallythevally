@@ -37,6 +37,9 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;
 const REFILL_SECS: i64 = 1;
 const IDLE_CONNECTIONS: usize = 16;
+const SOURCE_HEALTH: HeaderName = HeaderName::from_static("x-tikk-source-health");
+const POOL_PRIMARY_NAME: &str = "kiwoom";
+const BROWSER_PRIMARY_NAME: &str = "primary";
 const HOP_BY_HOP: [HeaderName; 3] = [CONNECTION, TRANSFER_ENCODING, HeaderName::from_static("keep-alive")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,27 @@ pub(crate) struct QueryForward {
 }
 
 const BARS_PATH: &str = "/api/bars";
+
+fn neutral_source_health(headers: &mut HeaderMap) {
+    let Some(value) = headers.remove(SOURCE_HEALTH) else { return };
+    let phase = value
+        .to_str()
+        .ok()
+        .and_then(|text| text.split(';').filter_map(|entry| entry.trim().split_once('=')).find(|(name, _)| *name == POOL_PRIMARY_NAME || *name == BROWSER_PRIMARY_NAME))
+        .and_then(|(_, phase)| server::market_source::health::HealthPhase::from_label(phase.trim()));
+    if let Some(phase) = phase
+        && let Ok(neutral) = HeaderValue::from_str(&format!("{BROWSER_PRIMARY_NAME}={}", phase.label()))
+    {
+        headers.insert(SOURCE_HEALTH, neutral);
+    }
+}
+
+async fn buffered(response: Response) -> (axum::http::response::Parts, axum::body::Bytes) {
+    let (mut parts, body) = response.into_parts();
+    let bytes = body.collect().await.map(|collected| collected.to_bytes()).unwrap_or_default();
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    (parts, bytes)
+}
 
 fn connection_options(headers: &HeaderMap) -> Vec<String> {
     headers.get_all(CONNECTION).iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(',')).map(|option| option.trim().to_ascii_lowercase()).filter(|option| !option.is_empty()).collect()
@@ -86,8 +110,7 @@ impl QueryForward {
         if response.status() != StatusCode::SERVICE_UNAVAILABLE || uri.path() != BARS_PATH || self.saved.is_none() {
             return response;
         }
-        let (parts, body) = response.into_parts();
-        let bytes = body.collect().await.map(|collected| collected.to_bytes()).unwrap_or_default();
+        let (parts, bytes) = buffered(response).await;
         let answers = serde_json::from_slice::<ApiError>(&bytes).is_ok_and(|failure| server::saved_bars::forwarded_failure_answers_with_saved(&failure.error));
         if answers && let Some(saved) = self.saved_bars(uri).await {
             return saved;
@@ -176,6 +199,7 @@ impl QueryForward {
             parts.headers.remove(hop);
         }
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+        neutral_source_health(&mut parts.headers);
         Ok(Response::from_parts(parts, Body::from(bytes)))
     }
 
@@ -214,4 +238,28 @@ impl ProgramSplit {
 fn answered_by_kiwoom(mut response: Response) -> Option<Response> {
     let from_kiwoom = response.status().is_success() && response.headers_mut().remove(server::micro_series::ANSWERED_BY_KIWOOM).is_some();
     from_kiwoom.then_some(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::header::CONTENT_LENGTH;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_body_that_cannot_be_read_leaves_no_stale_content_length_behind() {
+        let broken = Body::from_stream(futures::stream::iter([Err::<axum::body::Bytes, std::io::Error>(std::io::Error::other("끊김"))]));
+        let response = Response::builder().status(StatusCode::SERVICE_UNAVAILABLE).header(CONTENT_LENGTH, "512").body(broken).unwrap();
+        let (parts, bytes) = buffered(response).await;
+        assert!(bytes.is_empty());
+        assert!(parts.headers.get(CONTENT_LENGTH).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_readable_body_is_kept_and_its_length_is_recomputed_by_the_server() {
+        let response = Response::builder().header(CONTENT_LENGTH, "999").body(Body::from("abc")).unwrap();
+        let (parts, bytes) = buffered(response).await;
+        assert_eq!(&bytes[..], b"abc");
+        assert!(parts.headers.get(CONTENT_LENGTH).is_none());
+    }
 }

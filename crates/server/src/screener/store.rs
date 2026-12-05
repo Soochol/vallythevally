@@ -571,9 +571,13 @@ impl Store {
     }
 
     pub fn bars_from(&self, code: StockCode, from: KstDate) -> Result<Vec<DayBar>, StoreError> {
+        self.bars_between(code, from, KstDate::from_days_since_epoch(i64::from(i32::MAX)))
+    }
+
+    pub fn bars_between(&self, code: StockCode, from: KstDate, to: KstDate) -> Result<Vec<DayBar>, StoreError> {
         let conn = self.open_conn()?;
-        let mut stmt = conn.prepare("SELECT day, open, high, low, close, volume, traded_million_won FROM daily WHERE code = ? AND day >= ? ORDER BY day")?;
-        let rows = stmt.query_map(params![code.as_str(), date_value(from)], |row| {
+        let mut stmt = conn.prepare("SELECT day, open, high, low, close, volume, traded_million_won FROM daily WHERE code = ? AND day >= ? AND day <= ? ORDER BY day")?;
+        let rows = stmt.query_map(params![code.as_str(), date_value(from), date_value(to)], |row| {
             Ok((row.get::<_, i32>(0)?, [row.get::<_, u64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?], row.get::<_, u64>(5)?, row.get::<_, u64>(6)?))
         })?;
         rows.map(|row| {
@@ -582,6 +586,12 @@ impl Store {
             Ok(DayBar { day: date_of(day), ohlcv, traded: MillionWon(traded) })
         })
         .collect()
+    }
+
+    pub fn last_bar_day(&self, code: StockCode) -> Result<Option<KstDate>, StoreError> {
+        let conn = self.open_conn()?;
+        let day: Option<i32> = conn.query_row("SELECT max(day) FROM daily WHERE code = ?", params![code.as_str()], |row| row.get(0))?;
+        Ok(day.map(date_of))
     }
 
     pub fn write(&self, writes: &[Write]) -> Result<(), StoreError> {
@@ -1766,6 +1776,19 @@ mod read_only_copy_tests {
         let bar = DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1000)).unwrap(), traded: MillionWon(1) };
         store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
         (store, code, bar)
+    }
+
+    #[test]
+    fn bars_between_reads_only_the_inclusive_day_range_and_the_last_day_is_found_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, code, first) = filled(&dir.path().join("between.duckdb"));
+        let next = |n: i64| DayBar { day: first.day.add_days(n), ..first };
+        store.write(&[Write::Extend { code, bars: vec![next(1), next(2), next(3)], reached_origin: false }]).unwrap();
+        assert_eq!(store.bars_between(code, first.day.add_days(1), first.day.add_days(2)).unwrap(), [next(1), next(2)]);
+        assert_eq!(store.bars_between(code, first.day.add_days(-5), first.day).unwrap(), [first]);
+        assert_eq!(store.bars_from(code, first.day.add_days(2)).unwrap(), [next(2), next(3)]);
+        assert_eq!(store.last_bar_day(code).unwrap(), Some(first.day.add_days(3)));
+        assert_eq!(store.last_bar_day(StockCode::parse("300001").unwrap()).unwrap(), None);
     }
 
     #[test]

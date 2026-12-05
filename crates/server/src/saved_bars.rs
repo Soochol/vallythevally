@@ -98,15 +98,19 @@ fn venue_basis(feed: Feed) -> Option<api::Venue> {
     }
 }
 
-fn day_span(period: Period, limit: usize) -> i64 {
-    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-    let per_bar = match period {
+fn days_per_bar(period: Period) -> i64 {
+    match period {
         Period::Week => 7,
         Period::Month => 31,
         Period::Quarter => 92,
         Period::Year => 366,
         _ => 2,
-    };
+    }
+}
+
+fn day_span(period: Period, limit: usize) -> i64 {
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let per_bar = days_per_bar(period);
     limit.saturating_mul(per_bar).saturating_add(per_bar * 2 + 10)
 }
 
@@ -159,14 +163,18 @@ impl SavedBars {
         let until = before.unwrap_or_else(|| self.clock.now().plus_secs(86_400));
         let earliest = KstDate::new(FIRST_SAVED_DAY.0, FIRST_SAVED_DAY.1, FIRST_SAVED_DAY.2)?;
         let from = until.kst_date().add_days(-day_span(key.period, limit)).max(earliest);
-        let days = match screener.day_bars_from(code, from).await {
+        let through = until.kst_date().add_days(days_per_bar(key.period));
+        let days = match screener.day_bars_between(code, from, through).await {
             Ok(days) => days,
             Err(error) => {
                 tracing::warn!(%error, code = code.as_str(), "저장 일봉을 읽지 못했습니다");
                 return None;
             }
         };
-        let closed_through = days.last().map(|day| day.day);
+        let closed_through = match before {
+            Some(_) => screener.last_day_bar(code).await.ok().flatten(),
+            None => days.last().map(|day| day.day),
+        };
         let mut rows = Vec::new();
         for day in &days {
             let bucket = key.period.trade_bucket(KstTime::from_kst_civil(day.day, TimeOfDay::MIDNIGHT));
@@ -331,6 +339,20 @@ mod tests {
         assert_eq!(older.next_before, None, "저장 판의 처음까지 왔다");
         assert_eq!(older.provenance.coverage_from, Some(UnixSeconds(KstTime::from_kst_civil(day(16), TimeOfDay::MIDNIGHT).unix())));
         assert_eq!(bars.page(samsung(Venue::Krx, Period::Day), None, 1).await.unwrap().provenance.venue_basis, None);
+    }
+
+    #[tokio::test]
+    async fn an_older_daily_page_reads_a_bounded_window_and_still_reports_the_last_saved_day() {
+        let tmp = tempfile::tempdir().unwrap();
+        let trading: Vec<KstDate> = (0..300).map(|back| day(27).add_days(-back)).rev().collect();
+        let bars = saved(Some(screener_with(tmp.path(), &trading)), None, kst(day(30), 10, 0, 0));
+        let key = samsung(Venue::Krx, Period::Day);
+        let latest = bars.page(key, None, 10).await.unwrap();
+        let older = bars.page(key, latest.next_before, 10).await.unwrap();
+        assert_eq!(older.provenance.closed_through, Some(api::KstDate(day(27))));
+        assert_eq!(older.bars.len(), 10);
+        let newest_older = older.bars.last().unwrap().bucket.start().kst_date();
+        assert!(newest_older < latest.bars[0].bucket.start().kst_date());
     }
 
     #[tokio::test]

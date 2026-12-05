@@ -14,6 +14,7 @@ use crate::lease::LeaseTable;
 use crate::tenant::TenantCtx;
 
 pub const PROBE_WINDOW_MS: i64 = 5_000;
+pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
 pub const ABSENT_RECHECK_MS: i64 = 2_000;
 pub const PROBE_RETRY_MS: i64 = 3_000;
 pub const MAX_PROBE_FAILURES: u8 = 3;
@@ -49,9 +50,10 @@ fn venue_agrees(sent: OrderVenue, seen: OrderVenue) -> bool {
 pub(crate) fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, open: &[OpenOrder], fills: &[Fill]) -> Verdict {
     let OrderCommand::Place { symbol, side, venue, price, quantity, .. } = command else { return Verdict::Ambiguous };
     let since = sent_at_ms.saturating_sub(PROBE_WINDOW_MS);
+    let until = sent_at_ms.saturating_add(PLACED_AFTER_SEND_MS);
     let mut candidates: HashSet<OrderNo> = HashSet::new();
     for order in open {
-        if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && !known.contains(&order.order_no) {
+        if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && order.placed_at_ms <= until && !known.contains(&order.order_no) {
             candidates.insert(order.order_no.clone());
         }
     }
@@ -107,19 +109,28 @@ fn update<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, change: impl Fn
     }
 }
 
-async fn fetch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &contract::gateway::BrokerAccountRef) -> Result<(Vec<OpenOrder>, Vec<Fill>), GatewayErrorCode> {
-    let GatewayReply::OpenOrders { items: open } = account_query(call, port, target, Query::OpenOrders).await.map_err(|failure| failure.code)? else { return Err(GatewayErrorCode::Unknown) };
-    let GatewayReply::Fills { items: fills } = account_query(call, port, target, Query::Fills).await.map_err(|failure| failure.code)? else { return Err(GatewayErrorCode::Unknown) };
+async fn fetch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &contract::gateway::BrokerAccountRef) -> Result<(Vec<OpenOrder>, Vec<Fill>), GatewayError> {
+    let GatewayReply::OpenOrders { items: open } = account_query(call, port, target, Query::OpenOrders).await? else { return Err(error(GatewayErrorCode::Unknown)) };
+    let GatewayReply::Fills { items: fills } = account_query(call, port, target, Query::Fills).await? else { return Err(error(GatewayErrorCode::Unknown)) };
     Ok((open, fills))
+}
+
+fn kst_day(at_ms: i64) -> domain::KstDate {
+    domain::KstTime::from_unix(at_ms.div_euclid(1000)).kst_date()
 }
 
 async fn probe_one<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, audit: &dyn AuditSink, now: &(dyn Fn() -> i64 + Send + Sync), entry: Unresolved) -> bool {
     let ctx = entry.ctx;
     let call = Call { cell, ctx: &ctx, now };
+    if kst_day(entry.sent_at_ms) != kst_day(now()) {
+        tracing::warn!("불확정 주문을 보낸 날이 지나 당일 목록으로는 확정할 수 없어 사람이 맞추도록 남긴다");
+        update(&call, &entry, |held| held.phase = Phase::Manual);
+        return false;
+    }
     let target = entry.command.target().clone();
     let (open, fills) = match fetch(&call, port, &target).await {
         Ok(seen) => seen,
-        Err(code) => return postpone(&call, &entry, code),
+        Err(failure) => return postpone(&call, &entry, &failure),
     };
     let known = {
         let mut cell = call.cell.lock().expect("셀 잠금");
@@ -152,11 +163,12 @@ async fn probe_one<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &
     }
 }
 
-fn postpone<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, code: GatewayErrorCode) -> bool {
-    let due = (call.now)() + PROBE_RETRY_MS;
-    let counts = code != GatewayErrorCode::NotConnected;
+fn postpone<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, failure: &GatewayError) -> bool {
+    let now = (call.now)();
+    let never_asked = failure.retry_at_ms.is_some() || matches!(failure.code, GatewayErrorCode::NotConnected | GatewayErrorCode::RateLimited);
+    let due = failure.retry_at_ms.map_or(now + PROBE_RETRY_MS, |reopens_at| reopens_at.max(now + PROBE_RETRY_MS));
     update(call, entry, |held| {
-        if counts {
+        if !never_asked {
             held.failures += 1;
         }
         if held.failures >= MAX_PROBE_FAILURES {
@@ -208,7 +220,7 @@ pub(crate) async fn revive<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditS
     let mut cell = call.cell.lock().expect("셀 잠금");
     let events = cell.events_of(call.ctx.account());
     let Some(book) = cell.book(call.ctx, now) else { return false };
-    let Some(orders) = listed else {
+    let Some(listed) = listed else {
         book.set_revival(Revival::Idle);
         book.retry_revival_at(now + REVIVAL_RETRY_MS);
         return false;
@@ -216,7 +228,8 @@ pub(crate) async fn revive<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditS
     if !book.watching_notices() {
         book.watch_notices(events.subscribe());
     }
-    for order in orders {
+    book.claim(listed.claimed);
+    for order in listed.orders {
         if book.record(&order.idempotency_key).is_some() {
             continue;
         }
@@ -273,6 +286,14 @@ mod tests {
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 4, SENT)], &[]), Verdict::Absent);
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT - PROBE_WINDOW_MS - 1)], &[]), Verdict::Absent);
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT - PROBE_WINDOW_MS)], &[]), Verdict::Found(OrderNo::parse("1").unwrap()));
+    }
+
+    #[test]
+    fn an_open_order_placed_long_after_the_send_is_not_a_candidate() {
+        let command = place(OrderVenue::Krx, LIMIT, 3);
+        let none = HashSet::new();
+        assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT + PLACED_AFTER_SEND_MS)], &[]), Verdict::Found(OrderNo::parse("1").unwrap()));
+        assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT + PLACED_AFTER_SEND_MS + 1)], &[]), Verdict::Absent);
     }
 
     #[test]

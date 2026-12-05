@@ -30,7 +30,7 @@ impl HealthPhase {
         }
     }
 
-    fn from_label(text: &str) -> Option<HealthPhase> {
+    pub fn from_label(text: &str) -> Option<HealthPhase> {
         [HealthPhase::Up, HealthPhase::Suspect, HealthPhase::Outage, HealthPhase::Probing, HealthPhase::Recovering].into_iter().find(|phase| phase.label() == text)
     }
 }

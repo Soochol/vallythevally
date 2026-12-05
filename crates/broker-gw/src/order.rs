@@ -1,6 +1,6 @@
 use contract::audit::{AuditEvent, GatewayAuditRecord, OrderAuditResult};
 use contract::device::{DevicePublicKey, DeviceSignature, check_signed_at};
-use contract::gateway::{BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OrderCommand, SignedOrder, SignedOrderSwitch};
+use contract::gateway::{BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OrderCommand, SignedOrder, SignedOrderResolution, SignedOrderSwitch};
 
 use crate::actor::Route;
 use crate::adapter::{AnyAdapter, BrokerAdapter, Sent, refused};
@@ -22,6 +22,10 @@ fn verify_device(call_ctx: &crate::tenant::TenantCtx, key: &DevicePublicKey, mes
         return Err(error(GatewayErrorCode::BadSignature));
     }
     Ok(())
+}
+
+pub(crate) fn verify_resolution(call_ctx: &crate::tenant::TenantCtx, resolution: &SignedOrderResolution, now_ms: i64) -> Result<(), GatewayError> {
+    verify_device(call_ctx, &resolution.device_key, &resolution.signing_input(), &resolution.signature, resolution.signed_at_ms, now_ms)
 }
 
 async fn audit_event<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditSink, event: AuditEvent) -> bool {

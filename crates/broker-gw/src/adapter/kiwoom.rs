@@ -60,7 +60,7 @@ fn is_maintenance_reply(failure: &server::kiwoom::error::Failure, status: u16, b
     let body = body.trim_start();
     match failure.category() {
         KiwoomCategory::UpstreamDown => true,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown => matches!(status, 502..=504) || body.is_empty() || body.starts_with('<'),
+        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown => failure.detail().is_none() && (matches!(status, 502..=504) || body.is_empty() || body.starts_with('<')),
         _ => false,
     }
 }

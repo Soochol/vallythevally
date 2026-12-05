@@ -207,7 +207,7 @@
 - **체결 통보**: 같은 계좌의 `AccountUpdate::OrderChanged`가 오면 확정 전 항목의 차례를 앞당긴다. 조회가 찾은 주문번호가 그 통보의 주문번호와 같으면 근거는 `fill_notice`, 아니면 `probe`다.
 - **확정**: 장부 기록을 확정 결과로 바꾸고(접수면 `OrderAccepted`, 접수 안 됐으면 재시도 가능한 실패), 감사에 `OrderResult { resolved { orderNo?, by } }`를 남기고, 계좌 사건 채널로 `GatewayEvent::OrderResolved { target, idempotencyKey, orderNo?, by }`를 낸다. 같은 키로 다시 오면 접수는 `duplicate: true`로 돌려준다.
 - **계좌 울타리**: 확정 전 항목이 있는 계좌(증권사·계좌번호)의 새 `Place`는 장부에 올리기 전에 `unknown_pending`으로 거절하고 증권사에 나가지 않는다. 모든 항목이 사람 몫이면 `manualActionRequired: true`다. 취소·정정은 통과한다. 탭이 여럿이어도, 모으기 임대 실행이어도 같은 장부를 지난다.
-- **사람이 맞추기**: `GatewayCall::ResolveOrder { idempotencyKey, orderNo? }`가 확정 전 항목을 내리고 근거 `user`로 확정한다. 주문번호를 주면 접수, 안 주면 접수 안 됨이다. 확정 전 항목이 아니면 `business_rejected`다.
+- **사람이 맞추기**: `GatewayCall::ResolveOrder { resolution }`가 확정 전 항목을 내리고 근거 `user`로 확정한다. `resolution`은 `SignedOrderResolution`(기기 공개키, 멱등 키, 주문번호?, 서명 시각, 서명)이고 서명 입력은 `tikk-order-resolve-v1\n<멱등 키>\n<주문번호|none>\n<서명 시각>`이다. 주문·스위치와 같이 기기 키 대조, 서명 시각 창, 서명 검증을 장부에 닿기 전에 거치며 어긋나면 `bad_signature`·`stale_signature`다. 주문번호를 주면 접수, 안 주면 접수 안 됨이다. 확정 전 항목이 아니면 `business_rejected`다.
 - **셀이 다시 떴을 때**: 장부는 메모리라 사라진다. 계정의 첫 요청이 오면 `api`의 `GET /internal/v1/orders/unresolved?account=`(내부 토큰 Bearer)로 최근 24시간 안에 결과가 없거나 `unknown`에서 멈춘 의도를 받아 장부에 `unknown`으로 되살리고 확정 전 목록에 올린다. 이때 주문 요청은 되살리기가 끝날 때까지 `broker_unavailable`로 거절하고(못 읽으면 5초 뒤 다시), 추측하지 않는다. 24시간이 지난 항목은 목록에서 빠진다.
 - 사용자에게 가는 문구에는 증권사 이름과 점검·장애 표현을 넣지 않고 증권사 응답 원문도 싣지 않는다. 이 절의 오류는 코드만 돌려준다.
 

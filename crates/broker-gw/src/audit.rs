@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use contract::audit::{GatewayAuditRecord, OrderUnresolved, OrderUnresolvedList, unresolved_orders};
+use contract::audit::{GatewayAuditRecord, OrderUnresolvedList, unresolved_list};
 use contract::secret::SecretText;
 use contract::ticket::AccountId;
 use futures_util::future::BoxFuture;
@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 pub trait AuditSink: Send + Sync + 'static {
     fn record(&self, record: GatewayAuditRecord) -> BoxFuture<'_, bool>;
 
-    fn unresolved(&self, account: AccountId, now_ms: i64) -> BoxFuture<'_, Option<Vec<OrderUnresolved>>> {
+    fn unresolved(&self, account: AccountId, now_ms: i64) -> BoxFuture<'_, Option<OrderUnresolvedList>> {
         let _ = (account, now_ms);
         Box::pin(async { None })
     }
@@ -48,10 +48,10 @@ impl AuditSink for MemoryAudit {
         Box::pin(async move { accepted })
     }
 
-    fn unresolved(&self, account: AccountId, now_ms: i64) -> BoxFuture<'_, Option<Vec<OrderUnresolved>>> {
+    fn unresolved(&self, account: AccountId, now_ms: i64) -> BoxFuture<'_, Option<OrderUnresolvedList>> {
         let listed = (!self.refuse.load(std::sync::atomic::Ordering::SeqCst)).then(|| {
             let records = self.records.lock().expect("감사 기록 잠금");
-            unresolved_orders(records.iter().filter(|record| record.account == account).map(|record| (record.at_ms, &record.event)), now_ms)
+            unresolved_list(records.iter().filter(|record| record.account == account).map(|record| (record.at_ms, &record.event)), now_ms)
         });
         Box::pin(async move { listed })
     }
@@ -87,13 +87,13 @@ impl AuditSink for HttpAudit {
         })
     }
 
-    fn unresolved(&self, account: AccountId, _now_ms: i64) -> BoxFuture<'_, Option<Vec<OrderUnresolved>>> {
+    fn unresolved(&self, account: AccountId, _now_ms: i64) -> BoxFuture<'_, Option<OrderUnresolvedList>> {
         Box::pin(async move {
             let response = self.client.get(&self.unresolved_url).query(&[("account", account.to_base64url())]).header("authorization", format!("Bearer {}", self.token.expose())).send().await.ok()?;
             if !response.status().is_success() {
                 return None;
             }
-            Some(serde_json::from_str::<OrderUnresolvedList>(&response.text().await.ok()?).ok()?.orders)
+            serde_json::from_str::<OrderUnresolvedList>(&response.text().await.ok()?).ok()
         })
     }
 }

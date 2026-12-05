@@ -204,6 +204,32 @@ impl SignedOrderSwitch {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct SignedOrderResolution {
+    #[ts(type = "string")]
+    pub device_key: DevicePublicKey,
+    pub idempotency_key: IdempotencyKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub order_no: Option<OrderNo>,
+    #[ts(type = "number")]
+    pub signed_at_ms: i64,
+    #[ts(type = "string")]
+    pub signature: DeviceSignature,
+}
+
+impl SignedOrderResolution {
+    pub fn signing_input_of(idempotency_key: &IdempotencyKey, order_no: Option<&OrderNo>, signed_at_ms: i64) -> String {
+        format!("tikk-order-resolve-v1\n{}\n{}\n{signed_at_ms}", idempotency_key.as_str(), order_no.map_or("none", OrderNo::as_str))
+    }
+
+    pub fn signing_input(&self) -> String {
+        Self::signing_input_of(&self.idempotency_key, self.order_no.as_ref(), self.signed_at_ms)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]
@@ -233,12 +259,7 @@ pub enum GatewayCall {
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
     Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
-    ResolveOrder {
-        idempotency_key: IdempotencyKey,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        order_no: Option<OrderNo>,
-    },
+    ResolveOrder { resolution: SignedOrderResolution },
     Detach,
 }
 

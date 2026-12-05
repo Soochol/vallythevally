@@ -56,7 +56,7 @@ const PATH_GATE_WAITS: &[Duration] = &[
 const AUTH_GATE_WAIT: Duration = Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64);
 const OUTAGE_JITTER_PERCENT: i32 = 20;
 const UPSTREAM_TICK: Duration = Duration::from_secs(5);
-const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다([8050]). 공인 IP 미등록이거나 반복 발급 잠금입니다. \
+const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다. 공인 IP 미등록이거나 반복 발급 잠금입니다. \
      지금 공인 IP를 증권사 포털에 등록하세요. 반복 발급 잠금이면 포털에서 해제됐는지 확인하세요. \
      조회와 토큰 발급을 모두 멈췄습니다. 고친 뒤 시스템 설정에서 다시 연결하세요. 서버를 다시 켤 필요는 없습니다";
 const LONG_PATH_GATE_WAITS: &[Duration] = &[
@@ -193,11 +193,8 @@ impl KiwoomError {
             return AUTH_8050_TEXT.to_owned();
         }
         let shown = self.shown();
-        let vendor = failure.and_then(Failure::vendor_reason).map(|reason| match reason.known_text() {
-            Some(text) => format!("{text}({})", reason.number()),
-            None => format!("거절 사유 {}", reason.number()),
-        });
-        shown.reason.upstream_message(vendor.as_deref(), shown.retry_at).unwrap_or_else(|| self.to_string())
+        let vendor = failure.and_then(Failure::vendor_reason).and_then(error::VendorReason::known_text);
+        shown.reason.upstream_message(vendor, shown.retry_at).unwrap_or_else(|| self.to_string())
     }
 
     pub fn shown(&self) -> Shown {
@@ -687,10 +684,6 @@ impl Queue {
         self.stopped_paths.clear();
         self.path_gates.clear();
         self.long_path_strikes.clear();
-    }
-
-    fn upstream_down(&self) -> bool {
-        self.upstream.down()
     }
 }
 
@@ -1469,7 +1462,7 @@ impl Inner {
             Stop::Gate | Stop::Outage | Stop::AuthGate => (self.close_gate(q, failure, 0), None),
             Stop::PathGate | Stop::LongPathGate => (self.close_path_gate(q, failure, 0), None),
             Stop::IssueInterval => (self.wait_issue_interval(failure), None),
-            Stop::PathOnRepeat if q.upstream_down() && matches!(failure.category(), Category::TokenInvalid | Category::AuthIndeterminate) => {
+            Stop::PathOnRepeat if matches!(failure.category(), Category::TokenInvalid | Category::AuthIndeterminate) && q.upstream.take_issue_exemption() => {
                 tracing::warn!(api_id = api_id.as_str(), "{failure}. 키움 상류 장애 중이라 발급을 멈추지 않고 정상 응답 뒤에 다시 판정합니다");
                 (self.wait_issue_interval(failure), None)
             }
@@ -2803,13 +2796,13 @@ mod tests {
         for error in &errors {
             let message = error.user_message();
             assert!(!message.is_empty(), "{error:?}");
-            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html", "ka1", "au1", "HTTP", "200"] {
+            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html", "ka1", "au1", "HTTP", "200", "571489", "999999", "8050", "[", "("] {
                 assert!(!message.contains(banned), "{banned} in {message:?} ({error:?})");
             }
         }
         assert!(errors[1].user_message().ends_with(&format!("{until}에 다시 시도합니다")), "{}", errors[1].user_message());
-        assert!(errors[4].user_message().contains("571489"), "{}", errors[4].user_message());
-        assert!(errors[5].user_message().contains("8050") && errors[5].user_message().contains("공인 IP"), "{}", errors[5].user_message());
+        assert!(errors[4].user_message().contains("장이 열리지 않는 날입니다"), "{}", errors[4].user_message());
+        assert!(errors[5].user_message().contains("공인 IP"), "{}", errors[5].user_message());
     }
 
     #[test]
@@ -2853,11 +2846,33 @@ mod tests {
         assert_eq!(rest.health().phase, HealthPhase::Suspect);
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert_eq!(gated_for(&rest, &call_k(&rest, 1, Priority::Screen).await.unwrap_err()), Some(MIN_ISSUE_INTERVAL_SECS));
-        assert!(!rest.upstream_down(), "점검이 아닌 형식 맞는 봉투를 받으면 상류 장애로 보지 않는다");
+        assert!(!rest.inner.lock().upstream.take_issue_exemption(), "점검이 아닌 형식 맞는 봉투를 받으면 상류 장애 표시를 지운다");
         assert!(rest.halted().is_none());
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
         assert!(matches!(call_k(&rest, 2, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthIndeterminate));
         assert!(rest.halted().is_some(), "점검 뒤 인증 불확실이 계속되면 원래대로 멈춘다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_ambiguous_auth_failure_on_the_issue_request_right_after_an_outage_is_waited_out_once_before_the_repeat_policy_counts() {
+        let issues = Arc::new(AtomicUsize::new(0));
+        let counter = issues.clone();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| match s.api_id.market().unwrap() {
+            ApiId::Au10001 if counter.fetch_add(1, Ordering::SeqCst) == 0 => maintenance_page(),
+            ApiId::Au10001 => indeterminate(),
+            _ => list_ok(),
+        }));
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        let wait = Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64);
+        for i in 0..3 {
+            let err = call_k(&rest, i, Priority::Screen).await.unwrap_err();
+            assert_eq!(gated_for(&rest, &err), Some(MIN_ISSUE_INTERVAL_SECS), "{i}: {err:?}");
+            assert!(rest.stopped(ApiId::Au10001).is_none() && rest.halted().is_none(), "{i}: 점검 직후 첫 불확실과 그 다음 첫 반복은 발급을 멈추지 않는다");
+            tokio::time::sleep(wait).await;
+        }
+        assert!(matches!(call_k(&rest, 3, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthIndeterminate));
+        assert!(rest.stopped(ApiId::Au10001).is_some());
     }
 
     #[tokio::test(start_paused = true)]

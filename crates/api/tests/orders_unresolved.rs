@@ -44,6 +44,7 @@ async fn the_internal_route_lists_intents_without_a_settling_result_even_far_bac
     let keys: Vec<_> = listed.orders.iter().map(|order| order.idempotency_key.as_str().to_owned()).collect();
     assert_eq!(keys, vec!["order-key-000000001", "order-key-000000003"]);
     assert_eq!(listed.orders[0].at_ms, now - 5_000);
+    assert_eq!(listed.claimed, vec![OrderNo::parse("77").unwrap()]);
 }
 
 #[tokio::test]

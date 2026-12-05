@@ -127,9 +127,18 @@ async fn two_candidates_wait_for_a_person_who_can_release_the_fence_while_cancel
     let cancel = OrderCommand::Cancel { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000910").unwrap(), quantity: None };
     assert_eq!(desk.call(&ctx, device.order("order-key-000000006", cancel, desk.now())).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000912").unwrap(), duplicate: false });
 
-    let unknown_key = GatewayCall::ResolveOrder { idempotency_key: key_of("order-key-000000099"), order_no: None };
+    let unknown_key = device.resolve("order-key-000000099", None, desk.now());
     assert_eq!(desk.call(&ctx, unknown_key).await.unwrap_err().code, GatewayErrorCode::BusinessRejected);
-    let by_user = GatewayCall::ResolveOrder { idempotency_key: key_of("order-key-000000004"), order_no: Some(OrderNo::parse("0000911").unwrap()) };
+    let stranger = Device::new();
+    let foreign = stranger.resolve("order-key-000000004", Some("0000911"), desk.now());
+    assert_eq!(desk.call(&ctx, foreign).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    let GatewayCall::ResolveOrder { mut resolution } = device.resolve("order-key-000000004", Some("0000911"), desk.now()) else { unreachable!() };
+    resolution.order_no = Some(OrderNo::parse("0000910").unwrap());
+    assert_eq!(desk.call(&ctx, GatewayCall::ResolveOrder { resolution }).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    let stale = device.resolve("order-key-000000004", Some("0000911"), desk.now() - 10 * 60 * 1000);
+    assert_eq!(desk.call(&ctx, stale).await.unwrap_err().code, GatewayErrorCode::StaleSignature);
+    assert!(resolutions(&desk).is_empty(), "서명이 맞지 않는 확정은 장부와 감사에 닿지 않는다");
+    let by_user = device.resolve("order-key-000000004", Some("0000911"), desk.now());
     assert_eq!(desk.call(&ctx, by_user).await.unwrap(), GatewayReply::Done);
     assert_eq!(next_event(&mut events).await, resolved_event("order-key-000000004", Some("0000911"), OrderResolvedBy::User));
     assert_eq!(resolutions(&desk), vec![OrderAuditResult::Resolved { order_no: Some(OrderNo::parse("0000911").unwrap()), by: OrderResolvedBy::User }]);
@@ -213,4 +222,64 @@ async fn a_cell_that_cannot_read_its_intents_refuses_orders_instead_of_guessing(
     let refused = desk.call(&ctx, device.order("order-key-000000012", buy(), desk.now())).await.unwrap_err();
     assert_eq!(refused.code, GatewayErrorCode::BrokerUnavailable);
     assert!(desk.kiwoom.sent("kt10000").is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_restart_an_order_the_previous_cell_accepted_for_another_key_is_not_claimed_by_the_lost_one() {
+    let first = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&first, &device).await;
+    first.kiwoom.queue("kt10000", accepted("0000900"));
+    assert_eq!(first.call(&ctx, device.order("order-key-000000020", buy(), first.now())).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000900").unwrap(), duplicate: false });
+    lose_one_order(&first, &device, &ctx, "order-key-000000021").await;
+
+    let mut second = Desk::new(Arc::new(NoAccountSocket));
+    second.audit = first.audit.clone();
+    let ctx = ready(&second, &device).await;
+    let mut events = second.cell.lock().unwrap().subscribe(&ctx).unwrap();
+    queue_seen(&second, &["0000900"]);
+    assert_eq!(sweep_once(&second).await, 0);
+    assert!(events.try_recv().is_err());
+    queue_seen(&second, &["0000900"]);
+    tokio::time::advance(Duration::from_millis(ABSENT_RECHECK_MS as u64 + 100)).await;
+    assert_eq!(sweep_once(&second).await, 1);
+    assert_eq!(next_event(&mut events).await, resolved_event("order-key-000000021", None, OrderResolvedBy::Probe));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_order_from_a_short_outage_is_reconciled_automatically_once_the_gate_reopens() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device).await;
+    desk.kiwoom.queue("kt10000", (200, None, "<html><body>maintenance</body></html>".to_owned()));
+    let lost = desk.call(&ctx, device.order("order-key-000000022", buy(), desk.now())).await.unwrap_err();
+    assert_eq!(lost.code, GatewayErrorCode::Unknown);
+    for _ in 0..=MAX_PROBE_FAILURES {
+        tokio::time::advance(Duration::from_millis(PROBE_RETRY_MS as u64 + 100)).await;
+        assert_eq!(sweep_once(&desk).await, 0);
+    }
+    assert!(desk.kiwoom.sent("ka10075").is_empty());
+    tokio::time::advance(Duration::from_secs(31)).await;
+    queue_seen(&desk, &["0000950"]);
+    assert_eq!(sweep_once(&desk).await, 1);
+    desk.kiwoom.queue("kt10000", accepted("0000951"));
+    assert!(desk.call(&ctx, device.order("order-key-000000023", buy(), desk.now())).await.is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_order_from_an_earlier_day_is_left_to_a_person_instead_of_being_confirmed_not_placed() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device).await;
+    lose_one_order(&desk, &device, &ctx, "order-key-000000024").await;
+    tokio::time::advance(Duration::from_secs(5 * 3_600)).await;
+    for _ in 0..2 {
+        queue_seen(&desk, &[]);
+        assert_eq!(sweep_once(&desk).await, 0);
+        tokio::time::advance(Duration::from_millis(ABSENT_RECHECK_MS as u64 + 100)).await;
+    }
+    assert!(resolutions(&desk).is_empty());
+    assert!(desk.kiwoom.sent("ka10075").is_empty());
+    let held = desk.call(&ctx, device.order("order-key-000000025", buy(), desk.now())).await.unwrap_err();
+    assert_eq!((held.code, held.manual_action_required), (GatewayErrorCode::UnknownPending, true));
 }

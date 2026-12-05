@@ -1049,6 +1049,32 @@ mod tests {
     }
 
     #[test]
+    fn bar_failures_reach_the_browser_without_a_broker_name_or_a_broker_code() {
+        use crate::kiwoom::api::{ApiId, Endpoint};
+        use crate::kiwoom::error;
+        use crate::kiwoom::rest::KiwoomError;
+        let now = KstTime::from_unix(1_800_000_000);
+        let rejected = KiwoomError::Failed(error::judge(ApiId::Ka10081, 200, r#"{"return_code": 20, "return_msg": "[2000](571489:합성)"}"#).unwrap_err());
+        let auth = KiwoomError::Stopped(error::judge(Endpoint::ISSUE, 200, r#"{"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}"#).unwrap_err());
+        let errors = [
+            BarError::BadRequest("기간 형식이 맞지 않습니다".to_owned()),
+            BarError::UnknownSymbol,
+            BarError::ListNotReady,
+            BarError::IncompleteHistory,
+            BarError::Unsupported(crate::market_source::MarketFeature::MinuteBars),
+            BarError::Source((&rejected).into()),
+            BarError::Source((&auth).into()),
+        ];
+        for error in errors {
+            let shown = Lookup::Bars.failure(error.clone(), now);
+            for banned in ["키움", "한투", "점검", "장애", "ka1", "au1", "HTTP", "["] {
+                assert!(!shown.message().contains(banned), "{banned} in {:?} ({error:?})", shown.message());
+            }
+            assert!(!shown.message().chars().any(|c| c.is_ascii_digit()), "증권사 번호가 문구에 남았습니다: {:?} ({error:?})", shown.message());
+        }
+    }
+
+    #[test]
     fn every_upstream_reason_has_a_neutral_sentence() {
         use api::ApiErrorReason as R;
         let upstream = [

@@ -242,10 +242,10 @@ test("주문 거절은 알려진 사유를 앱 문구로 보이고, 모르는 �
 
 test("응답 머리글이 복구 중을 알리면 복구 신호를 한 번 낸다", async () => {
   const answer = (health: string) => vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "x-tikk-source-health": health } })));
-  answer("kiwoom=outage");
+  answer("primary=outage");
   await getJson("/api/quotes?symbols=005930");
   expect(useOutageStore.getState().recoveries).toBe(0);
-  answer("kiwoom=recovering");
+  answer("primary=recovering");
   await getJson("/api/quotes?symbols=005930");
   await getJson("/api/quotes?symbols=005930");
   expect(useOutageStore.getState().recoveries).toBe(1);

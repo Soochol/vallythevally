@@ -1,6 +1,6 @@
 use broker_gw::TenantCtx;
 use contract::device::{DevicePublicKey, DeviceSignature};
-use contract::gateway::{GatewayCall, IdempotencyKey, OrderCommand, SignedOrder, SignedOrderSwitch};
+use contract::gateway::{GatewayCall, IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution, SignedOrderSwitch};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 
@@ -32,6 +32,12 @@ impl Device {
 
     pub fn switch_on(&self, signed_at_ms: i64) -> GatewayCall {
         GatewayCall::OrderSwitch { switch: SignedOrderSwitch { device_key: self.public_key(), enabled: true, signed_at_ms, signature: self.sign(&SignedOrderSwitch::signing_input(true, signed_at_ms)) } }
+    }
+
+    pub fn resolve(&self, key: &str, order_no: Option<&str>, signed_at_ms: i64) -> GatewayCall {
+        let mut resolution = SignedOrderResolution { device_key: self.public_key(), idempotency_key: IdempotencyKey::parse(key).unwrap(), order_no: order_no.map(|no| OrderNo::parse(no).unwrap()), signed_at_ms, signature: DeviceSignature::from_bytes([0; 64]) };
+        resolution.signature = self.sign(&resolution.signing_input());
+        GatewayCall::ResolveOrder { resolution }
     }
 
     pub fn order(&self, key: &str, command: OrderCommand, signed_at_ms: i64) -> GatewayCall {
