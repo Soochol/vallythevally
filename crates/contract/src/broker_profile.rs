@@ -193,7 +193,7 @@ impl TradingCapabilities {
     pub fn allows(&self, command: &OrderCommand) -> bool {
         match command {
             OrderCommand::Place { price, venue, .. } => self.prices.allows(*price) && self.venues.allows(*venue),
-            OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && self.prices.allows(*price),
+            OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. }) && self.prices.allows(*price),
             OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
         }
     }
@@ -382,6 +382,17 @@ mod tests {
         assert!(price_only.allows(&amend(OrderPrice::Limit { price: 70_000 })));
         assert!(!price_only.allows(&amend(OrderPrice::Market)));
         assert!(price_only.allows(&cancel(Some(1))));
+    }
+
+    #[test]
+    fn amend_is_allowed_only_with_a_limit_price_whatever_price_kinds_the_broker_lists() {
+        let amend = |price| OrderCommand::Amend { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), price, quantity: 1 };
+        for profile in &BROKER_PROFILES {
+            assert!(profile.trading.prices.allows(OrderPrice::Market), "{:?}", profile.broker);
+            assert!(profile.trading.allows(&amend(OrderPrice::Limit { price: 70_000 })), "{:?}", profile.broker);
+            assert!(!profile.trading.allows(&amend(OrderPrice::Market)), "{:?}", profile.broker);
+            assert!(!profile.trading.allows(&amend(OrderPrice::BestLimit)), "{:?}", profile.broker);
+        }
     }
 
     #[test]

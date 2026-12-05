@@ -237,6 +237,7 @@ async fn kiwoom_amend_and_cancel_find_the_original_route_and_remaining_quantity(
     let market_amend = OrderCommand::Amend { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000555").unwrap(), price: OrderPrice::Market, quantity: 1 };
     assert_eq!(desk.call(&ctx, GatewayCall::Order { order: device.order("order-key-000000053", market_amend, desk.now()), cash_only: false }).await.unwrap_err().code, GatewayErrorCode::Unsupported);
     assert_eq!(desk.kiwoom.sent("kt10003").len(), 1);
+    assert!(!desk.audit.records().iter().any(|record| matches!(&record.event, contract::audit::AuditEvent::OrderIntent { idempotency_key, .. } if idempotency_key.as_str() == "order-key-000000053")), "집합 밖 정정은 의도 감사도 남기지 않는다");
 }
 
 #[tokio::test(start_paused = true)]
