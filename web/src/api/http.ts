@@ -255,6 +255,6 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw error;
   }
   kiwoom.clearNotice();
-  if (isUpstreamPath(path)) useOutageStore.getState().noteServed();
+  if (isUpstreamPath(path, init.method ?? "GET")) useOutageStore.getState().noteServed();
   return res;
 }

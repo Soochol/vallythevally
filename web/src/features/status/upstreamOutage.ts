@@ -158,7 +158,10 @@ export const OUTAGE_PAUSE_DEFAULT_SECONDS = 30;
 
 const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/trading/", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
 
-export function isUpstreamPath(path: string): boolean {
+const LOCAL_TRADING_READ_PREFIXES: readonly string[] = ["/api/trading/commands", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/trading/executions/forensics", "/api/trading/executions/context"];
+
+export function isUpstreamPath(path: string, method = "GET"): boolean {
+  if (method === "GET" && LOCAL_TRADING_READ_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
   return UPSTREAM_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
