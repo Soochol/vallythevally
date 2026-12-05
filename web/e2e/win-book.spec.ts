@@ -969,7 +969,7 @@ test("세션이 내려간 채 소켓을 다시 이으면 끊김이 그대로 보
   const resubscribed = await reconnect(scenario);
   scenario.live.emit({ type: "feed_subscribed", sub: resubscribed, kind: "book" });
   scenario.live.emit({ type: "feed_link", sub: resubscribed, live: false, at: 1 });
-  await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
+  await expect(page.getByTestId("feed-down")).toBeVisible();
   await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
 });
 

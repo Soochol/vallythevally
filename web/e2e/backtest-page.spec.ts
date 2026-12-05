@@ -402,7 +402,7 @@ test("못 읽은 말은 AI에게 물어 컴파일을 통과한 코드를 미리�
   await expectCode(page).toBe(before);
   await preview.getByRole("button", { name: "적용" }).click();
   expect(asked).toEqual([{ source: before, sentence: "손절 12%로 하고 보름달이 뜨면", mode: "edit" }]);
-  await expect(page.getByRole("status", { name: "AI" })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
+  await expect(page.getByRole("status", { name: "AI", exact: true })).toHaveText("AI가 고쳤습니다(2번째 답이 컴파일 검사를 통과)");
   await expectCode(page).toBe(before.replace("stop_loss(8)", "stop_loss(12)"));
   await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 28/30회 남음");
   await expect(page.getByRole("alert").filter({ hasText: "못 읽은 부분" })).toHaveCount(0);
@@ -426,7 +426,7 @@ test("0층이 다 읽은 말은 AI에게 보내지 않고, AI가 고치지 못�
   const edited = await readCode(page);
   await say.fill("보름달이 뜨면 사줘");
   await say.press("Enter");
-  await expect(page.getByRole("status", { name: "AI" })).toHaveText(/^AI가 고치지 못해 코드를 바꾸지 않았습니다: AI가 3번 쓴 코드가/);
+  await expect(page.getByRole("status", { name: "AI", exact: true })).toHaveText(/^AI가 고치지 못해 코드를 바꾸지 않았습니다: AI가 3번 쓴 코드가/);
   await expect(page.getByLabel("AI 사용량")).toHaveText("AI 보조 · 오늘 27/30회 남음");
   await expectCode(page).toBe(edited);
   expect(asked.map((a) => a.sentence)).toEqual(["보름달이 뜨면 사줘"]);
