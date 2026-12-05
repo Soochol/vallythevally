@@ -1,3 +1,4 @@
+import { useOutageStore } from "../features/status/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
 import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
@@ -197,6 +198,8 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
   return `batch-${base64url(digest)}`;
 }
 
+const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "fills", "fills_range"]);
+
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
   private readonly openCache = new Map<string, OpenOrder[]>();
@@ -208,6 +211,7 @@ export class GatewayOrders {
   private async ask(call: GatewayCall): Promise<GatewayReply> {
     const outcome = await this.deps.gateway.call(call);
     if (outcome.status === "err") throw new GatewayRefused(outcome.error);
+    if (SERVED_CALLS.has(call.type)) useOutageStore.getState().noteServed();
     return outcome.reply;
   }
 
@@ -448,7 +452,10 @@ export class GatewayOrders {
       }
       throw error;
     }
-    if (outcome.status === "ok") return record("accepted", null, outcome.reply.type === "order_accepted" ? outcome.reply.orderNo : null);
+    if (outcome.status === "ok") {
+      useOutageStore.getState().noteServed();
+      return record("accepted", null, outcome.reply.type === "order_accepted" ? outcome.reply.orderNo : null);
+    }
     if (outcome.error.code === "unknown" || outcome.error.code === "idempotency_conflict") return record("unknown", null, null);
     return record("rejected", rejectReasonOf(outcome.error), null);
   }
