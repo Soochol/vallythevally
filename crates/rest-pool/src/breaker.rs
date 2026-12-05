@@ -60,7 +60,7 @@ impl Outcome {
     pub(crate) fn of(result: Result<(), &KiwoomError>) -> Outcome {
         let Err(error) = result else { return Outcome::Answered };
         match error {
-            KiwoomError::NotConnected | KiwoomError::TokenFile(_) => Outcome::TokenLost,
+            KiwoomError::NotConnected | KiwoomError::Interrupted { .. } | KiwoomError::TokenFile(_) => Outcome::TokenLost,
             KiwoomError::Gated { cause: GateCause::Failure(failure), .. } if failure.policy().stop.closes_path_gate() => Outcome::PathStopped,
             KiwoomError::Gated { until, cause } => Outcome::Gated {
                 until: *until,

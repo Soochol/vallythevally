@@ -116,13 +116,22 @@ impl Upstream {
     }
 
     pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
+        self.observe_answer(witness, failure, false, now);
+    }
+
+    pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) {
+        self.observe_answer(witness_of(Endpoint::ISSUE), failure, connecting, now);
+    }
+
+    fn observe_answer(&mut self, witness: Witness, failure: Option<&Failure>, only_witness: bool, now: KstTime) {
         let fault = failure.and_then(|failure| if failure.answered_with_envelope() { None } else { failure.category().fault() });
         let signal = match fault {
+            Some(UpstreamFault::Down) if only_witness => HealthSignal::OnlyWitnessDown { witness },
             Some(fault) => HealthSignal::Failed { witness, fault },
             None => HealthSignal::Served { witness },
         };
         match signal {
-            HealthSignal::Failed { fault: UpstreamFault::Down, .. } => self.down_unanswered = true,
+            HealthSignal::Failed { fault: UpstreamFault::Down, .. } | HealthSignal::OnlyWitnessDown { .. } => self.down_unanswered = true,
             HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => self.down_unanswered = false,
             _ => {}
         }
