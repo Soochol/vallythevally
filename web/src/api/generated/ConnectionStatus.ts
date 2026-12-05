@@ -6,4 +6,4 @@ export type ConnectionStatus = { realtime: RealtimeState, since: UnixSeconds,
 /**
  * 끊긴 구간을 조회로 메우는 중.
  */
-backfilling: boolean, };
+backfilling: boolean, marketClosedToday?: boolean, };

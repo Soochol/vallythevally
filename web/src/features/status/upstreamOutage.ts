@@ -107,7 +107,10 @@ const KNOWN_REJECTIONS: readonly (readonly [RegExp, string])[] = [
   [/가격 범위|제한폭|상한가|하한가/, "가격 제한폭을 벗어난 주문입니다"],
   [/수량 ?단위|주문 ?단위/, "주문 수량 단위가 맞지 않습니다"],
   [/거래 ?정지|매매 ?정지/, "거래가 정지된 종목입니다"],
-  [/(?:주문|매수) ?가능 ?(?:금액|수량|금)|증거금|예수금|금액이 부족|잔고 ?부족/, "주문 가능 금액이 부족합니다"],
+  [/매도 ?가능 ?수량/, "매도 가능 수량을 넘었습니다"],
+  [/(?:주문|매수) ?가능 ?수량/, "주문 가능 수량을 넘었습니다"],
+  [/잔고 ?부족/, "잔고가 부족합니다"],
+  [/(?:주문|매수) ?가능 ?(?:금액|금)|증거금|예수금|금액이 부족/, "주문 가능 금액이 부족합니다"],
   [/신용계좌 전용/, "신용계좌 전용 조회입니다"],
   [/거래소 구분/, "거래소 구분이 올바르지 않습니다"],
 ];
@@ -158,7 +161,10 @@ export const OUTAGE_PAUSE_DEFAULT_SECONDS = 30;
 
 const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/trading/", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
 
-export function isUpstreamPath(path: string): boolean {
+const LOCAL_TRADING_READ_PREFIXES: readonly string[] = ["/api/trading/commands", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/trading/executions/forensics", "/api/trading/executions/context"];
+
+export function isUpstreamPath(path: string, method = "GET"): boolean {
+  if (method === "GET" && LOCAL_TRADING_READ_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
   return UPSTREAM_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 

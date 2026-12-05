@@ -4,6 +4,7 @@ import { fetchSymbolInfo } from "../../api/queries";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { MarketSession } from "../../lib/marketSession";
 import { PULSE_MS, reducesMotion } from "../../lib/motion";
+import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
@@ -29,6 +30,7 @@ const PULSE_FRAMES: Keyframe[] = [
 ];
 const HELD_RING: Keyframe[] = [{ outline: "2px solid var(--accent)" }, { outline: "2px solid var(--accent)" }];
 const WARNING_SURFACE: Keyframe[] = [{ backgroundColor: "var(--warning-soft)" }, { backgroundColor: "var(--warning-soft)" }];
+const SESSION_LABEL_ON_WARNING: Keyframe[] = [{ color: "var(--text-2)" }, { color: "var(--text-2)" }];
 
 function playOnChip(chip: HTMLElement | null, frames: Keyframe[], duration: number): void {
   if (chip === null || typeof chip.animate !== "function") return;
@@ -56,7 +58,7 @@ function useCloseSummaryToast(): () => () => void {
   return () => {
     const timer = setTimeout(async () => {
       const quoted = listRef.current.symbols.flatMap((code) => {
-        const quote = quoteBook.get(code).quote;
+        const quote = liveQuoteOf(quoteBook.get(code));
         return quote === undefined ? [] : [{ code, changeRate: quote.changeRate }];
       });
       const top = quoted.reduce<(typeof quoted)[number] | null>((best, row) => (row.changeRate > 0 && (best === null || row.changeRate > best.changeRate) ? row : best), null);
@@ -69,26 +71,31 @@ function useCloseSummaryToast(): () => () => void {
   };
 }
 
-export function SessionMoments({ nowSec, session }: { readonly nowSec: UnixSeconds; readonly session: MarketSession }) {
+export function SessionMoments({ nowSec, session, closedToday }: { readonly nowSec: UnixSeconds; readonly session: MarketSession; readonly closedToday: boolean }) {
   const marker = useRef<HTMLSpanElement>(null);
   const previous = useRef<MarketSession | null>(null);
   const [note, setNote] = useState<{ readonly moment: SessionMoment; readonly text: string } | null>(null);
   const scheduleCloseSummary = useCloseSummaryToast();
   const scheduleRef = useRef(scheduleCloseSummary);
   scheduleRef.current = scheduleCloseSummary;
+  const closedTodayRef = useRef(closedToday);
+  closedTodayRef.current = closedToday;
   useRootFlashStrength(session);
 
   useEffect(() => {
     const before = previous.current;
     previous.current = session;
     if (before === null) return;
-    const moment = momentOnEnter(before, session);
+    const moment = closedTodayRef.current ? null : momentOnEnter(before, session);
     if (moment === null) return;
     const chip = marker.current?.parentElement ?? null;
     if (moment === "regular-close") return scheduleRef.current();
     const held = moment === "regular-open" ? OPEN_NOTE_MS : AUCTION_NOTE_MS;
     if (moment === "regular-open") playOnChip(chip, reducesMotion() ? HELD_RING : PULSE_FRAMES, reducesMotion() ? held : PULSE_MS);
-    else playOnChip(chip, WARNING_SURFACE, held);
+    else {
+      playOnChip(chip, WARNING_SURFACE, held);
+      playOnChip(chip?.querySelector<HTMLElement>(".topbar-clock-session") ?? null, SESSION_LABEL_ON_WARNING, held);
+    }
     setNote({ moment, text: moment === "regular-open" ? OPEN_NOTE : AUCTION_NOTE });
     const timer = setTimeout(() => setNote(null), held);
     return () => {
@@ -97,7 +104,7 @@ export function SessionMoments({ nowSec, session }: { readonly nowSec: UnixSecon
     };
   }, [session]);
 
-  const countdown = regularOpenCountdown(nowSec, session);
+  const countdown = closedToday ? null : regularOpenCountdown(nowSec, session);
   const shown = countdown !== null ? { moment: "countdown" as const, text: `정규장까지 ${countdown}` } : note;
   return (
     <>
@@ -116,7 +123,7 @@ export function SessionMoments({ nowSec, session }: { readonly nowSec: UnixSecon
           aria-hidden={shown.moment === "countdown" || undefined}
           data-testid="session-note"
           data-moment={shown.moment}
-          className="px-2 py-1 text-xs font-semibold tabular-nums"
+          className="session-note px-2 py-1 text-xs font-semibold tabular-nums"
         >
           {shown.text}
         </Popover>

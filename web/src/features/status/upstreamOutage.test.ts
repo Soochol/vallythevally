@@ -7,7 +7,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { connectionView } from "./connectionView";
 import { beforeConnect, NOT_CONNECTED_FALLBACK } from "./beforeConnect";
 import { EDGE_LABEL } from "../grid/savedMode";
-import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
+import { causeText, failureCause, isUpstreamMaintenance, isUpstreamPath, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
 const failure = (code: string, reason: ApiErrorReason | null, retryAt: number | null = null) => ({ code, reason, retryAt });
 const NOW = 1_000_000;
@@ -141,5 +141,25 @@ describe("연결 상태·끊김 문구", () => {
     }
     texts.push(NOT_CONNECTED_FALLBACK.title, feedRejectionText("kiwoom_unavailable"), jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05") ?? "", periodKeepNotice("empty", "2024-11-29", "5m") ?? "");
     for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
+  });
+});
+
+describe("시세 중단을 푸는 경로", () => {
+  test("증권사에 닿는 경로의 성공만 센다", () => {
+    for (const path of ["/api/quotes?symbols=005930", "/api/bars", "/api/trading/open-orders", "/api/trading/balance", "/api/trading/orderable", "/api/trading/executions?account=a"]) {
+      expect(isUpstreamPath(path), path).toBe(true);
+    }
+  });
+
+  test("주문을 보내는 쓰기는 같은 경로여도 센다", () => {
+    for (const path of ["/api/trading/commands/place", "/api/trading/commands/cancel"]) {
+      expect(isUpstreamPath(path, "POST"), path).toBe(true);
+    }
+  });
+
+  test("로컬 저널과 저장 자료만 읽는 주문 경로는 세지 않는다", () => {
+    for (const path of ["/api/trading/commands", "/api/trading/commands/7", "/api/trading/auto-orders", "/api/trading/executions/history", "/api/trading/executions/forensics", "/api/trading/executions/context"]) {
+      expect(isUpstreamPath(path), path).toBe(false);
+    }
   });
 });

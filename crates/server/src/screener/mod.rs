@@ -1545,7 +1545,7 @@ fn refetch_required(codes: &[StockCode], block: AutoRefetchBlock) -> ApiFailure 
         ),
         AutoRefetchBlock::GateWait { until } => ApiFailure::screener_not_ready_with(
             ApiErrorReason::RefetchRequired,
-            "키움 요청 대기 중이라 수정 이력 자동 업데이트를 보류했습니다. 대기 시각이 지난 뒤 다시 실행하세요",
+            "요청 대기 중이라 수정 이력 자동 업데이트를 보류했습니다. 대기 시각이 지난 뒤 다시 실행하세요",
             Some(until),
             false,
         ),
@@ -1720,5 +1720,21 @@ impl Screener {
 impl From<Invalid> for ApiFailure {
     fn from(invalid: Invalid) -> Self {
         ApiFailure::bad_request(invalid.to_string())
+    }
+}
+
+#[cfg(test)]
+mod refetch_message_tests {
+    use super::*;
+
+    #[test]
+    fn waiting_blocks_do_not_name_the_brokerage() {
+        let until = KstTime::from_unix(1_794_182_400);
+        for block in [AutoRefetchBlock::GateWait { until }, AutoRefetchBlock::Cancelled { until }, AutoRefetchBlock::Cooldown { until }] {
+            let failure = refetch_required(&[], block);
+            for name in ["키움", "한투"] {
+                assert!(!failure.message().contains(name), "{}", failure.message());
+            }
+        }
     }
 }

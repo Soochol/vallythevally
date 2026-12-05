@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Broker } from "../../api/generated/Broker";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderCommands } from "../../api/generated/OrderCommands";
 import type { OrderSide } from "../../api/generated/OrderSide";
@@ -24,12 +23,12 @@ const accountField = (ref: string | null): { account?: string } => (ref === null
 
 let placeSequence = 0;
 
-export function statusOfBatch(result: OrderCommands, broker: Broker): OrderStatus {
+export function statusOfBatch(result: OrderCommands): OrderStatus {
   if (result.commands.length === 0) return { tone: "info", text: "취소할 주문이 없습니다" };
   const worst = result.commands.find((c) => c.state === "unknown") ?? result.commands.find((c) => c.state === "rejected") ?? result.commands[0]!;
   const done = result.commands.filter((c) => c.state === "accepted").length;
   if (worst.state === "accepted") return { tone: "ok", text: `취소 접수 · ${done}건` };
-  const status = statusOfCommand(worst, broker);
+  const status = statusOfCommand(worst);
   return done > 0 ? { ...status, text: `${status.text} (접수 ${done}건)` } : status;
 }
 
@@ -207,7 +206,7 @@ export function useOrderWrites(
       mark: { kind: "sending", key: `${action}|${++placeSequence}`, code, side: r.side, price: r.price, quantity: r.quantity, listedWhenIn: r.listedWhenIn },
       starting: statusOfSending(r.side, r.quantity, r.price),
       call: (commandId) => placeOrder({ ...accountField(accountRef), commandId, code, side: r.side, quantity: r.quantity, price: r.price, venue, confirmHighValue: r.confirmHighValue }),
-      describe: (command) => withMargin(statusOfCommand(command, broker), r.margin ?? 0),
+      describe: (command) => withMargin(statusOfCommand(command), r.margin ?? 0),
       settled: (command) => {
         const orderNo = acceptedOrderNo(command);
         return orderNo === null ? [] : [{ kind: "placed", code, order: openOrderOf(orderNo, code, venue, r.side, r.price, r.quantity) }];
@@ -231,7 +230,7 @@ export function useOrderWrites(
         mark: { kind: "modifying", key: action, code, orderNo: order.orderNo },
         starting: statusOfModifying(order.price, price),
         call: (commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price, confirmHighValue: needsHighValueConfirm(price, order.openQuantity) }),
-        describe: (command) => statusOfCommand(command, broker),
+        describe: (command) => statusOfCommand(command),
         settled: (command) => {
           if (command.state !== "accepted") return [];
           const replaced: PendingDraft = { kind: "gone", code, orderNo: order.orderNo };
@@ -254,7 +253,7 @@ export function useOrderWrites(
       mark: { kind: "canceling", key: action, code, orderNo },
       starting: statusOfCanceling(),
       call: (commandId) => cancelOrder({ ...accountField(accountRef), commandId, orderNo }),
-      describe: (command) => statusOfCommand(command, broker),
+      describe: (command) => statusOfCommand(command),
       settled: (command) => command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : [],
       onResult: (command) => {
         if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
@@ -272,7 +271,7 @@ export function useOrderWrites(
       mark: { kind: "canceling-price", key: action, code, side, price },
       starting: statusOfCanceling({ side, price }),
       call: (batchId) => cancelOrdersAtPrice({ ...accountField(accountRef), batchId, code, side, price }),
-      describe: (result) => statusOfBatch(result, broker),
+      describe: (result) => statusOfBatch(result),
       settled: (result) => result.commands.flatMap((command) => command.state === "accepted" && command.targetOrderNo !== null ? [{ kind: "gone", code, orderNo: command.targetOrderNo } satisfies PendingDraft] : []),
       onResult: (result) => {
         if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });

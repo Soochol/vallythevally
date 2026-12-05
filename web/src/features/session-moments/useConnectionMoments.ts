@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PULSE_MS } from "../../lib/motion";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import {
   type ConnectionTone,
   type ConnectionView,
@@ -24,26 +23,26 @@ export function useBrowserOffline(): boolean {
 }
 
 export function useSecondsSince(active: boolean): number {
-  const origin = useServerClock((s) => s.serverTimeOrigin);
-  const [since, setSince] = useState<number | null>(null);
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
   const [, setTick] = useState(0);
   useEffect(() => {
-    setSince((current) => (active ? current ?? serverNow(origin) / 1000 : null));
-  }, [active, origin]);
+    setStartedAtMs((current) => (active ? current ?? performance.now() : null));
+  }, [active]);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  return since === null ? 0 : Math.max(0, serverNow(origin) / 1000 - since);
+  return startedAtMs === null ? 0 : Math.max(0, (performance.now() - startedAtMs) / 1000);
 }
+
+const isFault = (tone: ConnectionTone): boolean => tone === "amber" || tone === "red";
 
 interface Recovery {
   readonly downSeconds: number;
 }
 
 export function useConnectionMoments(base: ConnectionView): ConnectionView {
-  const origin = useServerClock((s) => s.serverTimeOrigin);
   const previousTone = useRef<ConnectionTone | null>(null);
   const outageStartedAt = useRef<number | null>(null);
   const pulseKey = useRef(0);
@@ -54,15 +53,16 @@ export function useConnectionMoments(base: ConnectionView): ConnectionView {
     const before = previousTone.current;
     previousTone.current = base.tone;
     if (before === null || before === base.tone) return;
-    const at = serverNow(origin) / 1000;
-    if (before === "mint") outageStartedAt.current = at;
+    const at = performance.now() / 1000;
+    if (before === "mint" && isFault(base.tone)) outageStartedAt.current = at;
+    if (base.tone === "gray") outageStartedAt.current = null;
     const count = worsenedPulseCount(before, base.tone);
     if (count > 0) setPulse({ count, key: ++pulseKey.current });
     if (base.tone === "mint" && outageStartedAt.current !== null) {
       setRecovery({ downSeconds: at - outageStartedAt.current });
       outageStartedAt.current = null;
     }
-  }, [base.tone, origin]);
+  }, [base.tone]);
 
   useEffect(() => {
     if (pulse === null) return;

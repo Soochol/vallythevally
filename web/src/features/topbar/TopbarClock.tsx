@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClockSeconds } from "../../chart/time";
-import { marketSession } from "../../lib/marketSession";
+import { marketSession, SESSION_LABEL } from "../../lib/marketSession";
+import { useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
 
@@ -25,22 +26,24 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     return () => clearTimeout(timer);
   }, [origin]);
 
+  const closedToday = useRealtimeStore((s) => s.connection.socket === "open" && s.connection.status.marketClosedToday === true);
   const clockText = formatKstClockSeconds(nowSec);
   const session = marketSession(nowSec);
+  const sessionLabel = SESSION_LABEL[session];
 
   return (
     <time
       className="topbar-clock"
       dateTime={new Date(nowSec * 1000).toISOString()}
-      aria-label={`한국 시각 ${clockText} ${session}`}
+      aria-label={`한국 시각 ${clockText} ${sessionLabel}`}
       aria-hidden={hidden || undefined}
-      title={`KST ${clockText} · ${session}`}
+      title={`KST ${clockText} · ${sessionLabel}`}
       data-testid="topbar-clock"
       data-session={session}
     >
       <span className="topbar-clock-time">{clockText}</span>
-      <span className="topbar-clock-session">{session}</span>
-      <SessionMoments nowSec={nowSec} session={session} />
+      <span className="topbar-clock-session">{sessionLabel}</span>
+      <SessionMoments nowSec={nowSec} session={session} closedToday={closedToday} />
     </time>
   );
 }

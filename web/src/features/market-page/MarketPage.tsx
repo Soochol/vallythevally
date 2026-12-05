@@ -38,8 +38,9 @@ import {
 } from "./marketUrlState";
 import "./marketPage.css";
 import { linkUserText } from "../status/linkText";
+import { SESSION_LABEL } from "../../lib/marketSession";
 
-const PHASE_LABEL: Record<MarketOverviewPhase, string> = { closed: "장 마감", preMarket: "장전", regular: "정규장", afterMarket: "시간외" };
+const PHASE_LABEL: Record<MarketOverviewPhase, string> = { closed: SESSION_LABEL.closed, preMarket: SESSION_LABEL.preMarket, regular: SESSION_LABEL.regular, afterMarket: SESSION_LABEL.nxtAfter };
 
 const [PULSE_SECTION, BREADTH_SECTION, FLOW_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
 

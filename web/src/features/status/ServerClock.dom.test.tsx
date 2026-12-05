@@ -7,11 +7,13 @@ import { useRealtimeStore } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { ConnectionIndicator, useConnectionView } from "./ConnectionIndicator";
+import { ConnectionViewHost } from "./ConnectionViewHost";
 import { MarketClock } from "./MarketClock";
 
 function ClockHarness() {
   return (
     <footer>
+      <ConnectionViewHost />
       <MarketClock />
       <ConnectionIndicator view={useConnectionView()} />
     </footer>

@@ -189,6 +189,19 @@ export interface OrderFillReport {
 
 const fillListeners = new Set<(report: OrderFillReport) => void>();
 const reportedFills = new Set<string>();
+const fillOccurrenceListeners = new Set<() => void>();
+
+export function subscribeFillOccurrences(listener: () => void): () => void {
+  fillOccurrenceListeners.add(listener);
+  return () => {
+    fillOccurrenceListeners.delete(listener);
+  };
+}
+
+function announceFillOccurred(): void {
+  playOrderSound("filled");
+  for (const listener of fillOccurrenceListeners) listener();
+}
 
 export function subscribeOrderFills(listener: (report: OrderFillReport) => void): () => void {
   fillListeners.add(listener);
@@ -202,16 +215,17 @@ export function reportOrderFill(report: OrderFillReport): void {
   if (reportedFills.has(key)) return;
   reportedFills.add(key);
   for (const listener of fillListeners) listener(report);
+  for (const listener of fillOccurrenceListeners) listener();
 }
 
 export function observeOrderExecutions(client: QueryClient, data: TradingExecutions): void {
   const tracker = trackerOf(client);
-  if (tracker.observe(data)) playOrderSound("filled");
+  if (tracker.observe(data)) announceFillOccurred();
   for (const orderNo of tracker.lastIncreasedOrderNos()) markOrderFilled(orderNo);
 }
 
 export function observeOrderFill(client: QueryClient, accountRef: string, fill: TradingFillNotice): void {
-  if (trackerOf(client).observeFill(accountRef, fill)) playOrderSound("filled");
+  if (trackerOf(client).observeFill(accountRef, fill)) announceFillOccurred();
   const orderNo = fill.orderNo?.trim() ?? "";
   if (orderNo !== "") markOrderFilled(orderNo);
 }

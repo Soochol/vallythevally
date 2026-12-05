@@ -1,25 +1,38 @@
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { isMarketOpen } from "../chart/time";
+import { DAY_SECONDS, KST_OFFSET_SECONDS } from "./kst";
 
-export type MarketSession = "장전" | "장전 동시호가" | "정규장" | "장 마감 동시호가" | "NXT 애프터" | "장 마감";
+export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular" | "closingAuction" | "nxtAfter";
 
-const KST_OFFSET_SECONDS = 9 * 3600;
-const DAY_SECONDS = 86_400;
+export const SESSION_LABEL: Readonly<Record<MarketSession, string>> = {
+  closed: "장 마감",
+  preMarket: "장전",
+  openingAuction: "장전 동시호가",
+  regular: "정규장",
+  closingAuction: "장후 동시호가",
+  nxtAfter: "NXT 애프터",
+};
 
 const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
+export const REGULAR_OPEN_SECOND = clockSec(9, 0);
+
 const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
-  [clockSec(8, 0), "장전"],
-  [clockSec(8, 50), "장전 동시호가"],
-  [clockSec(9, 0), "정규장"],
-  [clockSec(15, 20), "장 마감 동시호가"],
-  [clockSec(15, 30), "NXT 애프터"],
+  [clockSec(8, 0), "preMarket"],
+  [clockSec(8, 50), "openingAuction"],
+  [REGULAR_OPEN_SECOND, "regular"],
+  [clockSec(15, 20), "closingAuction"],
+  [clockSec(15, 30), "nxtAfter"],
 ];
 
+export function secondOfKstDay(unixSeconds: UnixSeconds): number {
+  return (((Math.floor(unixSeconds) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+}
+
 export function marketSession(unixSeconds: UnixSeconds): MarketSession {
-  if (!isMarketOpen(unixSeconds)) return "장 마감";
-  const second = (((Math.floor(unixSeconds) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-  let current: MarketSession = "장전";
+  if (!isMarketOpen(unixSeconds)) return "closed";
+  const second = secondOfKstDay(unixSeconds);
+  let current: MarketSession = "preMarket";
   for (const [start, session] of SESSION_STARTS) {
     if (second >= start) current = session;
   }

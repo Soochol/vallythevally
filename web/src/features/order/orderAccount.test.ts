@@ -131,22 +131,22 @@ describe("선택한 계좌 연결 기준 주문 접근", () => {
   it("시세 키가 연결돼 있어도 비시세 키움 계좌가 끊겼으면 잠근다", () => {
     const choice = chooseAccount(status(accounts), "ref-b");
     const keys = [keyOf("a", "connected", { market: true }), keyOf("b", "disconnected")];
-    expect(orderAccessOf(choice, linkOf("connected"), keys)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
+    expect(orderAccessOf(choice, linkOf("connected"), keys)).toEqual({ open: false, reason: "연결되지 않아 주문할 수 없습니다" });
   });
   it("시세 키움 계좌가 끊기면 잠근다", () => {
     const choice = chooseAccount(status(accounts), null);
     const keys = [keyOf("a", "disconnected", { market: true }), keyOf("b", "connected")];
-    expect(orderAccessOf(choice, linkOf("disconnected"), keys)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
+    expect(orderAccessOf(choice, linkOf("disconnected"), keys)).toEqual({ open: false, reason: "연결되지 않아 주문할 수 없습니다" });
   });
   it("한투 계좌도 자기 키 연결 상태를 따른다", () => {
     const kisOnly = [account("kis1", { broker: "kis", market: true, state: "on", accountRef: "ref-kis1", accountTail: "34" })];
     const choice = chooseAccount(status(kisOnly, { state: "on", accountRef: "ref-kis1", accountTail: "34" }), null);
     expect(orderAccessOf(choice, linkOf("disconnected"), [keyOf("kis1", "connected", { broker: "kis", market: true })])).toEqual({ open: true, reason: null });
-    expect(orderAccessOf(choice, linkOf("connected"), [keyOf("kis1", "disconnected", { broker: "kis", market: true })])).toEqual({ open: false, reason: "한투에 연결되지 않아 주문할 수 없습니다" });
+    expect(orderAccessOf(choice, linkOf("connected"), [keyOf("kis1", "disconnected", { broker: "kis", market: true })])).toEqual({ open: false, reason: "연결되지 않아 주문할 수 없습니다" });
   });
   it("키 목록이 아직 없을 때 비시세 키움 계좌는 시세 키 끊김만으로 잠그지 않는다", () => {
     const choice = chooseAccount(status(accounts), "ref-b");
     expect(orderAccessOf(choice, linkOf("disconnected"), undefined)).toEqual({ open: true, reason: null });
-    expect(orderAccessOf(chooseAccount(status(accounts), null), linkOf("disconnected"), undefined)).toEqual({ open: false, reason: "키움에 연결되지 않아 주문할 수 없습니다" });
+    expect(orderAccessOf(chooseAccount(status(accounts), null), linkOf("disconnected"), undefined)).toEqual({ open: false, reason: "연결되지 않아 주문할 수 없습니다" });
   });
 });

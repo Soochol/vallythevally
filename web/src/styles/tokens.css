@@ -14,6 +14,7 @@
   --z-chart-extreme: 3; --z-chart-hud: 6; --z-chart-drawing: 7; --z-chart-quickbar: 9; --z-chart-panel: 10; --z-chart-guard: 14; --z-chart-state: 15;
   --z-dock-divider: 20; --z-dock-junction: 21; --z-dock-floats: 25; --z-dock-overlay: 40; --z-dock-drag: 110;
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
+  --sel-ring: inset 0 calc(-1 * var(--size-2)) 0 var(--sel-edge); --sel-ring-start: inset var(--size-2) 0 0 var(--sel-edge);
   --dur-fast: 80ms; --dur: 140ms; --dur-slow: 220ms; --ease: cubic-bezier(0.2, 0, 0, 1);
   --bg: #0B0B0B; --chart-bg: #0B0B0B; --surface: #121212; --strip-cover: var(--surface); --raised: #242424; --overlay: #303030; --line: rgba(255, 255, 255, 0.12); --line-subtle: rgba(255, 255, 255, 0.055); --line-strong: rgba(255, 255, 255, 0.24); --grid: rgba(255, 255, 255, 0.045); --grid-h: rgba(255, 255, 255, 0.06); --day-separator: rgba(255, 255, 255, 0.15);
   --text: #F3F1EC; --text-name: #DDDAD2; --text-price: #F5F3EE; --text-2: #B6B3AB; --text-3: #8E8B84;

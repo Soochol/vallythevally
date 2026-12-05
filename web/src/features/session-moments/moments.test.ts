@@ -24,31 +24,31 @@ describe("regularOpenCountdown", () => {
 
 describe("momentOnEnter", () => {
   it("장전 동시호가에서 정규장으로 넘어갈 때 장 시작이다", () => {
-    expect(momentOnEnter("장전 동시호가", "정규장")).toBe("regular-open");
+    expect(momentOnEnter("openingAuction", "regular")).toBe("regular-open");
   });
 
   it("두 동시호가 진입은 안내 순간이다", () => {
-    expect(momentOnEnter("장전", "장전 동시호가")).toBe("auction");
-    expect(momentOnEnter("정규장", "장 마감 동시호가")).toBe("auction");
+    expect(momentOnEnter("preMarket", "openingAuction")).toBe("auction");
+    expect(momentOnEnter("regular", "closingAuction")).toBe("auction");
   });
 
-  it("장 마감 동시호가가 끝나면 마감 순간이다", () => {
-    expect(momentOnEnter("장 마감 동시호가", "NXT 애프터")).toBe("regular-close");
+  it("장후 동시호가가 끝나면 마감 순간이다", () => {
+    expect(momentOnEnter("closingAuction", "nxtAfter")).toBe("regular-close");
   });
 
   it("그 밖의 전환과 같은 구간은 순간이 아니다", () => {
-    expect(momentOnEnter("NXT 애프터", "장 마감")).toBeNull();
-    expect(momentOnEnter("장 마감", "장전")).toBeNull();
-    expect(momentOnEnter("정규장", "정규장")).toBeNull();
+    expect(momentOnEnter("nxtAfter", "closed")).toBeNull();
+    expect(momentOnEnter("closed", "preMarket")).toBeNull();
+    expect(momentOnEnter("regular", "regular")).toBeNull();
   });
 });
 
 describe("flashStrengthOf", () => {
   it("장 마감은 끄고 NXT 애프터는 절반이며 나머지는 그대로다", () => {
-    expect(flashStrengthOf("장 마감")).toBe("off");
-    expect(flashStrengthOf("NXT 애프터")).toBe("soft");
-    expect(flashStrengthOf("정규장")).toBe("normal");
-    expect(flashStrengthOf("장전 동시호가")).toBe("normal");
+    expect(flashStrengthOf("closed")).toBe("off");
+    expect(flashStrengthOf("nxtAfter")).toBe("soft");
+    expect(flashStrengthOf("regular")).toBe("normal");
+    expect(flashStrengthOf("openingAuction")).toBe("normal");
   });
 });
 

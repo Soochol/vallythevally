@@ -1,5 +1,6 @@
 [data-style="bento"] {
   --sel-ring: inset 0 0 0 var(--size-2) var(--sel-edge);
+  --sel-ring-start: var(--sel-ring);
 }
 
 [data-style="bento"] .desktop-topbar,

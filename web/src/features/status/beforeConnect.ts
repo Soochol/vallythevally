@@ -43,6 +43,8 @@ function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<Be
     case "tokenFileUnusable":
     case "keyFileUnusable":
       return { title: "시세에 연결하지 못했습니다", next: "시스템 설정에서 파일 위치와 권한을 확인하세요." };
+    case null:
+      return { title: "시세에 연결하지 못했습니다", next: "시스템 설정에서 연결 상태를 확인하세요." };
     default:
       return { title: "시세에 연결하지 못했습니다", next: null };
   }
@@ -78,7 +80,8 @@ export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker = cu
       return { ...base, title: "시세에 연결하는 중입니다", detail: link.step ? `단계 · ${STEP_NAMES[link.step]}` : "연결되면 차트가 보입니다." };
     case "failed": {
       const action = linkAction(link);
-      return { ...base, ...failedText(link.problem, name), detail: linkUserText(link) ?? "", action, canOpenSettings: action === null };
+      const cause = failedText(link.problem, name);
+      return { ...base, ...cause, detail: cause.next === null ? linkUserText(link) ?? "" : "", action, canOpenSettings: action === null };
     }
     case "connected":
       return null;

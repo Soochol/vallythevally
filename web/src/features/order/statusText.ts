@@ -1,4 +1,3 @@
-import type { Broker } from "../../api/generated/Broker";
 import type { OrderCommand } from "../../api/generated/OrderCommand";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { OrderRejectReason } from "../../api/generated/OrderRejectReason";
@@ -23,8 +22,8 @@ export const statusOfReplayLocked = (onUnlock: () => void): OrderStatus => ({
 
 export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   orders_off: "주문 사용이 꺼져 있습니다",
-  not_connected: "키움에 연결되지 않았습니다",
-  auth_blocked: "키움 인증이 막혀 있습니다",
+  not_connected: "연결되지 않았습니다",
+  auth_blocked: "인증이 막혀 있습니다",
   account_changed: "주문을 켠 뒤 계좌가 바뀌었습니다",
   unknown_pending: "결과를 확인하지 못한 주문이 있어 새 주문을 받지 않습니다",
   invalid_order: "주문 내용이 올바르지 않습니다",
@@ -39,20 +38,10 @@ export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   nxt_unavailable: "NXT에서 거래되지 않는 종목입니다",
   mock_krx_only: MOCK_KRX_ONLY_TEXT,
   order_not_found: "정정·취소할 주문을 찾지 못했습니다",
-  not_sent: "키움에 보내지 못했습니다",
-  kiwoom_rejected: "키움이 주문을 거절했습니다",
-  kiwoom_unavailable: "키움이 응답하지 않습니다",
+  not_sent: "주문을 보내지 못했습니다",
+  kiwoom_rejected: "주문이 받아들여지지 않았습니다",
+  kiwoom_unavailable: "주문 연결이 응답하지 않습니다",
 };
-
-const KIS_REJECT_TEXT: Readonly<Partial<Record<OrderRejectReason, string>>> = {
-  not_connected: "한투에 연결되지 않았습니다",
-  auth_blocked: "한투 인증이 막혀 있습니다",
-  not_sent: "한투에 보내지 못했습니다",
-  kiwoom_rejected: "한투가 주문을 거절했습니다",
-  kiwoom_unavailable: "한투가 응답하지 않습니다",
-};
-
-const rejectTextOf = (reason: OrderRejectReason, broker: Broker): string => (broker === "kis" ? KIS_REJECT_TEXT[reason] : undefined) ?? REJECT_TEXT[reason];
 
 export type StatusTone = "info" | "ok" | "error" | "warn";
 
@@ -73,12 +62,12 @@ const describe = (command: OrderCommand): string => {
   return figures === "" ? side : `${side} ${figures}`;
 };
 
-export function statusOfCommand(command: OrderCommand, broker: Broker): OrderStatus {
+export function statusOfCommand(command: OrderCommand): OrderStatus {
   switch (command.state) {
     case "accepted":
       return { tone: "ok", text: `접수 · ${describe(command)}`, undoOrderNo: command.kind === "buy" || command.kind === "sell" ? command.orderNo ?? undefined : undefined };
     case "rejected":
-      return { tone: "error", text: `거절 · ${command.reason ? rejectTextOf(command.reason, broker) : "사유를 알 수 없습니다"}` };
+      return { tone: "error", text: `거절 · ${command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다"}` };
     case "unknown":
       return { tone: "warn", text: "결과를 확인하지 못했습니다", unknown: true };
     default:

@@ -32,6 +32,25 @@ async function advanceBy(page: Page, seconds: number) {
   await expect(clockText(page)).toHaveText(new Date(target * 1000).toISOString().slice(11, 19));
 }
 
+const noteBlocksPointer = (page: Page) =>
+  note(page).evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && element.contains(hit);
+  });
+
+const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
+
+const tokenColor = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
+
 function watch(scenario: Scenario, symbols: string[], quotes: Quote[]) {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols } : list), revision: current.revision + 1 });
@@ -50,6 +69,7 @@ test.describe("장 시작 08:59:40", () => {
     await advanceTo(page, "08:59:50");
     await expect(note(page)).toHaveText("정규장까지 10");
     await expect(note(page)).toHaveAttribute("data-moment", "countdown");
+    await expect.poll(() => noteBlocksPointer(page)).toBe(false);
 
     await advanceTo(page, "08:59:59");
     await expect(note(page)).toHaveText("정규장까지 1");
@@ -85,8 +105,10 @@ test.describe("동시호가 진입", () => {
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
     await expect(note(page)).toHaveText("동시호가 · 예상체결가로 보입니다");
+    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-2"));
     await advanceBy(page, 4);
     await expect(note(page)).toHaveCount(0);
+    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-3"));
   });
 });
 
@@ -100,11 +122,51 @@ test.describe("장 마감 15:29:45", () => {
     await page.clock.install({ time: scenario.now });
     await page.goto("/");
     await pauseClock(page);
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장 마감 동시호가");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장후 동시호가");
     await advanceTo(page, "15:30:00");
     await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
     await advanceBy(page, 4);
     await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveText(/장 마감 · 관심종목 상승 2 · 하락 1 · 가장 많이 오른 SK하이닉스 \+2\.01%/);
+  });
+});
+
+function closeToday(scenario: Scenario) {
+  scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false, marketClosedToday: true });
+}
+
+test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
+  test.use({ clockStart: "20261225084945", viewport: { width: 1440, height: 900 } });
+
+  test("동시호가 진입 안내와 정규장 카운트다운, 장 시작 안내가 나오지 않는다", async ({ page, scenario }) => {
+    closeToday(scenario);
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/");
+    await pauseClock(page);
+    await advanceTo(page, "08:50:00");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
+    await advanceBy(page, 1);
+    await expect(note(page)).toHaveCount(0);
+    await advanceTo(page, "08:59:50");
+    await expect(note(page)).toHaveCount(0);
+    await advanceTo(page, "09:00:01");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("정규장");
+    await expect(note(page)).toHaveCount(0);
+  });
+});
+
+test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
+  test.use({ clockStart: "20261225152945", viewport: { width: 1440, height: 900 } });
+
+  test("15:30 뒤에도 마감 요약 토스트가 나오지 않는다", async ({ page, scenario }) => {
+    closeToday(scenario);
+    watch(scenario, ["005930"], [quote("005930", 70_100, 1.59)]);
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/");
+    await pauseClock(page);
+    await advanceTo(page, "15:30:00");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
+    await advanceBy(page, 4);
+    await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveCount(0);
   });
 });
 

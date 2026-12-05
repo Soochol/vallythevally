@@ -167,6 +167,8 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     );
     let accounts = crate::trading::Accounts::new(keys.clone(), rest.clone(), account_feed, clock.clone(), order_switch.unwrap_or_else(crate::trading::SwitchStore::memory), db.clone(), symbols.clone());
     let collector_paths = Arc::new(crate::shared_data::CollectorPathsSlot::new());
+    let calendar_paths = collector_paths.clone();
+    hub.install_trading_calendar(Arc::new(move |day| crate::calendar::is_trading_day(&calendar_paths.snapshot(), day)));
     let accumulate_env = Arc::new(crate::accumulate::LiveAccumulateEnv::new(
         collector_paths.clone(),
         accounts.clone(),

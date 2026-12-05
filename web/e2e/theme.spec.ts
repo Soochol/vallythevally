@@ -140,3 +140,41 @@ for (const retired of ["carbon", "glass", "forest"]) {
     });
   }
 }
+
+const SELECTED_PROBES = [
+  '<button class="icon-btn" aria-pressed="true"></button>',
+  '<button class="window-action" aria-pressed="true"></button>',
+  '<button class="replay-btn" aria-pressed="true"></button>',
+  '<button class="dock-chart-settings" aria-pressed="true"></button>',
+  '<div class="replay-seg-soft"><button aria-pressed="true"></button></div>',
+  '<div class="minute-menu"><button aria-checked="true"></button></div>',
+] as const;
+
+async function selectedShadows(page: Page): Promise<string[]> {
+  return page.evaluate((probes) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const shadows = probes.map((markup) => {
+      host.innerHTML = markup;
+      const target = host.querySelector("button")!;
+      return getComputedStyle(target).boxShadow;
+    });
+    host.remove();
+    return shadows;
+  }, SELECTED_PROBES);
+}
+
+test("소프트 카드에서는 고른 상태 표기가 모두 같은 테두리 고리이고 잉크 원장에서는 아래·왼쪽 선이다", async ({ page }) => {
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(root(page)).toHaveAttribute("data-style", "editorial");
+  const editorial = await selectedShadows(page);
+  expect(editorial.every((shadow) => /inset/.test(shadow) && !/0px 0px 0px 2px/.test(shadow))).toBe(true);
+
+  await page.evaluate(() => localStorage.setItem("vally.theme", "bento-dark"));
+  await page.goto("/?symbol=005930");
+  await expect(root(page)).toHaveAttribute("data-style", "bento");
+  const bento = await selectedShadows(page);
+  expect(bento).toHaveLength(SELECTED_PROBES.length);
+  for (const shadow of bento) expect(shadow).toMatch(/0px 0px 0px 2px inset/);
+});

@@ -41,7 +41,8 @@ export function worsenedPulseCount(previous: ConnectionTone, next: ConnectionTon
 }
 
 export function recoveredText(downSeconds: number): string {
-  const lost = downSeconds < 60 ? `${Math.max(1, Math.round(downSeconds))}초` : `${Math.round(downSeconds / 60)}분`;
+  const seconds = Math.max(1, Math.round(downSeconds));
+  const lost = seconds < 60 ? `${seconds}초` : `${Math.round(seconds / 60)}분`;
   return `다시 연결됨 · ${lost} 끊김 메움`;
 }
 
