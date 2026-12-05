@@ -4,6 +4,7 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingExecutions } from "../../api/generated/TradingExecutions";
 import type { TradingFillNotice } from "../../api/generated/TradingFillNotice";
+import { type HapticKind, vibrateFor } from "../../lib/haptics";
 import { createTonePlayer, installSoundPrimer, type ToneStep } from "../../lib/sound/tonePlayer";
 import { useUiStore } from "../../stores/ui";
 
@@ -151,8 +152,15 @@ export function installOrderSoundPrimer(target: EventTarget | undefined = typeof
   return installSoundPrimer(isSoundEnabled, orderSoundPlayer, target);
 }
 
+const HAPTIC_OF_SOUND: Readonly<Record<OrderSoundKind, HapticKind>> = { "buy-accepted": "accepted", "sell-accepted": "accepted", filled: "filled" };
+
 export function playOrderSound(kind: OrderSoundKind): void {
   if (isSoundEnabled()) orderSoundPlayer.play(kind);
+  vibrateFor(HAPTIC_OF_SOUND[kind]);
+}
+
+export function signalOrderRejected(): void {
+  vibrateFor("rejected");
 }
 
 const FILL_SIGNAL_MS = 10_000;
@@ -172,6 +180,7 @@ export function wasOrderFilled(orderNo: string, now: number = Date.now()): boole
 
 export interface OrderFillReport {
   readonly orderNo: string;
+  readonly code: string;
   readonly side: OrderSide;
   readonly price: number;
   readonly filledQuantity: number;

@@ -12,9 +12,9 @@ import { actionInAccount, cancelAction, cancelBatchAction, modifyAction, orderLe
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
 import { cancelOrder, cancelOrdersAtPrice, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { needsHighValueConfirm } from "./orderRules";
-import { playOrderSound, primeOrderSound } from "./orderSound";
+import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
-import { isUnanswered, type OrderStatus, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfModifying, statusOfSending, withMargin } from "./statusText";
+import { isUnanswered, type OrderStatus, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
 
 const OK_STATUS_MS = 4_000;
 
@@ -214,6 +214,7 @@ export function useOrderWrites(
       },
       onResult: (command) => {
         if (command.state === "accepted") playOrderSound(r.side === "buy" ? "buy-accepted" : "sell-accepted");
+        if (command.state === "rejected") signalOrderRejected();
         if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
       },
     });
@@ -304,6 +305,10 @@ export function useOrderWrites(
   }, []);
 
   const dismiss = useCallback(() => setStatusEntry(null), []);
+
+  useEffect(() => subscribeOrderFills((report) => {
+    if (report.code === code) say(statusOfFill(report));
+  }), [code, say]);
 
   const status: OrderStatus | null = statusEntry === null
     ? null

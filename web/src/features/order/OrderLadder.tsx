@@ -156,7 +156,7 @@ function useFilledGhosts(groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<s
       const after = next.get(orderNo);
       const remaining = after?.openQuantity ?? 0;
       if (remaining >= before.openQuantity) continue;
-      reportOrderFill({ orderNo, side: before.side, price: before.price, filledQuantity: before.quantity - remaining, remaining });
+      reportOrderFill({ orderNo, code: before.code, side: before.side, price: before.price, filledQuantity: before.quantity - remaining, remaining });
       const key = groupKey(before.side, before.price);
       if (after === undefined && !groups.has(key)) born.set(key, { side: before.side, price: before.price, quantity: before.openQuantity, orders: [before] });
     }

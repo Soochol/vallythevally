@@ -65,9 +65,9 @@
 .od-chip-state { font-weight:500; }
 .od-chip { animation:od-chip-in var(--dur) var(--ease) 1; }
 .od-chip-check { font-weight:700; animation:od-chip-check-in var(--dur) var(--ease) 1; }
-.od-chip[data-settled] { animation:od-chip-settle var(--pulse, 600ms) ease-out 1; }
+.od-chip[data-settled] { animation:od-chip-settle calc(var(--dur-slow) * 3) ease-out 1; }
 .od-chip[data-fill=partial]::after { content:""; position:absolute; left:0; right:0; bottom:0; height:var(--size-2); background:currentColor; transform-origin:left; transform:scaleX(var(--fill-ratio)); transition:transform var(--dur-slow) var(--ease); animation:od-fill-grow var(--dur-slow) var(--ease) 1; }
-.od-chip[data-fill=full] { pointer-events:none; animation:od-chip-filled var(--flash-row, 900ms) ease-out 1 forwards; }
+.od-chip[data-fill=full] { pointer-events:none; animation:od-chip-filled calc(var(--dur-slow) * 4) ease-out 1 forwards; }
 .od-chip[data-fill=full][data-side=buy] { --fill-color:var(--up); }
 .od-chip[data-fill=full][data-side=sell] { --fill-color:var(--down); }
 @keyframes od-chip-in { from { opacity:0; transform:scale(.92); } to { opacity:1; transform:scale(1); } }
@@ -79,7 +79,7 @@
   .od-chip, .od-chip-check { animation:none; }
   .od-chip[data-settled] { animation:none; box-shadow:0 0 0 var(--size-2) var(--accent); }
   .od-chip[data-fill=partial]::after { transition:none; animation:none; }
-  .od-chip[data-fill=full] { animation:od-chip-filled-static var(--flash-row, 900ms) steps(1, end) 1 forwards; }
+  .od-chip[data-fill=full] { animation:od-chip-filled-static calc(var(--dur-slow) * 4) steps(1, end) 1 forwards; }
   @keyframes od-chip-filled-static { from { background:var(--fill-color); color:var(--on-data); opacity:1; } to { background:var(--fill-color); color:var(--on-data); opacity:0; } }
 }
 .od-chip[data-pending] { cursor:default; border:var(--size-1) dashed var(--on-data); color:var(--on-data); }
