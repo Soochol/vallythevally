@@ -5,7 +5,7 @@ import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
 import { useOutageStore } from "../features/status/outageStore";
-import { isUpstreamMaintenance, serverSecondsNow, UPSTREAM_MAINTENANCE } from "../features/status/upstreamOutage";
+import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
@@ -106,7 +106,7 @@ function isApiErrorCode(x: unknown): x is ApiErrorCode {
 }
 
 function isApiErrorReason(x: unknown): x is ApiErrorReason {
-  return typeof x === "string" && (x === UPSTREAM_MAINTENANCE || (API_ERROR_REASONS as readonly string[]).includes(x));
+  return typeof x === "string" && (API_ERROR_REASONS as readonly string[]).includes(x);
 }
 
 function readReason(code: ApiErrorCode, reason: unknown): ApiErrorReason | null {
