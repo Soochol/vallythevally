@@ -159,6 +159,9 @@ describe("복구 확인", () => {
     expect(recoveredText(12)).toBe("다시 연결됨 · 12초 끊김 메움");
     expect(recoveredText(0.2)).toBe("다시 연결됨 · 1초 끊김 메움");
     expect(recoveredText(125)).toBe("다시 연결됨 · 2분 끊김 메움");
+    expect(recoveredText(59.4)).toBe("다시 연결됨 · 59초 끊김 메움");
+    expect(recoveredText(59.6)).toBe("다시 연결됨 · 1분 끊김 메움");
+    expect(recoveredText(59.99)).toBe("다시 연결됨 · 1분 끊김 메움");
     expect(RECOVERY_SHOW_MS).toBe(4000);
   });
 });
