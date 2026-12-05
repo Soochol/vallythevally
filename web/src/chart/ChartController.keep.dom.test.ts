@@ -1050,4 +1050,22 @@ describe("ChartController 초기 범위 재맞춤", () => {
     expect(fakeRange).toEqual(pinned);
     h.controller.dispose();
   });
+
+  test("끝 봉을 과거 날짜에 맞춘 뒤 사용자가 옮기면 보이는 봉 수를 바꿔도 옛 끝 봉으로 되돌아가지 않는다", async () => {
+    const h = createHarness();
+    const daily = Array.from({ length: 60 }, (_, index) => bar(kst("2026-09-01T00:00:00") + index * 86_400));
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", daily));
+    await flush();
+
+    const internals = h.controller as unknown as Internals;
+    internals.fitRangeEndingAt(daily[29]!.t);
+    await flush();
+    fakeRange = { from: 50, to: 65 };
+    for (const listener of rangeListeners) listener();
+
+    h.controller.apply(h.view("D", {}, { visibleBars: 20 }));
+    expect(fakeRange!.to).toBeGreaterThan(daily.length - 2);
+    h.controller.dispose();
+  });
 });
