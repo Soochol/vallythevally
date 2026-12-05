@@ -4,7 +4,7 @@ import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
 import { linkStateText, systemButtonSentence } from "../system-settings/kiwoomKeys";
-import type { SystemMenuId } from "../system-settings/menus";
+import { FIRST_MENU, type SystemMenuId } from "../system-settings/menus";
 import { avatarMark, type AvatarMark } from "./avatarMark";
 
 export type KeyStorage = "browser_vault" | "keychain";
@@ -35,13 +35,17 @@ export interface AccountMenuInput {
   link: KiwoomLinkStatus | null;
   publicMode: boolean;
   displayName: string | null;
+  settingsKey?: string | null;
 }
 
 const ITEMS: Record<AccountMenuItemId, AccountMenuItem> = {
   account: { id: "account", label: "계정 설정", menu: "account", hint: null },
   kiwoom: { id: "kiwoom", label: "증권사 · 계좌", menu: "kiwoom", hint: null },
-  general: { id: "general", label: "일반 · 화면 설정", menu: "general", hint: "Alt+," },
+  general: { id: "general", label: "일반 · 화면 설정", menu: "general", hint: null },
 };
+
+const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null): readonly AccountMenuItem[] =>
+  items.map((item) => (item.menu === FIRST_MENU ? { ...item, hint: settingsKey } : item));
 
 function keyAction(link: KiwoomLinkStatus | null, tone: ConnectionTone): KeyAction {
   if (link?.state === "noKey") return "start_wizard";
@@ -56,23 +60,32 @@ function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMen
   return { tone, title, detail, storage, action: keyAction(link, tone) };
 }
 
-export function accountMenuView({ status, link, publicMode, displayName }: AccountMenuInput): AccountMenuView | null {
-  const mark = avatarMark(status, displayName);
-  if (mark === null || status === null) return null;
+export function accountMenuView({ status, link, publicMode, displayName, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
+  if (status?.state === "signed_out") return null;
+  const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const tone = linkDotTone(link);
   const dot = tone === "amber" || tone === "red" ? tone : null;
   const sentence = dot === null ? "" : ` · ${systemButtonSentence(link)}`;
   const key = keyCard(link, publicMode);
+  const settingsItems = withSettingsKey([ITEMS.kiwoom, ITEMS.general], settingsKey);
+  if (status === null) {
+    return {
+      trigger: { label: `설정${sentence}`, mark, dot },
+      head: { local: true, title: "설정", sub: "계정 상태를 확인하지 못했습니다", canRename: false },
+      key,
+      items: settingsItems,
+      canLogout: false,
+    };
+  }
   if (status.state === "local_only") {
     return {
       trigger: { label: `설정${sentence}`, mark, dot },
       head: { local: true, title: "이 PC 전용", sub: "계정 서버를 쓰지 않습니다", canRename: false },
       key,
-      items: [ITEMS.kiwoom, ITEMS.general],
+      items: settingsItems,
       canLogout: false,
     };
   }
-  if (status.state === "signed_out") return null;
   const provider = PROVIDER_NAME[status.provider];
   const title = displayName ?? `${provider} 계정`;
   const accountNumber = status.accountId === "" ? "" : ` · 번호 ${shortAccountId(status.accountId)}`;
@@ -80,7 +93,7 @@ export function accountMenuView({ status, link, publicMode, displayName }: Accou
     trigger: { label: `${title} 계정 메뉴${sentence}`, mark, dot },
     head: { local: false, title, sub: `${provider} 로그인${accountNumber}`, canRename: true },
     key,
-    items: [ITEMS.account, ITEMS.kiwoom, ITEMS.general],
+    items: withSettingsKey([ITEMS.account, ITEMS.kiwoom, ITEMS.general], settingsKey),
     canLogout: true,
   };
 }

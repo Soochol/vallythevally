@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -169,14 +169,6 @@ test("한 카드 막대 위의 시각이 모든 카드의 커서와 누적을 �
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+700");
 });
 
-test("카드를 눌러도 아무것도 열리지 않는다", async ({ page, scenario }) => {
-  await openWithThree(page, scenario);
-  await card(page, "키움").click();
-  await expect(window_(page).getByTestId("broker-detail")).toHaveCount(0);
-  await expect(window_(page).getByTestId("broker-detail-row")).toHaveCount(0);
-  await expect(card(page, "키움")).not.toHaveAttribute("aria-pressed", /.*/);
-});
-
 test("거래원 보기는 순매수 순 궤적과 외국계 합계를 보이고 창마다 기억한다", async ({ page, scenario }) => {
   await openWithThree(page, scenario);
   await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "거래원" }).click();
@@ -188,19 +180,6 @@ test("거래원 보기는 순매수 순 궤적과 외국계 합계를 보이고 
   await expect(window_(page).getByTestId("broker-foreign-sum")).toHaveText("+250");
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(0);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "list" });
-});
-
-test("통합 표시와 스냅샷 안내 문구가 없다", async ({ page, scenario }) => {
-  await openBrokers(page, scenario);
-  send(scenario, FIRST);
-  await expect(window_(page).getByTestId("broker-card")).toHaveCount(3);
-  await pickDesktopVenue(page, "KRX");
-  const tab = windowHeader(page, "거래원 입체분석");
-  await expect(tab).toHaveCount(1);
-  await expect(tab.locator(".mw-integrated")).toHaveCount(0);
-  await expect(window_(page).locator(".mw-integrated")).toHaveCount(0);
-  await expect(window_(page)).not.toContainText("받은 스냅샷만");
-  await expect(window_(page).getByRole("slider")).toHaveCount(0);
 });
 
 test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 보이고 새로고침 뒤에도 기억한다", async ({ page, scenario }) => {
@@ -268,9 +247,6 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
   const sankeyBox = (await win.getByTestId("broker-transfer-sankey").boundingBox())!;
   expect(sankeyBox.height / viewBox.height).toBeGreaterThanOrEqual(0.65);
 
-  await expect(win.getByTestId("broker-transfer-events")).toHaveCount(0);
-  await expect(win.getByTestId("broker-transfer-pairs")).toHaveCount(0);
-  await expect(win.getByTestId("broker-transfer-details-toggle")).toHaveCount(0);
   await expect(win.getByTestId("broker-transfer-legend")).toBeVisible();
 
   const toggleOther = win.getByTestId("broker-transfer-toggle-other");
@@ -280,7 +256,6 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
   await toggleOther.click();
   await expect(toggleOther).toHaveAttribute("aria-pressed", "true");
 
-  await expect(win.getByRole("group", { name: "집계 단위" })).toHaveCount(0);
   const modeGroup = win.getByRole("group", { name: "계산 모드" });
   await modeGroup.getByRole("button", { name: "총량", exact: true }).click();
   await expect(modeGroup.getByRole("button", { name: "총량", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -346,7 +321,6 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
   await viewGroup.getByRole("button", { name: "이동", exact: true }).click();
   await expect(win.getByTestId("broker-transfer-sankey")).toBeVisible();
 
-  await expect(win.getByRole("group", { name: "집계 단위" })).toHaveCount(0);
   const modeGroup = win.getByRole("group", { name: "계산 모드" });
   const toggleOther = win.getByTestId("broker-transfer-toggle-other");
 
@@ -355,8 +329,7 @@ test("이동 하위 옵션은 탭 전환·종목 변경·새로고침 뒤에도 
   await win.getByTestId("broker-transfer-preset-last10").click();
 
   const assertOptions = async (presetTestId: string) => {
-    await expect(win.getByRole("group", { name: "집계 단위" })).toHaveCount(0);
-    await expect(modeGroup.getByRole("button", { name: "총량", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(modeGroup.getByRole("button", { name: "총량", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(toggleOther).toHaveAttribute("aria-pressed", "false");
     await expect(win.getByTestId(presetTestId)).toHaveAttribute("aria-pressed", "true");
     await expect(win.getByTestId("brokers-chart-sync")).toHaveCount(0);

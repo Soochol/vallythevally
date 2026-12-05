@@ -699,7 +699,7 @@ export class ChartController {
         this.reapplyHistory();
       }
     } else if (!targetChanged && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
-      this.fitInitialRange();
+      this.refitInitialRange();
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
@@ -1273,7 +1273,7 @@ export class ChartController {
     this.withDataGuard(() => {
       if (rightChanged) this.chart.priceScale("right").applyOptions({ minimumWidth: rightWidth });
       if (leftChanged) this.syncLeftPriceScale();
-      if (keepInitial) this.fitInitialRange();
+      if (keepInitial) this.refitInitialRange();
     });
   }
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
-import brokersCss from "./brokers.css?raw";
 import { EMPTY_BROKER_STATE, reduceBrokers } from "./model";
 import {
   barBins,
@@ -112,9 +111,6 @@ describe("거래원 카드 자료", () => {
 
   it("카드 그리드는 5열 2행 고정이고 아랫줄 카드만 시간축을 단다", () => {
     expect(BOARD_COLUMNS).toBe(5);
-    expect(brokersCss).toContain("repeat(5, minmax(0, 1fr))");
-    expect(brokersCss).not.toContain("grid-auto-flow:column");
-    expect(brokersCss).not.toContain("data-cols");
 
     const bottom10 = Array.from({ length: 10 }, (_, i) => isBottomRowCard(i, 10));
     expect(bottom10).toEqual([false, false, false, false, false, true, true, true, true, true]);

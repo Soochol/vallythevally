@@ -586,12 +586,13 @@ function stubLocalStorage(initial: Record<string, string>): Map<string, string> 
   return store;
 }
 
-test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 옛 키를 지운다", async () => {
+test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 레이아웃을 저장 대상으로 접되 옛 키는 남긴다", async () => {
   const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660"] }) });
   const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix" } as LayoutWindow, ...SIDE_WINDOWS] };
   const r = await restore(sources({ layouts: [stored] }));
   expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ cols: "3", symbols: ["000660"] });
-  expect(store.has("vally:tape-matrix:tm1")).toBe(false);
+  expect(r.layoutDirty).toBe(true);
+  expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
 });
 
@@ -600,6 +601,7 @@ test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는
   const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix", symbols: ["005930"] } as LayoutWindow, ...SIDE_WINDOWS] };
   const r = await restore(sources({ layouts: [stored] }));
   expect(r.layout.windows.find((w) => w.id === "tm1")).toMatchObject({ symbols: ["005930"] });
+  expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
 });

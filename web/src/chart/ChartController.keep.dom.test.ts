@@ -1025,3 +1025,29 @@ describe("ChartController 바로가기 점프 제어 흐름 회귀", () => {
     h.controller.dispose();
   });
 });
+
+describe("ChartController 초기 범위 재맞춤", () => {
+  type Internals = {
+    fitRangeEndingAt(endT: number): unknown;
+    applyAxisWidth(): void;
+    chart: { priceScale(id: string): { applyOptions(options: { minimumWidth: number }): void } };
+  };
+
+  test("끝 봉을 과거 날짜에 맞춘 뒤 축 너비가 바뀌어도 그 끝 봉을 유지한다", async () => {
+    const h = createHarness();
+    const daily = Array.from({ length: 60 }, (_, index) => bar(kst("2026-09-01T00:00:00") + index * 86_400));
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", daily));
+    await flush();
+
+    const internals = h.controller as unknown as Internals;
+    internals.fitRangeEndingAt(daily[29]!.t);
+    const pinned = fakeRange;
+    expect(fakeTimes[Math.round(pinned!.to)]).toBe(toChartTime(daily[29]!.t));
+
+    internals.chart.priceScale("right").applyOptions({ minimumWidth: 1 });
+    internals.applyAxisWidth();
+    expect(fakeRange).toEqual(pinned);
+    h.controller.dispose();
+  });
+});
