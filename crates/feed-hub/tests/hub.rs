@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use contract::SymbolCode;
 use contract::feed::*;
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
+use contract::ticket::AccountId;
 use feed_hub::{ConnId, Hub, HubConfig, MAX_EPOCH, Outbound, Outbox};
 
 fn code(text: &str) -> SymbolCode {
@@ -61,9 +62,17 @@ fn prints_of(frames: &[FeedFrame]) -> Vec<TradePrint> {
     frames.iter().flat_map(|frame| if let FeedBody::Trades(prints) = &frame.body { prints.clone() } else { vec![] }).collect()
 }
 
+fn account(number: u8) -> AccountId {
+    AccountId::from_bytes([number; 16])
+}
+
 fn connected(hub: &mut Hub, id: u64) -> Outbox {
+    connected_as(hub, id, account(1))
+}
+
+fn connected_as(hub: &mut Hub, id: u64, account: AccountId) -> Outbox {
     let outbox = Outbox::default();
-    hub.connect(ConnId(id), outbox.clone());
+    hub.connect(ConnId(id), account, outbox.clone());
     outbox
 }
 

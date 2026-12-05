@@ -234,6 +234,10 @@ fn feed_control_messages_round_trip_as_json() {
     let rejected_text = serde_json::to_string(&rejected).unwrap();
     assert_eq!(rejected_text, r#"{"type":"rejected","channel":"program","venue":"nxt","symbol":"005930","reason":"unsupported_stream"}"#);
     assert_eq!(serde_json::from_str::<FeedServerMessage>(&rejected_text).unwrap(), rejected);
+    let not_collected = FeedServerMessage::Rejected { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: symbol("005930"), reason: FeedRejectReason::NotCollected };
+    let not_collected_text = serde_json::to_string(&not_collected).unwrap();
+    assert_eq!(not_collected_text, r#"{"type":"rejected","channel":"trades","venue":"combined","symbol":"005930","reason":"not_collected"}"#);
+    assert_eq!(serde_json::from_str::<FeedServerMessage>(&not_collected_text).unwrap(), not_collected);
     let closing = FeedServerMessage::Closing { reason: FeedCloseReason::ConnectionLimit };
     let closing_text = serde_json::to_string(&closing).unwrap();
     assert_eq!(closing_text, r#"{"type":"closing","reason":"connection_limit"}"#);

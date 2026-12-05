@@ -8,7 +8,8 @@ use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, TicketSigner};
 use contract::{Broker, SymbolCode};
 use domain::{KstDate, KstTime, Price, StockCode, TimeOfDay};
-use feed_hub::{DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubConfig, Now, router, spawn_hub};
+use feed_hub::collected::spawn_collected_watcher;
+use feed_hub::{DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubConfig, HubHandle, Now, router, spawn_hub};
 use feed_ingest::broker::{BarWants, Normalizer, StreamSession, forward, serves};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::{IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn as spawn_ingest};
@@ -47,6 +48,7 @@ fn ticket_for(account: AccountId, audience: Audience, issued_at: i64) -> String 
 }
 
 struct Running {
+    hub: HubHandle,
     base: String,
     ingest: mpsc::Sender<IngestEvent>,
     demand: mpsc::Receiver<HubDemand>,
@@ -57,14 +59,18 @@ async fn start() -> Running {
 }
 
 async fn start_with_limit(max_connections_per_account: usize) -> Running {
+    start_with(HubConfig::default(), max_connections_per_account).await
+}
+
+async fn start_with(config: HubConfig, max_connections_per_account: usize) -> Running {
     let (ingest, ingest_rx) = mpsc::channel(64);
     let (demand_tx, demand) = mpsc::channel(64);
-    let (handle, _task) = spawn_hub(HubId(7), HubConfig::default(), ingest_rx, demand_tx);
-    let app = router(handle, signer().public_key(), Fixed, max_connections_per_account);
+    let (handle, _task) = spawn_hub(HubId(7), config, ingest_rx, demand_tx);
+    let app = router(handle.clone(), signer().public_key(), Fixed, max_connections_per_account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    Running { base, ingest, demand }
+    Running { hub: handle, base, ingest, demand }
 }
 
 async fn connect(running: &Running, ticket: &str) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
@@ -186,6 +192,74 @@ async fn closing_a_connection_returns_its_account_slot() {
 
     let mut next = connect(&running, &ticket).await.unwrap();
     assert!(matches!(subscribe_trades(&mut next).await, FeedServerMessage::Subscribed { .. }));
+}
+
+async fn subscribe_to(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, symbol: &str) -> FeedServerMessage {
+    let subscribe = FeedClientMessage::Subscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: SymbolCode::parse(symbol).unwrap(), resume_after: None, resume_epoch: None };
+    socket.send(Message::Text(serde_json::to_string(&subscribe).unwrap().into())).await.unwrap();
+    next_control(socket).await
+}
+
+async fn next_control(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> FeedServerMessage {
+    let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+    let Message::Text(text) = reply else { panic!("{reply:?}") };
+    serde_json::from_str(&text).unwrap()
+}
+
+fn is_rejected(message: &FeedServerMessage, expected: FeedRejectReason) -> bool {
+    matches!(message, FeedServerMessage::Rejected { reason, .. } if *reason == expected)
+}
+
+#[tokio::test]
+async fn an_accounts_symbol_quota_spans_all_its_connections() {
+    let running = start_with(HubConfig { account_symbols: 2, ..HubConfig::default() }, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT).await;
+    let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
+    let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
+    let mut first = connect(&running, &ticket_a).await.unwrap();
+    let mut second = connect(&running, &ticket_a).await.unwrap();
+    let mut other = connect(&running, &ticket_b).await.unwrap();
+
+    assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert!(matches!(subscribe_to(&mut second, "000660").await, FeedServerMessage::Subscribed { .. }));
+    assert!(matches!(subscribe_to(&mut second, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert!(is_rejected(&subscribe_to(&mut first, "035420").await, FeedRejectReason::SubscriptionLimit));
+    assert!(matches!(subscribe_to(&mut other, "035420").await, FeedServerMessage::Subscribed { .. }));
+
+    second.close(None).await.unwrap();
+    drop(second);
+    let mut retry = None;
+    for _ in 0..50 {
+        let reply = subscribe_to(&mut first, "035420").await;
+        if matches!(reply, FeedServerMessage::Subscribed { .. }) {
+            retry = Some(reply);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(retry.is_some());
+}
+
+#[tokio::test]
+async fn the_collector_plan_limits_stocks_and_a_changed_plan_rejects_the_dropped_ones() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("collected-server");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |stocks: &[&str]| {
+        let body = serde_json::json!({ "format_version": 1, "date": 20_261_205, "keys": [{ "name": "live-1", "stocks": stocks }] });
+        std::fs::write(dir.join("20261205.json.tmp"), body.to_string()).unwrap();
+        std::fs::rename(dir.join("20261205.json.tmp"), dir.join("20261205.json")).unwrap();
+    };
+    write(&["005930", "000660"]);
+    let running = start().await;
+    let _watcher = spawn_collected_watcher(dir.clone(), || 20_261_205, running.hub.clone(), Duration::from_millis(50)).await;
+    let mut socket = connect(&running, &ticket(Audience::Rt, NOW)).await.unwrap();
+
+    assert!(matches!(subscribe_to(&mut socket, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert!(is_rejected(&subscribe_to(&mut socket, "035420").await, FeedRejectReason::NotCollected));
+
+    write(&["000660"]);
+    let dropped = next_control(&mut socket).await;
+    assert!(matches!(&dropped, FeedServerMessage::Rejected { symbol, reason: FeedRejectReason::NotCollected, .. } if symbol.as_str() == "005930"), "{dropped:?}");
 }
 
 struct BackfillStream {
