@@ -37,7 +37,11 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       "credit": false,
       "fillNotice": "socket"
     },
-    "mock": "separate_host"
+    "mock": "separate_host",
+    "placement": {
+      "web": "direct",
+      "app": "direct"
+    }
   },
   "kis": {
     "broker": "kis",
@@ -74,7 +78,11 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       "credit": false,
       "fillNotice": "socket_encrypted"
     },
-    "mock": "separate_host"
+    "mock": "separate_host",
+    "placement": {
+      "web": "app_only",
+      "app": "direct"
+    }
   }
 };
 
