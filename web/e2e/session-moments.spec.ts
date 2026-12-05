@@ -32,6 +32,13 @@ async function advanceBy(page: Page, seconds: number) {
   await expect(clockText(page)).toHaveText(new Date(target * 1000).toISOString().slice(11, 19));
 }
 
+const noteBlocksPointer = (page: Page) =>
+  note(page).evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && element.contains(hit);
+  });
+
 const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
 
 const tokenColor = (page: Page, token: string) =>
@@ -62,6 +69,7 @@ test.describe("장 시작 08:59:40", () => {
     await advanceTo(page, "08:59:50");
     await expect(note(page)).toHaveText("정규장까지 10");
     await expect(note(page)).toHaveAttribute("data-moment", "countdown");
+    await expect.poll(() => noteBlocksPointer(page)).toBe(false);
 
     await advanceTo(page, "08:59:59");
     await expect(note(page)).toHaveText("정규장까지 1");

@@ -123,7 +123,7 @@ export function SessionMoments({ nowSec, session, closedToday }: { readonly nowS
           aria-hidden={shown.moment === "countdown" || undefined}
           data-testid="session-note"
           data-moment={shown.moment}
-          className="px-2 py-1 text-xs font-semibold tabular-nums"
+          className="session-note px-2 py-1 text-xs font-semibold tabular-nums"
         >
           {shown.text}
         </Popover>
