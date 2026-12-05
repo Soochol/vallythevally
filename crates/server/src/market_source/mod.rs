@@ -5,6 +5,7 @@ mod feature;
 #[path = "futures.rs"]
 mod index_futures;
 mod generation;
+pub mod health;
 mod kiwoom_handle;
 pub mod link;
 mod overview;
