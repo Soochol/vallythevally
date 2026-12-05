@@ -625,11 +625,11 @@ impl Session {
     }
 
     fn upstream_down(&self) -> bool {
-        self.handshake_down || self.rest.upstream_down_since().is_some()
+        self.handshake_down || self.rest.upstream_down()
     }
 
     fn retry_later(&self, attempt: u32) -> SessionState {
-        let wait = if self.upstream_down() { self.timings.outage_backoff(attempt) } else { self.timings.backoff(attempt) };
+        let wait = if self.upstream_down() { self.timings.outage_backoff(attempt).max(self.rest.next_probe_in().unwrap_or_default()) } else { self.timings.backoff(attempt) };
         SessionState::Disconnected { retry_at: Instant::now() + wait, attempt: attempt + 1 }
     }
 

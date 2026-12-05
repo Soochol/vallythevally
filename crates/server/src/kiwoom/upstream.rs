@@ -6,8 +6,9 @@ use domain::KstTime;
 use tokio::sync::{broadcast, watch};
 
 use super::api::Endpoint;
+use super::error::Failure;
 use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
-use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, UpstreamFault, Witness};
+use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, Witness};
 
 const NOTICE_BACKLOG: usize = 16;
 const REST_TARGET: &str = "kiwoom-rest";
@@ -108,7 +109,8 @@ impl Upstream {
         self.epoch + Duration::from_secs(u64::try_from(now.unix() - epoch_unix).unwrap_or(0))
     }
 
-    pub(crate) fn answered(&mut self, witness: Witness, fault: Option<UpstreamFault>, now: KstTime) {
+    pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
+        let fault = failure.and_then(|failure| if failure.answered_with_envelope() { None } else { failure.category().fault() });
         let signal = match fault {
             Some(fault) => HealthSignal::Failed { witness, fault },
             None => HealthSignal::Served { witness },
@@ -116,6 +118,23 @@ impl Upstream {
         let at = self.instant(now);
         let moved = self.health.observe(signal, at);
         self.moved(moved, now);
+    }
+
+    pub(crate) fn down(&self) -> bool {
+        matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing | HealthPhase::Recovering)
+    }
+
+    pub(crate) fn down_since(&self) -> Option<KstTime> {
+        self.outage_began
+    }
+
+    pub(crate) fn probe_in(&mut self, now: KstTime) -> Option<Duration> {
+        let at = self.instant(now);
+        self.health.next_probe_at().map(|probe| probe.saturating_duration_since(at))
+    }
+
+    pub(crate) fn gate_wait(&mut self, now: KstTime) -> Duration {
+        self.probe_in(now).unwrap_or(REST_POLICY.probe_waits[0])
     }
 
     pub(crate) fn tick(&mut self, now: KstTime) {

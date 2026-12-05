@@ -54,12 +54,6 @@ const PATH_GATE_WAITS: &[Duration] = &[
     Duration::from_secs(30 * 60),
 ];
 const AUTH_GATE_WAIT: Duration = Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64);
-const OUTAGE_WAITS: &[Duration] = &[
-    Duration::from_secs(30),
-    Duration::from_secs(60),
-    Duration::from_secs(2 * 60),
-    Duration::from_secs(5 * 60),
-];
 const OUTAGE_JITTER_PERCENT: i32 = 20;
 const UPSTREAM_TICK: Duration = Duration::from_secs(5);
 const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다([8050]). 공인 IP 미등록이거나 반복 발급 잠금입니다. \
@@ -90,6 +84,11 @@ impl Jitter {
 
     fn spread(&self, wait: Duration) -> Duration {
         let percent = 100 + (self.0)().clamp(-OUTAGE_JITTER_PERCENT, OUTAGE_JITTER_PERCENT);
+        wait * percent as u32 / 100
+    }
+
+    fn spread_later(&self, wait: Duration) -> Duration {
+        let percent = 100 + (self.0)().clamp(-OUTAGE_JITTER_PERCENT, OUTAGE_JITTER_PERCENT).abs();
         wait * percent as u32 / 100
     }
 }
@@ -545,7 +544,6 @@ struct Queue {
     long_path_strikes: HashMap<Endpoint, u8>,
     failed_once: HashSet<Endpoint>,
     gate: Gate,
-    upstream_down_since: Option<KstTime>,
     upstream: Upstream,
     jitter: Jitter,
 }
@@ -691,26 +689,8 @@ impl Queue {
         self.long_path_strikes.clear();
     }
 
-    fn note_envelope(&mut self, failure: Option<&Failure>, now: KstTime) {
-        match failure {
-            Some(failure) if failure.category() == Category::UpstreamDown => self.note_upstream_down(now),
-            Some(failure) if !failure.answered_with_envelope() => {}
-            _ => self.end_upstream_down(),
-        }
-    }
-
-    fn note_upstream_down(&mut self, now: KstTime) {
-        self.upstream_down_since.get_or_insert(now);
-    }
-
-    fn end_upstream_down(&mut self) {
-        if let Some(since) = self.upstream_down_since.take() {
-            tracing::info!(%since, "키움이 다시 정상 봉투로 응답합니다");
-        }
-    }
-
     fn upstream_down(&self) -> bool {
-        self.upstream_down_since.is_some()
+        self.upstream.down()
     }
 }
 
@@ -891,7 +871,16 @@ impl KiwoomRest {
     }
 
     pub fn upstream_down_since(&self) -> Option<KstTime> {
-        self.inner.lock().upstream_down_since
+        self.inner.lock().upstream.down_since()
+    }
+
+    pub fn upstream_down(&self) -> bool {
+        self.inner.lock().upstream.down()
+    }
+
+    pub fn next_probe_in(&self) -> Option<Duration> {
+        let now = self.inner.clock.now();
+        self.inner.lock().upstream.probe_in(now)
     }
 
     pub fn gates(&self) -> GateReport {
@@ -904,7 +893,7 @@ impl KiwoomRest {
         let gated = q.path_gates.iter().filter_map(|(endpoint, gate)| gate.view().map(|gate| PathGateReport { api_id: endpoint.as_str(), stopped: false, gate }));
         let mut paths: Vec<PathGateReport> = stopped.chain(gated).collect();
         paths.sort_by_key(|path| (path.api_id, path.stopped));
-        GateReport { shared: q.gate.view(), upstream_down_since: q.upstream_down_since.map(|since| UnixSeconds(since.unix())), paths }
+        GateReport { shared: q.gate.view(), upstream_down_since: q.upstream.down_since().map(|since| UnixSeconds(since.unix())), paths }
     }
 
     pub fn health(&self) -> SourceHealthReport {
@@ -1424,12 +1413,7 @@ impl Inner {
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
                     let mut q = self.lock();
-                    q.upstream.answered(upstream::witness_of(Endpoint::ISSUE), judged.as_ref().err().and_then(|failure| failure.category().fault()), self.clock.now());
-                    if let Err(failure) = &judged
-                        && failure.category() == Category::UpstreamDown
-                    {
-                        q.note_upstream_down(self.clock.now());
-                    }
+                    q.upstream.answered(upstream::witness_of(Endpoint::ISSUE), judged.as_ref().err(), self.clock.now());
                     if self.auth.rebind_gen() != expected_rebind_gen {
                         q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
                         return;
@@ -1444,11 +1428,7 @@ impl Inner {
                             if failure.category() == Category::RateLimit {
                                 self.note_rate_limited(&mut q, &failure, None);
                             }
-                            let answered_with_envelope = failure.answered_with_envelope();
                             let (err, pending_halt) = self.settle(&mut q, failure);
-                            if answered_with_envelope {
-                                q.end_upstream_down();
-                            }
                             (Err(err), pending_halt)
                         }
                     }
@@ -1514,7 +1494,10 @@ impl Inner {
     fn close_gate(&self, q: &mut Queue, cause: Failure, misses: u8) -> KiwoomError {
         let wait = match cause.policy().stop {
             Stop::AuthGate => AUTH_GATE_WAIT,
-            Stop::Outage => q.jitter.spread(OUTAGE_WAITS[usize::from(misses).min(OUTAGE_WAITS.len() - 1)]),
+            Stop::Outage => {
+                let wait = q.upstream.gate_wait(self.clock.now());
+                q.jitter.spread_later(wait)
+            }
             _ if misses >= GATE_MISSES_BEFORE_LONG_WAIT => GATE_LONG_WAIT,
             _ => GATE_WAIT,
         };
@@ -1604,10 +1587,9 @@ impl Inner {
             if !q.jobs.contains_key(&id) {
                 return;
             }
-            q.note_envelope(outcome.as_ref().err(), self.clock.now());
             let shared_probe = matches!(q.gate, Gate::Probing { probe, .. } if probe == id);
             let witness = if shared_probe { Witness::CANARY } else { upstream::witness_of(api_id) };
-            q.upstream.answered(witness, outcome.as_ref().err().and_then(|failure| failure.category().fault()), self.clock.now());
+            q.upstream.answered(witness, outcome.as_ref().err(), self.clock.now());
             let path_probe = matches!(q.path_gates.get(&api_id), Some(Gate::Probing { probe, .. }) if *probe == id);
             if let Err(failure) = &outcome
                 && failure.category() == Category::RateLimit
@@ -2572,7 +2554,7 @@ mod tests {
         }));
         let rest = rest(&fake);
         call_k(&rest, 0, Priority::Screen).await.unwrap_err();
-        assert!(rest.upstream_down_since().is_some());
+        assert_eq!(rest.health().phase, HealthPhase::Suspect);
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
         assert_eq!(category(call_k(&rest, 1, Priority::Screen).await.err()), Some(Category::Protocol));
         assert!(rest.stopped(ApiId::Au10001).is_none());
@@ -2747,7 +2729,7 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(gate_wait(&rest))).await;
         tr_call(&rest, ApiId::Ka10081, "up", Priority::Screen).await.unwrap();
         tr_call(&rest, ApiId::Ka10099, "up", Priority::Screen).await.unwrap();
-        assert!(rest.gate_until().is_none() && rest.upstream_down_since().is_none(), "확인 요청이 성공하면 스스로 복구한다");
+        assert!(rest.gate_until().is_none() && rest.health().phase == HealthPhase::Recovering, "확인 요청이 성공하면 관문이 열리고 복구 중으로 간다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -2792,7 +2774,8 @@ mod tests {
         let report = rest.gates();
         let shared_until = rest.gate_until().map(|at| UnixSeconds(at.unix()));
         assert_eq!(report.shared, Some(GateView { reason: ApiErrorReason::UpstreamMaintenance, until: shared_until, probing: false }));
-        assert!(report.upstream_down_since.is_some() && shared_until.is_some());
+        assert!(report.upstream_down_since.is_none() && shared_until.is_some(), "TR 하나의 점검 응답은 관문만 닫고 장애 시작으로 보지 않는다");
+        assert_eq!(rest.health().phase, HealthPhase::Suspect);
         let path_until = report.paths[0].gate.until;
         assert_eq!(report.paths, [PathGateReport { api_id: "ka10099", stopped: false, gate: GateView { reason: ApiErrorReason::Protocol, until: path_until, probing: false } }]);
         assert!(path_until.is_some());
@@ -2867,10 +2850,10 @@ mod tests {
         let rest = rest(&fake);
         rest.set_jitter(Jitter::none());
         assert_eq!(gated_for(&rest, &call_k(&rest, 0, Priority::Screen).await.unwrap_err()), Some(30));
-        assert!(rest.upstream_down_since().is_some());
+        assert_eq!(rest.health().phase, HealthPhase::Suspect);
         tokio::time::sleep(Duration::from_secs(30)).await;
         assert_eq!(gated_for(&rest, &call_k(&rest, 1, Priority::Screen).await.unwrap_err()), Some(MIN_ISSUE_INTERVAL_SECS));
-        assert!(rest.upstream_down_since().is_none(), "점검이 아닌 형식 맞는 봉투를 받으면 상류 장애 표시를 지운다");
+        assert!(!rest.upstream_down(), "점검이 아닌 형식 맞는 봉투를 받으면 상류 장애로 보지 않는다");
         assert!(rest.halted().is_none());
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
         assert!(matches!(call_k(&rest, 2, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::AuthIndeterminate));
