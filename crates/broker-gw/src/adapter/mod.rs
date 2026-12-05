@@ -133,12 +133,12 @@ where
         match send().await {
             Ok(page) => {
                 if guards_upstream {
-                    call.upstream_up();
+                    call.upstream_up(None);
                 }
                 return Ok(page);
             }
             Err(CallFailure::UpstreamDown) => {
-                call.upstream_down();
+                call.upstream_down(None);
                 return Err(Sent::Unknown);
             }
             Err(CallFailure::RateLimited { allowance }) if limited < ORDER_RATE_LIMIT_RESENDS => {

@@ -131,12 +131,12 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    pub(crate) fn upstream_up(&self) {
-        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)());
+    pub(crate) fn upstream_up(&self, probe: Option<Probe>) {
+        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)(), probe);
     }
 
-    pub(crate) fn upstream_down(&self) -> GatewayError {
-        upstream_unavailable(self.cell.lock().expect("셀 잠금").kiwoom_down((self.now)()))
+    pub(crate) fn upstream_down(&self, probe: Option<Probe>) -> GatewayError {
+        upstream_unavailable(self.cell.lock().expect("셀 잠금").kiwoom_down((self.now)(), probe))
     }
 
     pub(crate) fn upstream_blocked(&self) -> Option<GatewayError> {
@@ -174,10 +174,8 @@ impl<L: LeaseTable> Call<'_, L> {
                     return Ok(page);
                 }
                 Err(CallFailure::UpstreamDown) => {
-                    if let Some(slot) = slot.take() {
-                        slot.settled();
-                    }
-                    return Err(self.upstream_down());
+                    let probe = slot.take().and_then(ProbeSlot::settled);
+                    return Err(self.upstream_down(probe));
                 }
                 Err(CallFailure::RateLimited { allowance }) => {
                     if let Some(slot) = slot.take() {
@@ -209,12 +207,11 @@ struct ProbeSlot<'a, L: LeaseTable> {
 
 impl<L: LeaseTable> ProbeSlot<'_, L> {
     fn answered(mut self, call: &Call<'_, L>) {
-        self.probe = None;
-        call.upstream_up();
+        call.upstream_up(self.probe.take());
     }
 
-    fn settled(mut self) {
-        self.probe = None;
+    fn settled(mut self) -> Option<Probe> {
+        self.probe.take()
     }
 }
 

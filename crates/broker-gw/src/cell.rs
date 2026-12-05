@@ -131,12 +131,12 @@ impl<L: LeaseTable> Cell<L> {
         self.kiwoom_gate.closed_until(now_ms)
     }
 
-    pub(crate) fn kiwoom_down(&mut self, now_ms: i64) -> i64 {
-        self.kiwoom_gate.down(now_ms)
+    pub(crate) fn kiwoom_down(&mut self, now_ms: i64, probe: Option<Probe>) -> i64 {
+        self.kiwoom_gate.down(now_ms, probe)
     }
 
-    pub(crate) fn kiwoom_up(&mut self, now_ms: i64) {
-        self.kiwoom_gate.up(now_ms);
+    pub(crate) fn kiwoom_up(&mut self, now_ms: i64, probe: Option<Probe>) {
+        self.kiwoom_gate.up(now_ms, probe);
     }
 
     fn issue_blocked_until(&self, lease: LeaseKey, now_ms: i64) -> Option<i64> {
@@ -397,10 +397,10 @@ async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>
         let now_ms = now_ms.saturating_add(i64::try_from(asked_at.elapsed().as_millis()).unwrap_or(i64::MAX));
         let mut guard = cell.lock().expect("셀 잠금");
         match &result {
-            Ok(_) => guard.kiwoom_up(now_ms),
+            Ok(_) => guard.kiwoom_up(now_ms, None),
             Err(BrokerFailure::UpstreamDown) => {
                 guard.block_issue(lease, now_ms);
-                guard.kiwoom_down(now_ms);
+                guard.kiwoom_down(now_ms, None);
             }
             Err(_) => {}
         }

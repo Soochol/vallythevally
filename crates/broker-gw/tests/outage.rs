@@ -206,3 +206,30 @@ async fn a_slow_failed_issue_measures_the_ten_minute_block_from_when_the_answer_
     assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), keys(), desk.now()).await.is_ok());
     assert_eq!(desk.kiwoom.sent("au10001").len(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_late_maintenance_answer_sent_before_the_gate_closed_does_not_fail_the_probe() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let (slow, closer, prober, after) = (tenant(1, CELL), tenant(2, CELL), tenant(3, CELL), tenant(4, CELL));
+    for ctx in [&slow, &closer, &prober, &after] {
+        desk.connect(ctx, vec![key(Broker::Kiwoom, &format!("kw{}", ctx.account().as_bytes()[0]))]).await;
+    }
+    desk.kiwoom.queue("ka00001", maintenance());
+    desk.kiwoom.delay_next("ka00001", Duration::from_secs(40));
+    let (slow_result, closer_result, prober_result) = tokio::join!(
+        balance(&desk, &slow),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            desk.kiwoom.queue("ka00001", maintenance());
+            balance(&desk, &closer).await
+        },
+        async {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+            desk.kiwoom.delay_next("ka00001", Duration::from_secs(20));
+            balance(&desk, &prober).await
+        }
+    );
+    assert!(slow_result.is_err() && closer_result.is_err());
+    assert!(prober_result.is_ok(), "확인 요청이 정상 답을 받았으니 관문이 열린다: {prober_result:?}");
+    assert!(balance(&desk, &after).await.is_ok(), "확인 요청이 성공한 시각에 관문이 열려 있다");
+}
