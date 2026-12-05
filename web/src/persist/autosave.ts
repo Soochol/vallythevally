@@ -53,12 +53,13 @@ function layoutSent(json: string): { revision: number; charts: ReadonlySet<strin
   return { revision, charts: new Set(windows.filter((w) => w.kind === "chart").map((w) => w.id)) };
 }
 
-async function discardMigratedTapeMatrixKeys(json: string, otherLayoutWindows: NonNullable<AutosaveDeps["otherLayoutWindows"]>): Promise<void> {
+async function discardMigratedTapeMatrixKeys(json: string, otherLayoutWindows: NonNullable<AutosaveDeps["otherLayoutWindows"]>, keptForOthers: Set<string>): Promise<void> {
   const { id: layoutId, windows } = JSON.parse(json) as Pick<LayoutInput, "id" | "windows">;
   const ids = windows.filter((w) => w.kind === "tape_matrix").map((w) => windowId(w.id));
   const migratable = ids.filter((id) => readLegacyTapeMatrixConfig(id) !== null);
   for (const id of ids) if (!migratable.includes(id)) discardLegacyTapeMatrixConfig(id);
-  if (migratable.length === 0) return;
+  const unchecked = migratable.filter((id) => !keptForOthers.has(`${layoutId}:${id}`));
+  if (unchecked.length === 0) return;
   let stillNeeded: Set<string>;
   try {
     const others = await otherLayoutWindows(layoutId);
@@ -66,7 +67,10 @@ async function discardMigratedTapeMatrixKeys(json: string, otherLayoutWindows: N
   } catch {
     return;
   }
-  for (const id of migratable) if (!stillNeeded.has(id)) discardLegacyTapeMatrixConfig(id);
+  for (const id of unchecked) {
+    if (stillNeeded.has(id)) keptForOthers.add(`${layoutId}:${id}`);
+    else discardLegacyTapeMatrixConfig(id);
+  }
 }
 
 export function retryFailedSaves() {
@@ -94,6 +98,7 @@ const exceedsServerFieldLimits = (l: Omit<LayoutInput, "revision">) =>
   l.windows.some((w) => w.kind === "chart" && exceedsLimit(w.chartSettings)) || exceedsLimit(l.placement);
 
 export function startAutosave(deps: AutosaveDeps): Autosave {
+  const tapeMatrixKeysKeptForOthers = new Set<string>();
   const setSave = usePersistStore.getState().setSave;
   const unsaved =
     deps.unsaved ?? ((target: SaveTarget) => ({ write: (u) => writeUnsaved(target, u), clear: (upTo) => clearUnsaved(target, upTo) }));
@@ -124,7 +129,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
           try {
             const saved = await deps.put(path, json, opts);
             sending.saved();
-            void discardMigratedTapeMatrixKeys(json, deps.otherLayoutWindows ?? (async () => []));
+            void discardMigratedTapeMatrixKeys(json, deps.otherLayoutWindows ?? (async () => []), tapeMatrixKeysKeptForOthers);
             return saved;
           } catch (e) {
             sending.unsure(e instanceof ApiRequestError && e.code === "stale_revision");

@@ -478,6 +478,27 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     expect(localStorage.getItem(key)).not.toBeNull();
   });
 
+  test("다른 레이아웃이 아직 쓰는 동안 저장을 거듭해도 다른 레이아웃은 한 번만 읽는다", async () => {
+    const others = vi.fn(async () => [{ id, link: null, kind: "tape_matrix" } as Layout["windows"][number]]);
+    await saveSharedWindow(others);
+    for (let n = 0; n < 3; n += 1) {
+      useLayoutStore.getState().rename(`이름 ${n}`);
+      autosave.savers.layout.changed();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(others).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  test("다른 레이아웃을 읽지 못한 저장은 다음 저장에서 다시 읽어 본다", async () => {
+    const others = vi.fn(async () => { throw new Error("offline"); });
+    await saveSharedWindow(others);
+    useLayoutStore.getState().rename("다시");
+    autosave.savers.layout.changed();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(others).toHaveBeenCalledTimes(2);
+  });
+
   test("다른 레이아웃이 이미 설정을 저장했으면 지운다", async () => {
     await saveSharedWindow(async () => [{ id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] } as Layout["windows"][number]]);
     expect(localStorage.getItem(key)).toBeNull();
