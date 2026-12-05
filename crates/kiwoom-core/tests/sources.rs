@@ -7,6 +7,7 @@ fn the_core_sources_use_no_runtime_clock_io_or_secret_text() {
         include_str!("../src/classify.rs"),
         include_str!("../src/error.rs"),
         include_str!("../src/order.rs"),
+        include_str!("../src/realtime.rs"),
         include_str!("../src/transport.rs"),
         include_str!("../src/wire.rs"),
         include_str!("../src/ws.rs"),

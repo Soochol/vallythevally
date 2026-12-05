@@ -1,5 +1,6 @@
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
+use contract::ingest::MarketData;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey};
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,7 @@ pub enum EngineEvent {
     Key { key: BrokerKeyFingerprint, view: KeyView },
     Seats { subscribe: Vec<(SymbolCode, BrokerKeyFingerprint)>, release: Vec<(SymbolCode, BrokerKeyFingerprint)>, overflow: Vec<SymbolCode>, pool: PoolView },
     Session { key: BrokerKeyFingerprint, state: BrokerSessionState },
+    Market { key: BrokerKeyFingerprint, data: Vec<MarketData> },
     Account { target: BrokerAccountRef, update: AccountUpdate },
     OrderSwitch { enabled: bool },
     OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },

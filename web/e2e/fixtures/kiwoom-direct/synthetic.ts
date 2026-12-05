@@ -1,0 +1,208 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer, type Server } from "node:https";
+import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
+import path from "node:path";
+
+const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const SCRATCH = path.resolve("test-results", "kiwoom-direct");
+
+export const TOKEN_OK = (token: string) => JSON.stringify({ expires_dt: "20991231235959", token_type: "bearer", token, return_code: 0, return_msg: "정상적으로 처리되었습니다" });
+export const IP_REJECTED = JSON.stringify({ return_code: 3, return_msg: "지정단말기 인증에 실패했습니다[8050:지정단말기 인증실패]" });
+
+export interface TokenRequest {
+  readonly appKey: string;
+  readonly origin: string | undefined;
+  readonly apiId: string | undefined;
+  readonly authorization: string | undefined;
+}
+
+export class SyntheticSocket {
+  readonly received: Record<string, unknown>[] = [];
+  closed = false;
+  private pending = Buffer.alloc(0);
+
+  constructor(
+    private readonly connection: Duplex,
+    readonly index: number,
+    private readonly onMessage: (socket: SyntheticSocket, message: Record<string, unknown>) => void,
+  ) {
+    connection.on("data", (chunk: Buffer) => this.read(chunk));
+    connection.on("close", () => {
+      this.closed = true;
+    });
+    connection.on("error", () => undefined);
+  }
+
+  send(text: string): void {
+    if (this.closed) return;
+    const body = Buffer.from(text, "utf8");
+    const head = body.length < 126 ? Buffer.from([0x81, body.length]) : body.length < 65_536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 0xff]) : Buffer.concat([Buffer.from([0x81, 127]), Buffer.alloc(8)]);
+    if (body.length >= 65_536) head.writeBigUInt64BE(BigInt(body.length), 2);
+    this.connection.write(Buffer.concat([head, body]));
+  }
+
+  close(): void {
+    if (!this.closed) this.connection.end(Buffer.from([0x88, 0]));
+  }
+
+  trnm(name: string): Record<string, unknown>[] {
+    return this.received.filter((message) => message.trnm === name);
+  }
+
+  private read(chunk: Buffer): void {
+    this.pending = Buffer.concat([this.pending, chunk]);
+    for (;;) {
+      const buffer = this.pending;
+      if (buffer.length < 2) return;
+      const opcode = buffer[0]! & 0x0f;
+      let length = buffer[1]! & 0x7f;
+      let offset = 2;
+      if (length === 126) {
+        if (buffer.length < 4) return;
+        length = buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (length === 127) {
+        if (buffer.length < 10) return;
+        length = Number(buffer.readBigUInt64BE(2));
+        offset = 10;
+      }
+      const masked = (buffer[1]! & 0x80) !== 0;
+      const total = offset + (masked ? 4 : 0) + length;
+      if (buffer.length < total) return;
+      const mask = masked ? buffer.subarray(offset, offset + 4) : null;
+      const payload = Buffer.from(buffer.subarray(offset + (masked ? 4 : 0), total));
+      if (mask) for (let i = 0; i < payload.length; i += 1) payload[i] = payload[i]! ^ mask[i % 4]!;
+      this.pending = buffer.subarray(total);
+      if (opcode === 8) {
+        this.close();
+        return;
+      }
+      if (opcode === 1) {
+        const message = JSON.parse(payload.toString("utf8")) as Record<string, unknown>;
+        this.received.push(message);
+        this.onMessage(this, message);
+      }
+    }
+  }
+}
+
+export class SyntheticKiwoom {
+  readonly tokenRequests: TokenRequest[] = [];
+  readonly sockets: SyntheticSocket[] = [];
+  tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
+  private readonly attempts = new Map<string, number>();
+  private readonly dir: string;
+
+  private constructor(
+    private readonly server: Server,
+    readonly port: number,
+    dir: string,
+    private readonly allowedOrigin: string,
+  ) {
+    this.dir = dir;
+  }
+
+  static async start(allowedOrigin: string): Promise<SyntheticKiwoom> {
+    mkdirSync(SCRATCH, { recursive: true });
+    const dir = mkdtempSync(path.join(SCRATCH, "tls-"));
+    const keyFile = path.join(dir, "key.pem");
+    const certFile = path.join(dir, "cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+    let instance: SyntheticKiwoom | null = null;
+    const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (request, response) => {
+      void instance!.rest(request, response);
+    });
+    server.on("upgrade", (request, connection) => instance!.upgrade(request, connection));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    instance = new SyntheticKiwoom(server, (server.address() as AddressInfo).port, dir, allowedOrigin);
+    return instance;
+  }
+
+  get restUrl(): string {
+    return `https://127.0.0.1:${this.port}`;
+  }
+
+  get wsUrl(): string {
+    return `wss://127.0.0.1:${this.port}/api/dostk/websocket`;
+  }
+
+  get connectSources(): string {
+    return `${this.restUrl} wss://127.0.0.1:${this.port}`;
+  }
+
+  liveSockets(): SyntheticSocket[] {
+    return this.sockets.filter((socket) => !socket.closed);
+  }
+
+  registered(socket: SyntheticSocket): string[] {
+    return socket.trnm("REG").flatMap((message) => ((message.data as { type: string[]; item: string[] }[]) ?? []).flatMap((entry) => entry.item.map((item) => `${entry.type[0]}:${item}`))).filter((entry) => !entry.endsWith(":"));
+  }
+
+  async stop(): Promise<void> {
+    for (const socket of this.sockets) socket.close();
+    await new Promise<void>((resolve) => {
+      this.server.close(() => resolve());
+      this.server.closeAllConnections();
+    });
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  private cors(): Record<string, string> {
+    return { "access-control-allow-origin": this.allowedOrigin, "access-control-allow-headers": "api-id, authorization, content-type", "access-control-allow-methods": "POST", "access-control-allow-private-network": "true", vary: "Origin" };
+  }
+
+  private async rest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, this.cors());
+      response.end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { appkey?: string };
+    if (request.url !== "/oauth2/token") {
+      response.writeHead(404, this.cors());
+      response.end();
+      return;
+    }
+    const appKey = body.appkey ?? "";
+    const attempt = (this.attempts.get(appKey) ?? 0) + 1;
+    this.attempts.set(appKey, attempt);
+    this.tokenRequests.push({ appKey, origin: request.headers.origin, apiId: request.headers["api-id"] as string | undefined, authorization: request.headers.authorization });
+    response.writeHead(200, { ...this.cors(), "content-type": "application/json" });
+    response.end(this.tokenBody(appKey, attempt));
+  }
+
+  private upgrade(request: IncomingMessage, connection: Duplex): void {
+    const key = request.headers["sec-websocket-key"];
+    if (typeof key !== "string" || request.url !== "/api/dostk/websocket" || request.headers.origin !== this.allowedOrigin) {
+      connection.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+      return;
+    }
+    const accept = createHash("sha1").update(key + WEBSOCKET_GUID).digest("base64");
+    connection.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    this.sockets.push(new SyntheticSocket(connection, this.sockets.length, (socket, message) => this.answer(socket, message)));
+  }
+
+  private answer(socket: SyntheticSocket, message: Record<string, unknown>): void {
+    const name = message.trnm;
+    if (name === "LOGIN" || name === "REG" || name === "REMOVE") socket.send(JSON.stringify({ trnm: name, return_code: 0, return_msg: "" }));
+  }
+}
+
+export const tradeFrame = (code: string, price: number) => JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${code}_AL`, values: { "20": "093001", "10": `+${price}`, "15": "+7", "13": "700", "11": "0", "9081": "KRX" } }] });
+
+export function bookFrame(code: string, midPrice: number): string {
+  const values: Record<string, string> = { "21": "093001", "23": "71150", "24": "300", "121": "5100", "125": "4200" };
+  for (let depth = 1; depth <= 10; depth += 1) {
+    values[String(40 + depth)] = `+${midPrice + depth * 100}`;
+    values[String(50 + depth)] = `-${midPrice - (depth - 1) * 100}`;
+    values[String(60 + depth)] = String(100 * depth);
+    values[String(70 + depth)] = String(10 * depth);
+  }
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${code}_AL`, values }] });
+}

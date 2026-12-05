@@ -181,7 +181,9 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await expect(dlg).toContainText("203.0.113.24");
   await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
 
@@ -247,7 +249,9 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 

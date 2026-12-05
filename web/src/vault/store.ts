@@ -1,10 +1,12 @@
 import { buffer, concat, utf8 } from "./bytes";
+import { takesKeyField } from "./brokerKeys";
 import type { VaultBroker } from "./protocol";
 
 const DB_NAME = "tikk-vault";
 const STORE = "vault";
 const BROKER_KEY_CONTEXT = utf8("tikk-broker-key-v1\0");
 const BROKER_WIRE: Record<VaultBroker, number> = { kiwoom: 1, kis: 2 };
+const ACCOUNT_NO_MAX = 20;
 
 export interface StoredKey {
   readonly broker: VaultBroker;
@@ -18,11 +20,11 @@ export interface StoredKey {
 export const HTS_ID_MAX = 16;
 
 export function validHtsId(broker: VaultBroker, htsId: string): boolean {
-  return htsId === "" || (broker === "kis" && htsId.length <= HTS_ID_MAX && /^[A-Za-z0-9]+$/.test(htsId));
+  return htsId === "" || (takesKeyField(broker, "hts_id") && htsId.length <= HTS_ID_MAX && /^[A-Za-z0-9]+$/.test(htsId));
 }
 
 export function validAccountNo(broker: VaultBroker, accountNo: string): boolean {
-  return accountNo === "" || (broker === "kis" && accountNo.length <= 20 && /^[0-9-]+$/.test(accountNo) && accountNo.replace(/-/g, "").length === 10);
+  return accountNo === "" || (takesKeyField(broker, "account_no") && accountNo.length <= ACCOUNT_NO_MAX && /^[0-9-]+$/.test(accountNo) && accountNo.replace(/-/g, "").length === 10);
 }
 
 export interface StoredToken {
@@ -101,6 +103,14 @@ export class VaultStore {
 
   saveKeys(keys: readonly StoredKey[]): Promise<void> {
     return this.save("keys", keys);
+  }
+
+  engineDisabledKeys(): Promise<string[]> {
+    return this.load<string[]>("engineDisabledKeys", []);
+  }
+
+  saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void> {
+    return this.save("engineDisabledKeys", fingerprints);
   }
 
   tokens(): Promise<StoredToken[]> {
