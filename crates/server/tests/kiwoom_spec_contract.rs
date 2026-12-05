@@ -52,7 +52,6 @@ impl SpecTr {
     fn request_names(&self) -> BTreeSet<&str> {
         self.request.keys().map(String::as_str).filter(|path| !path.contains('.')).collect()
     }
-
 }
 
 fn spec_fields(elements: &Value) -> BTreeMap<String, SpecField> {
@@ -314,9 +313,7 @@ fn read_fields<R: DeserializeOwned + fmt::Debug>(fixture: &Value) -> BTreeSet<St
     let parse = |value: &Value| format!("{:?}", serde_json::from_value::<R>(value.clone()));
     let baseline = parse(fixture);
     assert!(!baseline.starts_with("Err"), "표본 fixture를 해석기가 읽지 못한다: {baseline}");
-    let mut paths = BTreeSet::new();
-    json_paths(fixture, "", &mut paths);
-    paths
+    fixture_keys(fixture)
         .into_iter()
         .filter(|path| {
             let mut without = fixture.clone();
@@ -371,8 +368,7 @@ fn token_sample() -> Sample {
         tokio::time::timeout(std::time::Duration::from_secs(10), rest.issue_token()).await.expect("토큰 발급이 끝난다").expect("합성 응답으로 토큰을 받는다");
     });
     let sent = transport.sent.lock().unwrap();
-    let (api, body) = sent.iter().find(|(api, _)| *api == ApiId::Au10001.as_str()).expect("토큰 발급 요청이 나간다");
-    assert_eq!(*api, "au10001");
+    let (_, body) = sent.iter().find(|(api, _)| *api == ApiId::Au10001.as_str()).expect("토큰 발급 요청이 나간다");
     Sample { api: ApiId::Au10001, body: serde_json::from_str(body).unwrap(), response: ResponseSource::Declared(declared_fields::<wire::TokenResponse>) }
 }
 
@@ -462,7 +458,7 @@ fn enum_variants(relative_path: &str, name: &str) -> BTreeSet<String> {
     body.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("//") && !line.starts_with('#')).map(|line| line.trim_end_matches(',').to_owned()).collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     UndocumentedRequestField,
     RequiredRequestFieldOmitted,
