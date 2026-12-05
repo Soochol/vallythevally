@@ -13,6 +13,14 @@ import { REMOVE_ORDERS_NOTE } from "./orderUse";
 
 export const KEY_LIST_REFRESH_MS = 5000;
 
+export const RECONNECT_NOTICE = "이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.";
+
+export function reconnectNotice(key: KiwoomKey, now: number): string | null {
+  if (key.blocked !== "tokenRejected") return null;
+  const remaining = key.reconnectAt === null ? 0 : Math.max(0, Math.ceil(key.reconnectAt - now));
+  return remaining > 0 ? `${RECONNECT_NOTICE} ${formatRemaining(remaining)} 뒤에 다시 연결할 수 있어요.` : RECONNECT_NOTICE;
+}
+
 export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker = "kiwoom"): string | null {
   if (link.state === "connecting" && link.step === "issueInterval") return waiting("발급 간격 대기", link, now);
   if (link.state !== "failed") return null;

@@ -13,7 +13,7 @@ import { CommandAlert, FormActions, KeyFields, KisAccountFields } from "./Kiwoom
 import { ReadOnlyRow, SaveNote } from "./KiwoomKeyForm";
 import { KiwoomRowOrders } from "./KiwoomRowOrders";
 import { Confirm } from "./KiwoomStatusCard";
-import { accountRequest, disableText, editRequest, emptyEntry, fieldErrors, keyEntryReducer, keyReason, reasonTone, removeText } from "./kiwoomKeys";
+import { accountRequest, disableText, editRequest, emptyEntry, fieldErrors, keyEntryReducer, keyReason, reasonTone, reconnectNotice, removeText } from "./kiwoomKeys";
 import { connectBlockReason, IN_USE_ELSEWHERE_NOTICE, keySaveNote, maskedAppKey, NO_CONFIRMATIONS } from "./kiwoomPanel";
 import { linkDotTone } from "./linkDot";
 import { accountNumberOf, orderInUse, orderMarkOf } from "./orderUse";
@@ -175,9 +175,10 @@ function RowConnection({ entry, now, keep }: { entry: KiwoomKey; now: number; ke
   if (!view.connect && !view.disconnect) return null;
   const showConnect = view.connect && entry.link.state !== "noKey";
   const blockReason = connectBlockReason(view, confirmations);
+  const reconnect = reconnectNotice(entry, now);
   return (
     <Part title="연결">
-      {view.stage === "inUseElsewhere" ? <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p> : entry.link.state === "failed" && <p className={`text-m leading-relaxed ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-text-2"}`}>{entry.link.message}</p>}
+      {reconnect ? <p className="text-m leading-relaxed text-text" data-testid="reconnect-notice">{reconnect}</p> : view.stage === "inUseElsewhere" ? <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p> : entry.link.state === "failed" && <p className={`text-m leading-relaxed ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-text-2"}`}>{entry.link.message}</p>}
       {view.needsConfirmations && <Confirm confirmations={confirmations} onConfirm={(next) => setConfirmations(next)} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {showConnect && <button type="button" className="btn-primary" disabled={!view.connect!.enabled || command.busy} onClick={() => void connect(view.connect!.acknowledged)}>{view.connect!.label}</button>}

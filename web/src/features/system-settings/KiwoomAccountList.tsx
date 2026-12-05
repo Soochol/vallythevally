@@ -48,7 +48,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
   const target = useSystemSettings().data?.kiwoomTarget;
   const orders = useOrdersStatus().data?.accounts;
   const list = query.data;
-  const now = useWaitingClock(list?.keys.map((key) => key.link.retryAt) ?? []);
+  const now = useWaitingClock(list?.keys.flatMap((key) => [key.link.retryAt, key.reconnectAt]) ?? []);
   const mock = status?.environment === "mock";
 
   useEffect(() => {

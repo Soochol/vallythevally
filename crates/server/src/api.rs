@@ -1524,6 +1524,7 @@ pub struct KiwoomKey {
     pub market: bool,
     pub disabled: bool,
     pub blocked: Option<KiwoomKeyBlock>,
+    pub reconnect_at: Option<UnixSeconds>,
     pub link: KiwoomLinkStatus,
     pub kis_account: Option<KisAccountListing>,
 }

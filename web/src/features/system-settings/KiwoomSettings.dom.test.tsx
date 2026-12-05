@@ -65,13 +65,14 @@ const DISCONNECTED: KiwoomLinkStatus = {
 const failed = (problem: NonNullable<KiwoomLinkStatus["problem"]>, retryAt: number | null, message: string, patch: Partial<KiwoomLinkStatus> = {}): KiwoomLinkStatus =>
   ({ ...DISCONNECTED, state: "failed", problem, retryAt, message, ...patch });
 
-const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, opts: { market?: boolean; disabled?: boolean; blocked?: KiwoomKey["blocked"]; broker?: Broker; source?: "file" | "env"; kisAccountTail?: string | null; kisHtsIdSet?: boolean } = {}): KiwoomKey => ({
+const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, opts: { market?: boolean; disabled?: boolean; blocked?: KiwoomKey["blocked"]; reconnectAt?: number | null; broker?: Broker; source?: "file" | "env"; kisAccountTail?: string | null; kisHtsIdSet?: boolean } = {}): KiwoomKey => ({
   keyId,
   broker: opts.broker ?? "kiwoom",
   alias,
   market: opts.market ?? false,
   disabled: opts.disabled ?? false,
   blocked: opts.blocked ?? null,
+  reconnectAt: opts.reconnectAt ?? null,
   source: opts.source ?? (link.keySource === "env" ? "env" : "file"),
   appKeyTail: link.appKeyTail,
   link,
@@ -475,6 +476,9 @@ test("8005로 멈춘 키는 다시 연결 필요로 보이고 쓰지 않는 키�
   const { client } = renderSettings("kiwoom");
   const accounts = await screen.findByRole("region", { name: "계좌 목록" });
   await within(accounts).findByText("다시 연결 필요");
+  fireEvent.click(within(accounts).getByRole("button", { name: /보조/ }));
+  expect(within(accounts).getByTestId("reconnect-notice").textContent).toBe("이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.");
+  expect(within(accounts).queryByText("토큰이 거절됐습니다")).toBeNull();
   fireEvent.click(within(accounts).getByRole("button", { name: /예비/ }));
   expect(within(accounts).getByText("이 PC에서 쓰지 않음")).toBeTruthy();
   expect(within(accounts).getByRole("button", { name: "이 키 다시 쓰기" })).toBeTruthy();
