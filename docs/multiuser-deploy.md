@@ -12,6 +12,17 @@
 
 `python3 scripts/dev.py cargo build --release -p api -p broker-gw -p feed-hub`로 만든다. 셀은 `tikk-gw@<셀 번호>.service`로 여러 개 띄운다. 셀 번호는 `api`의 `TIKK_API_GW_CELLS`보다 작아야 한다.
 
+## 서버 PC 배포 단계
+
+서버 PC에서는 운영자 서버 배포(`deploy run`)가 공개용 묶음도 함께 바꾼다. 배포 설정의 단계에 다음 둘을 넣는다.
+
+| 단계 | 스크립트 | 하는 일 |
+|---|---|---|
+| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`·`feed-hub`·`broker-gw` release 빌드(컴파일 잠금 공유) |
+| `multiuser-install` | `deploy/multiuser-install` | `web/dist`를 복사해 `index.html`에 `tikk-vault`·`tikk-gw`·`tikk-rt-feed` meta를 넣고 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞춘 뒤 `tikk-api`·`tikk-feed`·`tikk-gw` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다 |
+
+`multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
+
 ## 키 의식
 
 루트 키는 금고가 게이트웨이 키 인증서를 믿는 근거다. 운영 호스트에 두지 않는다.
