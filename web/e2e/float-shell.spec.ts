@@ -46,7 +46,7 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   await expect(attribution).toBeVisible();
   await expect(attribution).toHaveAttribute("href", "https://www.tradingview.com/");
   await expect(status).not.toContainText("Charts by TradingView Lightweight Charts™");
-  await expect(status.getByLabel("장 상태와 서버 시계")).toBeVisible();
+  await expect(status.getByLabel("장 상태", { exact: true })).toBeVisible();
   await expect(page.locator("footer")).toHaveCount(1);
   expect(await overflow(page)).toEqual([0, 0]);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1440-shell.png") });

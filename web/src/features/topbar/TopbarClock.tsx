@@ -1,22 +1,9 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { formatKstClockSeconds, isMarketOpen } from "../../chart/time";
+import { formatKstClockSeconds } from "../../chart/time";
+import { marketSession } from "../../lib/marketSession";
 import { serverNow, useServerClock } from "../../stores/serverClock";
-import { secondOfDay } from "../trades/tape";
-
-export type MarketSessionLabel = "장전" | "장전동시" | "정규장" | "장후동시" | "NXT 애프터" | "장마감";
-
-const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
-
-export function marketSessionLabel(unixSeconds: UnixSeconds): MarketSessionLabel {
-  if (!isMarketOpen(unixSeconds)) return "장마감";
-  const second = secondOfDay(unixSeconds);
-  if (second < clockSec(8, 50)) return "장전";
-  if (second < clockSec(9, 0)) return "장전동시";
-  if (second < clockSec(15, 20)) return "정규장";
-  if (second < clockSec(15, 30)) return "장후동시";
-  return "NXT 애프터";
-}
+import { SessionMoments } from "../session-moments/SessionMoments";
 
 function nextSecondDelayMs(nowMs: number): number {
   const remainder = ((Math.floor(nowMs) % 1000) + 1000) % 1000;
@@ -39,7 +26,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
   }, [origin]);
 
   const clockText = formatKstClockSeconds(nowSec);
-  const session = marketSessionLabel(nowSec);
+  const session = marketSession(nowSec);
 
   return (
     <time
@@ -53,6 +40,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     >
       <span className="topbar-clock-time">{clockText}</span>
       <span className="topbar-clock-session">{session}</span>
+      <SessionMoments nowSec={nowSec} session={session} />
     </time>
   );
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { ConnectionStatus } from "../../api/generated/ConnectionStatus";
 import type { Connection } from "../../api/socket";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import { connectionView } from "./connectionView";
+import { connectionView, OFFLINE_TEXT, RECOVERY_SHOW_MS, recoveredText, SERVER_DOWN_RED_AFTER_SECONDS, WORSENED_PULSE_COUNT, worsenedPulseCount } from "./connectionView";
 
 const kst = (iso: string) => Date.parse(`${iso}+09:00`) / 1000;
 const MON_1000 = kst("2026-11-09T10:00:00");
@@ -11,37 +11,39 @@ const open = (status: Partial<ConnectionStatus>): Connection => ({
   status: { realtime: "live", since: kst("2026-11-09T14:02:00"), backfilling: false, ...status },
 });
 
-test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "action">]>([
-  ["연결 중", { socket: "connecting" }, MON_1000, { tone: "gray", pulse: false, text: "서버에 다시 연결하는 중" }],
-  ["끊김", { socket: "closed" }, MON_1000, { tone: "gray", pulse: false, text: "서버에 다시 연결하는 중" }],
-  ["live, 장중", open({}), MON_1000, { tone: "mint", pulse: true, text: "실시간 연결됨" }],
-  ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", pulse: true, text: "실시간 연결됨" }],
-  ["live, 20:00은 장 닫힘", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 07:59는 장 닫힘", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
+test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "action" | "pulse" | "recovered">]>([
+  ["연결 중", { socket: "connecting" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중" }],
+  ["끊김", { socket: "closed" }, MON_1000, { tone: "amber", text: "서버에 다시 연결하는 중" }],
+  ["live, 장중", open({}), MON_1000, { tone: "mint", text: "실시간 연결됨" }],
+  ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", text: "실시간 연결됨" }],
+  ["live, 20:00은 장 마감", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
+  ["live, 07:59는 장 마감", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
+  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
+  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
   [
     "reconnecting은 since를 보인다",
     open({ realtime: "reconnecting" }),
     MON_1000,
-    { tone: "amber", pulse: false, text: "시세에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)" },
   ],
-  ["backfilling", open({ backfilling: true }), MON_1000, { tone: "amber", pulse: false, text: "끊긴 구간 메우는 중" }],
+  ["backfilling", open({ backfilling: true }), MON_1000, { tone: "amber", text: "끊긴 구간 메우는 중" }],
   [
     "reconnecting이 backfilling보다 먼저",
     open({ realtime: "reconnecting", backfilling: true }),
     MON_1000,
-    { tone: "amber", pulse: false, text: "시세에 다시 연결하는 중 (14:02부터)" },
+    { tone: "amber", text: "시세에 다시 연결하는 중 (14:02부터)" },
   ],
-  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", pulse: false, text: "시세에 연결하지 않았습니다" }],
+  ["연결 안 함은 회색", open({ realtime: "notConnected" }), MON_1000, { tone: "gray", text: "시세에 연결하지 않았습니다" }],
 ])("%s", (_name, c, now, expected) => {
-  expect(connectionView(c, now)).toEqual({ ...expected, action: null });
+  expect(connectionView(c, now)).toEqual({ ...expected, action: null, pulse: null, recovered: false });
 });
 
 test("실시간이 멈추면 서버를 다시 켜지 않고 다시 연결하는 단추를 준다", () => {
   expect(connectionView(open({ realtime: "halted", backfilling: true }), MON_1000)).toEqual({
+    pulse: null,
+    recovered: false,
     tone: "red",
-    pulse: false,
+    
     text: "실시간 멈춤: 실시간 다시 연결을 누르세요",
     action: { kind: "restart", label: "실시간 다시 연결", enabled: true },
   });
@@ -52,28 +54,28 @@ const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({
   step: null, tokenExpiresAt: null, realtimeRegistered: null, symbolCount: null, registeredIp: null, atStart: "connects", ...patch,
 });
 
-test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionView>, "action">]>([
-  ["키 없음", { state: "noKey" }, { tone: "gray", pulse: false, text: "키움 키가 없습니다: 시스템 설정에서 넣으세요" }],
-  ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", pulse: false, text: "키는 저장됨 · 연결하지 않았습니다" }],
-  ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", pulse: false, text: "연결을 끊어 두었습니다" }],
-  ["연결 중", { state: "connecting" }, { tone: "amber", pulse: false, text: "시세에 연결하는 중" }],
-  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", pulse: false, text: "시세에 연결하는 중 · 토큰" }],
-  ["연결 중, 대기 단계", { state: "connecting", step: "issueInterval", retryAt: MON_1000 + 432 }, { tone: "amber", pulse: false, text: "발급 간격 대기 · 7:12 뒤 저절로 연결" }],
-  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", pulse: false, text: "토큰 발급 간격을 기다리는 중" }],
-  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", pulse: false, text: "인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요" }],
-  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", pulse: false, text: "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요" }],
-  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", pulse: false, text: "시세 인증 차단: 시스템 설정에서 확인하세요" }],
-  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", pulse: false, text: "키 확인 필요: 시스템 설정에서 확인하세요" }],
-  ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", pulse: false, text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요" }],
-  ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", pulse: false, text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
-  ["사유 없는 실패는 서버 문장", { state: "failed", problem: null }, { tone: "red", pulse: false, text: "서버 문장" }],
-  ["연결됨은 실시간 문장 그대로", { state: "connected" }, { tone: "mint", pulse: true, text: "실시간 연결됨" }],
+test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionView>, "action" | "pulse" | "recovered">]>([
+  ["키 없음", { state: "noKey" }, { tone: "gray", text: "키움 키가 없습니다: 시스템 설정에서 넣으세요" }],
+  ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", text: "키는 저장됨 · 연결하지 않았습니다" }],
+  ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", text: "연결을 끊어 두었습니다" }],
+  ["연결 중", { state: "connecting" }, { tone: "amber", text: "시세에 연결하는 중" }],
+  ["연결 중, 단계 이름", { state: "connecting", step: "token" }, { tone: "amber", text: "시세에 연결하는 중 · 토큰" }],
+  ["연결 중, 대기 단계", { state: "connecting", step: "issueInterval", retryAt: MON_1000 + 432 }, { tone: "amber", text: "발급 간격 대기 · 7:12 뒤 저절로 연결" }],
+  ["발급 간격 대기", { state: "failed", problem: "issueIntervalWait" }, { tone: "amber", text: "토큰 발급 간격을 기다리는 중" }],
+  ["인증 불확실", { state: "failed", problem: "authUncertain" }, { tone: "amber", text: "인증을 확신할 수 없습니다: 시스템 설정에서 확인하세요" }],
+  ["네트워크 오류", { state: "failed", problem: "network" }, { tone: "amber", text: "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요" }],
+  ["인증 차단", { state: "failed", problem: "authBlocked8050" }, { tone: "red", text: "시세 인증 차단: 시스템 설정에서 확인하세요" }],
+  ["키 확인 필요", { state: "failed", problem: "keyNeedsCheck" }, { tone: "red", text: "키 확인 필요: 시스템 설정에서 확인하세요" }],
+  ["토큰 파일 사용 불가", { state: "failed", problem: "tokenFileUnusable" }, { tone: "red", text: "토큰 파일을 쓸 수 없습니다: 시스템 설정에서 확인하세요" }],
+  ["경로 멈춤", { state: "failed", problem: "pathStopped" }, { tone: "red", text: "실시간 멈춤: 서버를 다시 켜야 합니다" }],
+  ["사유 없는 실패는 서버 문장", { state: "failed", problem: null }, { tone: "red", text: "서버 문장" }],
+  ["연결됨은 실시간 문장 그대로", { state: "connected" }, { tone: "mint", text: "실시간 연결됨" }],
 ])("연결 상태 저장소: %s", (_name, patch, expected) => {
   expect(connectionView(open({}), MON_1000, link(patch))).toMatchObject(expected);
 });
 
 test("연결 상태가 연결됨이면 재연결·끊긴 구간 문장을 그대로 쓴다", () => {
-  expect(connectionView(open({ backfilling: true }), MON_1000, link({ state: "connected" }))).toMatchObject({ tone: "amber", pulse: false, text: "끊긴 구간 메우는 중" });
+  expect(connectionView(open({ backfilling: true }), MON_1000, link({ state: "connected" }))).toMatchObject({ tone: "amber", text: "끊긴 구간 메우는 중" });
 });
 
 test("서버 소켓이 닫혔으면 연결 상태보다 서버 재연결 문장이 먼저다", () => {
@@ -117,9 +119,46 @@ describe("상태 줄의 바로 연결 단추", () => {
   });
 });
 
-test("시세 공급원이 한투이면 연결됨·장 닫힘에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
+test("시세 공급원이 한투이면 연결됨·장 마감에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
   expect(connectionView(open({}), MON_1000, null, "kis").text).toBe("한투 실시간 연결됨");
   expect(connectionView(open({}), MON_1000, null, "kiwoom").text).toBe("실시간 연결됨");
   expect(connectionView(open({ realtime: "notConnected" }), MON_1000, null, "kis").text).toBe("시세에 연결하지 않았습니다");
   expect(connectionView(open({ realtime: "reconnecting" }), MON_1000, null, "kis").text).toBe("시세에 다시 연결하는 중 (14:02부터)");
+});
+
+describe("서버 끊김은 경고색이고 오래가면 위험색이다", () => {
+  test("10초 전까지는 amber, 10초부터는 red이고 문장은 같다", () => {
+    const closed = { socket: "closed" } as const;
+    const calm = (serverDownSeconds: number) => connectionView(closed, MON_1000, null, "kiwoom", { offline: false, serverDownSeconds });
+    expect(calm(0)).toMatchObject({ tone: "amber", text: "서버에 다시 연결하는 중" });
+    expect(calm(SERVER_DOWN_RED_AFTER_SECONDS - 1).tone).toBe("amber");
+    expect(calm(SERVER_DOWN_RED_AFTER_SECONDS)).toMatchObject({ tone: "red", text: "서버에 다시 연결하는 중" });
+  });
+
+  test("브라우저가 오프라인이면 소켓 상태와 상관없이 즉시 red 인터넷 연결 없음이다", () => {
+    expect(connectionView(open({}), MON_1000, null, "kiwoom", { offline: true, serverDownSeconds: 0 })).toMatchObject({ tone: "red", text: OFFLINE_TEXT, action: null });
+    expect(connectionView({ socket: "closed" }, MON_1000, null, "kiwoom", { offline: true, serverDownSeconds: 0 }).text).toBe(OFFLINE_TEXT);
+  });
+});
+
+describe("악화 순간 맥동", () => {
+  test("정상에서 경고·위험으로, 경고에서 위험으로 나빠질 때만 3회다", () => {
+    expect(worsenedPulseCount("mint", "amber")).toBe(WORSENED_PULSE_COUNT);
+    expect(worsenedPulseCount("mint", "red")).toBe(WORSENED_PULSE_COUNT);
+    expect(worsenedPulseCount("amber", "red")).toBe(WORSENED_PULSE_COUNT);
+    expect(worsenedPulseCount("amber", "mint")).toBe(0);
+    expect(worsenedPulseCount("red", "amber")).toBe(0);
+    expect(worsenedPulseCount("gray", "amber")).toBe(0);
+    expect(worsenedPulseCount("mint", "gray")).toBe(0);
+    expect(worsenedPulseCount("mint", "mint")).toBe(0);
+  });
+});
+
+describe("복구 확인", () => {
+  test("끊김 시간을 초와 분으로 말하고 4초 보인다", () => {
+    expect(recoveredText(12)).toBe("다시 연결됨 · 12초 끊김 메움");
+    expect(recoveredText(0.2)).toBe("다시 연결됨 · 1초 끊김 메움");
+    expect(recoveredText(125)).toBe("다시 연결됨 · 2분 끊김 메움");
+    expect(RECOVERY_SHOW_MS).toBe(4000);
+  });
 });

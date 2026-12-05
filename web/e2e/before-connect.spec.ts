@@ -157,7 +157,7 @@ test("연결됨 상태 메시지가 오면 카드가 사라지고 기존 화면�
   scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false });
   scenario.live.link({ ...CONNECTED_KIWOOM });
   await expect(guide(page)).toHaveCount(0);
-  await expect(statusBar(page).getByRole("button", { name: /실시간 연결됨|장 닫힘/ })).toBeVisible();
+  await expect(statusBar(page).getByRole("button", { name: /실시간 연결됨|장 마감/ })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "관심종목" }).getByText("저장된 목록 · 시세 없음")).toHaveCount(0);
 });
 

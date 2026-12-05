@@ -9,11 +9,39 @@ import { actionView, connectingText, disconnectedText, type LinkActionView, link
 
 export type ConnectionTone = "gray" | "mint" | "amber" | "red";
 
+export interface PulseRequest {
+  count: number;
+  key: number;
+}
+
 export interface ConnectionView {
   tone: ConnectionTone;
-  pulse: boolean;
+  pulse: PulseRequest | null;
+  recovered: boolean;
   text: string;
   action: LinkActionView | null;
+}
+
+export interface ConnectionContext {
+  offline: boolean;
+  serverDownSeconds: number;
+}
+
+export const SERVER_DOWN_RED_AFTER_SECONDS = 10;
+export const WORSENED_PULSE_COUNT = 3;
+export const RECOVERY_SHOW_MS = 4000;
+export const OFFLINE_TEXT = "인터넷 연결 없음";
+const CALM: ConnectionContext = { offline: false, serverDownSeconds: 0 };
+
+export function worsenedPulseCount(previous: ConnectionTone, next: ConnectionTone): number {
+  if (previous === "mint" && (next === "amber" || next === "red")) return WORSENED_PULSE_COUNT;
+  if (previous === "amber" && next === "red") return WORSENED_PULSE_COUNT;
+  return 0;
+}
+
+export function recoveredText(downSeconds: number): string {
+  const lost = downSeconds < 60 ? `${Math.max(1, Math.round(downSeconds))}초` : `${Math.round(downSeconds / 60)}분`;
+  return `다시 연결됨 · ${lost} 끊김 메움`;
 }
 
 const GO_SETTINGS = "시스템 설정에서 확인하세요";
@@ -66,27 +94,35 @@ function beforeConnectText(link: KiwoomLinkStatus, now: UnixSeconds, broker: Bro
 }
 
 /** 상태 줄의 점과 문장(frontend.md §2.2). */
-export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null = null, broker: Broker = "kiwoom"): ConnectionView {
+export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null = null, broker: Broker = "kiwoom", context: ConnectionContext = CALM): ConnectionView {
+  const view = connectionBase(c, now, link, broker, context);
+  return { ...view, pulse: null, recovered: false };
+}
+
+type ViewBase = Pick<ConnectionView, "tone" | "text" | "action">;
+
+function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus | null, broker: Broker, context: ConnectionContext): ViewBase {
   const name = BROKERS[broker].shortName;
-  if (c.socket !== "open") return { tone: "gray", pulse: false, action: null, text: "서버에 다시 연결하는 중" };
+  if (context.offline) return { tone: "red", action: null, text: OFFLINE_TEXT };
+  if (c.socket !== "open") return { tone: context.serverDownSeconds >= SERVER_DOWN_RED_AFTER_SECONDS ? "red" : "amber", action: null, text: "서버에 다시 연결하는 중" };
   const linkText = link && beforeConnectText(link, now, broker);
   if (link && linkText) {
     const action = linkAction(link);
-    return { tone: linkDotTone(link), pulse: false, text: linkText, action: action && actionView(action, now) };
+    return { tone: linkDotTone(link), text: linkText, action: action && actionView(action, now) };
   }
   const { realtime, since, backfilling } = c.status;
   switch (realtime) {
     case "notConnected":
-      return { tone: "gray", pulse: false, action: null, text: "시세에 연결하지 않았습니다" };
+      return { tone: "gray", action: null, text: "시세에 연결하지 않았습니다" };
     case "halted":
-      return { tone: "red", pulse: false, action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
+      return { tone: "red", action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
     case "reconnecting":
-      return { tone: "amber", pulse: false, action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
+      return { tone: "amber", action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
     case "live":
-      if (backfilling) return { tone: "amber", pulse: false, action: null, text: "끊긴 구간 메우는 중" };
+      if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중" };
       return isMarketOpen(now)
-        ? { tone: "mint", pulse: true, action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` }
-        : { tone: "mint", pulse: false, action: null, text: broker === "kiwoom" ? "장 닫힘: 체결 없음" : `${name} 장 닫힘: 체결 없음` };
+        ? { tone: "mint", action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` }
+        : { tone: "mint", action: null, text: broker === "kiwoom" ? "장 마감: 체결 없음" : `${name} 장 마감: 체결 없음` };
     default: {
       const _exhaustive: never = realtime;
       return _exhaustive;
