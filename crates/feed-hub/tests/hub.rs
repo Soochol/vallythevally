@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use contract::SymbolCode;
 use contract::feed::*;
@@ -265,17 +265,17 @@ fn demand_is_the_union_of_every_connection_and_reported_only_on_change() {
     hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "005930", None));
     hub.client_message(ConnId(2), subscribe(FeedChannel::Book, "000660", None));
     let key = |symbol: &str, channel| DemandKey { symbol: code(symbol), channel, venue: FeedVenue::Combined };
-    let both = BTreeSet::from([key("005930", FeedChannel::Trades), key("000660", FeedChannel::Book)]);
+    let both = BTreeMap::from([(key("005930", FeedChannel::Trades), 2), (key("000660", FeedChannel::Book), 1)]);
     assert_eq!(hub.pending_demand(), Some(both.clone()));
     assert_eq!(hub.pending_demand(), Some(both.clone()), "전하지 못한 수요는 다음 묶음에서 다시 낸다");
     hub.demand_delivered(both);
     assert_eq!(hub.pending_demand(), None);
     hub.disconnect(ConnId(2));
-    let one = BTreeSet::from([key("005930", FeedChannel::Trades)]);
-    assert_eq!(hub.pending_demand(), Some(one.clone()));
+    let one = BTreeMap::from([(key("005930", FeedChannel::Trades), 1)]);
+    assert_eq!(hub.pending_demand(), Some(one.clone()), "시청자 수가 줄면 키는 그대로여도 다시 낸다");
     hub.demand_delivered(one);
     hub.client_message(ConnId(1), FeedClientMessage::Unsubscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930") });
-    assert_eq!(hub.pending_demand(), Some(BTreeSet::new()));
+    assert_eq!(hub.pending_demand(), Some(BTreeMap::new()));
 }
 
 #[test]
@@ -313,6 +313,57 @@ fn a_whale_subscriber_joining_after_an_interruption_is_told_the_last_source_stat
     let trades_only = connected(&mut hub, 3);
     hub.client_message(ConnId(3), subscribe(FeedChannel::Trades, "005930", None));
     assert_eq!(drain(&trades_only).len(), 1);
+}
+
+fn trades_demand() -> DemandKey {
+    DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }
+}
+
+fn source_message(state: SourceState) -> Seen {
+    Seen::Control(FeedServerMessage::Source { symbol_id: SymbolId(0), channel: FeedChannel::Trades, venue: FeedVenue::Combined, state })
+}
+
+fn unsubscribe_trades() -> FeedClientMessage {
+    FeedClientMessage::Unsubscribe { channel: FeedChannel::Trades, venue: FeedVenue::Combined, symbol: code("005930") }
+}
+
+#[test]
+fn a_subscriber_who_comes_back_to_a_secondary_stream_is_told_secondary_again_until_it_is_restored() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 3, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    drain(&outbox);
+    hub.ingest(IngestEvent::Source { key: trades_demand(), state: SourceState::Secondary });
+    assert_eq!(drain(&outbox), vec![source_message(SourceState::Secondary)]);
+
+    hub.client_message(ConnId(1), unsubscribe_trades());
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    let replies = drain(&outbox);
+    assert!(matches!(&replies[0], Seen::Control(FeedServerMessage::Subscribed { .. })));
+    assert_eq!(replies[1], source_message(SourceState::Secondary));
+    assert_eq!(replies.len(), 2);
+
+    hub.ingest(IngestEvent::Source { key: trades_demand(), state: SourceState::Restored });
+    drain(&outbox);
+    hub.client_message(ConnId(1), unsubscribe_trades());
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    assert_eq!(drain(&outbox).len(), 1, "복귀한 뒤에는 다시 알릴 것이 없다");
+}
+
+#[test]
+fn a_secondary_notice_for_a_stream_nobody_watches_is_forgotten_with_the_stream() {
+    let mut hub = Hub::new(HubConfig { idle_flushes: 3, ..config() });
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.ingest(IngestEvent::Source { key: trades_demand(), state: SourceState::Secondary });
+    hub.disconnect(ConnId(1));
+    for _ in 0..5 {
+        hub.flush();
+    }
+    drain(&outbox);
+    let later = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "005930", None));
+    assert_eq!(drain(&later).len(), 1);
 }
 
 #[test]
@@ -759,9 +810,9 @@ fn unsupported_streams_are_rejected_without_growing_hub_or_demand() {
     assert!(matches!(&replies[2], Seen::Control(FeedServerMessage::Rejected { channel: FeedChannel::Program, reason: FeedRejectReason::SubscriptionLimit, .. })));
     assert_eq!(
         hub.pending_demand(),
-        Some(BTreeSet::from([
-            DemandKey::vi(),
-            DemandKey { symbol: code("IDX:001"), channel: FeedChannel::Index, venue: FeedVenue::Combined },
+        Some(BTreeMap::from([
+            (DemandKey::vi(), 1),
+            (DemandKey { symbol: code("IDX:001"), channel: FeedChannel::Index, venue: FeedVenue::Combined }, 1),
         ]))
     );
 }
@@ -1017,7 +1068,7 @@ fn whale_stream_survives_idle_eviction_and_is_excluded_from_demand() {
     assert_eq!(got, vec![(FrameKind::Snapshot, Sequence(1), WhaleFrame { reset: true, watched_count: 2_500, events: vec![e1], summaries: vec![s1] })]);
 
     hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
-    assert_eq!(hub.pending_demand(), Some(BTreeSet::from([DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }])));
+    assert_eq!(hub.pending_demand(), Some(BTreeMap::from([(DemandKey { symbol: code("005930"), channel: FeedChannel::Trades, venue: FeedVenue::Combined }, 1)])));
 }
 
 #[test]

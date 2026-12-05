@@ -199,7 +199,7 @@ async fn a_halted_broker_stream_moves_its_symbols_to_the_spare_end_to_end() {
     let config = IngestConfig { always: BTreeSet::new(), ..IngestConfig::default() };
     let (commands, _task) = spawn(config, keys, factory.clone(), outlet);
     let samsung = demand("005930", FeedChannel::Trades, FeedVenue::Combined);
-    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![samsung.clone()] })).await.unwrap();
+    commands.send(IngestCommand::Demand(HubDemand::unweighted(HubId(1), [samsung.clone()]))).await.unwrap();
     sleep(Duration::from_millis(1)).await;
     let (live, live_desired) = factory.lane("live");
     let (spare, spare_desired) = factory.lane("spare");

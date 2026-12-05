@@ -97,7 +97,7 @@ async fn subscribing_reports_demand_and_delivers_snapshot_then_deltas() {
     let Message::Text(text) = reply else { panic!("{reply:?}") };
     let FeedServerMessage::Subscribed { symbol_id, .. } = serde_json::from_str(&text).unwrap() else { panic!("{text}") };
     let demand = timeout(Duration::from_secs(5), running.demand.recv()).await.unwrap().unwrap();
-    assert_eq!(demand, HubDemand { hub: HubId(7), keys: vec![DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Combined }] });
+    assert_eq!(demand, HubDemand::weighted(HubId(7), [(DemandKey { symbol: SymbolCode::parse("005930").unwrap(), channel: FeedChannel::Trades, venue: FeedVenue::Combined }, 1)]));
 
     let print = |n: u32| TradePrint { at_ms: 1, price: 70_000 + n, quantity: 1, side: TradeSide::Sell, venue: PrintVenue::Unknown };
     for n in 0..2 {
@@ -173,7 +173,7 @@ async fn closing_a_connection_returns_its_account_slot() {
     let mut first = connect(&running, &ticket).await.unwrap();
     assert!(matches!(subscribe_trades(&mut first).await, FeedServerMessage::Subscribed { .. }));
     let initial = timeout(Duration::from_secs(5), running.demand.recv()).await.unwrap().unwrap();
-    assert_eq!(initial.keys.len(), 1);
+    assert_eq!(initial.entries.len(), 1);
 
     let mut over = connect(&running, &ticket).await.unwrap();
     let close = timeout(Duration::from_secs(5), over.next()).await.unwrap().unwrap().unwrap();
@@ -182,7 +182,7 @@ async fn closing_a_connection_returns_its_account_slot() {
     first.close(None).await.unwrap();
     drop(first);
     let cleared = timeout(Duration::from_secs(5), running.demand.recv()).await.unwrap().unwrap();
-    assert!(cleared.keys.is_empty());
+    assert!(cleared.entries.is_empty());
 
     let mut next = connect(&running, &ticket).await.unwrap();
     assert!(matches!(subscribe_trades(&mut next).await, FeedServerMessage::Subscribed { .. }));

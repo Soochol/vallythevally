@@ -49,6 +49,7 @@ pub struct NodeSettings {
     pub max_connections_per_account: usize,
     pub shared_dir: Option<PathBuf>,
     pub kis_token_dir: Option<PathBuf>,
+    pub secondary_notice: bool,
 }
 
 #[derive(Deserialize)]
@@ -137,6 +138,11 @@ impl NodeSettings {
                 Some(path)
             }
         };
+        let secondary_notice = match get("TIKK_FEED_SECONDARY_NOTICE") {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(_) => return fail("TIKK_FEED_SECONDARY_NOTICE는 0 또는 1이어야 합니다"),
+        };
         Ok(NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
@@ -145,6 +151,7 @@ impl NodeSettings {
             max_connections_per_account,
             shared_dir,
             kis_token_dir,
+            secondary_notice,
         })
     }
 }

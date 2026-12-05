@@ -1277,6 +1277,7 @@ dependencies = [
  "contract",
  "domain",
  "futures",
+ "serde",
  "serde_json",
  "server",
  "tempfile",

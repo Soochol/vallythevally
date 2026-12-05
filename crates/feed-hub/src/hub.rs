@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use contract::SymbolCode;
 pub use contract::feed::is_supported_stream;
@@ -67,9 +67,9 @@ pub struct Hub {
     config: HubConfig,
     registry: Registry,
     streams: HashMap<StreamKey, Stream>,
-    whale_sources: HashMap<StreamKey, SourceState>,
+    sources: HashMap<StreamKey, SourceState>,
     conns: HashMap<ConnId, Conn>,
-    demand: BTreeSet<DemandKey>,
+    demand: BTreeMap<DemandKey, u32>,
     demand_changed: bool,
     streams_made: u64,
 }
@@ -80,7 +80,7 @@ fn text(message: &FeedServerMessage) -> Outbound {
 
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
-        Hub { config, registry: Registry::default(), streams: HashMap::new(), whale_sources: HashMap::new(), conns: HashMap::new(), demand: BTreeSet::new(), demand_changed: false, streams_made: 0 }
+        Hub { config, registry: Registry::default(), streams: HashMap::new(), sources: HashMap::new(), conns: HashMap::new(), demand: BTreeMap::new(), demand_changed: false, streams_made: 0 }
     }
 
     pub fn connections(&self) -> usize {
@@ -141,7 +141,7 @@ impl Hub {
                     stream.watch();
                 }
                 conn.outbox.push(text(&FeedServerMessage::Subscribed { channel, venue, symbol, symbol_id: key.symbol, epoch }));
-                if let Some(state) = self.whale_sources.get(&key) {
+                if let Some(state) = self.sources.get(&key) {
                     conn.outbox.push(text(&FeedServerMessage::Source { symbol_id: key.symbol, channel, venue, state: *state }));
                 }
                 self.demand_changed = true;
@@ -170,8 +170,10 @@ impl Hub {
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
-                if key.channel == FeedChannel::Whales {
-                    self.whale_sources.insert(key, state);
+                if key.channel == FeedChannel::Whales || state == SourceState::Secondary {
+                    self.sources.insert(key, state);
+                } else {
+                    self.sources.remove(&key);
                 }
                 let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {
@@ -184,6 +186,8 @@ impl Hub {
     pub fn flush(&mut self) -> Vec<ConnId> {
         let config = self.config;
         self.streams.retain(|key, stream| matches!(key.channel, FeedChannel::Vi | FeedChannel::Whales) || stream.idle() <= config.idle_flushes);
+        let streams = &self.streams;
+        self.sources.retain(|key, _| key.channel == FeedChannel::Whales || streams.contains_key(key));
         for (key, stream) in &mut self.streams {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
@@ -219,17 +223,14 @@ impl Hub {
         slow
     }
 
-    pub fn pending_demand(&mut self) -> Option<BTreeSet<DemandKey>> {
+    pub fn pending_demand(&mut self) -> Option<BTreeMap<DemandKey, u32>> {
         if !self.demand_changed {
             return None;
         }
-        let demand: BTreeSet<DemandKey> = self
-            .conns
-            .values()
-            .flat_map(|conn| conn.cursors.keys())
-            .filter(|key| key.channel != FeedChannel::Whales)
-            .map(|key| DemandKey { symbol: self.registry.code(key.symbol).clone(), channel: key.channel, venue: key.venue })
-            .collect();
+        let mut demand: BTreeMap<DemandKey, u32> = BTreeMap::new();
+        for key in self.conns.values().flat_map(|conn| conn.cursors.keys()).filter(|key| key.channel != FeedChannel::Whales) {
+            *demand.entry(DemandKey { symbol: self.registry.code(key.symbol).clone(), channel: key.channel, venue: key.venue }).or_default() += 1;
+        }
         if demand == self.demand {
             self.demand_changed = false;
             return None;
@@ -237,7 +238,7 @@ impl Hub {
         Some(demand)
     }
 
-    pub fn demand_delivered(&mut self, demand: BTreeSet<DemandKey>) {
+    pub fn demand_delivered(&mut self, demand: BTreeMap<DemandKey, u32>) {
         self.demand = demand;
         self.demand_changed = false;
     }

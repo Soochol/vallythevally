@@ -7,7 +7,7 @@ pub const DEMAND_LINGER: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 pub struct DemandBook {
-    hubs: HashMap<HubId, BTreeSet<DemandKey>>,
+    hubs: HashMap<HubId, BTreeMap<DemandKey, u32>>,
     always: BTreeSet<DemandKey>,
     lingering: BTreeMap<DemandKey, Instant>,
     linger: Duration,
@@ -19,27 +19,27 @@ impl DemandBook {
     }
 
     fn demanded(&self, key: &DemandKey) -> bool {
-        self.always.contains(key) || self.hubs.values().any(|keys| keys.contains(key))
+        self.always.contains(key) || self.hubs.values().any(|keys| keys.contains_key(key))
     }
 
-    fn replace(&mut self, hub: HubId, keys: Option<BTreeSet<DemandKey>>, now: Instant) {
+    fn replace(&mut self, hub: HubId, keys: Option<BTreeMap<DemandKey, u32>>, now: Instant) {
         let before = match keys {
             Some(keys) => {
-                for key in &keys {
+                for key in keys.keys() {
                     self.lingering.remove(key);
                 }
                 self.hubs.insert(hub, keys)
             }
             None => self.hubs.remove(&hub),
         };
-        for key in before.into_iter().flatten() {
+        for key in before.into_iter().flat_map(BTreeMap::into_keys) {
             if !self.demanded(&key) {
                 self.lingering.entry(key).or_insert(now + self.linger);
             }
         }
     }
 
-    pub fn set_hub(&mut self, hub: HubId, keys: BTreeSet<DemandKey>, now: Instant) {
+    pub fn set_hub(&mut self, hub: HubId, keys: BTreeMap<DemandKey, u32>, now: Instant) {
         self.replace(hub, Some(keys), now);
     }
 
@@ -58,6 +58,14 @@ impl DemandBook {
     }
 
     pub fn desired(&self) -> BTreeSet<DemandKey> {
-        self.always.iter().chain(self.hubs.values().flatten()).chain(self.lingering.keys()).cloned().collect()
+        self.always.iter().chain(self.hubs.values().flat_map(BTreeMap::keys)).chain(self.lingering.keys()).cloned().collect()
+    }
+
+    pub fn viewers(&self) -> BTreeMap<DemandKey, u32> {
+        let mut total = BTreeMap::new();
+        for (key, viewers) in self.hubs.values().flatten() {
+            *total.entry(key.clone()).or_insert(0u32) += viewers;
+        }
+        total
     }
 }

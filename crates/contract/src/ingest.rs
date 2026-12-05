@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::SymbolCode;
 use crate::feed::{
@@ -28,11 +29,41 @@ impl DemandKey {
 #[serde(transparent)]
 pub struct HubId(pub u32);
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct DemandEntry {
+    pub symbol: SymbolCode,
+    pub channel: FeedChannel,
+    pub venue: FeedVenue,
+    pub viewers: u32,
+}
+
+impl DemandEntry {
+    pub fn new(key: DemandKey, viewers: u32) -> DemandEntry {
+        DemandEntry { symbol: key.symbol, channel: key.channel, venue: key.venue, viewers }
+    }
+
+    pub fn key(&self) -> DemandKey {
+        DemandKey { symbol: self.symbol.clone(), channel: self.channel, venue: self.venue }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HubDemand {
     pub hub: HubId,
-    pub keys: Vec<DemandKey>,
+    pub entries: Vec<DemandEntry>,
+}
+
+impl HubDemand {
+    pub fn weighted(hub: HubId, viewers: impl IntoIterator<Item = (DemandKey, u32)>) -> HubDemand {
+        HubDemand { hub, entries: viewers.into_iter().map(|(key, viewers)| DemandEntry::new(key, viewers)).collect() }
+    }
+
+    pub fn unweighted(hub: HubId, keys: impl IntoIterator<Item = DemandKey>) -> HubDemand {
+        HubDemand::weighted(hub, keys.into_iter().map(|key| (key, 1)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

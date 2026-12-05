@@ -47,6 +47,8 @@ struct KeySlot {
     held: BTreeSet<DemandKey>,
     kinds: BTreeMap<Symbol, BTreeMap<StreamKind, usize>>,
     seats: usize,
+    canary: Option<DemandKey>,
+    canary_seats: usize,
 }
 
 impl std::fmt::Debug for KeySlot {
@@ -57,7 +59,7 @@ impl std::fmt::Debug for KeySlot {
 
 impl KeySlot {
     fn new(spec: KeySpec) -> KeySlot {
-        KeySlot { rules: seat_rules(spec.broker), spec, usable: true, broker_down: false, held: BTreeSet::new(), kinds: BTreeMap::new(), seats: 0 }
+        KeySlot { rules: seat_rules(spec.broker), spec, usable: true, broker_down: false, held: BTreeSet::new(), kinds: BTreeMap::new(), seats: 0, canary: None, canary_seats: 0 }
     }
 
     fn open(&self) -> bool {
@@ -71,7 +73,16 @@ impl KeySlot {
     }
 
     fn spare_seats(&self) -> usize {
-        self.spec.capacity.saturating_sub(self.held.len()).min(self.rules.limit().saturating_sub(self.seats))
+        self.spec.capacity.saturating_sub(self.held.len()).min(self.rules.limit().saturating_sub(self.seats + self.canary_seats))
+    }
+
+    fn session_set(&self) -> BTreeSet<DemandKey> {
+        self.held.iter().chain(&self.canary).cloned().collect()
+    }
+
+    fn reserve_canary(&mut self, key: DemandKey) {
+        self.canary_seats = feed_of(&key).map_or(0, |(symbol, kind)| self.rules.seats(&DesiredFeeds::from([(symbol, BTreeSet::from([kind]))])));
+        self.canary = Some(key);
     }
 
     fn admits(&self, key: &DemandKey) -> bool {
@@ -82,7 +93,7 @@ impl KeySlot {
             return false;
         }
         match feed_of(key) {
-            Some((symbol, kind)) => self.seats - self.symbol_seats(symbol, None) + self.symbol_seats(symbol, Some(kind)) <= self.rules.limit(),
+            Some((symbol, kind)) => self.seats - self.symbol_seats(symbol, None) + self.symbol_seats(symbol, Some(kind)) <= self.rules.limit().saturating_sub(self.canary_seats),
             None => true,
         }
     }
@@ -187,6 +198,24 @@ impl KeyPool {
         self.index_of(name).map(|index| self.slots[index].held.clone()).unwrap_or_default()
     }
 
+    pub fn role_of(&self, name: &KeyName) -> Option<KeyRole> {
+        self.index_of(name).map(|index| self.slots[index].spec.role)
+    }
+
+    pub fn broker_of(&self, name: &KeyName) -> Option<Broker> {
+        self.index_of(name).map(|index| self.slots[index].spec.broker)
+    }
+
+    pub fn is_canary(&self, name: &KeyName, key: &DemandKey) -> bool {
+        self.index_of(name).is_some_and(|index| self.slots[index].canary.as_ref() == Some(key))
+    }
+
+    pub fn set_canary(&mut self, name: &KeyName, key: DemandKey) -> Plan {
+        let Some(index) = self.index_of(name) else { return Plan::default() };
+        self.slots[index].reserve_canary(key);
+        self.plan_for(BTreeSet::from([index]), BTreeSet::new())
+    }
+
     pub fn seats_used(&self, name: &KeyName) -> usize {
         self.index_of(name).map_or(0, |index| self.slots[index].seats)
     }
@@ -267,7 +296,7 @@ impl KeyPool {
     }
 
     fn plan_for(&self, touched: BTreeSet<usize>, interrupted: BTreeSet<DemandKey>) -> Plan {
-        let sessions = touched.into_iter().map(|index| (self.slots[index].spec.name.clone(), self.slots[index].held.clone())).collect();
+        let sessions = touched.into_iter().map(|index| (self.slots[index].spec.name.clone(), self.slots[index].session_set())).collect();
         Plan { sessions, interrupted, handovers: Vec::new() }
     }
 
@@ -332,7 +361,7 @@ impl KeyPool {
             return Plan::default();
         }
         self.slots[index].usable = true;
-        let mut touched = BTreeSet::new();
+        let mut touched = BTreeSet::from([index]);
         let stranded = std::mem::take(&mut self.stranded);
         self.place_all(stranded, KeyRole::Live, None, serves, &mut touched);
         self.plan_for(touched, BTreeSet::new())
@@ -539,6 +568,39 @@ mod tests {
         KeyPool::new(vec![spec("a", KeyRole::Live, live_capacity), spec("s", KeyRole::Spare, 1), standby("k", standby_capacity)])
     }
 
+    fn canary() -> DemandKey {
+        DemandKey { symbol: contract::SymbolCode::parse("IDX:001").unwrap(), channel: FeedChannel::Index, venue: contract::feed::FeedVenue::Combined }
+    }
+
+    #[test]
+    fn the_canary_takes_one_standby_seat_and_stays_out_of_ownership() {
+        let mut pool = with_standby(100, 100);
+        let plan = pool.set_canary(&name("k"), canary());
+        assert_eq!(plan.sessions[&name("k")], BTreeSet::from([canary()]));
+        assert!(pool.is_canary(&name("k"), &canary()));
+        assert!(!pool.is_canary(&name("a"), &canary()));
+        assert_eq!(pool.owner_of(&canary()), None);
+        let codes: Vec<String> = (1..=60).map(|n| format!("{n:06}")).collect();
+        let refs: Vec<&str> = codes.iter().map(String::as_str).collect();
+        pool.apply_desired(&set(&refs), &any);
+        pool.broker_down(Broker::Kiwoom, &any);
+        assert_eq!(pool.held_by(&name("k")).len(), 39);
+        assert_eq!(pool.stranded().len(), 21);
+    }
+
+    #[test]
+    fn the_canary_survives_a_failed_key_and_is_sent_again_on_recovery() {
+        let mut pool = with_standby(100, 100);
+        pool.set_canary(&name("k"), canary());
+        pool.apply_desired(&set(&["000001"]), &any);
+        pool.broker_down(Broker::Kiwoom, &any);
+        let failed = pool.key_failed(&name("k"), &any);
+        assert_eq!(failed.sessions[&name("k")], BTreeSet::from([canary()]));
+        assert!(pool.held_by(&name("k")).is_empty());
+        let recovered = pool.key_recovered(&name("k"), &any);
+        assert!(recovered.sessions[&name("k")].contains(&canary()));
+    }
+
     #[test]
     fn standby_stays_empty_while_every_broker_is_up() {
         let mut pool = with_standby(2, 10);
@@ -583,7 +645,8 @@ mod tests {
         pool.apply_desired(&set(&["000001"]), &any);
         pool.key_failed(&name("a"), &any);
         pool.broker_down(Broker::Kiwoom, &any);
-        assert_eq!(pool.key_recovered(&name("a"), &any), Plan::default());
+        let plan = pool.key_recovered(&name("a"), &any);
+        assert_eq!(plan, Plan { sessions: BTreeMap::from([(name("a"), BTreeSet::new())]), interrupted: BTreeSet::new(), handovers: Vec::new() });
         assert!(pool.held_by(&name("a")).is_empty());
         assert_eq!(pool.owner_of(&key("000001")), Some(&name("k")));
     }

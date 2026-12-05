@@ -49,6 +49,8 @@
 
 - `TIKK_FEED_KEYS`는 운영자 키 목록 JSON이다(`name`, `broker`, `role`, `capacity` 1~1000, `appKey`, `appSecret`). 키움 키는 `broker`=`kiwoom`, `role`=`live`|`spare`이고 live 키가 하나 이상 있어야 한다. 한투 키는 `broker`=`kis`, `role`=`standby`만 받는다. 같은 앱키가 목록에 두 번 나오면 시작하지 않는다(앱키마다 실시간 세션은 하나다). 이 키들은 vally-server·수집기·tikk-api의 한투 키와 모두 달라야 하고, 오류 문구에는 키 이름만 나온다.
 - `TIKK_FEED_KIS_TOKEN_DIR`는 한투 접근토큰 파일을 두는 절대 경로다. 한투 키가 하나라도 있으면 필요하다. 키마다 `kis-token.<앱키 해시 앞 16자>.json`(0600)을 만들고 같은 앱키의 토큰이 남아 있으면 그대로 쓴다. 토큰 발급마다 알림톡이 가므로 재시작해도 남는 경로여야 한다. 시세 노드 유닛은 `DynamicUser`와 `ProtectSystem=strict`라서 이 경로를 쓸 수 있게 `StateDirectory=tikk-feed/%i`가 필요하다.
+- `TIKK_FEED_SECONDARY_NOTICE`는 `1`이면 보조 원천이 키를 가진 동안 구독자에게 `secondary` 원천 상태를 보낸다(기본 `0`). 웹이 `secondary`를 받는 배포가 끝난 뒤에 켠다. 옛 웹은 모르는 상태 값을 끊김으로 그린다.
+- 시세 노드는 거래일 07:50~20:00에만 한투 대기 세션을 열고 증권사 상태를 판정한다. 대기 키의 연결 상태와 분 단위 수요 최대치는 `GET /internal/v1/health`의 `sources`에서 본다.
 - `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
 - `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
 - 키움 키마다 `KiwoomStream`(시세 전용 경로) 하나를, 한투 대기 키마다 `KisMarketStream` 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다. 대기 키는 평소 접속만 유지하고 등록은 0개이며, 키움이 증권사 단위로 막힐 때만 수요를 받는다([`feed-hub.md`](feed-hub.md)의 수집 키 풀).

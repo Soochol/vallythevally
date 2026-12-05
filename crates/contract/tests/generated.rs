@@ -9,6 +9,7 @@ use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
+use contract::ingest::DemandEntry;
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
@@ -74,6 +75,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<FeedClientMessage>(),
         generated::<FeedRejectReason>(),
         generated::<SourceState>(),
+        generated::<DemandEntry>(),
         generated::<FeedCloseReason>(),
         generated::<FeedServerMessage>(),
         generated::<CellId>(),

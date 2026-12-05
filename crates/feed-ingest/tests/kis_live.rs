@@ -277,6 +277,7 @@ async fn the_factory_serves_only_the_keys_it_holds_and_only_what_kis_can_supply(
     let trades = demand("005930", FeedChannel::Trades, FeedVenue::Combined);
     assert!(factories.serves(&standby(), &trades));
     assert!(factories.serves(&standby(), &demand("005930", FeedChannel::Book, FeedVenue::Krx)));
+    assert!(factories.serves(&standby(), &demand("IDX:001", FeedChannel::Index, FeedVenue::Combined)));
     assert!(!factories.serves(&standby(), &demand("005930", FeedChannel::Program, FeedVenue::Combined)));
     assert!(!factories.serves(&standby(), &DemandKey::vi()));
     let stranger = KeySpec { name: KeyName("kis-2".into()), ..standby() };

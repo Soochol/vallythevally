@@ -3,16 +3,24 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use contract::Broker;
-use contract::ingest::HubDemand;
+use contract::SymbolCode;
+use contract::feed::{FeedChannel, FeedVenue};
+use contract::ingest::{DemandKey, HubDemand};
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
 use feed_hub::{HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::expected::NxtListing;
 use feed_ingest::kis_live::KisFactory;
 use feed_ingest::live::{Factories, KiwoomFactory};
+use feed_ingest::health_wire::{self, WireConfig, in_session_hours, trading_days};
 use feed_ingest::{IngestCommand, IngestConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_whale_producer};
 use tokio::sync::mpsc;
 
 const CHANNEL: usize = 4096;
+const SIGNAL_BUFFER: usize = 1024;
+
+fn canary_key() -> DemandKey {
+    DemandKey { symbol: SymbolCode::parse("IDX:001").expect("IDX:001은 유효한 기호다"), channel: FeedChannel::Index, venue: FeedVenue::Combined }
+}
 
 async fn run() -> Result<(), String> {
     let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
@@ -44,8 +52,20 @@ async fn run() -> Result<(), String> {
     let _whale_producer = settings
         .shared_dir
         .clone()
-        .map(|dir| spawn_whale_producer(dir, clock, ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
-    let (commands, _ingest) = feed_ingest::spawn(IngestConfig::default(), specs, factory, ingest_events);
+        .map(|dir| spawn_whale_producer(dir, clock.clone(), ingest_events.clone(), WHALE_POLL_INTERVAL, WHALE_LINK_STALE_TIMEOUT));
+    let day = trading_days(settings.shared_dir.clone());
+    let (signals_tx, signals_rx) = mpsc::channel(SIGNAL_BUFFER);
+    let (outcomes_tx, outcomes_rx) = mpsc::channel(SIGNAL_BUFFER);
+    let ingest_config = IngestConfig {
+        handover_outcomes: Some(outcomes_tx),
+        signals: Some(signals_tx),
+        secondary_notice: settings.secondary_notice,
+        canary: Some(canary_key()),
+        standby_open: in_session_hours(clock.now(), &*day),
+        ..IngestConfig::default()
+    };
+    let (commands, _ingest) = feed_ingest::spawn(ingest_config, specs, factory, ingest_events);
+    let (wire_report, _wire) = health_wire::spawn(WireConfig::new(clock.clone(), day), signals_rx, outcomes_rx, commands.clone());
     let hub_config = HubConfig { whales_enabled: settings.shared_dir.is_some(), ..HubConfig::default() };
     let (hub, _hub_task) = spawn_hub(settings.hub, hub_config, ingest_rx, demand_tx);
     let hub_id = settings.hub;
@@ -61,7 +81,13 @@ async fn run() -> Result<(), String> {
     tracing::info!(bind = %settings.bind, hub = settings.hub.0, keys = settings.keys.len(), max_connections_per_account = settings.max_connections_per_account, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
     let hub_number = settings.hub.0;
     let keys = settings.keys.len();
-    let health = axum::Router::new().route("/internal/v1/health", axum::routing::get(move || async move { axum::Json(serde_json::json!({ "hub": hub_number, "keys": keys })) }));
+    let health = axum::Router::new().route(
+        "/internal/v1/health",
+        axum::routing::get(move || {
+            let report = wire_report.borrow().clone();
+            async move { axum::Json(serde_json::json!({ "hub": hub_number, "keys": keys, "sources": report })) }
+        }),
+    );
     axum::serve(listener, router(hub, settings.ticket_key, SystemNow, settings.max_connections_per_account).merge(health)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
 }
 

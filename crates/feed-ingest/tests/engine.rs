@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use contract::{Broker, SymbolCode};
 use contract::feed::{FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide, PrintVenue};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use feed_ingest::{BlockReason, HandoverOutcome, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
+use feed_ingest::{BlockReason, DemandSample, HandoverOutcome, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, LaneState, SessionEvent, SessionFactory, SessionSignal, spawn};
 use server::market_source::health::HealthPhase;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, sleep};
@@ -13,6 +13,7 @@ use tokio::time::{Duration, sleep};
 struct Log {
     desired: BTreeMap<KeyName, Vec<BTreeSet<DemandKey>>>,
     events: BTreeMap<KeyName, mpsc::Sender<(KeyName, SessionEvent)>>,
+    opened: BTreeMap<KeyName, usize>,
 }
 
 #[derive(Clone, Default)]
@@ -31,7 +32,10 @@ impl KeySession for SyntheticSession {
 
 impl SessionFactory for Synthetic {
     fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession> {
-        self.0.lock().unwrap().events.insert(key.name.clone(), events);
+        let mut log = self.0.lock().unwrap();
+        log.events.insert(key.name.clone(), events);
+        *log.opened.entry(key.name.clone()).or_default() += 1;
+        drop(log);
         Box::new(SyntheticSession { name: key.name.clone(), log: self.0.clone() })
     }
 
@@ -43,6 +47,10 @@ impl SessionFactory for Synthetic {
 impl Synthetic {
     fn current(&self, name: &str) -> BTreeSet<DemandKey> {
         self.0.lock().unwrap().desired.get(&KeyName(name.into())).and_then(|history| history.last().cloned()).unwrap_or_default()
+    }
+
+    fn opened(&self, name: &str) -> usize {
+        self.0.lock().unwrap().opened.get(&KeyName(name.into())).copied().unwrap_or(0)
     }
 
     fn holder(&self, key: &DemandKey) -> Option<String> {
@@ -98,7 +106,7 @@ impl Running {
     }
 
     async fn demand(&self, hub: u32, keys: &[DemandKey]) {
-        self.commands.send(IngestCommand::Demand(HubDemand { hub: HubId(hub), keys: keys.to_vec() })).await.unwrap();
+        self.commands.send(IngestCommand::Demand(HubDemand::unweighted(HubId(hub), keys.to_vec()))).await.unwrap();
         settle().await;
     }
 
@@ -403,4 +411,133 @@ async fn standby_seats_cap_what_a_broker_outage_can_carry_and_the_rest_waits_for
     running.health(HealthPhase::Recovering).await;
     assert_eq!(primary_holds(&running).len(), 50);
     assert_eq!(running.synthetic.current("kis-1").len(), 40);
+}
+
+fn canary() -> DemandKey {
+    key("IDX:001", FeedChannel::Index)
+}
+
+fn signalling(config: IngestConfig) -> (IngestConfig, mpsc::Receiver<SessionSignal>) {
+    let (signals, receiver) = mpsc::channel(64);
+    (IngestConfig { signals: Some(signals), ..config }, receiver)
+}
+
+fn drained<T>(receiver: &mut mpsc::Receiver<T>) -> Vec<T> {
+    std::iter::from_fn(|| receiver.try_recv().ok()).collect()
+}
+
+fn data_of(code: &str, price: u32) -> MarketData {
+    MarketData::Trades { symbol: SymbolCode::parse(code).unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }] }
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_the_notice_on_a_standby_owner_announces_secondary_once_and_the_failback_restores() {
+    let (config, _outcomes) = watching_handovers();
+    let mut running = Running::start(IngestConfig { secondary_notice: true, ..config }, failover_keys()).await;
+    running.demand(1, &[trades("000001"), trades("000002")]).await;
+    running.health(HealthPhase::Outage).await;
+    running.drain();
+    running.synthetic.emit("kis-1", SessionEvent::Data(data_of("000001", 100))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000001"), state: SourceState::Secondary }, IngestEvent::Data { data: data_of("000001", 100) }]);
+    running.synthetic.emit("kis-1", SessionEvent::Data(data_of("000001", 101))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Data { data: data_of("000001", 101) }], "이미 알린 키는 다시 알리지 않는다");
+
+    running.health(HealthPhase::Recovering).await;
+    let holder = primary_holder(&running, &trades("000001"));
+    running.synthetic.emit(&holder, SessionEvent::Data(data_of("000001", 102))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000001"), state: SourceState::Restored }, IngestEvent::Data { data: data_of("000001", 102) }]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_the_notice_off_a_standby_owner_never_says_secondary() {
+    let mut running = Running::start(empty_config(), failover_keys()).await;
+    running.demand(1, &[trades("000001")]).await;
+    running.health(HealthPhase::Outage).await;
+    running.drain();
+    running.synthetic.emit("kis-1", SessionEvent::Data(data_of("000001", 100))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000001"), state: SourceState::Restored }, IngestEvent::Data { data: data_of("000001", 100) }]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_canary_holds_one_standby_seat_and_its_data_is_reported_but_never_forwarded() {
+    let (config, mut signals) = signalling(IngestConfig { canary: Some(canary()), ..empty_config() });
+    let mut running = Running::start(config, failover_keys()).await;
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([canary()]));
+    drained(&mut signals);
+    let index = MarketData::Index { symbol: SymbolCode::parse("IDX:001").unwrap(), state: contract::feed::IndexState { at_ms: 1, level_centi: 265_012, change_centi: None, cumulative_volume: 0 } };
+    running.synthetic.emit("kis-1", SessionEvent::Data(index.clone())).await;
+    running.synthetic.emit("kis-1", SessionEvent::Data(index.clone())).await;
+    assert_eq!(drained(&mut signals), vec![SessionSignal::CanarySeen], "5초 안에는 한 번만 알린다");
+    assert_eq!(running.drain(), vec![]);
+    sleep(Duration::from_secs(6)).await;
+    running.synthetic.emit("kis-1", SessionEvent::Data(index)).await;
+    assert_eq!(drained(&mut signals), vec![SessionSignal::CanarySeen]);
+
+    running.demand(1, &[trades("000001")]).await;
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([canary(), trades("000001")]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn session_events_become_lane_signals_and_demand_changes_become_samples() {
+    let (config, mut signals) = signalling(empty_config());
+    let running = Running::start(config, failover_keys()).await;
+    drained(&mut signals);
+    running.synthetic.emit("live-1", SessionEvent::Live).await;
+    running.synthetic.emit("live-1", SessionEvent::Blocked(BlockReason::Disconnected)).await;
+    running.synthetic.emit("live-2", SessionEvent::Blocked(BlockReason::KeyInUse)).await;
+    running.synthetic.emit("kis-1", SessionEvent::Live).await;
+    let lane = |broker, name: &str, standby, state| SessionSignal::Lane { broker, key: KeyName(name.into()), standby, state };
+    assert_eq!(
+        drained(&mut signals),
+        vec![
+            lane(Broker::Kiwoom, "live-1", false, LaneState::Up),
+            lane(Broker::Kiwoom, "live-1", false, LaneState::Down),
+            lane(Broker::Kiwoom, "live-2", false, LaneState::Faulted),
+            lane(Broker::Kis, "kis-1", true, LaneState::Up),
+        ]
+    );
+    running.demand(1, &[trades("000001"), key("000001", FeedChannel::Book), trades("000002")]).await;
+    assert_eq!(drained(&mut signals), vec![SessionSignal::Demand(DemandSample { keys: 3, symbols: 2, kis_seats: 3 })]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_keys_follow_the_session_hours_and_a_closed_standby_takes_no_demand() {
+    let mut running = Running::start(IngestConfig { standby_open: false, ..empty_config() }, failover_keys()).await;
+    assert_eq!(running.synthetic.opened("kis-1"), 0);
+    assert_eq!(running.synthetic.opened("live-1"), 1);
+    running.demand(1, &[trades("000001")]).await;
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(interrupted_keys(running.drain()), BTreeSet::from([trades("000001")]), "닫힌 대기 키로는 옮기지 않는다");
+
+    running.commands.send(IngestCommand::StandbyHours { open: true }).await.unwrap();
+    settle().await;
+    assert_eq!(running.synthetic.opened("kis-1"), 1);
+    assert!(running.synthetic.current("kis-1").is_empty(), "연결되기 전에는 받지 않는다");
+    running.synthetic.emit("kis-1", SessionEvent::Live).await;
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([trades("000001")]));
+
+    running.commands.send(IngestCommand::StandbyHours { open: false }).await.unwrap();
+    settle().await;
+    running.synthetic.emit("kis-1", SessionEvent::Blocked(BlockReason::Disconnected)).await;
+    assert!(running.synthetic.current("kis-1").is_empty());
+    assert_eq!(running.drain(), vec![], "자료를 받은 적 없는 키는 이미 끊김으로 알렸다");
+    running.commands.send(IngestCommand::StandbyHours { open: true }).await.unwrap();
+    settle().await;
+    assert_eq!(running.synthetic.opened("kis-1"), 2, "열릴 때마다 세션을 새로 연다");
+    running.synthetic.emit("kis-1", SessionEvent::Live).await;
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([trades("000001")]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn viewers_from_every_hub_add_up_to_pick_who_gets_the_scarce_standby_seat() {
+    let keys = vec![spec("live-1", KeyRole::Live, 100), standby("kis-1", 1)];
+    let mut running = Running::start(empty_config(), keys).await;
+    let (a, b) = (trades("000001"), trades("000002"));
+    running.commands.send(IngestCommand::Demand(HubDemand::weighted(HubId(1), [(a.clone(), 1), (b.clone(), 5)]))).await.unwrap();
+    running.commands.send(IngestCommand::Demand(HubDemand::weighted(HubId(2), [(a.clone(), 5)]))).await.unwrap();
+    settle().await;
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([a.clone()]));
+    assert_eq!(interrupted_keys(running.drain()), BTreeSet::from([a, b]));
 }

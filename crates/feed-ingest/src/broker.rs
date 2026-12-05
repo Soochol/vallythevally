@@ -41,9 +41,9 @@ pub fn serves(broker: Broker, key: &DemandKey) -> bool {
         return false;
     }
     match key.channel {
-        FeedChannel::Book => true,
+        FeedChannel::Book | FeedChannel::Index => true,
         FeedChannel::Trades | FeedChannel::Bars => key.venue == FeedVenue::Combined || broker == Broker::Kiwoom,
-        FeedChannel::Index | FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
+        FeedChannel::Program | FeedChannel::Brokers | FeedChannel::AfterHours | FeedChannel::Vi => broker == Broker::Kiwoom,
         FeedChannel::Quote | FeedChannel::Whales => false,
     }
 }

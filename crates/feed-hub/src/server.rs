@@ -69,7 +69,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                 _ = tick.tick() => {
                     hub.flush();
                     if let Some(keys) = hub.pending_demand()
-                        && demand.try_send(HubDemand { hub: id, keys: keys.iter().cloned().collect() }).is_ok()
+                        && demand.try_send(HubDemand::weighted(id, keys.iter().map(|(key, viewers)| (key.clone(), *viewers)))).is_ok()
                     {
                         hub.demand_delivered(keys);
                     }

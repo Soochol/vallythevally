@@ -650,6 +650,7 @@ pub enum FeedRejectReason {
 pub enum SourceState {
     Interrupted,
     Restored,
+    Secondary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

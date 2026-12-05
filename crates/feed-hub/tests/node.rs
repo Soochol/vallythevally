@@ -49,6 +49,20 @@ fn a_node_reads_its_hub_ticket_key_and_kiwoom_key_pool() {
 }
 
 #[test]
+fn the_secondary_notice_is_off_unless_the_switch_is_one() {
+    let base = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+    assert!(!NodeSettings::from_values(&base).unwrap().secondary_notice);
+    for (text, expected) in [("0", false), ("1", true)] {
+        let mut custom = base.clone();
+        custom.insert("TIKK_FEED_SECONDARY_NOTICE".to_owned(), text.to_owned());
+        assert_eq!(NodeSettings::from_values(&custom).unwrap().secondary_notice, expected);
+    }
+    let mut bad = base;
+    bad.insert("TIKK_FEED_SECONDARY_NOTICE".to_owned(), "yes".to_owned());
+    assert!(error(&bad).contains("TIKK_FEED_SECONDARY_NOTICE"));
+}
+
+#[test]
 fn relative_shared_dir_is_refused() {
     let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
     custom.insert("TIKK_FEED_SHARED_DIR".to_owned(), "relative/shared".to_owned());

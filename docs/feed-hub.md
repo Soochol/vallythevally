@@ -83,9 +83,15 @@
   - `Recovering`: 증권사 키를 다시 열고 `standby`가 가진 키마다 주 키에 먼저 등록한다. 주인은 그대로 `standby`다.
   - 주 키의 첫 자료가 오는 순간 주인을 바꾸고 그 자료부터 내보낸 뒤 `standby` 등록을 해지한다(먼저 잇고 나중에 끊기). 이때 `Restored`를 낸다.
   - 첫 자료가 `IngestConfig::handover_timeout`(기본 10초) 안에 오지 않으면 남은 넘김을 모두 취소하고 `standby`에 머문다.
-  - 모든 넘김이 끝나거나(`Completed`) 시간이 지나면(`TimedOut`) `IngestConfig::handover_outcomes`로 알린다. 이 값을 받아 상태 기계에 `Handover` 신호를 넣는 배선은 건강 판정 PR이 맡는다.
+  - 모든 넘김이 끝나거나(`Completed`) 시간이 지나면(`TimedOut`) `IngestConfig::handover_outcomes`로 알린다. `health_wire`가 이 값을 상태 기계의 `Handover` 신호로 넣는다.
 - **한투 세션**: `kis_live::KisFactory`가 한투 키마다 `KisMarketStream`과 기존 정규화기(`Normalizer`)를 묶어 세션을 연다. 세션은 열 때부터 접속을 유지하고 수요가 없으면 등록하지 않는다(warm). 접속키·토큰은 키를 가진 이 프로세스가 `TIKK_FEED_KIS_TOKEN_DIR`의 파일로 관리한다. 한 앱키로 이미 실시간을 쓰고 있다는 응답(`OPSP8996`)을 받으면 그 세션은 `BlockReason::KeyInUse`로 막히고 다시 잇지 않는다. 한투 세션은 등록을 41번째 전에 막는다. `live::Factories`가 키의 증권사로 공장을 고른다.
 - **판정과 체류**: 장애를 선언하고 해제하는 시점, 최소 체류, 시간당 전환 상한은 `server::market_source::health`의 `STREAM_POLICY`가 정한다. 키 풀은 받은 상태를 따를 뿐 시간을 세지 않는다.
+- **신호 배선**(`crates/feed-ingest/src/health_wire.rs`): 엔진이 세션 이벤트를 `SessionSignal::Lane`(연결됨·끊김·키 문제)으로 내보내면 `health_wire`가 증권사마다 `BrokerHealth`(`STREAM_POLICY`)에 먹이고, 상태가 바뀔 때마다 `IngestCommand::Health`를 엔진에 돌려준다. 키 하나가 20초 넘게 끊겨 있거나 키 둘이 함께 끊기면 `Outage`다. 키움 핸드셰이크 거절 신호(`StreamEvent`)는 아직 없어 20초 규칙으로만 판정한다. 키 문제(`KeyInUse`·`AuthBlocked`)는 증권사 장애로 세지 않는다. `Probing` 중에는 연결된 키를 매초 정상으로 다시 알려 120초 안정을 센다.
+- **장 시간**: 거래일 07:50~20:00에만 판정하고 한투 대기 세션을 연다. 밖에서는 대기 세션을 닫고(`IngestCommand::StandbyHours`) 끊김을 판정하지 않는다. 열릴 때 아직 끊긴 키는 다시 알린다. 거래일은 `TIKK_FEED_SHARED_DIR`의 달력 파일로 가르고, 없으면 평일로 본다.
+- **카나리**: 대기 키 하나가 평소에도 지수(`IDX:001`) 한 자리를 구독한다. 이 자료는 내보내지 않고 5초 간격으로 "봤다"만 알린다. 장 시간 중 60초 동안 안 보이면 한투가 대기 불능(`CanarySilent`)이고, 그동안 키움이 장애여도 한투로 옮기지 않는다. 카나리 자리는 대기 키의 자리 한도에서 먼저 빠진다.
+- **보조 원천 알림**: 한투가 키를 가진 동안 그 키의 첫 자료에서 `SourceState::Secondary`를 한 번 낸다. 복귀하면 `Restored`다. `TIKK_FEED_SECONDARY_NOTICE=1`일 때만 낸다(기본 끔). 끄면 옛 웹과 같게 `Interrupted`→`Restored`만 나간다. 허브는 `Secondary`인 스트림을 기억해 다시 구독한 연결에 `Subscribed` 바로 뒤에 같은 알림을 다시 보낸다. 구독자가 없어져 스트림이 지워지면 함께 잊는다.
+- **수요 가중치**: 허브가 `HubDemand.entries`에 키마다 구독 연결 수(`viewers`)를 싣는다. 엔진은 허브마다 값을 더해 키 풀의 시청자 순위에 쓴다.
+- **분 계수와 헬스**: 엔진이 수요가 바뀔 때마다 키 수·종목 수·한투 자리 수를 알리고, `health_wire`가 분마다 최대값을 60분 보관한다. `GET /internal/v1/health`의 `sources`에 증권사별 상태(`brokers`), 대기 세션 열림(`standbyOpen`), 카나리 무소식 초(`canaryQuietSecs`), 분 계수(`demand`)가 나온다. 대기 키 수는 이 최대 자리 수를 보고 정한다.
 - **한계**: 두 원천은 체결 ID가 없고 시각이 초 단위라 원천 사이에 중복을 지우지 않는다. 키마다 주인이 하나이므로 겹쳐 내보내지 않지만, 넘기는 그 초에 체결 1~2건이 빠지거나 겹칠 수 있다.
 
 ## 측정(2026-12-01, 개발 PC, release, 코어 하나, 다른 작업이 함께 도는 상태)
