@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::auth::{KiwoomAuth, PendingClearCredentials, PreparedRebind};
-use super::key_file::{FileBases, KEY_LIMIT, derived_paths, KeyFile, KeyId, KeyList, KeyOrigin, KeyPaths, StartupKey, StoredKey, checked_alias, kis_token_path, market_lane_key, paths_for_key, registered_ip_file};
+use super::auth::{Halt, KiwoomAuth, PendingClearCredentials, PreparedRebind};
+use super::key_file::{FileBases, KEY_LIMIT, derived_paths, KeyFile, KeyId, KeyList, KeyOrigin, KeyPaths, StartupKey, StoredKey, checked_alias, kiwoom_lane_key, kis_token_path, paths_for_key, registered_ip_file};
 use crate::kis::auth::KisAuth;
 use crate::kis::link::{KisLane, KisLink};
 use crate::kis::rest::KisRest;
@@ -114,8 +114,20 @@ impl KisFactory {
 pub struct KeySetup {
     pub store: KeyFile,
     pub keys: Vec<StartupKey>,
-    pub market: Option<KeyId>,
     pub factory: LaneFactory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyBlock {
+    TokenRejected,
+    IpNotRegistered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyUnusable {
+    Disabled,
+    Blocked(KeyBlock),
+    IpHalt,
 }
 
 #[derive(Debug)]
@@ -182,11 +194,29 @@ struct Entry {
     lane: EntryLane,
     registered_ip: Option<RegisteredIp>,
     account: KisAccountSettings,
+    disabled: bool,
 }
 
 impl Entry {
     fn stored(&self) -> StoredKey {
-        StoredKey { id: self.id.clone(), alias: self.alias.clone(), broker: self.broker, credentials: self.credentials.clone(), account: self.account.clone() }
+        StoredKey { id: self.id.clone(), alias: self.alias.clone(), broker: self.broker, credentials: self.credentials.clone(), account: self.account.clone(), disabled: self.disabled }
+    }
+
+    fn halt(&self) -> Option<Halt> {
+        self.kiwoom_lane().and_then(|lane| lane.rest.auth().halted())
+    }
+
+    fn block(&self) -> Option<KeyBlock> {
+        let halt = self.halt()?;
+        if halt.is_8050() {
+            Some(KeyBlock::IpNotRegistered)
+        } else {
+            halt.is_token_rejected().then_some(KeyBlock::TokenRejected)
+        }
+    }
+
+    fn usable(&self) -> bool {
+        !self.disabled && self.halt().is_none()
     }
 
     fn kiwoom_lane(&self) -> Option<&Lane> {
@@ -202,11 +232,35 @@ struct Inner {
     market: Option<KeyId>,
     market_lane_holder: Option<KeyId>,
     idle_registered_ip: Option<RegisteredIp>,
+    ip_halt: Option<i64>,
+    ip_spread: Vec<KeyId>,
+}
+
+struct Desired {
+    market: Option<KeyId>,
+    holder: Option<usize>,
 }
 
 impl Inner {
     fn file_list(&self) -> KeyList {
-        KeyList { keys: self.entries.iter().filter(|entry| entry.origin == KeyOrigin::File).map(Entry::stored).collect(), market: self.market.clone() }
+        KeyList {
+            keys: self.entries.iter().filter(|entry| entry.origin == KeyOrigin::File).map(Entry::stored).collect(),
+            disabled_env: self.entries.iter().filter(|entry| entry.origin == KeyOrigin::Env && entry.disabled).map(|entry| entry.id.clone()).collect(),
+        }
+    }
+
+    fn desired(&self, removing: Option<&KeyId>) -> Desired {
+        let alive = |entry: &Entry| Some(&entry.id) != removing;
+        let usable_kiwoom = self.entries.iter().position(|entry| alive(entry) && entry.broker == Broker::Kiwoom && entry.usable());
+        let current_holder = self.market_lane_holder.as_ref().and_then(|holder| self.entries.iter().position(|entry| entry.id == *holder)).filter(|&at| alive(&self.entries[at]) && !self.entries[at].disabled);
+        let enabled_kiwoom = || self.entries.iter().position(|entry| alive(entry) && entry.broker == Broker::Kiwoom && !entry.disabled);
+        let holder = usable_kiwoom.or(current_holder).or_else(enabled_kiwoom);
+        let usable_kis = || self.entries.iter().find(|entry| alive(entry) && entry.broker == Broker::Kis && entry.usable());
+        let market = usable_kiwoom
+            .map(|at| self.entries[at].id.clone())
+            .or_else(|| usable_kis().map(|entry| entry.id.clone()))
+            .or_else(|| holder.map(|at| self.entries[at].id.clone()));
+        Desired { market, holder }
     }
 
     fn position(&self, id: &KeyId) -> Result<usize, KeyError> {
@@ -229,10 +283,6 @@ impl Inner {
 
     fn count(&self, broker: Broker) -> usize {
         self.entries.iter().filter(|entry| entry.broker == broker).count()
-    }
-
-    fn first_kiwoom(&self, except: Option<&KeyId>) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.broker == Broker::Kiwoom && Some(&entry.id) != except)
     }
 
     fn source_is_kiwoom(&self) -> bool {
@@ -267,6 +317,8 @@ pub struct ListedKey {
     pub origin: KeyOrigin,
     pub broker: Broker,
     pub market: bool,
+    pub disabled: bool,
+    pub block: Option<KeyBlock>,
     pub app_key_tail: Option<String>,
     pub connection: Connection,
     pub account: KisAccountSettings,
@@ -309,12 +361,12 @@ enum PreparedHandover {
     None,
     Swap { from: usize, to: usize, for_from_lane: Box<PreparedRebind>, for_to_lane: Box<PreparedRebind> },
     Take { to: usize, prepared: Box<PreparedRebind> },
-    Clear,
+    Clear { keep_files: bool },
 }
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -322,14 +374,14 @@ impl KeyRing {
     }
 
     pub fn with_kis(setup: KeySetup, kis: Option<KisFactory>, market_lane: Lane) -> KeyRing {
-        let KeySetup { store, keys, market, factory } = setup;
+        let KeySetup { store, keys, factory } = setup;
         let load_ip = |path: &PathBuf| {
             registered_ip_file(path.clone()).load().unwrap_or_else(|e| {
                 tracing::warn!(error = %e, "등록한 IP 기록을 읽지 못했습니다. 없는 것으로 봅니다");
                 None
             })
         };
-        let kiwoom_holder = market_lane_key(&keys, market.as_ref()).map(|key| key.id.clone());
+        let kiwoom_holder = kiwoom_lane_key(&keys).map(|key| key.id.clone());
         let entries: Vec<Entry> = keys
             .into_iter()
             .filter_map(|key| {
@@ -346,13 +398,13 @@ impl KeyRing {
                         (EntryLane::Kis(kis.lane(key.paths.token.clone(), &key.credentials)), None)
                     }
                 };
-                Some(Entry { serial: next_serial(), id: key.id, alias: key.alias, origin: key.origin, broker: key.broker, credentials: key.credentials, paths: key.paths, lane, registered_ip, account: key.account })
+                Some(Entry { serial: next_serial(), id: key.id, alias: key.alias, origin: key.origin, broker: key.broker, credentials: key.credentials, paths: key.paths, lane, registered_ip, account: key.account, disabled: key.disabled })
             })
             .collect();
-        let market = market.filter(|id| entries.iter().any(|entry| entry.id == *id));
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market, market_lane_holder: kiwoom_holder, idle_registered_ip }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
-        ring.apply_market_duty(&ring.lock());
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
+        ring.apply_ip_halt();
+        ring.settle_market_lane(false);
         ring
     }
 
@@ -384,6 +436,9 @@ impl KeyRing {
     }
 
     fn kiwoom_view(inner: &Inner, entry: &Entry) -> Option<KeyView> {
+        if entry.disabled {
+            return None;
+        }
         Some(KeyView {
             serial: entry.serial,
             id: entry.id.clone(),
@@ -409,6 +464,8 @@ impl KeyRing {
             origin: entry.origin,
             broker: entry.broker,
             market: inner.market.as_ref() == Some(&entry.id),
+            disabled: entry.disabled,
+            block: entry.block(),
             app_key_tail: app_key_tail(entry.credentials.app_key.expose()),
             connection,
             account: entry.account.clone(),
@@ -416,8 +473,15 @@ impl KeyRing {
     }
 
     fn kis_view(entry: &Entry) -> Option<KisAccountView> {
+        if entry.disabled {
+            return None;
+        }
         let EntryLane::Kis(lane) = &entry.lane else { return None };
         Some(KisAccountView { serial: entry.serial, id: entry.id.clone(), alias: entry.alias.clone(), origin: entry.origin, lane: lane.clone(), account: entry.account.clone() })
+    }
+
+    pub fn key_ids(&self) -> Vec<KeyId> {
+        self.lock().entries.iter().map(|entry| entry.id.clone()).collect()
     }
 
     pub fn kis_views(&self) -> Vec<KisAccountView> {
@@ -456,7 +520,7 @@ impl KeyRing {
     pub fn connected_lanes(&self) -> ConnectedLanes {
         let inner = self.lock();
         let mut connected = ConnectedLanes { kiwoom: None, kis: None };
-        for entry in &inner.entries {
+        for entry in inner.entries.iter().filter(|entry| !entry.disabled) {
             match &entry.lane {
                 EntryLane::Kiwoom(lane) if connected.kiwoom.is_none() && lane.rest.access() == super::rest::Access::Open => connected.kiwoom = Some(lane.rest.clone()),
                 EntryLane::Kis(lane) if connected.kis.is_none() && lane.link.is_connected() => connected.kis = Some(lane.clone()),
@@ -512,7 +576,7 @@ impl KeyRing {
     pub fn connect_at_start(&self) {
         let (lanes, holder_free): (Vec<EntryLane>, bool) = {
             let inner = self.lock();
-            (inner.entries.iter().map(|entry| entry.lane.clone()).collect(), inner.market_lane_holder.is_none())
+            (inner.entries.iter().filter(|entry| !entry.disabled).map(|entry| entry.lane.clone()).collect(), inner.market_lane_holder.is_none())
         };
         if holder_free {
             self.market_lane.link.connect_at_start();
@@ -522,10 +586,9 @@ impl KeyRing {
         }
     }
 
-    fn persist_list(&self, default_source: Option<&KeyId>, list: &KeyList) -> Result<(), KeyError> {
+    fn persist_list(&self, list: &KeyList) -> Result<(), KeyError> {
         let store = self.store.as_ref().ok_or(KeyError::NoStore)?;
-        let chose_other_source = list.market.is_some() && list.market.as_ref() != default_source;
-        let written = if list.keys.is_empty() && !chose_other_source { store.remove() } else { store.save(list) };
+        let written = if list.is_empty() { store.remove() } else { store.save(list) };
         written.map_err(KeyError::File)
     }
 
@@ -550,7 +613,7 @@ impl KeyRing {
             Broker::Kis => Some(self.kis.as_ref().ok_or(KeyError::NoStore)?),
         };
         let _mutate = self.lock_mutation();
-        let (id, becomes_source, proposed, default_source, kiwoom_plan) = {
+        let (id, proposed, kiwoom_plan) = {
             let inner = self.lock();
             if inner.has_app_key(broker, credentials.app_key.expose(), None) {
                 return Err(KeyError::DuplicateAppKey);
@@ -563,12 +626,7 @@ impl KeyRing {
             }
             let mut proposed = inner.file_list();
             let id = proposed.next_id();
-            let becomes_source = inner.market.is_none();
-            proposed.keys.push(StoredKey { id: id.clone(), alias: alias.clone(), broker, credentials: credentials.clone(), account: account.clone() });
-            if becomes_source {
-                proposed.market = Some(id.clone());
-            }
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
+            proposed.keys.push(StoredKey { id: id.clone(), alias: alias.clone(), broker, credentials: credentials.clone(), account: account.clone(), disabled: false });
             let kiwoom_plan = if broker == Broker::Kiwoom {
                 let listed: Vec<KiwoomCredentials> = inner.entries.iter().filter(|entry| entry.broker == Broker::Kiwoom).map(|entry| entry.credentials.clone()).chain([credentials.clone()]).collect();
                 let base_taken = inner.entries.iter().any(|entry| entry.broker == Broker::Kiwoom && entry.paths.token == factory.bases.token);
@@ -577,14 +635,14 @@ impl KeyRing {
             } else {
                 None
             };
-            (id, becomes_source, proposed, default_source, kiwoom_plan)
+            (id, proposed, kiwoom_plan)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.persist_list(&proposed)?;
         let (entry, prepared_rebind) = match (kis, kiwoom_plan) {
             (Some(kis), _) => {
                 let paths = KeyPaths { token: kis_token_path(&kis.token_base, &credentials), registered_ip: derived_paths(&factory.bases, &credentials).registered_ip };
                 let lane = kis.lane(paths.token.clone(), &credentials);
-                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kis(lane), registered_ip: None, account }, None)
+                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kis(lane), registered_ip: None, account, disabled: false }, None)
             }
             (None, Some((paths, takes_market_lane))) => {
                 let registered_ip = registered_ip_file(paths.registered_ip.clone()).load().ok().flatten();
@@ -594,7 +652,7 @@ impl KeyRing {
                 } else {
                     (factory.account_lane(&paths, &credentials), None)
                 };
-                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kiwoom(lane), registered_ip, account }, prepared_rebind)
+                (Entry { serial: next_serial(), id: id.clone(), alias, origin: KeyOrigin::File, broker, credentials, paths, lane: EntryLane::Kiwoom(lane), registered_ip, account, disabled: false }, prepared_rebind)
             }
             (None, None) => unreachable!("broker가 Kiwoom이면 kiwoom_plan이 항상 Some이다"),
         };
@@ -606,12 +664,10 @@ impl KeyRing {
                 inner.idle_registered_ip = None;
                 self.market_lane.link.apply_rebind(prepared, false);
             }
-            if becomes_source {
-                inner.market = Some(id.clone());
-            }
-            self.apply_market_duty(&inner);
             inner.entries.push(entry);
         }
+        self.apply_ip_halt();
+        self.settle_market_lane(true);
         match &lane_to_connect {
             EntryLane::Kiwoom(lane) => lane.link.connect_in_background(),
             EntryLane::Kis(lane) => lane.link.connect_in_background(),
@@ -627,17 +683,16 @@ impl KeyRing {
     pub fn rename(&self, id: &KeyId, alias: &str) -> Result<(), KeyError> {
         let alias = checked_alias(alias).map_err(KeyError::Alias)?;
         let _mutate = self.lock_mutation();
-        let (at, proposed, default_source) = {
+        let (at, proposed) = {
             let inner = self.lock();
             let at = inner.file_position(id)?;
             let mut proposed = inner.file_list();
             if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
                 key.alias.clone_from(&alias);
             }
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
-            (at, proposed, default_source)
+            (at, proposed)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.persist_list(&proposed)?;
         self.lock().entries[at].alias = alias;
         Ok(())
     }
@@ -666,17 +721,16 @@ impl KeyRing {
 
     pub fn set_kis_account(&self, id: &KeyId, account: KisAccountSettings) -> Result<(), KeyError> {
         let _mutate = self.lock_mutation();
-        let (at, proposed, default_source) = {
+        let (at, proposed) = {
             let inner = self.lock();
             let at = Self::kis_account_problem(&inner, id, &account)?;
             let mut proposed = inner.file_list();
             if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
                 key.account = account.clone();
             }
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
-            (at, proposed, default_source)
+            (at, proposed)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.persist_list(&proposed)?;
         self.lock().entries[at].account = account;
         self.announce_change();
         Ok(())
@@ -689,7 +743,7 @@ impl KeyRing {
     pub fn replace_credentials(&self, id: &KeyId, credentials: KiwoomCredentials) -> Result<(), KeyError> {
         let factory = self.factory.as_ref().ok_or(KeyError::NoStore)?;
         let _mutate = self.lock_mutation();
-        let (at, kis, old_paths, proposed, default_source) = {
+        let (at, kis, old_paths, proposed, disabled) = {
             let inner = self.lock();
             let at = inner.file_position(id)?;
             let broker = inner.entries[at].broker;
@@ -704,10 +758,9 @@ impl KeyRing {
             if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
                 key.credentials = credentials.clone();
             }
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
-            (at, kis, inner.entries[at].paths.clone(), proposed, default_source)
+            (at, kis, inner.entries[at].paths.clone(), proposed, inner.entries[at].disabled)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.persist_list(&proposed)?;
         if let Some(kis) = kis {
             let new_token = kis_token_path(&kis.token_base, &credentials);
             let lane = kis.lane(new_token.clone(), &credentials);
@@ -719,7 +772,9 @@ impl KeyRing {
                 std::mem::replace(&mut entry.lane, EntryLane::Kis(lane.clone()))
             };
             old_lane.disconnect();
-            lane.link.connect_in_background();
+            if !disabled {
+                lane.link.connect_in_background();
+            }
             if old_paths.token != new_token {
                 drop(std::fs::remove_file(old_paths.token));
             }
@@ -752,8 +807,12 @@ impl KeyRing {
         };
         if let Some(lane) = kiwoom_lane {
             lane.link.record_key_in_token_file();
-            lane.link.connect_in_background();
+            if !disabled {
+                lane.link.connect_in_background();
+            }
         }
+        self.apply_ip_halt();
+        self.settle_market_lane(true);
         self.announce_change();
         Ok(())
     }
@@ -787,25 +846,22 @@ impl KeyRing {
 
     pub fn remove(&self, id: &KeyId) -> Result<(), KeyError> {
         let _mutate = self.lock_mutation();
-        let (at, was_lane_holder, next_market, next_holder, handover_plan, proposed, default_source) = {
+        let (at, was_lane_holder, next, handover_plan, proposed) = {
             let inner = self.lock();
             let at = inner.file_position(id)?;
-            let was_market = inner.market.as_ref() == Some(id);
             let was_lane_holder = inner.market_lane_holder.as_ref() == Some(id);
-            let next_market = if was_market { inner.entries.iter().find(|entry| entry.id != *id).map(|entry| entry.id.clone()) } else { inner.market.clone() };
             let mut proposed = inner.file_list();
             proposed.keys.retain(|key| key.id != *id);
-            proposed.market.clone_from(&next_market);
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
-            let next_holder = Self::desired_lane_holder_for(&inner, next_market.as_ref(), Some(id));
-            let handover_plan = self.plan_handover(&inner, next_holder);
-            (at, was_lane_holder, next_market, next_holder, handover_plan, proposed, default_source)
+            let next = inner.desired(Some(id));
+            let handover_plan = self.plan_handover(&inner, next.holder, Some(id));
+            (at, was_lane_holder, next, handover_plan, proposed)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
+        self.persist_list(&proposed)?;
         let prepared = self.prepare_handover(handover_plan);
+        let next_holder_is_none = next.holder.is_none();
         let (moved, removed, pending_clear) = {
             let mut inner = self.lock();
-            inner.market = next_market;
+            inner.market = next.market;
             let (moved, pending_clear) = self.apply_handover(&mut inner, prepared);
             let removed = inner.entries.remove(at);
             self.apply_market_duty(&inner);
@@ -814,12 +870,14 @@ impl KeyRing {
         if let Some(pending) = pending_clear {
             self.market_lane.link.finish_clear_key(pending);
         }
-        if !(was_lane_holder && next_holder.is_none()) {
+        if !(was_lane_holder && next_holder_is_none) {
             removed.lane.disconnect();
         }
         if moved {
             self.market_lane.link.connect_at_start();
         }
+        self.apply_ip_halt();
+        self.settle_market_lane(true);
         self.announce_change();
         Ok(())
     }
@@ -837,56 +895,168 @@ impl KeyRing {
         self.run_mutation(Self::reset_file).await
     }
 
-    pub fn designate_market(&self, id: &KeyId) -> Result<(), KeyError> {
+    pub fn set_disabled(&self, id: &KeyId, disabled: bool) -> Result<(), KeyError> {
         let _mutate = self.lock_mutation();
-        let (to, handover_plan, proposed, default_source) = {
+        let (at, proposed) = {
             let inner = self.lock();
-            let to = inner.position(id)?;
-            if inner.market.as_ref() == Some(id) {
+            let at = inner.position(id)?;
+            if inner.entries[at].disabled == disabled {
                 return Ok(());
             }
             let mut proposed = inner.file_list();
-            proposed.market = Some(id.clone());
-            let default_source = inner.entries.iter().find(|entry| entry.origin == KeyOrigin::Env).map(|entry| entry.id.clone());
-            let next_holder = Self::desired_lane_holder_for(&inner, Some(id), None);
-            let handover_plan = self.plan_handover(&inner, next_holder);
-            (to, handover_plan, proposed, default_source)
+            match inner.entries[at].origin {
+                KeyOrigin::File => {
+                    if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {
+                        key.disabled = disabled;
+                    }
+                }
+                KeyOrigin::Env => {
+                    proposed.disabled_env.retain(|env| env != id);
+                    if disabled {
+                        proposed.disabled_env.push(id.clone());
+                    }
+                }
+            }
+            (at, proposed)
         };
-        self.persist_list(default_source.as_ref(), &proposed)?;
-        let prepared = self.prepare_handover(handover_plan);
-        let (lanes, pending_clear) = {
-            let mut inner = self.lock();
-            inner.market = Some(id.clone());
-            let previous_holder = inner.market_lane_holder.clone();
-            let (moved, pending_clear) = self.apply_handover(&mut inner, prepared);
-            self.apply_market_duty(&inner);
-            let lanes: Vec<EntryLane> = inner.entries.iter().enumerate().filter(|(at, entry)| *at == to || (moved && (Some(&entry.id) == previous_holder.as_ref() || Some(&entry.id) == inner.market_lane_holder.as_ref()))).map(|(_, entry)| entry.lane.clone()).collect();
-            (lanes, pending_clear)
-        };
-        if let Some(pending) = pending_clear {
-            self.market_lane.link.finish_clear_key(pending);
-        }
-        for lane in lanes {
+        self.persist_list(&proposed)?;
+        self.lock().entries[at].disabled = disabled;
+        self.apply_ip_halt();
+        self.settle_market_lane(true);
+        let lane = self.lock().entries[at].lane.clone();
+        if disabled {
+            lane.disconnect();
+        } else {
             lane.connect_at_start();
         }
         self.announce_change();
         Ok(())
     }
 
-    pub async fn designate_market_async(self: &Arc<Self>, id: KeyId) -> Result<(), KeyError> {
-        self.run_mutation(move |ring| ring.designate_market(&id)).await
+    pub async fn set_disabled_async(self: &Arc<Self>, id: KeyId, disabled: bool) -> Result<(), KeyError> {
+        self.run_mutation(move |ring| ring.set_disabled(&id, disabled)).await
     }
 
-    fn desired_lane_holder_for(inner: &Inner, market: Option<&KeyId>, removing: Option<&KeyId>) -> Option<usize> {
-        let source = market.and_then(|market| inner.entries.iter().position(|entry| entry.id == *market));
-        if let Some(at) = source.filter(|&at| inner.entries[at].broker == Broker::Kiwoom && Some(&inner.entries[at].id) != removing) {
-            return Some(at);
+    pub fn reconcile(&self) {
+        let _mutate = self.lock_mutation();
+        self.apply_ip_halt();
+        self.settle_market_lane(true);
+    }
+
+    pub async fn reconcile_async(self: &Arc<Self>) {
+        drop(self.run_mutation(|ring| {
+            ring.reconcile();
+            Ok(())
+        })
+        .await);
+    }
+
+    pub fn ip_halt_since(&self) -> Option<i64> {
+        self.lock().ip_halt
+    }
+
+    pub fn unusable(&self, id: &KeyId) -> Option<KeyUnusable> {
+        let inner = self.lock();
+        let entry = inner.entries.iter().find(|entry| entry.id == *id)?;
+        if entry.disabled {
+            return Some(KeyUnusable::Disabled);
         }
-        let current = inner.market_lane_holder.as_ref().and_then(|holder| inner.entries.iter().position(|entry| entry.id == *holder));
-        current.filter(|&at| Some(&inner.entries[at].id) != removing).or_else(|| inner.first_kiwoom(removing))
+        if entry.broker == Broker::Kiwoom && inner.ip_halt.is_some() {
+            return Some(KeyUnusable::IpHalt);
+        }
+        entry.block().map(KeyUnusable::Blocked)
     }
 
-    fn plan_handover(&self, inner: &Inner, to: Option<usize>) -> HandoverPlan {
+    pub async fn reconnect_all_kiwoom(self: &Arc<Self>, acknowledged: bool) {
+        let lanes: Vec<Lane> = self.lock().entries.iter().filter(|entry| !entry.disabled).filter_map(|entry| entry.kiwoom_lane().cloned()).collect();
+        futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
+        self.reconcile_async().await;
+    }
+
+    fn apply_ip_halt(&self) -> bool {
+        let now = self.factory.as_ref().map_or(0, |factory| factory.clock.now().unix());
+        let (spread, released, mut changed) = {
+            let mut inner = self.lock();
+            let still_spread: Vec<KeyId> = inner.ip_spread.iter().filter(|id| inner.entries.iter().any(|entry| entry.id == **id && entry.halt().is_some_and(|halt| halt.is_8050()))).cloned().collect();
+            inner.ip_spread = still_spread;
+            let source = inner.entries.iter().filter(|entry| !entry.disabled && !inner.ip_spread.contains(&entry.id)).find_map(|entry| entry.halt().filter(Halt::is_8050));
+            match source {
+                None => {
+                    let released: Vec<Lane> = inner.entries.iter().filter(|entry| inner.ip_spread.contains(&entry.id)).filter_map(|entry| entry.kiwoom_lane().cloned()).collect();
+                    inner.ip_spread.clear();
+                    let lifted = inner.ip_halt.take().is_some();
+                    (None, released, lifted)
+                }
+                Some(halt) => {
+                    let started = inner.ip_halt.is_none();
+                    if started {
+                        inner.ip_halt = Some(now);
+                    }
+                    let targets: Vec<(KeyId, Lane)> = inner.entries.iter().filter(|entry| !entry.disabled && entry.halt().is_none()).filter_map(|entry| entry.kiwoom_lane().map(|lane| (entry.id.clone(), lane.clone()))).collect();
+                    inner.ip_spread.extend(targets.iter().map(|(id, _)| id.clone()));
+                    let lanes: Vec<Lane> = targets.into_iter().map(|(_, lane)| lane).collect();
+                    (Some((halt, lanes)), Vec::new(), started)
+                }
+            }
+        };
+        changed |= !released.is_empty();
+        for lane in released {
+            lane.rest.auth().release_8050();
+            lane.link.connect_at_start();
+        }
+        if let Some((halt, lanes)) = spread {
+            changed |= !lanes.is_empty();
+            for lane in lanes {
+                lane.rest.auth().restore_halt(halt.clone());
+                lane.link.disconnect();
+            }
+        }
+        if changed {
+            self.announce_change();
+        }
+        changed
+    }
+
+    fn settle_market_lane(&self, connect: bool) -> bool {
+        let (desired, plan) = {
+            let inner = self.lock();
+            let desired = inner.desired(None);
+            let plan = self.plan_handover(&inner, desired.holder, None);
+            (desired, plan)
+        };
+        let prepared = self.prepare_handover(plan);
+        let (market_changed, moved, pending_clear, lanes) = {
+            let mut inner = self.lock();
+            let previous_holder = inner.market_lane_holder.clone();
+            let market_changed = inner.market != desired.market;
+            inner.market = desired.market;
+            let (moved, pending_clear) = self.apply_handover(&mut inner, prepared);
+            self.apply_market_duty(&inner);
+            let holders = [previous_holder, inner.market_lane_holder.clone()];
+            let lanes: Vec<EntryLane> = if moved {
+                inner.entries.iter().filter(|entry| !entry.disabled && holders.contains(&Some(entry.id.clone()))).map(|entry| entry.lane.clone()).collect()
+            } else {
+                Vec::new()
+            };
+            (market_changed, moved, pending_clear, lanes)
+        };
+        let cleared = pending_clear.is_some();
+        if let Some(pending) = pending_clear {
+            self.market_lane.link.finish_clear_key(pending);
+        }
+        if connect {
+            for lane in lanes {
+                lane.connect_at_start();
+            }
+        }
+        let changed = market_changed || moved || cleared;
+        if changed {
+            self.announce_change();
+        }
+        changed
+    }
+
+    fn plan_handover(&self, inner: &Inner, to: Option<usize>, removing: Option<&KeyId>) -> HandoverPlan {
         if self.factory.is_none() {
             return HandoverPlan::None;
         }
@@ -913,7 +1083,7 @@ impl KeyRing {
                 to_credentials: inner.entries[to].credentials.clone(),
                 to_paths: inner.entries[to].paths.clone(),
             })),
-            (Some(_), None) => HandoverPlan::Clear,
+            (Some(_), None) => HandoverPlan::Clear { keep_files: removing != inner.market_lane_holder.as_ref() },
             _ => HandoverPlan::None,
         }
     }
@@ -946,10 +1116,10 @@ impl KeyRing {
                     prepared: Box::new(KiwoomAuth::prepare_rebind(identity_parts(factory, &to_credentials, &to_paths))),
                 }
             }
-            HandoverPlan::Clear => {
+            HandoverPlan::Clear { keep_files } => {
                 self.market_lane.link.disconnect();
                 self.market_lane.rest.auth().flush_records_blocking();
-                PreparedHandover::Clear
+                PreparedHandover::Clear { keep_files }
             }
         }
     }
@@ -977,7 +1147,12 @@ impl KeyRing {
                 inner.idle_registered_ip = None;
                 (true, None)
             }
-            PreparedHandover::Clear => {
+            PreparedHandover::Clear { keep_files: true } => {
+                self.market_lane.link.release_key();
+                inner.market_lane_holder = None;
+                (true, None)
+            }
+            PreparedHandover::Clear { keep_files: false } => {
                 let pending = self.market_lane.link.take_clear_key();
                 inner.market_lane_holder = None;
                 (false, Some(pending))
@@ -1008,5 +1183,5 @@ enum HandoverPlan {
     None,
     Swap(Box<SwapPlan>),
     Take(Box<TakePlan>),
-    Clear,
+    Clear { keep_files: bool },
 }

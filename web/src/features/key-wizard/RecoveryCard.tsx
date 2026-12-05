@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
+import type { Broker } from "../../api/generated/contract/Broker";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { ExternalLinkIcon } from "../icons";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import type { WizardMode, WizardRefusal } from "./flow";
 
 interface RecoveryCardProps {
   mode: WizardMode;
+  broker?: Broker;
   refusal: WizardRefusal;
   ips?: readonly string[];
   detail?: string | null;
@@ -28,6 +30,7 @@ function formatWait(seconds: number): string {
 
 export function RecoveryCard({
   mode,
+  broker = "kiwoom",
   refusal,
   ips = [],
   detail = null,
@@ -52,12 +55,12 @@ export function RecoveryCard({
     const canRetry = ipChecked && lockChecked && !waiting && !busy;
     return (
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
-        <h3 className="text-m font-semibold text-text">키움이 이 IP를 거절했습니다 (8050)</h3>
+        <h3 className="text-m font-semibold text-text">증권사가 이 IP를 거절했습니다</h3>
         <p className="text-s text-text-2">
           {mode === "public"
-            ? "키움 포털 지정단말기에 tikk 게이트웨이 출구 IP가 등록되지 않았습니다."
-            : "키움 포털 지정단말기에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
-          8050은 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
+            ? "증권사 포털의 허용 IP에 tikk 게이트웨이 출구 IP가 등록되지 않았습니다."
+            : "증권사 포털의 허용 IP에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
+          거절이 반복되면 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {ips.map((ip) => (
@@ -72,7 +75,7 @@ export function RecoveryCard({
           )}
           <a
             className="btn-primary"
-            href={KIWOOM_PORTAL_URL}
+            href={BROKER_GUIDE[broker].portalUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => { if (hasIps) void copy(ipPayload); }}
@@ -109,7 +112,7 @@ export function RecoveryCard({
   if (refusal === "key_rejected") {
     return (
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
-        <h3 className="text-m font-semibold text-text">키움이 앱키·시크릿을 받지 않았습니다</h3>
+        <h3 className="text-m font-semibold text-text">증권사가 앱키·시크릿을 받지 않았습니다</h3>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-s text-text-2">
           <li>모의투자 키를 넣지 않았는지 확인하세요.</li>
           <li>앱키와 시크릿을 서로 바꿔 넣지 않았는지 확인하세요.</li>
@@ -143,9 +146,9 @@ export function RecoveryCard({
   if (refusal === "broker_unavailable") {
     return (
       <section role="status" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
-        <h3 className="text-m font-semibold text-text">키움이 지금 응답하지 않습니다</h3>
+        <h3 className="text-m font-semibold text-text">증권사가 지금 응답하지 않습니다</h3>
         <p className="text-s text-text-2">
-          점검 시간이거나 일시 장애입니다. 저장한 키와 IP 등록은 그대로 두었습니다.
+          잠시 뒤 다시 시도하세요. 저장한 키와 IP 등록은 그대로 두었습니다.
         </p>
         {onRetry && (
           <button type="button" className="btn-primary self-start" disabled={busy || waiting} onClick={() => onRetry(false)}>

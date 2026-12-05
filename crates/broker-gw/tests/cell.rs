@@ -330,7 +330,6 @@ fn the_gateway_source_has_no_file_writes() {
         include_str!("../src/broker.rs"),
         include_str!("../src/cell.rs"),
         include_str!("../src/lease.rs"),
-        include_str!("../src/limit.rs"),
         include_str!("../src/envelope.rs"),
         include_str!("../src/proof.rs"),
         include_str!("../src/server.rs"),

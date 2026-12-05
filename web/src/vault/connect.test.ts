@@ -147,8 +147,8 @@ describe("모으기 임대 봉투", () => {
 });
 
 describe("금고 메시지", () => {
-  test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "lease", "lock", "status", "sync_open", "sync_seal", "view"]);
+  test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기, 엔진 포트(인사·허용 목록 명령·서명된 주문과 감사 응답)이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "engine_audit_reply", "engine_command", "engine_hello", "engine_order", "engine_order_resolve", "engine_order_switch", "engine_query", "lease", "lock", "public_ip", "status", "sync_open", "sync_seal", "view"]);
     expect(parseCommand({ type: "view", id: 10, view: "keys" })).toEqual({ type: "view", id: 10, view: "keys" });
     expect(parseCommand({ type: "view", id: 11, view: "sync" })).toEqual({ type: "view", id: 11, view: "sync" });
     expect(parseCommand({ type: "view", id: 12, view: "list" })).toEqual({ type: "view", id: 12, view: "list" });

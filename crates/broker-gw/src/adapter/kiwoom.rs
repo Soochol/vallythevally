@@ -2,20 +2,21 @@ use std::sync::Arc;
 
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, BrokerRefusal, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice, OrderSide};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use server::config::Secret;
 use server::kiwoom::api::{ApiId, Endpoint};
-use server::kiwoom::error::{Category as KiwoomCategory, CodeKey, judge};
+use kiwoom_core::classify::{is_maintenance_reply, kiwoom_code, kiwoom_refusal};
+use server::kiwoom::error::{Category as KiwoomCategory, judge};
 use server::kiwoom::rest::ContKey;
 use server::kiwoom::transport::HttpRequest as KiwoomRequest;
 use server::kiwoom::wire::{AccountKind, KiwoomBar, RealItem, TokenResponse, WsControl, WsFrame, account_reg_message, login_message, parse_ws_frame};
 use server::trading::TradingApiId;
 use tokio::sync::broadcast;
 
-use super::{BarRequest, BrokerAdapter, CallSession, Pages, Query, Sent, Session, ack_of, kst_unix, origin_of, refused, venue_code, write};
+use super::{BarRequest, BrokerAdapter, CallSession, Pages, Query, Sent, Session, ack_of, kst_unix, origin_of, refused, write};
 use crate::account::{self, KiwoomAccountNumber, KiwoomBalancePage, KiwoomOpenOrdersPage, Unreadable};
 use crate::actor::{KeySlot, Route};
 use crate::broker::{AccountPort, BrokerFailure, IssuedToken};
@@ -26,44 +27,9 @@ use crate::live::{CallFailure, Page, Transports};
 use crate::proof::KeyDigest;
 use crate::watch::{ACK_TIMEOUT, AccountLink, AccountSocket, Ended, IDLE_TIMEOUT, RECONNECT_DELAYS, WatchTask};
 
-const KIWOOM_LIMIT: &str = "0";
-const KIWOOM_MARKET: &str = "3";
-const KIWOOM_BEST_LIMIT: &str = "6";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KiwoomAdapter;
-
-pub fn kiwoom_code(category: KiwoomCategory) -> GatewayErrorCode {
-    match category {
-        KiwoomCategory::RateLimit => GatewayErrorCode::RateLimited,
-        KiwoomCategory::TokenInvalid => GatewayErrorCode::TokenInvalid,
-        KiwoomCategory::AuthBlocked => GatewayErrorCode::AuthBlocked,
-        KiwoomCategory::AuthIndeterminate => GatewayErrorCode::AuthUncertain,
-        KiwoomCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
-        KiwoomCategory::Unsupported => GatewayErrorCode::Unsupported,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => GatewayErrorCode::BrokerUnavailable,
-        _ => GatewayErrorCode::Unknown,
-    }
-}
-
-pub fn kiwoom_refusal(failure: &server::kiwoom::error::Failure) -> Option<BrokerRefusal> {
-    match failure.category() {
-        KiwoomCategory::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => Some(BrokerRefusal::IpNotRegistered),
-        KiwoomCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => Some(BrokerRefusal::BrokerDown),
-        _ if failure.http_status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
-        _ => None,
-    }
-}
-
-fn is_maintenance_reply(failure: &server::kiwoom::error::Failure, status: u16, body: &str) -> bool {
-    let body = body.trim_start();
-    match failure.category() {
-        KiwoomCategory::UpstreamDown => true,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown => failure.detail().is_none() && (matches!(status, 502..=504) || body.is_empty() || body.starts_with('<')),
-        _ => false,
-    }
-}
 
 impl Transports {
     pub(crate) async fn issue_kiwoom(&self, key: &BrokerKey) -> Result<IssuedToken, BrokerFailure> {
@@ -226,15 +192,7 @@ async fn kiwoom_account_of<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, po
 async fn kiwoom_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, route: &Route, command: &OrderCommand) -> Result<Sent, Sent> {
     let CallSession::Kiwoom { access_token } = &route.session else { return Err(refused(GatewayErrorCode::Unknown)) };
     let (tr, body) = match command {
-        OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
-            let (trade_type, unit_price) = match price {
-                OrderPrice::Limit { price } => (KIWOOM_LIMIT, price.to_string()),
-                OrderPrice::Market => (KIWOOM_MARKET, String::new()),
-                OrderPrice::BestLimit => (KIWOOM_BEST_LIMIT, String::new()),
-            };
-            let tr = if *side == OrderSide::Buy { TradingApiId::Kt10000 } else { TradingApiId::Kt10001 };
-            (tr, json!({ "dmst_stex_tp": venue_code(*venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
-        }
+        OrderCommand::Place { symbol, side, venue, price, quantity, .. } => kiwoom_core::order::place_request(symbol, *side, *venue, *price, *quantity),
         OrderCommand::Amend { symbol, original_order_no, price, quantity, .. } => {
             let OrderPrice::Limit { price } = price else { return Err(refused(GatewayErrorCode::Unsupported)) };
             let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Unsent)?;

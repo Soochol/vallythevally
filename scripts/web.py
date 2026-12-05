@@ -144,7 +144,7 @@ def capped_worker_options(options):
     return [*kept, f"--workers={count}"]
 
 
-WASM_PACKAGES = (("indicators-wasm", "indicators"), ("script-wasm", "script"))
+WASM_PACKAGES = (("indicators-wasm", "indicators"), ("script-wasm", "script"), ("engine-wasm", "engine"))
 
 
 def wasm_files(name):

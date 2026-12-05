@@ -44,6 +44,10 @@ async function openWizardKeysStep(page: Page) {
   await page.getByTestId("public-wizard-callout").getByRole("button").click();
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(wizard).toBeVisible();
+  if ((await wizard.getByRole("group", { name: "증권사 고르기" }).count()) > 0) {
+    await wizard.getByRole("button", { name: /^키움증권/ }).click();
+    await wizard.getByRole("button", { name: "다음" }).click();
+  }
   if ((await wizard.getByLabel("포털에 이 IP를 등록했습니다").count()) > 0) {
     await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
     await wizard.getByRole("button", { name: "다음" }).click();
@@ -190,33 +194,14 @@ test("앱 화면이 다른 계정의 입장권을 넘기면 금고는 키를 보
   expect(gateway.bodies).toEqual([]);
 });
 
-test("모으기 임대를 켜면 금고가 키와 주문 허용을 임대 키 봉투로 봉해 api에 맡기고, 끄면 지운다", async ({ page, gateway, sentBodies }) => {
+test("금고에서 키를 지워도 모으기 임대 칸은 없고 빈 금고 프레임을 접는다", async ({ page, gateway }) => {
   await startKeyConnect(page);
   await saveKey(page, "주계좌");
-  const lease = page.getByTestId("accumulate-lease");
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
-  await lease.getByLabel("임대 기간").selectOption("7");
-  await lease.getByRole("button", { name: "임대 켜기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
-  expect(gateway.leases).toHaveLength(1);
-  expect(gateway.leases[0]!.bundle).toEqual({ keys: [{ broker: "kiwoom", label: "주계좌", appKey: APP_KEY, appSecret: SECRET }], orderAllowed: true });
-  expect(gateway.received).toHaveLength(0);
-  for (const body of sentBodies) for (const secret of [SECRET, APP_KEY]) expect(body.toString("latin1")).not.toContain(secret);
-  await lease.getByRole("button", { name: "임대 끄기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
-});
-
-test("금고에서 키를 지우면 앱이 모으기 임대를 끄고 빈 금고 프레임을 접는다", async ({ page, gateway }) => {
-  await startKeyConnect(page);
-  await saveKey(page, "주계좌");
-  const lease = page.getByTestId("accumulate-lease");
-  await lease.getByRole("button", { name: "임대 켜기" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toContainText("까지 켜짐");
+  await expect(page.getByTestId("accumulate-lease")).toHaveCount(0);
   await vault(page).getByRole("button", { name: "삭제" }).click();
-  await expect(lease.getByTestId("accumulate-lease-status")).toHaveText("꺼짐");
   await expect.poll(async () => (await iframeMetrics(page)).height).toBeLessThanOrEqual(4);
   await expect(page.getByTestId("public-wizard-callout").getByRole("button", { name: "이어서 하기" })).toBeVisible();
-  expect(gateway.leases).toHaveLength(1);
+  expect(gateway.leases).toHaveLength(0);
 });
 
 test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }) => {
@@ -373,6 +358,6 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   });
 
   await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
-  await expect(page.getByRole("alert").first()).toContainText("8050");
+  await expect(page.getByRole("alert").first()).toContainText("증권사가 이 IP를 거절했습니다");
   expect(gateway.received).toHaveLength(0);
 });

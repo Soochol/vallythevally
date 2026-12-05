@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
-use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerRefusal, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayEvent, GatewayReply, OrderCommand, OrderNo, OrderPrice, OrderSide};
+use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayEvent, GatewayReply, OrderCommand, OrderNo, OrderPrice, OrderSide};
 use contract::secret::SecretText;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use server::config::Secret;
+use kis_core::classify::{kis_code, kis_refusal};
+use kis_core::wire::*;
 use server::kis::error::{Category as KisCategory, judge_control, judge_issue, judge_market};
 use server::kis::notice::{NoticeCipher, read_notices};
 use server::kis::stream::parse_sealed;
@@ -26,40 +28,8 @@ use crate::live::{CallFailure, KisCredentials, Page, Transports};
 use crate::proof::KeyDigest;
 use crate::watch::{ACK_TIMEOUT, AccountLink, AccountSocket, Ended, IDLE_TIMEOUT, RECONNECT_DELAYS, WatchTask};
 
-pub const KIS_TOKEN_PATH: &str = "/oauth2/tokenP";
-pub const KIS_APPROVAL_PATH: &str = "/oauth2/Approval";
-const KIS_CUSTOMER_TYPE: &str = "P";
-const KIS_MORE_PAGES: [&str; 2] = ["F", "M"];
-const KIS_LIMIT: &str = "00";
-const KIS_MARKET: &str = "01";
-const KIS_BEST_LIMIT: &str = "03";
-const KIS_REVISE: &str = "01";
-const KIS_CANCEL: &str = "02";
-const KIS_BALANCE_QUERY: [(&str, &str); 7] = [("AFHR_FLPR_YN", "N"), ("OFL_YN", ""), ("INQR_DVSN", "02"), ("UNPR_DVSN", "01"), ("FUND_STTL_ICLD_YN", "N"), ("FNCG_AMT_AUTO_RDPT_YN", "N"), ("PRCS_DVSN", "00")];
-pub(crate) const KIS_OPEN_ORDERS_QUERY: [(&str, &str); 2] = [("INQR_DVSN_1", "0"), ("INQR_DVSN_2", "0")];
-
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KisAdapter;
-
-pub fn kis_code(category: KisCategory) -> GatewayErrorCode {
-    match category {
-        KisCategory::RateLimited => GatewayErrorCode::RateLimited,
-        KisCategory::TokenInvalid => GatewayErrorCode::TokenInvalid,
-        KisCategory::IssueLimited => GatewayErrorCode::RateLimited,
-        KisCategory::AuthBlocked => GatewayErrorCode::AuthBlocked,
-        KisCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
-        KisCategory::InUseElsewhere => GatewayErrorCode::KeyInUse,
-        KisCategory::Unknown | KisCategory::SeatsExceeded => GatewayErrorCode::Unknown,
-    }
-}
-
-pub fn kis_refusal(failure: &server::kis::error::Failure) -> Option<BrokerRefusal> {
-    match failure.category() {
-        KisCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
-        _ if failure.status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
-        _ => None,
-    }
-}
 
 #[derive(Deserialize)]
 struct KisToken {
@@ -298,7 +268,6 @@ async fn kis_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P
     Ok(ack_of::<KisOrderAck>(&page, KisOrderAck::order_no))
 }
 
-pub const KIS_FILL_NOTICE_TR: &str = "H0STCNI0";
 const KIS_PINGPONG: &str = "PINGPONG";
 
 fn kis_control(approval: &SecretText, hts_id: &str) -> String {
@@ -307,15 +276,6 @@ fn kis_control(approval: &SecretText, hts_id: &str) -> String {
         "body": { "input": { "tr_id": KIS_FILL_NOTICE_TR, "tr_key": hts_id } },
     })
     .to_string()
-}
-
-fn digits(text: &str) -> String {
-    text.chars().filter(char::is_ascii_digit).collect()
-}
-
-fn kis_account_matches(notice: &str, target: &BrokerAccountRef) -> bool {
-    let (notice, target) = (digits(notice), digits(target.broker_account.as_str()));
-    !notice.is_empty() && (notice == target || (notice.len() == 8 && target.starts_with(&notice)))
 }
 
 enum KisControl {

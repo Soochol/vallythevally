@@ -12,7 +12,7 @@ import { resetDomAfterEach } from "../../test/domSetup";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
 
-const EMPTY_KEYS: KiwoomKeyList = { keys: [], limit: 5, keyFileProblem: null };
+const EMPTY_KEYS: KiwoomKeyList = { keys: [], limit: 5, ipHalt: null, keyFileProblem: null };
 
 function mountHotkeys() {
   stubFetch(({ pathname }) => {

@@ -42,7 +42,7 @@ use crate::screener::Screener;
 use crate::screener::store::Store;
 use crate::symbols::SymbolDirectory;
 use crate::system_routes::{SystemStartup, SystemState};
-use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, market_lane_key, startup_keys_with_kis};
+use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, kiwoom_lane_key, startup_keys_with_kis};
 use crate::kiwoom::keys::{KeyRing, KeySetup, KisFactory, Lane, LaneFactory};
 
 pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
@@ -440,7 +440,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let kis_startup = KisStartup { env: config.kis_credentials.clone(), env_account: config.kis_account.clone(), token_base: kis_token_base.clone() };
     let startup = startup_keys_with_kis(config.kiwoom_credentials.clone(), kis_startup, &key_file, config.kiwoom_environment, &bases);
     let token_file_for = |paths: &KeyPaths| TokenFile::held(paths.token.clone(), lock.held()).with_environment(config.kiwoom_environment);
-    let market_key = market_lane_key(&startup.keys, startup.market.as_ref());
+    let market_key = kiwoom_lane_key(&startup.keys);
     let auth = match market_key {
         Some(key) => KiwoomAuth::new(key.credentials.app_key.clone(), key.credentials.app_secret.clone(), Some(token_file_for(&key.paths))),
         None => KiwoomAuth::keyless(Some(TokenFile::new(config.token_path.clone(), lock).with_environment(config.kiwoom_environment))),
@@ -498,7 +498,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         }
     };
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
     let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_account(account).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
     if let Some(factory) = kis_factory {

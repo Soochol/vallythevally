@@ -1,11 +1,19 @@
 import "./vault.css";
 import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig } from "./connect";
+import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
-import { parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
+import type { EngineClient } from "./engine/client";
+import { StoreOrderJournal, StoreOrderSwitch } from "./engine/journal";
+import { engineKeySet, setEngineKeyDisabled } from "./engine/keys";
+import { OrderDesk, PortAudit } from "./engine/orders";
+import { checkPublicIp } from "./engine/publicIp";
+import { QueryDesk } from "./engine/queries";
+import { startPageEngine } from "./engine/page";
+import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
-const BROKER_LABEL: Record<VaultBroker, string> = { kiwoom: "키움", kis: "한국투자" };
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
 
@@ -14,9 +22,9 @@ type PasswordResult = { readonly kind: "value"; readonly password: string } | { 
 const CONNECT_FAIL_NOTE: Partial<Record<VaultFailure, string>> = {
   key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
   account_mismatch: "로그인한 계정과 다른 계정으로 온 요청이라 키를 보내지 않았습니다.",
-  ip_not_registered: "키움이 이 IP를 거절했습니다(8050).",
-  key_rejected: "키움이 앱키·시크릿을 받지 않았습니다.",
-  broker_unavailable: "키움이 지금 응답하지 않습니다.",
+  ip_not_registered: "증권사가 이 IP를 거절했습니다.",
+  key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다.",
+  broker_unavailable: "증권사가 지금 응답하지 않습니다.",
   busy: "다른 탭에서 연결하고 있습니다.",
   cell_full: "지금 연결 자리가 없습니다.",
 };
@@ -42,6 +50,8 @@ class Vault {
   private brokers: VaultBroker[] = [];
   private keyCount = 0;
   private viewMode: VaultViewMode = "list";
+  private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
+  private syncBrokerFields: () => void = () => undefined;
   private readonly heading = element("h1", {}, "증권사 키 금고");
   private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장되고, 게이트웨이로 갈 때는 봉투로 암호화됩니다. 앱 화면은 키를 읽을 수 없습니다.");
   private readonly list = element("ul", { className: "vault-keys" });
@@ -49,6 +59,11 @@ class Vault {
   private readonly note = element("p", { className: "vault-note", role: "status" });
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
+  private engineClient: EngineClient | null = null;
+  private engineReady = false;
+  private orderDesk: OrderDesk | null = null;
+  private queryDesk: QueryDesk | null = null;
+  private portAudit: PortAudit | null = null;
 
   constructor(
     private readonly config: VaultConfig,
@@ -62,12 +77,15 @@ class Vault {
     this.setView("list");
     await this.refresh();
     window.addEventListener("message", (event) => void this.onMessage(event));
+    window.addEventListener("pagehide", () => this.engineClient?.bye());
     this.reply({ type: "ready", status: this.status() });
   }
 
-  private setView(view: VaultViewMode): void {
+  private setView(view: VaultViewMode, broker?: VaultBroker): void {
     this.cancelPrompt?.();
     this.viewMode = view;
+    if (broker) this.keysBroker = broker;
+    this.syncBrokerFields();
     this.root.dataset.view = view;
     const isList = view === "list";
     const isSync = view === "sync";
@@ -89,13 +107,72 @@ class Vault {
     window.parent.postMessage(message, this.config.appOrigin);
   }
 
+  private engine(): EngineClient {
+    this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, {
+      ready: () => {
+        this.engineReady = true;
+        this.reply({ type: "engine_ready", version: ENGINE_VERSION });
+        void this.orders().ready();
+      },
+      unavailable: (reason) => {
+        this.engineReady = false;
+        this.reply({ type: "engine_unavailable", reason });
+      },
+      event: (event) => this.reply({ type: "engine_event", event }),
+      market: (data) => this.reply({ type: "engine_market", data }),
+      orderEvent: (event) => {
+        if (!this.queries().onEvent(event)) void this.orders().onEvent(event);
+      },
+    });
+    return this.engineClient;
+  }
+
+  private queries(): QueryDesk {
+    this.queryDesk ??= new QueryDesk({
+      engineReady: () => this.engineReady,
+      send: (command) => this.engineClient?.order(command),
+      reply: (message) => this.reply(message),
+      salt: () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32,
+    });
+    return this.queryDesk;
+  }
+
+  private orders(): OrderDesk {
+    if (this.orderDesk) return this.orderDesk;
+    const audit = new PortAudit({
+      post: (id, call) => this.reply({ type: "engine_audit", id, call }),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (handle) => clearTimeout(handle as number),
+    });
+    this.portAudit = audit;
+    this.orderDesk = new OrderDesk({
+      now: () => Date.now(),
+      engineReady: () => this.engineReady,
+      send: (command) => this.engineClient?.order(command),
+      audit,
+      journal: new StoreOrderJournal(this.store, () => Date.now()),
+      switchStore: new StoreOrderSwitch(this.store),
+      reply: (message) => this.reply(message),
+      done: (id) => this.reply({ type: "result", id, status: this.status() }),
+      fail: (id, code) => this.reply({ type: "failed", id, code, status: this.status() }),
+    });
+    return this.orderDesk;
+  }
+
+  private async syncEngine(): Promise<void> {
+    if (!this.engineClient?.isArmed) return;
+    const { workerKeys, listing } = await engineKeySet(this.store);
+    this.engineClient.syncKeys(workerKeys);
+    this.reply({ type: "engine_keys", keys: listing });
+  }
+
   private async onMessage(event: MessageEvent): Promise<void> {
     if (event.origin !== this.config.appOrigin || event.source !== window.parent) return;
     const command = parseCommand(event.data);
     if (!command) return;
     switch (command.type) {
       case "view": {
-        this.setView(command.view);
+        this.setView(command.view, command.broker);
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "connect": {
@@ -152,6 +229,7 @@ class Vault {
         this.connected = false;
         this.brokers = [];
         await this.refresh();
+        void this.syncEngine();
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
@@ -162,7 +240,38 @@ class Vault {
       case "status":
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
-        return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
+        this.engineReady = false;
+        this.orderDesk?.lock();
+        this.queryDesk?.lock();
+        this.portAudit?.abandon();
+        this.engineClient?.lock();
+        return this.reply({ type: "result", id: command.id, status: this.status() });
+      case "engine_hello": {
+        if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
+        this.engine().hello();
+        return this.syncEngine();
+      }
+      case "engine_command": {
+        const client = this.engineClient;
+        if (!client?.isArmed) return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
+        if (command.command.type !== "set_key_disabled") return client.command(command.command);
+        await setEngineKeyDisabled(this.store, command.command.id, command.command.disabled);
+        return this.syncEngine();
+      }
+      case "engine_order":
+        return this.orders().place(command.id, command.order);
+      case "engine_order_switch":
+        return this.orders().setSwitch(command.id, command.signed);
+      case "engine_order_resolve":
+        return this.orders().resolve(command.id, command.resolution);
+      case "engine_query":
+        return this.queries().ask(command.id, command.target, command.query);
+      case "public_ip": {
+        const ip = await checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) });
+        return ip ? this.reply({ type: "public_ip", id: command.id, ip }) : this.reply({ type: "failed", id: command.id, code: "ip_check_failed", status: this.status() });
+      }
+      case "engine_audit_reply":
+        return this.portAudit?.answer(command.id, { status: command.status, body: command.body });
       case "unknown":
         return this.reply({ type: "failed", id: command.id, code: "unknown_command", status: this.status() });
     }
@@ -238,7 +347,7 @@ class Vault {
         element(
           "li",
           {},
-          element("span", { className: "vault-key-label" }, `${BROKER_LABEL[key.broker]} · ${key.label}`),
+          element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
           element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
           element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
         ),
@@ -253,6 +362,7 @@ class Vault {
     await this.store.saveKeys(keys);
     this.connected = false;
     await this.refresh();
+    void this.syncEngine();
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
@@ -282,8 +392,9 @@ class Vault {
       this.root.replaceChildren(this.list, this.prompt, this.note);
       return;
     }
-    const broker = element("select", { name: "broker", ariaLabel: "증권사" }, element("option", { value: "kiwoom" }, "키움"), element("option", { value: "kis" }, "한국투자"));
-    const label = element("input", { name: "label", maxLength: LABEL_MAX, autocomplete: "off", ariaLabel: "키 이름", placeholder: "키움 1 (비우면 자동 지정)" });
+    const broker = element("select", { name: "broker", ariaLabel: "증권사" }, ...BROKERS_IN_ORDER.map((id) => element("option", { value: id }, BROKER_GUIDE[id].shortName)));
+    const brokerNote = element("p", { className: "vault-broker-note" });
+    const label = element("input", { name: "label", maxLength: LABEL_MAX, autocomplete: "off", ariaLabel: "키 이름" });
     const appKey = element("input", { name: "appKey", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "앱키" });
     const appSecret = element("input", { name: "appSecret", type: "password", required: true, autocomplete: "off", spellcheck: false, ariaLabel: "시크릿" });
     const htsId = element("input", { name: "htsId", maxLength: HTS_ID_MAX, autocomplete: "off", spellcheck: false, ariaLabel: "HTS ID" });
@@ -358,13 +469,23 @@ class Vault {
     const labelField = element("label", { className: "vault-field" }, "키 이름", label);
     const appKeyField = element("div", { className: "vault-field" }, element("label", {}, "앱키", element("div", { className: "vault-input-row" }, appKey, pasteAppKey)), appKeyHint);
     const appSecretField = element("div", { className: "vault-field" }, element("label", {}, "시크릿", element("div", { className: "vault-input-row" }, appSecret, peekSecret, pasteSecret)), appSecretHint);
-    const htsField = element("label", { className: "vault-field vault-field-list-only" }, "HTS ID(한국투자 체결통보용, 선택)", htsId);
-    const accountField = element("label", { className: "vault-field vault-field-list-only" }, "계좌번호(한국투자, 8-2자리)", accountNo);
+    const htsField = element("label", { className: "vault-field" }, "HTS ID(체결통보용, 선택)", htsId);
+    const accountField = element("label", { className: "vault-field" }, "계좌번호(8-2자리)", accountNo);
+    const activeBroker = (): VaultBroker => (this.viewMode === "keys" ? this.keysBroker : isBroker(broker.value) ? broker.value : this.keysBroker);
+    this.syncBrokerFields = () => {
+      const active = activeBroker();
+      htsField.hidden = !takesKeyField(active, "hts_id");
+      accountField.hidden = !takesKeyField(active, "account_no");
+      label.placeholder = `${BROKER_GUIDE[active].keyLabelPrefix} 1 (비우면 자동 지정)`;
+      brokerNote.textContent = `${BROKER_GUIDE[active].name} 키를 넣습니다.`;
+    };
+    broker.addEventListener("change", () => this.syncBrokerFields());
 
     const form = element(
       "form",
       { className: "vault-form" },
       brokerField,
+      brokerNote,
       labelField,
       appKeyField,
       appSecretField,
@@ -374,9 +495,9 @@ class Vault {
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      const chosen: VaultBroker = this.viewMode === "keys" ? "kiwoom" : broker.value === "kis" ? "kis" : "kiwoom";
-      const hts = this.viewMode === "keys" ? "" : htsId.value.trim();
-      const account = this.viewMode === "keys" ? "" : accountNo.value.trim();
+      const chosen = activeBroker();
+      const hts = htsField.hidden ? "" : htsId.value.trim();
+      const account = accountField.hidden ? "" : accountNo.value.trim();
       const key: StoredKey = {
         broker: chosen,
         label: label.value.trim(),
@@ -392,6 +513,7 @@ class Vault {
       updateHints();
       void this.add(key).then(() => form.reset());
     });
+    this.syncBrokerFields();
     this.formWrap.replaceChildren(form);
     this.root.replaceChildren(this.heading, this.lead, this.list, this.formWrap, this.prompt, this.note);
   }
@@ -405,11 +527,11 @@ class Vault {
       return;
     }
     if (!validHtsId(normalized.broker, normalized.htsId ?? "")) {
-      this.note.textContent = "HTS ID는 한국투자 키에만, 영문·숫자 16자 이하로 넣어 주세요.";
+      this.note.textContent = "HTS ID는 입력 칸이 있는 증권사에만, 영문·숫자 16자 이하로 넣어 주세요.";
       return;
     }
     if (!validAccountNo(normalized.broker, normalized.accountNo ?? "")) {
-      this.note.textContent = "계좌번호는 한국투자 키에만, 숫자 8자리-2자리로 넣어 주세요.";
+      this.note.textContent = "계좌번호는 입력 칸이 있는 증권사에만, 숫자 8자리-2자리로 넣어 주세요.";
       return;
     }
     if (keys.length >= MAX_KEYS) {
@@ -425,6 +547,7 @@ class Vault {
     this.connected = false;
     this.brokers = [];
     await this.refresh();
+    void this.syncEngine();
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }
