@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { subscribeOrderFills } from "../order/orderSound";
+import { subscribeFillOccurrences } from "../order/orderSound";
 
 export function useUnseenFill(): boolean {
   const [unseen, setUnseen] = useState(false);
   useEffect(() => {
-    const stopFills = subscribeOrderFills(() => {
+    const stopFills = subscribeFillOccurrences(() => {
       if (document.visibilityState === "hidden") setUnseen(true);
     });
     const onVisible = () => {
