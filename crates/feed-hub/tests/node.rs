@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use feed_hub::DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT;
+use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
 use feed_hub::node::{NodeSettings, parse_env_file};
 use feed_ingest::KeyRole;
 
@@ -44,6 +44,30 @@ fn a_node_reads_its_hub_ticket_key_and_kiwoom_key_pool() {
     assert_eq!(parsed.max_connections_per_account, 12);
     assert_eq!(parsed.shared_dir, Some(PathBuf::from("/srv/tikk/shared")));
     assert_eq!(settings.shared_dir, None);
+}
+
+#[test]
+fn account_symbols_and_collector_plan_dir_are_optional_settings() {
+    let settings = NodeSettings::from_values(&values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]))).unwrap();
+    assert_eq!((settings.account_symbols, settings.collector_plan_dir), (DEFAULT_ACCOUNT_SYMBOLS, None));
+
+    let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+    custom.insert("TIKK_FEED_ACCOUNT_SYMBOLS".to_owned(), "30".to_owned());
+    custom.insert("TIKK_FEED_COLLECTOR_PLAN_DIR".to_owned(), "/srv/tikk/collector/plan".to_owned());
+    let parsed = NodeSettings::from_values(&custom).unwrap();
+    assert_eq!((parsed.account_symbols, parsed.collector_plan_dir), (30, Some(PathBuf::from("/srv/tikk/collector/plan"))));
+}
+
+#[test]
+fn invalid_account_symbols_and_relative_plan_dirs_are_refused() {
+    for bad in ["0", "-1", "abc"] {
+        let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+        custom.insert("TIKK_FEED_ACCOUNT_SYMBOLS".to_owned(), bad.to_owned());
+        assert!(error(&custom).contains("TIKK_FEED_ACCOUNT_SYMBOLS"), "{bad}");
+    }
+    let mut custom = values(serde_json::json!([key("live-1", "kiwoom", "live", 100)]));
+    custom.insert("TIKK_FEED_COLLECTOR_PLAN_DIR".to_owned(), "plan".to_owned());
+    assert!(error(&custom).contains("TIKK_FEED_COLLECTOR_PLAN_DIR"));
 }
 
 #[test]

@@ -43,6 +43,10 @@
 - seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
 - `systemd-analyze verify`로 두 유닛을 확인했다(실행 파일이 아직 없다는 경고만 남는다).
 
+## api 운영 설정
+
+- `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. `on`이면 `api`가 모으기 예약 실행을 하고 공개 모드 임대를 허용한다. 끈 채로 시작하면 남아 있는 임대를 회수한다.
+
 ## 시세 노드
 
 `tikk-feed@<허브 번호>.service`가 `/etc/tikk/feed/<허브 번호>.env`(600)를 읽는다. 예시는 `deploy/multiuser/feed.env.example`이다.
@@ -50,6 +54,8 @@
 - `TIKK_FEED_KEYS`는 운영자 키움 키 목록 JSON이다(`name`, `broker`=`kiwoom`, `role`=`live`|`spare`, `capacity` 1~1000, `appKey`, `appSecret`). live 키가 하나 이상 있어야 한다. 한투 실시간 키는 아직 받지 않는다(한투 인증이 토큰 파일 경로를 요구해 디스크 0 규칙과 맞추는 일이 남았다).
 - `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
 - `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
+- `TIKK_FEED_ACCOUNT_SYMBOLS`는 계정당 허용하는 서로 다른 주식 수다(기본 100, 1 이상 정수). 같은 계정의 모든 연결·채널을 합쳐 센다. 규칙은 [`feed-hub.md`](feed-hub.md)의 계정 몫이다.
+- `TIKK_FEED_COLLECTOR_PLAN_DIR`는 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로다(선택). 설정하면 그날 배정 파일에 없는 주식 구독을 `not_collected`로 거절하고, 비워 두면 제한하지 않는다. 파일 읽기와 파일이 없을 때의 동작은 [`feed-hub.md`](feed-hub.md)의 수집 종목 제한이다.
 - 키마다 `KiwoomStream`(시세 전용 경로) 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다.
 - NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 이 목록을 채우는 일이 남았다.
 - 이 PC에서 실제 바이너리는 띄우지 않았다. 세션이 열리면 키움에 접속할 수 있어서다. 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 세션 시험이 확인한다.
