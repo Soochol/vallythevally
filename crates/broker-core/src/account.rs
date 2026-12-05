@@ -120,3 +120,11 @@ pub fn kst_noon_ms(day: domain::KstDate) -> i64 {
 pub fn kst_day_text(now_ms: i64) -> String {
     domain::KstTime::from_unix(now_ms.div_euclid(1000)).kst_date().yyyymmdd()
 }
+
+pub fn venue_code(venue: contract::gateway::OrderVenue) -> &'static str {
+    match venue {
+        contract::gateway::OrderVenue::Krx => "KRX",
+        contract::gateway::OrderVenue::Nxt => "NXT",
+        contract::gateway::OrderVenue::Sor => "SOR",
+    }
+}

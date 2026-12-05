@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice, OrderSide};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -16,7 +16,7 @@ use server::kiwoom::wire::{AccountKind, KiwoomBar, RealItem, TokenResponse, WsCo
 use server::trading::TradingApiId;
 use tokio::sync::broadcast;
 
-use super::{BarRequest, BrokerAdapter, CallSession, Pages, Query, Sent, Session, ack_of, kst_unix, origin_of, refused, venue_code, write};
+use super::{BarRequest, BrokerAdapter, CallSession, Pages, Query, Sent, Session, ack_of, kst_unix, origin_of, refused, write};
 use crate::account::{self, KiwoomAccountNumber, KiwoomBalancePage, KiwoomOpenOrdersPage, Unreadable};
 use crate::actor::{KeySlot, Route};
 use crate::broker::{AccountPort, BrokerFailure, IssuedToken};
@@ -27,9 +27,6 @@ use crate::live::{CallFailure, Page, Transports};
 use crate::proof::KeyDigest;
 use crate::watch::{ACK_TIMEOUT, AccountLink, AccountSocket, Ended, IDLE_TIMEOUT, RECONNECT_DELAYS, WatchTask};
 
-const KIWOOM_LIMIT: &str = "0";
-const KIWOOM_MARKET: &str = "3";
-const KIWOOM_BEST_LIMIT: &str = "6";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KiwoomAdapter;
@@ -195,15 +192,7 @@ async fn kiwoom_account_of<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, po
 async fn kiwoom_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, route: &Route, command: &OrderCommand) -> Result<Sent, Sent> {
     let CallSession::Kiwoom { access_token } = &route.session else { return Err(refused(GatewayErrorCode::Unknown)) };
     let (tr, body) = match command {
-        OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
-            let (trade_type, unit_price) = match price {
-                OrderPrice::Limit { price } => (KIWOOM_LIMIT, price.to_string()),
-                OrderPrice::Market => (KIWOOM_MARKET, String::new()),
-                OrderPrice::BestLimit => (KIWOOM_BEST_LIMIT, String::new()),
-            };
-            let tr = if *side == OrderSide::Buy { TradingApiId::Kt10000 } else { TradingApiId::Kt10001 };
-            (tr, json!({ "dmst_stex_tp": venue_code(*venue), "stk_cd": symbol.as_str(), "ord_qty": quantity.to_string(), "ord_uv": unit_price, "trde_tp": trade_type }))
-        }
+        OrderCommand::Place { symbol, side, venue, price, quantity, .. } => kiwoom_core::order::place_request(symbol, *side, *venue, *price, *quantity),
         OrderCommand::Amend { symbol, original_order_no, price, quantity, .. } => {
             let OrderPrice::Limit { price } = price else { return Err(refused(GatewayErrorCode::Unsupported)) };
             let pages: Vec<KiwoomOpenOrdersPage> = kiwoom_pages(call, port, route, TradingApiId::Ka10075, account::KIWOOM_OPEN_ORDERS_BODY).await.map_err(Sent::Unsent)?;

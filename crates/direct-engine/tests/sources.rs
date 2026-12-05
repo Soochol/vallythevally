@@ -1,0 +1,19 @@
+const SOURCES: [&str; 6] = [include_str!("../src/lib.rs"), include_str!("../src/call.rs"), include_str!("../src/command.rs"), include_str!("../src/engine.rs"), include_str!("../src/event.rs"), include_str!("../src/input.rs")];
+
+#[test]
+fn the_engine_sources_use_no_runtime_clock_io_or_trait_object() {
+    for source in SOURCES {
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for banned in ["tokio", "reqwest", "Instant", "SystemTime", "std::fs", "std::env", "println!", "eprintln!", "dbg!", "dyn "] {
+            assert!(!production.contains(banned), "{banned}");
+        }
+    }
+}
+
+#[test]
+fn the_events_that_leave_the_engine_have_no_secret_field() {
+    let event = include_str!("../src/event.rs");
+    for banned in ["SecretText", "Secret<", "token", "app_key", "app_secret", "BrokerKey "] {
+        assert!(!event.contains(banned), "{banned}");
+    }
+}

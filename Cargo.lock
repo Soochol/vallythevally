@@ -1105,6 +1105,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "direct-engine"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "kiwoom-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1209,6 +1220,15 @@ dependencies = [
  "rustversion",
  "scopeguard",
  "simdutf8",
+]
+
+[[package]]
+name = "engine-wasm"
+version = "0.1.0"
+dependencies = [
+ "direct-engine",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -3291,6 +3311,7 @@ dependencies = [
  "brotli",
  "cbc",
  "contract",
+ "direct-engine",
  "domain",
  "duckdb",
  "encoding_rs",

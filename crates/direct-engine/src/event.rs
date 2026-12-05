@@ -1,0 +1,42 @@
+use contract::SymbolCode;
+use contract::envelope::BrokerKeyFingerprint;
+use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayOutcome, IdempotencyKey};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum PoolView {
+    Running,
+    IpRegistrationNeeded { since_ms: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlockView {
+    TokenRejected,
+    TokenLost,
+    InUseElsewhere,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum KeyView {
+    Issuing,
+    Ready,
+    Disabled,
+    Waiting,
+    Unsupported,
+    Blocked { reason: BlockView, since_ms: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum EngineEvent {
+    Key { key: BrokerKeyFingerprint, view: KeyView },
+    Seats { subscribe: Vec<(SymbolCode, BrokerKeyFingerprint)>, release: Vec<(SymbolCode, BrokerKeyFingerprint)>, overflow: Vec<SymbolCode>, pool: PoolView },
+    Session { key: BrokerKeyFingerprint, state: BrokerSessionState },
+    Account { target: BrokerAccountRef, update: AccountUpdate },
+    OrderSwitch { enabled: bool },
+    OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },
+    OrderUnresolved { key: IdempotencyKey },
+}
