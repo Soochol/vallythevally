@@ -482,6 +482,9 @@ impl KiwoomAuth {
     }
 
     pub fn release_acknowledged(&self) {
+        if self.inner.halted.borrow().as_ref().is_some_and(|halt| halt.is_token_rejected()) {
+            self.lock().stale = true;
+        }
         self.inner.halted.send_if_modified(|halt| {
             let release = halt.as_ref().is_some_and(Halt::needs_acknowledgement);
             if release {

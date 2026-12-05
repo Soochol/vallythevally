@@ -734,3 +734,32 @@ async fn five_kiwoom_keys_and_one_kis_key_in_the_file_all_load() {
         server.stop().await;
     }
 }
+
+#[tokio::test]
+async fn one_reconnect_retries_every_kiwoom_key_after_an_8050_halt_and_the_halt_lifts() {
+    let fake = ScriptedTransport::new();
+    let env = Env::new();
+    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", "20261119110000")]);
+    let client = Client::of(&server).await;
+    assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
+    client.until_key_state("k1", "connected").await;
+    fake.script("au10001", eight_fifty());
+    assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
+    client.until_key_state("k2", "failed").await;
+    client.until_key_state("k1", "failed").await;
+    assert!(client.get("/api/system/kiwoom/keys").await.1["ipHalt"].is_number());
+    let issued_before = fake.calls().into_iter().filter(|call| call.api_id == "au10001").count();
+
+    let issued_k1 = issued_for(&fake, FIRST_KEY);
+    server.clock().jump(601);
+    let (status, list) = client.send(reqwest::Method::POST, "/api/system/kiwoom/keys/k2/connect", Some(json!({"acknowledged": true}))).await;
+    assert_eq!(status, 200, "{list}");
+    client.until_key_state("k1", "connected").await;
+    client.until_key_state("k2", "connected").await;
+    assert!(client.get("/api/system/kiwoom/keys").await.1["ipHalt"].is_null(), "모든 키가 이어지면 이 PC의 정지가 풀린다");
+    assert_eq!(issued_for(&fake, SECOND_KEY), 2, "막힌 키는 한 번 더 발급한다");
+    assert_eq!(issued_for(&fake, FIRST_KEY), issued_k1, "받아 둔 토큰이 있는 키는 다시 발급하지 않는다");
+    let issued_after = fake.calls().into_iter().filter(|call| call.api_id == "au10001").count();
+    assert!(issued_after > issued_before);
+    server.stop().await;
+}

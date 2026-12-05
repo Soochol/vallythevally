@@ -435,3 +435,14 @@ async fn trading_non_market_kiwoom_order_falls_back_to_quote_rest_when_own_lane_
         .collect();
     assert!(band_tokens.contains(&token_b.as_str()) && band_tokens.contains(&token_a.as_str()), "{band_tokens:?}");
 }
+
+#[tokio::test]
+async fn account_readiness_is_unavailable_while_its_key_is_disabled() {
+    let f = keyed(&[0, 1]).await;
+    assert_eq!(f.enable(0, "01").await.0, StatusCode::OK);
+    let reference = f.account_ref(0).await;
+    assert!(f.state.accounts.readiness(&reference).await.available);
+    let first = KeyId::parse(KEYS[0].0).unwrap();
+    f.state.keys.set_disabled(&first, true).unwrap();
+    assert!(!f.state.accounts.readiness(&reference).await.available, "쓰지 않는 키의 계좌로는 쌓기를 돌리지 않는다");
+}

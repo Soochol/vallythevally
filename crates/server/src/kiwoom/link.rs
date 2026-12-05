@@ -327,7 +327,8 @@ impl Link {
         match auth.halted() {
             Some(halt) if halt.needs_acknowledgement() && acknowledged => {
                 let now = self.0.clock.now();
-                if let Some(until) = auth.issue_blocked_until(now) {
+                let token_survives = !halt.is_token_rejected() && auth.issued_generation().is_some();
+                if !token_survives && let Some(until) = auth.issue_blocked_until(now) {
                     return self.0.engine.finish(epoch, LinkState::Failed(failure_of(&KiwoomError::Gated { until, cause: GateCause::IssueInterval }))).map(Decision::Done);
                 }
                 self.0.engine.publish(epoch, || {

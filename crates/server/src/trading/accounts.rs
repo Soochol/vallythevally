@@ -308,6 +308,7 @@ impl Accounts {
 
     pub async fn readiness(&self, account_ref: &str) -> super::orders::AccountReadiness {
         match self.by_ref(Some(account_ref)).await {
+            Ok(service) if self.ring.unusable(&service.key).is_some() => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
             Ok(service) => service.readiness(account_ref).await,
             Err(_) => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
         }
