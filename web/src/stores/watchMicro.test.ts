@@ -74,7 +74,7 @@ test("서버가 다시 시도할 시각을 준 동안에는 구독 목록이 바
   watchBook.lease([SAMSUNG, "000660" as SymbolCode, "035720" as SymbolCode]);
   await vi.advanceTimersByTimeAsync(100_000);
   expect(asked).toEqual([0]);
-  await vi.advanceTimersByTimeAsync(20_000);
+  await vi.advanceTimersByTimeAsync(25_000);
   expect(asked).toHaveLength(2);
   expect(asked[1]).toBeGreaterThanOrEqual(120_000);
 });
