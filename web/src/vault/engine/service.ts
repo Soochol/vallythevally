@@ -1,7 +1,7 @@
 import { MarketBatcher, type BatcherDeps } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { APP_EVENT_TYPES, type PageToWorker, type WorkerKey, type WorkerToPage } from "./portProtocol";
-import type { EngineAppEvent, EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
+import { ORDER_EVENT_TYPES, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineMarketData, type EngineOrderEvent } from "./types";
 
 export interface ServicePort {
   postMessage(message: WorkerToPage): void;
@@ -33,6 +33,7 @@ export class EngineService {
   private locked = false;
   private readonly keyViews = new Map<string, EngineAppEvent>();
   private readonly sessionViews = new Map<string, EngineAppEvent>();
+  private readonly accountViews = new Map<string, EngineAppEvent>();
   private seatsView: EngineAppEvent | null = null;
   private readonly batcher: MarketBatcher;
 
@@ -55,6 +56,9 @@ export class EngineService {
         return this.setKeys(port, message.keys);
       case "command":
         return this.appCommand(port, message.command);
+      case "order":
+        if (this.stage.name === "running" && !this.locked) this.stage.engine.command(message.command);
+        return;
       case "lock":
         return this.lock();
       case "bye":
@@ -115,7 +119,7 @@ export class EngineService {
   }
 
   private replay(port: ServicePort): void {
-    for (const event of [...this.keyViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
+    for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
   }
 
   private setKeys(port: ServicePort, keys: readonly WorkerKey[]): void {
@@ -143,6 +147,7 @@ export class EngineService {
     this.batcher.clear();
     this.keyViews.clear();
     this.sessionViews.clear();
+    this.accountViews.clear();
     this.seatsView = null;
   }
 
@@ -187,9 +192,14 @@ export class EngineService {
       this.batcher.push((event as { data: readonly EngineMarketData[] }).data);
       return;
     }
+    if (ORDER_EVENT_TYPES.includes(event.type)) {
+      this.broadcast({ type: "order_event", event: event as EngineOrderEvent });
+      return;
+    }
     if (!APP_EVENT_TYPES.includes(event.type)) return;
     const appEvent = event as EngineAppEvent;
     if (appEvent.type === "key") this.keyViews.set(appEvent.key, appEvent);
+    else if (appEvent.type === "key_account") this.accountViews.set(appEvent.key, appEvent);
     else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
     else this.seatsView = appEvent;
     this.broadcast({ type: "event", event: appEvent });

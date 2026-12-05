@@ -1,7 +1,7 @@
 import type { EngineEndpoints } from "./endpoints";
 import type { PageToWorker, WorkerKey, WorkerToPage } from "./portProtocol";
 import type { EngineAppCommand, EngineUnavailableReason } from "../protocol";
-import type { EngineAppEvent, EngineMarketData } from "./types";
+import type { EngineAppEvent, EngineMarketData, EngineOrderEvent, EngineOrderWire } from "./types";
 
 export interface ClientPort {
   postMessage(message: PageToWorker, transfer?: Transferable[]): void;
@@ -20,6 +20,7 @@ export interface EngineClientSink {
   unavailable(reason: EngineUnavailableReason): void;
   event(event: EngineAppEvent): void;
   market(data: readonly EngineMarketData[]): void;
+  orderEvent(event: EngineOrderEvent): void;
 }
 
 export class EngineClient {
@@ -57,6 +58,10 @@ export class EngineClient {
     this.port?.postMessage({ type: "command", command });
   }
 
+  order(command: EngineOrderWire): void {
+    this.port?.postMessage({ type: "order", command });
+  }
+
   lock(): void {
     this.armed = false;
     this.lastKeys = [];
@@ -85,6 +90,8 @@ export class EngineClient {
         return this.sink.event(message.event);
       case "market":
         return this.sink.market(message.data);
+      case "order_event":
+        return this.sink.orderEvent(message.event);
     }
   }
 }

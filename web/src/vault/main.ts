@@ -4,7 +4,9 @@ import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
+import { StoreOrderJournal, StoreOrderSwitch } from "./engine/journal";
 import { engineKeySet, setEngineKeyDisabled } from "./engine/keys";
+import { OrderDesk, PortAudit } from "./engine/orders";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
@@ -56,6 +58,9 @@ class Vault {
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
   private engineClient: EngineClient | null = null;
+  private engineReady = false;
+  private orderDesk: OrderDesk | null = null;
+  private portAudit: PortAudit | null = null;
 
   constructor(
     private readonly config: VaultConfig,
@@ -101,12 +106,42 @@ class Vault {
 
   private engine(): EngineClient {
     this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, {
-      ready: () => this.reply({ type: "engine_ready", version: ENGINE_VERSION }),
-      unavailable: (reason) => this.reply({ type: "engine_unavailable", reason }),
+      ready: () => {
+        this.engineReady = true;
+        this.reply({ type: "engine_ready", version: ENGINE_VERSION });
+        void this.orders().ready();
+      },
+      unavailable: (reason) => {
+        this.engineReady = false;
+        this.reply({ type: "engine_unavailable", reason });
+      },
       event: (event) => this.reply({ type: "engine_event", event }),
       market: (data) => this.reply({ type: "engine_market", data }),
+      orderEvent: (event) => void this.orders().onEvent(event),
     });
     return this.engineClient;
+  }
+
+  private orders(): OrderDesk {
+    if (this.orderDesk) return this.orderDesk;
+    const audit = new PortAudit({
+      post: (id, call) => this.reply({ type: "engine_audit", id, call }),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (handle) => clearTimeout(handle as number),
+    });
+    this.portAudit = audit;
+    this.orderDesk = new OrderDesk({
+      now: () => Date.now(),
+      engineReady: () => this.engineReady,
+      send: (command) => this.engineClient?.order(command),
+      audit,
+      journal: new StoreOrderJournal(this.store, () => Date.now()),
+      switchStore: new StoreOrderSwitch(this.store),
+      reply: (message) => this.reply(message),
+      done: (id) => this.reply({ type: "result", id, status: this.status() }),
+      fail: (id, code) => this.reply({ type: "failed", id, code, status: this.status() }),
+    });
+    return this.orderDesk;
   }
 
   private async syncEngine(): Promise<void> {
@@ -190,6 +225,9 @@ class Vault {
       case "status":
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
+        this.engineReady = false;
+        this.orderDesk?.lock();
+        this.portAudit?.abandon();
         this.engineClient?.lock();
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "engine_hello": {
@@ -204,6 +242,14 @@ class Vault {
         await setEngineKeyDisabled(this.store, command.command.id, command.command.disabled);
         return this.syncEngine();
       }
+      case "engine_order":
+        return this.orders().place(command.id, command.order);
+      case "engine_order_switch":
+        return this.orders().setSwitch(command.id, command.signed);
+      case "engine_order_resolve":
+        return this.orders().resolve(command.id, command.resolution);
+      case "engine_audit_reply":
+        return this.portAudit?.answer(command.id, { status: command.status, body: command.body });
       case "unknown":
         return this.reply({ type: "failed", id: command.id, code: "unknown_command", status: this.status() });
     }

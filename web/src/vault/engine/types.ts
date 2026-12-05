@@ -1,5 +1,8 @@
 import type { BookState } from "../../api/generated/contract/BookState";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
+import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
+import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
+import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
@@ -19,6 +22,7 @@ export type EnginePoolView = { readonly type: "running" } | { readonly type: "ip
 
 export type EngineAppEvent =
   | { readonly type: "key"; readonly key: string; readonly view: EngineKeyView }
+  | { readonly type: "key_account"; readonly key: string; readonly account: string }
   | { readonly type: "seats"; readonly subscribe: readonly (readonly [string, string])[]; readonly release: readonly (readonly [string, string])[]; readonly overflow: readonly string[]; readonly pool: EnginePoolView }
   | { readonly type: "session"; readonly key: string; readonly state: BrokerSessionState };
 
@@ -27,7 +31,7 @@ export type EngineEvent = EngineAppEvent | { readonly type: "market"; readonly k
 export type EngineFailStage = "connect" | "await_response" | "read_body";
 
 export type EngineHttpResult =
-  | { readonly type: "answered"; readonly status: number; readonly body: string }
+  | { readonly type: "answered"; readonly status: number; readonly body: string; readonly nextKey?: string }
   | { readonly type: "failed"; readonly stage: EngineFailStage; readonly timedOut: boolean };
 
 export interface EngineHttpCall {
@@ -36,6 +40,7 @@ export interface EngineHttpCall {
   readonly apiId: string;
   readonly token: string | null;
   readonly body: string;
+  readonly continueKey?: string;
 }
 
 export type EngineOutput =
@@ -45,7 +50,23 @@ export type EngineOutput =
   | { readonly type: "ws_close"; readonly value: { readonly key: string } }
   | { readonly type: "event"; readonly value: EngineEvent };
 
+export type EngineOrderWire =
+  | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
+  | { readonly type: "set_order_switch"; readonly enabled: boolean; readonly signedAtMs: number }
+  | { readonly type: "resolve_order"; readonly key: string; readonly orderNo: string | null }
+  | { readonly type: "revive_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[]; readonly claimed: readonly string[] };
+
+export type EngineOrderEvent =
+  | { readonly type: "order_result"; readonly key: string; readonly outcome: GatewayOutcome }
+  | { readonly type: "order_refusal"; readonly key: string; readonly text: string }
+  | { readonly type: "order_unresolved"; readonly key: string }
+  | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
+  | { readonly type: "order_switch"; readonly enabled: boolean };
+
+export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_resolved", "order_switch"];
+
 export type EngineCommandWire =
+  | EngineOrderWire
   | { readonly type: "add_key"; readonly id: string; readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string } }
   | { readonly type: "remove_key"; readonly id: string }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }

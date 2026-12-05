@@ -20,6 +20,23 @@ export interface TokenRequest {
   readonly authorization: string | undefined;
 }
 
+export interface ApiRequest {
+  readonly path: string;
+  readonly apiId: string;
+  readonly appKey: string;
+  readonly body: Record<string, string>;
+  readonly continueKey: string | undefined;
+  readonly continueFlag: string | undefined;
+}
+
+export type ApiAnswer = { readonly status?: number; readonly body: string; readonly continueKey?: string } | "hang" | "reset";
+
+export const ACK_OK = (orderNo: string) => JSON.stringify({ ord_no: orderNo, return_code: 0, return_msg: "주문이 완료되었습니다" });
+export const NXT_UNORDERABLE = JSON.stringify({ return_code: 20, return_msg: "NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]" });
+export const OPEN_ROW = (orderNo: string, quantity: number, remaining: number, stex = "1", time = "090002") => ({ ord_no: orderNo, stk_cd: "005930", ord_qty: String(quantity), ord_pric: "70000", oso_qty: String(remaining), io_tp_nm: "-매수", trde_tp: "보통", tm: time, stex_tp: stex });
+export const OPEN_PAGE = (rows: object[]) => JSON.stringify({ oso: rows, return_code: 0, return_msg: "정상" });
+export const NO_FILLS = JSON.stringify({ acnt_ord_cntr_prps_dtl: [], return_code: 0, return_msg: "정상" });
+
 export class SyntheticSocket {
   readonly received: Record<string, unknown>[] = [];
   closed = false;
@@ -93,6 +110,9 @@ export class SyntheticSocket {
 export class SyntheticKiwoom {
   readonly tokenRequests: TokenRequest[] = [];
   readonly sockets: SyntheticSocket[] = [];
+  readonly apiRequests: ApiRequest[] = [];
+  accounts: Record<string, string> = {};
+  apiAnswer: (request: ApiRequest) => ApiAnswer | undefined = () => undefined;
   tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   private readonly attempts = new Map<string, number>();
   private readonly dir: string;
@@ -152,7 +172,7 @@ export class SyntheticKiwoom {
   }
 
   private cors(): Record<string, string> {
-    return { "access-control-allow-origin": this.allowedOrigin, "access-control-allow-headers": "api-id, authorization, content-type", "access-control-allow-methods": "POST", "access-control-allow-private-network": "true", vary: "Origin" };
+    return { "access-control-allow-origin": this.allowedOrigin, "access-control-allow-headers": "api-id, authorization, content-type, cont-yn, next-key", "access-control-expose-headers": "cont-yn, next-key", "access-control-allow-methods": "POST", "access-control-allow-private-network": "true", vary: "Origin" };
   }
 
   private async rest(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -164,17 +184,52 @@ export class SyntheticKiwoom {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { appkey?: string };
-    if (request.url !== "/oauth2/token") {
-      response.writeHead(404, this.cors());
-      response.end();
-      return;
-    }
+    if (request.url !== "/oauth2/token") return this.api(request, response, body as Record<string, string>);
     const appKey = body.appkey ?? "";
     const attempt = (this.attempts.get(appKey) ?? 0) + 1;
     this.attempts.set(appKey, attempt);
     this.tokenRequests.push({ appKey, origin: request.headers.origin, apiId: request.headers["api-id"] as string | undefined, authorization: request.headers.authorization });
     response.writeHead(200, { ...this.cors(), "content-type": "application/json" });
     response.end(this.tokenBody(appKey, attempt));
+  }
+
+  private api(request: IncomingMessage, response: ServerResponse, body: Record<string, string>): void {
+    const bearer = /^Bearer SYNTH-TOKEN-(.+)-\d+$/.exec(request.headers.authorization ?? "");
+    const call: ApiRequest = {
+      path: request.url ?? "",
+      apiId: String(request.headers["api-id"] ?? ""),
+      appKey: bearer?.[1] ?? "",
+      body,
+      continueKey: request.headers["next-key"] as string | undefined,
+      continueFlag: request.headers["cont-yn"] as string | undefined,
+    };
+    this.apiRequests.push(call);
+    const answer = this.apiAnswer(call) ?? this.defaultAnswer(call);
+    if (answer === "hang") return;
+    if (answer === "reset") {
+      request.socket.destroy();
+      return;
+    }
+    const headers: Record<string, string> = { ...this.cors(), "content-type": "application/json" };
+    if (answer.continueKey) {
+      headers["cont-yn"] = "Y";
+      headers["next-key"] = answer.continueKey;
+    }
+    response.writeHead(answer.status ?? 200, headers);
+    response.end(answer.body);
+  }
+
+  private defaultAnswer(call: ApiRequest): ApiAnswer {
+    switch (call.apiId) {
+      case "ka00001":
+        return { body: JSON.stringify({ acctNo: this.accounts[call.appKey] ?? "", return_code: 0, return_msg: "정상" }) };
+      case "ka10075":
+        return { body: OPEN_PAGE([]) };
+      case "kt00007":
+        return { body: NO_FILLS };
+      default:
+        return { body: ACK_OK("0000999") };
+    }
   }
 
   private upgrade(request: IncomingMessage, connection: Duplex): void {

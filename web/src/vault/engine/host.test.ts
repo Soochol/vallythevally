@@ -32,6 +32,27 @@ describe("엔진 실행기", () => {
     ]);
   });
 
+  test("이어 읽기 키는 cont-yn·next-key 헤더로 보내고, 응답의 같은 헤더는 nextKey로 엔진에 돌려준다", async () => {
+    const rig = makeRig();
+    const answers = [
+      { status: 200, headers: new Headers({ "cont-yn": "Y", "next-key": "NEXT-1" }), text: () => Promise.resolve("{}") },
+      { status: 200, headers: new Headers({ "cont-yn": "N", "next-key": "STALE" }), text: () => Promise.resolve("{}") },
+      { status: 200, text: () => Promise.resolve("{}") },
+    ];
+    const host = new EngineHost(rig.deps(() => Promise.resolve(answers.shift()!)), () => undefined);
+    rig.engine.reply([call({ id: 1, apiId: "ka10075", token: TOKEN })]).reply([call({ id: 2, apiId: "ka10075", token: TOKEN, continueKey: "NEXT-1" })]).reply([call({ id: 3 })]);
+    for (let i = 0; i < 3; i += 1) host.dispatch({ type: "tick" });
+    await settle();
+    expect(rig.fetched[0]!.init.headers["cont-yn"]).toBeUndefined();
+    expect(rig.fetched[1]!.init.headers).toMatchObject({ "cont-yn": "Y", "next-key": "NEXT-1" });
+    const results = rig.engine.inputs.filter((item) => item.input.type === "http").map((item) => item.input.value);
+    expect(results).toEqual([
+      { id: 1, result: { type: "answered", status: 200, body: "{}", nextKey: "NEXT-1" } },
+      { id: 2, result: { type: "answered", status: 200, body: "{}" } },
+      { id: 3, result: { type: "answered", status: 200, body: "{}" } },
+    ]);
+  });
+
   test("실패는 연결·응답 대기(시간 초과 포함)·본문 읽기 단계로 가려 엔진에 돌려준다", async () => {
     const rig = makeRig();
     const results: unknown[] = [];
@@ -56,6 +77,22 @@ describe("엔진 실행기", () => {
       { id: 1, result: { type: "failed", stage: "connect", timedOut: false } },
       { id: 2, result: { type: "failed", stage: "read_body", timedOut: false } },
       { id: 3, result: { type: "failed", stage: "await_response", timedOut: true } },
+    ]);
+  });
+
+  test("주문 경로의 네트워크 오류는 보냈는지 알 수 없어 응답 대기 단계로 돌려주고, 그 밖의 경로는 연결 단계로 둔다", async () => {
+    const rig = makeRig();
+    const host = new EngineHost(
+      rig.deps(() => Promise.reject(new TypeError("reset"))),
+      () => undefined,
+    );
+    rig.engine.reply([call({ id: 1, path: "/api/dostk/ordr", apiId: "kt10000" }), call({ id: 2, path: "/api/dostk/acnt", apiId: "ka10075" })]);
+    host.dispatch({ type: "tick" });
+    await settle();
+    const results = rig.engine.inputs.flatMap((item) => (item.input.type === "http" ? [item.input.value] : []));
+    expect(results).toEqual([
+      { id: 1, result: { type: "failed", stage: "await_response", timedOut: false } },
+      { id: 2, result: { type: "failed", stage: "connect", timedOut: false } },
     ]);
   });
 

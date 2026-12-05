@@ -144,6 +144,45 @@ impl Rig {
     }
 }
 
+fn unnamed_key() -> BrokerKey {
+    BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-9".to_owned()), app_secret: SecretText::new("APPSECRET-9".to_owned()), hts_id: None, account_no: None }
+}
+
+#[test]
+fn a_key_without_an_account_number_asks_for_it_after_the_token_and_names_the_account_for_orders() {
+    let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
+    let issued = rig.command(Command::AddKey { id: key_id(), key: unnamed_key() });
+    let token = rig.reply(calls(&issued)[0].id, answer(TOKEN_BODY));
+    let asked = calls(&token);
+    assert_eq!((asked.len(), asked[0].api_id.as_str(), asked[0].path.as_str(), asked[0].body.expose()), (1, "ka00001", "/api/dostk/acnt", "{}"));
+    assert!(asked[0].token.is_some());
+    let named = rig.reply(asked[0].id, answer(r#"{"acctNo":"5000000100","return_code":0,"return_msg":"정상"}"#));
+    let wanted = BrokerAccountNo::parse("5000000100").unwrap();
+    assert_eq!(events(&named), vec![&EngineEvent::KeyAccount { key: key_id(), account: wanted.clone() }]);
+    rig.send(Input::WsOpened { key: key_id() });
+    rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
+    rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
+    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
+    let order = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: wanted }, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    let sent = rig.order("named", order);
+    assert_eq!(calls(&sent)[0].api_id, "kt10000");
+}
+
+#[test]
+fn an_unreadable_account_answer_is_asked_again_after_the_retry_delay_and_a_known_account_is_never_asked() {
+    let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
+    let issued = rig.command(Command::AddKey { id: key_id(), key: unnamed_key() });
+    let token = rig.reply(calls(&issued)[0].id, answer(TOKEN_BODY));
+    let failed = rig.reply(calls(&token)[0].id, answer("{}"));
+    assert!(events(&failed).iter().all(|event| !matches!(event, EngineEvent::KeyAccount { .. })));
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + direct_engine::engine::RETRY_MS));
+    rig.now += direct_engine::engine::RETRY_MS;
+    let again = rig.send(Input::Tick);
+    assert_eq!(calls(&again).iter().map(|call| call.api_id.as_str()).collect::<Vec<_>>(), vec!["ka00001"]);
+    let named = Rig::live();
+    assert!(named.engine.next_wake_ms() > Some(named.now + 1_000_000));
+}
+
 #[test]
 fn a_cancel_first_reads_the_open_orders_for_the_route_then_cancels_the_whole_remainder() {
     let mut rig = Rig::live();

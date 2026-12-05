@@ -1,6 +1,6 @@
 import type { EngineAppCommand } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
-import type { EngineAppEvent, EngineMarketData } from "./types";
+import type { EngineAppEvent, EngineMarketData, EngineOrderEvent, EngineOrderWire } from "./types";
 
 export interface WorkerKey {
   readonly id: string;
@@ -13,6 +13,7 @@ export type PageToWorker =
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "keys"; readonly keys: readonly WorkerKey[] }
   | { readonly type: "command"; readonly command: EngineAppCommand }
+  | { readonly type: "order"; readonly command: EngineOrderWire }
   | { readonly type: "lock" }
   | { readonly type: "bye" };
 
@@ -23,6 +24,7 @@ export type WorkerToPage =
   | { readonly type: "ready" }
   | { readonly type: "unavailable"; readonly reason: WorkerUnavailable }
   | { readonly type: "event"; readonly event: EngineAppEvent }
+  | { readonly type: "order_event"; readonly event: EngineOrderEvent }
   | { readonly type: "market"; readonly data: readonly EngineMarketData[] };
 
-export const APP_EVENT_TYPES: readonly string[] = ["key", "seats", "session"];
+export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats", "session"];

@@ -12,7 +12,7 @@ use contract::envelope::BrokerKey;
 use contract::audit::OrderResolvedBy;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderNo, OrderPrice};
 use contract::secret::SecretText;
-use kiwoom_core::account::{KIWOOM_OPEN_ORDERS_BODY, KiwoomFillsPage, KiwoomOpenOrdersPage, KiwoomOrderAck, kiwoom_fills, kiwoom_fills_body, kiwoom_open_orders, kiwoom_order_origins};
+use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomFillsPage, KiwoomOpenOrdersPage, KiwoomOrderAck, kiwoom_fills, kiwoom_fills_body, kiwoom_open_orders, kiwoom_order_origins};
 use kiwoom_core::api_id::{Endpoint, TradingApiId};
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
@@ -55,6 +55,8 @@ struct Entry {
     key: BrokerKey,
     token: Token,
     issuing: bool,
+    asking_account: bool,
+    account_retry_at_ms: Option<i64>,
     socket: Socket,
     socket_retry_at_ms: Option<i64>,
     shown: Option<KeyView>,
@@ -82,6 +84,7 @@ struct Read {
 }
 
 enum Purpose {
+    Account,
     Origin { idempotency: IdempotencyKey, command: OrderCommand },
     Open { entry: IdempotencyKey },
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
@@ -181,9 +184,10 @@ impl Engine {
         });
         let sockets = self.keys.values().filter_map(|entry| entry.socket_retry_at_ms);
         let controls = self.keys.values().filter_map(|entry| entry.market.deadline_ms());
+        let accounts = self.keys.values().filter_map(|entry| entry.account_retry_at_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        retries.chain(sockets).chain(controls).chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
+        retries.chain(sockets).chain(controls).chain(accounts).chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
@@ -254,7 +258,7 @@ impl Engine {
             out.push(Output::Event(EngineEvent::Key { key: id, view: KeyView::Unsupported }));
             return;
         }
-        self.keys.entry(id).or_insert(Entry { key, token: Token::Absent, issuing: false, socket: Socket::Closed, socket_retry_at_ms: None, shown: None, market: Market::default() });
+        self.keys.entry(id).or_insert(Entry { key, token: Token::Absent, issuing: false, asking_account: false, account_retry_at_ms: None, socket: Socket::Closed, socket_retry_at_ms: None, shown: None, market: Market::default() });
         let plan = self.pool.add_key(id);
         self.apply_plan(now_ms, plan, out);
         self.issue_token(id, out);
@@ -388,6 +392,7 @@ impl Engine {
                 Ok(_) => match serde_json::from_str::<TokenResponse>(&body) {
                     Ok(issued) if !issued.token.is_empty() => {
                         self.token_ready(id, issued, out);
+                        self.ask_account(now_ms, id, out);
                         return;
                     }
                     _ => None,
@@ -536,6 +541,9 @@ impl Engine {
             }
             if due {
                 self.issue_token(id, out);
+            }
+            if self.keys.get(&id).is_some_and(|entry| entry.account_retry_at_ms.is_some_and(|at_ms| at_ms <= now_ms) && matches!(entry.token, Token::Ready { .. })) {
+                self.ask_account(now_ms, id, out);
             }
         }
         for entry in self.book.due(now_ms) {
@@ -770,8 +778,37 @@ impl Engine {
         }
     }
 
+    fn ask_account(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        let Some(entry) = self.keys.get_mut(&id) else { return };
+        if entry.key.account_no.is_some() || entry.asking_account {
+            return;
+        }
+        entry.asking_account = true;
+        entry.account_retry_at_ms = None;
+        self.send_read(now_ms, Read::new(id, TradingApiId::Ka00001, KIWOOM_ACCOUNT_NUMBER_BODY.to_owned(), Purpose::Account), out);
+    }
+
+    fn account_found(&mut self, now_ms: i64, id: KeyId, bodies: &[String], out: &mut Vec<Output>) {
+        let account = pages::<KiwoomAccountNumber>(bodies).and_then(|pages| pages.first().and_then(|page| page.account().ok()));
+        let Some(entry) = self.keys.get_mut(&id) else { return };
+        entry.asking_account = false;
+        match account {
+            Some(account) => {
+                entry.key.account_no = Some(account.clone());
+                out.push(Output::Event(EngineEvent::KeyAccount { key: id, account }));
+            }
+            None => entry.account_retry_at_ms = Some(now_ms + RETRY_MS),
+        }
+    }
+
     fn read_failed(&mut self, now_ms: i64, read: Read, code: GatewayErrorCode, out: &mut Vec<Output>) {
         match read.purpose {
+            Purpose::Account => {
+                if let Some(entry) = self.keys.get_mut(&read.key) {
+                    entry.asking_account = false;
+                    entry.account_retry_at_ms = Some(now_ms + RETRY_MS);
+                }
+            }
             Purpose::Origin { idempotency, .. } => self.unsent(idempotency, code, out),
             Purpose::Open { entry } | Purpose::Fills { entry, .. } => self.postpone_probe(now_ms, &entry, code),
         }
@@ -780,6 +817,7 @@ impl Engine {
     fn read_done(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
         let Read { key, bodies, purpose, .. } = read;
         match purpose {
+            Purpose::Account => self.account_found(now_ms, key, &bodies, out),
             Purpose::Origin { idempotency, command } => self.origin_read(now_ms, key, idempotency, command, &bodies, out),
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
