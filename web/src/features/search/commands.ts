@@ -8,7 +8,8 @@ import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
-import { RAIL_PAGES } from "../page-rail/pages";
+import { isPublicMode } from "../../public-mode/serverMode";
+import { railPagesFor } from "../page-rail/pages";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
@@ -69,7 +70,7 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
-const pageCommands = (): readonly SearchCommand[] => RAIL_PAGES.map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode()).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,
