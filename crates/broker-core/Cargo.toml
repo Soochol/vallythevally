@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 contract = { path = "../contract", default-features = false }
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

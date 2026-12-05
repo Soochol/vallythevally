@@ -585,6 +585,7 @@ name = "broker-core"
 version = "0.1.0"
 dependencies = [
  "contract",
+ "serde",
 ]
 
 [[package]]
@@ -853,6 +854,7 @@ name = "contract"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "contract",
  "ring",
  "serde",
  "serde_json",
@@ -3260,6 +3262,7 @@ dependencies = [
  "axum",
  "backtest",
  "base64 0.22.1",
+ "broker-core",
  "brotli",
  "cbc",
  "contract",

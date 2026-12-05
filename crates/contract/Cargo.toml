@@ -17,6 +17,7 @@ ts-rs = "11"
 zeroize = "1"
 
 [dev-dependencies]
+contract = { path = ".", features = ["sign"] }
 setup = { path = "../setup" }
 
 [lints]

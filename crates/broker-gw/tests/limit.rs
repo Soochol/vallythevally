@@ -5,7 +5,6 @@ use common::*;
 use contract::Broker;
 
 const T0: i64 = 1_000_000;
-const SPAN: i64 = SEND_WINDOW_MS + WINDOW_MARGIN_MS;
 
 fn fill(windows: &mut RateWindows, tr: &str, priority: Priority, at: i64, count: u32) {
     for n in 0..count {
