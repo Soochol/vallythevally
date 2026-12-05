@@ -12,7 +12,7 @@
    - `styleRules.test.ts`는 `web/src`의 CSS·TS·TSX가 쓰는 모든 `var(--이름)`이 `tokens.css`에 정의돼 있거나 `web/src`의 다른 CSS 선언·style 객체·`setProperty`가 정한 지역 변수인지 확인한다. 폴더에 표식 파일 `.ui2`를 두면 그 폴더(하위 폴더 포함)는 글자 굵기 400·500·600·700, px 글자 크기 11·12·13·14·17·20·28, `tokens.css` 밖 색 직접 값(`#rgb`·`rgb(`·`rgba(`) 금지도 지켜야 한다. 표식이 없는 폴더는 이 규칙을 검사하지 않는다.
 5. 앱을 다시 빌드해 차트와 지표, 드로잉, 대화상자, PNG 내보내기를 확인한다. 사용자 지정 HEX 색은 테마가 바뀌어도 유지한다.
 
-다크와 라이트(화이트) 두 모드를 제공한다. 모드는 `data-theme`, 스타일은 `data-style`로 `<html>`에 걸리고 `persist/theme.ts`가 `localStorage["vally.theme"]`에 `<스타일>-<모드>`로 저장한다. 첫 HTML은 `data-style="editorial" data-theme="dark"`와 `color-scheme: dark`로 시작하고 저장값이 있으면 `applyStoredTheme`가 바로 바꾼다. 서버의 과거 테마 값 수용 범위는 바꾸지 않는다.
+다크와 라이트(화이트) 두 모드를 제공한다. 모드는 `data-theme`, 스타일은 `data-style`로 `<html>`에 걸리고 `persist/theme.ts`가 `localStorage["vally.theme"]`에 `<스타일>-<모드>`로 저장한다(스타일 `editorial`·`bento`). 첫 HTML은 `data-style="editorial" data-theme="dark"`와 `color-scheme: dark`로 시작하고 저장값이 있으면 `applyStoredTheme`가 바로 바꾼다. 서버의 과거 테마 값 수용 범위는 바꾸지 않는다.
 
 ## 디자인 언어
 
@@ -28,6 +28,8 @@
 8. **아이콘은 `Icon`(24 격자, 1.5px, `currentColor`)이다.** 크기는 14·16·20px만 쓴다. 활성은 채움이 아니라 색과 가장자리로 나타낸다.
 9. **방향은 색 + 모양으로 알린다.** 등락률은 ▲▼ 또는 부호를 늘 붙인다. 보합은 `--flat`이다.
 10. **라이트는 종이 위 밝은 창이다.** 바탕 `--bg`는 종이색(#F3F1EC), 창 `--surface`·차트 칸 `--chart-bg`는 그보다 밝은 #FAF9F6이다. 라이트에서는 `--raised`·`--overlay`가 창보다 어둡다.
+
+스타일은 둘이다. **잉크 원장**(키 `editorial`, 처음 값)과 **소프트 카드**(키 `bento`)이고 각각 다크·라이트라서 테마는 네 개다(`bento-dark`·`bento-light`·`editorial-dark`·`editorial-light`). 소프트 카드는 면·모서리·그림자만 다르다. 바탕은 푸른빛 회색 계열, 반경 8/12/16px과 알약, 카드 틈 10px, 라이트에서 카드 그림자를 쓰고, 강조·고른 상태·초점은 잉크 원장과 같은 잉크색 규칙이다. 소프트 카드의 고른 조각·탭·칩은 `--accent-soft` 면과 `--sel-edge` 2px 안쪽 고리(`themes.css`의 `--sel-ring`)로 가리고 세로 레일은 왼쪽 가장자리를 쓴다. 옛 `carbon`·`glass`·`forest` 저장값(`vally.theme`)은 읽을 때 같은 모드의 잉크 원장으로 바꾸고 다시 저장하며, 옛 `bento` 저장값은 그대로 소프트 카드다. 스타일 고르기는 시스템 설정 일반 탭의 "스타일"이다. 새 스타일을 더하지 않는다. 스타일 규칙은 `styles/themes.css`에 둔다. `data-style`로 묶는 선택자는 소프트 카드(`bento`)만 쓴다.
 
 새 토큰은 `--sel-edge`(고른 상태 가장자리), `--flat`(보합색), `--font-num`·`--num-features`(숫자)다. Tailwind에는 `sel-edge`·`flat` 색과 `font-num`으로 연결한다. 옛 토큰 이름은 지우지 않는다.
 

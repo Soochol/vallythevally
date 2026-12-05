@@ -10,8 +10,6 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const MIN_EDGE_CONTRAST = 3;
 const MIN_EDGE_PX = 2;
 
-const DESIGN_THEMES = THEME_KEYS.filter((key) => key.startsWith("editorial-"));
-
 interface Edge { color: string; width: number }
 
 async function selectedEdge(target: Locator): Promise<Edge> {
@@ -25,10 +23,10 @@ async function selectedEdge(target: Locator): Promise<Edge> {
     for (const side of sides) {
       if (parseFloat(side.width) >= 2 && side.kind === "solid" && opaque(side.color)) return { color: side.color, width: parseFloat(side.width) };
     }
-    const shadows = style.boxShadow.matchAll(/(rgba?\([^)]+\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+0px\s+0px\s+inset/g);
+    const shadows = style.boxShadow.matchAll(/(rgba?\([^)]+\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+0px\s+(-?[\d.]+)px\s+inset/g);
     let best: Edge | null = null;
-    for (const [, color, x, y] of shadows) {
-      const width = Math.max(Math.abs(Number(x)), Math.abs(Number(y)));
+    for (const [, color, x, y, spread] of shadows) {
+      const width = Math.max(Math.abs(Number(x)), Math.abs(Number(y)), Number(spread));
       if (best === null || width > best.width) best = { color: color!, width };
     }
     return best ?? { color: "transparent", width: 0 };
@@ -49,7 +47,7 @@ async function expectEdgeReadable(page: Page, target: Locator, label: string): P
 
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
-for (const themeKey of DESIGN_THEMES) {
+for (const themeKey of THEME_KEYS) {
   test(`${themeKey}: 위 막대 봉 주기 조각의 고른 상태가 2px 가장자리와 3:1 이상 대비다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");

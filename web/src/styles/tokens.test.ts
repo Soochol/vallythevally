@@ -9,7 +9,6 @@ const MIN_NON_TEXT_CONTRAST = 3;
 const MIN_DIRECTION_DISTANCE = 20;
 
 const MEANING_COLORS = ["--up", "--down", "--success", "--warning", "--danger"] as const;
-const INK_RULE_THEMES = THEME_KEYS.filter((theme) => theme.startsWith("editorial-"));
 
 const TEXT_TOKENS = ["--text", "--text-name", "--text-price", "--text-2", "--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
@@ -69,10 +68,10 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("흐린 글자는 다크의 --overlay와 고른 줄(--accent-soft) 위에서 4.5:1 미만이라 쌍에 넣지 않고, 모든 테마에서 그 위에는 --text-2를 쓴다", () => {
+    it("흐린 글자는 다크의 --overlay 위에서 4.5:1 미만이라 쌍에 넣지 않고, 모든 테마에서 --overlay와 고른 줄(--accent-soft) 위에는 --text-2를 쓴다", () => {
       const picked = over(color("--accent-soft"), color("--surface"));
+      if (theme.endsWith("-dark")) expect(ratio("--text-3", color("--overlay")), `${theme} --text-3 × --overlay`).toBeLessThan(MIN_TEXT_CONTRAST);
       for (const [surface, background] of [["--overlay", color("--overlay")], ["--accent-soft(--surface 위)", picked]] as const) {
-        if (theme.endsWith("-dark")) expect(ratio("--text-3", background), `${theme} --text-3 × ${surface}`).toBeLessThan(MIN_TEXT_CONTRAST);
         expect(ratio("--text-2", background), `${theme} --text-2 × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     });
@@ -202,15 +201,17 @@ for (const theme of THEME_KEYS) {
       expect(ratio("--flat", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     });
 
-    if (INK_RULE_THEMES.includes(theme)) {
-      it("강조색 --accent가 상승·하락·성공·경고·위험색과 네 가지 색각 모두에서 ΔE00 14 이상 떨어진다", () => {
-        for (const vision of COLOR_VISIONS) {
-          for (const meaning of MEANING_COLORS) {
-            expect(deltaE2000(simulateCvd(color("--accent"), vision), simulateCvd(color(meaning), vision)), `${theme} ${vision} --accent × ${meaning}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
-          }
+    it("강조색 --accent가 상승·하락·성공·경고·위험색과 네 가지 색각 모두에서 ΔE00 14 이상 떨어진다", () => {
+      for (const vision of COLOR_VISIONS) {
+        for (const meaning of MEANING_COLORS) {
+          expect(deltaE2000(simulateCvd(color("--accent"), vision), simulateCvd(color(meaning), vision)), `${theme} ${vision} --accent × ${meaning}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
         }
-      });
-    }
+      }
+    });
+
+    it("강조색 --accent가 본문색 --text와 같은 잉크색이다", () => {
+      expect(token("--accent").toLowerCase(), theme).toBe(token("--text").toLowerCase());
+    });
   });
 
   describe(`[${theme}] 날짜 구분선 --day-separator`, () => {
@@ -271,22 +272,19 @@ describe("공통 치수 토큰", () => {
     expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l"].map(token)).toEqual(["22px", "26px", "30px", "36px"]);
   });
 
-  it("소프트 벤토·카본 벤토·플로팅 글래스·포레스트 다크·화이트 조형·강조 토큰이 규격과 일치한다", () => {
+  it("소프트 카드 다크·화이트 조형과 잉크 강조 토큰이 규격과 일치한다", () => {
     const bentoDark = parseThemeProperties(tokensCss, "bento-dark");
-    expect(["--bg", "--chart-bg", "--surface", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoDark.get(name))).toEqual(["#06080B", "#0B0E14", "#0F1319", "16px", "999px", "10px", "#42E3A8"]);
+    expect(["--bg", "--chart-bg", "--surface", "--r-s", "--r-m", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoDark.get(name))).toEqual(["#06080B", "#0B0E14", "#0F1319", "8px", "12px", "16px", "999px", "10px", "#EFF3F8"]);
     const bentoLight = parseThemeProperties(tokensCss, "bento-light");
-    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoLight.get(name))).toEqual(["#F2F4F6", "#FFFFFF", "#FFFFFF", "16px", "999px", "10px", "#006953"]);
-    const carbonDark = parseThemeProperties(tokensCss, "carbon-dark");
-    expect(["--bg", "--chart-bg", "--surface", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => carbonDark.get(name))).toEqual(["#000000", "#060708", "#0B0C0E", "16px", "999px", "10px", "#42E3A8"]);
-    const carbonLight = parseThemeProperties(tokensCss, "carbon-light");
-    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => carbonLight.get(name))).toEqual(["#F3F4F5", "#FFFFFF", "#FFFFFF", "16px", "999px", "10px", "#006953"]);
-    const glassDark = parseThemeProperties(tokensCss, "glass-dark");
-    expect(["--r-l", "--r-pill", "--glass-blur", "--accent"].map((name) => glassDark.get(name))).toEqual(["12px", "999px", "blur(22px)", "#B49BFF"]);
-    const glassLight = parseThemeProperties(tokensCss, "glass-light");
-    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--glass-blur", "--accent"].map((name) => glassLight.get(name))).toEqual(["#ECEFF8", "#F7F8FD", "#F8F9FE", "12px", "999px", "blur(22px)", "#5A38C8"]);
-    const forestDark = parseThemeProperties(tokensCss, "forest-dark");
-    expect(["--bg", "--surface", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => forestDark.get(name))).toEqual(["#080B09", "#141914", "8px", "999px", "6px", "#C7F36B"]);
-    const forestLight = parseThemeProperties(tokensCss, "forest-light");
-    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => forestLight.get(name))).toEqual(["#EEF2EB", "#F8FAF6", "#FAFBF8", "8px", "999px", "6px", "#226630"]);
+    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoLight.get(name))).toEqual(["#F2F4F6", "#FFFFFF", "#FFFFFF", "16px", "999px", "10px", "#191F28"]);
+  });
+
+  it("잉크 원장 라이트는 종이 바탕 위에 더 밝은 창을 둔다", () => {
+    const light = parseThemeProperties(tokensCss, "editorial-light");
+    expect(["--bg", "--surface", "--chart-bg"].map((name) => light.get(name))).toEqual(["#F3F1EC", "#FAF9F6", "#FAF9F6"]);
+  });
+
+  it("옛 스타일 블록(카본·글래스·포레스트)이 tokens.css에 남아 있지 않다", () => {
+    for (const retired of ["carbon", "glass", "forest"]) expect(tokensCss).not.toContain(`[data-style="${retired}"]`);
   });
 });
