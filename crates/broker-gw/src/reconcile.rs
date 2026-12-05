@@ -107,9 +107,9 @@ fn update<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, change: impl Fn
     }
 }
 
-async fn fetch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &contract::gateway::BrokerAccountRef) -> Result<(Vec<OpenOrder>, Vec<Fill>), GatewayErrorCode> {
-    let GatewayReply::OpenOrders { items: open } = account_query(call, port, target, Query::OpenOrders).await.map_err(|failure| failure.code)? else { return Err(GatewayErrorCode::Unknown) };
-    let GatewayReply::Fills { items: fills } = account_query(call, port, target, Query::Fills).await.map_err(|failure| failure.code)? else { return Err(GatewayErrorCode::Unknown) };
+async fn fetch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &contract::gateway::BrokerAccountRef) -> Result<(Vec<OpenOrder>, Vec<Fill>), GatewayError> {
+    let GatewayReply::OpenOrders { items: open } = account_query(call, port, target, Query::OpenOrders).await? else { return Err(error(GatewayErrorCode::Unknown)) };
+    let GatewayReply::Fills { items: fills } = account_query(call, port, target, Query::Fills).await? else { return Err(error(GatewayErrorCode::Unknown)) };
     Ok((open, fills))
 }
 
@@ -119,7 +119,7 @@ async fn probe_one<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &
     let target = entry.command.target().clone();
     let (open, fills) = match fetch(&call, port, &target).await {
         Ok(seen) => seen,
-        Err(code) => return postpone(&call, &entry, code),
+        Err(failure) => return postpone(&call, &entry, &failure),
     };
     let known = {
         let mut cell = call.cell.lock().expect("셀 잠금");
@@ -152,11 +152,12 @@ async fn probe_one<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &
     }
 }
 
-fn postpone<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, code: GatewayErrorCode) -> bool {
-    let due = (call.now)() + PROBE_RETRY_MS;
-    let counts = code != GatewayErrorCode::NotConnected;
+fn postpone<L: LeaseTable>(call: &Call<'_, L>, entry: &Unresolved, failure: &GatewayError) -> bool {
+    let now = (call.now)();
+    let never_asked = failure.retry_at_ms.is_some() || matches!(failure.code, GatewayErrorCode::NotConnected | GatewayErrorCode::RateLimited);
+    let due = failure.retry_at_ms.map_or(now + PROBE_RETRY_MS, |reopens_at| reopens_at.max(now + PROBE_RETRY_MS));
     update(call, entry, |held| {
-        if counts {
+        if !never_asked {
             held.failures += 1;
         }
         if held.failures >= MAX_PROBE_FAILURES {
