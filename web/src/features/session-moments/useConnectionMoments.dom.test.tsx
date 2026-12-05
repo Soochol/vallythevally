@@ -67,3 +67,32 @@ test("useSecondsSince는 켜져 있는 동안 1초마다 경과를 올리고 꺼
   rerender({ active: false });
   expect(result.current).toBe(0);
 });
+
+test("서버 시계 기준이 중간에 정해져도 끊김 경과 초가 PC 시계 차이만큼 뛰지 않는다", () => {
+  vi.setSystemTime(new Date("2026-11-09T01:00:00Z"));
+  const { result } = renderHook(() => useSecondsSince(true));
+  advance(1000);
+  const serverAheadByMs = 60_000;
+  act(() => useServerClock.setState({ serverTimeOrigin: Date.now() + serverAheadByMs - performance.now() }));
+  advance(1000);
+  expect(Math.round(result.current)).toBe(2);
+});
+
+test("사용자가 연결을 끊었다 다시 연결하면 끊김 복구를 알리지 않는다", () => {
+  const { result, rerender } = renderHook(({ base }) => useConnectionMoments(base), { initialProps: { base: view("mint", "실시간 연결됨") } });
+  rerender({ base: view("gray", "시세에 연결하지 않았습니다") });
+  advance(30 * 60_000);
+  rerender({ base: view("mint", "실시간 연결됨") });
+  expect(result.current.recovered).toBe(false);
+  expect(result.current.pulse).toBeNull();
+});
+
+test("장애 중에 사용자가 연결을 끊었다 다시 연결해도 앞선 장애 시간을 복구로 알리지 않는다", () => {
+  const { result, rerender } = renderHook(({ base }) => useConnectionMoments(base), { initialProps: { base: view("mint", "실시간 연결됨") } });
+  rerender({ base: view("amber", "서버에 다시 연결하는 중") });
+  advance(5_000);
+  rerender({ base: view("gray", "시세에 연결하지 않았습니다") });
+  advance(5_000);
+  rerender({ base: view("mint", "실시간 연결됨") });
+  expect(result.current.recovered).toBe(false);
+});
