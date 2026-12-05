@@ -37,6 +37,9 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;
 const REFILL_SECS: i64 = 1;
 const IDLE_CONNECTIONS: usize = 16;
+const SOURCE_HEALTH: HeaderName = HeaderName::from_static("x-tikk-source-health");
+const POOL_PRIMARY_NAME: &str = "kiwoom";
+const BROWSER_PRIMARY_NAME: &str = "primary";
 const HOP_BY_HOP: [HeaderName; 3] = [CONNECTION, TRANSFER_ENCODING, HeaderName::from_static("keep-alive")];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,20 @@ pub(crate) struct QueryForward {
 }
 
 const BARS_PATH: &str = "/api/bars";
+
+fn neutral_source_health(headers: &mut HeaderMap) {
+    let Some(value) = headers.remove(SOURCE_HEALTH) else { return };
+    let phase = value
+        .to_str()
+        .ok()
+        .and_then(|text| text.split(';').filter_map(|entry| entry.trim().split_once('=')).find(|(name, _)| *name == POOL_PRIMARY_NAME || *name == BROWSER_PRIMARY_NAME))
+        .and_then(|(_, phase)| server::market_source::health::HealthPhase::from_label(phase.trim()));
+    if let Some(phase) = phase
+        && let Ok(neutral) = HeaderValue::from_str(&format!("{BROWSER_PRIMARY_NAME}={}", phase.label()))
+    {
+        headers.insert(SOURCE_HEALTH, neutral);
+    }
+}
 
 fn connection_options(headers: &HeaderMap) -> Vec<String> {
     headers.get_all(CONNECTION).iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(',')).map(|option| option.trim().to_ascii_lowercase()).filter(|option| !option.is_empty()).collect()
@@ -176,6 +193,7 @@ impl QueryForward {
             parts.headers.remove(hop);
         }
         parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+        neutral_source_health(&mut parts.headers);
         Ok(Response::from_parts(parts, Body::from(bytes)))
     }
 

@@ -2,7 +2,7 @@ import { useOutageStore } from "./outageStore";
 
 export const SOURCE_HEALTH_HEADER = "x-tikk-source-health";
 
-const PRIMARY_BROKER = "kiwoom";
+const PRIMARY_SOURCE = "primary";
 
 export type SourcePhase = "up" | "suspect" | "outage" | "probing" | "recovering";
 
@@ -12,7 +12,7 @@ export function primaryPhaseOf(header: string | null): SourcePhase | null {
   if (header === null) return null;
   for (const entry of header.split(";")) {
     const [name, phase] = entry.trim().split("=");
-    if (name === PRIMARY_BROKER && phase !== undefined && PHASES.includes(phase)) return phase as SourcePhase;
+    if (name === PRIMARY_SOURCE && phase !== undefined && PHASES.includes(phase)) return phase as SourcePhase;
   }
   return null;
 }

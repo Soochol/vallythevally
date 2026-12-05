@@ -58,7 +58,7 @@ test("점검 응답을 받은 요청은 같은 순간에 걷지 않는다", asyn
 
 test("복구 중 표시가 붙은 시세 응답은 복구 횟수를 올리고 시세 중단도 걷는다", async () => {
   await failBalanceOnce();
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { [SOURCE_HEALTH_HEADER]: "kiwoom=recovering" } })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { [SOURCE_HEALTH_HEADER]: "primary=recovering" } })));
   await getJson("/api/quotes?symbols=005930");
   expect(useOutageStore.getState().recoveries).toBe(1);
   expect(useOutageStore.getState().outage).toBeNull();
