@@ -1,5 +1,7 @@
 use std::future::Future;
 
+use contract::Broker;
+use contract::broker_profile::TradingCapabilities;
 use contract::envelope::BrokerKey;
 use contract::gateway::{BrokerRefusal, GatewayErrorCode};
 use contract::secret::SecretText;
@@ -39,6 +41,10 @@ pub trait BrokerPort: Send + Sync {
 }
 
 pub trait AccountPort: Send + Sync {
+    fn trading_capabilities(&self, broker: Broker) -> TradingCapabilities {
+        broker.profile().trading
+    }
+
     fn kiwoom_call(&self, tr: server::trading::TradingApiId, token: &SecretText, body: &str, next: Option<&str>) -> impl Future<Output = Result<crate::live::Page, crate::live::CallFailure>> + Send {
         let _ = (tr, token, body, next);
         async { Err(crate::live::CallFailure::Refused(GatewayErrorCode::Unsupported)) }

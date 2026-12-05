@@ -10,7 +10,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use contract::envelope::GatewayKeyCertificate;
-use contract::gateway::{BrokerRefusal, ConnectRejected, EgressAssignment, GatewayCall, GatewayEgress, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
+use contract::broker_profile::BROKER_PROFILES;
+use contract::gateway::{BrokerRefusal, ConnectRejected, EgressAssignment, GatewayCall, GatewayBrokers, GatewayEgress, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
 use contract::ticket::{TicketId, TicketPublicKey};
 use serde::Deserialize;
 
@@ -109,6 +110,20 @@ impl<L: LeaseTable, B: BrokerPort + AccountPort, N: Now> Gateway<L, B, N> {
     }
 }
 
+pub fn spawn_reconciler<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_millis(crate::reconcile::RECONCILE_TICK_MS));
+        loop {
+            interval.tick().await;
+            let now = || gateway.now.now_ms();
+            let settled = crate::reconcile::sweep(&gateway.cell, &gateway.broker, gateway.audit.as_ref(), &now).await;
+            if settled > 0 {
+                tracing::info!(settled, "불확정 주문을 조회로 확정했다");
+            }
+        }
+    })
+}
+
 pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK_INTERVAL);
@@ -154,6 +169,12 @@ async fn egress<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, 
         .into_response()
     };
     with_cors(response, &gateway.config.app_origin)
+}
+
+async fn brokers<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
+    let listed = axum::Json(GatewayBrokers { brokers: BROKER_PROFILES.iter().map(|profile| profile.broker).collect() }).into_response();
+    let origin = if origin_is(&headers, &gateway.config.app_origin) { &gateway.config.app_origin } else { &gateway.config.vault_origin };
+    with_cors(listed, origin)
 }
 
 async fn health<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
@@ -368,6 +389,7 @@ pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N:
     Router::new()
         .route("/v1/gateway-key", get(certificate::<L, B, N>))
         .route("/v1/gateway-egress", get(egress::<L, B, N>))
+        .route("/v1/brokers", get(brokers::<L, B, N>))
         .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))
         .route("/v1/gateway", get(account_socket::<L, B, N>))
         .route("/internal/v1/accumulate/run", post(accumulate_run::<L, B, N>))

@@ -131,12 +131,12 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    pub(crate) fn upstream_up(&self) {
-        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)());
+    pub(crate) fn upstream_up(&self, probe: Option<Probe>) {
+        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)(), probe);
     }
 
-    pub(crate) fn upstream_down(&self) -> GatewayError {
-        upstream_unavailable(self.cell.lock().expect("셀 잠금").kiwoom_down((self.now)()))
+    pub(crate) fn upstream_down(&self, probe: Option<Probe>) -> GatewayError {
+        upstream_unavailable(self.cell.lock().expect("셀 잠금").kiwoom_down((self.now)(), probe))
     }
 
     pub(crate) fn upstream_blocked(&self) -> Option<GatewayError> {
@@ -174,10 +174,8 @@ impl<L: LeaseTable> Call<'_, L> {
                     return Ok(page);
                 }
                 Err(CallFailure::UpstreamDown) => {
-                    if let Some(slot) = slot.take() {
-                        slot.settled();
-                    }
-                    return Err(self.upstream_down());
+                    let probe = slot.take().and_then(ProbeSlot::settled);
+                    return Err(self.upstream_down(probe));
                 }
                 Err(CallFailure::RateLimited { allowance }) => {
                     if let Some(slot) = slot.take() {
@@ -209,12 +207,11 @@ struct ProbeSlot<'a, L: LeaseTable> {
 
 impl<L: LeaseTable> ProbeSlot<'_, L> {
     fn answered(mut self, call: &Call<'_, L>) {
-        self.probe = None;
-        call.upstream_up();
+        call.upstream_up(self.probe.take());
     }
 
-    fn settled(mut self) {
-        self.probe = None;
+    fn settled(mut self) -> Option<Probe> {
+        self.probe.take()
     }
 }
 
@@ -226,7 +223,7 @@ impl<L: LeaseTable> Drop for ProbeSlot<'_, L> {
     }
 }
 
-async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, query: Query) -> Result<GatewayReply, GatewayError> {
+pub(crate) async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, query: Query) -> Result<GatewayReply, GatewayError> {
     let routes = call.cell.lock().expect("셀 잠금").actor(call.ctx).map(|actor| actor.routes(target)).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
     let adapter = AnyAdapter::of(target.broker);
     let mut last = None;
@@ -267,7 +264,7 @@ async fn accounts<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P) -
             },
         };
         if let Some(account) = account {
-            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label, capabilities: adapter.profile().trading });
+            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label, capabilities: port.trading_capabilities(broker) });
         }
     }
     if let (true, Some(error)) = (items.is_empty(), failure) {
@@ -283,7 +280,10 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Ok(reply) => GatewayOutcome::Ok { reply },
         Err(error) => GatewayOutcome::Err { error },
     };
+    let revived = crate::reconcile::revive(&call, audit).await;
     match &request.call {
+        GatewayCall::Order { .. } | GatewayCall::ResolveOrder { .. } if !revived => return GatewayResponse { id, outcome: outcome(Err(error(GatewayErrorCode::BrokerUnavailable))) },
+        GatewayCall::ResolveOrder { idempotency_key, order_no } => return GatewayResponse { id, outcome: outcome(crate::reconcile::resolve_by_user(&call, audit, idempotency_key, order_no.clone()).await) },
         GatewayCall::Order { order, cash_only } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order, *cash_only).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },

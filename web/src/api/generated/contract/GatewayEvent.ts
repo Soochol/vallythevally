@@ -3,5 +3,8 @@ import type { AccountUpdate } from "./AccountUpdate";
 import type { Broker } from "./Broker";
 import type { BrokerAccountRef } from "./BrokerAccountRef";
 import type { BrokerSessionState } from "./BrokerSessionState";
+import type { IdempotencyKey } from "./IdempotencyKey";
+import type { OrderNo } from "./OrderNo";
+import type { OrderResolvedBy } from "./OrderResolvedBy";
 
-export type GatewayEvent = { "type": "account", target: BrokerAccountRef, update: AccountUpdate, } | { "type": "session", broker: Broker, state: BrokerSessionState, } | { "type": "token_return", sealed: string, } | { "type": "lease_ending", atMs: number, };
+export type GatewayEvent = { "type": "account", target: BrokerAccountRef, update: AccountUpdate, } | { "type": "session", broker: Broker, state: BrokerSessionState, } | { "type": "token_return", sealed: string, } | { "type": "lease_ending", atMs: number, } | { "type": "order_resolved", target: BrokerAccountRef, idempotencyKey: IdempotencyKey, orderNo?: OrderNo, by: OrderResolvedBy, };

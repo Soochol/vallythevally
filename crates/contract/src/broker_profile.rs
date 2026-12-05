@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
-use crate::gateway::{OrderPrice, OrderVenue};
+use crate::gateway::{OrderCommand, OrderPrice, OrderVenue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -189,6 +189,16 @@ pub struct TradingCapabilities {
     pub fill_notice: FillNotice,
 }
 
+impl TradingCapabilities {
+    pub fn allows(&self, command: &OrderCommand) -> bool {
+        match command {
+            OrderCommand::Place { price, venue, .. } => self.prices.allows(*price) && self.venues.allows(*venue),
+            OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && self.prices.allows(*price),
+            OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/profile/")]
@@ -337,5 +347,56 @@ mod tests {
         let kis = module.find("\"kis\": {").unwrap();
         assert!(kiwoom < kis);
         assert!(module.contains("\"prices\": [\n"));
+    }
+
+    fn restricted() -> TradingCapabilities {
+        TradingCapabilities { prices: PriceKinds::of(&[PriceKind::Limit]), venues: VenueSet::of(&[OrderVenue::Sor]), amend: AmendRule::None, partial_cancel: false, credit: false, fill_notice: FillNotice::Polling }
+    }
+
+    fn target() -> crate::gateway::BrokerAccountRef {
+        crate::gateway::BrokerAccountRef { broker: Broker::Kiwoom, broker_account: crate::gateway::BrokerAccountNo::parse("12345678").unwrap() }
+    }
+
+    fn place(venue: OrderVenue, price: OrderPrice) -> OrderCommand {
+        OrderCommand::Place { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), side: crate::gateway::OrderSide::Buy, venue, price, quantity: 1 }
+    }
+
+    #[test]
+    fn a_place_command_is_allowed_only_when_its_price_kind_and_venue_are_both_in_the_sets() {
+        let capabilities = restricted();
+        assert!(capabilities.allows(&place(OrderVenue::Sor, OrderPrice::Limit { price: 70_000 })));
+        assert!(!capabilities.allows(&place(OrderVenue::Krx, OrderPrice::Limit { price: 70_000 })));
+        assert!(!capabilities.allows(&place(OrderVenue::Sor, OrderPrice::Market)));
+        assert!(!capabilities.allows(&place(OrderVenue::Sor, OrderPrice::BestLimit)));
+    }
+
+    #[test]
+    fn amend_needs_an_amend_rule_and_a_price_kind_in_the_set_and_partial_cancel_needs_the_flag() {
+        let amend = |price| OrderCommand::Amend { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), price, quantity: 1 };
+        let cancel = |quantity| OrderCommand::Cancel { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), quantity };
+        let capabilities = restricted();
+        assert!(!capabilities.allows(&amend(OrderPrice::Limit { price: 70_000 })));
+        assert!(capabilities.allows(&cancel(None)));
+        assert!(!capabilities.allows(&cancel(Some(1))));
+        let price_only = TradingCapabilities { amend: AmendRule::PriceOnly, partial_cancel: true, ..capabilities };
+        assert!(price_only.allows(&amend(OrderPrice::Limit { price: 70_000 })));
+        assert!(!price_only.allows(&amend(OrderPrice::Market)));
+        assert!(price_only.allows(&cancel(Some(1))));
+    }
+
+    #[test]
+    fn every_listed_profile_allows_the_commands_it_lists() {
+        for profile in &BROKER_PROFILES {
+            for venue in profile.trading.venues.iter() {
+                for price in profile.trading.prices.iter() {
+                    let price = match price {
+                        PriceKind::Limit => OrderPrice::Limit { price: 70_000 },
+                        PriceKind::Market => OrderPrice::Market,
+                        PriceKind::BestLimit => OrderPrice::BestLimit,
+                    };
+                    assert!(profile.trading.allows(&place(venue, price)), "{:?}", profile.broker);
+                }
+            }
+        }
     }
 }

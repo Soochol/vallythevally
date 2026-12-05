@@ -7,6 +7,7 @@ mod heatmap_catalog;
 pub mod read_limit;
 mod error;
 mod idp;
+mod internal_orders;
 pub mod script_assist;
 mod secrets;
 pub mod settings;

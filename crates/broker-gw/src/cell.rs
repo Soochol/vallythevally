@@ -131,12 +131,12 @@ impl<L: LeaseTable> Cell<L> {
         self.kiwoom_gate.closed_until(now_ms)
     }
 
-    pub(crate) fn kiwoom_down(&mut self, now_ms: i64) -> i64 {
-        self.kiwoom_gate.down(now_ms)
+    pub(crate) fn kiwoom_down(&mut self, now_ms: i64, probe: Option<Probe>) -> i64 {
+        self.kiwoom_gate.down(now_ms, probe)
     }
 
-    pub(crate) fn kiwoom_up(&mut self, now_ms: i64) {
-        self.kiwoom_gate.up(now_ms);
+    pub(crate) fn kiwoom_up(&mut self, now_ms: i64, probe: Option<Probe>) {
+        self.kiwoom_gate.up(now_ms, probe);
     }
 
     fn issue_blocked_until(&self, lease: LeaseKey, now_ms: i64) -> Option<i64> {
@@ -327,6 +327,16 @@ impl<L: LeaseTable> Cell<L> {
         self.books.get(&ctx.account())
     }
 
+    pub(crate) fn due_unresolved(&mut self, now_ms: i64) -> Vec<crate::book::Unresolved> {
+        let mut due = Vec::new();
+        for book in self.books.values_mut() {
+            book.expire_unresolved(now_ms);
+            book.wake_on_notices(now_ms);
+            due.extend(book.due(now_ms));
+        }
+        due
+    }
+
     pub fn tick(&mut self, now_ms: i64) -> Vec<AccountId> {
         let actors = &self.actors;
         self.books.retain(|account, book| actors.contains_key(account) || now_ms - book.idle_since() < crate::book::ORDER_BOOK_IDLE_MS);
@@ -345,7 +355,7 @@ impl<L: LeaseTable> Cell<L> {
                 actor.set_lease(until);
                 GatewayReply::Lease { until }
             }
-            GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } | GatewayCall::Bars { .. } => return failure(id, GatewayErrorCode::Unsupported),
+            GatewayCall::ResolveOrder { .. } | GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } | GatewayCall::Bars { .. } => return failure(id, GatewayErrorCode::Unsupported),
             GatewayCall::Detach => {
                 self.remove(ctx.account());
                 GatewayReply::Done
@@ -386,6 +396,10 @@ impl<L: LeaseTable> Drop for PendingGuard<'_, L> {
     }
 }
 
+fn elapsed_since(now_ms: i64, started: tokio::time::Instant) -> i64 {
+    now_ms.saturating_add(i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX))
+}
+
 async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, key: &BrokerKey, lease: LeaseKey, now_ms: i64) -> Result<crate::broker::IssuedToken, BrokerFailure> {
     let guards_upstream = AnyAdapter::of(key.broker).guards_upstream();
     if guards_upstream && cell.lock().expect("셀 잠금").issue_blocked_until(lease, now_ms).is_some() {
@@ -394,13 +408,13 @@ async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>
     let asked_at = tokio::time::Instant::now();
     let result = broker.issue_token(key).await;
     if guards_upstream {
-        let now_ms = now_ms.saturating_add(i64::try_from(asked_at.elapsed().as_millis()).unwrap_or(i64::MAX));
+        let now_ms = elapsed_since(now_ms, asked_at);
         let mut guard = cell.lock().expect("셀 잠금");
         match &result {
-            Ok(_) => guard.kiwoom_up(now_ms),
+            Ok(_) => guard.kiwoom_up(now_ms, None),
             Err(BrokerFailure::UpstreamDown) => {
                 guard.block_issue(lease, now_ms);
-                guard.kiwoom_down(now_ms);
+                guard.kiwoom_down(now_ms, None);
             }
             Err(_) => {}
         }
@@ -428,13 +442,14 @@ pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, b
         Reservation::Fresh(id) => PendingGuard { cell, account, id, armed: true },
     };
     let now_secs = now_ms.div_euclid(1000);
+    let connect_started = tokio::time::Instant::now();
     let mut slots = Vec::with_capacity(keys.len());
     let mut returned = Vec::new();
     for (key, fingerprint) in keys.into_iter().zip(fingerprints) {
         let digest = secret.key_digest(&key);
         let token = match reusable_token(&secret, account, &mut tokens, key.broker, &fingerprint, now_secs) {
             Some(token) => token,
-            None => match issue_unless_blocked(cell, broker, &key, LeaseKey::of(&fingerprint), now_ms).await {
+            None => match issue_unless_blocked(cell, broker, &key, LeaseKey::of(&fingerprint), elapsed_since(now_ms, connect_started)).await {
                 Ok(issued) => {
                     let proof = secret.prove(account, key.broker, &fingerprint, &issued.access_token, issued.approval_key.as_ref(), issued.expires_at);
                     let token = BrokerToken { broker: key.broker, key_fingerprint: fingerprint, access_token: issued.access_token, approval_key: issued.approval_key, expires_at: issued.expires_at, proof };

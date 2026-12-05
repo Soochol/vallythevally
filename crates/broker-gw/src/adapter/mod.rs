@@ -4,7 +4,6 @@ pub(crate) mod kiwoom;
 use std::sync::Arc;
 
 use contract::Broker;
-use contract::broker_profile::BrokerProfile;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderNo};
 use contract::secret::SecretText;
@@ -83,6 +82,7 @@ pub(crate) enum Pages {
 
 pub(crate) enum Sent {
     Accepted(OrderNo),
+    Unsent(GatewayError),
     Refused(GatewayError),
     Unknown,
 }
@@ -129,16 +129,16 @@ where
     let guards_upstream = AnyAdapter::of(route.session.broker()).guards_upstream();
     let mut limited = 0u8;
     loop {
-        call.admit(&route.fingerprint, window, Priority::Order).await.map_err(Sent::Refused)?;
+        call.admit(&route.fingerprint, window, Priority::Order).await.map_err(Sent::Unsent)?;
         match send().await {
             Ok(page) => {
                 if guards_upstream {
-                    call.upstream_up();
+                    call.upstream_up(None);
                 }
                 return Ok(page);
             }
             Err(CallFailure::UpstreamDown) => {
-                call.upstream_down();
+                call.upstream_down(None);
                 return Err(Sent::Unknown);
             }
             Err(CallFailure::RateLimited { allowance }) if limited < ORDER_RATE_LIMIT_RESENDS => {
@@ -159,12 +159,6 @@ pub(crate) fn kst_unix(text: &str) -> Option<i64> {
 }
 
 pub(crate) trait BrokerAdapter {
-    fn broker(&self) -> Broker;
-
-    fn profile(&self) -> &'static BrokerProfile {
-        self.broker().profile()
-    }
-
     fn guards_upstream(&self) -> bool;
 
     fn supplies_bars(&self) -> bool;
@@ -202,13 +196,6 @@ impl AnyAdapter {
 }
 
 impl BrokerAdapter for AnyAdapter {
-    fn broker(&self) -> Broker {
-        match self {
-            AnyAdapter::Kiwoom(adapter) => adapter.broker(),
-            AnyAdapter::Kis(adapter) => adapter.broker(),
-        }
-    }
-
     fn guards_upstream(&self) -> bool {
         match self {
             AnyAdapter::Kiwoom(adapter) => adapter.guards_upstream(),

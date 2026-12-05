@@ -7,7 +7,6 @@ import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { formatClock } from "../market-window/format";
 import { Select } from "../menu/Select";
 import { EmptyState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
@@ -84,7 +83,6 @@ function Freshness({ resolved }: { resolved: ResolvedFreshness }) {
   return (
     <>
       <span data-phase={phase}>{PHASE_LABEL[phase]}</span>
-      <span>받은 시각 {receivedAt === null ? "—" : formatClock(receivedAt)}</span>
       <DataAgeNote recordedAt={receivedAt} cadence="marketOverview" live={phase !== "closed"} />
       <span>{MARKET_REFRESH_MS / 60_000}분마다 갱신</span>
     </>
