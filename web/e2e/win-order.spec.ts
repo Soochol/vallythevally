@@ -420,14 +420,15 @@ test("보유가 없는 종목의 매도는 매도 가능 수량 0으로 막히�
   expect(api.writes).toHaveLength(0);
 });
 
-test("매수 가능 조회가 거절되면 칸이 -로 남고 거절 문장을 title로 보이며 상태 막대는 조용하다", async ({ page, scenario }) => {
+test("매수 가능 조회가 거절되면 칸이 -로 남고 거절 사유를 앱 문구로 title로 보이며 상태 막대는 조용하다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   const message = "키움이 이 조회를 거절했습니다(kt00010, HTTP 200, return_code 20, 상세 [2000](571489)): 장이 열리지 않는 날입니다";
   api.buyableFailure = { status: 503, body: { error: { code: "kiwoom_unavailable", message, reason: "business_rejected", retryAt: null, manualActionRequired: false } } };
   await openOrderWindow(page, scenario);
   const buyable = page.getByTestId("summary-buyable");
-  await expect(buyable).toHaveAttribute("title", message);
+  await expect(buyable).toHaveAttribute("title", "장이 열리지 않는 날입니다");
+  await expect(buyable).not.toHaveAttribute("title", /키움|kt\d+|HTTP|return_code/);
   await expect(buyable.locator("b")).toHaveText("-");
   await expect(page.getByText("시세 조회 멈춤")).toHaveCount(0);
 });

@@ -4,6 +4,7 @@ import type { RankingPage } from "../../api/generated/RankingPage";
 import type { RankingTrigger } from "../../api/generated/RankingTrigger";
 import { ApiRequestError } from "../../api/http";
 import { fetchRanking } from "../../api/rankings";
+import { serverSecondsNow, shownFailureDetail } from "../status/upstreamOutage";
 import { capRankingPage } from "../../public-mode/rankingPages";
 
 export const REFRESH_MS = 10_000;
@@ -21,7 +22,9 @@ const EMPTY: Feed = { page: null, error: null, notPrepared: false, failure: null
 
 const NOT_PREPARED_REASON = "미리 만든 조건만 볼 수 있습니다";
 const isNotPrepared = (e: unknown) => e instanceof ApiRequestError && e.code === "not_prepared";
-const reasonOf = (e: unknown) => (isNotPrepared(e) ? NOT_PREPARED_REASON : e instanceof ApiRequestError ? e.message : "순위를 받지 못했습니다");
+export const RANKING_FAILED_TEXT = "순위를 받지 못했습니다";
+export const rankingFailureDetail = (e: unknown, now = serverSecondsNow()) => (isNotPrepared(e) ? NOT_PREPARED_REASON : e instanceof ApiRequestError ? shownFailureDetail(e, now) : "잠시 뒤 다시 시도하세요");
+const errorTextOf = (e: unknown) => (isNotPrepared(e) ? NOT_PREPARED_REASON : `${RANKING_FAILED_TEXT}. ${rankingFailureDetail(e)}`);
 
 export function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
@@ -55,8 +58,7 @@ export function useRankingFeed(ranking: Ranking, enabled: boolean, refreshing: b
       },
       (e: unknown) => {
         if (mine !== latest.current) return;
-        const message = reasonOf(e);
-        setFeed((f) => (f.page === null ? { ...EMPTY, error: message, notPrepared: isNotPrepared(e), settledAt: Date.now() } : { ...f, failure: message, loadingMore: false, settledAt: Date.now() }));
+        setFeed((f) => (f.page === null ? { ...EMPTY, error: errorTextOf(e), notPrepared: isNotPrepared(e), settledAt: Date.now() } : { ...f, failure: rankingFailureDetail(e), loadingMore: false, settledAt: Date.now() }));
       },
     );
   }, []);

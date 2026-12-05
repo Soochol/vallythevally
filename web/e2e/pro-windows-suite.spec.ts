@@ -228,7 +228,7 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(24);
   expect(await measure(whaleRow)).toEqual({ height: 24, fontSize: 13 });
   await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
-  await expect(whaleRow.getByTestId("whale-cum-cell")).toContainText("+5.10억");
+  await expect(whaleRow.getByTestId("whale-cum-cell")).toContainText("+5.1억");
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(32);

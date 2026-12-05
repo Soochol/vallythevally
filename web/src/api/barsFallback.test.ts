@@ -47,7 +47,7 @@ describe("운영자 키 봉 실패의 폴백", () => {
 
   test("내 키 쪽도 점검이면 그 사유를 점검 상태로 남기고 그대로 던진다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => failure(503, null)));
-    const down = new ApiRequestError("kiwoom_unavailable", "m", { reason: "upstream_maintenance" as string as ApiRequestError["reason"], retryAt: 1_900_000_100 });
+    const down = new ApiRequestError("kiwoom_unavailable", "m", { reason: "upstream_maintenance", retryAt: 1_900_000_100 });
     setUserKeyBars(async () => { throw down; });
     await expect(fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" })).rejects.toBe(down);
     expect(useOutageStore.getState().outage).toMatchObject({ retryAt: 1_900_000_100 });

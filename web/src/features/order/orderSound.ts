@@ -173,9 +173,9 @@ export function markOrderFilled(orderNo: string, now: number = Date.now()): void
   fillSignals.set(orderNo, now);
 }
 
-export function wasOrderFilled(orderNo: string, now: number = Date.now()): boolean {
+export function wasOrderFilledSince(orderNo: string, since: number, now: number = Date.now()): boolean {
   const at = fillSignals.get(orderNo);
-  return at !== undefined && now - at <= FILL_SIGNAL_MS;
+  return at !== undefined && at >= since && now - at <= FILL_SIGNAL_MS;
 }
 
 export interface OrderFillReport {

@@ -5,6 +5,7 @@ import { useFeedLink, useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { BROKERS } from "../system-settings/brokers";
 import { KEPT_DISCONNECTED_NOTE } from "../system-settings/kiwoomPanel";
 import { type LinkAction, linkAction, STEP_NAMES } from "./linkAction";
+import { linkUserText } from "./linkText";
 
 export interface BeforeConnectStep {
   title: string;
@@ -32,7 +33,7 @@ const currentBroker = (): Broker => useKiwoomLinkStore.getState().source?.broker
 function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<BeforeConnect, "title" | "next"> {
   switch (problem) {
     case "authBlocked8050":
-      return { title: "이 PC의 IP가 거절되었습니다(8050)", next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
+      return { title: "이 PC의 IP가 거절되었습니다", next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
     case "network":
       return { title: "시세 연결에 닿지 못했습니다", next: "네트워크를 확인한 뒤 다시 시도하세요." };
     case "pathStopped":
@@ -77,7 +78,7 @@ export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker = cu
       return { ...base, title: "시세에 연결하는 중입니다", detail: link.step ? `단계 · ${STEP_NAMES[link.step]}` : "연결되면 차트가 보입니다." };
     case "failed": {
       const action = linkAction(link);
-      return { ...base, ...failedText(link.problem, name), detail: link.message, action, canOpenSettings: action === null };
+      return { ...base, ...failedText(link.problem, name), detail: linkUserText(link) ?? "", action, canOpenSettings: action === null };
     }
     case "connected":
       return null;

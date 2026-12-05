@@ -347,3 +347,28 @@ test("실패 중에 구독을 풀었다 다시 붙여도 쉬는 시간을 지키
   expect(asked).toHaveLength(3);
   again();
 });
+
+test("현재가 조회가 서버가 준 시각까지 쉬는 동안 목록이 바뀌어도 새 목록은 그 시각까지 요청하지 않는다", async () => {
+  const quote = (symbol: string) => ({ symbol, price: 1, change: 0, changeRate: 0, volume: 0, t: 0, source: "realtime", venue: "combined" });
+  const { deps, pending, asked, next } = polled([failure(NOW_MS / 1000 + 120), [quote("005930"), quote("000660")]]);
+  const route = restWatchRoute(deps);
+  route.watch([SAMSUNG], "combined", () => {});
+  await flush();
+  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined"]);
+  route.watch([SAMSUNG, "000660" as SymbolCode], "combined", () => {});
+  await flush();
+  expect(asked).toHaveLength(1);
+  expect(pending.map((entry) => entry.delayMs)).toEqual([132_000]);
+  await next();
+  expect(asked).toEqual(["/api/quotes?symbols=005930&venue=combined", "/api/quotes?symbols=005930,000660&venue=combined"]);
+});
+
+test("서버가 준 시각 없이 실패한 뒤 목록이 바뀌면 새 목록은 바로 요청한다", async () => {
+  const { deps, asked } = polled([failure()]);
+  const route = restWatchRoute(deps);
+  route.watch([SAMSUNG], "combined", () => {});
+  await flush();
+  route.watch([SAMSUNG, "000660" as SymbolCode], "combined", () => {});
+  await flush();
+  expect(asked).toHaveLength(2);
+});

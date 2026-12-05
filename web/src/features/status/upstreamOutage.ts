@@ -1,16 +1,17 @@
+import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClock } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 
-export const UPSTREAM_MAINTENANCE = "upstream_maintenance";
+export const UPSTREAM_MAINTENANCE = "upstream_maintenance" satisfies ApiErrorReason;
 
-const CROWDED_REASONS: readonly (string | null)[] = ["rate_limited", "operator_limited"];
+const CROWDED_REASONS: readonly (ApiErrorReason | null)[] = ["rate_limited"];
 
 export type FailureCause = "upstream" | "crowded" | "network" | "other";
 
 interface Failure {
   code: string;
-  reason: string | null;
+  reason: ApiErrorReason | null;
   retryAt: UnixSeconds | null;
 }
 
@@ -46,7 +47,7 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
   const cause = failureCause(error);
   switch (cause) {
     case "upstream":
-      return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도합니다` : "잠시 뒤 다시 시도하세요" };
+      return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
     case "crowded":
       return { title: "공용 조회가 몰렸습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
     case "network":
@@ -61,10 +62,80 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
 }
 
 
+const MANUAL_ACTION_DETAIL: Partial<Record<ApiErrorReason, string>> = {
+  auth_blocked: "등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요",
+  auth_indeterminate: "인증 결과를 확인하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요",
+  token_invalid: "인증이 만료되었습니다. 시스템 설정에서 다시 연결하세요",
+  token_file: "저장된 인증 정보를 읽지 못했습니다. 시스템 설정에서 다시 연결하세요",
+  issue_interval: "인증을 다시 받을 수 있을 때까지 기다려야 합니다. 잠시 뒤 시스템 설정에서 확인하세요",
+  not_configured: "연결 설정이 없습니다. 시스템 설정에서 연결을 설정하세요",
+};
+
+export function manualActionDetail(reason: ApiErrorReason | null): string {
+  return (reason === null ? undefined : MANUAL_ACTION_DETAIL[reason]) ?? "시스템 설정에서 연결 상태를 확인하세요";
+}
+
+function reasonDetail(reason: ApiErrorReason | null): string {
+  switch (reason) {
+    case "not_connected":
+      return "연결을 확인한 뒤 다시 시도하세요";
+    case "kiwoom_timeout":
+    case "kiwoom_unreachable":
+      return "응답이 늦어지고 있습니다. 잠시 뒤 다시 시도하세요";
+    default:
+      return "잠시 뒤 다시 시도하세요";
+  }
+}
+
+export function neutralFailureDetail(error: Failure & { manualActionRequired: boolean }, now: UnixSeconds): string {
+  if (error.manualActionRequired) return manualActionDetail(error.reason);
+  return causeText(error, now)?.detail ?? reasonDetail(error.reason);
+}
+
+const VENDOR_CODES: readonly string[] = ["kiwoom_unavailable", "kiwoom_auth_failed"];
+const VENDOR_REASONS: readonly (ApiErrorReason | null)[] = [
+  "kiwoom_unreachable", "kiwoom_timeout", "kiwoom_error", "token_invalid", "auth_blocked", "auth_indeterminate",
+  "issue_interval", "token_file", "business_rejected", "upstream_maintenance", "unknown_failure",
+];
+
+const VENDOR_MARK = /키움|한투|증권사|\b(?:ka|kt|kc|ks)\d{5}\b|HTTP|return_code|return_msg|\[\d{3,}/i;
+
+const KNOWN_REJECTIONS: readonly (readonly [RegExp, string])[] = [
+  [/장이 열리지 않는 날/, "장이 열리지 않는 날입니다"],
+  [/매도할 잔고|보유하지 않은 종목/, "매도할 잔고가 부족합니다"],
+  [/호가 ?단위/, "호가 단위에 맞지 않는 가격입니다"],
+  [/가격 범위|제한폭|상한가|하한가/, "가격 제한폭을 벗어난 주문입니다"],
+  [/수량 ?단위|주문 ?단위/, "주문 수량 단위가 맞지 않습니다"],
+  [/거래 ?정지|매매 ?정지/, "거래가 정지된 종목입니다"],
+  [/(?:주문|매수) ?가능 ?(?:금액|수량|금)|증거금|예수금|금액이 부족|잔고 ?부족/, "주문 가능 금액이 부족합니다"],
+  [/신용계좌 전용/, "신용계좌 전용 조회입니다"],
+  [/거래소 구분/, "거래소 구분이 올바르지 않습니다"],
+];
+
+export function knownRejectionText(serverMessage: string): string | null {
+  return KNOWN_REJECTIONS.find(([pattern]) => pattern.test(serverMessage))?.[1] ?? null;
+}
+
+export function isVendorFailure(error: Failure & { manualActionRequired: boolean }, serverMessage = ""): boolean {
+  if (error.reason === "rate_limited") return VENDOR_MARK.test(serverMessage);
+  return error.manualActionRequired || VENDOR_CODES.includes(error.code) || VENDOR_REASONS.includes(error.reason);
+}
+
+export function neutralFailureMessage(error: Failure & { manualActionRequired: boolean }, serverMessage = ""): string {
+  if (error.manualActionRequired) return manualActionDetail(error.reason);
+  const cause = causeText({ ...error, retryAt: null }, 0);
+  if (cause) return `${cause.title}. ${cause.detail}`;
+  if (error.reason === "business_rejected") return knownRejectionText(serverMessage) ?? "요청이 받아들여지지 않았습니다. 입력을 확인하세요";
+  return reasonDetail(error.reason);
+}
+
+export function shownFailureDetail(error: Failure & { manualActionRequired: boolean; message: string }, now: UnixSeconds): string {
+  return isVendorFailure(error, error.message) ? neutralFailureDetail(error, now) : error.message;
+}
 
 export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   const wait = waitPhrase(error.retryAt, now);
-  const tail = wait ? ` ${wait} 다시 시도합니다.` : "";
+  const tail = wait ? ` ${wait} 다시 시도하세요.` : "";
   const cause = failureCause(error);
   switch (cause) {
     case "upstream":
@@ -82,8 +153,18 @@ export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   }
 }
 
+export const OUTAGE_PAUSE_CAP_SECONDS = 300;
+export const OUTAGE_PAUSE_DEFAULT_SECONDS = 30;
+
+const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/trading/", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
+
+export function isUpstreamPath(path: string): boolean {
+  return UPSTREAM_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
 export interface Outage {
   since: UnixSeconds;
+  reportedAt: UnixSeconds;
   retryAt: UnixSeconds | null;
   saved: boolean;
   dismissed: boolean;
@@ -98,4 +179,11 @@ export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSec
   const wait = waitPhrase(outage.retryAt, now);
   const next = wait ? ` 다음 확인은 ${wait}입니다.` : "";
   return `새 시세를 받지 못하는 동안 이미 받은 봉은 그대로 보입니다. 시세가 다시 들어오면 칸의 다시 시도로 새로 받으세요.${next}`;
+}
+
+export function pauseDeadline(outage: Pick<Outage, "reportedAt" | "retryAt" | "saved" | "dismissed">): UnixSeconds | null {
+  if (outage.dismissed) return null;
+  const fallback = outage.saved ? OUTAGE_PAUSE_CAP_SECONDS : OUTAGE_PAUSE_DEFAULT_SECONDS;
+  const wanted = outage.retryAt === null ? fallback : Math.max(0, outage.retryAt - outage.reportedAt);
+  return outage.reportedAt + Math.min(wanted, OUTAGE_PAUSE_CAP_SECONDS);
 }

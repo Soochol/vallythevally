@@ -10,18 +10,18 @@ export function useViOnset(code: SymbolCode): boolean {
   const krx = useSymbolVi(code, "krx")?.active === true;
   const nxt = useSymbolVi(code, "nxt")?.active === true;
   const active = krx || nxt;
-  const wasActive = useRef(active);
-  const [onset, setOnset] = useState(false);
+  const seen = useRef({ code, active });
+  const [pulse, setPulse] = useState({ code, seq: 0, on: false });
   useEffect(() => {
-    const before = wasActive.current;
-    wasActive.current = active;
-    if (!active || before) return;
-    setOnset(true);
-  }, [active]);
+    const before = seen.current;
+    seen.current = { code, active };
+    if (before.code !== code || !active || before.active) return;
+    setPulse((current) => ({ code, seq: current.seq + 1, on: true }));
+  }, [code, active]);
   useEffect(() => {
-    if (!onset) return;
-    const timer = setTimeout(() => setOnset(false), VI_ONSET_MS);
+    if (!pulse.on) return;
+    const timer = setTimeout(() => setPulse((current) => (current.seq === pulse.seq ? { ...current, on: false } : current)), VI_ONSET_MS);
     return () => clearTimeout(timer);
-  }, [onset]);
-  return onset;
+  }, [pulse]);
+  return pulse.on && pulse.code === code;
 }

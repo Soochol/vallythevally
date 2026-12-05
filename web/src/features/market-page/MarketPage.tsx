@@ -37,6 +37,7 @@ import {
   type MarketUrlPatch,
 } from "./marketUrlState";
 import "./marketPage.css";
+import { linkUserText } from "../status/linkText";
 
 const PHASE_LABEL: Record<MarketOverviewPhase, string> = { closed: "장 마감", preMarket: "장전", regular: "정규장", afterMarket: "시간외" };
 
@@ -159,7 +160,7 @@ export function MarketPage() {
       {!connected ? (
         <div className="mk-before-connect">
           <EmptyState title="시세 연결 전입니다" action="시스템 설정 열기" onAction={() => openSystemSettings("kiwoom")}>
-            {link?.message && <p>{link.message}</p>}
+            {link && <p>{linkUserText(link)}</p>}
           </EmptyState>
         </div>
       ) : (

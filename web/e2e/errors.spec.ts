@@ -14,10 +14,13 @@ test("인증 중단 응답은 상태 막대와 칸에 이유를 보이고 다시
   await page.goto("/");
   const banner = page.getByTestId("shell-banner");
   await banner.getByRole("button", { name: "자세히" }).click();
-  await expect(page.getByRole("dialog", { name: "자세히" })).toContainText("[8050]");
+  const detail = page.getByRole("dialog", { name: "자세히" });
+  await expect(detail).toContainText("등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요");
+  await expect(detail).not.toContainText(/\[8050\]|키움|지정단말기/);
   await expect(page.getByRole("contentinfo")).not.toContainText("[8050]");
   const overlay = cell(page).getByRole("alert");
-  await expect(overlay).toContainText("[8050]");
+  await expect(overlay).toContainText("등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요");
+  await expect(overlay).not.toContainText(/\[8050\]|키움/);
   await expect(overlay.getByRole("button", { name: "다시 시도" })).toHaveCount(0);
 });
 

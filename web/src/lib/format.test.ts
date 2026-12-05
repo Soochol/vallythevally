@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { direction, formatChange, formatDecimal, formatEokAmount, formatKrwCompact, formatPercent, formatPrice, formatVolume } from "./format";
+import { direction, formatChange, formatDecimal, formatEokAmount, formatKrwCompact, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, formatVolume } from "./format";
 
 describe("formatPrice", () => {
   test.each([
@@ -45,8 +45,32 @@ describe("formatVolume", () => {
     [2_564_000_000, "25.6억"],
     [25_640_000_000, "256억"],
     [1_234_000_000_000, "1.2조"],
+    [0, "0"],
+    [9_999.4, "9,999"],
+    [9_999.6, "1만"],
+    [99_999_999, "1.0억"],
+    [100_000_000, "1.0억"],
   ])("%d → %s", (v, want) => {
     expect(formatVolume(v)).toBe(want);
+  });
+});
+
+describe("formatMillionWonCompact", () => {
+  test.each([
+    [0, "0"],
+    [0.4, "0"],
+    [42, "42백만"],
+    [99.4, "99백만"],
+    [99.6, "1.0억"],
+    [100, "1.0억"],
+    [12_345, "123억"],
+    [-99.6, "1.0억"],
+  ])("%d → %s", (millionWon, want) => {
+    expect(formatMillionWonCompact(millionWon)).toBe(want);
+  });
+
+  test("부호 붙은 쪽도 같은 경계를 쓴다", () => {
+    expect([formatSignedMillionWonCompact(0.4), formatSignedMillionWonCompact(99.6), formatSignedMillionWonCompact(-99.6)]).toEqual(["0", "+1.0억", "−1.0억"]);
   });
 });
 

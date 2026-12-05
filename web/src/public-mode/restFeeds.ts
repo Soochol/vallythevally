@@ -16,7 +16,7 @@ import { tradeHistoryPath } from "../features/trades/useTradeTape";
 import { isDayPeriod, UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "../feed/legacy";
 import { kstDayStart, kstIsoDate } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { BACKOFF_STEPS_MS, retryDelayMs } from "./backoff";
+import { BACKOFF_STEPS_MS, retryDelayMs } from "../lib/backoff";
 import { afterHoursOf, bookOf, inTimeOrder, nextProgramRows, nextTrades, tradesOf, type ProgramCursor, type TradeCursor } from "./restFrames";
 
 export const PUBLIC_MINUTE_BAR_POLL_MS = 5_000;
@@ -49,6 +49,7 @@ interface PollSpec<T> {
   readonly path: () => string;
   readonly intervalMs: number;
   readonly shareKey?: string;
+  readonly heldKey?: string;
   readonly receive: (reply: T) => void;
   readonly stop: (code: SubErrorCode) => void;
   readonly link?: (live: boolean, at: number) => void;
@@ -73,11 +74,13 @@ interface Shared {
 interface Cooldown {
   readonly failures: number;
   readonly untilMs: number;
+  readonly serverHeld: boolean;
 }
 
 interface PollBook {
   readonly shared: Map<string, Shared>;
   readonly cooldowns: Map<string, Cooldown>;
+  readonly held: Map<string, Cooldown>;
 }
 
 const pollBooks = new WeakMap<PollDeps, PollBook>();
@@ -126,8 +129,9 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
         shared.down = true;
         for (const member of [...shared.members]) member.link?.(false, nowSeconds(deps));
       }
-      delayMs = retryDelayMs(failures, error, deps.nowMs(), random);
-      remember({ failures, untilMs: deps.nowMs() + delayMs });
+      const retryAt = error instanceof ApiRequestError ? error.retryAt : null;
+      delayMs = retryDelayMs(failures, retryAt, deps.nowMs(), random);
+      remember({ failures, untilMs: deps.nowMs() + delayMs, serverHeld: retryAt !== null });
     }
     abort = null;
     schedule(delayMs);
@@ -156,13 +160,14 @@ function openShared(deps: PollDeps, first: PollSpec<unknown>, forget: () => void
 
 function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
   const member = spec as PollSpec<unknown>;
-  const book = pollBooks.get(deps) ?? { shared: new Map<string, Shared>(), cooldowns: new Map<string, Cooldown>() };
+  const book = pollBooks.get(deps) ?? { shared: new Map<string, Shared>(), cooldowns: new Map<string, Cooldown>(), held: new Map<string, Cooldown>() };
   pollBooks.set(deps, book);
   const key = spec.shareKey === undefined ? null : `${spec.intervalMs}|${spec.shareKey}`;
   let shared = key === null ? undefined : book.shared.get(key);
   let joined = true;
   if (shared === undefined) {
-    const recorded = key === null ? undefined : book.cooldowns.get(key);
+    const heldKey = spec.heldKey === undefined ? null : `${spec.intervalMs}|${spec.heldKey}`;
+    const recorded = (key === null ? undefined : book.cooldowns.get(key)) ?? (heldKey === null ? undefined : book.held.get(heldKey));
     const cooldown = recorded !== undefined && deps.nowMs() - recorded.untilMs < COOLDOWN_MEMORY_MS ? recorded : null;
     const created = openShared(
       deps,
@@ -172,6 +177,10 @@ function startRestPoll<T>(deps: PollDeps, spec: PollSpec<T>): () => void {
       },
       cooldown,
       (next) => {
+        if (heldKey !== null) {
+          if (next === null || !next.serverHeld) book.held.delete(heldKey);
+          else book.held.set(heldKey, next);
+        }
         if (key === null) return;
         if (next === null) book.cooldowns.delete(key);
         else book.cooldowns.set(key, next);
@@ -396,6 +405,7 @@ function quotesSpec(symbols: readonly SymbolCode[], venue: Venue, emit: (event: 
   return {
     path: () => path,
     shareKey: path,
+    heldKey: `quotes|${venue}`,
     intervalMs: PUBLIC_QUOTES_POLL_MS,
     receive: (quotes) => emit({ type: "quotes", venue, quotes }),
     stop: () => {},

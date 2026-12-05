@@ -1496,12 +1496,13 @@ export class ChartController {
   }
 
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
-    this.rawHistory = raw;
-    if (this.tickReplay !== null) return;
-    if (this.savedMode.active) {
+    if (this.tickReplay === null && this.savedMode.active) {
       useOutageStore.getState().noteRecovery();
       return;
     }
+    this.rawHistory = raw;
+    if (this.tickReplay !== null) return;
+    useOutageStore.getState().noteServed();
     if (this.dayCutoffState.kind !== "live") {
       this.realtimeSeen = true;
       this.lastRealtimeAt = nowSeconds();

@@ -37,8 +37,9 @@ export function formatPercent(pct: number): string {
 
 /** 거래량. `33만`, `25.6억`. 만 아래는 그대로. */
 export function formatVolume(v: number): string {
-  if (v >= 1e8) return formatEokScale(v);
-  if (v >= 1e4) return int.format(Math.round(v / 1e4)) + "만";
+  const man = Math.round(v / 1e4);
+  if (man >= 10_000) return formatEokScale(v);
+  if (Math.round(v) >= 1e4) return int.format(man) + "만";
   return int.format(v);
 }
 
@@ -89,8 +90,9 @@ function unsignedKrwCompact(man: number, mode: KrwCompactMode): string {
 
 export function formatMillionWonCompact(millionWon: number): string {
   const absVal = Math.abs(millionWon);
-  if (absVal >= 100) return formatEokScale(absVal * WON_PER_MILLION);
-  return `${int.format(Math.round(absVal))}백만`;
+  const rounded = Math.round(absVal);
+  if (rounded >= 100) return formatEokScale(absVal * WON_PER_MILLION);
+  return rounded === 0 ? "0" : `${int.format(rounded)}백만`;
 }
 
 export function formatSignedMillionWonCompact(millionWon: number): string {

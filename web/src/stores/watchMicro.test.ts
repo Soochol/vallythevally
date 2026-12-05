@@ -63,3 +63,18 @@ test("구독 목록이 바뀌면 실패 횟수를 처음부터 센다", async ()
   await vi.advanceTimersByTimeAsync(2_000);
   expect(asked).toHaveLength(4);
 });
+
+test("서버가 다시 시도할 시각을 준 동안에는 구독 목록이 바뀌어도 그 시각 전에 다시 묻지 않는다", async () => {
+  const { watchBook, asked } = book([down(NOW_MS / 1000 + 120)]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(asked).toEqual([0]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  watchBook.lease([SAMSUNG, "000660" as SymbolCode]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  watchBook.lease([SAMSUNG, "000660" as SymbolCode, "035720" as SymbolCode]);
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(asked).toEqual([0]);
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toBeGreaterThanOrEqual(120_000);
+});

@@ -28,6 +28,7 @@ import {
 } from "./logic";
 import { OverlayChart } from "./OverlayChart";
 import "./premarket.css";
+import { linkUserText } from "../status/linkText";
 
 interface SymbolDateState {
   readonly symbol: SymbolCode;
@@ -307,7 +308,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
         <Skeleton label="장전 예상체결 자료를 불러오는 중입니다" rows={6} />
       ) : rangeDates.length === 0 ? (
         !connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : (
           <EmptyState title="수집된 장전 예상체결 자료가 없습니다" />
         )

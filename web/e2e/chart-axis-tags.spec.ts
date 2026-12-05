@@ -104,7 +104,8 @@ test("봉 조회가 수동 조치를 요구하는 오류면 칸 안의 시스템
   scenario.reply("/api/bars", { status: 503, body: stopped });
   await page.goto("/");
   const alert = cell(page).getByRole("alert");
-  await expect(alert).toContainText("[8050]");
+  await expect(alert).toContainText("등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요");
+  await expect(alert).not.toContainText("[8050]");
   await expect(alert.getByRole("button", { name: "다시 시도" })).toHaveCount(0);
   await alert.getByRole("button", { name: "시스템 설정 열기" }).click();
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();

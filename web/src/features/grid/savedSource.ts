@@ -72,16 +72,3 @@ export function savedDetailLines(source: ChartSource, now: UnixSeconds): string[
   lines.push(wait ? `다음 확인 ${wait}` : "시세가 복구되면 자동으로 새로 받습니다.");
   return lines;
 }
-
-export const RECOVERY_WAITS_SECONDS: readonly number[] = [30, 60, 120, 300];
-export const RECOVERY_JITTER = 0.2;
-export const RECOVERY_SIGNAL_JITTER_SECONDS = 20;
-
-export function probeDelaySeconds(attempt: number, random: () => number): number {
-  const base = RECOVERY_WAITS_SECONDS[Math.min(attempt, RECOVERY_WAITS_SECONDS.length - 1)]!;
-  return base * (1 + RECOVERY_JITTER * (2 * random() - 1));
-}
-
-export function signalDelaySeconds(random: () => number): number {
-  return RECOVERY_SIGNAL_JITTER_SECONDS * random();
-}

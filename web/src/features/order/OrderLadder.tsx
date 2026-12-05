@@ -1,6 +1,5 @@
 import { type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
 import { useStoreValue, type ValueStore } from "../../lib/valueStore";
@@ -16,10 +15,10 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar, ExpectedReplayChip, type OrderExplorerControl } from "./ExpectedHeaderBar";
 import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText, SIDE_LABEL } from "./orderRules";
-import { reportOrderFill, wasOrderFilled } from "./orderSound";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 import { findCenterPriceIndex, LADDER_ROW_HEIGHT_PX, type RowRange, scrollTopToCenter, visibleRowRange } from "./priceRange";
 import { OrderList, type OrderListItem } from "./OrderList";
+import { useFilledGhosts } from "./useFilledGhosts";
 import { resolveOrderCellAt } from "./nearestCell";
 import type { OrderDrag } from "./useOrderDrag";
 
@@ -120,19 +119,9 @@ interface CellProps {
 
 const HEAD_COLUMNS = ladderColumns(true, true);
 
-const FILL_GHOST_MS = 900;
 const SETTLE_MS = 600;
-const NO_GHOSTS: ReadonlyMap<string, PriceGroup> = new Map();
 
 type FillView = { readonly kind: "partial" | "full"; readonly ratio: number };
-
-const ordersOf = (groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<string, TradingOpenOrder> => {
-  const orders = new Map<string, TradingOpenOrder>();
-  for (const group of groups.values()) {
-    for (const order of group.orders) orders.set(order.orderNo, order);
-  }
-  return orders;
-};
 
 function fillViewOf(group: PriceGroup, ghost: boolean): FillView | undefined {
   if (ghost) return { kind: "full", ratio: 1 };
@@ -144,43 +133,6 @@ function fillViewOf(group: PriceGroup, ghost: boolean): FillView | undefined {
     open += order.openQuantity;
   }
   return total > open && total > 0 ? { kind: "partial", ratio: (total - open) / total } : undefined;
-}
-
-function useFilledGhosts(groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<string, PriceGroup> {
-  const [ghosts, setGhosts] = useState(NO_GHOSTS);
-  const previous = useRef<ReadonlyMap<string, TradingOpenOrder>>(new Map());
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  useEffect(() => {
-    const next = ordersOf(groups);
-    const born = new Map<string, PriceGroup>();
-    for (const [orderNo, before] of previous.current) {
-      if (!wasOrderFilled(orderNo)) continue;
-      const after = next.get(orderNo);
-      const remaining = after?.openQuantity ?? 0;
-      if (remaining >= before.openQuantity) continue;
-      reportOrderFill({ orderNo, code: before.code, side: before.side, price: before.price, filledQuantity: before.quantity - remaining, remaining });
-      const key = groupKey(before.side, before.price);
-      if (after === undefined && !groups.has(key)) born.set(key, { side: before.side, price: before.price, quantity: before.openQuantity, orders: [before] });
-    }
-    previous.current = next;
-    if (born.size === 0) return;
-    setGhosts((current) => new Map([...current, ...born]));
-    for (const key of born.keys()) {
-      clearTimeout(timers.current.get(key));
-      timers.current.set(key, setTimeout(() => {
-        timers.current.delete(key);
-        setGhosts((current) => {
-          const rest = new Map(current);
-          rest.delete(key);
-          return rest;
-        });
-      }, FILL_GHOST_MS));
-    }
-  }, [groups]);
-  useEffect(() => () => {
-    for (const timer of timers.current.values()) clearTimeout(timer);
-  }, []);
-  return ghosts;
 }
 
 function useSettled(pending: PriceGroup["pending"], present: boolean): boolean {

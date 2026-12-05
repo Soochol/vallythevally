@@ -6,7 +6,7 @@ import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
 import { useOutageStore } from "../features/status/outageStore";
 import { noteSourceHealth, SOURCE_HEALTH_HEADER } from "../features/status/sourceHealth";
-import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
+import { isUpstreamMaintenance, isUpstreamPath, isVendorFailure, neutralFailureMessage, serverSecondsNow } from "../features/status/upstreamOutage";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
@@ -79,6 +79,7 @@ export interface Resume {
   retryAt: UnixSeconds | null;
   manualActionRequired: boolean;
   serverCode?: string | null;
+  serverMessage?: string | null;
 }
 
 /** 서버의 ApiError, 또는 서버에 닿지 못한 경우("network"). */
@@ -87,6 +88,7 @@ export class ApiRequestError extends Error implements Resume {
   readonly retryAt: UnixSeconds | null;
   readonly manualActionRequired: boolean;
   readonly serverCode: string | null;
+  readonly serverMessage: string | null;
 
   constructor(
     readonly code: ApiErrorCode | "network",
@@ -99,6 +101,7 @@ export class ApiRequestError extends Error implements Resume {
     this.retryAt = resume.retryAt ?? null;
     this.manualActionRequired = resume.manualActionRequired ?? false;
     this.serverCode = resume.serverCode ?? null;
+    this.serverMessage = resume.serverMessage ?? null;
   }
 }
 
@@ -123,6 +126,11 @@ function readResume(err: { reason?: unknown; retryAt?: unknown; manualActionRequ
   };
 }
 
+function shownError(code: ApiErrorCode, serverMessage: string, resume: Resume): ApiRequestError {
+  const failure = { code, reason: resume.reason, retryAt: null, manualActionRequired: resume.manualActionRequired };
+  return isVendorFailure(failure, serverMessage) ? new ApiRequestError(code, neutralFailureMessage(failure, serverMessage), { ...resume, serverMessage }) : new ApiRequestError(code, serverMessage, resume);
+}
+
 async function parseError(res: Response): Promise<ApiRequestError> {
   try {
     const body: unknown = await res.json();
@@ -133,7 +141,8 @@ async function parseError(res: Response): Promise<ApiRequestError> {
         const { code, message } = fields;
         if (isApiErrorCode(code) && typeof message === "string") {
           const resume = readResume(fields, code);
-          return new ApiRequestError(code, resume.reason === "unsupported" && isMockEnvironment() ? MOCK_UNSUPPORTED_TEXT : message, resume);
+          if (resume.reason === "unsupported" && isMockEnvironment()) return new ApiRequestError(code, MOCK_UNSUPPORTED_TEXT, resume);
+          return shownError(code, message, resume);
         }
       }
     }
@@ -154,9 +163,10 @@ async function parseError(res: Response): Promise<ApiRequestError> {
 const FLAT_STATUS_CODES: Readonly<Record<number, ApiErrorCode>> = { 400: "bad_request", 401: "signed_out", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict", 413: "payload_too_large", 415: "bad_request", 503: "collector_unavailable" };
 
 function flatError(status: number, serverCode: string, message: string): ApiRequestError {
-  if (status === 429) return new ApiRequestError("internal", message, { reason: "rate_limited", serverCode });
-  if (status === 401 && serverCode !== "unauthorized") return new ApiRequestError("forbidden", message, { serverCode });
-  return new ApiRequestError(FLAT_STATUS_CODES[status] ?? "internal", message, { serverCode });
+  const resume = { reason: null, retryAt: null, manualActionRequired: false, serverCode };
+  if (status === 429) return shownError("internal", message, { ...resume, reason: "rate_limited" });
+  if (status === 401 && serverCode !== "unauthorized") return shownError("forbidden", message, resume);
+  return shownError(FLAT_STATUS_CODES[status] ?? "internal", message, resume);
 }
 
 export async function responseError(res: Response): Promise<ApiRequestError> {
@@ -245,5 +255,6 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw error;
   }
   kiwoom.clearNotice();
+  if (isUpstreamPath(path)) useOutageStore.getState().noteServed();
   return res;
 }

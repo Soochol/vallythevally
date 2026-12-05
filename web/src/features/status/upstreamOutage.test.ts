@@ -2,20 +2,20 @@ import { describe, expect, test } from "vitest";
 import { feedRejectionText } from "../market-window/feedStatus";
 import { savedBadgeText, savedDetailLines } from "../grid/savedSource";
 import { jumpNotice, periodKeepNotice } from "../../chart/barJump";
+import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { connectionView } from "./connectionView";
 import { beforeConnect, NOT_CONNECTED_FALLBACK } from "./beforeConnect";
 import { EDGE_LABEL } from "../grid/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
-const failure = (code: string, reason: string | null, retryAt: number | null = null) => ({ code, reason, retryAt });
+const failure = (code: string, reason: ApiErrorReason | null, retryAt: number | null = null) => ({ code, reason, retryAt });
 const NOW = 1_000_000;
 
 describe("실패 원인", () => {
   test("사유와 코드로 원인을 가른다", () => {
     expect(failureCause(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE))).toBe("upstream");
     expect(failureCause(failure("kiwoom_unavailable", "rate_limited"))).toBe("crowded");
-    expect(failureCause(failure("kiwoom_unavailable", "operator_limited"))).toBe("crowded");
     expect(failureCause(failure("network", null))).toBe("network");
     expect(failureCause(failure("kiwoom_unavailable", "kiwoom_error"))).toBe("other");
     expect(failureCause(failure("kiwoom_unavailable", null))).toBe("other");
@@ -38,7 +38,7 @@ describe("실패 원인", () => {
 
 describe("원인별 문구", () => {
   test("시세 중단은 시각이 있으면 기다릴 시간을, 없으면 잠시 뒤를 안내한다", () => {
-    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30), NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "30초 뒤 다시 시도합니다" });
+    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30), NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "30초 뒤 다시 시도하세요" });
     expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE), NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "잠시 뒤 다시 시도하세요" });
   });
 
@@ -52,7 +52,7 @@ describe("원인별 문구", () => {
   });
 
   test("봉을 유지하는 줄은 원인과 함께 실시간이 아님을 밝힌다", () => {
-    expect(keptBarsLine(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 20), NOW)).toBe("새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다. 20초 뒤 다시 시도합니다.");
+    expect(keptBarsLine(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 20), NOW)).toBe("새 봉을 잠시 받지 못해 보던 봉을 보여 드립니다. 실시간이 아닙니다. 20초 뒤 다시 시도하세요.");
     expect(keptBarsLine(failure("network", null), NOW)).toContain("서버에 연결하지 못해");
     expect(keptBarsLine(failure("kiwoom_unavailable", "kiwoom_error"), NOW)).toContain("실시간이 아닙니다");
   });
@@ -99,6 +99,7 @@ describe("사용자에게 보이는 장애 문구", () => {
       EDGE_LABEL,
     ];
     for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
+    for (const text of texts) expect(text).not.toContain("다시 시도합니다");
     for (const error of errors) expect(keptBarsLine(error, NOW)).toContain("실시간이 아닙니다");
     expect(outageBannerText({ since: NOW, saved: true })).toContain("실시간 호가·주문은 잠시 쉽니다");
   });

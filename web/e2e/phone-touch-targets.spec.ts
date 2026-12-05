@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE } from "./phone";
@@ -95,7 +96,8 @@ for (const slice of SLICES) {
   });
 }
 
-test("페이지 머리 아래 빈 띠가 사라지고 연동 색 단추가 44px 이상이다", async ({ page }) => {
+test("페이지 머리 아래 빈 띠가 사라지고 연동 색 단추가 44px 이상이다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   for (const [label, path] of [["시장 종합", "/market"], ["히트맵", "/heatmap"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();

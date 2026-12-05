@@ -37,6 +37,7 @@ import {
   type WhaleTableColumns,
 } from "./whaleModel";
 import "./whale.css";
+import { linkUserText } from "../status/linkText";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
@@ -479,7 +480,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     hasActiveFilter,
     connected,
     hasWhaleData,
-    linkMessage: link?.message,
+    linkMessage: linkUserText(link),
     onResetFilters: resetFilters,
   });
 

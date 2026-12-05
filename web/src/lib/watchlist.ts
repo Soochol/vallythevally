@@ -137,19 +137,21 @@ function clipToBytes(text: string, limit: number): string {
   return clipped;
 }
 
-export function looseGroupIdOf(list: Watchlist): string {
-  const taken = new Set(list.groups.map((g) => g.id));
+export type LooseGroupId = (list: Watchlist, taken?: ReadonlySet<string>) => string;
+
+export function looseGroupIdOf(list: Watchlist, otherTaken: ReadonlySet<string> = new Set()): string {
+  const taken = new Set([...otherTaken, ...list.groups.map((g) => g.id)]);
   const candidate = (suffix: string) => `${clipToBytes(list.id, MAX_WATCHLIST_ID_BYTES - utf8.encode(suffix).length)}${suffix}`;
   let id = candidate(":loose");
   for (let n = 2; taken.has(id); n += 1) id = candidate(`:loose-${n}`);
   return id;
 }
 
-export function groupLooseSymbols(list: Watchlist, newId: (list: Watchlist) => string = looseGroupIdOf): Watchlist {
+export function groupLooseSymbols(list: Watchlist, newId: LooseGroupId = looseGroupIdOf, taken?: ReadonlySet<string>): Watchlist {
   if (list.groups.length === 0) {
     return {
       ...list,
-      groups: [{ id: newId(list), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
+      groups: [{ id: newId(list, taken), name: DEFAULT_WATCH_GROUP_NAME, symbols: [...list.symbols] }],
     };
   }
   const loose = looseSymbols(list);
@@ -164,7 +166,7 @@ export function groupLooseSymbols(list: Watchlist, newId: (list: Watchlist) => s
   const name = listNameFrom(list.groups, LOOSE_WATCH_GROUP_NAME);
   return {
     ...list,
-    groups: [...list.groups, { id: newId(list), name, symbols: [...loose] }],
+    groups: [...list.groups, { id: newId(list, taken), name, symbols: [...loose] }],
   };
 }
 
@@ -182,15 +184,17 @@ export interface NormalizedWatchlists {
 
 export function normalizeWatchlists(
   lists: readonly Watchlist[],
-  newId: (list: Watchlist) => string = looseGroupIdOf,
+  newId: LooseGroupId = looseGroupIdOf,
 ): NormalizedWatchlists {
   let changed = false;
   const cappedMerges: WatchlistNormalizationNotice[] = [];
+  const taken = new Set(lists.flatMap((list) => list.groups.map((group) => group.id)));
   const next = lists.map((list) => {
     const looseCount = list.groups.length >= MAX_WATCH_GROUPS ? looseSymbols(list).length : 0;
-    const normalized = groupLooseSymbols(list, newId);
+    const normalized = groupLooseSymbols(list, newId, taken);
     if (normalized !== list) {
       changed = true;
+      for (const group of normalized.groups) taken.add(group.id);
       if (looseCount > 0) {
         const last = normalized.groups[normalized.groups.length - 1]!;
         cappedMerges.push({ listName: list.name, groupName: last.name, count: looseCount });

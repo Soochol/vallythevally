@@ -6,6 +6,7 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
 import type { Period } from "../api/generated/Period";
 import type { MarketSocketLike, SubEvent } from "../api/socket";
+import { useOutageStore } from "../features/status/outageStore";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { ToWorker } from "./indicators/protocol";
@@ -790,6 +791,22 @@ describe("ChartController 일봉 시점 차단", () => {
     if (lastStatus?.kind === "ready") {
       expect(lastStatus.latest.c).toBe(74_500);
     }
+    h.controller.dispose();
+  });
+});
+
+describe("ChartController 실시간 프레임과 시세 중단", () => {
+  test("저장 자료가 아닌 칸에 실시간 봉이 오면 시세 중단 표시를 걷는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    useOutageStore.setState({ outage: null, recoveries: 0 });
+    const h = createHarness();
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", [dayBar("2026-11-05", 71_000), dayBar("2026-11-06", 72_000)]));
+    await flush();
+    useOutageStore.getState().reportOutage(1_800_000_000, null);
+    h.emitLive({ type: "bar", sub: "sub-1", seq: 1, bar: dayBar("2026-11-09", 73_000) });
+    await flush();
+    expect(useOutageStore.getState().outage).toBeNull();
     h.controller.dispose();
   });
 });

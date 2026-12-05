@@ -5,6 +5,7 @@ import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
+import { useOutageStore } from "../features/status/outageStore";
 import type { DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
@@ -193,6 +194,30 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(balance.holdings).toEqual([{ code: "005930", name: "삼성전자", quantity: 10, sellableQuantity: 8, averagePrice: 70000, currentPrice: 77000, evaluationProfit: 70000, profitRateCenti: 1000 }]);
     expect(balance.creditHoldings.map((h) => [h.code, h.profitRateCenti])).toEqual([["000660", null]]);
     expect([balance.totalPurchase, balance.totalEvaluation, balance.totalProfit]).toEqual([700000, 970000, 70000]);
+  });
+
+  test("잔고·미체결·주문이 성공하면 시세 중단 표시를 걷고, 계좌 목록 조회는 걷지 않는다", async () => {
+    const reply = (call: GatewayCall): GatewayOutcome =>
+      call.type === "accounts" ? ok(ACCOUNTS)
+        : call.type === "open_orders" ? ok({ type: "open_orders", items: [] })
+          : call.type === "buying_power" ? ok(cash(10_000_000))
+            : call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000558", duplicate: false })
+              : call.type === "holdings" ? ok({ type: "holdings", items: [] })
+                : ok({ type: "balance", balance: { purchaseWon: 0, evaluationWon: 0, profitWon: 0 } });
+    const { orders } = harness(reply);
+    const down = () => useOutageStore.getState().reportOutage(1_800_000_000, null);
+    useOutageStore.setState({ outage: null, recoveries: 0 });
+    down();
+    await orders.status();
+    expect(useOutageStore.getState().outage).not.toBeNull();
+    await orders.balance(KIWOOM_REF);
+    expect(useOutageStore.getState().outage).toBeNull();
+    down();
+    await orders.openOrders(KIWOOM_REF);
+    expect(useOutageStore.getState().outage).toBeNull();
+    down();
+    await orders.place(place);
+    expect(useOutageStore.getState().outage).toBeNull();
   });
 
   test("당일 체결은 종목명·시각·거래소를 기존 체결 창의 모양으로 옮긴다", async () => {

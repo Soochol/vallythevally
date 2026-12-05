@@ -600,3 +600,21 @@ test("미분류 그룹 ID는 목록 ID에서 결정적으로 정해지고 기존
   expect(looseGroupIdOf({ ...loose, groups: [{ id: "L:loose", name: "x", symbols: [] }, { id: "L:loose-2", name: "y", symbols: [] }] })).toBe("L:loose-3");
   assertGrouped(first.lists[0]!);
 });
+
+test("앞 58바이트가 같은 긴 목록 ID 둘도 미분류 그룹 ID가 목록 사이에서 겹치지 않는다", () => {
+  const head = "a".repeat(58);
+  const first: Watchlist = { id: `${head}1`, name: "하나", symbols: ["1"], groups: [] };
+  const second: Watchlist = { id: `${head}2345`, name: "둘", symbols: ["2"], groups: [] };
+  const { lists } = normalizeWatchlists([first, second]);
+  const ids = lists.flatMap((list) => list.groups.map((group) => group.id));
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).toEqual([`${head}:loose`, `${"a".repeat(56)}:loose-2`]);
+  for (const id of ids) expect(new TextEncoder().encode(id).length).toBeLessThanOrEqual(64);
+});
+
+test("다른 목록이 이미 쓰는 그룹 ID와도 겹치지 않게 미분류 그룹 ID를 정한다", () => {
+  const taken: Watchlist = { id: "A", name: "A", symbols: ["1"], groups: [{ id: "L:loose", name: "그룹", symbols: ["1"] }] };
+  const loose: Watchlist = { id: "L", name: "L", symbols: ["2"], groups: [] };
+  const { lists } = normalizeWatchlists([taken, loose]);
+  expect(lists[1]!.groups[0]!.id).toBe("L:loose-2");
+});

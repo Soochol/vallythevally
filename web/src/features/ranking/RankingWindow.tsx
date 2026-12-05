@@ -19,6 +19,7 @@ import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
+import { linkUserText } from "../status/linkText";
 
 export const NOT_PREPARED_NOTICE = "미리 만든 조건만 볼 수 있습니다";
 export const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";
@@ -31,6 +32,8 @@ function useWindowRanking(id: WindowId): Ranking | null {
     return window?.kind === "ranking" ? window.ranking : null;
   });
 }
+
+const EMPTY_FOOT_TEXT = "받은 순위가 없습니다";
 
 export function RankingWindow({ id }: { id: WindowId }) {
   const ranking = useWindowRanking(id);
@@ -106,7 +109,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       />
       <div className="rk-body">
         {!connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : !kindOn ? (
           <div className="ui-state" data-testid="ranking-unavailable">
             <p>{FEED_UNAVAILABLE_TEXT}</p>
@@ -127,7 +130,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
           <span className="rk-source" title={sourceLabel}>
-            {page.rows.length === 0 ? sourceLabel : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
+            {page.rows.length === 0 ? EMPTY_FOOT_TEXT : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
           </span>
           {page.hidden > 0 && <span className="rk-hidden" data-testid="ranking-hidden" title={`목록에 없거나 뺀 종목 ${page.hidden}개`}>{`뺀 종목 ${page.hidden}`}</span>}
           {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못함 · {feed.failure}</span>}

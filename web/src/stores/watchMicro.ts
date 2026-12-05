@@ -6,7 +6,7 @@ import type { WatchMicroRow } from "../api/generated/WatchMicroRow";
 import { ApiRequestError } from "../api/http";
 import { fetchWatchMicro } from "../api/microSeries";
 import { isIndexCode } from "../lib/symbol";
-import { retryDelayMs } from "../public-mode/backoff";
+import { retryDelayMs } from "../lib/backoff";
 import { watchMicroChunk } from "../public-mode/sharedLimits";
 import { serverNow, useServerClock } from "./serverClock";
 
@@ -39,6 +39,7 @@ export class WatchMicroBook {
   private controller: AbortController | null = null;
   private status: MicroSeriesState | "idle" = "idle";
   private failures = 0;
+  private heldUntilMs = 0;
 
   constructor(
     private readonly fetchBatch: FetchBatch,
@@ -117,7 +118,9 @@ export class WatchMicroBook {
     this.stopPolling();
     if (next.length === 0) return;
     if (this.status === "disabled") return;
-    void this.poll();
+    const heldMs = this.heldUntilMs - this.nowMs();
+    if (heldMs > 0) this.pollAfter(heldMs);
+    else void this.poll();
   }
 
   private async poll(): Promise<void> {
@@ -144,6 +147,7 @@ export class WatchMicroBook {
         return;
       }
       this.failures = 0;
+      this.heldUntilMs = 0;
       this.setStatus("ready");
       for (const code of symbols) {
         const row = merged.get(code);
@@ -170,7 +174,10 @@ export class WatchMicroBook {
         return;
       }
       this.failures += 1;
-      this.pollAfter(retryDelayMs(this.failures, error, this.nowMs(), this.random));
+      const retryAt = error instanceof ApiRequestError ? error.retryAt : null;
+      const delayMs = retryDelayMs(this.failures, retryAt, this.nowMs(), this.random);
+      this.heldUntilMs = retryAt !== null ? this.nowMs() + delayMs : 0;
+      this.pollAfter(delayMs);
     }
   }
 
