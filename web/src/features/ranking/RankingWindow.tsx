@@ -32,6 +32,8 @@ function useWindowRanking(id: WindowId): Ranking | null {
   });
 }
 
+const EMPTY_FOOT_TEXT = "받은 순위가 없습니다";
+
 export function RankingWindow({ id }: { id: WindowId }) {
   const ranking = useWindowRanking(id);
   if (ranking === null) return null;
@@ -127,7 +129,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
           <span className="rk-source" title={sourceLabel}>
-            {page.rows.length === 0 ? sourceLabel : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
+            {page.rows.length === 0 ? EMPTY_FOOT_TEXT : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
           </span>
           {page.hidden > 0 && <span className="rk-hidden" data-testid="ranking-hidden" title={`목록에 없거나 뺀 종목 ${page.hidden}개`}>{`뺀 종목 ${page.hidden}`}</span>}
           {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못함 · {feed.failure}</span>}

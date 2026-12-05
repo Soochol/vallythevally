@@ -416,6 +416,10 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
   await page.getByRole("button", { name: "우선주 빼기" }).click();
   await expect(window.getByText("순위가 비어 있습니다")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
+  const foot = page.getByTestId("ranking-foot");
+  await expect(foot.locator(".rk-source")).toHaveText("받은 순위가 없습니다");
+  await expect(foot.locator(".rk-source")).toHaveAttribute("title", /ka10032/);
+  await expect(foot).not.toContainText(/키움|한투|ka\d{5}/);
 });
 
 test("갱신이 실패해도 보이던 표는 지우지 않고 상태 줄에 실패를 알린다", async ({ page, scenario }) => {
