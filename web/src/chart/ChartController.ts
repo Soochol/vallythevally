@@ -1952,7 +1952,7 @@ export class ChartController {
   }
 
   private refitInitialRange(): IRange<number> | null {
-    return this.fittedEnd === null ? this.fitInitialRange() : this.fitRangeEndingAt(this.fittedEnd);
+    return this.fittedEnd === null || !this.initialRange.held ? this.fitInitialRange() : this.fitRangeEndingAt(this.fittedEnd);
   }
 
   private fitInitialRange(): IRange<number> | null {

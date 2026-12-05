@@ -2083,7 +2083,7 @@ mod tests {
     #[derive(Default)]
     struct Chart {
         rows: Vec<(KstTime, [u64; 5])>,
-        answer_503_times: usize,
+        answer_500_times: usize,
         page_size: Option<usize>,
         fail_at: Option<usize>,
         repeat_page: bool,
@@ -2166,11 +2166,11 @@ mod tests {
             let mut c = script.lock().unwrap();
             let offset: usize = if c.repeat_page { 0 } else { s.cont.as_deref().unwrap_or("0").parse().unwrap() };
             if c.fail_at == Some(offset) {
-                return status(503, json!({}));
+                return status(500, json!({}));
             }
-            if c.answer_503_times > 0 {
-                c.answer_503_times -= 1;
-                return status(503, json!({}));
+            if c.answer_500_times > 0 {
+                c.answer_500_times -= 1;
+                return status(500, json!({}));
             }
             let rows: Vec<_> = c
                 .rows
@@ -2673,7 +2673,7 @@ mod tests {
         let down_at = h.clock.now();
         h.events.send(StreamEvent::Down { at: down_at }).await.unwrap();
         assert_eq!(statuses(&take(&out).await), [(RealtimeState::Reconnecting, false)]);
-        h.chart.lock().unwrap().answer_503_times = 2;
+        h.chart.lock().unwrap().answer_500_times = 2;
         h.events.send(StreamEvent::Down { at: down_at.plus_secs(1) }).await.unwrap();
         live(&h).await;
         settle().await;
@@ -2681,7 +2681,7 @@ mod tests {
         assert_eq!(statuses(&msgs), [(RealtimeState::Live, true)], "{msgs:?}");
         tokio::time::sleep(Duration::from_secs(10)).await;
         let msgs = out.take(true).messages;
-        assert_eq!(msgs[0], reload("a", 2, ReloadReason::GapFilled, Some(down_at)), "다시 끊겨도 처음 끊긴 시각. Recovery 우선순위라 503 두 번을 조회 안에서 다시 보낸다");
+        assert_eq!(msgs[0], reload("a", 2, ReloadReason::GapFilled, Some(down_at)), "다시 끊겨도 처음 끊긴 시각. Recovery 우선순위라 500 두 번을 조회 안에서 다시 보낸다");
         assert_eq!(statuses(&msgs), [(RealtimeState::Live, false)]);
         h.events.send(trade(&h, (9, 1, 10), 120, 1, Some(Exchange::Krx))).await.unwrap();
         let msgs = take(&out).await;
@@ -2764,7 +2764,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn kiwoom_unavailable_is_reported_once_and_the_seed_is_retried() {
         let h = harness(at(9, 0, 5), morning_chart(), Duration::ZERO);
-        h.chart.lock().unwrap().answer_503_times = 2;
+        h.chart.lock().unwrap().answer_500_times = 2;
         live(&h).await;
         let (conn, out) = connect(&h).await;
         h.hub.subscribe(conn, sub("a"), samsung());
@@ -2772,7 +2772,7 @@ mod tests {
         assert_eq!(
             out.take(true).messages,
             vec![subscribed("a", 0, None), sub_error("a", SubErrorCode::KiwoomUnavailable), bar_msg("a", 1, bar(at(9, 0, 0), [100, 110, 95, 105, 50]))],
-            "503은 조회 관문을 30초 닫는다. 그 뒤 다시 받는다"
+            "500은 조회 관문을 30초 닫는다. 그 뒤 다시 받는다"
         );
     }
 

@@ -1,5 +1,5 @@
 import { ApiRequestError, sendJson } from "../api/http";
-import { fetchLayout, layoutPath, fetchLayouts, fetchUiState, fetchWatchlists } from "../api/userData";
+import { fetchLayout, layoutPath, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
 import { MAX_WATCH_GROUPS } from "../lib/watchlist";
 import { followLastMinute } from "../stores/lastMinute";
 import { resetChartHover } from "../stores/chartHover";
@@ -58,7 +58,7 @@ export async function boot() {
       toast(`${notice.listName}의 그룹이 ${MAX_WATCH_GROUPS}개라 미분류 ${notice.count}종목을 '${notice.groupName}' 끝에 넣었습니다`);
     }
     for (const target of SAVE_TARGETS) clearUnsaved(target, restored.serverRevisions[target], target === "layout" ? layoutPath(restored.layout.id) : undefined);
-    const autosave = startAutosave({ put: (path, json, o) => sendJson("PUT", path, json, o), toast, revisions: restored.revisions, serverCharts: restored.serverCharts, receipt: layoutReceipt });
+    const autosave = startAutosave({ put: (path, json, o) => sendJson("PUT", path, json, o), toast, revisions: restored.revisions, serverCharts: restored.serverCharts, receipt: layoutReceipt, otherLayoutWindows: (excludeLayoutId) => fetchOtherLayoutWindows(excludeLayoutId) });
     running = autosave;
     if (restored.layoutDirty) autosave.savers.layout.changed();
     if (restored.uiDirty) autosave.savers.ui.changed();
