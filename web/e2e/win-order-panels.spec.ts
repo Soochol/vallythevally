@@ -1774,12 +1774,12 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
   ordersOn(scenario, [otherAccount()]);
   const api = tradingApi(scenario);
   api.accounts[SECOND_ACCOUNT] = bAccount();
-  const first = { keyId: "k1", alias: "키 1", broker: "kiwoom" as const, source: "file" as const, appKeyTail: "1234", market: true, link: CONNECTED_KIWOOM, kisAccount: null };
+  const first = { keyId: "k1", alias: "키 1", broker: "kiwoom" as const, source: "file" as const, appKeyTail: "1234", market: true, disabled: false, blocked: null, link: CONNECTED_KIWOOM, kisAccount: null };
   const second = { ...first, keyId: "k2", alias: "위탁 2", market: false };
-  scenario.live.kiwoomKeys = { limit: 5, keys: [first, second], keyFileProblem: null };
+  scenario.live.kiwoomKeys = { limit: 5, keys: [first, second], ipHalt: null, keyFileProblem: null };
   scenario.on((url, request) => url.pathname === "/api/system/kiwoom/keys/k2" && request.method() === "DELETE", () => {
     ordersOn(scenario);
-    scenario.live.kiwoomKeys = { limit: 5, keys: [first], keyFileProblem: null };
+    scenario.live.kiwoomKeys = { limit: 5, keys: [first], ipHalt: null, keyFileProblem: null };
     return { body: scenario.live.kiwoomKeys };
   });
   await openOrderWindow(page, scenario);

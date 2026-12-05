@@ -229,7 +229,7 @@ impl Accounts {
 
     fn sync_startup(&self) {
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
-        let present: Vec<KeyId> = if views.is_empty() && kis_views.is_empty() { vec![fixed_id()] } else { views.iter().map(|view| view.id.clone()).chain(kis_views.iter().map(|view| view.id.clone())).collect() };
+        let present: Vec<KeyId> = Some(self.ring.key_ids()).filter(|ids| !ids.is_empty()).unwrap_or_else(|| vec![fixed_id()]);
         if let Err(e) = self.store.clear_except(&present) {
             tracing::warn!(error = %e, "목록에서 빠진 키의 주문 사용 칸을 비우지 못했습니다");
         }
@@ -255,7 +255,7 @@ impl Accounts {
         let _one_at_a_time = self.enabling.lock().await;
         let _write = self.services_write.lock().await;
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
-        let present: Vec<KeyId> = if views.is_empty() && kis_views.is_empty() { vec![fixed_id()] } else { views.iter().map(|view| view.id.clone()).chain(kis_views.iter().map(|view| view.id.clone())).collect() };
+        let present: Vec<KeyId> = Some(self.ring.key_ids()).filter(|ids| !ids.is_empty()).unwrap_or_else(|| vec![fixed_id()]);
         if let Err(e) = self.store.clear_except_async(&present).await {
             tracing::warn!(error = %e, "목록에서 빠진 키의 주문 사용 칸을 비우지 못했습니다");
         }
@@ -308,6 +308,7 @@ impl Accounts {
 
     pub async fn readiness(&self, account_ref: &str) -> super::orders::AccountReadiness {
         match self.by_ref(Some(account_ref)).await {
+            Ok(service) if self.ring.unusable(&service.key).is_some() => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
             Ok(service) => service.readiness(account_ref).await,
             Err(_) => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
         }

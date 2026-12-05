@@ -127,18 +127,57 @@ async fn no_issue_within_ten_minutes_of_the_last_request_even_across_restarts() 
 }
 
 #[tokio::test]
-async fn an_invalid_saved_token_is_reissued_once() {
+async fn an_invalid_saved_token_halts_the_key_and_is_not_reissued_on_its_own() {
     let fake = ScriptedTransport::new();
     fake.reject_token("FAKE-TOKEN-old-0001");
     let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let at = now_unix() - 3600;
     write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
-    let logs = run_until_symbols_load(&fake, &lock, &static_dir(tmp.path())).await;
+    let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
+    server.addr().await;
+    for _ in 0..100 {
+        if matches!(server.link_state(), LinkState::Failed(_)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(matches!(server.link_state(), LinkState::Failed(_)), "{:?}", server.link_state());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
+    let logs = server.stop().await;
+    assert!(!logs.contains("FAKE-TOKEN-old-0001"), "{logs}");
+}
+
+#[tokio::test]
+async fn reconnecting_after_an_invalid_token_issues_a_new_one_only_on_the_users_request() {
+    let fake = ScriptedTransport::new();
+    fake.reject_token("FAKE-TOKEN-old-0001");
+    let tmp = tempfile::tempdir().unwrap();
+    let lock = tmp.path().join("run/server.lock");
+    let at = now_unix() - 3600;
+    write_token_file(&lock, json!({"credential": credential_id(APP_KEY), "token": {"value": "FAKE-TOKEN-old-0001", "expires_dt": "20991231000000", "issued_at": at}, "last_request_at": at}));
+    let server = Server::spawn(&fake, &lock, &static_dir(tmp.path()));
+    let base = format!("http://{}", server.addr().await);
+    for _ in 0..100 {
+        if matches!(server.link_state(), LinkState::Failed(_)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(fake.issued(), 0, "{:?}", fake.api_ids());
+    let response = reqwest::Client::new().post(format!("{base}/api/system/kiwoom/connect")).header("content-type", "application/json").body(r#"{"acknowledged":true}"#).send().await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    for _ in 0..100 {
+        if fake.issued() == 1 && get(&base, "/api/symbols/005930").await.0 == 200 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert_eq!(fake.issued(), 1, "{:?}", fake.api_ids());
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(token_path(&lock)).unwrap()).unwrap();
     assert_eq!(saved["token"]["value"], TOKEN);
-    assert!(!logs.contains("FAKE-TOKEN-old-0001"), "{logs}");
+    server.stop().await;
 }
 
 struct Case {
