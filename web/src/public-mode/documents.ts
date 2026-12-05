@@ -61,6 +61,7 @@ const LEGACY_CODES: Readonly<Record<string, ApiErrorCode>> = {
   account_documents_full: "payload_too_large",
   method_not_allowed: "method_not_allowed",
   version_conflict: "conflict",
+  document_gone: "conflict",
   unsupported_media_type: "bad_request",
 };
 
@@ -76,6 +77,10 @@ interface DrawingSnapshot {
   updatedAtMs: number;
   items: Record<string, unknown>;
 }
+
+export type SourceCheck = (source: string) => Promise<boolean>;
+
+const GONE_MESSAGE = "다른 곳에서 지워진 문서라 저장하지 않았습니다";
 
 type Removal = "removed" | "absent" | "conflict";
 
@@ -126,7 +131,10 @@ export class DocumentAdapter {
   private layoutNames = new Map<string, string>();
   private lastDate: string | null = null;
 
-  constructor(private readonly transport: Transport) {}
+  constructor(
+    private readonly transport: Transport,
+    private readonly compiles: SourceCheck,
+  ) {}
 
   handles(method: string, path: string): boolean {
     return this.route(method, path) !== null;
@@ -236,6 +244,12 @@ export class DocumentAdapter {
     return this.versions.get(cacheKey(kind, id)) ?? 0;
   }
 
+  private forgetGone(kind: DocumentKind, id: string) {
+    const key = cacheKey(kind, id);
+    this.versions.delete(key);
+    this.deletedAtMs.delete(key);
+  }
+
   private async writeDocument(kind: DocumentKind, id: string, body: unknown, options: SendOptions): Promise<StoredDocument> {
     let readVersion = await this.readVersion(kind, id, options);
     for (let attempt = 0; ; attempt += 1) {
@@ -247,6 +261,10 @@ export class DocumentAdapter {
         return document;
       }
       const failure = await readFailure(res);
+      if (failure.code === "document_gone") {
+        this.forgetGone(kind, id);
+        throw new Refusal(legacyFailure(409, "conflict", GONE_MESSAGE));
+      }
       if (failure.code !== "version_conflict") throw refusalOf(failure);
       const latest = latestOf(failure);
       if (latest) this.remember(latest);
@@ -267,6 +285,10 @@ export class DocumentAdapter {
       }
       const failure = await readFailure(res);
       if (failure.code === "document_not_found") return "absent";
+      if (failure.code === "document_gone") {
+        this.forgetGone(kind, id);
+        return "absent";
+      }
       if (failure.code !== "version_conflict") throw refusalOf(failure);
       const latest = latestOf(failure);
       if (latest) this.remember(latest);
@@ -335,10 +357,13 @@ export class DocumentAdapter {
     if (!res.ok) throw refusalOf(await readFailure(res));
     const documents = ((await res.json()) as StoredDocument[]).filter((document) => isRecord(document.body));
     for (const document of documents) this.remember(document);
-    const summaries = documents.map((document) => {
-      const { id, name, lastRun, revision } = document.body as Record<string, unknown>;
-      return { id, name, lastRun: lastRun ?? null, revision, updatedAt: secondsOf(document), compiles: true };
-    });
+    const summaries = await Promise.all(
+      documents.map(async (document) => {
+        const { id, name, lastRun, revision, source } = document.body as Record<string, unknown>;
+        const compiles = typeof source === "string" && (await this.compiles(source));
+        return { id, name, lastRun: lastRun ?? null, revision, updatedAt: secondsOf(document), compiles };
+      }),
+    );
     return this.ok(summaries.sort((a, b) => b.updatedAt - a.updatedAt || String(a.id).localeCompare(String(b.id))));
   }
 
@@ -422,6 +447,11 @@ export class DocumentAdapter {
         return document;
       }
       const failure = await readFailure(res);
+      if (failure.code === "document_gone") {
+        this.forgetGone("drawings", symbol);
+        this.drawings.delete(symbol);
+        throw new Refusal(legacyFailure(409, "conflict", GONE_MESSAGE));
+      }
       if (failure.code !== "version_conflict" || attempt > 0) throw refusalOf(failure);
       snapshot = this.keepDrawings(symbol, latestOf(failure));
     }

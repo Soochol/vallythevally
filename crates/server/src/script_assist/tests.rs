@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -8,11 +9,11 @@ use domain::{KstDate, KstTime, TimeOfDay};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::ledger::{Admission, AssistLedger, AttemptOutcome, Charge, QuotaKey, QuotaScope, Refusal, Spend};
+use super::ledger::{Admission, AssistLedger, AttemptOutcome, Charge, LedgerFailure, Pacing, QuotaKey, QuotaScope, Refusal, ReservationId, Spend};
 use super::pricing::{self, TokenUse};
 use super::provider::{Answer, Anthropic, Provider, ProviderFailure, Reply};
 use super::sqlite_ledger::SqliteLedger;
-use super::usage::{AssistLimits, AssistSpent};
+use super::usage::{AssistLimits, AssistSpent, AssistUsage};
 use super::*;
 use crate::config::Secret;
 
@@ -391,6 +392,83 @@ async fn cancelling_settles_the_attempt_in_flight_and_asks_no_further() {
 }
 
 #[tokio::test]
+async fn a_retry_inside_one_request_is_not_held_to_the_minimum_interval() {
+    let bench = Bench::new(AssistSettings::default(), vec![code(BAD, 1_000, 100), code(GOOD, 1_200, 120)]).await;
+    let ScriptAssistResponse::Done { attempts, usage, .. } = bench.ask("acct-a", "20일선 위에서만 사줘").await else { panic!("같은 요청의 재시도는 간격에 걸리지 않는다") };
+    assert_eq!((attempts, usage.spent.day_calls), (2, 2));
+    let Err(refusal) = bench.try_ask("acct-a", "또 물어봐").await else { panic!("새 요청은 최소 간격을 지킨다") };
+    assert_eq!(refusal.code, RefusalCode::AiTooSoon);
+}
+
+struct Hanging {
+    asked: tokio::sync::Notify,
+}
+
+impl Provider for Hanging {
+    fn ask<'a>(&'a self, _body: &'a Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
+        Box::pin(async move {
+            self.asked.notify_one();
+            futures::future::pending().await
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_disconnect_aborts_the_provider_request_and_charges_the_held_amount() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let provider = Arc::new(Hanging { asked: tokio::sync::Notify::new() });
+    let settings = quick();
+    let ledger = Arc::new(SqliteLedger::new(db.clone(), settings.limits, 0));
+    let service = Arc::new(AssistService::with_provider(settings, Some(provider.clone() as Arc<dyn Provider>)));
+    let now = at(2026, 12, 1, 10, 0, 0);
+    let clock: AssistClock = Arc::new(move || now);
+    let started = service.start(ledger.clone(), QuotaKey::new("acct-a"), Bench::request("하나"), clock.clone()).await.ok().expect("입장");
+    let (sender, receiver) = mpsc::channel(32);
+    let running = tokio::spawn(started.run(sender));
+    provider.asked.notified().await;
+    drop(receiver);
+    let response = tokio::time::timeout(Duration::from_secs(5), running).await.expect("끊기면 공급자 응답을 기다리지 않고 끝난다").unwrap();
+    assert!(matches!(response, ScriptAssistResponse::Unavailable { .. }));
+    let spent = usage::spent(&db, "acct-a", now.kst_date()).await.unwrap();
+    assert_eq!((spent.day_calls, spent.day_tokens > 0), (1, true), "중단한 시도는 예약액을 그대로 청구한다");
+    assert!(service.start(ledger, QuotaKey::new("acct-a"), Bench::request("다시"), clock).await.is_ok(), "정산이 끝나 진행 중 표시가 풀렸다");
+}
+
+struct BrokenUsage;
+
+impl AssistLedger for BrokenUsage {
+    fn usage<'a>(&'a self, _key: &'a QuotaKey, _now: KstTime) -> BoxFuture<'a, Result<AssistUsage, LedgerFailure>> {
+        Box::pin(async { Err(LedgerFailure("relation \"ai_usage_days\" does not exist".into())) })
+    }
+
+    fn reserve<'a>(&'a self, _key: &'a QuotaKey, _hold: Hold, _now: KstTime, _pacing: Pacing) -> BoxFuture<'a, Result<Admission, LedgerFailure>> {
+        Box::pin(async { Ok(Admission::Held { reservation: ReservationId(1), usage: AssistUsage { spent: AssistSpent::default(), limits: DEFAULT_LIMITS } }) })
+    }
+
+    fn settle<'a>(&'a self, _reservation: ReservationId, _spend: Spend, _now: KstTime) -> BoxFuture<'a, Result<(), LedgerFailure>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn budget_state<'a>(&'a self, _now: KstTime) -> BoxFuture<'a, Result<BudgetState, LedgerFailure>> {
+        Box::pin(async { Ok(BudgetState::Open) })
+    }
+}
+
+#[tokio::test]
+async fn a_ledger_error_in_the_stream_shows_a_generic_reason_not_the_database_text() {
+    let provider = Scripted::new(vec![code(GOOD, 100, 10)]);
+    let service = Arc::new(AssistService::with_provider(quick(), Some(provider as Arc<dyn Provider>)));
+    let now = at(2026, 12, 1, 10, 0, 0);
+    let clock: AssistClock = Arc::new(move || now);
+    let started = service.start(Arc::new(BrokenUsage), QuotaKey::new("acct-a"), Bench::request("하나"), clock).await.ok().expect("입장");
+    let (sender, _receiver) = mpsc::channel(32);
+    let ScriptAssistResponse::Unavailable { reason } = started.run(sender).await else { panic!("원장을 읽지 못했다") };
+    assert_eq!(reason, LedgerFailure::USER_REASON);
+    assert!(!reason.contains("ai_usage_days"));
+}
+
+#[tokio::test]
 async fn without_an_operator_key_the_service_is_off_and_says_so_instead_of_pretending_the_route_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
@@ -430,12 +508,12 @@ async fn bad_requests_are_refused_before_anything_is_reserved() {
 async fn settling_twice_or_an_unknown_reservation_changes_nothing() {
     let bench = Bench::new(quick(), vec![]).await;
     let key = QuotaKey::new("acct-a");
-    let Ok(Admission::Held { reservation, .. }) = bench.ledger.reserve(&key, ledger::Hold { tokens: 100, micros: 10 }, bench.clock()()).await else { panic!("입장") };
+    let Ok(Admission::Held { reservation, .. }) = bench.ledger.reserve(&key, ledger::Hold { tokens: 100, micros: 10 }, bench.clock()(), ledger::Pacing::Enforced).await else { panic!("입장") };
     let spend = Spend { model: "claude-haiku-5-5".into(), charge: Charge::Actual { tokens: tokens(5, 5), micros: 1 }, outcome: AttemptOutcome::Compiled, attempt: 1, latency_ms: 1, upstream_status: Some(200) };
     bench.ledger.settle(reservation, spend.clone(), bench.clock()()).await.unwrap();
     bench.ledger.settle(reservation, spend, bench.clock()()).await.unwrap();
     assert_eq!(bench.spent("acct-a").await.day_calls, 1);
-    assert!(matches!(bench.ledger.reserve(&key, ledger::Hold { tokens: 1, micros: 1 }, bench.clock()()).await, Ok(Admission::Held { .. } | Admission::Refused(Refusal::TooSoon { .. }))));
+    assert!(matches!(bench.ledger.reserve(&key, ledger::Hold { tokens: 1, micros: 1 }, bench.clock()(), ledger::Pacing::Enforced).await, Ok(Admission::Held { .. } | Admission::Refused(Refusal::TooSoon { .. }))));
 }
 
 #[derive(Clone, Default)]

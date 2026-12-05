@@ -1,6 +1,6 @@
 use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
-use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -29,6 +29,7 @@ struct AccountRow {
     document_seq: i64,
     document_bytes: usize,
     document_count: usize,
+    purged_through_seq: i64,
 }
 
 struct DocumentRecord {
@@ -143,7 +144,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0 });
+        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0 });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }
@@ -370,6 +371,7 @@ impl MemoryStore {
         let current = tables.documents.get(&key);
         let row = match decide(kind, current.map(|record| &record.row), mutation) {
             Decision::Write(row) => row,
+            Decision::Conflict if current.is_none() => return DocumentOutcome::Gone,
             Decision::Conflict => return DocumentOutcome::Conflict(current.map(|record| stored(kind, id, &record.row, record.updated_at_ms))),
             Decision::NotFound => return DocumentOutcome::NotFound,
             Decision::Invalid(reason) => return DocumentOutcome::Invalid(reason),
@@ -386,22 +388,24 @@ impl MemoryStore {
         let Some(owner) = tables.accounts.get(&account) else { return DocumentOutcome::NotFound };
         let mut bytes = owner.document_bytes - old_size + row.size;
         let mut count = owner.document_count + usize::from(is_new);
-        let mut purge: Vec<(DocumentKey, usize)> = Vec::new();
+        let mut purge: Vec<(DocumentKey, usize, i64)> = Vec::new();
         if is_new && count > MAX_ACCOUNT_DOCUMENTS {
             let mut tombstones: Vec<(i64, DocumentKey, usize)> =
                 tables.documents.iter().filter(|((owner, _, _), record)| *owner == account && record.row.deleted).map(|(key, record)| (record.seq, key.clone(), record.row.size)).collect();
             tombstones.sort_by_key(|(seq, _, _)| *seq);
-            purge = tombstones.into_iter().take(count - MAX_ACCOUNT_DOCUMENTS).map(|(_, key, size)| (key, size)).collect();
+            purge = tombstones.into_iter().take(count - MAX_ACCOUNT_DOCUMENTS).map(|(seq, key, size)| (key, size, seq)).collect();
             count -= purge.len();
-            bytes = bytes.saturating_sub(purge.iter().map(|(_, size)| size).sum());
+            bytes = bytes.saturating_sub(purge.iter().map(|(_, size, _)| size).sum());
         }
         if bytes > ACCOUNT_DOCUMENT_BYTES || count > MAX_ACCOUNT_DOCUMENTS {
             return DocumentOutcome::AccountFull;
         }
-        for (key, _) in &purge {
+        for (key, _, _) in &purge {
             tables.documents.remove(key);
         }
+        let purged_through = purge.iter().map(|(_, _, seq)| *seq).max();
         let owner = tables.accounts.get_mut(&account).expect("앞에서 확인한 계정");
+        owner.purged_through_seq = owner.purged_through_seq.max(purged_through.unwrap_or(0));
         owner.document_bytes = bytes;
         owner.document_count = count;
         owner.document_seq += 1;
@@ -415,6 +419,9 @@ impl MemoryStore {
 
     pub fn changes(&self, account: AccountId, after: i64, limit: usize) -> DocumentChanges {
         let tables = self.tables();
+        if let Some(owner) = tables.accounts.get(&account).filter(|owner| after < owner.purged_through_seq) {
+            return resync_page(owner.document_seq);
+        }
         let mut changes: Vec<DocumentChange> = tables
             .documents
             .iter()

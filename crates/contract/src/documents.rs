@@ -178,4 +178,5 @@ pub struct DocumentChanges {
     pub more: bool,
     #[ts(type = "number")]
     pub head: i64,
+    pub resync: bool,
 }

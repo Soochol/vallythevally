@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use domain::{KstDate, KstTime};
 use futures::future::BoxFuture;
 
-use super::ledger::{Admission, AssistLedger, BudgetState, Charge, Hold, LedgerFailure, QuotaKey, Refusal, ReservationId, Spend};
+use super::ledger::{Admission, AssistLedger, BudgetState, Charge, Hold, LedgerFailure, Pacing, QuotaKey, Refusal, ReservationId, Spend};
 use super::pricing::TokenUse;
 use super::usage::{self, AssistLimits, AssistUsage};
 use crate::db::AppDb;
@@ -53,12 +53,14 @@ impl SqliteLedger {
         Ok(AssistUsage { spent, limits })
     }
 
-    fn claim(&self, key: &str, now: KstTime) -> Result<(), Refusal> {
+    fn claim(&self, key: &str, now: KstTime, pacing: Pacing) -> Result<(), Refusal> {
         let mut state = self.state();
         if state.in_flight.contains(key) {
             return Err(Refusal::InFlight);
         }
-        if let Some(earliest) = state.last_reserved.get(key).map(|at| at + self.min_interval_secs).filter(|&at| at > now.unix()) {
+        if pacing == Pacing::Enforced
+            && let Some(earliest) = state.last_reserved.get(key).map(|at| at + self.min_interval_secs).filter(|&at| at > now.unix())
+        {
             return Err(Refusal::TooSoon { retry_at: KstTime::from_unix(earliest) });
         }
         state.in_flight.insert(key.to_owned());
@@ -72,9 +74,9 @@ impl AssistLedger for SqliteLedger {
         Box::pin(async move { self.usage_of(key.as_str(), now).await })
     }
 
-    fn reserve<'a>(&'a self, key: &'a QuotaKey, hold: Hold, now: KstTime) -> BoxFuture<'a, Result<Admission, LedgerFailure>> {
+    fn reserve<'a>(&'a self, key: &'a QuotaKey, hold: Hold, now: KstTime, pacing: Pacing) -> BoxFuture<'a, Result<Admission, LedgerFailure>> {
         Box::pin(async move {
-            if let Err(refusal) = self.claim(key.as_str(), now) {
+            if let Err(refusal) = self.claim(key.as_str(), now, pacing) {
                 return Ok(Admission::Refused(refusal));
             }
             let usage = match self.usage_of(key.as_str(), now).await {

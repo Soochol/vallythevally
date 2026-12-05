@@ -25,7 +25,7 @@ use crate::config::Secret;
 use crate::db::AppDb;
 use crate::http::{ApiFailure, AppState, PublicRoute};
 use crate::user_routes::read_json;
-use ledger::{Admission, AssistLedger, AttemptOutcome, BudgetState, Charge, Hold, LedgerFailure, QuotaKey, QuotaScope, Refusal, ReservationId, Spend};
+use ledger::{Admission, AssistLedger, AttemptOutcome, BudgetState, Charge, Hold, LedgerFailure, Pacing, QuotaKey, QuotaScope, Refusal, ReservationId, Spend};
 use pricing::TokenUse;
 use provider::{Answer, Provider, ProviderFailure, Reply};
 use sqlite_ledger::SqliteLedger;
@@ -223,7 +223,8 @@ impl AssistSlot {
 }
 
 fn failure(error: LedgerFailure) -> ApiFailure {
-    ApiFailure::new(api::ApiErrorCode::Internal, error.to_string())
+    tracing::error!(%error, "AI 보조 원장 오류");
+    ApiFailure::new(api::ApiErrorCode::Internal, LedgerFailure::USER_REASON)
 }
 
 pub fn iso(at: KstTime) -> String {
@@ -356,7 +357,7 @@ impl AssistService {
         }
         let current = (request.mode == ScriptAssistMode::Edit).then_some(request.source.as_str());
         let (hold, _) = self.hold_for(current, sentence, None);
-        match ledger.reserve(&key, hold, now).await.map_err(StartFailure::Ledger)? {
+        match ledger.reserve(&key, hold, now, Pacing::Enforced).await.map_err(StartFailure::Ledger)? {
             Admission::Held { reservation, .. } => {
                 let deadline = now.plus_secs(i64::try_from(self.settings.request_deadline_secs).unwrap_or(i64::MAX));
                 Ok(Started { service: self.clone(), ledger, key, request, clock, deadline, first: Some((reservation, hold)) })
@@ -399,6 +400,11 @@ impl Started {
         response
     }
 
+    fn ledger_unavailable(error: &LedgerFailure) -> ScriptAssistResponse {
+        tracing::error!(%error, "AI 보조 원장 오류");
+        ScriptAssistResponse::Unavailable { reason: LedgerFailure::USER_REASON.into() }
+    }
+
     async fn usage(&self) -> Result<AssistUsage, LedgerFailure> {
         self.ledger.usage(&self.key, self.now()).await
     }
@@ -407,7 +413,7 @@ impl Started {
         let diagnostics = last.as_ref().and_then(|(source, _)| script::compile(source).err()).map(|d| d.iter().map(diagnostic).collect()).unwrap_or_default();
         let response = match self.usage().await {
             Ok(usage) => ScriptAssistResponse::Failed { reason, attempts, diagnostics, usage },
-            Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+            Err(error) => Self::ledger_unavailable(&error),
         };
         self.finish(events, response).await
     }
@@ -434,7 +440,7 @@ impl Started {
                         return ScriptAssistResponse::Unavailable { reason: "취소했습니다".into() };
                     }
                     let (hold, body) = service.hold_for(current, sentence, failed.as_ref());
-                    match self.ledger.reserve(&self.key, hold, self.now()).await {
+                    match self.ledger.reserve(&self.key, hold, self.now(), Pacing::Exempt).await {
                         Ok(Admission::Held { reservation, .. }) => (reservation, body),
                         Ok(Admission::Refused(refusal)) => {
                             let response = match service.refusal(self.ledger.as_ref(), &self.key, self.now(), &refusal).await {
@@ -442,11 +448,11 @@ impl Started {
                                     ScriptAssistResponse::Limited { code, reason: format!("{message}. 다시 묻지 못해 코드를 바꾸지 않았습니다"), retry_at, usage }
                                 }
                                 Ok(AssistRefusal { message, .. }) => ScriptAssistResponse::Unavailable { reason: message },
-                                Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+                                Err(error) => Self::ledger_unavailable(&error),
                             };
                             return self.finish(&events, response).await;
                         }
-                        Err(error) => return self.finish(&events, ScriptAssistResponse::Unavailable { reason: error.to_string() }).await,
+                        Err(error) => return self.finish(&events, Self::ledger_unavailable(&error)).await,
                     }
                 }
             };
@@ -455,7 +461,16 @@ impl Started {
                 None => AssistProgress::Asking { attempt },
             });
             let started = Instant::now();
-            let reply = provider.ask(&body).await;
+            let reply = tokio::select! {
+                biased;
+                reply = provider.ask(&body) => reply,
+                () = events.closed() => {
+                    let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    let spend = Spend { model: settings.model.clone(), charge: Charge::AsHeld, outcome: AttemptOutcome::Cancelled, attempt: u8::try_from(attempt).unwrap_or(3), latency_ms, upstream_status: None };
+                    self.settle(reservation, spend).await;
+                    return ScriptAssistResponse::Unavailable { reason: "취소했습니다".into() };
+                }
+            };
             let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
             let attempt_result = Attempt { reply, latency_ms };
             if events.is_closed() {
@@ -487,7 +502,7 @@ impl Started {
                 Some(Ok(source)) => {
                     let response = match self.usage().await {
                         Ok(usage) => ScriptAssistResponse::Done { source, attempts: attempt, usage },
-                        Err(error) => ScriptAssistResponse::Unavailable { reason: error.to_string() },
+                        Err(error) => Self::ledger_unavailable(&error),
                     };
                     return self.finish(&events, response).await;
                 }

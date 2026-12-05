@@ -183,6 +183,11 @@ pub fn check_strategy_document(id: &str, body: &serde_json::Value) -> Result<(),
     crate::strategies::check_strategy(id, &input).map_err(|refusal| refusal.reason())
 }
 
+pub fn check_similar_pattern_document(id: &str, body: &serde_json::Value) -> Result<(), String> {
+    let input: crate::similar_patterns::SimilarPatternInput = serde_json::from_value(body.clone()).map_err(|_| "유사 패턴 형식이 맞지 않습니다".to_owned())?;
+    crate::similar_patterns::check_similar_pattern(id, &input).map_err(|refusal| refusal.reason())
+}
+
 pub fn check_heatmap_themes(all: &crate::api::HeatmapThemes) -> Result<(), ApiFailure> {
     Ok(crate::setup_documents::check_heatmap_themes(all)?)
 }
