@@ -32,6 +32,7 @@ pub struct Transports {
 pub enum CallFailure {
     RateLimited { allowance: Option<u32> },
     Refused(GatewayErrorCode),
+    UpstreamDown,
     Lost,
 }
 
@@ -40,7 +41,7 @@ impl CallFailure {
         match self {
             CallFailure::RateLimited { .. } => GatewayErrorCode::RateLimited,
             CallFailure::Refused(code) => code,
-            CallFailure::Lost => GatewayErrorCode::BrokerUnavailable,
+            CallFailure::UpstreamDown | CallFailure::Lost => GatewayErrorCode::BrokerUnavailable,
         }
     }
 }
@@ -93,6 +94,11 @@ pub fn kis_refusal(failure: &server::kis::error::Failure) -> Option<BrokerRefusa
     }
 }
 
+fn is_maintenance_reply(status: u16, body: &str) -> bool {
+    let body = body.trim_start();
+    matches!(status, 502..=504) || body.is_empty() || body.starts_with('<')
+}
+
 fn kst_unix(text: &str) -> Option<i64> {
     let digits: String = text.chars().filter(char::is_ascii_digit).collect();
     parse_kst_datetime(&digits).map(domain::KstTime::unix)
@@ -124,6 +130,9 @@ impl Transports {
         let request = KiwoomRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(body) };
         let response = self.kiwoom.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Err(failure) = judge(Endpoint::ISSUE, response.status, &response.body) {
+            if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) && is_maintenance_reply(response.status, &response.body) {
+                return Err(BrokerFailure::UpstreamDown);
+            }
             let code = if failure.category() == KiwoomCategory::Unknown && failure.http_status().is_some_and(|status| status >= 500) {
                 GatewayErrorCode::BrokerUnavailable
             } else {
@@ -169,7 +178,7 @@ impl Transports {
         match judge(endpoint, response.status, &response.body) {
             Ok(_) => Ok(Page { body: response.body, next: response.next_key.filter(|key| !key.is_empty()) }),
             Err(failure) if failure.category() == KiwoomCategory::RateLimit => Err(CallFailure::RateLimited { allowance: failure.rate_allowance() }),
-            Err(failure) if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) => Err(CallFailure::Lost),
+            Err(failure) if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) => Err(if is_maintenance_reply(response.status, &response.body) { CallFailure::UpstreamDown } else { CallFailure::Lost }),
             Err(failure) => Err(CallFailure::Refused(kiwoom_code(failure.category()))),
         }
     }

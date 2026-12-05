@@ -11,6 +11,7 @@ mod lease;
 mod limit;
 mod live;
 mod order;
+mod outage;
 mod proof;
 mod server;
 pub mod settings;
@@ -23,6 +24,7 @@ pub use account::{KisAccountParts, Unreadable, clock_ms_on_day_of, kis_account_p
 pub use book::{MAX_ORDER_RECORDS, ORDER_BOOK_IDLE_MS, OrderBook};
 pub use audit::{AuditSink, HttpAudit, MemoryAudit, NoAudit};
 pub use order::ORDER_RATE_LIMIT_RESENDS;
+pub use outage::{ISSUE_RETRY_MS, OUTAGE_WAITS_MS};
 pub use broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 pub use desk::{MAX_PAGES, MAX_RATE_LIMITED, MAX_WINDOW_WAIT_MS, handle};
 pub use live::{CallFailure, KIS_APPROVAL_PATH, KIS_TOKEN_PATH, KisCredentials, Page, Transports, kis_code, kis_refusal, kiwoom_code, kiwoom_refusal};

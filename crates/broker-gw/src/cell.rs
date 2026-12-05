@@ -7,8 +7,9 @@ use contract::gateway::{BrokerRefusal, ConnectReply, GatewayCall, GatewayError, 
 use contract::ticket::{AccountId, CellId};
 
 use crate::actor::{Actor, Credential, KeySlot, Presence};
-use crate::broker::BrokerPort;
+use crate::broker::{BrokerFailure, BrokerPort};
 use crate::lease::{LeaseKey, LeaseTable};
+use crate::outage::{ISSUE_RETRY_MS, UpstreamGate};
 use crate::limit::RateWindows;
 use crate::proof::{GatewaySecret, KeyDigest};
 use crate::tenant::TenantCtx;
@@ -90,6 +91,8 @@ pub struct Cell<L: LeaseTable> {
     owners: HashMap<LeaseKey, Owner>,
     events: HashMap<AccountId, tokio::sync::broadcast::Sender<contract::gateway::GatewayEvent>>,
     books: HashMap<AccountId, crate::book::OrderBook>,
+    kiwoom_gate: UpstreamGate,
+    issue_blocked: HashMap<LeaseKey, i64>,
     next_id: u64,
 }
 
@@ -101,7 +104,7 @@ impl<L: LeaseTable> std::fmt::Debug for Cell<L> {
 
 impl<L: LeaseTable> Cell<L> {
     pub fn new(config: CellConfig, leases: L, secret: GatewaySecret) -> Cell<L> {
-        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), books: HashMap::new(), next_id: 1 }
+        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), books: HashMap::new(), kiwoom_gate: UpstreamGate::default(), issue_blocked: HashMap::new(), next_id: 1 }
     }
 
     pub fn config(&self) -> CellConfig {
@@ -114,6 +117,31 @@ impl<L: LeaseTable> Cell<L> {
 
     pub fn is_empty(&self) -> bool {
         self.actors.is_empty()
+    }
+
+    pub(crate) fn kiwoom_permit(&mut self, now_ms: i64) -> Result<(), i64> {
+        self.kiwoom_gate.permit(now_ms)
+    }
+
+    pub(crate) fn kiwoom_closed_until(&self, now_ms: i64) -> Option<i64> {
+        self.kiwoom_gate.closed_until(now_ms)
+    }
+
+    pub(crate) fn kiwoom_down(&mut self, now_ms: i64) -> i64 {
+        self.kiwoom_gate.down(now_ms)
+    }
+
+    pub(crate) fn kiwoom_up(&mut self) {
+        self.kiwoom_gate.up();
+    }
+
+    fn issue_blocked_until(&self, lease: LeaseKey, now_ms: i64) -> Option<i64> {
+        self.issue_blocked.get(&lease).copied().filter(|until| now_ms < *until)
+    }
+
+    fn block_issue(&mut self, lease: LeaseKey, now_ms: i64) {
+        self.issue_blocked.retain(|_, until| now_ms < *until);
+        self.issue_blocked.insert(lease, now_ms + ISSUE_RETRY_MS);
     }
 
     pub fn actor(&self, ctx: &TenantCtx) -> Option<&Actor> {
@@ -365,6 +393,26 @@ impl<L: LeaseTable> Drop for PendingGuard<'_, L> {
     }
 }
 
+async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, key: &BrokerKey, lease: LeaseKey, now_ms: i64) -> Result<crate::broker::IssuedToken, BrokerFailure> {
+    let guards_upstream = key.broker == Broker::Kiwoom;
+    if guards_upstream && cell.lock().expect("셀 잠금").issue_blocked_until(lease, now_ms).is_some() {
+        return Err(BrokerFailure::UpstreamDown);
+    }
+    let result = broker.issue_token(key).await;
+    if guards_upstream {
+        let mut guard = cell.lock().expect("셀 잠금");
+        match &result {
+            Ok(_) => guard.kiwoom_up(),
+            Err(BrokerFailure::UpstreamDown) => {
+                guard.block_issue(lease, now_ms);
+                guard.kiwoom_down(now_ms);
+            }
+            Err(_) => {}
+        }
+    }
+    result
+}
+
 pub async fn connect<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, bundle: KeyBundle, now_ms: i64) -> Result<Connected, ConnectError> {
     bundle.validate().map_err(|_| ConnectError::InvalidKeys)?;
     let KeyBundle { keys, tokens, .. } = bundle;
@@ -391,7 +439,7 @@ pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, b
         let digest = secret.key_digest(&key);
         let token = match reusable_token(&secret, account, &mut tokens, key.broker, &fingerprint, now_secs) {
             Some(token) => token,
-            None => match broker.issue_token(&key).await {
+            None => match issue_unless_blocked(cell, broker, &key, LeaseKey::of(&fingerprint), now_ms).await {
                 Ok(issued) => {
                     let proof = secret.prove(account, key.broker, &fingerprint, &issued.access_token, issued.approval_key.as_ref(), issued.expires_at);
                     let token = BrokerToken { broker: key.broker, key_fingerprint: fingerprint, access_token: issued.access_token, approval_key: issued.approval_key, expires_at: issued.expires_at, proof };
