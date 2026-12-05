@@ -28,11 +28,11 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
             Category::AuthBlocked if f.detail() == Some(super::error::CodeKey::Rest(8050)) => Problem::AuthBlocked8050,
             Category::AuthBlocked => Problem::KeyNeedsCheck,
             Category::AuthIndeterminate | Category::TokenInvalid => Problem::AuthUncertain,
-            Category::RateLimit | Category::Transient => Problem::Network,
+            Category::RateLimit | Category::Transient | Category::UpstreamDown => Problem::Network,
             _ => Problem::PathStopped,
         },
         KiwoomError::TokenFile(_) => Problem::TokenFileUnusable,
-        KiwoomError::NotConnected => Problem::Network,
+        KiwoomError::NotConnected | KiwoomError::Interrupted { .. } => Problem::Network,
     };
     LinkFailure { problem, retry_at: error.retry_at(), message: error.user_message() }
 }
@@ -349,11 +349,33 @@ impl Link {
         }
         tracing::warn!(error = %error, "키움에 연결하지 못했습니다");
         let state = LinkState::Failed(failure_of(error));
+        let access = if error.upstream_not_answering() { Access::Interrupted { retry_at: self.reconnect_at(error) } } else { Access::Closed };
         self.0.engine.publish(epoch, || {
-            self.0.rest.set_access(Access::Closed);
+            self.0.rest.set_access(access);
             self.set(state.clone());
         })?;
+        if let Access::Interrupted { retry_at: Some(at) } = access {
+            self.reconnect_when_upstream_may_answer(at, epoch);
+        }
         Ok(state)
+    }
+
+    fn reconnect_at(&self, error: &KiwoomError) -> Option<KstTime> {
+        let probe = self.0.rest.next_probe_in().map(|wait| self.0.clock.now().plus_secs(wait.as_secs() as i64 + 1));
+        error.retry_at().into_iter().chain(probe).max()
+    }
+
+    fn reconnect_when_upstream_may_answer(&self, at: KstTime, epoch: u64) {
+        let link = self.clone();
+        tokio::spawn(async move {
+            if link.0.engine.sleep_until_or_aborted(&link.0.clock, at, epoch).await.is_err() {
+                return;
+            }
+            if matches!(link.0.rest.access(), Access::Interrupted { .. }) {
+                tracing::info!(%at, "키움이 응답하지 않아 닫아 둔 연결을 다시 엽니다");
+                link.connect_in_background();
+            }
+        });
     }
 
     async fn load_symbols(&self, epoch: u64) -> Result<(), KiwoomError> {

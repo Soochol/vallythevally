@@ -54,6 +54,7 @@ impl Witness {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HealthSignal {
     Failed { witness: Witness, fault: UpstreamFault },
+    OnlyWitnessDown { witness: Witness },
     Refused { witness: Witness },
     Served { witness: Witness },
     CanarySilent,
@@ -144,6 +145,12 @@ impl BrokerHealth {
         self.advance(now);
         match signal {
             HealthSignal::Failed { witness, fault: UpstreamFault::Down } | HealthSignal::Refused { witness } => self.on_down(witness, now),
+            HealthSignal::OnlyWitnessDown { witness } => {
+                self.on_down(witness, now);
+                if self.phase == HealthPhase::Suspect {
+                    self.enter_outage(now);
+                }
+            }
             HealthSignal::Failed { .. } => {}
             HealthSignal::CanarySilent => self.on_down(Witness::CANARY, now),
             HealthSignal::Served { witness } => self.on_served(witness, now),
@@ -518,6 +525,17 @@ mod tests {
         rest_health.observe(down(A), t0);
         assert_eq!(rest_health.tick(t0 + secs(44)), None);
         assert_eq!(rest_health.tick(t0 + secs(45)), Some(HealthPhase::Up));
+    }
+
+    #[test]
+    fn a_witness_that_is_the_only_one_able_to_answer_makes_an_outage_alone() {
+        let t0 = Instant::now();
+        let mut health = rest(t0);
+        assert_eq!(health.observe(HealthSignal::OnlyWitnessDown { witness: A }, t0), Some(HealthPhase::Outage));
+        assert_eq!(health.next_probe_at(), Some(t0 + secs(30)));
+        assert_eq!(health.tick(t0 + secs(30)), Some(HealthPhase::Probing));
+        assert_eq!(health.observe(HealthSignal::OnlyWitnessDown { witness: A }, t0 + secs(31)), Some(HealthPhase::Outage));
+        assert_eq!(health.next_probe_at(), Some(t0 + secs(31 + 60)));
     }
 
     #[test]
