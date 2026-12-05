@@ -14,6 +14,7 @@ mod live;
 mod order;
 mod outage;
 mod proof;
+mod reconcile;
 mod server;
 pub mod settings;
 mod tenant;
@@ -25,6 +26,7 @@ pub use account::{KisAccountParts, Unreadable, clock_ms_on_day_of, kis_account_p
 pub use book::{MAX_ORDER_RECORDS, ORDER_BOOK_IDLE_MS, OrderBook};
 pub use audit::{AuditSink, HttpAudit, MemoryAudit, NoAudit};
 pub use order::ORDER_RATE_LIMIT_RESENDS;
+pub use reconcile::{ABSENT_RECHECK_MS, MAX_PROBE_FAILURES, PROBE_RETRY_MS, PROBE_WINDOW_MS, RECONCILE_TICK_MS, sweep};
 pub use outage::{ISSUE_RETRY_MS, OUTAGE_WAITS_MS};
 pub use broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 pub use desk::{MAX_PAGES, MAX_RATE_LIMITED, MAX_WINDOW_WAIT_MS, handle};
@@ -36,5 +38,5 @@ pub use limit::{KIS_SENDS_PER_WINDOW, KIS_WINDOW, ORDER_WRITE_TRS, Priority, Rat
 pub use envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_keys, open_lease, seal_tokens};
 pub use proof::{GatewaySecret, KeyDigest};
 pub use tenant::TenantCtx;
-pub use server::{BAD_REQUEST_CLOSE, REQUEST_QUEUE, Gateway, GatewayConfig, MAX_ENVELOPE_BODY_BYTES, MAX_REQUEST_TEXT_BYTES, NOT_CONNECTED_CLOSE, Now, SystemNow, TICK_INTERVAL, router, spawn_ticker};
+pub use server::{BAD_REQUEST_CLOSE, REQUEST_QUEUE, Gateway, GatewayConfig, MAX_ENVELOPE_BODY_BYTES, MAX_REQUEST_TEXT_BYTES, NOT_CONNECTED_CLOSE, Now, SystemNow, TICK_INTERVAL, router, spawn_reconciler, spawn_ticker};
 pub use watch::{ACK_TIMEOUT, AccountLink, AccountSocket, CONNECT_TIMEOUT, EVENT_BUFFER, IDLE_TIMEOUT, LiveAccountSockets, NoAccountSocket, RECONNECT_DELAYS, WatchTask};

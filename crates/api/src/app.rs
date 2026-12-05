@@ -126,6 +126,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes())
+        .merge(crate::internal_orders::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
@@ -265,6 +266,14 @@ impl AppState {
             out.insert(header::VARY, HeaderValue::from_static("Origin"));
         }
         response
+    }
+
+    pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
+        if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
+            return Err(ApiError::unauthorized());
+        }
+        Ok(())
     }
 
     pub(crate) fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
@@ -423,10 +432,7 @@ async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Resp
 }
 
 async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
-    let Some(expected) = state.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
-    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
-        return Err(ApiError::unauthorized());
-    }
+    state.require_internal(&headers)?;
     let record: contract::audit::GatewayAuditRecord = parse_body(&body)?;
     if !record.from_gateway() {
         return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));

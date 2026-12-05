@@ -419,10 +419,6 @@ fn spawn_kis_watch(socket: Arc<dyn AccountSocket>, approval: SecretText, hts_id:
 }
 
 impl BrokerAdapter for KisAdapter {
-    fn broker(&self) -> Broker {
-        Broker::Kis
-    }
-
     fn guards_upstream(&self) -> bool {
         false
     }

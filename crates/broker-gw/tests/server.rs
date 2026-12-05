@@ -111,6 +111,22 @@ async fn the_gateway_egress_route_serves_configured_ips_to_the_app_origin() {
 }
 
 #[tokio::test]
+async fn the_brokers_route_lists_the_enabled_brokers_without_secrets_to_the_vault_and_app_origins() {
+    let running = start().await;
+    let url = format!("http://{}/v1/brokers", running.base);
+    let to_vault = running.http.get(&url).header("origin", VAULT).send().await.unwrap();
+    assert_eq!(to_vault.status(), 200);
+    assert_eq!(to_vault.headers()["access-control-allow-origin"], VAULT);
+    assert_eq!(to_vault.headers()["vary"], "Origin");
+    let raw: serde_json::Value = to_vault.json().await.unwrap();
+    assert_eq!(raw, serde_json::json!({ "brokers": ["kiwoom", "kis"] }));
+    let to_app = running.http.get(&url).header("origin", APP).send().await.unwrap();
+    assert_eq!(to_app.headers()["access-control-allow-origin"], APP);
+    let decoded: contract::gateway::GatewayBrokers = serde_json::from_value(raw).unwrap();
+    assert_eq!(decoded.brokers, vec![Broker::Kiwoom, Broker::Kis]);
+}
+
+#[tokio::test]
 async fn the_health_route_reports_counts_only() {
     let running = start().await;
     let health: serde_json::Value = running.http.get(format!("http://{}/internal/v1/health", running.base)).send().await.unwrap().json().await.unwrap();

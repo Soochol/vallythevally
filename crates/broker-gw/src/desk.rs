@@ -226,7 +226,7 @@ impl<L: LeaseTable> Drop for ProbeSlot<'_, L> {
     }
 }
 
-async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, query: Query) -> Result<GatewayReply, GatewayError> {
+pub(crate) async fn account_query<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, target: &BrokerAccountRef, query: Query) -> Result<GatewayReply, GatewayError> {
     let routes = call.cell.lock().expect("셀 잠금").actor(call.ctx).map(|actor| actor.routes(target)).ok_or_else(|| error(GatewayErrorCode::NotConnected))?;
     let adapter = AnyAdapter::of(target.broker);
     let mut last = None;
@@ -267,7 +267,7 @@ async fn accounts<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P) -
             },
         };
         if let Some(account) = account {
-            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label, capabilities: adapter.profile().trading });
+            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label, capabilities: port.trading_capabilities(broker) });
         }
     }
     if let (true, Some(error)) = (items.is_empty(), failure) {
@@ -283,7 +283,10 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Ok(reply) => GatewayOutcome::Ok { reply },
         Err(error) => GatewayOutcome::Err { error },
     };
+    let revived = crate::reconcile::revive(&call, audit).await;
     match &request.call {
+        GatewayCall::Order { .. } | GatewayCall::ResolveOrder { .. } if !revived => return GatewayResponse { id, outcome: outcome(Err(error(GatewayErrorCode::BrokerUnavailable))) },
+        GatewayCall::ResolveOrder { idempotency_key, order_no } => return GatewayResponse { id, outcome: outcome(crate::reconcile::resolve_by_user(&call, audit, idempotency_key, order_no.clone()).await) },
         GatewayCall::Order { order, cash_only } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order, *cash_only).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },
