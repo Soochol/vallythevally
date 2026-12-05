@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { ApiRequestError } from "../api/http";
-import { loginStartPath, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore } from "./session";
+import { loginStartPath, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
 beforeEach(() => {
   useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+  useSessionProfileStore.setState({ nickname: null, email: null });
 });
 
 describe("세션 응답을 계정 상태로 바꾼다", () => {
@@ -62,5 +63,24 @@ describe("catalogEditor 세션 권한 반영", () => {
     useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
     expect(await readSession(reply(401, { code: "unauthorized" }))).toEqual({ state: "signed_out" });
     expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, accountId: null });
+  });
+});
+
+describe("닉네임·이메일 반영", () => {
+  test("세션 응답의 닉네임과 이메일을 읽고 비었거나 문자열이 아니면 null로 둔다", () => {
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" })?.profile).toEqual({ nickname: "별빛", email: "star@example.test" });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: null, email: "  " })?.profile).toEqual({ nickname: null, email: null });
+    expect(parseSessionView({ provider: "google", createdAt: 5, nickname: 7 })?.profile).toEqual({ nickname: null, email: null });
+  });
+
+  test("읽을 때마다 저장하고 401이면 지운다", async () => {
+    await readSession(reply(200, { provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" }));
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: "별빛", email: "star@example.test" });
+
+    await readSession(reply(200, { provider: "naver", createdAt: 6, nickname: "달빛", email: null }));
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: "달빛", email: null });
+
+    await readSession(reply(401, { code: "unauthorized" }));
+    expect(useSessionProfileStore.getState()).toEqual({ nickname: null, email: null });
   });
 });

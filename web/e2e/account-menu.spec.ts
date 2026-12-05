@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import { cell, expect, pollSaved, test } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
+import { expectNoHorizontalScroll, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -10,6 +11,10 @@ const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "naver", accoun
 
 const avatar = (page: Page) => page.getByTestId("account-menu-button");
 const menu = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" });
+const settings = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
+const myInfo = (page: Page) => settings(page).getByRole("region", { name: "내 정보" });
+const NAVER_SESSION: PublicSession = { provider: "naver", createdAt: SESSION.createdAt, nickname: "별빛", email: "star@example.test" };
+const NAVER_WITHOUT_PROFILE: PublicSession = { provider: "naver", createdAt: SESSION.createdAt, nickname: null, email: null };
 
 test("작업 영역과 히트맵 위 막대 오른쪽 끝에서 아바타 메뉴가 열리고 닫힌다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
@@ -88,3 +93,48 @@ for (const size of [{ width: 1280, height: 900 }, { width: 1024, height: 768 }])
     }
   });
 }
+
+test("네이버 로그인의 닉네임이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(NAVER_SESSION);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(avatar(page)).toHaveAccessibleName(/별빛 계정 메뉴/);
+  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("별");
+
+  await avatar(page).click();
+  await expect(menu(page).getByText("별빛", { exact: true })).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+  await expect(myInfo(page)).toBeVisible();
+  await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+});
+
+test("닉네임과 이메일을 받지 못한 계정은 이름 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(NAVER_WITHOUT_PROFILE);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(avatar(page)).toHaveAccessibleName(/^네이버 계정/);
+  await avatar(page).click();
+  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+  await expect(myInfo(page).getByText("이름 없음", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("이메일", { exact: true })).toHaveCount(0);
+  await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+});
+
+test.describe("휴대폰 폭", () => {
+  test.use(PHONE);
+
+  test("더보기 시트의 계정 카드에 닉네임이 보이고 계정 설정의 내 정보가 화면 안에 들어온다", async ({ page, scenario }) => {
+    scenario.publicMode.enable(NAVER_SESSION);
+    await page.goto("/market");
+    await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기/ }).click();
+    await expect(page.getByRole("dialog", { name: "더보기", exact: true }).getByText("별빛", { exact: true })).toBeVisible();
+    await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name: "계정 설정", exact: true }).click();
+    await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
+    await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+});

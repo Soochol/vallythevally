@@ -53,12 +53,40 @@ pub enum AccountSlot {
     Full,
 }
 
+pub const NICKNAME_MAX_CHARS: usize = 100;
+pub const EMAIL_MAX_CHARS: usize = 254;
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct AccountProfile {
+    pub nickname: Option<String>,
+    pub email: Option<String>,
+}
+
+impl AccountProfile {
+    pub fn new(nickname: Option<String>, email: Option<String>) -> Self {
+        Self { nickname: clean_profile_field(nickname, NICKNAME_MAX_CHARS), email: clean_profile_field(email, EMAIL_MAX_CHARS) }
+    }
+}
+
+impl std::fmt::Debug for AccountProfile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("AccountProfile").field("nickname", &self.nickname.is_some()).field("email", &self.email.is_some()).finish()
+    }
+}
+
+fn clean_profile_field(value: Option<String>, max_chars: usize) -> Option<String> {
+    let trimmed = value?.trim().to_owned();
+    let usable = !trimmed.is_empty() && trimmed.chars().count() <= max_chars && !trimmed.chars().any(char::is_control);
+    usable.then_some(trimmed)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRecord {
     pub account: AccountId,
     pub provider: LoginProvider,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
+    pub profile: AccountProfile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +321,10 @@ impl Store {
 
     pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {
         dispatch!(self.insert_session(session, account, now))
+    }
+
+    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
+        dispatch!(self.update_profile(account, profile))
     }
 
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
