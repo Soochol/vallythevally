@@ -1,7 +1,7 @@
 use super::ai::AiQuotaKey;
 use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
-use crate::documents::{Decision, DocumentRow, Mutation, decide};
+use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
@@ -491,9 +491,9 @@ impl PgStore {
     pub async fn mutate_document(&self, account: AccountId, kind: DocumentKind, id: &str, mutation: Mutation, now_ms: i64) -> Result<DocumentOutcome, sqlx::Error> {
         let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
-        let counters = sqlx::query("SELECT document_seq, document_bytes, document_count FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
+        let counters = sqlx::query("SELECT document_seq, document_bytes, document_count, purged_through_seq FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
         let Some(counters) = counters else { return Ok(DocumentOutcome::NotFound) };
-        let (document_seq, document_bytes, document_count): (i64, i64, i64) = (counters.get("document_seq"), counters.get("document_bytes"), counters.get("document_count"));
+        let (document_seq, document_bytes, document_count, known_purged_through): (i64, i64, i64, i64) = (counters.get("document_seq"), counters.get("document_bytes"), counters.get("document_count"), counters.get("purged_through_seq"));
         let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND kind = $2 AND id = $3");
         let current = sqlx::query(sqlx::AssertSqlSafe(query)).bind(owner).bind(kind.wire_name()).bind(id).fetch_optional(&mut *transaction).await?;
         let current = current.as_ref().and_then(loaded);
@@ -532,6 +532,7 @@ impl PgStore {
             return Ok(DocumentOutcome::AccountFull);
         }
         let seq = document_seq + 1;
+        let row = if current.is_none() { recreated_above(row, known_purged_through.max(purged_through)) } else { row };
         let body = row.body.as_ref().map(serde_json::Value::to_string);
         sqlx::query(
             "INSERT INTO documents (account_id, kind, id, version, deleted, body, size, seq, updated_at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (account_id, kind, id) DO UPDATE SET version = EXCLUDED.version, deleted = EXCLUDED.deleted, body = EXCLUDED.body, size = EXCLUDED.size, seq = EXCLUDED.seq, updated_at_ms = EXCLUDED.updated_at_ms",

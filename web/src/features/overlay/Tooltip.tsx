@@ -1,6 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { Popover } from "./Popover";
 
+const SHOW_DELAY_MS = 400;
+const SWEEP_DELAY_MS = 80;
+const SWEEP_WINDOW_MS = 600;
+
 interface HeldTitle { target: HTMLElement; text: string | null; restore: (() => void) | null }
 
 const dropTitle = (target: HTMLElement) => Element.prototype.removeAttribute.call(target, "title");
@@ -45,9 +49,21 @@ export function TooltipHost() {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let held: HeldTitle | null = null;
+    let shown = false;
+    let closedAt = Number.NEGATIVE_INFINITY;
     const hide = () => {
       clearTimeout(timer);
+      if (shown) closedAt = performance.now();
+      shown = false;
       setTip(null);
+    };
+    const showAfter = (next: HeldTitle, target: HTMLElement, delay: number) => {
+      const reveal = () => {
+        if (!next.text) return;
+        shown = true;
+        setTip({ target, text: next.text });
+      };
+      if (delay === 0) reveal(); else timer = setTimeout(reveal, delay);
     };
     const release = () => {
       hide();
@@ -73,7 +89,9 @@ export function TooltipHost() {
       const next: HeldTitle = { target, text: target.title, restore: null };
       if (byPointer) suppressNativeTip(next);
       held = next;
-      timer = setTimeout(() => { if (next.text) setTip({ target, text: next.text }); }, 400);
+      const sweeping = performance.now() - closedAt < SWEEP_WINDOW_MS;
+      const byKeyboard = !byPointer && target.matches(":focus-visible");
+      showAfter(next, target, byKeyboard ? 0 : sweeping ? SWEEP_DELAY_MS : SHOW_DELAY_MS);
     };
     const show = (e: Event) => {
       if (!(e.target instanceof Element)) return;

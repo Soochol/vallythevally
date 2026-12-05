@@ -1,4 +1,4 @@
-import { MINUS } from "./format";
+import { formatEokScale, MINUS } from "./format";
 
 export const MIN_WON_INPUT = 10_000_000;
 
@@ -21,10 +21,9 @@ export function parseWonInput(raw: string, options?: { readonly clampMin?: boole
 
 export function formatWonShort(won: number, signed = false): string {
   const abs = Math.abs(won);
-  const sign = signed ? (won > 0 ? "+" : won < 0 ? MINUS : "") : won < 0 ? MINUS : "";
-  if (abs >= 100_000_000) {
-    const eok = abs / 100_000_000;
-    return `${sign}${eok.toFixed(abs >= 1_000_000_000 ? 1 : 2)}억`;
-  }
-  return `${sign}${Math.round(abs / 10_000).toLocaleString("ko-KR")}만`;
+  const man = Math.round(abs / 10_000);
+  if (man === 0) return "0";
+  const sign = signed ? (won > 0 ? "+" : MINUS) : won < 0 ? MINUS : "";
+  if (man < 10_000) return `${sign}${man.toLocaleString("ko-KR")}만`;
+  return `${sign}${formatEokScale(abs)}`;
 }

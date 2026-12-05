@@ -59,38 +59,13 @@
   color: var(--text);
 }
 
-.scr-cell-flash[data-flash="up"][data-flash-turn="0"] {
-  animation: scr-flash-up-0 var(--dur-slow) var(--ease);
-}
-.scr-cell-flash[data-flash="up"][data-flash-turn="1"] {
-  animation: scr-flash-up-1 var(--dur-slow) var(--ease);
-}
-.scr-cell-flash[data-flash="down"][data-flash-turn="0"] {
-  animation: scr-flash-down-0 var(--dur-slow) var(--ease);
-}
-.scr-cell-flash[data-flash="down"][data-flash-turn="1"] {
-  animation: scr-flash-down-1 var(--dur-slow) var(--ease);
-}
-
-@keyframes scr-flash-up-0 {
-  0% { background-color: var(--up-soft); }
-  100% { background-color: transparent; }
-}
-@keyframes scr-flash-up-1 {
-  0% { background-color: var(--up-soft); }
-  100% { background-color: transparent; }
-}
-@keyframes scr-flash-down-0 {
-  0% { background-color: var(--down-soft); }
-  100% { background-color: transparent; }
-}
-@keyframes scr-flash-down-1 {
-  0% { background-color: var(--down-soft); }
-  100% { background-color: transparent; }
-}
+.scr-cell-flash[data-flash="up"][data-flash-turn="0"] { animation: flash-up-0 var(--flash-tick) ease-out; }
+.scr-cell-flash[data-flash="up"][data-flash-turn="1"] { animation: flash-up-1 var(--flash-tick) ease-out; }
+.scr-cell-flash[data-flash="down"][data-flash-turn="0"] { animation: flash-down-0 var(--flash-tick) ease-out; }
+.scr-cell-flash[data-flash="down"][data-flash-turn="1"] { animation: flash-down-1 var(--flash-tick) ease-out; }
 
 @media (prefers-reduced-motion: reduce) {
-  .scr-cell-flash[data-flash] {
-    animation: none;
+  .scr-cell-flash[data-flash][data-flash-turn] {
+    animation-timing-function: steps(1, end);
   }
 }

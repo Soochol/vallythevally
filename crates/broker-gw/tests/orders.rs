@@ -475,3 +475,22 @@ async fn an_unreachable_account_lookup_is_not_reported_as_an_unknown_account() {
     assert!(error.retry_at_ms.is_some());
     assert!(desk.kiwoom.sent("kt10000").is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_page_on_the_account_lookup_before_the_first_send_does_not_pin_the_idempotency_key() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("ka00001", maintenance());
+    let first = desk.call(&ctx, GatewayCall::Order { order: device.order("maintenance-order-05", buy(1), desk.now()), cash_only: false }).await.unwrap_err();
+    assert_eq!((first.code, first.manual_action_required), (GatewayErrorCode::BrokerUnavailable, false));
+    let reopens_at = first.retry_at_ms.unwrap();
+    assert!(desk.kiwoom.sent("kt10000").is_empty());
+
+    tokio::time::advance(std::time::Duration::from_secs(31)).await;
+    assert!(desk.now() >= reopens_at);
+    desk.kiwoom.queue("kt10000", accepted("0000501"));
+    let retry = desk.call(&ctx, GatewayCall::Order { order: device.order("maintenance-order-05", buy(1), desk.now()), cash_only: false }).await.unwrap();
+    assert!(matches!(retry, GatewayReply::OrderAccepted { duplicate: false, .. }));
+    assert_eq!(desk.kiwoom.sent("kt10000").len(), 1);
+}

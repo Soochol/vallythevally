@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -333,5 +333,33 @@ describe("창 폭·높이 단계 규칙", () => {
   it("W·H 단계는 넓은 단계부터 좁아지고 W0 경계는 300px이다", () => {
     expect(Object.values(WINDOW_WIDTH_STEPS)).toEqual([480, 360, 300]);
     expect(Object.values(WINDOW_HEIGHT_STEPS)).toEqual([360, 240]);
+  });
+});
+
+describe("모션 값 직접 쓰기 규칙", () => {
+  const strict = (text: string) => findMotionLiteralViolations([{ path: "/src/a.css", text }], ["/src/a.css"]);
+
+  it("원시 ms·s 값을 잡는다", () => {
+    expect(strict(".a { transition: opacity 140ms var(--ease); } .b { animation: x 1.3s var(--ease); }").map((violation) => violation.detail)).toEqual([
+      "transition: opacity 140ms var(--ease)",
+      "animation: x 1.3s var(--ease)",
+    ]);
+  });
+
+  it("ease와 linear 키워드를 잡고 ease-out 같은 이름 곡선은 허용한다", () => {
+    expect(strict(".a { animation: x var(--pulse) ease; } .b { transition: opacity var(--dur) linear; }")).toHaveLength(2);
+    expect(strict(".a { animation: x var(--pulse) ease-out 3; } .b { animation: y var(--flash-tick) steps(1, end); }")).toEqual([]);
+  });
+
+  it("토큰과 var()만 쓰면 통과한다", () => {
+    expect(strict(".a { transition: opacity var(--dur-fast) var(--ease); animation-duration: var(--flash-row, 900ms); }")).toEqual([]);
+  });
+
+  it("엄격 목록 밖 파일은 보지 않는다", () => {
+    expect(findMotionLiteralViolations([{ path: "/src/b.css", text: ".a { transition: opacity 140ms ease; }" }], ["/src/a.css"])).toEqual([]);
+  });
+
+  it("지금 저장소의 엄격 목록 파일은 규칙을 지킨다", () => {
+    expect(findMotionLiteralViolations(sources)).toEqual([]);
   });
 });

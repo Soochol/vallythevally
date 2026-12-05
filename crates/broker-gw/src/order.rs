@@ -78,6 +78,16 @@ impl<L: LeaseTable> InFlightGuard<'_, L> {
             let _ = done.send(Some(outcome));
         }
     }
+
+    fn release(&mut self, outcome: GatewayOutcome) {
+        let now = (self.now)();
+        if let Some(book) = self.cell.lock().expect("셀 잠금").book(&self.ctx, now) {
+            book.forget(&self.key);
+        }
+        if let Some(done) = self.done.take() {
+            let _ = done.send(Some(outcome));
+        }
+    }
 }
 
 impl<L: LeaseTable> Drop for InFlightGuard<'_, L> {
@@ -176,7 +186,11 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         }
         Sent::Unknown => (unknown_outcome(), OrderAuditResult::Unknown),
     };
-    guard.settle(outcome.clone());
+    if matches!(&outcome, GatewayOutcome::Err { error } if error.retry_at_ms.is_some()) {
+        guard.release(outcome.clone());
+    } else {
+        guard.settle(outcome.clone());
+    }
     if !audit_event(call, audit, AuditEvent::OrderResult { idempotency_key: key, result }).await {
         tracing::warn!("주문 결과 감사 기록을 남기지 못했다");
     }

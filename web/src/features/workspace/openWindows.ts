@@ -169,7 +169,7 @@ export function openWindowsLabel(view: OpenWindowsView): string {
   return view.warnedCount > 0 ? `열린 창 ${view.rows.length}, 가려진 창 ${view.warnedCount}` : `열린 창 ${view.rows.length}`;
 }
 
-function pulseFrame(id: WindowId) {
+export function pulseFrame(id: WindowId) {
   requestAnimationFrame(() => {
     const frame = document.querySelector<HTMLElement>(`[data-canvas-window="${id}"], [data-dock-float="${id}"]`)
       ?? document.querySelector<HTMLElement>(`[data-dock-window="${id}"]`);

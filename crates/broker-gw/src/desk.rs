@@ -14,6 +14,7 @@ use crate::cell::Cell;
 use crate::lease::LeaseTable;
 use crate::limit::Priority;
 use crate::live::{CallFailure, Page};
+use crate::outage::Probe;
 use crate::tenant::TenantCtx;
 use crate::watch::AccountSocket;
 
@@ -131,7 +132,7 @@ impl<L: LeaseTable> Call<'_, L> {
     }
 
     pub(crate) fn upstream_up(&self) {
-        self.cell.lock().expect("셀 잠금").kiwoom_up();
+        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)());
     }
 
     pub(crate) fn upstream_down(&self) -> GatewayError {
@@ -142,8 +143,9 @@ impl<L: LeaseTable> Call<'_, L> {
         self.cell.lock().expect("셀 잠금").kiwoom_closed_until((self.now)()).map(upstream_unavailable)
     }
 
-    fn permit_upstream(&self) -> Result<(), GatewayError> {
-        self.cell.lock().expect("셀 잠금").kiwoom_permit((self.now)()).map_err(upstream_unavailable)
+    fn permit_upstream(&self) -> Result<ProbeSlot<'_, L>, GatewayError> {
+        let probe = self.cell.lock().expect("셀 잠금").kiwoom_permit((self.now)()).map_err(upstream_unavailable)?;
+        Ok(ProbeSlot { cell: self.cell, probe })
     }
 
     pub(crate) async fn send<F, Fut>(&self, broker: Broker, fingerprint: &BrokerKeyFingerprint, window: &str, send: F) -> Result<Page, GatewayError>
@@ -160,21 +162,27 @@ impl<L: LeaseTable> Call<'_, L> {
         Fut: Future<Output = Result<Page, CallFailure>>,
     {
         let guards_upstream = AnyAdapter::of(broker).guards_upstream();
-        if guards_upstream {
-            self.permit_upstream()?;
-        }
+        let mut slot = if guards_upstream { Some(self.permit_upstream()?) } else { None };
         let mut limited = 0u8;
         loop {
             self.admit(fingerprint, window, priority).await?;
             match send().await {
                 Ok(page) => {
-                    if guards_upstream {
-                        self.upstream_up();
+                    if let Some(slot) = slot.take() {
+                        slot.answered(self);
                     }
                     return Ok(page);
                 }
-                Err(CallFailure::UpstreamDown) => return Err(self.upstream_down()),
+                Err(CallFailure::UpstreamDown) => {
+                    if let Some(slot) = slot.take() {
+                        slot.settled();
+                    }
+                    return Err(self.upstream_down());
+                }
                 Err(CallFailure::RateLimited { allowance }) => {
+                    if let Some(slot) = slot.take() {
+                        slot.answered(self);
+                    }
                     limited += 1;
                     tracing::warn!(window, limited, "증권사가 한도 초과로 답했다");
                     self.held(fingerprint, window, allowance);
@@ -182,9 +190,38 @@ impl<L: LeaseTable> Call<'_, L> {
                         return Err(error(GatewayErrorCode::RateLimited));
                     }
                 }
-                Err(CallFailure::Refused(code)) => return Err(error(code)),
+                Err(CallFailure::Refused(code)) => {
+                    if let Some(slot) = slot.take() {
+                        slot.answered(self);
+                    }
+                    return Err(error(code));
+                }
                 Err(CallFailure::Lost) => return Err(error(GatewayErrorCode::BrokerUnavailable)),
             }
+        }
+    }
+}
+
+struct ProbeSlot<'a, L: LeaseTable> {
+    cell: &'a Mutex<Cell<L>>,
+    probe: Option<Probe>,
+}
+
+impl<L: LeaseTable> ProbeSlot<'_, L> {
+    fn answered(mut self, call: &Call<'_, L>) {
+        self.probe = None;
+        call.upstream_up();
+    }
+
+    fn settled(mut self) {
+        self.probe = None;
+    }
+}
+
+impl<L: LeaseTable> Drop for ProbeSlot<'_, L> {
+    fn drop(&mut self) {
+        if let Some(probe) = self.probe.take() {
+            self.cell.lock().expect("셀 잠금").kiwoom_abandon(probe);
         }
     }
 }
