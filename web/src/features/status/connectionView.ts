@@ -86,7 +86,7 @@ export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLink
       if (backfilling) return { tone: "amber", pulse: false, action: null, text: "끊긴 구간 메우는 중" };
       return isMarketOpen(now)
         ? { tone: "mint", pulse: true, action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` }
-        : { tone: "mint", pulse: false, action: null, text: broker === "kiwoom" ? "장 닫힘: 체결 없음" : `${name} 장 닫힘: 체결 없음` };
+        : { tone: "mint", pulse: false, action: null, text: broker === "kiwoom" ? "장 마감: 체결 없음" : `${name} 장 마감: 체결 없음` };
     default: {
       const _exhaustive: never = realtime;
       return _exhaustive;

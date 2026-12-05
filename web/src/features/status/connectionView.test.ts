@@ -16,10 +16,10 @@ test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "
   ["끊김", { socket: "closed" }, MON_1000, { tone: "gray", pulse: false, text: "서버에 다시 연결하는 중" }],
   ["live, 장중", open({}), MON_1000, { tone: "mint", pulse: true, text: "실시간 연결됨" }],
   ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", pulse: true, text: "실시간 연결됨" }],
-  ["live, 20:00은 장 닫힘", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 07:59는 장 닫힘", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
-  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", pulse: false, text: "장 닫힘: 체결 없음" }],
+  ["live, 20:00은 장 마감", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", pulse: false, text: "장 마감: 체결 없음" }],
+  ["live, 07:59는 장 마감", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", pulse: false, text: "장 마감: 체결 없음" }],
+  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", pulse: false, text: "장 마감: 체결 없음" }],
+  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", pulse: false, text: "장 마감: 체결 없음" }],
   [
     "reconnecting은 since를 보인다",
     open({ realtime: "reconnecting" }),
@@ -117,7 +117,7 @@ describe("상태 줄의 바로 연결 단추", () => {
   });
 });
 
-test("시세 공급원이 한투이면 연결됨·장 닫힘에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
+test("시세 공급원이 한투이면 연결됨·장 마감에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
   expect(connectionView(open({}), MON_1000, null, "kis").text).toBe("한투 실시간 연결됨");
   expect(connectionView(open({}), MON_1000, null, "kiwoom").text).toBe("실시간 연결됨");
   expect(connectionView(open({ realtime: "notConnected" }), MON_1000, null, "kis").text).toBe("시세에 연결하지 않았습니다");
