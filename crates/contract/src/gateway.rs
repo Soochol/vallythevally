@@ -539,6 +539,13 @@ pub enum EgressAssignment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
+pub struct GatewayBrokers {
+    pub brokers: Vec<Broker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
 pub struct GatewayEgress {
     pub ips: Vec<String>,
     #[ts(inline)]

@@ -135,7 +135,16 @@ pub(crate) enum OrderAuthority {
     Lease { order_allowed: bool },
 }
 
+fn capability_gate<P: AccountPort>(port: &P, command: &OrderCommand) -> Result<(), GatewayError> {
+    if port.trading_capabilities(command.target().broker).allows(command) {
+        Ok(())
+    } else {
+        Err(error(GatewayErrorCode::Unsupported))
+    }
+}
+
 pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand, authority: OrderAuthority, cash_only: bool) -> Result<GatewayReply, GatewayError> {
+    capability_gate(port, command)?;
     let start = {
         let now = (call.now)();
         let mut cell = call.cell.lock().expect("셀 잠금");

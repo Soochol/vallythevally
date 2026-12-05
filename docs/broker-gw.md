@@ -7,6 +7,7 @@
 | 경로 | 출처 | 내용 |
 |---|---|---|
 | `GET /v1/gateway-key` | 누구나(응답에 금고 출처 CORS) | 오프라인 루트 키가 서명한 `GatewayKeyCertificate`(수신 키 번호, P-256 공개키, 만료) |
+| `GET /v1/brokers` | 누구나(응답에 요청한 출처가 앱 출처면 앱 출처, 아니면 금고 출처 CORS) | 게이트웨이에 어댑터가 있는 증권사 목록 `GatewayBrokers`(`{ "brokers": ["kiwoom", "kis"] }`). 비밀값·프로필 내용은 싣지 않는다. 금고 고르기 카드가 "준비 중"을 가리는 데 쓴다 |
 | `GET /v1/gateway-egress` | 누구나(응답에 앱 출처 CORS) | 셀의 출구 IP 목록 `GatewayEgress`(`TIKK_GW_EGRESS_IPS`, `assignment: "register_all"`). 설정이 비어 있으면 `404` |
 | `OPTIONS`, `POST /v1/keys` | 금고 출처만 | `Authorization: Bearer <gw 입장권>`, `application/octet-stream` 봉투, 32KB 이하. 성공이면 `KeysAccepted`, 실패면 `ConnectRejected` |
 | `GET /v1/gateway?ticket=` | 앱 출처만 | 계좌 WSS. 붙으면 `ConnectReply`, Actor가 없으면 `ConnectRejected{not_connected}` 뒤 `4404`로 닫는다. 그 뒤 `GatewayRequest` 텍스트를 받아 `GatewayServerMessage::Response`로 답한다. 형식이 틀리면 `1008`로 닫는다 |
@@ -70,7 +71,7 @@
 
 - 증권사마다 `contract::broker_profile::BrokerProfile` 상수 하나가 있고 `Broker::profile()`로 찾는다. 키 입력 칸, 토큰 정책, 시크릿 보관 등급, 허용 IP 규칙, 클라이언트 주문 ID 지원, 모의 구분, 주문 기능 집합을 싣는다. 결정은 [ADR 0080](adr/0080-brokers-are-added-as-a-closed-enum-with-adapter-modules-accounts-announce-capabilities-and-unknown-orders-are-reconciled-by-the-gateway.md)이다.
 - 키 묶음 검사는 프로필의 `key_fields`에 있는 칸만 받는다. 키움 키에 HTS ID·계좌번호를 넣으면 거절된다.
-- 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 집합 밖 명령을 증권사에 보내기 전에 거절하는 것은 뒤따르는 PR이다.
+- 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 값은 포트의 `AccountPort::trading_capabilities(broker)`가 돌려주고 기본은 프로필 값이다. 주문 쪽 문은 같은 값을 쓴다.
 - 감사 결과에 `resolved`(근거 `probe`·`fill_notice`·`user`)와 오류 코드 `unknown_pending`이 생겼다. 계약만 먼저 들어갔고 게이트웨이가 내보내는 것은 불확정 대조 PR부터다.
 - 프로필의 `wire`는 증권사를 가리키는 숫자 값이다. `Broker::wire()`가 이 값을 읽고 웹 표는 생성 파일에서 같은 값을 읽는다.
 - 프로필 상수는 `web/src/api/generated/brokerProfiles.ts`(`BROKER_PROFILE`은 증권사로 찾는 표, `BROKER_PROFILES`는 목록)로 생성된다. `cargo test -p contract`가 파일을 다시 쓰고 커밋된 것과 견준다.
@@ -175,6 +176,7 @@
   - Actor마다 기본은 꺼짐이다. 키 묶음이 바뀌어 Actor가 바뀌어도 꺼진 채로 시작한다.
   - 스위치 서명 시각은 직전 것보다 늦어야 한다. 같은 서명을 다시 보내면 `stale_signature`다.
   - 켜기는 감사 기록이 남아야 켜지고, 끄기는 감사 기록이 실패해도 끈다. 꺼져 있으면 새 주문은 `order_switch_off`이고 증권사로 0회 나간다.
+- **기능 집합 문**: 서명 검증 다음, 장부에 올리기 전에 `capability_gate`가 명령을 계좌의 기능 집합과 견준다(`TradingCapabilities::allows`). 지정가·시장가·최유리와 거래소가 집합에 있어야 하고, 정정은 정정 규칙이 `none`이 아니고 가격 종류가 집합에 있어야 하며, 수량을 준 취소는 부분 취소가 켜져 있어야 한다. 밖이면 `unsupported`이고 증권사로 나가지 않으며 감사 기록도 장부 기록도 남지 않아 같은 멱등 키를 다른 명령에 다시 쓸 수 있다. 모으기 임대 실행도 같은 문을 지난다.
 - **멱등 키**: 셀이 계정마다 주문 장부를 둔다. 장부에는 멱등 키 → 주문 내용과 결과(최근 10,000개), 마지막 스위치 서명 시각이 있다.
   - 장부는 Actor와 따로 살아서, Actor가 바뀌거나 사라져도 남는다. 계정에 Actor가 없고 24시간 쓰이지 않은 장부만 지운다. 그래서 다시 연결한 뒤에도 같은 키는 다시 나가지 않고, 옛 스위치 서명도 다시 통하지 않는다.
   - 같은 키에 같은 주문이면 증권사로 다시 보내지 않고 처음 결과를 `duplicate: true`로 돌려준다.

@@ -10,7 +10,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use contract::envelope::GatewayKeyCertificate;
-use contract::gateway::{BrokerRefusal, ConnectRejected, EgressAssignment, GatewayCall, GatewayEgress, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
+use contract::broker_profile::BROKER_PROFILES;
+use contract::gateway::{BrokerRefusal, ConnectRejected, EgressAssignment, GatewayCall, GatewayBrokers, GatewayEgress, GatewayErrorCode, GatewayRequest, GatewayResponse, GatewayServerMessage, KeysAccepted};
 use contract::ticket::{TicketId, TicketPublicKey};
 use serde::Deserialize;
 
@@ -154,6 +155,12 @@ async fn egress<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, 
         .into_response()
     };
     with_cors(response, &gateway.config.app_origin)
+}
+
+async fn brokers<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap) -> Response {
+    let listed = axum::Json(GatewayBrokers { brokers: BROKER_PROFILES.iter().map(|profile| profile.broker).collect() }).into_response();
+    let origin = if origin_is(&headers, &gateway.config.app_origin) { &gateway.config.app_origin } else { &gateway.config.vault_origin };
+    with_cors(listed, origin)
 }
 
 async fn health<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>) -> Response {
@@ -368,6 +375,7 @@ pub fn router<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N:
     Router::new()
         .route("/v1/gateway-key", get(certificate::<L, B, N>))
         .route("/v1/gateway-egress", get(egress::<L, B, N>))
+        .route("/v1/brokers", get(brokers::<L, B, N>))
         .route("/v1/keys", post(accept_keys::<L, B, N>).options(preflight::<L, B, N>))
         .route("/v1/gateway", get(account_socket::<L, B, N>))
         .route("/internal/v1/accumulate/run", post(accumulate_run::<L, B, N>))
