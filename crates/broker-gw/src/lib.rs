@@ -1,6 +1,7 @@
 mod accumulate;
 mod account;
 mod actor;
+mod adapter;
 mod audit;
 mod book;
 mod broker;
@@ -27,7 +28,8 @@ pub use order::ORDER_RATE_LIMIT_RESENDS;
 pub use outage::{ISSUE_RETRY_MS, OUTAGE_WAITS_MS};
 pub use broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 pub use desk::{MAX_PAGES, MAX_RATE_LIMITED, MAX_WINDOW_WAIT_MS, handle};
-pub use live::{CallFailure, KIS_APPROVAL_PATH, KIS_TOKEN_PATH, KisCredentials, Page, Transports, kis_code, kis_refusal, kiwoom_code, kiwoom_refusal};
+pub use adapter::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH, kis_code, kis_refusal, kiwoom_code, kiwoom_refusal};
+pub use live::{CallFailure, KisCredentials, Page, Transports};
 pub use cell::{Cell, CellConfig, ConnectError, Connected, DEFAULT_CAPACITY, DEFAULT_GRACE_MS, TOKEN_REUSE_MARGIN_SECS, connect, connect_keys, market_close_on};
 pub use lease::{LeaseKey, LeaseTable, MemoryLeases};
 pub use limit::{KIS_SENDS_PER_WINDOW, KIS_WINDOW, ORDER_WRITE_TRS, Priority, RateWindows, REAL_SENDS_PER_WINDOW, SCREEN_ACTIVITY_SPAN_MS, SCREEN_RESERVED_SLOTS, SEND_WINDOW_MS, WINDOW_MARGIN_MS, WindowKey};
@@ -35,4 +37,4 @@ pub use envelope::{EnvelopeRejection, GatewayKey, OnceSet, ReplayGuard, open_key
 pub use proof::{GatewaySecret, KeyDigest};
 pub use tenant::TenantCtx;
 pub use server::{BAD_REQUEST_CLOSE, REQUEST_QUEUE, Gateway, GatewayConfig, MAX_ENVELOPE_BODY_BYTES, MAX_REQUEST_TEXT_BYTES, NOT_CONNECTED_CLOSE, Now, SystemNow, TICK_INTERVAL, router, spawn_ticker};
-pub use watch::{ACK_TIMEOUT, AccountLink, AccountSocket, CONNECT_TIMEOUT, EVENT_BUFFER, IDLE_TIMEOUT, KIS_FILL_NOTICE_TR, LiveAccountSockets, NoAccountSocket, RECONNECT_DELAYS, WatchTask};
+pub use watch::{ACK_TIMEOUT, AccountLink, AccountSocket, CONNECT_TIMEOUT, EVENT_BUFFER, IDLE_TIMEOUT, LiveAccountSockets, NoAccountSocket, RECONNECT_DELAYS, WatchTask};
