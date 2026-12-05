@@ -380,7 +380,7 @@ test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준�
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "up");
-  await expect(bookWindow(page).locator(".mw-head-rate")).toHaveText("▲0.08%");
+  await expect(bookWindow(page).locator(".mw-head-rate")).toHaveText("+0.08%");
   await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" })).toContainText("+0.08%");
   await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" })).toContainText("−0.08%");
   await expect(bookWindow(page).getByTestId("ladder-trade").first().locator(".mw-trade-price")).toHaveAttribute("data-tone", "up");

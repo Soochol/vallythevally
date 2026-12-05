@@ -17,6 +17,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { type GroupNaming, setCollapsed, startGroupByMove } from "./groupActions";
 import { removeSymbolFromWatchlist } from "./membershipActions";
 import { QuoteCells, quoteCellIds } from "./QuoteCells";
+import { useViOnset } from "../ui/useViOnset";
 import { WatchGroupPickerMenu } from "./WatchGroupPickerMenu";
 import { WatchViBadge } from "./WatchViBadge";
 import { removalUndo } from "./removalUndo";
@@ -129,6 +130,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
+  const viOnset = useViOnset(code);
   const [entering] = useState(() => isEnteringFilledList(list.id, index));
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const swipeRef = useRef<SwipeGesture | null>(null);
@@ -300,6 +302,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
       data-active={active || undefined}
       data-swiped={swipeOpen || undefined}
       data-enter={entering ? "" : undefined}
+      data-vi-onset={viOnset ? "" : undefined}
       style={entering ? { ["--enter-index" as string]: index } : undefined}
       draggable={variant === "desktop"}
       onDragStart={(e) => {
