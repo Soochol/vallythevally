@@ -33,15 +33,30 @@ test("사람이 고쳐야 하는 실패는 다시 시도 대신 시스템 설정
   expect(cellErrorView(path, "005930").actions).toEqual(["systemSettings"]);
 });
 
-test("과거 페이지 실패는 서버 문장을 붙이고, 사람이 고쳐야 할 때만 다시 시도를 두지 않는다", () => {
-  expect(olderErrorView(new ApiRequestError("kiwoom_unavailable", "키움 조회에 실패했습니다. 잠시 뒤 다시 시도하세요"), "005930")).toEqual({
-    text: "과거 봉을 받지 못했습니다. 키움 조회에 실패했습니다. 잠시 뒤 다시 시도하세요",
+test("과거 페이지 실패는 서버 문장을 붙이지 않고 원인별 중립 문구를 쓰며, 사람이 고쳐야 할 때만 다시 시도를 두지 않는다", () => {
+  expect(olderErrorView(new ApiRequestError("kiwoom_unavailable", "키움 조회에 실패했습니다. 잠시 뒤 다시 시도하세요"), "005930", NOW)).toEqual({
+    text: "과거 봉을 받지 못했습니다. 잠시 뒤 다시 시도하세요",
     retry: true,
   });
-  expect(olderErrorView(new ApiRequestError("kiwoom_auth_failed", "키움 인증에 실패했습니다. 운영자가 설정을 확인해야 합니다", { manualActionRequired: true }), "005930")).toEqual({
-    text: "과거 봉을 받지 못했습니다. 키움 인증에 실패했습니다. 운영자가 설정을 확인해야 합니다",
+  expect(olderErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ text: "과거 봉을 받지 못했습니다. 45초 뒤 다시 시도합니다", retry: true });
+  expect(olderErrorView(new ApiRequestError("network", "서버에 연결하지 못했습니다"), "005930", NOW).text).toBe("과거 봉을 받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요");
+  expect(olderErrorView(new ApiRequestError("kiwoom_auth_failed", "키움 인증에 실패했습니다. 운영자가 설정을 확인해야 합니다", { manualActionRequired: true }), "005930", NOW)).toEqual({
+    text: "과거 봉을 받지 못했습니다. 조회가 멈췄습니다",
     retry: false,
   });
+});
+
+test("서버가 점검 문구를 실어 보낸 과거 봉 실패도 칸에는 증권사 이름·TR 번호·점검 표현이 나오지 않는다", () => {
+  const serverText = "키움이 점검 중이거나 응답하지 못하는 것으로 보입니다(ka10080 HTTP 503)";
+  const errors = [
+    new ApiRequestError("kiwoom_unavailable", serverText, { reason: UPSTREAM_MAINTENANCE as string as ApiRequestError["reason"], retryAt: NOW + 30 }),
+    new ApiRequestError("kiwoom_unavailable", serverText, { reason: "rate_limited" }),
+    new ApiRequestError("kiwoom_unavailable", serverText, { reason: "kiwoom_timeout" }),
+    new ApiRequestError("kiwoom_unavailable", serverText),
+    new ApiRequestError("network", serverText),
+    new ApiRequestError("kiwoom_auth_failed", serverText, { manualActionRequired: true }),
+  ];
+  for (const error of errors) expect(olderErrorView(error, "005930", NOW).text).not.toMatch(/키움|한투|ka\d{5}|HTTP|점검|장애/);
 });
 
 test("점검 응답은 점검 문구와 기다릴 시간을 보이고 다시 시도 버튼을 둔다", () => {

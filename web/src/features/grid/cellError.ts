@@ -37,6 +37,7 @@ export interface OlderErrorView {
   retry: boolean;
 }
 
-export function olderErrorView(error: ApiRequestError, symbol: SymbolCode): OlderErrorView {
-  return { text: `과거 봉을 받지 못했습니다. ${error.message}`, retry: cellErrorView(error, symbol).actions.includes("retry") };
+export function olderErrorView(error: ApiRequestError, symbol: SymbolCode, now: UnixSeconds = serverSecondsNow()): OlderErrorView {
+  const detail = error.manualActionRequired ? "조회가 멈췄습니다" : (causeText(error, now)?.detail ?? "잠시 뒤 다시 시도하세요");
+  return { text: `과거 봉을 받지 못했습니다. ${detail}`, retry: cellErrorView(error, symbol, now).actions.includes("retry") };
 }
