@@ -50,7 +50,20 @@ export type EngineOutput =
   | { readonly type: "ws_close"; readonly value: { readonly key: string } }
   | { readonly type: "event"; readonly value: EngineEvent };
 
+export type EngineAccountQuery =
+  | { readonly type: "balance" }
+  | { readonly type: "holdings" }
+  | { readonly type: "open_orders" }
+  | { readonly type: "fills" }
+  | { readonly type: "buying_power"; readonly symbol: string; readonly price: number };
+
+export interface EngineAccountTarget {
+  readonly broker: string;
+  readonly brokerAccount: string;
+}
+
 export type EngineOrderWire =
+  | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
   | { readonly type: "set_order_switch"; readonly enabled: boolean; readonly signedAtMs: number }
   | { readonly type: "resolve_order"; readonly key: string; readonly orderNo: string | null }
@@ -61,9 +74,10 @@ export type EngineOrderEvent =
   | { readonly type: "order_refusal"; readonly key: string; readonly text: string }
   | { readonly type: "order_unresolved"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
-  | { readonly type: "order_switch"; readonly enabled: boolean };
+  | { readonly type: "order_switch"; readonly enabled: boolean }
+  | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome };
 
-export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_resolved", "order_switch"];
+export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_resolved", "order_switch", "account_query_result"];
 
 export type EngineCommandWire =
   | EngineOrderWire

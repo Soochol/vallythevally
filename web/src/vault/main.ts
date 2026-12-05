@@ -7,6 +7,8 @@ import type { EngineClient } from "./engine/client";
 import { StoreOrderJournal, StoreOrderSwitch } from "./engine/journal";
 import { engineKeySet, setEngineKeyDisabled } from "./engine/keys";
 import { OrderDesk, PortAudit } from "./engine/orders";
+import { checkPublicIp } from "./engine/publicIp";
+import { QueryDesk } from "./engine/queries";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
@@ -60,6 +62,7 @@ class Vault {
   private engineClient: EngineClient | null = null;
   private engineReady = false;
   private orderDesk: OrderDesk | null = null;
+  private queryDesk: QueryDesk | null = null;
   private portAudit: PortAudit | null = null;
 
   constructor(
@@ -117,9 +120,21 @@ class Vault {
       },
       event: (event) => this.reply({ type: "engine_event", event }),
       market: (data) => this.reply({ type: "engine_market", data }),
-      orderEvent: (event) => void this.orders().onEvent(event),
+      orderEvent: (event) => {
+        if (!this.queries().onEvent(event)) void this.orders().onEvent(event);
+      },
     });
     return this.engineClient;
+  }
+
+  private queries(): QueryDesk {
+    this.queryDesk ??= new QueryDesk({
+      engineReady: () => this.engineReady,
+      send: (command) => this.engineClient?.order(command),
+      reply: (message) => this.reply(message),
+      salt: () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32,
+    });
+    return this.queryDesk;
   }
 
   private orders(): OrderDesk {
@@ -227,6 +242,7 @@ class Vault {
       case "lock":
         this.engineReady = false;
         this.orderDesk?.lock();
+        this.queryDesk?.lock();
         this.portAudit?.abandon();
         this.engineClient?.lock();
         return this.reply({ type: "result", id: command.id, status: this.status() });
@@ -248,6 +264,12 @@ class Vault {
         return this.orders().setSwitch(command.id, command.signed);
       case "engine_order_resolve":
         return this.orders().resolve(command.id, command.resolution);
+      case "engine_query":
+        return this.queries().ask(command.id, command.target, command.query);
+      case "public_ip": {
+        const ip = await checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) });
+        return ip ? this.reply({ type: "public_ip", id: command.id, ip }) : this.reply({ type: "failed", id: command.id, code: "ip_check_failed", status: this.status() });
+      }
       case "engine_audit_reply":
         return this.portAudit?.answer(command.id, { status: command.status, body: command.body });
       case "unknown":

@@ -39,6 +39,8 @@ test("마법사 첫 단계는 증권사 고르기이고 카드에 지원·주의
   await expect(wizard.getByRole("button", { name: /^키움증권/ })).toContainText("IP 등록 필요");
   await expect(wizard.getByRole("list", { name: "한국투자증권 주의" })).toContainText("연결 중 시크릿 보관");
   await expect(wizard.getByRole("list", { name: "키움증권 지원" })).toContainText("NXT");
+  await expect(wizard.getByRole("list", { name: "키움증권 지원" })).toContainText("웹에서 주문 가능");
+  await expect(wizard.getByRole("list", { name: "한국투자증권 지원" })).toContainText("앱에서 주문");
   await expect(wizard.getByRole("button", { name: "다음" })).toBeDisabled();
 
   await wizard.getByRole("button", { name: /^한국투자증권/ }).click();
@@ -96,4 +98,39 @@ test("한국투자를 고르면 금고가 HTS ID·계좌번호 칸을 그리고 
   await expect(frame.getByLabel("HTS ID")).toBeHidden();
   await expect(frame.getByLabel("계좌번호")).toBeHidden();
   expect(gateway.received).toEqual([]);
+});
+
+test("키움은 이 PC의 공인 IP 확인이 누를 때만 외부 서비스를 한 번 부르고, 한국투자는 앱 주문 안내만 보인다", async ({ page, context, gateway }) => {
+  void gateway;
+  const asked: string[] = [];
+  let answer: { status: number; body: string } = { status: 200, body: "203.0.113.7\n" };
+  await context.route("https://api.ipify.org/**", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ ...answer, contentType: "text/plain", headers: { "access-control-allow-origin": "*" } });
+  });
+  const wizard = await openWizard(page);
+
+  await wizard.getByRole("button", { name: /^키움증권/ }).click();
+  await wizard.getByRole("button", { name: "다음" }).click();
+  await expect(wizard.getByRole("list", { name: "키움 안내" })).toContainText("계좌 하나에 앱키 하나");
+  const direct = wizard.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" });
+  await expect(direct).toContainText("한 번 등록하면 모든 키에 적용됩니다");
+  await expect(direct).toContainText("그 PC에서도 IP를 확인해 같은 목록에 더하세요");
+  await expect(direct).toContainText("외부 확인 서비스");
+  expect(asked).toEqual([]);
+
+  answer = { status: 500, body: "x" };
+  await direct.getByRole("button", { name: "이 PC의 공인 IP 확인" }).click();
+  await expect(direct.getByRole("alert")).toContainText("공인 IP를 확인하지 못했습니다");
+  answer = { status: 200, body: "203.0.113.7\n" };
+  await direct.getByRole("button", { name: "이 PC의 공인 IP 확인" }).click();
+  await expect(direct).toContainText("203.0.113.7");
+  expect(asked).toHaveLength(2);
+  for (const url of asked) expect(url).toBe("https://api.ipify.org/");
+
+  await wizard.getByRole("button", { name: "이전" }).click();
+  await wizard.getByRole("button", { name: /^한국투자증권/ }).click();
+  await wizard.getByRole("button", { name: "다음" }).click();
+  await expect(wizard.getByRole("list", { name: "한국투자 안내" })).toContainText("데스크톱 앱에서 주문할 수 있습니다");
+  await expect(wizard.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toHaveCount(0);
 });

@@ -10,9 +10,9 @@ use contract::SymbolCode;
 use contract::Broker;
 use contract::envelope::BrokerKey;
 use contract::audit::OrderResolvedBy;
-use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderNo, OrderPrice};
+use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderNo, OrderPrice};
 use contract::secret::SecretText;
-use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomFillsPage, KiwoomOpenOrdersPage, KiwoomOrderAck, kiwoom_fills, kiwoom_fills_body, kiwoom_open_orders, kiwoom_order_origins};
+use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, KiwoomOrderAck, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
 use kiwoom_core::api_id::{Endpoint, TradingApiId};
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
@@ -25,7 +25,7 @@ use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
 use serde::de::DeserializeOwned;
 
 use crate::call::{FailStage, HttpCall, HttpResult, Output};
-use crate::command::{Command, RevivedOrder};
+use crate::command::{AccountQuery, Command, RevivedOrder};
 use crate::event::{BlockView, EngineEvent, KeyView, PoolView};
 use crate::input::Input;
 use crate::market::Market;
@@ -85,6 +85,7 @@ struct Read {
 
 enum Purpose {
     Account,
+    Query { request: u64, query: AccountQuery, account: BrokerAccountNo },
     Origin { idempotency: IdempotencyKey, command: OrderCommand },
     Open { entry: IdempotencyKey },
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
@@ -250,6 +251,7 @@ impl Engine {
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
+            Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
         }
     }
 
@@ -631,6 +633,28 @@ impl Engine {
         }
     }
 
+    fn query_account(&mut self, now_ms: i64, request: u64, target: BrokerAccountRef, query: AccountQuery, out: &mut Vec<Output>) {
+        let mut refuse = |code: GatewayErrorCode| out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) }));
+        if target.broker != Broker::Kiwoom {
+            return refuse(GatewayErrorCode::UnknownBrokerAccount);
+        }
+        if self.pool.status() != PoolStatus::Running {
+            return refuse(GatewayErrorCode::AuthBlocked);
+        }
+        let owner = self.keys.iter().find(|(id, entry)| entry.key.account_no.as_ref() == Some(&target.broker_account) && matches!(entry.token, Token::Ready { .. }) && self.usable(**id)).map(|(id, _)| *id);
+        let Some(owner) = owner else {
+            let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
+            return refuse(if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
+        };
+        let (api, body) = match &query {
+            AccountQuery::Balance | AccountQuery::Holdings => (TradingApiId::Kt00018, KIWOOM_BALANCE_BODY.to_owned()),
+            AccountQuery::OpenOrders => (TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned()),
+            AccountQuery::Fills => (TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms))),
+            AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
+        };
+        self.send_read(now_ms, Read::new(owner, api, body, Purpose::Query { request, query, account: target.broker_account }), out);
+    }
+
     fn send_order(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
         if !self.usable(sent.key) {
             return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
@@ -809,6 +833,7 @@ impl Engine {
                     entry.account_retry_at_ms = Some(now_ms + RETRY_MS);
                 }
             }
+            Purpose::Query { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),
             Purpose::Origin { idempotency, .. } => self.unsent(idempotency, code, out),
             Purpose::Open { entry } | Purpose::Fills { entry, .. } => self.postpone_probe(now_ms, &entry, code),
         }
@@ -818,6 +843,10 @@ impl Engine {
         let Read { key, bodies, purpose, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
+            Purpose::Query { request, query, account } => {
+                let outcome = account_reply(&query, &account, &bodies, now_ms).map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
+                out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
+            }
             Purpose::Origin { idempotency, command } => self.origin_read(now_ms, key, idempotency, command, &bodies, out),
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
@@ -951,6 +980,16 @@ impl Engine {
                 out.push(Output::Event(EngineEvent::Key { key: id, view }));
             }
         }
+    }
+}
+
+fn account_reply(query: &AccountQuery, account: &BrokerAccountNo, bodies: &[String], now_ms: i64) -> Option<GatewayReply> {
+    match query {
+        AccountQuery::Balance => Some(GatewayReply::Balance { balance: kiwoom_balance(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
+        AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kiwoom_holdings(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
+        AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
+        AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
+        AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
     }
 }
 

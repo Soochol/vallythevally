@@ -91,6 +91,7 @@
 - 앱 → 금고: `engine_hello {id, version}`, `engine_command {id, command}`. 명령은 `want_symbols`(1,000개 이하)·`set_key_disabled`·`key_in_use_elsewhere`·`retry_key`·`reconnect`만 받는다. `add_key`·`place_order` 등은 `unknown_command`로 거절하고, 인사 전의 명령은 `unsupported`다.
 - 금고 → 앱: `engine_ready {version}`, `engine_unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `engine_keys`, `engine_event`(키·자리·세션), `engine_market`(16ms 묶음, 같은 종목·거래소 호가는 마지막 것만).
 - 버전 상수는 `ENGINE_VERSION`(`protocol.ts`) 하나다.
+- 브라우저에서 연속조회 헤더를 읽을 수 있음을 2026-12-06에 실제 키움 REST로 확인했다(키 없는 요청). 사전 요청은 200이고 `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers`에 `authorization`·`api-id`·`cont-yn`·`next-key`, 응답에 `Access-Control-Expose-Headers: api-id,cont-yn,next-key,resp-cnt,user-data`가 있다. 그래서 엔진의 쪽 읽기(`cont-yn`·`next-key`)가 금고 출처 fetch에서 그대로 된다.
 - `engine_event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
 - 8050이면 엔진이 풀 전체를 멈추고 `engine_event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
 
@@ -105,6 +106,18 @@
 - 결과를 모르는 주문(`unknown`)은 엔진이 열린 주문·체결 조회로 대조한다. 확정되면 `order_resolved`와 함께 감사 결과를 서명 없이 남기고, 사용자 확정(`engine_order_resolve`)은 서명을 붙여 남긴다. 엔진이 준비되면 `unresolved`로 서버가 아는 결과 없는 의도를 받아 엔진에 되살린다.
 - 주문 경로(`/api/dostk/ordr`)의 네트워크 오류는 브라우저가 보냈는지 알 수 없으므로 연결 실패가 아니라 응답 대기 실패로 엔진에 알려 `unknown`으로 대조한다.
 - 1904(주문 불가 종목)는 원문을 앱에 보내지 않고 엔진의 중립 문구만 `text`로 보낸다.
+
+### 계좌 조회와 공인 IP
+
+- 앱 → 금고: `engine_query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 금고 → 앱: `engine_query_result {id, outcome}`(`GatewayOutcome`).
+- 같은 워커에 여러 금고 페이지가 붙으므로 엔진 요청 번호는 페이지마다 다른 무작위 몫(2^20가지)과 순번을 합쳐 만들고, 자기 번호의 답만 받는다. 잠그면 기다리던 조회를 버린다. 엔진이 준비되지 않았으면 `not_connected`로 바로 답한다.
+- 앱 → 금고: `public_ip {id}`. 금고 페이지가 이때만 `https://api.ipify.org`를 한 번 부른다(쿠키·참조 주소 없음, 8초 제한, IPv4 모양만 받음). 금고 → 앱: `public_ip {id, ip}`, 실패는 `failed`의 `ip_check_failed`다. 키·토큰은 보내지 않는다.
+
+### 키 마법사 안내(placement)
+
+- 증권사 고르기 카드는 프로필 `placement.web`에서 칩을 만든다. `direct`는 "웹에서 주문 가능", `app_only`는 "앱에서 주문"이다.
+- 준비 단계(`IpRegisterCard`)는 증권사 안내 두 줄(`BROKER_GUIDE`의 `placementNote`·`accountNote`)을 보인다. 키움은 "계좌 하나에 앱키 하나, 실시간 자리는 계좌마다 198개, 늘리려면 계좌를 더 만들고 그 계좌의 키를 등록", 한국투자는 "웹에서는 시세·조회만, 주문은 데스크톱 앱"이다.
+- `placement.web`이 `direct`인 증권사는 게이트웨이 출구 IP 아래에 "이 PC에서 직접 연결하는 IP" 칸을 더한다. 문장은 "이 PC의 공인 IP를 증권사 포털에 한 번 등록하면 모든 키에 적용됩니다. 다른 PC에서도 쓰려면 그 PC에서도 IP를 확인해 같은 목록에 더하세요"이고, 단추를 눌렀을 때만 위 `public_ip`로 확인하며 "외부 확인 서비스(api.ipify.org)를 부릅니다"를 적는다.
 
 ### CSP
 
@@ -124,6 +137,8 @@
 | 자료 폴더 새 파일 0개 | `crates/broker-gw/tests/disk.rs` |
 | 두 키 토큰·소켓·종목 등록·체결/호가 전달, 이 키 쓰지 않기, 8050 정지·재연결, 버전 불일치, 잠금, 명령 허용 목록, 저장소 | `e2e/vault-engine.spec.ts`(합성 TLS 서버, 시험은 `--ignore-certificate-errors`와 로컬망 검사 끔) |
 | 서명된 주문: 스위치 꺼짐·켜기, 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
+| 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
+| 증권사 카드의 웹 주문 칩, 증권사 안내 두 줄, 이 PC IP 확인(누를 때만 외부 호출, 실패 경고), 한국투자는 IP 칸 없음 | `src/features/key-wizard/*.test.*`, `e2e/key-wizard-broker-picker.spec.ts` |
 | 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(16ms·마지막 호가)·명령 허용 목록 | `src/vault/engine/*.test.ts` |
 
 ## 아직 없는 것

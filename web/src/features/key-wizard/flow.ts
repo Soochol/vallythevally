@@ -236,6 +236,7 @@ export function refusalFromVaultFailure(code: VaultFailure | "ticket"): WizardRe
     case "bad_lease":
     case "no_keys":
     case "rejected":
+    case "ip_check_failed":
     case "unsupported":
     case "unknown_command":
       return "unknown";
@@ -266,6 +267,7 @@ export function publicConnectFailureStage(code: VaultFailure | "ticket"): number
     case "key_rejected":
     case "broker_unavailable":
     case "rejected":
+    case "ip_check_failed":
     case "cancelled":
     case "reset_requested":
     case "wrong_password":

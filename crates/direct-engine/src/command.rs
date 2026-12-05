@@ -1,6 +1,6 @@
 use contract::SymbolCode;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
+use contract::gateway::{BrokerAccountRef, IdempotencyKey, OrderCommand, OrderNo};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +17,17 @@ pub enum Command {
     PlaceOrder { key: IdempotencyKey, command: OrderCommand },
     ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
     ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },
+    QueryAccount { request: u64, target: BrokerAccountRef, query: AccountQuery },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AccountQuery {
+    Balance,
+    Holdings,
+    OpenOrders,
+    Fills,
+    BuyingPower { symbol: SymbolCode, price: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

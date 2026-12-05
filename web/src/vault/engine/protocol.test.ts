@@ -67,6 +67,26 @@ const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" };
 const PLACE = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const signed = (command: unknown) => ({ deviceKey: DEVICE, command, idempotencyKey: KEY, signedAtMs: 1_700_000_000_000, signature: SIGNATURE });
 
+describe("엔진 포트 조회·IP 명령", () => {
+  test("계좌 조회는 증권사·계좌·종류를 검사하고, 공인 IP 확인은 값 없이 통과한다", () => {
+    const target = { broker: "kiwoom", brokerAccount: "5000000100" };
+    for (const query of [{ type: "balance" }, { type: "holdings" }, { type: "open_orders" }, { type: "fills" }, { type: "buying_power", symbol: "005930", price: 70_000 }]) {
+      expect(parseCommand({ type: "engine_query", id: 1, target, query })).toEqual({ type: "engine_query", id: 1, target, query });
+    }
+    for (const bad of [
+      { target, query: { type: "orders" } },
+      { target, query: { type: "buying_power", symbol: "x", price: 1 } },
+      { target, query: { type: "buying_power", symbol: "005930", price: -1 } },
+      { target: { broker: "x", brokerAccount: "5000000100" }, query: { type: "balance" } },
+      { target: { broker: "kiwoom", brokerAccount: "no good" }, query: { type: "balance" } },
+      { target, query: undefined },
+    ]) {
+      expect(parseCommand({ type: "engine_query", id: 2, ...bad }), JSON.stringify(bad)).toEqual({ type: "unknown", id: 2 });
+    }
+    expect(parseCommand({ type: "public_ip", id: 3, extra: 1 })).toEqual({ type: "public_ip", id: 3 });
+  });
+});
+
 describe("엔진 포트 주문 명령", () => {
   test("서명된 주문은 모양을 검사해 알려진 칸만 남기고 통과한다", () => {
     const parsed = parseCommand({ type: "engine_order", id: 1, order: { ...signed(PLACE), extra: "x" } });

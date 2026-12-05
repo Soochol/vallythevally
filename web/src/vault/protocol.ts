@@ -9,7 +9,7 @@ import type { SignedOrderResolution } from "../api/generated/contract/SignedOrde
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker } from "./brokerKeys";
-import type { EngineAppEvent, EngineMarketData, EngineOrderEvent } from "./engine/types";
+import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineMarketData, EngineOrderEvent } from "./engine/types";
 
 export type VaultBroker = Broker;
 
@@ -29,7 +29,9 @@ export type VaultCommand =
   | { readonly type: "engine_order"; readonly id: number; readonly order: SignedOrder }
   | { readonly type: "engine_order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
   | { readonly type: "engine_order_resolve"; readonly id: number; readonly resolution: SignedOrderResolution }
-  | { readonly type: "engine_audit_reply"; readonly id: number; readonly status: number; readonly body: unknown };
+  | { readonly type: "engine_audit_reply"; readonly id: number; readonly status: number; readonly body: unknown }
+  | { readonly type: "engine_query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
+  | { readonly type: "public_ip"; readonly id: number };
 
 export type EngineAuditCall =
   | { readonly kind: "intent"; readonly request: OrderIntentRequest }
@@ -57,7 +59,7 @@ export interface EngineKeyListing {
   readonly alias: string;
 }
 
-export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "engine_command", "engine_order", "engine_order_switch", "engine_order_resolve", "engine_audit_reply"];
+export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "engine_command", "engine_order", "engine_order_switch", "engine_order_resolve", "engine_audit_reply", "engine_query", "public_ip"];
 export const MAX_SYNC_CIPHERTEXT_CHARS = 12 * 1024;
 
 export interface VaultStatus {
@@ -86,6 +88,7 @@ export type VaultFailure =
   | "busy"
   | "cell_full"
   | "rejected"
+  | "ip_check_failed"
   | "unsupported"
   | "unknown_command";
 
@@ -104,6 +107,8 @@ export type VaultReply =
   | { readonly type: "engine_order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string }
   | { readonly type: "engine_order_event"; readonly event: EngineOrderEvent }
   | { readonly type: "engine_audit"; readonly id: number; readonly call: EngineAuditCall }
+  | { readonly type: "engine_query_result"; readonly id: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
   | { readonly type: "result"; readonly id: number; readonly status: VaultStatus }
   | { readonly type: "leased"; readonly id: number; readonly envelope: string; readonly expiresAt: number; readonly status: VaultStatus }
   | { readonly type: "sync_sealed"; readonly id: number; readonly blob: VaultBlob; readonly status: VaultStatus }
@@ -177,6 +182,27 @@ export function parseOrderCommand(value: unknown): OrderCommand | null {
   return isUnsigned(value.quantity, U32_MAX) ? { type: "cancel", target, symbol, originalOrderNo, quantity: value.quantity } : null;
 }
 
+export function parseAccountTarget(value: unknown): EngineAccountTarget | null {
+  if (!isRecord(value)) return null;
+  const { broker, brokerAccount } = value;
+  return isBroker(broker) && typeof brokerAccount === "string" && BROKER_ACCOUNT.test(brokerAccount) ? { broker, brokerAccount } : null;
+}
+
+export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
+  if (!isRecord(value)) return null;
+  switch (value.type) {
+    case "balance":
+    case "holdings":
+    case "open_orders":
+    case "fills":
+      return { type: value.type };
+    case "buying_power":
+      return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: "buying_power", symbol: value.symbol, price: value.price } : null;
+    default:
+      return null;
+  }
+}
+
 function signedFields(value: Record<string, unknown>): { deviceKey: string; signedAtMs: number; signature: string } | null {
   const { deviceKey, signedAtMs, signature } = value;
   if (typeof deviceKey !== "string" || !DEVICE_KEY_TEXT.test(deviceKey) || typeof signature !== "string" || !SIGNATURE_TEXT.test(signature) || !Number.isSafeInteger(signedAtMs) || (signedAtMs as number) <= 0) return null;
@@ -221,7 +247,7 @@ function parseEngineCommand(value: unknown): EngineAppCommand | null {
 
 export function parseCommand(data: unknown): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, expiresAt, orderAllowed, version, blob, view, broker, command, order, signed, resolution, status, body } = data as {
+  const { type, id, ticket, expiresAt, orderAllowed, version, blob, view, broker, command, order, signed, resolution, status, body, target, query } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -237,6 +263,8 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
     resolution?: unknown;
     status?: unknown;
     body?: unknown;
+    target?: unknown;
+    query?: unknown;
   };
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return null;
   if (type === "connect") return typeof ticket === "string" && ticket.length <= 256 ? { type, id, ticket } : { type: "unknown", id };
@@ -267,6 +295,11 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
   if (type === "engine_audit_reply") {
     return Number.isSafeInteger(status) && auditBodySize(body ?? null) <= MAX_AUDIT_BODY_CHARS ? { type, id, status: status as number, body: body ?? null } : { type: "unknown", id };
   }
-  if (type === "disconnect" || type === "lock" || type === "status") return { type, id };
+  if (type === "engine_query") {
+    const parsedTarget = parseAccountTarget(target);
+    const parsedQuery = parseAccountQuery(query);
+    return parsedTarget && parsedQuery ? { type, id, target: parsedTarget, query: parsedQuery } : { type: "unknown", id };
+  }
+  if (type === "disconnect" || type === "lock" || type === "status" || type === "public_ip") return { type, id };
   return { type: "unknown", id };
 }

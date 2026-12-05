@@ -2,10 +2,10 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
-use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
+use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
 
 const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
 const LOGIN_OK: &str = r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#;
@@ -365,4 +365,82 @@ fn an_open_order_answer_with_a_continue_key_is_followed_for_the_probe_too() {
     let asked = rig.send(Input::Tick);
     let next = rig.reply(calls(&asked)[0].id, answer_with_next(&open_page(&[]), "P2"));
     assert_eq!((calls(&next)[0].api_id.as_str(), calls(&next)[0].continue_key.as_deref()), ("ka10075", Some("P2")));
+}
+
+fn query_result(outputs: &[Output], request: u64) -> Vec<GatewayOutcome> {
+    events(outputs).into_iter().filter_map(|event| match event {
+        EngineEvent::AccountQueryResult { request: got, outcome } if *got == request => Some(outcome.clone()),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn a_balance_query_reads_every_page_from_the_owning_key_and_answers_the_request() {
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 7, target: target(), query: AccountQuery::Balance });
+    let first = calls(&asked);
+    assert_eq!((first.len(), first[0].api_id.as_str(), first[0].path.as_str()), (1, "kt00018", "/api/dostk/acnt"));
+    assert_eq!(first[0].body.expose(), r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#);
+    let second = rig.reply(first[0].id, answer_with_next(r#"{"tot_pur_amt":"1000000","tot_evlt_amt":"1200000","tot_evlt_pl":"200000","acnt_evlt_remn_indv_tot":[],"return_code":0,"return_msg":"정상"}"#, "NEXT-1"));
+    assert_eq!(calls(&second)[0].continue_key.as_deref(), Some("NEXT-1"));
+    assert!(query_result(&second, 7).is_empty());
+    let done = rig.reply(calls(&second)[0].id, answer(r#"{"acnt_evlt_remn_indv_tot":[],"return_code":0,"return_msg":"정상"}"#));
+    assert_eq!(query_result(&done, 7), vec![GatewayOutcome::Ok { reply: GatewayReply::Balance { balance: AccountBalance { purchase_won: 1_000_000, evaluation_won: 1_200_000, profit_won: 200_000 } } }]);
+}
+
+#[test]
+fn a_holdings_query_returns_the_rows_and_an_unreadable_page_is_unknown() {
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 1, target: target(), query: AccountQuery::Holdings });
+    let row = r#"{"stk_cd":"A005930","stk_nm":"x","evltv_prft":"-000000000005000","prft_rt":"-1.00","pur_pric":"000000000070000","rmnd_qty":"000000000000010","trde_able_qty":"000000000000010","cur_prc":"-000000000069500","crd_tp":"00"}"#;
+    let done = rig.reply(calls(&asked)[0].id, answer(&format!(r#"{{"acnt_evlt_remn_indv_tot":[{row}],"return_code":0,"return_msg":"정상"}}"#)));
+    match &query_result(&done, 1)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::Holdings { items } }] => assert_eq!((items.len(), items[0].symbol.as_str().to_owned()), (1, "005930".to_owned())),
+        other => panic!("보유 응답이 아님: {other:?}"),
+    }
+    let bad = rig.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Holdings });
+    let unreadable = rig.reply(calls(&bad)[0].id, answer(r#"{"acnt_evlt_remn_indv_tot":[{"stk_cd":"A005930","rmnd_qty":"x"}],"return_code":0,"return_msg":"정상"}"#));
+    assert_eq!(query_result(&unreadable, 2), vec![refused(GatewayErrorCode::Unknown)]);
+}
+
+#[test]
+fn a_buying_power_query_sends_the_symbol_and_price_and_reads_the_first_page_only() {
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 3, target: target(), query: AccountQuery::BuyingPower { symbol: samsung(), price: 70_000 } });
+    let call = calls(&asked)[0];
+    assert_eq!((call.api_id.as_str(), call.body.expose()), ("kt00011", r#"{"stk_cd":"005930","uv":"70000"}"#));
+    let done = rig.reply(call.id, answer(r#"{"aplc_rt":"100.00","min_ord_alow_amt":"213000","min_ord_alowq":"3","entr":"213000","uncla":"0","return_code":0,"return_msg":"정상"}"#));
+    match &query_result(&done, 3)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { power } }] => assert_eq!((power.cash_won, power.cash_quantity, power.deposit_won), (213_000, 3, 213_000)),
+        other => panic!("주문 가능 응답이 아님: {other:?}"),
+    }
+}
+
+#[test]
+fn open_order_and_fill_queries_use_their_own_endpoints() {
+    let mut rig = Rig::live();
+    let open = rig.command(Command::QueryAccount { request: 4, target: target(), query: AccountQuery::OpenOrders });
+    assert_eq!(calls(&open)[0].api_id, "ka10075");
+    let done = rig.reply(calls(&open)[0].id, answer(&open_page(&[open_row("0000123", 5, 2, "1")])));
+    match &query_result(&done, 4)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::OpenOrders { items } }] => assert_eq!((items[0].order_no.as_str().to_owned(), items[0].remaining_quantity), ("0000123".to_owned(), 2)),
+        other => panic!("미체결 응답이 아님: {other:?}"),
+    }
+    let fills = rig.command(Command::QueryAccount { request: 5, target: target(), query: AccountQuery::Fills });
+    assert_eq!(calls(&fills)[0].api_id, "kt00007");
+    let done = rig.reply(calls(&fills)[0].id, answer(NO_FILLS));
+    assert_eq!(query_result(&done, 5), vec![GatewayOutcome::Ok { reply: GatewayReply::Fills { items: vec![] } }]);
+}
+
+#[test]
+fn a_query_for_another_account_or_a_key_without_a_token_is_refused_without_a_call() {
+    let mut rig = Rig::live();
+    let other = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };
+    let unknown = rig.command(Command::QueryAccount { request: 1, target: other, query: AccountQuery::Balance });
+    assert!(calls(&unknown).is_empty());
+    assert_eq!(query_result(&unknown, 1), vec![refused(GatewayErrorCode::UnknownBrokerAccount)]);
+    let mut cold = Rig { engine: Engine::new(0), now: 1_000 };
+    cold.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-1".to_owned()), app_secret: SecretText::new("APPSECRET-1".to_owned()), hts_id: None, account_no: Some(account()) } });
+    let early = cold.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Balance });
+    assert_eq!(query_result(&early, 2), vec![refused(GatewayErrorCode::NotConnected)]);
 }

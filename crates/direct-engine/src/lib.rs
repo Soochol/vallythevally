@@ -6,7 +6,7 @@ pub mod input;
 pub mod market;
 
 pub use call::{HttpCall, HttpResult, Output};
-pub use command::{Command, RevivedOrder};
+pub use command::{AccountQuery, Command, RevivedOrder};
 pub use engine::Engine;
 pub use event::{EngineEvent, KeyView, PoolView};
 pub use input::Input;

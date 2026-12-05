@@ -45,4 +45,5 @@ pub enum EngineEvent {
     OrderUnresolved { key: IdempotencyKey },
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
+    AccountQueryResult { request: u64, outcome: GatewayOutcome },
 }

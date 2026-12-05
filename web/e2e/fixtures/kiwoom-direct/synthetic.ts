@@ -35,6 +35,15 @@ export const ACK_OK = (orderNo: string) => JSON.stringify({ ord_no: orderNo, ret
 export const NXT_UNORDERABLE = JSON.stringify({ return_code: 20, return_msg: "NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]" });
 export const OPEN_ROW = (orderNo: string, quantity: number, remaining: number, stex = "1", time = "090002") => ({ ord_no: orderNo, stk_cd: "005930", ord_qty: String(quantity), ord_pric: "70000", oso_qty: String(remaining), io_tp_nm: "-매수", trde_tp: "보통", tm: time, stex_tp: stex });
 export const OPEN_PAGE = (rows: object[]) => JSON.stringify({ oso: rows, return_code: 0, return_msg: "정상" });
+export const BALANCE_PAGE = JSON.stringify({
+  tot_pur_amt: "1000000",
+  tot_evlt_amt: "1200000",
+  tot_evlt_pl: "200000",
+  acnt_evlt_remn_indv_tot: [{ stk_cd: "A005930", stk_nm: "x", evltv_prft: "5000", prft_rt: "1.00", pur_pric: "70000", rmnd_qty: "10", trde_able_qty: "10", cur_prc: "70500", crd_tp: "00" }],
+  return_code: 0,
+  return_msg: "정상",
+});
+export const BUYING_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "213000", min_ord_alowq: "3", entr: "213000", uncla: "0", return_code: 0, return_msg: "정상" });
 export const NO_FILLS = JSON.stringify({ acnt_ord_cntr_prps_dtl: [], return_code: 0, return_msg: "정상" });
 
 export class SyntheticSocket {
@@ -227,6 +236,10 @@ export class SyntheticKiwoom {
         return { body: OPEN_PAGE([]) };
       case "kt00007":
         return { body: NO_FILLS };
+      case "kt00018":
+        return { body: BALANCE_PAGE };
+      case "kt00011":
+        return { body: BUYING_POWER };
       default:
         return { body: ACK_OK("0000999") };
     }
