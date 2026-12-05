@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { composeTitle, FAVICON_DOT_COLORS, faviconDotOf, faviconHref, MOCK_TITLE_PREFIX, UNSEEN_FILL_PREFIX } from "./title";
+
+const quoted = { price: 70_100, changeRate: 1.59, isIndex: false } as const;
+const samsung = { name: "삼성전자", quote: quoted } as const;
+
+describe("composeTitle", () => {
+  it("종목 이름·현재가·방향 기호와 등락률을 앞에 붙인다", () => {
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: samsung })).toBe("삼성전자 70,100 ▲1.59% · tikk");
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: { ...quoted, price: 69_000, changeRate: -0.58 } } })).toBe("삼성전자 69,000 ▼0.58% · tikk");
+  });
+
+  it("보합은 부호 없이 0이다", () => {
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: { ...quoted, changeRate: 0.004 } } })).toBe("삼성전자 70,100 0% · tikk");
+  });
+
+  it("지수는 소수 두 자리 가격이다", () => {
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "코스피", quote: { price: 2650.1, changeRate: 0.3, isIndex: true } } })).toBe("코스피 2,650.10 ▲0.30% · tikk");
+  });
+
+  it("시세가 없으면 이름만 앞에 붙이고 종목도 모르면 원래 제목만 남긴다", () => {
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: { name: "삼성전자", quote: null } })).toBe("삼성전자 · tikk");
+    expect(composeTitle({ base: "tikk", mock: false, unseenFill: false, symbol: null })).toBe("tikk");
+  });
+
+  it("모의 투자 접두와 보지 못한 체결 접두를 함께 붙인다", () => {
+    expect(composeTitle({ base: "tikk", mock: true, unseenFill: false, symbol: null })).toBe(`${MOCK_TITLE_PREFIX}tikk`);
+    expect(composeTitle({ base: "tikk", mock: true, unseenFill: true, symbol: samsung })).toBe(`${UNSEEN_FILL_PREFIX}${MOCK_TITLE_PREFIX}삼성전자 70,100 ▲1.59% · tikk`);
+  });
+});
+
+describe("파비콘 점", () => {
+  it("위험·경고는 연결 상태가 정하고 정상일 때만 보지 못한 체결이 점을 정한다", () => {
+    expect(faviconDotOf("red", true)).toBe("danger");
+    expect(faviconDotOf("amber", false)).toBe("warning");
+    expect(faviconDotOf("mint", true)).toBe("success");
+    expect(faviconDotOf("mint", false)).toBeNull();
+    expect(faviconDotOf("gray", false)).toBeNull();
+  });
+
+  it("점 색을 오른쪽 아래에 그린 SVG 데이터 주소를 만든다", () => {
+    const svg = decodeURIComponent(faviconHref("danger").replace("data:image/svg+xml,", ""));
+    expect(svg).toContain(`cx="19" cy="19"`);
+    expect(svg).toContain(FAVICON_DOT_COLORS.danger);
+  });
+});
