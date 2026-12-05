@@ -412,6 +412,9 @@ async fn disconnecting_during_a_stream_backoff_opens_no_websocket() {
 #[tokio::test]
 async fn a_connect_after_a_disconnect_is_not_swallowed_by_the_abandoned_attempt() {
     let fake = ScriptedTransport::new();
+    for market_sample in ["ka10051", "ka90005"] {
+        fake.respond_with(market_sample, 500, json!({"return_code": 1, "return_msg": "이 시험은 장중 표본을 쓰지 않는다"}));
+    }
     let held = fake.hold("첫 토큰", |call| call.api_id == "au10001");
     let env = env();
     let server = spawn(&fake, &env, &[OFF, ("VALLY_CLOCK_START", AT_TEN)]);

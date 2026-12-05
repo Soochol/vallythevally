@@ -408,18 +408,11 @@ impl KisRankings {
 
 fn protocol_failure(api: KisApiId) -> SourceError {
     tracing::error!(tr_id = api.tr_id(), "한투 순위 응답을 읽지 못했습니다");
-    SourceError::Failed(SourceFailure {
-        code: ApiErrorCode::KiwoomUnavailable,
-        reason: ApiErrorReason::Protocol,
-        message: format!("한투 순위 응답을 읽지 못했습니다({})", api.tr_id()),
-        retry_at: None,
-        manual_action_required: false,
-        link_interrupted: false,
-    })
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomUnavailable, ApiErrorReason::Protocol, format!("한투 순위 응답을 읽지 못했습니다({})", api.tr_id())))
 }
 
 fn source_error(error: &KisError) -> SourceError {
-    let unavailable = |reason| SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: error.to_string(), retry_at: None, manual_action_required: false, link_interrupted: false };
+    let unavailable = |reason| SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string());
     let failure = match error {
         KisError::Failed(failure) => unavailable(match failure.category() {
             Category::RateLimited => ApiErrorReason::RateLimited,

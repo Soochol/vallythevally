@@ -55,6 +55,8 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 
 같은 시험 바이너리를 여러 벌 동시에 돌리거나 무한 루프·`stress` 도구를 쓰지 않는다. 이 수단으로 재현하지 못하면 멈추고 무엇을 시도했는지 보고한다.
 
+가짜 transport는 대본에 없는 요청을 받으면 패닉하지 않고 `unscripted`에 기록한 뒤 전송 실패로 답한다. `Server`의 `wait_for_state`·`wait_until`·`connect`·`addr`와 `Hold::arrived`는 그 기록을 보면 바로 그 메시지로 실패하고, `Server::stop`도 기록이 있으면 실패한다. 서버를 띄운 시험마다 실제 시간 300초 상한이 걸린다(`spawn_with`의 `VALLY_TEST_TIME_LIMIT_SECS`로 바꾼다). 넘으면 기다리던 도우미, 보낸 요청, 연결 상태, 서버 로그 끝을 표준 오류에 내고 서버를 멈춰 시험을 실패시킨다. 멈춘 뒤 15초 안에 시험이 끝나지 않으면 프로세스를 끝낸다. 가짜 시계는 이 상한에 영향을 주지 않는다.
+
 ## 스크리너 성능 시험
 
 `screener_run`의 전 종목 규모(4,000종목) 시간 예산 시험은 `#[ignore]`라서 `cargo test -p server`에 들지 않는다. 같은 판정 흐름의 결과 확인은 요약 쪽 크기(100종목)의 3.5배인 350종목으로 기본 실행에서 돈다. 부하가 없는 기계에서 사람이 직접 돌린다.

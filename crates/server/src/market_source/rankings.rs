@@ -105,7 +105,7 @@ impl Unsupported {
             Unsupported::Kind(kind) => format!("지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", kind.label()),
             Unsupported::Choice(kind, choice) => format!("지금 쓰는 시세 공급원은 {}의 {choice}을(를) 받을 수 없습니다", kind.label()),
         };
-        SourceFailure { code: ApiErrorCode::BadRequest, reason: ApiErrorReason::UnsupportedBySource, message, retry_at: None, manual_action_required: false, link_interrupted: false }
+        SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, message)
     }
 }
 

@@ -20,7 +20,7 @@ use crate::symbols::{Directory, MAX_LIST_PAGES, SymbolDirectory};
 impl From<&KiwoomError> for SourceFailure {
     fn from(e: &KiwoomError) -> Self {
         let shown = e.shown();
-        SourceFailure { code: shown.code, reason: shown.reason, message: e.to_string(), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required, link_interrupted: e.link_interrupted() }
+        SourceFailure::new(shown.code, shown.reason, e.to_string()).retrying_at(shown.retry_at).requiring_manual_action_if(shown.manual_action_required).closed_as(e.link_closure())
     }
 }
 

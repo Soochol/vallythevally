@@ -13,7 +13,7 @@ use super::period::MinutePeriod;
 use super::shared::SnapshotId;
 use super::summary::{CollectionBasis, CollectionId};
 use crate::api::{
-    ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LiveCadence, LiveToken, MinuteBarMode, MinuteSession, ScreenPeriod, ScreenerResult, UnixSeconds,
+    ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, LiveCadence, LiveToken, MinuteBarMode, MinuteSession, ScreenPeriod, ScreenerResult, UnixSeconds,
 };
 use crate::http::ApiFailure;
 use crate::shared_data::MicroLiveVersion;
@@ -79,6 +79,7 @@ impl IntoResponse for LiveFailure {
                         reason: Some(ApiErrorReason::RateLimited),
                         retry_at: Some(UnixSeconds(retry_at)),
                         manual_action_required: false,
+                        link_closure: LinkClosure::NotClosed,
                     },
                 };
                 let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
