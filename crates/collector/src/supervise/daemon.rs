@@ -690,7 +690,7 @@ impl Supervisor {
                     }
                 }
             }
-            Issue::Retry(wait) => {
+            Issue::Retry(wait) | Issue::UpstreamDown(wait) => {
                 tracing::warn!(key = %self.keys[index].name, wait_secs = wait.as_secs(), "토큰을 받지 못해 나중에 다시 시도합니다");
                 self.keys[index].issue_at = Some(Instant::now() + wait);
             }

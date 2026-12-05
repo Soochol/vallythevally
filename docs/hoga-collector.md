@@ -430,6 +430,8 @@ universe/<YYYYMMDD>.after.json      마감 뒤 목록과 아침 목록의 차이
 | `reason` | 경우 |
 |---|---|
 | `fetch_failed` | 조회가 실패했다 |
+| `upstream_down` | 조회 원천이 응답하지 않았다(빈 본문·HTML·JSON이 아닌 글·HTTP 502~504). 토큰을 받지 못해 조회를 부르지 못한 경우도 같다. 이때는 조회 없이 `carry_previous_morning`이 이전 목록으로 그날 파일을 쓴다 |
+| `empty` | 비교할 이전 목록이 없는데 받은 목록이 0종목이다. 대체할 목록이 없으므로 `NoFallback`으로 끝나고 그날 목록 파일은 쓰지 않는다 |
 | `shrunk` | 종목 수가 가장 최근 목록보다 3% 넘게 줄었다. 정확히 3%는 쓴다 |
 | `cut_off` | 연속조회가 쪽 수 상한에 닿았는데 다음 쪽이 남았다 |
 
@@ -654,6 +656,7 @@ data/hoga/calendar/
 - 자식의 `token_invalid`를 받으면 그 세대를 무효로 하고 10분 간격이 지난 뒤 새 토큰을 보낸다. 그 사이 자식은 `waiting_for_token`으로 하트비트를 계속 낸다. 이미 더 새 토큰이 있으면 그것을 다시 보낸다.
 - `Control::reissue_token_at(키, 시각)`이 장중에 키마다 다른 시각에 재발급하는 입구다. 마감 뒤 재발급의 엇갈림은 이 입구가 아니라 상주 계층이 자기 `KeyTokens`로 한다(감독 데몬 절).
 - 8050이나 그 밖의 발급 정지(앱키 거절, 토큰 파일을 읽을 수 없음)를 받은 키는 멈춤이다. 8050은 사건 기록에 `8050`이 든 까닭으로 남는다.
+- 발급 응답이 상류 장애(`UpstreamDown`: 빈 본문·HTML·JSON이 아닌 글·HTTP 502~504, [ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md))이면 `Issue::UpstreamDown(대기)`로 다음 발급 간격 뒤에 다시 한다. 키를 멈추지 않는다. 멈춤 판정(`KiwoomError::manual_action_required`)은 경로 멈춤(`Stopped`)과 토큰 파일 오류만 보고, 상류 장애는 거기에 들지 않는다. 아침 단계(`open_rest`)는 세 번 시도해도 못 받으면 `Halt::UpstreamDown`으로 끝낸다. 아침 목록 단계에서는 그날을 접지 않고 이전 목록으로 이어 간다.
 - 토큰 값과 앱키는 사건 기록과 로그에 쓰지 않는다.
 
 ### 자식과 재시작
@@ -695,7 +698,7 @@ data/hoga/calendar/
 | `market_open_seen` | `key`, `deadline` | 처음 온 `market_open`. `deadline`은 대조 마감 시각 |
 | `market_open_missing` | `deadline` | 마감 시각까지 `market_open`이 없었다 |
 | `market_open_not_checked` | `reason` | 개장 뒤에 시작해 대조하지 않았다 |
-| `index_checked` | `result`(`agrees`·`disagrees`·`undetermined`·`failed`), `mismatch`, `detail` | 마감 뒤 코스피 지수 일봉 대조 |
+| `index_checked` | `result`(`agrees`·`disagrees`·`undetermined`·`failed`), `mismatch`, `detail` | 마감 뒤 코스피 지수 일봉 대조. 조회 원천이 응답하지 않으면(`upstream_down`) 기록하지 않아 `complete.json`의 결과가 `not_recorded`로 남고 다음 마감 뒤 단계에서 다시 한다 |
 | `shared_job_moved` | `job`, `from`, `to` | 공용 자료 키 `from`이 멈춰 그 일을 같은 일의 다른 키로 옮겼다. 맡을 키가 남지 않았으면 `to`가 `null`이다. 같은 시각에 `key_stopped`가 먼저 적힌다 |
 
 ### 상태 모양과 로그

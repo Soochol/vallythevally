@@ -108,7 +108,7 @@ impl RestTokens {
                 match lane.issue(tokens).await {
                     Issue::Issued(_) => continue,
                     Issue::Halted(halted) => return TokenOutcome::Halted(halted_text(&halted)),
-                    Issue::Retry(wait) => return TokenOutcome::Retry(wait),
+                    Issue::Retry(wait) | Issue::UpstreamDown(wait) => return TokenOutcome::Retry(wait),
                 }
             },
             RestTokens::Kis { auth, .. } => match auth.token().await {

@@ -34,8 +34,10 @@ pub struct Entry {
 #[serde(rename_all = "snake_case")]
 pub enum ReplaceReason {
     FetchFailed,
+    UpstreamDown,
     Shrunk,
     CutOff,
+    Empty,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

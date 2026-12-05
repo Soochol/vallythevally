@@ -8,7 +8,7 @@ use server::kiwoom::rest::{MergeScope, Priority};
 use server::kiwoom::wire::index_days;
 use tokio::sync::watch;
 
-use super::rest::RestSession;
+use super::rest::{Attempt, RestSession};
 use super::{Daemon, DayEnd, DayRun, Halt, SharedJobsNotice, StageResult, date_number, stoppable};
 use crate::calendar::{
     CachedHolidaysOnly, Calendar, CrossCheck, DEFAULT_OPEN_MINUTE, Day, Judgment, Mismatch, Verdict, cross_check, read_service_key,
@@ -23,7 +23,8 @@ use crate::supervise::shared::{SharedInjected, SharedInputs, SharedSupervisor};
 use crate::supervise::settings::{MarketOpenCheck, Settings};
 use crate::supervise::status::{AlertKind, DayPhase, ObservationDay, ObservationVerdict};
 use crate::turnover::{TurnoverFile, collect_turnover, latest_turnover, turnover_path};
-use crate::universe::{Morning, UniverseFile, after_close_path, collect_after_close, collect_morning, read_universe_if_present};
+use crate::upstream::is_upstream_down;
+use crate::universe::{Morning, ReplaceReason, UniverseFile, Written, after_close_path, carry_previous_morning, collect_after_close, collect_morning, read_universe_if_present};
 
 const FINALIZE_RETRY_NOTE: &str = "같은 날 안에는 다시 하지 않고, 다음 정리 기회(다음 날 시작이나 다음 데몬 시작)에 정리가 안 끝난 날로 다시 시도합니다";
 
@@ -145,6 +146,11 @@ impl Daemon {
                     );
                     self.reporter.alert(AlertKind::StageFailed, message);
                 }
+                if let (Written::ReplacementList, Some(replaced)) = (&morning.written, &morning.file.replaced)
+                    && replaced.reason == ReplaceReason::UpstreamDown
+                {
+                    self.reporter.alert(AlertKind::StageFailed, format!("종목 목록: 원천이 응답하지 않아 {}의 목록으로 대체했습니다", replaced.source_date));
+                }
                 Some(morning.file)
             }
         };
@@ -155,7 +161,10 @@ impl Daemon {
     }
 
     async fn fetch_morning(&self, day: &DayRun, shutdown: &mut watch::Receiver<bool>) -> StageResult<Morning> {
-        let session = self.open_rest(shutdown).await?;
+        let session = match self.open_rest(shutdown).await {
+            Err(Halt::UpstreamDown(detail)) => return carry_previous_morning(&self.data_dir, day.date, kst_of(self.clock.now()), detail).map_err(|error| Halt::Failed(error.to_string())),
+            opened => opened?,
+        };
         let collected = collect_morning(session.rest(), &self.data_dir, day.date, kst_of(self.clock.now()));
         let morning = stoppable(shutdown, collected).await?.map_err(|error| Halt::Failed(error.to_string()))?;
         Ok(morning)
@@ -379,6 +388,11 @@ impl Daemon {
         let Some(judgment) = day.judgment.clone() else { return Ok(()) };
         let request = IndexDailyChart::new(IndexCode::KOSPI, day.day);
         let fetched = stoppable(shutdown, session.rest().call(&request, None, Priority::Background, MergeScope::default())).await?;
+        if let Err(error) = &fetched
+            && is_upstream_down(error)
+        {
+            return Err(Halt::UpstreamDown("원천이 응답하지 않아 대조 결과를 기록하지 않았습니다. 다음 마감 뒤 단계에서 다시 합니다".to_owned()));
+        }
         let days = fetched.map_err(|error| error.to_string()).and_then(|page| index_days(page.body).map_err(|error| error.to_string()));
         let event = match days {
             Err(detail) => {
@@ -436,7 +450,7 @@ impl Daemon {
         stoppable(shutdown, async move { clock.sleep_until(at).await }).await?;
         tokens.mark_current_stale();
         for _ in 0..3 {
-            if let Some(generation) = self.issue_with_retry(&tokens, shutdown).await? {
+            if let Attempt::Issued(generation) = self.issue_with_retry(&tokens, shutdown).await? {
                 if let Some(journal) = journal {
                     journal.append(self.clock.now(), &JournalEvent::TokenIssued { key: key.identity.name.clone(), generation });
                 }
