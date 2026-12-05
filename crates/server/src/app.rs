@@ -528,6 +528,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     if let Some(telegram) = accumulate_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
+        tokio::spawn(crate::kiwoom::upstream::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone()))));
         state.accumulate.set_alert_sink(Some(Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }
     state.accumulate.spawn_scheduler();

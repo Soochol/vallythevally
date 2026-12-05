@@ -165,6 +165,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::heatmap_flow::routes(state.heatmap_flow.clone()))
         .merge(crate::quote_minutes::routes(state.quote_minutes.clone()))
         .merge(crate::system_routes::routes(state.clone()))
+        .merge(crate::kiwoom::operations::routes())
         .merge(crate::account_routes::routes(state.clone()))
         .merge(crate::collector::routes())
         .merge(crate::trading::routes(state.clone()))
@@ -202,17 +203,18 @@ impl ApiFailure {
 
     fn kiwoom(e: &KiwoomError) -> Self {
         let shown = e.shown();
-        ApiFailure { code: shown.code, message: e.to_string(), reason: Some(shown.reason), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required }
+        ApiFailure { code: shown.code, message: e.user_message(), reason: Some(shown.reason), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required }
     }
 
     fn source(failure: &SourceFailure) -> Self {
-        ApiFailure { code: failure.code, message: failure.message.clone(), reason: Some(failure.reason), retry_at: failure.retry_at, manual_action_required: failure.manual_action_required }
+        let message = failure.reason.upstream_message(None, failure.retry_at).unwrap_or_else(|| failure.message.clone());
+        ApiFailure { code: failure.code, message, reason: Some(failure.reason), retry_at: failure.retry_at, manual_action_required: failure.manual_action_required }
     }
 
     pub(crate) fn trading(e: crate::trading::TradingError) -> Self {
         use crate::trading::TradingError as T;
         use api::ApiErrorCode::*;
-        let with_reason = |code, reason| ApiFailure { reason: Some(reason), ..ApiFailure::new(code, e.to_string()) };
+        let with_reason = |code, reason: api::ApiErrorReason| ApiFailure { reason: Some(reason), ..ApiFailure::new(code, reason.upstream_message(None, None).unwrap_or_else(|| e.to_string())) };
         match &e {
             T::Kiwoom(kiwoom) => {
                 let failure = ApiFailure::kiwoom(kiwoom);
@@ -223,7 +225,7 @@ impl ApiFailure {
                 tracing::warn!(reason = %kis, "한투 계좌 요청에 답하지 못했습니다");
                 match crate::kis::market_rest::failure_of(kis) {
                     crate::market_source::SourceError::Failed(failure) => ApiFailure::source(&failure),
-                    other => ApiFailure::new(KiwoomUnavailable, other.to_string()),
+                    _ => with_reason(KiwoomUnavailable, api::ApiErrorReason::UnknownFailure),
                 }
             }
             T::KisNotConnected => with_reason(KiwoomUnavailable, api::ApiErrorReason::NotConnected),
@@ -247,7 +249,8 @@ impl ApiFailure {
     pub(crate) fn kiwoom_protocol(message: impl Into<String>) -> Self {
         let message = message.into();
         tracing::error!(reason = %message, "키움 응답이 약속과 다릅니다");
-        ApiFailure { reason: Some(api::ApiErrorReason::Protocol), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, message) }
+        let reason = api::ApiErrorReason::Protocol;
+        ApiFailure { reason: Some(reason), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, reason.upstream_text().unwrap_or_default()) }
     }
 
     fn list_not_ready(now: KstTime) -> Self {
@@ -626,6 +629,7 @@ pub(crate) fn bars_body(key: SeriesKey, page: crate::bars::BarPage, snapshot: Op
         current,
         next_before: page.next_before.map(|t| api::UnixSeconds(t.unix())),
         seq,
+        provenance: api::BarsProvenance::default(),
     }
 }
 
@@ -961,6 +965,61 @@ mod tests {
 
     fn chart_window(id: &str) -> Value {
         json!({"id": id, "link": null, "kind": "chart", "symbol": "IDX:001", "venue": null, "period": "D", "chartSettings": {}})
+    }
+
+    #[test]
+    fn a_source_failure_reaches_the_browser_with_a_neutral_sentence_not_the_broker_text() {
+        let now = KstTime::from_unix(1_800_000_000);
+        let failure = |reason, message: &str| crate::market_source::SourceFailure {
+            code: api::ApiErrorCode::KiwoomUnavailable,
+            reason,
+            message: message.to_owned(),
+            retry_at: Some(now),
+            manual_action_required: false,
+        };
+        let kis = crate::kis::market_rest::failure_of(&crate::kis::rest::KisError::BadTokenResponse);
+        let crate::market_source::SourceError::Failed(kis) = kis else { panic!("한투 실패는 Failed로 온다") };
+        for source in [
+            failure(api::ApiErrorReason::UpstreamMaintenance, "한투 시스템 점검 <html>MARKER</html>"),
+            failure(api::ApiErrorReason::BusinessRejected, "키움이 거절했습니다 MARKER-ECHO"),
+            failure(api::ApiErrorReason::KiwoomError, "장애 MARKER"),
+            kis,
+        ] {
+            let shown = ApiFailure::source(&source);
+            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<"] {
+                assert!(!shown.message.contains(banned), "{banned} in {:?}", shown.message);
+            }
+            assert_eq!((shown.reason, shown.code), (Some(source.reason), source.code));
+        }
+        assert!(ApiFailure::source(&failure(api::ApiErrorReason::UpstreamMaintenance, "x")).message.ends_with(&format!("{now}에 다시 시도합니다")));
+        assert_eq!(ApiFailure::source(&failure(api::ApiErrorReason::MissingDay, "그날 봉이 없습니다")).message, "그날 봉이 없습니다");
+    }
+
+    #[test]
+    fn every_upstream_reason_has_a_neutral_sentence() {
+        use api::ApiErrorReason as R;
+        let upstream = [
+            R::RateLimited, R::KiwoomUnreachable, R::KiwoomTimeout, R::KiwoomError, R::TokenInvalid, R::AuthBlocked, R::AuthIndeterminate, R::IssueInterval,
+            R::TokenFile, R::SymbolMismatch, R::InvalidRequest, R::BusinessRejected, R::Unsupported, R::UnknownFailure, R::Protocol, R::UpstreamMaintenance, R::NotConnected,
+        ];
+        for reason in upstream {
+            let text = reason.upstream_text().unwrap_or_else(|| panic!("{reason:?}"));
+            for banned in ["키움", "한투", "점검", "장애"] {
+                assert!(!text.contains(banned), "{reason:?}: {text}");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn operators_read_source_health_and_path_gates_and_clear_stopped_paths() {
+        let f = fixture(false, true).await;
+        let (status, report) = json(&f.app, "/api/system/kiwoom/health").await;
+        assert_eq!(status, StatusCode::OK, "{report}");
+        let health = &report["health"];
+        assert_eq!((health["broker"].clone(), health["phase"].clone(), health["witnessesDown"].clone()), (json!("kiwoom"), json!("up"), json!(0)));
+        assert_eq!(report["gates"], json!({"shared": null, "upstreamDownSince": null, "paths": []}));
+        let (status, cleared) = send(&f.app, "POST", "/api/system/kiwoom/paths/reset", Body::empty()).await;
+        assert_eq!((status, cleared["gates"]["paths"].clone()), (StatusCode::OK, json!([])));
     }
 
     #[test]

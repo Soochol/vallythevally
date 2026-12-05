@@ -184,6 +184,27 @@ async fn browser_error(api_id: &str, status: u16, reply: Value, path: &str) -> (
 }
 
 #[tokio::test]
+async fn the_browser_message_names_neither_the_broker_nor_its_reply_text() {
+    let echo = "MARKER-ECHO 키움 한투 시스템 점검 장애 <html>";
+    let cases = [
+        (503, json!({"return_code": 1, "return_msg": echo})),
+        (200, json!({"return_code": 1, "return_msg": echo})),
+        (200, json!({"return_code": 20, "return_msg": format!("[2000](999999:{echo})")})),
+        (200, json!({"return_code": 2, "return_msg": format!("입력 값 오류입니다[1511:{echo}]")})),
+        (200, json!({"return_code": 2, "return_msg": format!("[8104:{echo}]")})),
+        (500, json!({"return_msg": echo})),
+    ];
+    for (status, reply) in cases {
+        let (_, e) = browser_error("ka10095", status, reply.clone(), "/api/quotes?symbols=005930").await;
+        let message = e["message"].as_str().unwrap_or_else(|| panic!("{status} {reply}: {e}"));
+        assert!(!message.is_empty(), "{status} {reply}: {e}");
+        for banned in ["MARKER", "키움", "한투", "점검", "장애", "<"] {
+            assert!(!message.contains(banned), "{status} {reply}: {banned}가 브라우저 문구에 남았습니다: {message}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_browser_learns_whether_and_when_it_may_ask_again() {
     let (status, e) = browser_error("ka10095", 200, json!({"return_code": 7, "return_msg": "[1902:종목정보가 없습니다]"}), "/api/quotes?symbols=005930").await;
     assert_eq!(status, 503, "{e}");
