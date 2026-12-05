@@ -583,6 +583,105 @@ async fn child_session_writes_symbol_flow_and_link_events() {
     assert_eq!(link_events, ["start", "live", "down", "live", "down", "end"]);
 }
 
+async fn scripted_raw_bytes(hub_dir: Option<&std::path::Path>) -> (String, Vec<u8>) {
+    use crate::shared::HubTapSetting;
+    use crate::shared::hub::socket::{FORMAT_FOLDER, socket_path};
+    use tokio::io::AsyncReadExt;
+
+    let peer = Peer::accepting();
+    let paths = Paths::new();
+    let wall = FakeWall::new();
+    let (commands, command_source) = mpsc::unbounded_channel();
+    let (event_sink, events) = channel();
+    let (stop, shutdown) = watch::channel(false);
+    let key = KeyName::parse("k1").unwrap();
+    let hub = hub_dir.map(|dir| HubTapSetting { dir: dir.to_path_buf(), events: Events::none() });
+    let parts = ChildParts {
+        key: key.clone(),
+        data_dir: paths.data(),
+        connector: Arc::new(peer.clone()),
+        wall_clock: wall.clone(),
+        timings: Timings { backoff: [Duration::from_millis(10); 5], ..Timings::default() },
+        commands: command_source,
+        events: Events::to(event_sink),
+        shutdown,
+        tap: LiveTapConfig::none().with_hub(hub),
+    };
+    let child = Child { paths, wall, commands, events, stop, task: tokio::spawn(run_session(parts)) };
+    settle().await;
+    let mut client = match hub_dir {
+        Some(dir) => {
+            let path = socket_path(dir, &key);
+            assert!(path.starts_with(dir.join(FORMAT_FOLDER)));
+            Some(tokio::net::UnixStream::connect(&path).await.unwrap())
+        }
+        None => None,
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    child.send(token(CHILD_TOKEN, 1));
+    until("LOGIN", || peer.count_sent("LOGIN") == 1).await;
+    child.send(Command::Register(stocks("r1", 2, &[RealType::Trade, RealType::OrderBook])));
+    until("REG", || peer.count_sent("REG") == 1).await;
+    settle().await;
+    for number in 0..40 {
+        let text = json!({"trnm": "REAL", "data": [{"type": "0B", "item": "000001_AL", "values": {"20": "090001", "10": "-71000", "15": format!("+{number}"), "9081": "KRX"}}]}).to_string();
+        peer.text(0, &text);
+        tokio::time::sleep(Duration::from_millis(7)).await;
+    }
+    peer.close(0);
+    until("재접속 REG", || peer.count_sent("REG") == 2).await;
+    settle().await;
+    peer.text(1, REAL_FRAME);
+    settle().await;
+    let (finish, _, paths, date) = child.stop().await;
+    assert!(matches!(finish, Finish::Shutdown));
+    let mut received = Vec::new();
+    if let Some(client) = client.as_mut() {
+        client.read_to_end(&mut received).await.unwrap();
+    }
+    (raw_tree(&paths.data().join("raw").join(date.to_string())), received)
+}
+
+fn raw_tree(folder: &std::path::Path) -> String {
+    let mut files = Vec::new();
+    let mut pending = vec![folder.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in std::fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+        .iter()
+        .map(|path| {
+            let text = String::from_utf8(zstd::decode_all(std::fs::File::open(path).unwrap()).unwrap()).unwrap();
+            format!("== {}\n{text}", path.strip_prefix(folder).unwrap().display())
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_raw_file_is_byte_identical_with_the_hub_tap_on_and_off() {
+    use crate::shared::hub::socket::{RecordKind, decode_records};
+
+    let hub_dir = tempfile::tempdir().unwrap();
+    let (without, nothing) = scripted_raw_bytes(None).await;
+    let (with, received) = scripted_raw_bytes(Some(hub_dir.path())).await;
+    assert!(nothing.is_empty());
+    assert!(without.lines().count() > 40, "{without}");
+    assert_eq!(with, without);
+
+    let records = decode_records(&received).unwrap();
+    let kinds: Vec<RecordKind> = records.iter().map(|record| record.kind).collect();
+    assert!(kinds.contains(&RecordKind::LinkUp) && kinds.contains(&RecordKind::LinkDown), "{kinds:?}");
+    assert!(records.iter().filter(|record| record.kind == RecordKind::Frame).count() >= 41);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_session_outage_reaches_the_quote_gaps() {
     let peer = Peer::accepting();

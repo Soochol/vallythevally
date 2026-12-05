@@ -77,6 +77,7 @@ function rejectCode(reason: FeedRejectReason): SubErrorCode {
     case "unknown_symbol":
       return "unknown_symbol";
     case "subscription_limit":
+    case "not_collected":
       return "realtime_limit";
     case "unsupported_stream":
       return "bad_request";

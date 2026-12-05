@@ -517,7 +517,7 @@ impl SharedSupervisor {
                     self.stop_key(index, reason);
                 }
             }
-            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) => {}
+            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) | Event::HubTap(_) => {}
         }
     }
 
@@ -540,6 +540,10 @@ impl SharedSupervisor {
                 restarts: key.slot.restarts(),
                 rest: RestProgress { planned_jobs: key.assigned_job_count, finished_jobs: key.jobs.iter().map(|job| job.runs as usize).sum() },
                 usage: key.usage.as_ref().map(|minute| KeyUsage { minute_start: minute.minute_start, key_max_per_second: minute.key_max_per_second, trs: minute.trs.clone() }),
+                hub_connected: false,
+                hub_sent: 0,
+                hub_dropped: 0,
+                hub_dropped_idle: 0,
             })
             .collect();
         let report = SharedReport { keys, alerts: self.alerts.clone() };
