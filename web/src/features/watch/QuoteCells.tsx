@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import {
-  type Direction,
   direction,
   formatChange,
   formatMillionWonCompact,
@@ -11,9 +10,9 @@ import {
   formatSignedMillionWonCompact,
   formatVolume,
 } from "../../lib/format";
+import { shouldReplay } from "../../lib/motion";
 import { isIndexCode } from "../../lib/symbol";
 import { isMicroWatchColumn, type WatchColumn } from "../../lib/watchlist";
-import { appliedThemeKey } from "../../persist/theme";
 import { useWatchMicro, type WatchMicroEntry } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, RateBadge } from "../list/listRow";
@@ -48,69 +47,27 @@ function cellText(column: WatchColumn, quote: Quote | undefined, micro: WatchMic
   }
 }
 
-const MILLISECONDS_PER_SECOND = 1000;
-
-export function parseDurationMs(raw: string): number {
-  const text = raw.trim();
-  const amount = Number.parseFloat(text);
-  if (!Number.isFinite(amount)) return 0;
-  return text.endsWith("ms") ? amount : text.endsWith("s") ? amount * MILLISECONDS_PER_SECOND : 0;
-}
-
-type PriceToneKey = Direction | "muted" | "price";
-
-interface TickThemeTokens {
-  readonly key: string;
-  readonly duration: number;
-  readonly up: string;
-  readonly down: string;
-  readonly flat: string;
-  readonly muted: string;
-  readonly price: string;
-}
-
-let cachedTickTheme: TickThemeTokens | null = null;
-
-function readTickTheme(): TickThemeTokens {
-  const key = appliedThemeKey();
-  if (cachedTickTheme !== null && cachedTickTheme.key === key) return cachedTickTheme;
-  const style = getComputedStyle(document.documentElement);
-  const duration = parseDurationMs(style.getPropertyValue("--dur"));
-  const text = style.getPropertyValue("--text").trim();
-  const tokens: TickThemeTokens = {
-    key,
-    duration,
-    up: style.getPropertyValue("--up").trim(),
-    down: style.getPropertyValue("--down").trim(),
-    flat: text,
-    muted: style.getPropertyValue("--text-2").trim() || text,
-    price: style.getPropertyValue("--text-price").trim() || text,
-  };
-  if (duration > 0) cachedTickTheme = tokens;
-  return tokens;
-}
-
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function useTickColor(code: SymbolCode, price: number | undefined, tone: PriceToneKey) {
+function useTickFlash(code: SymbolCode, price: number | undefined) {
   const element = useRef<HTMLSpanElement>(null);
   const previous = useRef<{ code: SymbolCode; price: number | undefined }>({ code, price });
+  const lastFlashAt = useRef<number | null>(null);
+  const turn = useRef(0);
   useEffect(() => {
     const before = previous.current;
     previous.current = { code, price };
-    if (before.code !== code) return;
+    if (before.code !== code) {
+      lastFlashAt.current = null;
+      return;
+    }
     if (before.price === undefined || price === undefined || !Number.isFinite(price) || !Number.isFinite(before.price) || price === before.price) return;
-    if (reducedMotion()) return;
     const node = element.current;
-    if (!node) return;
-    for (const animation of node.getAnimations()) animation.cancel();
-    const theme = readTickTheme();
-    if (theme.duration <= 0) return;
-    const fromColor = price > before.price ? theme.up : theme.down;
-    const toColor = theme[tone];
-    if (!fromColor || !toColor) return;
-    node.animate([{ color: fromColor }, { color: toColor }], { duration: theme.duration, easing: "ease-out" });
-  }, [code, price, tone]);
+    const now = performance.now();
+    if (!node || !shouldReplay(lastFlashAt.current, now)) return;
+    lastFlashAt.current = now;
+    turn.current ^= 1;
+    node.dataset.flash = price > before.price ? "up" : "down";
+    node.dataset.flashTurn = String(turn.current);
+  }, [code, price]);
   return element;
 }
 
@@ -132,8 +89,7 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
   const isExpected = quote?.source === "expected";
   const rowDirection = quote ? direction(quote.change) : "flat";
   const directionOnPrice = !limited && !columns.includes("changeRate") && !columns.includes("change");
-  const priceTone: PriceToneKey = directionOnPrice ? rowDirection : limited ? "muted" : "price";
-  const priceTick = useTickColor(code, quote?.price, priceTone);
+  const priceTick = useTickFlash(code, quote?.price);
 
   return (
     <>
@@ -141,8 +97,8 @@ export function QuoteCells({ code, columns, ids }: QuoteCellsProps) {
         const value = cellText(column, quote, micro, isIndex);
         if (column === "price")
           return (
-            <span key={column} data-cell={column} className="flex min-w-0 flex-col items-end justify-center text-row font-[500] leading-none">
-              <span ref={priceTick} className={`whitespace-nowrap text-right ${directionOnPrice ? DIRECTION_TEXT[rowDirection] : limited ? "text-text-2" : "text-text-price"}`}>
+            <span key={column} ref={priceTick} data-cell={column} className="tick-flash flex min-w-0 flex-col items-end justify-center text-row font-[500] leading-none">
+              <span className={`whitespace-nowrap text-right ${directionOnPrice ? DIRECTION_TEXT[rowDirection] : limited ? "text-text-2" : "text-text-price"}`}>
                 <span id={ids.column(column)}>{value ?? MISSING}</span>
                 {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
               </span>

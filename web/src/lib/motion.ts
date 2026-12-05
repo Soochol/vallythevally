@@ -14,6 +14,16 @@ export function shouldReplay(lastAt: number | null, now: number): boolean {
   return lastAt === null || now - lastAt >= REPLAY_GUARD_MS;
 }
 
+export const RATE_WINDOW_MS = 1000;
+
+export function countRecent(receivedAts: Iterable<number>, now: number): number {
+  let count = 0;
+  for (const at of receivedAts) if (at > 0 && now - at < RATE_WINDOW_MS) count += 1;
+  return count;
+}
+
+export const MAX_STAGGERED_ROWS = 10;
+
 export function busyScale(eventsPerSecond: number): number {
   return eventsPerSecond > BUSY_WINDOW_PER_SECOND ? 0.5 : 1;
 }

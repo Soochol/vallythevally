@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
+import { MAX_STAGGERED_ROWS } from "../../lib/motion";
 import { MAX_WATCH_GROUPS, type Transfer, type WatchColumn, type WatchRowRef, rowKey } from "../../lib/watchlist";
 import type { WindowId } from "../../layout/kinds";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
@@ -65,6 +66,20 @@ function useIsActiveRow(activeRow: ActiveRowStore, code: SymbolCode, key: string
   return useSyncExternalStore(subscribe, () => activeRow.isActive(code, key));
 }
 
+const LIST_FILL_WINDOW_MS = 600;
+const listFilledAt = new Map<string, number>();
+
+useWatchlistStore.subscribe((state, before) => {
+  if (state.loadedRevision !== before.loadedRevision) return;
+  for (const list of state.lists) {
+    const earlier = before.lists.find((candidate) => candidate.id === list.id);
+    if (earlier && earlier.symbols.length === 0 && list.symbols.length > 0) listFilledAt.set(list.id, performance.now());
+  }
+});
+
+const isEnteringFilledList = (listId: string, index: number): boolean =>
+  index < MAX_STAGGERED_ROWS && performance.now() - (listFilledAt.get(listId) ?? Number.NEGATIVE_INFINITY) < LIST_FILL_WINDOW_MS;
+
 const SWIPE_REVEAL_WIDTH = 80;
 const SWIPE_START_PX = 8;
 const SWIPE_SNAP_PX = 40;
@@ -114,6 +129,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
   const row: WatchRowRef = { code, groupId };
   const key = rowKey(row);
   const active = useIsActiveRow(activeRow, code, key);
+  const [entering] = useState(() => isEnteringFilledList(list.id, index));
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const swipeRef = useRef<SwipeGesture | null>(null);
   const suppressClickRef = useRef(false);
@@ -283,6 +299,8 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
       data-row-index={index}
       data-active={active || undefined}
       data-swiped={swipeOpen || undefined}
+      data-enter={entering ? "" : undefined}
+      style={entering ? { ["--enter-index" as string]: index } : undefined}
       draggable={variant === "desktop"}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "copyMove";

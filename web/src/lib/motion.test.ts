@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { busyScale, FLASH, FLASH_STRENGTH_SCALE, reducesMotion, REPLAY_GUARD_MS, shouldReplay } from "./motion";
+import { busyScale, countRecent, FLASH, FLASH_STRENGTH_SCALE, reducesMotion, REPLAY_GUARD_MS, shouldReplay } from "./motion";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,6 +22,12 @@ describe("busyScale", () => {
   it("초당 8회까지는 그대로, 넘으면 절반이다", () => {
     expect(busyScale(8)).toBe(1);
     expect(busyScale(9)).toBe(0.5);
+  });
+});
+
+describe("countRecent", () => {
+  it("1초 안에 받은 것만 센다. 0(과거 자료)은 센 적이 없다", () => {
+    expect(countRecent([0, 5000, 4500, 4001, 3999, 3000], 5000)).toBe(3);
   });
 });
 

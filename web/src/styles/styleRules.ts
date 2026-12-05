@@ -248,7 +248,7 @@ export function findUi2Violations(files: readonly SourceFile[], markedFolders: r
     .flatMap(checkFile);
 }
 
-export const MOTION_STRICT_PATHS: readonly string[] = ["/src/styles/motion.css", "/src/features/premarket/premarket.css"];
+export const MOTION_STRICT_PATHS: readonly string[] = ["/src/styles/motion.css", "/src/features/premarket/premarket.css", "/src/styles/screener-live.css"];
 
 const MOTION_PROPERTIES = new Set(["animation", "animation-duration", "animation-timing-function", "transition", "transition-duration", "transition-timing-function"]);
 const RAW_DURATION = /(?<![\w.-])\d*\.?\d+m?s\b/i;
