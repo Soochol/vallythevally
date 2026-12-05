@@ -449,6 +449,9 @@ fn device_signatures_bind_the_exact_order_text() {
 fn ticket_requests_and_switches_have_fixed_signing_text() {
     assert_eq!(TicketRequest::signing_input(Audience::Gw, 5), "tikk-ticket-request-v1\ngw\n5");
     assert_eq!(SignedOrderSwitch::signing_input(true, 5), "tikk-order-switch-v1\non\n5");
+    let key = IdempotencyKey::parse("order-key-000000001").unwrap();
+    assert_eq!(SignedOrderResolution::signing_input_of(&key, None, 7), "tikk-order-resolve-v1\norder-key-000000001\nnone\n7");
+    assert_eq!(SignedOrderResolution::signing_input_of(&key, Some(&OrderNo::parse("0000123").unwrap()), 7), "tikk-order-resolve-v1\norder-key-000000001\n0000123\n7");
     let cancel = OrderCommand::Cancel {
         target: BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("50012345-01").unwrap() },
         symbol: symbol("005930"),

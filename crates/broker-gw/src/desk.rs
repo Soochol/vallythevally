@@ -283,7 +283,13 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
     let revived = crate::reconcile::revive(&call, audit).await;
     match &request.call {
         GatewayCall::Order { .. } | GatewayCall::ResolveOrder { .. } if !revived => return GatewayResponse { id, outcome: outcome(Err(error(GatewayErrorCode::BrokerUnavailable))) },
-        GatewayCall::ResolveOrder { idempotency_key, order_no } => return GatewayResponse { id, outcome: outcome(crate::reconcile::resolve_by_user(&call, audit, idempotency_key, order_no.clone()).await) },
+        GatewayCall::ResolveOrder { resolution } => {
+            let result = match crate::order::verify_resolution(ctx, resolution, now()) {
+                Ok(()) => crate::reconcile::resolve_by_user(&call, audit, &resolution.idempotency_key, resolution.order_no.clone()).await,
+                Err(rejected) => Err(rejected),
+            };
+            return GatewayResponse { id, outcome: outcome(result) };
+        }
         GatewayCall::Order { order, cash_only } => return GatewayResponse { id, outcome: outcome(crate::order::place(&call, port, audit, order, *cash_only).await) },
         GatewayCall::Accounts => return GatewayResponse { id, outcome: outcome(accounts(&call, port).await) },
         GatewayCall::Bars { symbol, venue, period, cursor } => return GatewayResponse { id, outcome: outcome(bars(&call, port, symbol, *venue, period, cursor.as_deref()).await) },

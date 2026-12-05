@@ -127,9 +127,18 @@ async fn two_candidates_wait_for_a_person_who_can_release_the_fence_while_cancel
     let cancel = OrderCommand::Cancel { target: kiwoom_target(ACCOUNT), symbol: symbol("005930"), original_order_no: OrderNo::parse("0000910").unwrap(), quantity: None };
     assert_eq!(desk.call(&ctx, device.order("order-key-000000006", cancel, desk.now())).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000912").unwrap(), duplicate: false });
 
-    let unknown_key = GatewayCall::ResolveOrder { idempotency_key: key_of("order-key-000000099"), order_no: None };
+    let unknown_key = device.resolve("order-key-000000099", None, desk.now());
     assert_eq!(desk.call(&ctx, unknown_key).await.unwrap_err().code, GatewayErrorCode::BusinessRejected);
-    let by_user = GatewayCall::ResolveOrder { idempotency_key: key_of("order-key-000000004"), order_no: Some(OrderNo::parse("0000911").unwrap()) };
+    let stranger = Device::new();
+    let foreign = stranger.resolve("order-key-000000004", Some("0000911"), desk.now());
+    assert_eq!(desk.call(&ctx, foreign).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    let GatewayCall::ResolveOrder { mut resolution } = device.resolve("order-key-000000004", Some("0000911"), desk.now()) else { unreachable!() };
+    resolution.order_no = Some(OrderNo::parse("0000910").unwrap());
+    assert_eq!(desk.call(&ctx, GatewayCall::ResolveOrder { resolution }).await.unwrap_err().code, GatewayErrorCode::BadSignature);
+    let stale = device.resolve("order-key-000000004", Some("0000911"), desk.now() - 10 * 60 * 1000);
+    assert_eq!(desk.call(&ctx, stale).await.unwrap_err().code, GatewayErrorCode::StaleSignature);
+    assert!(resolutions(&desk).is_empty(), "서명이 맞지 않는 확정은 장부와 감사에 닿지 않는다");
+    let by_user = device.resolve("order-key-000000004", Some("0000911"), desk.now());
     assert_eq!(desk.call(&ctx, by_user).await.unwrap(), GatewayReply::Done);
     assert_eq!(next_event(&mut events).await, resolved_event("order-key-000000004", Some("0000911"), OrderResolvedBy::User));
     assert_eq!(resolutions(&desk), vec![OrderAuditResult::Resolved { order_no: Some(OrderNo::parse("0000911").unwrap()), by: OrderResolvedBy::User }]);
