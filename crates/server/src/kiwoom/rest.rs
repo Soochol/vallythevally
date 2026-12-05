@@ -56,7 +56,7 @@ const PATH_GATE_WAITS: &[Duration] = &[
 const AUTH_GATE_WAIT: Duration = Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64);
 const OUTAGE_JITTER_PERCENT: i32 = 20;
 const UPSTREAM_TICK: Duration = Duration::from_secs(5);
-const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다([8050]). 공인 IP 미등록이거나 반복 발급 잠금입니다. \
+const AUTH_8050_TEXT: &str = "지정단말기 인증에 실패했습니다. 공인 IP 미등록이거나 반복 발급 잠금입니다. \
      지금 공인 IP를 증권사 포털에 등록하세요. 반복 발급 잠금이면 포털에서 해제됐는지 확인하세요. \
      조회와 토큰 발급을 모두 멈췄습니다. 고친 뒤 시스템 설정에서 다시 연결하세요. 서버를 다시 켤 필요는 없습니다";
 const LONG_PATH_GATE_WAITS: &[Duration] = &[
@@ -193,11 +193,8 @@ impl KiwoomError {
             return AUTH_8050_TEXT.to_owned();
         }
         let shown = self.shown();
-        let vendor = failure.and_then(Failure::vendor_reason).map(|reason| match reason.known_text() {
-            Some(text) => format!("{text}({})", reason.number()),
-            None => format!("거절 사유 {}", reason.number()),
-        });
-        shown.reason.upstream_message(vendor.as_deref(), shown.retry_at).unwrap_or_else(|| self.to_string())
+        let vendor = failure.and_then(Failure::vendor_reason).and_then(error::VendorReason::known_text);
+        shown.reason.upstream_message(vendor, shown.retry_at).unwrap_or_else(|| self.to_string())
     }
 
     pub fn shown(&self) -> Shown {
@@ -2799,13 +2796,13 @@ mod tests {
         for error in &errors {
             let message = error.user_message();
             assert!(!message.is_empty(), "{error:?}");
-            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html", "ka1", "au1", "HTTP", "200"] {
+            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html", "ka1", "au1", "HTTP", "200", "571489", "999999", "8050", "[", "("] {
                 assert!(!message.contains(banned), "{banned} in {message:?} ({error:?})");
             }
         }
         assert!(errors[1].user_message().ends_with(&format!("{until}에 다시 시도합니다")), "{}", errors[1].user_message());
-        assert!(errors[4].user_message().contains("571489"), "{}", errors[4].user_message());
-        assert!(errors[5].user_message().contains("8050") && errors[5].user_message().contains("공인 IP"), "{}", errors[5].user_message());
+        assert!(errors[4].user_message().contains("장이 열리지 않는 날입니다"), "{}", errors[4].user_message());
+        assert!(errors[5].user_message().contains("공인 IP"), "{}", errors[5].user_message());
     }
 
     #[test]

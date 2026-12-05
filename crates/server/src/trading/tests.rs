@@ -507,7 +507,7 @@ async fn a_business_rejection_reaches_the_browser_as_a_reason_not_a_stop() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
     assert_eq!((body["error"]["reason"].clone(), body["error"]["manualActionRequired"].clone(), body["error"]["code"].clone()), (json!("business_rejected"), json!(false), json!("kiwoom_unavailable")));
     let message = body["error"]["message"].as_str().unwrap();
-    assert!(message.contains("571489") && message.contains("장이 열리지 않는 날"), "{message}");
+    assert!(!message.contains("571489") && message.contains("장이 열리지 않는 날"), "{message}");
     assert!(!message.contains("다시 켤") && !message.contains("멈") && !message.contains("FAKE-SECRET"), "{message}");
     let (again, _) = get(&f.app, "/api/trading/orderable?code=005930&side=buy&price=71000").await;
     assert_eq!(again, StatusCode::SERVICE_UNAVAILABLE);

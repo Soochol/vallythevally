@@ -198,7 +198,7 @@ async fn the_browser_message_names_neither_the_broker_nor_its_reply_text() {
         let (_, e) = browser_error("ka10095", status, reply.clone(), "/api/quotes?symbols=005930").await;
         let message = e["message"].as_str().unwrap_or_else(|| panic!("{status} {reply}: {e}"));
         assert!(!message.is_empty(), "{status} {reply}: {e}");
-        for banned in ["MARKER", "키움", "한투", "점검", "장애", "<", "ka10095", "HTTP", &status.to_string()] {
+        for banned in ["MARKER", "키움", "한투", "점검", "장애", "<", "ka10095", "HTTP", "999999", "1511", "8104", &status.to_string()] {
             assert!(!message.contains(banned), "{status} {reply}: {banned}가 브라우저 문구에 남았습니다: {message}");
         }
     }
