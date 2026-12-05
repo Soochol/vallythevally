@@ -233,3 +233,18 @@ async fn a_late_maintenance_answer_sent_before_the_gate_closed_does_not_fail_the
     assert!(prober_result.is_ok(), "확인 요청이 정상 답을 받았으니 관문이 열린다: {prober_result:?}");
     assert!(balance(&desk, &after).await.is_ok(), "확인 요청이 성공한 시각에 관문이 열려 있다");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_second_key_measures_its_issue_failure_from_its_own_arrival() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let waiting = tenant(2, CELL);
+    desk.connect(&waiting, vec![key(Broker::Kiwoom, "other")]).await;
+    let started = desk.now();
+    desk.kiwoom.delay_next("au10001", Duration::from_secs(20));
+    desk.kiwoom.queue("au10001", (200, None, ok(serde_json::json!({ "token": "SYNTH-KIWOOM-TOKEN", "expires_dt": "20991231235959", "token_type": "bearer" }))));
+    desk.kiwoom.queue("au10001", maintenance());
+    let result = connect(&desk.cell, &desk.transports, &tenant(1, CELL), bundle(vec![key(Broker::Kiwoom, "one"), key(Broker::Kiwoom, "two")]), started).await;
+    assert!(result.is_err());
+    let blocked = balance(&desk, &waiting).await.unwrap_err();
+    assert_eq!(blocked.retry_at_ms, Some(desk.now() + 30_000), "두 번째 키의 점검 응답이 도착한 시각부터 30초");
+}
