@@ -14,6 +14,7 @@ import { tapeGridLayout } from "./tapeGridLayout";
 import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
+import { linkUserText } from "../status/linkText";
 
 interface ReplaceState {
   readonly code: SymbolCode;
@@ -318,7 +319,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
       )}
       <div ref={bodyRef} className="tm-body">
         {!connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : config.symbols.length === 0 ? (
           <EmptyState title="감시할 종목이 없습니다">
             <p className="tm-empty-desc">종목을 더하거나 관심종목 그룹으로 한 번에 채우세요.</p>

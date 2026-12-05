@@ -35,6 +35,7 @@ import {
 import { computeAllLeadingStreaks, summarizePeriod } from "./summary";
 import { type HistoryEndReason, useInvestorDays } from "./useInvestorDays";
 import "./investors.css";
+import { linkUserText } from "../status/linkText";
 
 const SCROLL_LOAD_THRESHOLD_PX = 24;
 
@@ -390,7 +391,7 @@ function InvestorsStockBody({
 
   let body: React.ReactNode;
   if (kiwoomBlocked) {
-    body = <FeedConnectGate testId="investors-connect-gate" message={link?.message} />;
+    body = <FeedConnectGate testId="investors-connect-gate" message={linkUserText(link)} />;
   } else if (data.isPending) {
     body = <Skeleton label="일별 투자자 불러오는 중" shape="row" />;
   } else if (data.isError) {

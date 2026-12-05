@@ -16,7 +16,7 @@ function rankingLayout(scenario: Scenario) {
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
-test("순위가 비어 있으면 바닥에 범위와 끝 문구 없이 출처만 남긴다", async ({ page, scenario }) => {
+test("순위가 비어 있으면 바닥에 범위와 끝 문구 없이 받은 순위가 없다는 말만 남긴다", async ({ page, scenario }) => {
   serveRankings(scenario, { rows: () => [] });
   rankingLayout(scenario);
   await page.goto("/");
@@ -24,7 +24,8 @@ test("순위가 비어 있으면 바닥에 범위와 끝 문구 없이 출처만
   await expect(window.getByText("순위가 비어 있습니다")).toBeVisible();
   const foot = window.getByTestId("ranking-foot");
   await expect(foot).not.toContainText("위까지");
-  await expect(foot).toContainText("키움");
+  await expect(foot).toContainText("받은 순위가 없습니다");
+  await expect(foot.locator(".rk-source")).toHaveAttribute("title", /키움/);
   await expect(window.getByTestId("ranking-end")).toHaveCount(0);
 });
 

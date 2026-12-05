@@ -15,6 +15,7 @@ import { useWindowVisible } from "../workspace/windowVisibility";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { resolveThemeMemberRole } from "./themeRole";
 import "./themes.css";
+import { linkUserText } from "../status/linkText";
 
 type SortKey = "rate" | "breadth" | "count";
 
@@ -138,7 +139,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
       )}
       <div className="thm-body">
         {!connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : query.isPending && query.data === undefined ? (
           <Skeleton label="테마 리더보드를 불러오는 중" rows={8} />
         ) : query.isError && query.data === undefined ? (

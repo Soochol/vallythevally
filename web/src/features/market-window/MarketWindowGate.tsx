@@ -12,6 +12,7 @@ import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { InlineSymbolInput } from "./InlineSymbolInput";
+import { linkUserText } from "../status/linkText";
 
 export function useLinkedSymbol(id: WindowId): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -123,7 +124,7 @@ export function MarketWindowGate({ id, children }: { id: WindowId; children(code
     link !== null
     && !pastReplay
     && (link.state === "noKey" || (!everConnected.current && (link.state === "disconnected" || link.state === "failed")));
-  if (blocked) return <FeedConnectGate testId="market-window-gate" message={link.message} />;
+  if (blocked) return <FeedConnectGate testId="market-window-gate" message={linkUserText(link)} />;
   return <>{children(code)}</>;
 }
 

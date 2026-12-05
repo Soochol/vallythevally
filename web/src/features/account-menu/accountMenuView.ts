@@ -6,6 +6,7 @@ import { linkDotTone } from "../system-settings/linkDot";
 import { linkStateText, systemButtonSentence } from "../system-settings/kiwoomKeys";
 import { shortcutMenu, type SystemMenuId } from "../system-settings/menus";
 import { avatarMark, type AvatarMark } from "./avatarMark";
+import { linkUserText } from "../status/linkText";
 
 export type KeyStorage = "browser_vault" | "keychain";
 export type KeyAction = "start_wizard" | "fix" | null;
@@ -56,7 +57,7 @@ function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMen
   const tone = linkDotTone(link);
   const storage: KeyStorage = publicMode ? "browser_vault" : "keychain";
   const title = link === null ? "시세 연결 확인 중" : `시세 연결 ${linkStateText(link)}`;
-  const detail = link?.state === "failed" && link.message ? link.message : systemButtonSentence(link);
+  const detail = link?.state === "failed" ? linkUserText(link) ?? systemButtonSentence(link) : systemButtonSentence(link);
   return { tone, title, detail, storage, action: keyAction(link, tone) };
 }
 

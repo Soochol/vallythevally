@@ -15,7 +15,7 @@ export const emptyStatus = (): ScreenerStatus => ({ ...readyStatus(), lastDay: n
 export const allResult = (): ScreenerResult => clone(screenerFixtures.sample.results.all.result);
 export const highResult = (): ScreenerResult => clone(screenerFixtures.sample.results.high60.result);
 export const currentResult = (): ScreenerResult => clone(screenerFixtures.sample.results.current.result);
-export const runError = (message = "자료를 수집하지 못했습니다", reason: ApiError["error"]["reason"] = "invalid_request"): ApiError => ({ error: { code: "kiwoom_unavailable", message, reason, retryAt: null, manualActionRequired: false } });
+export const runError = (message = "자료를 수집하지 못했습니다", reason: ApiError["error"]["reason"] = "invalid_request"): ApiError => ({ error: { code: reason === null || reason.startsWith("kiwoom_") ? "kiwoom_unavailable" : "screener_not_ready", message, reason, retryAt: null, manualActionRequired: false } });
 
 export const screenerSymbols: SymbolInfo[] = screenerFixtures.conditions.results.all.result.rows.map(row => ({
   code: row.symbol, name: row.name,

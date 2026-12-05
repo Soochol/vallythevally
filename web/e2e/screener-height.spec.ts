@@ -352,11 +352,11 @@ test("일봉 자료가 없으면 점이 경고색이고 업데이트가 멈추�
 test("실행이 실패해도 이전 결과 줄이 남고 다시 시도는 테두리 있는 버튼이다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  screener.failRun(runError("키움이 응답하지 않습니다"));
+  screener.failRun(runError("키움이 응답하지 않습니다", null));
   await runButton(page).click();
   await runButton(page).click();
   const alert = panel(page).getByRole("alert");
-  await expect(alert).toContainText("실행하지 못했습니다: 키움이 응답하지 않습니다");
+  await expect(alert).toContainText("실행하지 못했습니다: 잠시 뒤 다시 시도하세요");
   await expect(alert).toContainText("이전 결과를 그대로 보입니다");
   await expect(rows(page)).toHaveCount(30);
   const retry = alert.getByRole("button", { name: "다시 시도", exact: true });

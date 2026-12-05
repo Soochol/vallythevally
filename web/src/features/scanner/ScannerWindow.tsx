@@ -31,6 +31,7 @@ import {
   sortScannerEvents,
 } from "./scannerModel";
 import "./scanner.css";
+import { linkUserText } from "../status/linkText";
 
 const NOOP = () => {};
 
@@ -158,7 +159,7 @@ export function ScannerWindow({ id }: { id: WindowId }) {
       </div>
       <div className="scn-body">
         {!connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : !anyActiveKindOn ? (
           <div className="scn-state-wrap" data-testid="scanner-unavailable">
             <EmptyState

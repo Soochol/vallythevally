@@ -19,6 +19,7 @@ import { createRankingActiveRowStore, useRankingKeys } from "./rankingKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useDocumentVisible, useRankingFeed } from "./useRankingFeed";
 import "./ranking.css";
+import { linkUserText } from "../status/linkText";
 
 export const NOT_PREPARED_NOTICE = "미리 만든 조건만 볼 수 있습니다";
 export const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";
@@ -108,7 +109,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       />
       <div className="rk-body">
         {!connected ? (
-          <FeedConnectGate message={link?.message} />
+          <FeedConnectGate message={linkUserText(link)} />
         ) : !kindOn ? (
           <div className="ui-state" data-testid="ranking-unavailable">
             <p>{FEED_UNAVAILABLE_TEXT}</p>

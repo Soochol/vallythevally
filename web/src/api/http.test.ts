@@ -22,8 +22,9 @@ test("사람이 고쳐야 하는 실패는 어느 요청에서 오든 연결 상
   const message = "키움이 지정단말기 인증 실패([8050])로 거절했습니다. 지금 공인 IP를 키움 포털에 등록하세요";
   const resume = { reason: "auth_blocked", retryAt: null, manualActionRequired: true } as const;
   reply(502, { error: { code: "kiwoom_auth_failed", message, ...resume } });
-  await expect(getJson("/api/symbols/005930")).rejects.toEqual(new ApiRequestError("kiwoom_auth_failed", message, resume));
-  expect(useKiwoomStore.getState().stopped).toBe(message);
+  const shown = "등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요";
+  await expect(getJson("/api/symbols/005930")).rejects.toMatchObject({ code: "kiwoom_auth_failed", message: shown, serverMessage: message, ...resume });
+  expect(useKiwoomStore.getState().stopped).toBe(shown);
 });
 
 test("다시 보낼 수 있는 오류는 연결 상태를 멈춤으로 바꾸지 않는다", async () => {
@@ -36,7 +37,7 @@ test("키움 응답 시간 초과는 상태 줄에 안내를 남기고, 다음 �
   const message = "키움 응답이 15초 안에 오지 않았습니다(ka10095, 응답 대기 단계)";
   reply(503, { error: { code: "kiwoom_unavailable", message, reason: "kiwoom_timeout", retryAt: 1, manualActionRequired: false } });
   await expect(getJson("/api/quotes?symbols=005930")).rejects.toBeInstanceOf(ApiRequestError);
-  expect(useKiwoomStore.getState().notice).toBe(message);
+  expect(useKiwoomStore.getState().notice).toBe("응답이 늦어지고 있습니다. 잠시 뒤 다시 시도하세요");
   reply(200, []);
   await getJson("/api/quotes?symbols=005930");
   expect(useKiwoomStore.getState().notice).toBeNull();
@@ -170,4 +171,32 @@ test("점검 응답은 점검 시작 시각과 다음 확인 시각을 점검 �
   reply(503, body(sentAt / 1000 + 100));
   await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
   expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, reportedAt: sentAt / 1000 + 40, retryAt: sentAt / 1000 + 100, saved: false, dismissed: false });
+});
+
+const VENDOR_TEXT = "키움 한투 점검 장애 ka10095 [8050] return_msg=RC4003";
+const SHOWN_FORBIDDEN = /키움|한투|ka\d{5}|\[\d+\]|RC\d+|점검|장애|return_msg/;
+
+test("증권사에서 온 실패는 어느 사유·코드로 와도 화면에 쓰는 message에 서버 문장과 증권사 코드가 없다", async () => {
+  const reasons = ["kiwoom_unreachable", "kiwoom_timeout", "kiwoom_error", "token_invalid", "auth_blocked", "auth_indeterminate", "issue_interval", "token_file", "business_rejected", "upstream_maintenance", "unknown_failure", null] as const;
+  for (const code of ["kiwoom_unavailable", "kiwoom_auth_failed"] as const) {
+    for (const reason of reasons) {
+      for (const manualActionRequired of [false, true]) {
+        reply(503, { error: { code, message: VENDOR_TEXT, reason, retryAt: null, manualActionRequired } });
+        const error = (await getJson("/api/quotes?symbols=005930").catch((x: unknown) => x)) as ApiRequestError;
+        expect(error.message, `${code}/${reason}/${manualActionRequired}`).not.toMatch(SHOWN_FORBIDDEN);
+        expect(error.serverMessage).toBe(VENDOR_TEXT);
+      }
+    }
+  }
+  expect(useKiwoomStore.getState().stopped ?? "").not.toMatch(SHOWN_FORBIDDEN);
+});
+
+test("증권사와 무관한 실패의 서버 문장은 그대로 둔다", async () => {
+  reply(400, { error: { code: "bad_request", message: "계좌번호 끝자리가 맞지 않습니다", reason: null, retryAt: null, manualActionRequired: false } });
+  await expect(getJson("/api/trading/orders")).rejects.toMatchObject({ message: "계좌번호 끝자리가 맞지 않습니다", serverMessage: null });
+});
+
+test("우리 서버가 거는 호출 한도(rate_limited)의 안내 문장은 증권사 코드로 와도 그대로 둔다", async () => {
+  reply(429, { error: { code: "kiwoom_unavailable", message: "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요", reason: "rate_limited", retryAt: 1, manualActionRequired: false } });
+  await expect(getJson("/api/backtest/run")).rejects.toMatchObject({ message: "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요", serverMessage: null });
 });

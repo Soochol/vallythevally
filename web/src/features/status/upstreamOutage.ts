@@ -91,6 +91,25 @@ export function neutralFailureDetail(error: Failure & { manualActionRequired?: b
   }
 }
 
+const VENDOR_CODES: readonly string[] = ["kiwoom_unavailable", "kiwoom_auth_failed"];
+const VENDOR_REASONS: readonly (ApiErrorReason | null)[] = [
+  "kiwoom_unreachable", "kiwoom_timeout", "kiwoom_error", "token_invalid", "auth_blocked", "auth_indeterminate",
+  "issue_interval", "token_file", "business_rejected", "upstream_maintenance", "unknown_failure",
+];
+
+export function isVendorFailure(error: Failure & { manualActionRequired: boolean }): boolean {
+  if (error.reason === "rate_limited") return false;
+  return error.manualActionRequired || VENDOR_CODES.includes(error.code) || VENDOR_REASONS.includes(error.reason);
+}
+
+export function neutralFailureMessage(error: Failure & { manualActionRequired: boolean }): string {
+  if (error.manualActionRequired) return manualActionDetail(error.reason);
+  const cause = causeText({ ...error, retryAt: null }, 0);
+  if (cause) return `${cause.title}. ${cause.detail}`;
+  if (error.reason === "business_rejected") return "요청이 받아들여지지 않았습니다. 입력을 확인하세요";
+  return neutralFailureDetail(error, 0);
+}
+
 export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   const wait = waitPhrase(error.retryAt, now);
   const tail = wait ? ` ${wait} 다시 시도하세요.` : "";
