@@ -516,6 +516,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sweep_admitted_on_a_free_slot_keeps_it_so_no_other_run_can_push_the_queue_past_the_limit() {
+        let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(1));
+        let first = service.queue_sweep("스윕").unwrap();
+        let second = service.queue_sweep("스윕").unwrap();
+        assert!(service.permits.try_acquire().is_err(), "예약한 빈 자리는 다른 실행이 가져가지 못한다");
+        assert_eq!(service.waiting_count(), 1);
+        assert!(service.queue_sweep("스윕").is_err(), "세 번째 스윕은 대기열이 가득 차 거절된다");
+        drop((first, second));
+        assert_eq!(service.waiting_count(), 0);
+        assert!(service.permits.try_acquire().is_ok(), "쓰지 않고 버린 예약은 자리를 돌려준다");
+    }
+
+    #[tokio::test]
+    async fn a_sweep_admitted_on_a_free_slot_runs_on_that_slot_and_gives_it_back() {
+        let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(1));
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 260);
+        let (_dir, store) = market(6, &days);
+        let edition = Arc::new(Edition::load(&store).unwrap());
+        let program = script::compile(SOURCE).unwrap();
+        let (_, _, all) = cells(&program, 0, Some(1)).unwrap();
+        let queued = service.queue_sweep("스윕").unwrap();
+        let (send, mut receive) = tokio::sync::mpsc::channel(64);
+        drive_queued(service.clone(), edition, SweepJob { program, cells: all, segment: SweepSegment::All }, Some(queued), Arc::new(AtomicBool::new(false)), SWEEP_TIME_LIMIT, send).await;
+        let mut finished = false;
+        while let Some(event) = receive.recv().await {
+            finished |= matches!(event, SweepEvent::Done { .. });
+        }
+        assert!(finished);
+        assert_eq!(service.waiting_count(), 0);
+        assert!(service.permits.try_acquire().is_ok());
+    }
+
+    #[tokio::test]
     async fn sweeps_started_together_never_queue_past_the_limit() {
         let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(2));
         let held = service.occupy().await;
