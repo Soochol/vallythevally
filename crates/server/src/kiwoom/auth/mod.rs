@@ -34,6 +34,14 @@ impl Halt {
     pub fn is_8050(&self) -> bool {
         matches!(self, Halt::Rejected(f) if f.detail() == Some(CodeKey::Rest(8050)))
     }
+
+    pub fn is_token_rejected(&self) -> bool {
+        matches!(self, Halt::Rejected(f) if f.category() == Category::TokenInvalid || matches!(f.detail(), Some(CodeKey::Rest(8005) | CodeKey::WsControl(8005))))
+    }
+
+    pub fn needs_acknowledgement(&self) -> bool {
+        self.is_8050() || self.is_token_rejected()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -473,6 +481,16 @@ impl KiwoomAuth {
         });
     }
 
+    pub fn release_acknowledged(&self) {
+        self.inner.halted.send_if_modified(|halt| {
+            let release = halt.as_ref().is_some_and(Halt::needs_acknowledgement);
+            if release {
+                *halt = None;
+            }
+            release
+        });
+    }
+
     pub fn recheck_token_file(&self) -> Result<(), FileError> {
         self.inner.recheck_token_file_blocking()
     }
@@ -536,7 +554,7 @@ impl KiwoomAuth {
     }
 
     pub fn halt_in_memory(&self, failure: Failure, now: KstTime) -> Option<PendingAuthBlock> {
-        let pending = if failure.category() == Category::AuthBlocked {
+        let pending = if matches!(failure.category(), Category::AuthBlocked | Category::TokenInvalid) {
             match failure.detail() {
                 Some(detail) => {
                     let mut st = self.lock();

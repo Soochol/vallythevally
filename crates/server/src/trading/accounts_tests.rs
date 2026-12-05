@@ -55,8 +55,8 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
     let dir = tempfile::tempdir().unwrap();
     let lock = InstanceLock::acquire(&dir.path().join("state").join("server.lock")).unwrap();
     let key_file = KeyFile::new(dir.path().join("keys").join("kiwoom-key.json"), &lock);
-    let stored = listed.iter().map(|&i| StoredKey { id: KeyId::parse(KEYS[i].0).unwrap(), alias: KEYS[i].1.into(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(KEYS[i].2.into()), app_secret: Secret::new("FAKE-SECRET-order".into()) }, account: Default::default() }).collect();
-    key_file.save(&KeyList { keys: stored, market: KeyId::parse(KEYS[listed[0]].0) }).unwrap();
+    let stored = listed.iter().map(|&i| StoredKey { id: KeyId::parse(KEYS[i].0).unwrap(), alias: KEYS[i].1.into(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(KEYS[i].2.into()), app_secret: Secret::new("FAKE-SECRET-order".into()) }, account: Default::default(), disabled: false }).collect();
+    key_file.save(&KeyList { keys: stored, disabled_env: Vec::new() }).unwrap();
     if let Some(text) = switch_file {
         let path = dir.path().join("keys").join(super::ORDER_SWITCH_FILE_NAME);
         std::fs::write(&path, text).unwrap();
@@ -97,7 +97,7 @@ async fn keyed_with_switch_file(listed: &[usize], switch_file: Option<String>) -
     let market = &startup.keys[0].credentials;
     let rest = KiwoomRest::build(Arc::new(fake.clone()), KiwoomAuth::new(market.app_key.clone(), market.app_secret.clone(), None), clock.clone(), Duration::ZERO, KiwoomEnvironment::Real);
     let factory = LaneFactory { transport: Arc::new(fake.clone()), clock: clock.clone(), environment: KiwoomEnvironment::Real, spacing: Some(Duration::ZERO), ws_url: None, bases };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let settings = SystemSettings {
         environment: KiwoomEnvironment::Real,
         bind: "127.0.0.1:0".into(),
@@ -328,15 +328,19 @@ async fn trading_realtime_follows_each_key_when_the_market_key_changes() {
     assert_eq!(f.enable(0, "01").await.0, StatusCode::OK);
     assert_eq!(f.enable(1, "02").await.0, StatusCode::OK);
     let (reference_a, reference_b) = (f.account_ref(0).await, f.account_ref(1).await);
-    f.state.keys.designate_market(&KeyId::parse(KEYS[1].0).unwrap()).unwrap();
+    let first = KeyId::parse(KEYS[0].0).unwrap();
+    f.state.keys.set_disabled(&first, true).unwrap();
 
     let lane = |index: usize| f.state.keys.view_of(&KeyId::parse(KEYS[index].0).unwrap()).unwrap().lane;
     let mut changes = f.state.accounts.subscribe_changes();
     assert_eq!(heard_after_swap(&mut changes, &lane(1), OTHER_ACCOUNT).await, reference_b);
+    let (_, status) = get(&f.app, "/api/system/orders").await;
+    assert_eq!(status["accountRef"], json!(reference_b), "첫 키를 쓰지 않으면 계좌 참조가 없을 때 새 시세 키의 계좌다");
+
+    f.state.keys.set_disabled(&first, false).unwrap();
+    assert_eq!(heard_after_swap(&mut changes, &lane(1), OTHER_ACCOUNT).await, reference_b);
     assert_eq!(heard_after_swap(&mut changes, &lane(0), ACCOUNT).await, reference_a);
     assert!(lane(0).account.wanted() && lane(1).account.wanted());
-    let (_, status) = get(&f.app, "/api/system/orders").await;
-    assert_eq!(status["accountRef"], json!(reference_b), "계좌 참조가 없으면 새 시세 키의 계좌다");
 }
 
 #[tokio::test]

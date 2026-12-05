@@ -83,8 +83,8 @@ impl Client {
         self.send(reqwest::Method::POST, "/api/system/kiwoom/keys", Some(json!({"alias": alias, "appKey": key, "appSecret": secret}))).await
     }
 
-    async fn designate(&self, id: &str) -> (u16, Value) {
-        self.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": id}))).await
+    async fn set_disabled(&self, id: &str, disabled: bool) -> (u16, Value) {
+        self.send(reqwest::Method::PUT, &format!("/api/system/kiwoom/keys/{id}/disabled"), Some(json!({"disabled": disabled}))).await
     }
 
     async fn keys(&self) -> Vec<Value> {
@@ -128,7 +128,6 @@ fn mode(path: &Path) -> u32 {
 
 #[derive(Clone, Debug)]
 struct Frame {
-    connection: usize,
     token: String,
     body: Value,
 }
@@ -145,7 +144,7 @@ impl Peer {
         let seen: Arc<Mutex<Vec<Frame>>> = Arc::default();
         let record = seen.clone();
         tokio::spawn(async move {
-            for connection in 0.. {
+            loop {
                 let (tcp, _) = listener.accept().await.unwrap();
                 let record = record.clone();
                 tokio::spawn(async move {
@@ -161,7 +160,7 @@ impl Peer {
                             let _ = socket.send(Message::Text(text)).await;
                             continue;
                         }
-                        record.lock().unwrap().push(Frame { connection, token: token.clone(), body });
+                        record.lock().unwrap().push(Frame { token: token.clone(), body });
                         let ack = json!({"trnm": trnm, "return_code": 0, "return_msg": ""});
                         if socket.send(Message::Text(ack.to_string().into())).await.is_err() {
                             return;
@@ -216,22 +215,24 @@ async fn two_keys_each_get_their_own_token_and_only_the_market_key_session_gets_
     until("시세 키 세션의 REG", || async { (!peer.registered_tokens().is_empty()).then_some(()) }).await;
     assert!(peer.registered_tokens().iter().all(|token| *token == first_token), "시세 구독은 시세 키 세션에만 간다: {:?}", peer.registered_tokens());
 
-    let (status, list) = client.designate("k2").await;
+    let (status, list) = client.set_disabled("k1", true).await;
     assert_eq!(status, 200, "{list}");
-    assert_eq!(client.key("k2").await["market"], true);
+    assert_eq!(client.key("k2").await["market"], true, "첫 키를 쓰지 않으면 다음 키가 시세 키가 된다");
     assert_eq!(client.key("k1").await["market"], false);
     until("새 시세 키 세션의 REG", || async { peer.registered_tokens().contains(&second_token).then_some(()) }).await;
+    client.until_key_state("k2", "connected").await;
+    let (status, list) = client.set_disabled("k1", false).await;
+    assert_eq!(status, 200, "{list}");
+    assert_eq!(client.key("k1").await["market"], true, "다시 쓰면 첫 키가 시세 키로 돌아온다");
     client.until_key_state("k1", "connected").await;
     client.until_key_state("k2", "connected").await;
-    let old_key_session = until("옛 시세 키의 새 세션", || async { peer.frames("LOGIN").into_iter().filter(|frame| frame.token == first_token).map(|frame| frame.connection).max().filter(|connection| *connection > 1) }).await;
-    assert!(peer.frames("REG").iter().all(|frame| frame.connection != old_key_session), "옛 시세 키의 세션에는 시세 구독이 없다");
     let issued_after = fake.calls().into_iter().filter(|call| call.api_id == "au10001").count();
-    assert_eq!(issued_after, 2, "시세 키를 바꿔도 토큰을 다시 받지 않는다");
+    assert_eq!(issued_after, 2, "쓰지 않기를 껐다 켜도 토큰을 다시 받지 않는다");
     server.stop().await;
 }
 
 #[tokio::test]
-async fn a_key_blocked_by_8050_leaves_the_others_connected_and_stays_blocked_after_a_restart() {
+async fn a_key_blocked_by_8050_halts_every_key_on_this_pc_and_stays_halted_after_a_restart() {
     let fake = ScriptedTransport::new();
     let env = Env::new();
     let server = env.spawn(&fake, &[OFF]);
@@ -242,16 +243,19 @@ async fn a_key_blocked_by_8050_leaves_the_others_connected_and_stays_blocked_aft
     assert_eq!(client.add("막힌 키", SECOND_KEY, SECOND_SECRET).await.0, 200);
     let blocked = client.until_key_state("k2", "failed").await;
     assert_eq!(blocked["link"]["problem"], "authBlocked8050", "{blocked}");
-    assert_eq!(client.key("k1").await["link"]["state"], "connected", "한 키의 8050이 다른 키를 멈추지 않는다");
+    let halted = client.until_key_state("k1", "failed").await;
+    assert_eq!(halted["link"]["problem"], "authBlocked8050", "8050은 이 PC의 모든 키움 키를 멈춘다: {halted}");
+    assert!(client.get("/api/system/kiwoom/keys").await.1["ipHalt"].is_number());
     server.stop().await;
 
     let restarted_fake = ScriptedTransport::new();
     let restarted = env.spawn(&restarted_fake, &[START]);
     let client = Client::of(&restarted).await;
-    client.until_key_state("k1", "connected").await;
-    let blocked = client.until_key_state("k2", "failed").await;
-    assert_eq!(blocked["link"]["problem"], "authBlocked8050", "{blocked}");
-    assert!(restarted_fake.api_ids().iter().all(|id| id != "au10001"), "막힌 키는 다시 켜도 발급을 보내지 않고, 받아 둔 토큰이 있는 키도 새로 받지 않는다: {:?}", restarted_fake.api_ids());
+    for id in ["k1", "k2"] {
+        let halted = client.until_key_state(id, "failed").await;
+        assert_eq!(halted["link"]["problem"], "authBlocked8050", "{halted}");
+    }
+    assert!(restarted_fake.api_ids().iter().all(|id| id != "au10001"), "멈춘 PC에서는 다시 켜도 발급을 보내지 않는다: {:?}", restarted_fake.api_ids());
     restarted.stop().await;
 }
 
@@ -366,7 +370,7 @@ async fn the_environment_key_leads_the_list_is_read_only_and_other_keys_can_stil
     assert_eq!(client.put_market_credentials(SECOND_KEY, SECOND_SECRET).await.0, 409, "시세 키가 환경 키면 화면에서 바꿀 수 없다");
     assert_eq!(client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/env/alias", Some(json!({"alias": "바꿈"}))).await.0, 409);
     assert_eq!(client.send(reqwest::Method::DELETE, "/api/system/kiwoom/keys/env", None).await.0, 409);
-    assert_eq!(client.designate("k1").await.0, 200);
+    assert_eq!(client.set_disabled("env", true).await.0, 200);
     assert_eq!(client.put_market_credentials(SECOND_KEY, SECOND_SECRET).await.0, 200, "시세 키가 파일 키면 단일 키 경로가 그 키를 바꾼다");
     assert_eq!(client.key("k1").await["appKeyTail"].as_str(), Some(&SECOND_KEY[SECOND_KEY.len() - 4..]));
     assert_eq!(client.key("env").await["market"], false);
@@ -419,8 +423,10 @@ async fn adding_an_environment_key_later_keeps_the_blocked_file_key_blocked() {
     let client = Client::of(&restarted).await;
     let blocked = client.until_key_state("k1", "failed").await;
     assert_eq!(blocked["link"]["problem"], "authBlocked8050", "{blocked}");
-    client.until_key_state("env", "connected").await;
+    let halted = client.until_key_state("env", "failed").await;
+    assert_eq!(halted["link"]["problem"], "authBlocked8050", "8050은 이 PC의 모든 키를 멈춘다: {halted}");
     assert_eq!(issued_for(&restarted_fake, FIRST_KEY), 0, "환경 키가 생겨도 막힌 키는 발급을 보내지 않는다");
+    assert_eq!(issued_for(&restarted_fake, ENV_KEY), 0, "멈춘 PC에서는 환경 키도 발급을 보내지 않는다");
     restarted.stop().await;
 }
 
@@ -454,7 +460,7 @@ async fn a_token_request_in_flight_when_the_market_key_changes_is_not_credited_t
     fake.script("au10001", vec![ScriptedReply { status: 200, body: json!({"return_code": 3, "return_msg": EIGHT_FIFTY}), delay: Duration::from_millis(150) }]);
     assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
     until("둘째 키의 발급 요청", || async { (issued_for(&fake, SECOND_KEY) == 1).then_some(()) }).await;
-    assert_eq!(client.designate("k2").await.0, 200);
+    assert_eq!(client.set_disabled("k1", true).await.0, 200);
     tokio::time::sleep(Duration::from_millis(250)).await;
     let first = client.key("k1").await;
     assert_ne!(first["link"]["problem"], "authBlocked8050", "k1은 그 요청을 보내지 않았다: {first}");
@@ -473,7 +479,7 @@ async fn a_token_received_while_the_market_key_changes_is_not_saved_in_the_other
     fake.delay("au10001", Duration::from_millis(150));
     assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
     until("둘째 키의 발급 요청", || async { (issued_for(&fake, SECOND_KEY) == 1).then_some(()) }).await;
-    assert_eq!(client.designate("k2").await.0, 200);
+    assert_eq!(client.set_disabled("k1", true).await.0, 200);
     tokio::time::sleep(Duration::from_millis(250)).await;
     let first_file = std::fs::read_to_string(env.lock.parent().unwrap().join("token.json")).unwrap();
     assert!(!first_file.contains(&token_for(SECOND_KEY)), "k1의 토큰 파일에 k2의 토큰이 들어갔다");
@@ -502,7 +508,7 @@ async fn replacing_the_credentials_of_a_blocked_key_keeps_it_blocked_after_a_res
     let restarted_fake = ScriptedTransport::new();
     let restarted = env.spawn(&restarted_fake, &[START]);
     let client = Client::of(&restarted).await;
-    client.until_key_state("k1", "connected").await;
+    assert_eq!(client.until_key_state("k1", "failed").await["link"]["problem"], "authBlocked8050", "한 키의 8050은 이 PC의 모든 키를 멈춘다");
     let blocked = client.until_key_state("k2", "failed").await;
     assert_eq!(blocked["link"]["problem"], "authBlocked8050", "{blocked}");
     assert_eq!(issued_for(&restarted_fake, THIRD_KEY), 0);
@@ -606,8 +612,10 @@ async fn a_new_key_does_not_inherit_the_8050_block_of_a_deleted_key() {
     let blocked = client.until_key_state("k1", "failed").await;
     assert_eq!(blocked["link"]["problem"], "authBlocked8050", "{blocked}");
     assert_eq!(client.add("둘째", SECOND_KEY, SECOND_SECRET).await.0, 200);
-    client.until_key_state("k2", "connected").await;
+    assert_eq!(client.until_key_state("k2", "failed").await["link"]["problem"], "authBlocked8050", "이 PC의 8050은 새 키도 멈춘다");
+    assert_eq!(issued_for(&fake, SECOND_KEY), 0);
     assert_eq!(client.remove("k1").await, 200);
+    client.until_key_state("k2", "connected").await;
     assert_eq!(client.add("셋째", THIRD_KEY, THIRD_SECRET).await.0, 200);
     let third = client.until_key_state("k3", "connected").await;
     assert_ne!(third["link"]["problem"], "authBlocked8050", "{third}");

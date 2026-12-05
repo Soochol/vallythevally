@@ -710,6 +710,7 @@ async fn kis_live_best_limit_order_and_fill_settlement() {
         broker: Broker::Kiwoom,
         credentials: KiwoomCredentials { app_key: Secret::new("FAKE-KIWOOM-APP".into()), app_secret: Secret::new("FAKE-KIWOOM-SEC".into()) },
         account: KisAccountSettings::default(),
+        disabled: false,
     };
     let kis_key = StoredKey {
         id: KeyId::parse("k2").unwrap(),
@@ -717,8 +718,9 @@ async fn kis_live_best_limit_order_and_fill_settlement() {
         broker: Broker::Kis,
         credentials: KiwoomCredentials { app_key: Secret::new("FAKE-KIS-APP".into()), app_secret: Secret::new("FAKE-KIS-SEC".into()) },
         account: KisAccountSettings::read(Some("50012356-01"), None).unwrap(),
+        disabled: false,
     };
-    key_file.save(&KeyList { keys: vec![kiwoom_key, kis_key], market: KeyId::parse("k1") }).unwrap();
+    key_file.save(&KeyList { keys: vec![kiwoom_key, kis_key], disabled_env: Vec::new() }).unwrap();
     let bases = FileBases {
         token: dir.path().join("state").join("token.json"),
         registered_ip: dir.path().join("keys").join("ip.json"),
@@ -751,7 +753,7 @@ async fn kis_live_best_limit_order_and_fill_settlement() {
         token_base: dir.path().join("state").join("kis-token.json"),
         feed: None,
     };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let system = SystemStartup::new(key_setup, startup.file_problem, minimal_system_settings()).with_kis(kis_factory);
 
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
