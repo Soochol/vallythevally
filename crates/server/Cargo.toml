@@ -22,6 +22,7 @@ path = "src/bin/dart-smoke.rs"
 [dependencies]
 backtest = { path = "../backtest" }
 broker-core = { path = "../broker-core" }
+kiwoom-core = { path = "../kiwoom-core" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 hoga-format = { path = "../hoga-format" }

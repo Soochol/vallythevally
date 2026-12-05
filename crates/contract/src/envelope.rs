@@ -261,6 +261,10 @@ impl BrokerKeyFingerprint {
         out.copy_from_slice(digest(&SHA256, &input).as_ref());
         BrokerKeyFingerprint(out)
     }
+
+    pub fn owner_hex(&self) -> String {
+        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -406,4 +410,20 @@ pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>
 #[ts(export, export_to = "contract/")]
 pub struct TokenReturn {
     pub tokens: Vec<BrokerToken>,
+}
+
+#[cfg(test)]
+mod owner_hex_tests {
+    use super::*;
+
+    #[test]
+    fn the_owner_hex_is_the_thirty_two_fingerprint_bytes_in_lowercase_hex() {
+        let mut bytes = [0u8; 32];
+        bytes[0] = 0x0a;
+        bytes[1] = 0xff;
+        bytes[31] = 0xb7;
+        let hex = BrokerKeyFingerprint::from_bytes(bytes).owner_hex();
+        assert_eq!(hex.len(), 64);
+        assert!(hex.starts_with("0aff") && hex.ends_with("b7") && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    }
 }

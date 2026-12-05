@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, BrokerRefusal, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice, OrderSide};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderPrice, OrderSide};
 use contract::secret::SecretText;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use server::config::Secret;
 use server::kiwoom::api::{ApiId, Endpoint};
-use server::kiwoom::error::{Category as KiwoomCategory, CodeKey, judge};
+use kiwoom_core::classify::{is_maintenance_reply, kiwoom_code, kiwoom_refusal};
+use server::kiwoom::error::{Category as KiwoomCategory, judge};
 use server::kiwoom::rest::ContKey;
 use server::kiwoom::transport::HttpRequest as KiwoomRequest;
 use server::kiwoom::wire::{AccountKind, KiwoomBar, RealItem, TokenResponse, WsControl, WsFrame, account_reg_message, login_message, parse_ws_frame};
@@ -32,38 +33,6 @@ const KIWOOM_BEST_LIMIT: &str = "6";
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KiwoomAdapter;
-
-pub fn kiwoom_code(category: KiwoomCategory) -> GatewayErrorCode {
-    match category {
-        KiwoomCategory::RateLimit => GatewayErrorCode::RateLimited,
-        KiwoomCategory::TokenInvalid => GatewayErrorCode::TokenInvalid,
-        KiwoomCategory::AuthBlocked => GatewayErrorCode::AuthBlocked,
-        KiwoomCategory::AuthIndeterminate => GatewayErrorCode::AuthUncertain,
-        KiwoomCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
-        KiwoomCategory::Unsupported => GatewayErrorCode::Unsupported,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => GatewayErrorCode::BrokerUnavailable,
-        _ => GatewayErrorCode::Unknown,
-    }
-}
-
-pub fn kiwoom_refusal(failure: &server::kiwoom::error::Failure) -> Option<BrokerRefusal> {
-    match failure.category() {
-        KiwoomCategory::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => Some(BrokerRefusal::IpNotRegistered),
-        KiwoomCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => Some(BrokerRefusal::BrokerDown),
-        _ if failure.http_status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
-        _ => None,
-    }
-}
-
-fn is_maintenance_reply(failure: &server::kiwoom::error::Failure, status: u16, body: &str) -> bool {
-    let body = body.trim_start();
-    match failure.category() {
-        KiwoomCategory::UpstreamDown => true,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown => failure.detail().is_none() && (matches!(status, 502..=504) || body.is_empty() || body.starts_with('<')),
-        _ => false,
-    }
-}
 
 impl Transports {
     pub(crate) async fn issue_kiwoom(&self, key: &BrokerKey) -> Result<IssuedToken, BrokerFailure> {

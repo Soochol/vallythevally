@@ -20,7 +20,7 @@ use crate::proof::KeyDigest;
 use crate::watch::AccountSocket;
 
 pub use kis::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH, kis_code, kis_refusal};
-pub use kiwoom::{kiwoom_code, kiwoom_refusal};
+pub use kiwoom_core::classify::{kiwoom_code, kiwoom_refusal};
 
 #[derive(Debug)]
 pub(crate) enum Session {

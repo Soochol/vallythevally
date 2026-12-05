@@ -1,3 +1,4 @@
+pub mod account;
 pub mod capability;
 pub mod health;
 pub mod judge;

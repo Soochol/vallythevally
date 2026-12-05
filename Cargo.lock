@@ -585,6 +585,7 @@ name = "broker-core"
 version = "0.1.0"
 dependencies = [
  "contract",
+ "domain",
  "serde",
 ]
 
@@ -601,6 +602,7 @@ dependencies = [
  "domain",
  "futures-util",
  "hpke",
+ "kiwoom-core",
  "reqwest",
  "ring",
  "serde",
@@ -2086,6 +2088,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kiwoom-core"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3275,6 +3288,7 @@ dependencies = [
  "hoga-format",
  "http-body-util",
  "indicators",
+ "kiwoom-core",
  "openssl",
  "pattern",
  "reqwest",

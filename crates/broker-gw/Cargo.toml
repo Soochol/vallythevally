@@ -10,6 +10,7 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 broker-core = { path = "../broker-core" }
 contract = { path = "../contract" }
+kiwoom-core = { path = "../kiwoom-core" }
 domain = { path = "../domain" }
 futures-util = "0.3"
 hpke = { version = "0.15.2", default-features = false, features = ["alloc", "getrandom", "aes", "nistp"] }
