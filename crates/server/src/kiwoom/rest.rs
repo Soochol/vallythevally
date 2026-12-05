@@ -2784,7 +2784,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_maintenance_page_on_the_connecting_issue_is_an_outage_by_itself_but_a_daily_reissue_is_not() {
-        let fake = fake_with(Duration::ZERO, |sent| if sent.api_id == Endpoint::ISSUE { maintenance_page() } else { list_ok() });
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |sent| if sent.api_id == ApiId::Au10001 { maintenance_page() } else { list_ok() }));
         let connecting = rest(&fake);
         connecting.set_access(Access::Connecting);
         connecting.issue_token().await.unwrap_err();
