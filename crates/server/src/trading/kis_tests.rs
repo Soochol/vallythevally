@@ -1062,3 +1062,19 @@ async fn kiwoom_order_falls_back_to_kis_price_band_when_kiwoom_quote_rest_is_not
     assert!(f.kis.trs().contains(&crate::kis::api::KisApiId::CurrentPrice.tr_id().to_owned()), "키움 quote_rest가 끊겼을 때 한투로 상하한가를 조회한다: {:?}", f.kis.trs());
     assert!(f.kiwoom_trading().contains(&"kt10000"));
 }
+
+#[tokio::test]
+async fn kiwoom_order_falls_back_to_kis_price_band_when_kiwoom_quote_rest_is_interrupted() {
+    let f = kis_fixture(Some(KIS_ACCOUNT), None).await;
+    let credentials = KiwoomCredentials { app_key: Secret::new("FAKE-APPKEY-kiwoom-second".into()), app_secret: Secret::new("FAKE-SECRET-kiwoom-second".into()) };
+    let second_id = f.state.keys.add("둘째 키움", credentials).unwrap();
+    f.state.keys.view_of(&second_id).unwrap().lane.rest.set_access(Access::Open);
+    assert_eq!(f.enable(second_id.as_str(), "01").await.0, StatusCode::OK);
+    let second_ref = f.reference(second_id.as_str()).await;
+
+    *f.fail_kiwoom_band.lock().unwrap() = true;
+    f.state.rest.set_access(Access::Interrupted { retry_at: None });
+    let (code, placed) = order_call(&f.app, "/api/trading/commands/place", json!({"account": second_ref, "commandId": "cmd-kiwoom-kisband-interrupted", "code": ETN_CODE, "side": "buy", "quantity": 1, "price": 71_000, "venue": "krx"})).await;
+    assert_eq!((code, placed["state"].clone()), (StatusCode::OK, json!("accepted")), "{placed}");
+    assert!(f.kis.trs().contains(&crate::kis::api::KisApiId::CurrentPrice.tr_id().to_owned()), "{:?}", f.kis.trs());
+}

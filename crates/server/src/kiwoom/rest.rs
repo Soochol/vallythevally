@@ -169,10 +169,10 @@ impl Access {
         matches!(self, Access::Closed | Access::Interrupted { .. })
     }
 
-    fn refusal(self) -> Option<KiwoomError> {
+    fn refusal(self, halted: impl FnOnce() -> Option<KiwoomError>) -> Option<KiwoomError> {
         match self {
             Access::Closed => Some(KiwoomError::NotConnected),
-            Access::Interrupted { retry_at } => Some(KiwoomError::Interrupted { retry_at }),
+            Access::Interrupted { retry_at } => Some(halted().unwrap_or(KiwoomError::Interrupted { retry_at })),
             Access::Connecting | Access::Open => None,
         }
     }
@@ -202,6 +202,18 @@ impl KiwoomError {
 
     pub fn manual_action_required(&self) -> bool {
         matches!(self, KiwoomError::Stopped(_) | KiwoomError::TokenFile(_))
+    }
+
+    pub fn link_interrupted(&self) -> bool {
+        matches!(self, KiwoomError::Interrupted { .. })
+    }
+
+    pub fn kiwoom_unusable(&self) -> bool {
+        self.shown_reason().kiwoom_unusable(self.link_interrupted())
+    }
+
+    pub fn upstream_down(&self) -> bool {
+        matches!(self, KiwoomError::Failed(f) | KiwoomError::Gated { cause: GateCause::Failure(f), .. } if f.category() == Category::UpstreamDown)
     }
 
     pub fn upstream_not_answering(&self) -> bool {
@@ -861,6 +873,9 @@ impl KiwoomRest {
     }
 
     pub fn set_access(&self, access: Access) {
+        if access == Access::Closed {
+            self.inner.lock().upstream.forget_connect_issue_down();
+        }
         self.inner.access.send_replace(access);
         self.inner.wake.notify_one();
     }
@@ -868,7 +883,7 @@ impl KiwoomRest {
     pub fn blocked(&self) -> Option<KiwoomError> {
         let auth = &self.inner.auth;
         let now = self.inner.clock.now();
-        if let Some(refusal) = self.access().refusal() {
+        if let Some(refusal) = self.inner.access_refusal() {
             return Some(refusal);
         }
         self.halted().or_else(|| {
@@ -959,7 +974,7 @@ impl KiwoomRest {
 
     /// 토큰을 새로 받는다. 서버를 켤 때와 매일 20:05에만 부른다.
     pub async fn issue_token(&self) -> Result<TokenGen, KiwoomError> {
-        if let Some(refusal) = self.access().refusal() {
+        if let Some(refusal) = self.inner.access_refusal() {
             return Err(refusal);
         }
         let (tx, rx) = oneshot::channel();
@@ -1077,6 +1092,11 @@ async fn run(inner: Arc<Inner>) {
 }
 
 impl Inner {
+    fn access_refusal(&self) -> Option<KiwoomError> {
+        let access = *self.access.borrow();
+        access.refusal(|| self.auth.halted().map(KiwoomError::from))
+    }
+
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().expect("대기열 잠금")
     }
@@ -1084,7 +1104,7 @@ impl Inner {
     fn enqueue(&self, key: DedupeKey, priority: Priority, admit: Option<Admission>, once: Option<SendOnce>) -> oneshot::Receiver<JobResult> {
         let (tx, rx) = oneshot::channel();
         let mut q = self.lock();
-        if let Some(refusal) = self.access.borrow().refusal() {
+        if let Some(refusal) = self.access_refusal() {
             let _ = tx.send(Err(refusal));
             return rx;
         }
@@ -1143,7 +1163,7 @@ impl Inner {
         let mut q = self.lock();
         let current_gen = self.auth.rebind_gen();
         q.fail_stale_issue_waiters(current_gen);
-        if let Some(err) = self.access.borrow().refusal() {
+        if let Some(err) = self.access_refusal() {
             q.fail_queued(&err);
             q.drain_all_issue_waiters(&Err(err));
             return Step::Idle;
@@ -1426,7 +1446,7 @@ impl Inner {
                 }
                 if let Some(halt) = self.auth.halted() {
                     (Err(KiwoomError::from(halt)), None)
-                } else if let Some(refusal) = self.access.borrow().refusal() {
+                } else if let Some(refusal) = self.access_refusal() {
                     (Err(refusal), None)
                 } else {
                     let started = Instant::now();
@@ -2808,6 +2828,27 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
         connected.issue_token().await.unwrap_err();
         assert_eq!(connected.health().phase, HealthPhase::Suspect, "연결된 채 하는 매일 재발급은 되풀이돼도 증인 하나다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connecting_maintenance_page_long_after_a_disconnected_one_is_a_first_answer_again() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |sent| if sent.api_id == ApiId::Au10001 { maintenance_page() } else { list_ok() }));
+        let rest = rest(&fake);
+        let mut notices = rest.upstream_notices();
+        rest.set_access(Access::Connecting);
+        rest.issue_token().await.unwrap_err();
+        rest.set_access(Access::Closed);
+        rest.set_access(Access::Connecting);
+        tokio::time::sleep(Duration::from_secs(601)).await;
+        rest.issue_token().await.unwrap_err();
+        assert_eq!(rest.health().phase, HealthPhase::Suspect, "사용자가 끊은 뒤의 연결은 새 시작이다");
+        assert!(notices.try_recv().is_err());
+
+        tokio::time::sleep(Duration::from_secs(3 * 24 * 3600)).await;
+        rest.set_access(Access::Connecting);
+        rest.issue_token().await.unwrap_err();
+        assert_eq!(rest.health().phase, HealthPhase::Suspect, "사흘 뒤 새 연결의 첫 상류 장애 답은 첫 번째다");
+        assert!(notices.try_recv().is_err());
     }
 
     #[tokio::test(start_paused = true)]

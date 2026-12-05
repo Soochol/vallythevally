@@ -68,7 +68,7 @@ enum Stop {
 }
 
 enum KiwoomBandError {
-    NotConnected,
+    Unusable(KiwoomError),
     Kiwoom(KiwoomError),
     Semantic(OrderRejectReason),
 }
@@ -76,8 +76,7 @@ enum KiwoomBandError {
 impl KiwoomBandError {
     fn into_stop(self) -> Stop {
         match self {
-            KiwoomBandError::NotConnected => OrderRejectReason::NotConnected.into(),
-            KiwoomBandError::Kiwoom(e) => e.into(),
+            KiwoomBandError::Unusable(e) | KiwoomBandError::Kiwoom(e) => e.into(),
             KiwoomBandError::Semantic(reason) => reason.into(),
         }
     }
@@ -157,7 +156,7 @@ fn settle(result: Result<Page<OrderAck>, KiwoomError>, transmitted: bool, orders
             Some(number) => Settled { state: OrderCommandState::Accepted, reason: None, order_no: Some(number.as_str().to_owned()), market_closed: false },
             None => unknown(),
         },
-        Err(KiwoomError::NotConnected) if !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff, false),
+        Err(e) if e.kiwoom_unusable() && !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff, false),
         Err(e) if !transmitted => rejected(kiwoom_reason(&e), false),
         Err(e) if e.failure().is_some_and(kiwoom_said_no) => {
             let market_closed = e.failure().is_some_and(super::service::is_kiwoom_market_closed);
@@ -615,7 +614,7 @@ impl Trading {
     async fn fetch_kiwoom_price_band_on(&self, rest: &crate::kiwoom::rest::KiwoomRest, code: StockCode) -> Result<PriceBand, KiwoomBandError> {
         let reply = match rest.call(&StockBasicInfo::new(code), None, Priority::Order, MergeScope::default()).await {
             Ok(reply) => reply,
-            Err(KiwoomError::NotConnected) => return Err(KiwoomBandError::NotConnected),
+            Err(e) if e.kiwoom_unusable() => return Err(KiwoomBandError::Unusable(e)),
             Err(e) => return Err(KiwoomBandError::Kiwoom(e)),
         };
         let StockBasicInfoResponse::Found { fundamentals, .. } = reply.body else {
@@ -634,7 +633,7 @@ impl Trading {
         if !primary.same_lane(&self.quote_rest) {
             match self.fetch_kiwoom_price_band_on(&self.quote_rest, code).await {
                 Ok(band) => return Ok(band),
-                Err(KiwoomBandError::NotConnected) => {
+                Err(KiwoomBandError::Unusable(_)) => {
                     if let Some(rest) = self.connected_kis_rest() {
                         return self.fetch_kis_price_band(&rest, code).await;
                     }
@@ -643,7 +642,7 @@ impl Trading {
                 Err(fallback_err) => return Err(fallback_err.into_stop()),
             }
         }
-        if matches!(primary_err, KiwoomBandError::NotConnected)
+        if matches!(primary_err, KiwoomBandError::Unusable(_))
             && let Some(rest) = self.connected_kis_rest()
         {
             return self.fetch_kis_price_band(&rest, code).await;

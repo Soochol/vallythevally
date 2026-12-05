@@ -106,6 +106,7 @@ fn no_broker_failure() -> crate::market_source::SourceError {
         message: "공용 읽기는 증권사를 부르지 않습니다".to_owned(),
         retry_at: None,
         manual_action_required: false,
+        link_interrupted: false,
     })
 }
 

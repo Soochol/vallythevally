@@ -31,6 +31,7 @@ pub enum Problem {
     IssueIntervalWait,
     AuthUncertain,
     Network,
+    UpstreamNotAnswering,
     TokenFileUnusable,
     PathStopped,
 }
@@ -155,7 +156,19 @@ impl<Meta: Copy + Send + 'static> LinkEngine<Meta> {
     }
 
     pub fn join_or_start(&self, meta: Meta, launch: impl FnOnce(u64) -> BoxFuture<'static, LinkState>) -> (Meta, Flight) {
-        let mut slot = self.flight.lock().expect("연결 잠금");
+        let slot = self.flight.lock().expect("연결 잠금");
+        self.join_or_start_locked(slot, meta, launch)
+    }
+
+    pub fn join_or_start_in_epoch(&self, epoch: u64, meta: Meta, launch: impl FnOnce(u64) -> BoxFuture<'static, LinkState>) -> Result<(Meta, Flight), Stale> {
+        let slot = self.flight.lock().expect("연결 잠금");
+        if *self.epoch.borrow() != epoch {
+            return Err(Stale);
+        }
+        Ok(self.join_or_start_locked(slot, meta, launch))
+    }
+
+    fn join_or_start_locked(&self, mut slot: std::sync::MutexGuard<'_, Option<(Meta, Flight)>>, meta: Meta, launch: impl FnOnce(u64) -> BoxFuture<'static, LinkState>) -> (Meta, Flight) {
         if let Some((started_meta, flight)) = slot.as_ref() {
             return (*started_meta, flight.clone());
         }

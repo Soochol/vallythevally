@@ -414,11 +414,12 @@ fn protocol_failure(api: KisApiId) -> SourceError {
         message: format!("한투 순위 응답을 읽지 못했습니다({})", api.tr_id()),
         retry_at: None,
         manual_action_required: false,
+        link_interrupted: false,
     })
 }
 
 fn source_error(error: &KisError) -> SourceError {
-    let unavailable = |reason| SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: error.to_string(), retry_at: None, manual_action_required: false };
+    let unavailable = |reason| SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: error.to_string(), retry_at: None, manual_action_required: false, link_interrupted: false };
     let failure = match error {
         KisError::Failed(failure) => unavailable(match failure.category() {
             Category::RateLimited => ApiErrorReason::RateLimited,

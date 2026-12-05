@@ -160,6 +160,7 @@ export function refusalFromLocalProblem(
     case "keyNeedsCheck":
       return "key_rejected";
     case "network":
+    case "upstreamNotAnswering":
     case "issueIntervalWait":
     case "authUncertain":
       return "broker_unavailable";

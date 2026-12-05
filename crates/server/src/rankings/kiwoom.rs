@@ -490,7 +490,7 @@ mod tests {
     use crate::market_source::SourceFailure;
 
     fn failure(reason: api::ApiErrorReason, retry_at: Option<KstTime>, manual_action_required: bool) -> SourceError {
-        SourceError::Failed(SourceFailure { code: api::ApiErrorCode::KiwoomUnavailable, reason, message: String::new(), retry_at, manual_action_required })
+        SourceError::Failed(SourceFailure { code: api::ApiErrorCode::KiwoomUnavailable, reason, message: String::new(), retry_at, manual_action_required, link_interrupted: false })
     }
 
     #[test]

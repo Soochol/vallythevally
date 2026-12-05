@@ -127,6 +127,7 @@ fn bar_error_of(error: SocketHttpError) -> BarError {
             message: api_err.error.message,
             retry_at: api_err.error.retry_at.map(|ts| KstTime::from_unix(ts.0)),
             manual_action_required: api_err.error.manual_action_required,
+            link_interrupted: false,
         }),
     }
 }
