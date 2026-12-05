@@ -14,8 +14,7 @@ export const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 
 
 export function PublicAccountMenu() {
   const status = useAccountStore((s) => s.status);
-  const nickname = useSessionProfileStore((s) => s.nickname);
-  const email = useSessionProfileStore((s) => s.email);
+  const profile = useSessionProfileStore();
   const command = useCommand();
   const [deleting, setDeleting] = useState(false);
   const [phrase, setPhrase] = useState("");
@@ -38,7 +37,7 @@ export function PublicAccountMenu() {
 
   return (
     <div className="flex flex-col gap-4">
-      <MyInfoSection provider={status.provider} profile={{ nickname, email }} />
+      <MyInfoSection provider={status.provider} profile={profile} />
       <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">로그인 시각</dt>
         <dd className="max-md:mb-2">{formatSignedInAt(status.signedInAt)}</dd>
