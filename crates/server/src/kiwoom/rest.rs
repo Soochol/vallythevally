@@ -1396,7 +1396,7 @@ impl Inner {
             Stop::Gate | Stop::Outage | Stop::AuthGate => (self.close_gate(q, failure, 0), None),
             Stop::PathGate | Stop::LongPathGate => (self.close_path_gate(q, failure, 0), None),
             Stop::IssueInterval => (self.wait_issue_interval(failure), None),
-            Stop::PathOnRepeat if q.upstream_down() => {
+            Stop::PathOnRepeat if q.upstream_down() && matches!(failure.category(), Category::TokenInvalid | Category::AuthIndeterminate) => {
                 tracing::warn!(api_id = api_id.as_str(), "{failure}. 키움 상류 장애 중이라 발급을 멈추지 않고 정상 응답 뒤에 다시 판정합니다");
                 (self.wait_issue_interval(failure), None)
             }
@@ -2461,6 +2461,26 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
         assert_eq!(category(call_k(&rest, 1, Priority::Screen).await.err()), Some(Category::Protocol));
         assert_eq!(fake.sent().len(), 2, "발급 두 번, 그 뒤로는 보내지 않는다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_broken_token_response_still_stops_issuing_on_the_second_one_during_an_outage() {
+        let issues = Arc::new(AtomicUsize::new(0));
+        let counter = issues.clone();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| match s.api_id.market().unwrap() {
+            ApiId::Au10001 if counter.fetch_add(1, Ordering::SeqCst) == 0 => maintenance_page(),
+            ApiId::Au10001 => ok(json!({"return_code": 0, "return_msg": "정상"}), None),
+            _ => list_ok(),
+        }));
+        let rest = rest(&fake);
+        call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        assert!(rest.upstream_down_since().is_some());
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        assert_eq!(category(call_k(&rest, 1, Priority::Screen).await.err()), Some(Category::Protocol));
+        assert!(rest.stopped(ApiId::Au10001).is_none());
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        assert!(matches!(call_k(&rest, 2, Priority::Screen).await, Err(KiwoomError::Stopped(f)) if f.category() == Category::Protocol));
+        assert_eq!(issues.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test(start_paused = true)]
