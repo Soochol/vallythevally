@@ -90,7 +90,7 @@ test("로컬 8050 뒤 issueIntervalWait(needsAcknowledgement=true)는 8050 확�
   useKiwoomLinkStore.setState({ kiwoom: waitAfter8050, status: waitAfter8050 });
   const { client } = renderWithProviders(<SetupWizard />);
 
-  expect(screen.getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
   expect(await screen.findByText("198.51.100.8")).toBeTruthy();
 

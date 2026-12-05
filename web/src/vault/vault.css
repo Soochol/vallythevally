@@ -151,7 +151,19 @@ button {
   font-size: 12px;
   min-height: 28px;
 }
+.vault-field[hidden] {
+  display: none;
+}
 [data-view="keys"] .vault-field-list-only {
+  display: none;
+}
+.vault-broker-note {
+  margin: 0;
+  color: #b6b3ab;
+  font-size: 13px;
+}
+.vault-broker-note:empty,
+[data-view="list"] .vault-broker-note {
   display: none;
 }
 [data-view="keys"] input {

@@ -3,6 +3,7 @@ import type { KeysAccepted } from "../api/generated/contract/KeysAccepted";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import { type GatewayKeyCertificate, verifyGatewayKey } from "./certificate";
 import { ENVELOPE_MAX_LIFETIME_SECS, envelopeAad, envelopeToBase64url, LEASE_MAX_LIFETIME_SECS, envelopeFromBase64url, encodeEnvelope, HPKE_INFO, ticketParty, type TicketParty } from "./envelope";
+import { isBroker } from "./brokerKeys";
 import { open, seal } from "./hpke";
 import type { VaultBroker, VaultFailure } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
@@ -66,7 +67,7 @@ async function currentTokens(keys: readonly StoredKey[], tokens: readonly Stored
 function isStoredToken(value: unknown): value is StoredToken {
   if (typeof value !== "object" || value === null) return false;
   const token = value as Record<string, unknown>;
-  return (token.broker === "kiwoom" || token.broker === "kis") && typeof token.keyFingerprint === "string" && typeof token.accessToken === "string" && token.accessToken.length > 0 && typeof token.proof === "string" && Number.isSafeInteger(token.expiresAt) && (token.approvalKey === undefined || typeof token.approvalKey === "string");
+  return isBroker(token.broker) && typeof token.keyFingerprint === "string" && typeof token.accessToken === "string" && token.accessToken.length > 0 && typeof token.proof === "string" && Number.isSafeInteger(token.expiresAt) && (token.approvalKey === undefined || typeof token.approvalKey === "string");
 }
 
 export async function sessionAccount(config: VaultConfig, fetcher: typeof fetch): Promise<string | null> {

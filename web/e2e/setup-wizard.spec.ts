@@ -134,7 +134,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await justLoggedIn(page);
       await page.goto("/");
       await expect(current(page)).toContainText("3. 연결 테스트");
-      await expect(wizard(page).getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeVisible();
       const retry = wizard(page).getByRole("button", { name: "다시 연결" });
       await expect(retry).toBeDisabled();
       await wizard(page).getByLabel("포털에 이 IP를 등록했습니다").check();
@@ -145,13 +145,13 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect").map((r) => r.postDataJSON())).toEqual([{ acknowledged: true }]);
 
       scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "keyNeedsCheck", message: "앱키 오류", retryAt: null });
-      await expect(wizard(page).getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeVisible();
       await wizard(page).getByRole("button", { name: "키 다시 넣기" }).click();
       await expect(current(page)).toContainText("2. 키 입력");
 
       scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "network", message: "키움 서버에 닿지 못했습니다", retryAt: null });
       await wizard(page).getByRole("button", { name: "다음" }).click();
-      await expect(wizard(page).getByRole("heading", { name: "키움이 지금 응답하지 않습니다" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 지금 응답하지 않습니다" })).toBeVisible();
       await wizard(page).getByRole("button", { name: "다시 시도" }).click();
       await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     });
