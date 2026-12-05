@@ -1,22 +1,13 @@
-import { useKiwoomLinkStore, useSourceBroker } from "../../stores/kiwoomLink";
+import { useSourceBroker } from "../../stores/kiwoomLink";
 import { BROKERS } from "../system-settings/brokers";
-import { useRealtimeStore } from "../../stores/realtime";
 import { openSystemSettings } from "../system-settings/open";
-import { type ConnectionView, connectionView } from "./connectionView";
-import { countsDownSeconds } from "./linkAction";
+import type { ConnectionView } from "./connectionView";
+import { useConnectionViewStore } from "./connectionViewStore";
 import { STATUS_BUTTON } from "./statusButton";
 import { useConnectKiwoom } from "./useConnectKiwoom";
-import { useServerTime } from "./useServerTime";
-import { useBrowserOffline, useConnectionMoments, useSecondsSince } from "../session-moments/useConnectionMoments";
 
 export function useConnectionView(): ConnectionView {
-  const connection = useRealtimeStore((s) => s.connection);
-  const link = useKiwoomLinkStore((s) => s.status);
-  const offline = useBrowserOffline();
-  const serverDownSeconds = useSecondsSince(connection.socket !== "open");
-  const now = useServerTime(countsDownSeconds(link) ? "second" : "minute");
-  const base = connectionView(connection, now, link, useSourceBroker(), { offline, serverDownSeconds });
-  return useConnectionMoments(base);
+  return useConnectionViewStore((s) => s.view);
 }
 
 const HEADLINE_END = /[:.]\s/;

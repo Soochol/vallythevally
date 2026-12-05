@@ -33,6 +33,7 @@ import { ReplaceLocalScreen } from "./features/account/ReplaceLocalScreen";
 import { useAccountStore } from "./stores/account";
 import { HotkeySheet } from "./features/hotkey-sheet/HotkeySheet";
 import { SearchDialog } from "./features/search/SearchDialog";
+import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { ShellBanner } from "./features/status/ShellBanner";
 import { StatusBar } from "./features/status/StatusBar";
 import { Toast } from "./features/toast/Toast";
@@ -140,6 +141,7 @@ function ChartScreen({ page }: { page: PageId }) {
         (page === "home" ? " invisible" : "")
       }
     >
+      <ConnectionViewHost />
       {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
       {onWorkspace && <PhoneHeader cell={cell} info={info} status={status} />}
       {onWorkspace && <PeriodChips cell={cell} />}
