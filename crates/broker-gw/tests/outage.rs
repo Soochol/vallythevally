@@ -157,3 +157,22 @@ async fn only_one_call_probes_while_the_probe_is_still_in_flight() {
     assert_eq!(other.unwrap_err().code, GatewayErrorCode::BrokerUnavailable);
     assert_eq!(desk.kiwoom.sent("ka00001").len(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_success_that_arrives_after_the_gate_closed_does_not_reopen_it() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let (slow, closer, bystander) = (tenant(1, CELL), tenant(2, CELL), tenant(3, CELL));
+    for ctx in [&slow, &closer, &bystander] {
+        desk.connect(ctx, vec![key(Broker::Kiwoom, &format!("kw{}", ctx.account().as_bytes()[0]))]).await;
+    }
+    desk.kiwoom.delay_next("ka00001", Duration::from_secs(10));
+    let (_, closed) = tokio::join!(balance(&desk, &slow), async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        desk.kiwoom.queue("ka00001", maintenance());
+        balance(&desk, &closer).await.unwrap_err()
+    });
+    let sent_before = desk.kiwoom.sent("ka00001").len();
+    let blocked = balance(&desk, &bystander).await.unwrap_err();
+    assert_eq!(blocked.retry_at_ms, closed.retry_at_ms);
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), sent_before);
+}

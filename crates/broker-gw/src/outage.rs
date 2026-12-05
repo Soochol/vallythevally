@@ -51,7 +51,10 @@ impl UpstreamGate {
         self.closed_until_ms
     }
 
-    pub(crate) fn up(&mut self) {
+    pub(crate) fn up(&mut self, now_ms: i64) {
+        if self.closed_until(now_ms).is_some() && !self.probing {
+            return;
+        }
         *self = UpstreamGate::default();
     }
 }
@@ -72,7 +75,7 @@ mod tests {
         }
         assert_eq!(waits, [30_000, 60_000, 120_000, 300_000, 300_000, 300_000]);
         assert!(gate.permit(now).is_ok());
-        gate.up();
+        gate.up(now);
         assert_eq!(gate.closed_until(now), None);
         assert_eq!(gate.down(now) - now, 30_000);
     }
@@ -107,9 +110,20 @@ mod tests {
         let newer = gate.permit(30_100).unwrap().unwrap();
         gate.abandon(old);
         assert_eq!(gate.permit(30_200), Err(60_100));
-        gate.up();
+        gate.up(30_250);
         gate.abandon(newer);
         assert_eq!(gate.permit(30_300), Ok(None));
+    }
+
+    #[test]
+    fn a_late_success_cannot_reopen_a_closed_gate_but_a_probe_success_can() {
+        let mut gate = UpstreamGate::default();
+        let closed_until = gate.down(0);
+        gate.up(1_000);
+        assert_eq!(gate.closed_until(1_000), Some(closed_until));
+        assert!(gate.permit(closed_until).unwrap().is_some());
+        gate.up(closed_until + 10);
+        assert_eq!(gate.permit(closed_until + 20), Ok(None));
     }
 
     #[test]

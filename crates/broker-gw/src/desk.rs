@@ -190,7 +190,7 @@ impl<L: LeaseTable> Call<'_, L> {
     }
 
     pub(crate) fn upstream_up(&self) {
-        self.cell.lock().expect("셀 잠금").kiwoom_up();
+        self.cell.lock().expect("셀 잠금").kiwoom_up((self.now)());
     }
 
     pub(crate) fn upstream_down(&self) -> GatewayError {
