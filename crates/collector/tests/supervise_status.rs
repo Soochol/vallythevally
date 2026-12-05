@@ -960,7 +960,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
         Alert, AlertKind, CoverageDay, CoverageState, DaemonStatus, DayBytes, DiskUsage, ErrorCode, Filesystem, KeyStatus, KeyUsage,
         ObservationDay, ObservationVerdict, QueryReport, QueryState, ReplyBody, RestProgress, Today,
     };
-    use collector::protocol::{LaneHealth, LaneLine};
+    use collector::protocol::{LaneHealth, LaneLine, SourceLine, SourcePhase};
     use collector::shared::{SharedJobsOff, SharedJobsState};
     use collector::universe::{Diff, Named, Renamed};
     use server::collector::wire::{
@@ -1054,6 +1054,7 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
                     LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_794_874_000 }, in_flight: 0 },
                 ],
+                source: Some(SourceLine { phase: SourcePhase::Outage, since: 1_794_873_900, lanes_down: 2, next_probe: Some(1_794_873_960) }),
             }),
         }),
     });

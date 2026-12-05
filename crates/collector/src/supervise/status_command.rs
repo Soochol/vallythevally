@@ -10,7 +10,7 @@ use super::api::SOCKET_FILE_NAME;
 use super::journal::kst_stamp;
 use super::query::QueryReport;
 use super::status::{DaemonStatus, ObservationVerdict};
-use crate::protocol::LaneHealth;
+use crate::protocol::{LaneHealth, SourceLine, SourcePhase};
 use super::wire::{API_VERSION, MAX_REPLY_BYTES, Reply, ReplyBody, Request, RequestKind};
 use crate::args::{ArgSpec, Arguments};
 use crate::collect::config::{Variables, default_state_folder, process_variables};
@@ -181,8 +181,19 @@ fn lane_health_label(health: LaneHealth) -> String {
     }
 }
 
+fn source_label(source: &SourceLine) -> String {
+    let mut text = format!("원천 {} (~{}부터, 응답 없는 차선 {})", source.phase.label(), kst_stamp(KstTime::from_unix(source.since)), source.lanes_down);
+    if let Some(next) = source.next_probe.filter(|_| source.phase == SourcePhase::Outage) {
+        text += &format!(" · 다음 확인 {}", kst_stamp(KstTime::from_unix(next)));
+    }
+    text
+}
+
 fn render_query_pool(pool: &QueryReport) -> String {
     let mut text = format!("\n조회 풀 · {} · 재시작 {}\n", pool.state.label(), pool.restarts);
+    if let Some(source) = &pool.source {
+        text += &format!("{}\n", source_label(source));
+    }
     let lanes: Vec<Vec<String>> = pool.lanes.iter().map(|lane| vec![lane.name.to_string(), lane_health_label(lane.health), lane.in_flight.to_string()]).collect();
     if !lanes.is_empty() {
         text += &table(&["차선", "상태", "진행 중"], &lanes);
@@ -238,6 +249,7 @@ mod tests {
                 state: QueryState::Serving,
                 restarts: 2,
                 lanes: vec![lane("collect-01", LaneHealth::Open, 3), lane("collect-02", LaneHealth::Cooling { until: 1_796_173_200 }, 0), lane("collect-03", LaneHealth::NoToken, 0)],
+                source: None,
             }),
             ..DaemonStatus::default()
         };
@@ -247,5 +259,17 @@ mod tests {
         assert!(line("collect-01").contains("열림") && line("collect-01").contains('3'), "{text}");
         assert!(line("collect-02").contains("쉼(~2026-12-02T10:00:00+09:00)"), "{text}");
         assert!(line("collect-03").contains("토큰 없음"), "{text}");
+    }
+
+    #[test]
+    fn the_table_shows_the_source_state_of_the_query_pool_with_the_next_probe_only_during_an_outage() {
+        use crate::protocol::{SourceLine, SourcePhase};
+        use crate::supervise::query::QueryState;
+        let status = |source| DaemonStatus { query_pool: Some(QueryReport { state: QueryState::Serving, restarts: 0, lanes: Vec::new(), source: Some(source) }), ..DaemonStatus::default() };
+        let outage = render("2026-12-05T10:00:00+09:00", &status(SourceLine { phase: SourcePhase::Outage, since: 1_796_173_200, lanes_down: 2, next_probe: Some(1_796_173_260) }));
+        assert!(outage.contains("원천 응답 없음") && outage.contains("응답 없는 차선 2") && outage.contains("다음 확인"), "{outage}");
+        let up = render("2026-12-05T10:00:00+09:00", &status(SourceLine { phase: SourcePhase::Up, since: 1_796_173_200, lanes_down: 0, next_probe: None }));
+        assert!(up.contains("원천 정상") && !up.contains("다음 확인"), "{up}");
+        assert!(!outage.contains("점검") && !outage.contains("장애") && !outage.contains("키움"), "{outage}");
     }
 }

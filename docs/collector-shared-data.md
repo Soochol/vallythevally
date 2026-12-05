@@ -60,7 +60,7 @@
 - `keys.<이름>.total_per_second`(선택)를 적으면 그 키의 `KiwoomRest` 합계 창을 그 값으로 켜서 모든 TR의 1초 전송 합계가 그 값을 넘지 않게 한다. 적지 않으면 TR별 창(5)만 지킨다.
 - 모르는 칸, 모르는 일 이름, `rest`가 아닌 키, 키 목록에 없는 키, 0인 주기·한도, 일이 받지 않는 선택값은 읽기 오류다.
 - 데몬은 배정표에 든 `rest` 키마다 공용 자료 자식(`collector shared --child`) 하나를 띄운다. 어느 일에도 든 적 없는 `rest` 키는 띄우지 않는다.
-- `keys`에 `"pool"`만 적으면 그 일은 조회 풀(`collector supervise --query-pool`이 띄운 `collector query --child`)에서 키움 수집 키의 차선들로 돈다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md) 2026-12-02 개정). 조각은 하나이고 `rest` 키와 섞어 적을 수 없다. 키움을 받는 일은 모두 받는다(키움을 받지 않는 일에 적으면 읽기 오류다). 순위의 연속조회는 다음 키를 준 차선에서만 잇는다. 데몬은 07:55에 그날 일을 조회 풀에 넘긴다. 그날 배정에 `"pool"` 일이 없으면 빈 배정을 넘겨 전날 일을 멈춘다. `--query-pool`이 꺼져 있으면 그 일은 돌지 않고 `stage_failed` 경보가 난다. 자료 머리말의 키 이름은 `query-pool`이다.
+- `keys`에 `"pool"`만 적으면 그 일은 조회 풀(`collector supervise --query-pool`이 띄운 `collector query --child`)에서 키움 수집 키의 차선들로 돈다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md) 2026-12-02 개정). 조각은 하나이고 `rest` 키와 섞어 적을 수 없다. 키움을 받는 일은 모두 받는다(키움을 받지 않는 일에 적으면 읽기 오류다). 순위의 연속조회는 다음 키를 준 차선에서만 잇는다. 데몬은 07:55에 그날 일을 조회 풀에 넘긴다. 그날 배정에 `"pool"` 일이 없으면 빈 배정을 넘겨 전날 일을 멈춘다. `--query-pool`이 꺼져 있으면 그 일은 돌지 않고 `stage_failed` 경보가 난다. 자료 머리말의 키 이름은 `query-pool`이다. 조회 풀이 받는 원천의 상태는 `query.sock` 응답 머리말 `x-tikk-source-health: kiwoom=<up|suspect|outage|probing|recovering>`로 알린다. 상태를 모르는 동안은 머리말이 없고, 읽는 쪽은 없음을 모름으로 본다.
 
 ```json
 {"version": 1,

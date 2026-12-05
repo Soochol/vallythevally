@@ -772,7 +772,7 @@ impl Supervisor {
                 self.keys[index].sent_generation = None;
                 self.acquire_token(index);
             }
-            Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } => {}
+            Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");
                 let stop = StopReason::ChildHalted(reason);
