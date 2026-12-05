@@ -1195,6 +1195,22 @@ mod tests {
     }
 
     #[test]
+    fn the_engine_owns_tokens_unless_switched_off() {
+        let base = [("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
+        let start = |extra: Option<&str>| {
+            let mut pairs = base.to_vec();
+            if let Some(value) = extra {
+                pairs.push(("VALLY_ENGINE_TOKEN", value));
+            }
+            Config::from_vars(vars(&pairs), vars(&REAL), lock, token, key, account)
+        };
+        assert!(start(None).unwrap().0.engine_token_host);
+        assert!(start(Some("on")).unwrap().0.engine_token_host);
+        assert!(!start(Some("off")).unwrap().0.engine_token_host);
+        assert!(start(Some("maybe")).is_err());
+    }
+
+    #[test]
     fn screener_mode_defaults_to_writer_and_accepts_copy() {
         let mode = |value: Option<&str>| {
             let mut pairs = vec![("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
