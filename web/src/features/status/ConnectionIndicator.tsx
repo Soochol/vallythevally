@@ -19,7 +19,9 @@ export function useConnectionView(): ConnectionView {
   return useConnectionMoments(base);
 }
 
-export const shortConnectionText = (view: ConnectionView): string => (view.tone === "red" ? view.text.split(":")[0]! : view.text);
+const HEADLINE_END = /[:.]\s/;
+
+export const shortConnectionText = (view: ConnectionView): string => (view.tone === "red" ? view.text.split(HEADLINE_END)[0]! : view.text);
 
 /** 연결 상태 점과 문장, 바로 연결 단추(frontend.md §2.2). */
 export function ConnectionIndicator({ view, short = false, className = "" }: { view: ConnectionView; short?: boolean; className?: string }) {
