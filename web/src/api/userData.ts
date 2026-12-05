@@ -17,6 +17,11 @@ export const WATCHLISTS_PATH = "/api/watchlists";
 
 export const fetchLayouts = (signal?: AbortSignal) => getJson<LayoutSummary[]>("/api/layouts", signal);
 export const fetchLayout = (id: string, signal?: AbortSignal) => getJson<Layout>(layoutPath(id), signal);
+export async function fetchOtherLayoutWindows(excludeLayoutId: string, signal?: AbortSignal) {
+  const layouts = await fetchLayouts(signal);
+  const others = await Promise.all(layouts.filter((layout) => layout.id !== excludeLayoutId).map((layout) => fetchLayout(layout.id, signal)));
+  return others.flatMap((layout) => layout.windows);
+}
 export const fetchUiState = (signal?: AbortSignal) => getJson<unknown>(UI_STATE_PATH, signal);
 export const fetchWatchlists = (signal?: AbortSignal) => getJson<Watchlists>(WATCHLISTS_PATH, signal);
 
