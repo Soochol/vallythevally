@@ -234,7 +234,7 @@ impl ChildProcess for FakeHandle {
     fn send(&mut self, command: &Command) {
         self.child.commands.lock().unwrap().push(command.clone());
         if let Command::Lanes { lanes } = command {
-            self.child.emit(Event::Lanes { lanes: lanes.iter().map(|lane| LaneLine { name: lane.name.clone(), health: LaneHealth::NoToken, in_flight: 0 }).collect() });
+            self.child.emit(Event::Lanes { lanes: lanes.iter().map(|lane| LaneLine { name: lane.name.clone(), health: LaneHealth::NoToken, in_flight: 0, stopped_paths: 0, path_gates: 0 }).collect() });
         }
         if *command == Command::Shutdown {
             self.recorder.note(format!("shutdown:{}", self.child.key));

@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
-use rest_pool::{Health, LaneReport};
-use server::api::Broker;
-use server::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, Lane, REST_POLICY, UpstreamFault};
+use contract::Broker;
+use rest_pool::{CoolingCause, Health, LaneReport};
+use server::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, UpstreamFault, Witness};
 
 use crate::protocol::{SourceLine, SourcePhase};
 
@@ -27,7 +27,7 @@ impl From<HealthPhase> for SourcePhase {
 
 pub struct SourceMonitor {
     health: BrokerHealth,
-    previous: Vec<Health>,
+    previous: Vec<(Health, Option<CoolingCause>)>,
     cooled_this_episode: BTreeSet<usize>,
     informed: bool,
 }
@@ -39,28 +39,37 @@ impl SourceMonitor {
 
     pub fn observe(&mut self, lanes: &[LaneReport], now: Instant) {
         for (index, report) in lanes.iter().enumerate() {
-            let lane = Lane(index as u64);
-            let before = self.previous.get(index).copied().unwrap_or(Health::NoToken);
+            let witness = Witness(index as u64);
+            let (before, before_cause) = self.previous.get(index).copied().unwrap_or((Health::NoToken, None));
             match (before, report.health) {
-                (Health::Cooling { .. }, Health::Cooling { .. }) => {}
-                (_, Health::Cooling { .. }) => {
-                    self.cooled_this_episode.insert(index);
-                    self.health.observe(HealthSignal::Failed { lane, fault: UpstreamFault::Down }, now);
-                }
+                (Health::Cooling { .. }, Health::Cooling { .. }) if before_cause == report.cooling_cause => {}
+                (_, Health::Cooling { .. }) => self.cooled(index, witness, report.cooling_cause, now),
                 (_, Health::Open) => {
                     self.informed = true;
                     if self.cooled_this_episode.contains(&index) {
-                        self.health.observe(HealthSignal::Served { lane }, now);
+                        self.health.observe(HealthSignal::Served { witness }, now);
                     }
                 }
                 _ => {}
             }
         }
-        self.previous = lanes.iter().map(|report| report.health).collect();
+        self.previous = lanes.iter().map(|report| (report.health, report.cooling_cause)).collect();
         self.health.tick(now);
         if self.health.phase() == HealthPhase::Up {
             self.cooled_this_episode.clear();
         }
+    }
+
+    fn cooled(&mut self, index: usize, witness: Witness, cause: Option<CoolingCause>, now: Instant) {
+        let fault = match cause {
+            Some(CoolingCause::UpstreamDown) => UpstreamFault::Down,
+            Some(CoolingCause::RateLimited) => UpstreamFault::Limited,
+            Some(CoolingCause::Failing) | None => UpstreamFault::Flaky,
+        };
+        if fault == UpstreamFault::Down {
+            self.cooled_this_episode.insert(index);
+        }
+        self.health.observe(HealthSignal::Failed { witness, fault }, now);
     }
 
     pub fn phase(&self) -> Option<HealthPhase> {
@@ -70,7 +79,7 @@ impl SourceMonitor {
     pub fn line(&self, now: Instant, wall_unix: i64) -> Option<SourceLine> {
         self.informed.then(|| {
             let report = self.health.report(now, wall_unix.saturating_mul(1000));
-            SourceLine { phase: report.phase.into(), since: report.since_ms.div_euclid(1000), lanes_down: report.lanes_down, next_probe: report.next_probe_ms.map(|ms| ms.div_euclid(1000)) }
+            SourceLine { phase: report.phase.into(), since: report.since_ms.div_euclid(1000), lanes_down: report.witnesses_down, next_probe: report.next_probe_ms.map(|ms| ms.div_euclid(1000)) }
         })
     }
 }
@@ -89,7 +98,12 @@ mod tests {
     }
 
     fn lane(name: &str, health: Health) -> LaneReport {
-        LaneReport { name: name.to_owned(), health, in_flight: 0 }
+        let cooling_cause = matches!(health, Health::Cooling { .. }).then_some(CoolingCause::UpstreamDown);
+        LaneReport { name: name.to_owned(), health, cooling_cause, in_flight: 0, stopped_paths: 0, path_gates: 0 }
+    }
+
+    fn lane_cooling_for(name: &str, cause: CoolingCause) -> LaneReport {
+        LaneReport { cooling_cause: Some(cause), ..lane(name, cooling()) }
     }
 
     fn cooling() -> Health {
@@ -124,6 +138,35 @@ mod tests {
         let mut monitor = open_monitor(t0);
         monitor.observe(&pool(cooling(), Health::Open), t0 + secs(1));
         assert_eq!(monitor.phase(), Some(HealthPhase::Suspect));
+        monitor.observe(&pool(cooling(), cooling()), t0 + secs(2));
+        assert_eq!(monitor.phase(), Some(HealthPhase::Outage));
+    }
+
+    #[test]
+    fn lanes_resting_for_a_rate_limit_are_never_an_outage() {
+        let t0 = Instant::now();
+        let mut monitor = open_monitor(t0);
+        let limited = [lane_cooling_for("collect-01", CoolingCause::RateLimited), lane_cooling_for("collect-02", CoolingCause::RateLimited)];
+        monitor.observe(&limited, t0 + secs(1));
+        monitor.observe(&limited, t0 + secs(600));
+        assert_eq!(monitor.phase(), Some(HealthPhase::Up));
+    }
+
+    #[test]
+    fn lanes_resting_for_other_failures_are_not_an_outage_either() {
+        let t0 = Instant::now();
+        let mut monitor = open_monitor(t0);
+        let failing = [lane_cooling_for("collect-01", CoolingCause::Failing), lane_cooling_for("collect-02", CoolingCause::Failing)];
+        monitor.observe(&failing, t0 + secs(1));
+        assert_eq!(monitor.phase(), Some(HealthPhase::Up));
+    }
+
+    #[test]
+    fn a_lane_that_turns_from_a_rate_limit_to_no_answer_counts_from_then_on() {
+        let t0 = Instant::now();
+        let mut monitor = open_monitor(t0);
+        monitor.observe(&[lane_cooling_for("collect-01", CoolingCause::RateLimited), lane_cooling_for("collect-02", CoolingCause::RateLimited)], t0 + secs(1));
+        assert_eq!(monitor.phase(), Some(HealthPhase::Up));
         monitor.observe(&pool(cooling(), cooling()), t0 + secs(2));
         assert_eq!(monitor.phase(), Some(HealthPhase::Outage));
     }

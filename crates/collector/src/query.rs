@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use domain::KstDate;
-use rest_pool::{Health, LaneSpec, PoolSettings, PooledSource, RestPool};
+use rest_pool::{CoolingCause, Health, LaneReport, LaneSpec, PoolSettings, PooledSource, RestPool};
 use server::instance::InstanceLock;
 use server::market_overview::KiwoomOverview;
 use server::shared_reads::OperatorMarket;
@@ -26,7 +26,7 @@ use crate::collect::child::{Linked, guard_parent, run_linked};
 use crate::collect::config::process_variables;
 use crate::collect::link::{Commands, Events};
 use crate::collect::start::init_logging;
-use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneHealth, LaneLine, QueryLane};
+use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneCooling, LaneHealth, LaneLine, QueryLane};
 use health::{SOURCE_HEALTH_HEADER, SourceMonitor, header_value};
 use crate::shared::{AssignedJob, JobLoop, JobName, LoopStats, Market, Slice};
 use crate::supervise::{StatusSocket, rest_base_url};
@@ -176,7 +176,13 @@ impl Serving {
         self.lanes
             .iter()
             .zip(self.pool.report())
-            .map(|(lane, report)| LaneLine { name: lane.name.clone(), health: lane_health(report.health), in_flight: u32::try_from(report.in_flight).unwrap_or(u32::MAX) })
+            .map(|(lane, report)| LaneLine {
+                name: lane.name.clone(),
+                health: lane_health(&report),
+                in_flight: count(report.in_flight),
+                stopped_paths: count(report.stopped_paths),
+                path_gates: count(report.path_gates),
+            })
             .collect()
     }
 }
@@ -187,10 +193,22 @@ impl Drop for Serving {
     }
 }
 
-fn lane_health(health: Health) -> LaneHealth {
-    match health {
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn lane_cooling(cause: Option<CoolingCause>) -> LaneCooling {
+    match cause {
+        Some(CoolingCause::RateLimited) => LaneCooling::RateLimited,
+        Some(CoolingCause::UpstreamDown) => LaneCooling::UpstreamDown,
+        Some(CoolingCause::Failing) | None => LaneCooling::Failing,
+    }
+}
+
+fn lane_health(report: &LaneReport) -> LaneHealth {
+    match report.health {
         Health::Open => LaneHealth::Open,
-        Health::Cooling { until } => LaneHealth::Cooling { until: until.unix() },
+        Health::Cooling { until } => LaneHealth::Cooling { until: until.unix(), cause: lane_cooling(report.cooling_cause) },
         Health::Probing => LaneHealth::Probing,
         Health::NoToken => LaneHealth::NoToken,
         Health::Halted => LaneHealth::Halted,

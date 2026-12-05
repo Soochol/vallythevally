@@ -276,11 +276,24 @@ pub struct QueryLane {
     pub credential: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneCooling {
+    RateLimited,
+    UpstreamDown,
+    #[default]
+    Failing,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum LaneHealth {
     Open,
-    Cooling { until: i64 },
+    Cooling {
+        until: i64,
+        #[serde(default)]
+        cause: LaneCooling,
+    },
     Probing,
     NoToken,
     Halted,
@@ -322,6 +335,10 @@ pub struct LaneLine {
     pub name: KeyName,
     pub health: LaneHealth,
     pub in_flight: u32,
+    #[serde(default)]
+    pub stopped_paths: u32,
+    #[serde(default)]
+    pub path_gates: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -643,8 +660,8 @@ mod tests {
             Event::Halted { reason: "멈춤".into(), action: "확인".into() },
             Event::Lanes {
                 lanes: vec![
-                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
-                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_800_000_000 }, in_flight: 0 },
+                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2, stopped_paths: 0, path_gates: 1 },
+                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_800_000_000, cause: LaneCooling::UpstreamDown }, in_flight: 0, stopped_paths: 2, path_gates: 0 },
                 ],
             },
             Event::Source(SourceLine { phase: SourcePhase::Outage, since: 1_800_000_000, lanes_down: 2, next_probe: Some(1_800_000_030) }),

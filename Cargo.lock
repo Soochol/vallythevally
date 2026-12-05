@@ -750,6 +750,7 @@ dependencies = [
  "arrow-schema",
  "axum",
  "brotli",
+ "contract",
  "domain",
  "duckdb",
  "futures",

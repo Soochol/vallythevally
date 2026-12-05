@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 hoga-format = { path = "../hoga-format" }
 server = { path = "../server", default-features = false }
+contract = { path = "../contract" }
 domain = { path = "../domain" }
 rest-pool = { path = "../rest-pool" }
 shared-reads = { path = "../shared-reads" }

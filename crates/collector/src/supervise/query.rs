@@ -242,7 +242,7 @@ mod tests {
     }
 
     fn line(name: &str, health: LaneHealth) -> LaneLine {
-        LaneLine { name: KeyName::parse(name).unwrap(), health, in_flight: 0 }
+        LaneLine { name: KeyName::parse(name).unwrap(), health, in_flight: 0, stopped_paths: 0, path_gates: 0 }
     }
 
     struct Harness {
