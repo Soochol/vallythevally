@@ -110,6 +110,20 @@ impl<L: LeaseTable, B: BrokerPort + AccountPort, N: Now> Gateway<L, B, N> {
     }
 }
 
+pub fn spawn_reconciler<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_millis(crate::reconcile::RECONCILE_TICK_MS));
+        loop {
+            interval.tick().await;
+            let now = || gateway.now.now_ms();
+            let settled = crate::reconcile::sweep(&gateway.cell, &gateway.broker, gateway.audit.as_ref(), &now).await;
+            if settled > 0 {
+                tracing::info!(settled, "불확정 주문을 조회로 확정했다");
+            }
+        }
+    })
+}
+
 pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK_INTERVAL);

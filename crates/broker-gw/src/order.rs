@@ -66,6 +66,7 @@ struct InFlightGuard<'a, L: LeaseTable> {
     key: contract::gateway::IdempotencyKey,
     done: Option<tokio::sync::watch::Sender<Option<GatewayOutcome>>>,
     sending: bool,
+    sent: Option<(OrderCommand, i64)>,
 }
 
 impl<L: LeaseTable> InFlightGuard<'_, L> {
@@ -77,6 +78,13 @@ impl<L: LeaseTable> InFlightGuard<'_, L> {
         if let Some(done) = self.done.take() {
             let _ = done.send(Some(outcome));
         }
+    }
+
+    fn settle_unknown(&mut self) {
+        if let Some((command, sent_at_ms)) = self.sent.take() {
+            crate::reconcile::hold_unknown(self.cell, &self.ctx, &self.key, &command, sent_at_ms, (self.now)());
+        }
+        self.settle(unknown_outcome());
     }
 
     fn release(&mut self, outcome: GatewayOutcome) {
@@ -97,7 +105,7 @@ impl<L: LeaseTable> Drop for InFlightGuard<'_, L> {
         }
         if self.sending {
             tracing::warn!("주문을 보내는 도중 연결이 끊겨 결과를 알 수 없음으로 남겼다");
-            self.settle(unknown_outcome());
+            self.settle_unknown();
             return;
         }
         let now = (self.now)();
@@ -161,6 +169,10 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
                 OrderState::Done(outcome) => Start::Done(outcome.clone()),
             },
             None if !switch_on => return Err(error(GatewayErrorCode::OrderSwitchOff)),
+            None if matches!(command, OrderCommand::Place { .. }) && book.fence(command.target()).is_some() => {
+                let manual = book.fence(command.target()).unwrap_or(false);
+                return Err(GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual });
+            }
             None => Start::Fresh(book.begin(key.clone(), command.clone())),
         }
     };
@@ -172,7 +184,7 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         }
         Start::Fresh(done) => done,
     };
-    let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false };
+    let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false, sent: None };
     if AnyAdapter::of(command.target().broker).guards_upstream()
         && let Some(unavailable) = call.upstream_blocked()
     {
@@ -186,6 +198,7 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         return Err(error(GatewayErrorCode::BrokerUnavailable));
     }
     guard.sending = true;
+    guard.sent = Some((command.clone(), (call.now)()));
     let sent = execute(call, port, command).await;
     let (outcome, result) = match sent {
         Sent::Accepted(order_no) => (GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no: order_no.clone(), duplicate: false } }, OrderAuditResult::Accepted { order_no }),
@@ -195,7 +208,9 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         }
         Sent::Unknown => (unknown_outcome(), OrderAuditResult::Unknown),
     };
-    if matches!(&outcome, GatewayOutcome::Err { error } if error.retry_at_ms.is_some()) {
+    if matches!(result, OrderAuditResult::Unknown) {
+        guard.settle_unknown();
+    } else if matches!(&outcome, GatewayOutcome::Err { error } if error.retry_at_ms.is_some()) {
         guard.release(outcome.clone());
     } else {
         guard.settle(outcome.clone());

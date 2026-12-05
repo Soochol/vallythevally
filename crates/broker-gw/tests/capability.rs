@@ -3,16 +3,14 @@ mod common;
 use std::sync::Arc;
 
 use broker_gw::*;
+use common::device::Device;
 use common::synthetic::*;
 use common::*;
 use contract::Broker;
 use contract::audit::AuditEvent;
 use contract::broker_profile::{AmendRule, FillNotice, PriceKind, PriceKinds, TradingCapabilities, VenueSet};
-use contract::device::{DevicePublicKey, DeviceSignature};
-use contract::gateway::{GatewayCall, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, RequestId, SignedOrder, SignedOrderSwitch};
+use contract::gateway::{GatewayCall, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, RequestId};
 use contract::secret::SecretText;
-use ring::rand::SystemRandom;
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 
 struct LimitedPort<'a> {
     inner: &'a Transports,
@@ -33,37 +31,6 @@ fn krx_limit_only() -> TradingCapabilities {
     TradingCapabilities { prices: PriceKinds::of(&[PriceKind::Limit]), venues: VenueSet::of(&[OrderVenue::Krx]), amend: AmendRule::None, partial_cancel: false, credit: false, fill_notice: FillNotice::Polling }
 }
 
-struct Device {
-    pair: EcdsaKeyPair,
-    rng: SystemRandom,
-}
-
-impl Device {
-    fn new() -> Device {
-        let rng = SystemRandom::new();
-        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
-        Device { pair: EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap(), rng }
-    }
-
-    fn public_key(&self) -> DevicePublicKey {
-        DevicePublicKey::parse(self.pair.public_key().as_ref()).unwrap()
-    }
-
-    fn sign(&self, message: &str) -> DeviceSignature {
-        DeviceSignature::from_bytes(self.pair.sign(&self.rng, message.as_bytes()).unwrap().as_ref().try_into().unwrap())
-    }
-
-    fn switch_on(&self, signed_at_ms: i64) -> GatewayCall {
-        GatewayCall::OrderSwitch { switch: SignedOrderSwitch { device_key: self.public_key(), enabled: true, signed_at_ms, signature: self.sign(&SignedOrderSwitch::signing_input(true, signed_at_ms)) } }
-    }
-
-    fn order(&self, key: &str, command: OrderCommand, signed_at_ms: i64) -> GatewayCall {
-        let mut order = SignedOrder { device_key: self.public_key(), command, idempotency_key: IdempotencyKey::parse(key).unwrap(), signed_at_ms, signature: DeviceSignature::from_bytes([0; 64]) };
-        order.signature = self.sign(&order.signing_input());
-        GatewayCall::Order { order, cash_only: false }
-    }
-}
-
 async fn call(desk: &Desk, port: &LimitedPort<'_>, ctx: &TenantCtx, call: GatewayCall) -> Result<GatewayReply, contract::gateway::GatewayError> {
     let now = || desk.now();
     match handle(&desk.cell, port, &desk.socket, &desk.audit, ctx, GatewayRequest { id: RequestId(1), call }, &now).await.outcome {
@@ -81,7 +48,7 @@ fn accepted() -> (u16, Option<String>, String) {
 }
 
 async fn ready(desk: &Desk, port: &LimitedPort<'_>, device: &Device) -> TenantCtx {
-    let ctx = tenant_with_device(1, device.public_key().fingerprint(), CELL);
+    let ctx = device.tenant(1);
     desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
     call(desk, port, &ctx, device.switch_on(desk.now())).await.unwrap();
     ctx

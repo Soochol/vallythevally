@@ -121,6 +121,8 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<ConnectRejected>(),
         generated::<GatewayEgress>(),
         generated::<GatewayBrokers>(),
+        generated::<OrderUnresolved>(),
+        generated::<OrderUnresolvedList>(),
         generated::<DeviceKeyBinding>(),
         generated::<LoginProvider>(),
         generated::<SessionView>(),

@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::audit::OrderResolvedBy;
 use crate::broker_profile::TradingCapabilities;
 use crate::device::{DevicePublicKey, DeviceSignature};
 use crate::{Broker, DecodeError, SymbolCode};
@@ -232,6 +233,12 @@ pub enum GatewayCall {
     Fills { target: BrokerAccountRef },
     FillsRange { target: BrokerAccountRef, from: String, to: String },
     Bars { symbol: SymbolCode, venue: BarVenue, period: String, cursor: Option<String> },
+    ResolveOrder {
+        idempotency_key: IdempotencyKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        order_no: Option<OrderNo>,
+    },
     Detach,
 }
 
@@ -482,6 +489,14 @@ pub enum GatewayEvent {
     Session { broker: Broker, state: BrokerSessionState },
     TokenReturn { sealed: String },
     LeaseEnding { #[ts(type = "number")] at_ms: i64 },
+    OrderResolved {
+        target: BrokerAccountRef,
+        idempotency_key: IdempotencyKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        order_no: Option<OrderNo>,
+        by: OrderResolvedBy,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

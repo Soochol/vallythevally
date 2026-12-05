@@ -1,6 +1,10 @@
 use std::collections::{HashMap, VecDeque};
 
-use contract::gateway::{GatewayOutcome, IdempotencyKey, OrderCommand};
+use std::collections::HashSet;
+
+use contract::gateway::{AccountUpdate, BrokerAccountRef, GatewayEvent, GatewayOutcome, IdempotencyKey, OrderCommand, OrderNo};
+
+use crate::tenant::TenantCtx;
 
 pub const MAX_ORDER_RECORDS: usize = 10_000;
 
@@ -26,17 +30,53 @@ impl std::fmt::Debug for OrderRecord {
 
 pub const ORDER_BOOK_IDLE_MS: i64 = 24 * 3_600_000;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Revival {
+    Idle,
+    Busy,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Phase {
+    Probing,
+    Manual,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Unresolved {
+    pub ctx: TenantCtx,
+    pub key: IdempotencyKey,
+    pub command: OrderCommand,
+    pub sent_at_ms: i64,
+    pub phase: Phase,
+    pub failures: u8,
+    pub absent: u8,
+    pub due_ms: i64,
+    pub noticed: Option<OrderNo>,
+}
+
+impl Unresolved {
+    pub(crate) fn new(ctx: TenantCtx, key: IdempotencyKey, command: OrderCommand, sent_at_ms: i64, due_ms: i64) -> Unresolved {
+        Unresolved { ctx, key, command, sent_at_ms, phase: Phase::Probing, failures: 0, absent: 0, due_ms, noticed: None }
+    }
+}
+
 #[derive(Debug)]
 pub struct OrderBook {
     records: HashMap<IdempotencyKey, OrderRecord>,
     keys: VecDeque<IdempotencyKey>,
     switch_signed_at: i64,
     used_ms: i64,
+    unresolved: Vec<Unresolved>,
+    revival: Revival,
+    revival_after_ms: i64,
+    notices: Option<tokio::sync::broadcast::Receiver<GatewayEvent>>,
 }
 
 impl OrderBook {
     pub(crate) fn new(now_ms: i64) -> OrderBook {
-        OrderBook { records: HashMap::new(), keys: VecDeque::new(), switch_signed_at: i64::MIN, used_ms: now_ms }
+        OrderBook { records: HashMap::new(), keys: VecDeque::new(), switch_signed_at: i64::MIN, used_ms: now_ms, unresolved: Vec::new(), revival: Revival::Idle, revival_after_ms: i64::MIN, notices: None }
     }
 
     pub(crate) fn touch(&mut self, now_ms: i64) {
@@ -91,6 +131,98 @@ impl OrderBook {
     pub(crate) fn forget(&mut self, key: &IdempotencyKey) {
         self.records.remove(key);
         self.keys.retain(|kept| kept != key);
+    }
+
+    pub(crate) fn revival(&self) -> Revival {
+        self.revival
+    }
+
+    pub(crate) fn set_revival(&mut self, revival: Revival) {
+        self.revival = revival;
+    }
+
+    pub(crate) fn revival_after(&self) -> i64 {
+        self.revival_after_ms
+    }
+
+    pub(crate) fn retry_revival_at(&mut self, at_ms: i64) {
+        self.revival_after_ms = at_ms;
+    }
+
+    pub(crate) fn watching_notices(&self) -> bool {
+        self.notices.is_some()
+    }
+
+    pub(crate) fn watch_notices(&mut self, notices: tokio::sync::broadcast::Receiver<GatewayEvent>) {
+        self.notices = Some(notices);
+    }
+
+    pub(crate) fn hold(&mut self, entry: Unresolved) {
+        if !self.unresolved.iter().any(|held| held.key == entry.key) {
+            self.unresolved.push(entry);
+        }
+    }
+
+    pub(crate) fn release(&mut self, key: &IdempotencyKey) -> Option<Unresolved> {
+        let at = self.unresolved.iter().position(|held| held.key == *key)?;
+        Some(self.unresolved.remove(at))
+    }
+
+    pub(crate) fn unresolved_mut(&mut self, key: &IdempotencyKey) -> Option<&mut Unresolved> {
+        self.unresolved.iter_mut().find(|held| held.key == *key)
+    }
+
+    pub(crate) fn fence(&self, target: &BrokerAccountRef) -> Option<bool> {
+        let mut held = self.unresolved.iter().filter(|entry| entry.command.target() == target).peekable();
+        held.peek()?;
+        Some(held.all(|entry| entry.phase == Phase::Manual))
+    }
+
+    pub(crate) fn expire_unresolved(&mut self, now_ms: i64) {
+        self.unresolved.retain(|entry| now_ms.saturating_sub(entry.sent_at_ms) <= contract::audit::UNRESOLVED_ORDER_WINDOW_MS);
+    }
+
+    pub(crate) fn due(&self, now_ms: i64) -> Vec<Unresolved> {
+        self.unresolved.iter().filter(|entry| entry.phase == Phase::Probing && entry.due_ms <= now_ms).cloned().collect()
+    }
+
+    pub(crate) fn wake_on_notices(&mut self, now_ms: i64) {
+        let Some(notices) = self.notices.as_mut() else { return };
+        loop {
+            match notices.try_recv() {
+                Ok(GatewayEvent::Account { target, update: AccountUpdate::OrderChanged { order_no, .. } }) => {
+                    for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && *entry.command.target() == target) {
+                        entry.due_ms = entry.due_ms.min(now_ms);
+                        entry.noticed = order_no.clone().or(entry.noticed.take());
+                    }
+                }
+                Ok(_) => {}
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {
+                    for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing) {
+                        entry.due_ms = entry.due_ms.min(now_ms);
+                    }
+                }
+                Err(tokio::sync::broadcast::error::TryRecvError::Closed) => {
+                    self.notices = None;
+                    return;
+                }
+                Err(tokio::sync::broadcast::error::TryRecvError::Empty) => return,
+            }
+        }
+    }
+
+    pub(crate) fn known_order_nos(&self) -> HashSet<OrderNo> {
+        self.records
+            .values()
+            .filter_map(|record| match &record.state {
+                OrderState::Done(GatewayOutcome::Ok { reply: contract::gateway::GatewayReply::OrderAccepted { order_no, .. } }) => Some(order_no.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub(crate) fn has_unresolved(&self) -> bool {
+        !self.unresolved.is_empty()
     }
 
     pub fn settled(&self, key: &IdempotencyKey) -> Option<bool> {

@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use broker_gw::settings::{ENV_PREFIX, GatewaySettings, certify, encode_seed, new_root_pkcs8, new_seed, parse_seed, root_public_key};
-use broker_gw::{Cell, Gateway, GatewayConfig, GatewaySecret, HttpAudit, LeaseRunner, LiveAccountSockets, MemoryLeases, SystemNow, Transports, router, spawn_ticker};
+use broker_gw::{Cell, Gateway, GatewayConfig, GatewaySecret, HttpAudit, LeaseRunner, LiveAccountSockets, MemoryLeases, SystemNow, Transports, router, spawn_reconciler, spawn_ticker};
 use contract::envelope::RecipientKeyId;
 use zeroize::Zeroizing;
 
@@ -28,6 +28,7 @@ async fn serve() -> Result<(), String> {
     }
     let gateway = Arc::new(gateway);
     spawn_ticker(gateway.clone());
+    spawn_reconciler(gateway.clone());
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, cell = settings.cell.id.0, capacity = settings.cell.capacity, lease = settings.lease_key.is_some(), "게이트웨이 셀을 열었다");
     axum::serve(listener, router(gateway)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("게이트웨이가 멈췄다: {error}"))
