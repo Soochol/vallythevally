@@ -9,6 +9,7 @@ use crate::accumulate::{AccumulateRuleId, AccumulateRunReply};
 use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
+use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
 use crate::session::LoginProvider;
 use crate::ticket::{AccountId, Audience};
 use crate::wire::base64url_bytes;
@@ -60,6 +61,45 @@ pub enum OrderAuditResult {
         order_no: Option<OrderNo>,
         by: OrderResolvedBy,
     },
+}
+
+impl OrderAuditResult {
+    pub fn settles(&self) -> bool {
+        !matches!(self, OrderAuditResult::Duplicate | OrderAuditResult::Unknown)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderAuditOrigin {
+    #[default]
+    Gateway,
+    Web,
+    App,
+}
+
+impl OrderAuditOrigin {
+    pub const fn label(self) -> &'static str {
+        match self {
+            OrderAuditOrigin::Gateway => "gateway",
+            OrderAuditOrigin::Web => "web",
+            OrderAuditOrigin::App => "app",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "gateway" => Some(OrderAuditOrigin::Gateway),
+            "web" => Some(OrderAuditOrigin::Web),
+            "app" => Some(OrderAuditOrigin::App),
+            _ => None,
+        }
+    }
+
+    pub const fn is_user_seat(self) -> bool {
+        matches!(self, OrderAuditOrigin::Web | OrderAuditOrigin::App)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -121,8 +161,8 @@ pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEve
                 }
             }
             AuditEvent::OrderResult { idempotency_key, result } => match result {
-                OrderAuditResult::Accepted { .. } | OrderAuditResult::Refused { .. } | OrderAuditResult::Resolved { .. } => open.retain(|order| order.idempotency_key != *idempotency_key),
-                OrderAuditResult::Duplicate | OrderAuditResult::Unknown => {}
+                settling if settling.settles() => open.retain(|order| order.idempotency_key != *idempotency_key),
+                _ => {}
             },
             _ => {}
         }
@@ -162,6 +202,7 @@ pub enum AuditEvent {
     BrokerDisconnected { broker: Broker },
     OrderSwitch { enabled: bool },
     OrderIntent { idempotency_key: IdempotencyKey, command: OrderCommand },
+    UserOrderIntent { origin: OrderAuditOrigin, idempotency_key: IdempotencyKey, command: OrderCommand },
     OrderResult { idempotency_key: IdempotencyKey, result: OrderAuditResult },
     VaultSync { action: VaultSyncAction },
     TicketRefused { audience: Audience },
@@ -179,6 +220,7 @@ pub enum AuditEvent {
         removed: u16,
         changed: u16,
     },
+    KeyOwner { broker: Broker, key_fingerprint_prefix: String, place: KeyOwnerPlace, change: KeyOwnerChange },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
