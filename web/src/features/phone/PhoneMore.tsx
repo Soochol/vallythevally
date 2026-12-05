@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
@@ -18,6 +18,7 @@ export function PhoneMore({ page }: { page: PageId }) {
 
 function PhoneMoreSheet({ page }: { page: PageId }) {
   const titleId = useId();
+  const escapeFirst = useRef<(() => boolean) | null>(null);
   const navigate = useNavigate();
   const phoneTab = useSelectionStore((s) => s.phoneTab);
   const cellId = useSelectionStore((s) => s.activeCell);
@@ -41,7 +42,7 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
   };
 
   return (
-    <DialogFrame solid panelClassName="dialog-raised" labelledBy={titleId} width="w-[min(420px,calc(100vw-32px))]" onClose={closeDialog}>
+    <DialogFrame solid panelClassName="dialog-raised" labelledBy={titleId} width="w-[min(420px,calc(100vw-32px))]" onClose={(reason) => { if (reason === "escape" && escapeFirst.current?.()) return; closeDialog(); }}>
       <div className="ui-dialog-head">
         <h2 id={titleId} className="min-w-0 flex-1 truncate text-l font-[600]">더보기</h2>
         <button type="button" className="icon-btn flex-none phone:h-11 phone:w-11" aria-label="더보기 닫기" title="닫기 (Esc)" onClick={closeDialog}>
@@ -49,7 +50,7 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
-        <AccountMenuSheetPart onDone={closeDialog} />
+        <AccountMenuSheetPart onDone={closeDialog} escapeRef={escapeFirst} />
         <button type="button" className={MORE_ROW} aria-pressed={page === "workspace" && phoneTab === "screener"} onClick={openScreener}>
           <FunnelIcon size={20} />
           <span>스크리너</span>

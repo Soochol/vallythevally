@@ -321,10 +321,10 @@
 
 - 다섯 기능 트랙 사이에 겹치는 파일은 없습니다.
 - `policy.toml [hot]` 파일(`layout.ts`, `OrderWindow.tsx`, `ChartController.ts`, `api.rs`, `http.rs`, `app.rs`, `lib.rs`, `GLOSSARY.md`, `design-system.md`, `tokens.css`)은 이음매만 건드립니다. `ChartController.ts`는 아무도 건드리지 않습니다. 새 보조지표는 `chart/indicators/**`만 고칩니다(freshWall 도입 커밋 `95c1f1b7`의 변경 파일로 확인).
-- 이음매가 만든 빈 `mod.rs`는 기능 트랙이 이어 채웁니다. 머지 순서는 `--land-after`로 고정하고, 겹침은 `--accept-overlap`로 수용합니다.
+- 이음매가 만든 빈 `mod.rs`는 기능 트랙이 이어 채웁니다. 머지 순서는 `--land-after`로 고정하고, 겹침은 `--accept-overlap`로 수용합니다. 아래 명령의 `$BOLT`는 bolt 스킬 폴더입니다.
 
 ```sh
-python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision-seam-q1 --series-total 1 \
+python3 "$BOLT/bolt.py" plan --task vision-seam-q1 --series-total 1 \
   --touch 'crates/server/src/api.rs' --touch 'crates/server/src/http.rs' --touch 'crates/server/src/lib.rs' \
   --touch 'crates/server/src/setup_documents.rs' --touch 'crates/server/src/userdata.rs' \
   --touch 'crates/server/src/user_alerts/mod.rs' --touch 'crates/server/src/consensus/mod.rs' --touch 'crates/server/src/book_truth/mod.rs' \
@@ -333,7 +333,7 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision
   --touch 'web/src/api/generated/WindowContent.ts' --touch 'web/src/api/generated/LayoutWindow.ts' --touch 'web/src/api/generated/ServerMessage.ts' \
   --touch 'GLOSSARY.md' --touch 'docs/adr/**' --touch 'crates/server/tests/integration/contract.rs'
 
-python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision-features-opus --land-after vision-seam-q1 \
+python3 "$BOLT/bolt.py" plan --task vision-features-opus --land-after vision-seam-q1 \
   --accept-overlap 'vision-seam-q1=이음매가 만든 빈 mod.rs를 기능 트랙이 이어 채움(머지 순서 고정)' \
   --track alerts:3 --track consensus:2 --track truth:2 --track auction:2 --track mirror:2 \
   --track-touch 'alerts=crates/server/src/user_alerts/**' --track-touch 'alerts=crates/domain/src/alert_rule.rs' \
@@ -370,12 +370,12 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision
 Q2의 bolt 작업 ID는 Q1과 겹치지 않게 `vision-q2`로 제안합니다. Q1 승인과 별개로 Q2 시작 때 다시 선언합니다.
 
 ```sh
-python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision-seam-q2 --series-total 1 --land-after vision-features-opus \
+python3 "$BOLT/bolt.py" plan --task vision-seam-q2 --series-total 1 --land-after vision-features-opus \
   --touch 'web/src/features/page-rail/pages.ts' --touch 'web/src/features/page-rail/PageStage.tsx' --touch 'web/src/main.tsx' \
   --touch 'crates/server/src/http.rs' --touch 'crates/server/src/lib.rs' --touch 'crates/server/src/morning_board/mod.rs' \
   --touch 'GLOSSARY.md' --touch 'docs/adr/**'
 
-python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task vision-q2 --land-after vision-seam-q2 \
+python3 "$BOLT/bolt.py" plan --task vision-q2 --land-after vision-seam-q2 \
   --accept-overlap 'vision-seam-q2=이음매가 만든 빈 morning_board/mod.rs를 morning 트랙이 이어 채움' \
   --track journal:5 --track situation:3 --track morning:3 --track contagion:2 \
   --track-touch 'journal=crates/server/src/book_replay/**' --track-touch 'journal=crates/script/**' \

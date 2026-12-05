@@ -66,6 +66,14 @@
 - 새로 발급한 토큰은 `Connected::token_return`으로 돌려준다. PR 10이 금고 공개키로 봉해 브라우저에 되돌린다.
 - 돌려주는 토큰에는 게이트웨이 증명(`BrokerToken.proof`)이 붙는다. `HMAC-SHA256(게이트웨이 비밀값, 계정 ‖ 증권사 ‖ 키 지문 ‖ 만료 ‖ 토큰 ‖ 접속키)`이다. 다시 붙을 때 증명이 틀리거나 다른 계정의 토큰이면 믿지 않고 발급받는다. 앱키만 아는 사람이 지어낸 토큰으로 남의 키 임대를 오래 잡지 못하게 하려는 것이다. 게이트웨이 비밀값은 모든 셀이 같은 값(`TIKK_GW_PROOF_SEED`)을 메모리에 둔다. 배포는 [`multiuser-deploy.md`](multiuser-deploy.md)를 따른다.
 
+## 증권사 프로필
+
+- 증권사마다 `contract::broker_profile::BrokerProfile` 상수 하나가 있고 `Broker::profile()`로 찾는다. 키 입력 칸, 토큰 정책, 시크릿 보관 등급, 허용 IP 규칙, 클라이언트 주문 ID 지원, 모의 구분, 주문 기능 집합을 싣는다. 결정은 [ADR 0080](adr/0080-brokers-are-added-as-a-closed-enum-with-adapter-modules-accounts-announce-capabilities-and-unknown-orders-are-reconciled-by-the-gateway.md)이다.
+- 키 묶음 검사는 프로필의 `key_fields`에 있는 칸만 받는다. 키움 키에 HTS ID·계좌번호를 넣으면 거절된다.
+- 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 집합 밖 명령을 증권사에 보내기 전에 거절하는 것은 뒤따르는 PR이다.
+- 감사 결과에 `resolved`(근거 `probe`·`fill_notice`·`user`)와 오류 코드 `unknown_pending`이 생겼다. 계약만 먼저 들어갔고 게이트웨이가 내보내는 것은 불확정 대조 PR부터다.
+- 프로필 상수는 `web/src/api/generated/brokerProfiles.ts`(`BROKER_PROFILE`은 증권사로 찾는 표, `BROKER_PROFILES`는 목록)로 생성된다. `cargo test -p contract`가 파일을 다시 쓰고 커밋된 것과 견준다.
+
 ## 키 임대
 
 - 임대 키는 `SHA-256("tikk-key-lease-v1\0" ‖ 키 지문)`이다. 셀 사이에 공유하는 임대 표(`LeaseTable`)는 이 값과 셀 번호만 안다.

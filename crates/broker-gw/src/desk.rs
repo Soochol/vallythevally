@@ -540,7 +540,7 @@ async fn accounts<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P) -
             (None, Broker::Kis) => claimed,
         };
         if let Some(account) = account {
-            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label });
+            items.push(contract::gateway::GatewayAccount { target: BrokerAccountRef { broker, broker_account: account }, label, capabilities: broker.profile().trading });
         }
     }
     if let (true, Some(error)) = (items.is_empty(), failure) {

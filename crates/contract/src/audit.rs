@@ -54,6 +54,21 @@ pub enum OrderAuditResult {
     Duplicate,
     Refused { code: GatewayErrorCode },
     Unknown,
+    Resolved {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        order_no: Option<OrderNo>,
+        by: OrderResolvedBy,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderResolvedBy {
+    Probe,
+    FillNotice,
+    User,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
