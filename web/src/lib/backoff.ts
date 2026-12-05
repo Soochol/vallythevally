@@ -4,7 +4,7 @@ export interface BackoffSchedule {
 }
 
 export function steppedDelay(schedule: BackoffSchedule, attempt: number, random: () => number): number {
-  const base = schedule.steps[Math.min(Math.max(attempt, 0), schedule.steps.length - 1)]!;
+  const base = schedule.steps[Math.min(attempt, schedule.steps.length - 1)]!;
   return base * (1 + schedule.jitter * (2 * random() - 1));
 }
 

@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ApiRequestError } from "../../api/http";
-import { causeText, isVendorFailure, keptBarsLine, manualActionDetail, neutralFailureDetail, serverSecondsNow } from "../status/upstreamOutage";
+import { causeText, keptBarsLine, manualActionDetail, neutralFailureDetail, serverSecondsNow, shownFailureDetail } from "../status/upstreamOutage";
 
 export type CellAction = "search" | "retry" | "systemSettings";
 
@@ -20,7 +20,7 @@ export function cellErrorView(error: ApiRequestError, symbol: SymbolCode, now: U
   }
   const cause = causeText(error, now);
   if (cause) return { title: cause.title, detail: cause.detail, actions: ["retry"] };
-  return { title: "차트를 불러오지 못했습니다", detail: isVendorFailure(error) ? neutralFailureDetail(error, now) : error.message, actions: ["retry"] };
+  return { title: "차트를 불러오지 못했습니다", detail: shownFailureDetail(error, now), actions: ["retry"] };
 }
 
 export interface KeptBarsView {

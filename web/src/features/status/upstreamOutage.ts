@@ -62,7 +62,6 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
 }
 
 
-
 const MANUAL_ACTION_DETAIL: Partial<Record<ApiErrorReason, string>> = {
   auth_blocked: "등록되지 않은 위치에서 접속해 막혔습니다. 시스템 설정에서 접속 IP를 확인하세요",
   auth_indeterminate: "인증 결과를 확인하지 못했습니다. 시스템 설정에서 연결 상태를 확인하세요",
@@ -76,11 +75,8 @@ export function manualActionDetail(reason: ApiErrorReason | null): string {
   return (reason === null ? undefined : MANUAL_ACTION_DETAIL[reason]) ?? "시스템 설정에서 연결 상태를 확인하세요";
 }
 
-export function neutralFailureDetail(error: Failure & { manualActionRequired?: boolean }, now: UnixSeconds): string {
-  if (error.manualActionRequired === true) return manualActionDetail(error.reason);
-  const cause = causeText(error, now);
-  if (cause) return cause.detail;
-  switch (error.reason) {
+function reasonDetail(reason: ApiErrorReason | null): string {
+  switch (reason) {
     case "not_connected":
       return "연결을 확인한 뒤 다시 시도하세요";
     case "kiwoom_timeout":
@@ -89,6 +85,11 @@ export function neutralFailureDetail(error: Failure & { manualActionRequired?: b
     default:
       return "잠시 뒤 다시 시도하세요";
   }
+}
+
+export function neutralFailureDetail(error: Failure & { manualActionRequired: boolean }, now: UnixSeconds): string {
+  if (error.manualActionRequired) return manualActionDetail(error.reason);
+  return causeText(error, now)?.detail ?? reasonDetail(error.reason);
 }
 
 const VENDOR_CODES: readonly string[] = ["kiwoom_unavailable", "kiwoom_auth_failed"];
@@ -125,7 +126,11 @@ export function neutralFailureMessage(error: Failure & { manualActionRequired: b
   const cause = causeText({ ...error, retryAt: null }, 0);
   if (cause) return `${cause.title}. ${cause.detail}`;
   if (error.reason === "business_rejected") return knownRejectionText(serverMessage) ?? "요청이 받아들여지지 않았습니다. 입력을 확인하세요";
-  return neutralFailureDetail(error, 0);
+  return reasonDetail(error.reason);
+}
+
+export function shownFailureDetail(error: Failure & { manualActionRequired: boolean; message: string }, now: UnixSeconds): string {
+  return isVendorFailure(error, error.message) ? neutralFailureDetail(error, now) : error.message;
 }
 
 export function keptBarsLine(error: Failure, now: UnixSeconds): string {
