@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { HighValueRequest } from "./HighValueConfirm";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
+import { BROKERS } from "../system-settings/brokers";
+import { AMEND_UNSUPPORTED_TEXT } from "./orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL } from "./statusText";
 
 function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommandContext {
@@ -10,6 +12,7 @@ function makeContext(overrides: Partial<OrderCommandContext> = {}): OrderCommand
     symbolInfo: { code: "005930", name: "삼성전자", market: "KOSPI", kind: "stock", nxtEnabled: true } as never,
     currentAccount: { keyId: "k1", broker: "kiwoom", alias: "기본", ref: "acc1", tail: "12", state: "on", message: null } as never,
     orderVenue: "combined",
+    capabilities: BROKERS.kiwoom.trading,
     mock: false,
     nxtNotTraded: false,
     replayLocked: false,
@@ -111,6 +114,24 @@ describe("createOrderCommands", () => {
     expect(status?.action).toBeDefined();
     status?.action?.run();
     expect(tightSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 5 }));
+  });
+
+  it("정정을 지원하지 않는 계좌에서는 정정 드롭을 보내지 않고 취소 뒤 새 주문을 안내하며 취소는 막지 않는다", () => {
+    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "none" } });
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => ctx, sink);
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
+    expect(sink.modifyAll).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
+    commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
+    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+  });
+
+  it("가격만 정정하는 계좌에서는 정정 드롭이 그대로 나간다", () => {
+    const ctx = makeContext({ capabilities: { ...BROKERS.kiwoom.trading, amend: "price_only" } });
+    const { sink } = makeSink();
+    createOrderCommands(() => ctx, sink).drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "modify", price: 70_100 });
+    expect(sink.modifyAll).toHaveBeenCalledWith([SAMPLE_ORDER], 70_100);
   });
 
   it("requires high-value confirmation and re-checks replay lock when confirmed", () => {

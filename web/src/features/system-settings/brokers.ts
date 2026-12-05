@@ -1,19 +1,38 @@
 import type { Broker } from "../../api/generated/Broker";
+import { BROKER_PROFILE, BROKER_PROFILES } from "../../api/generated/brokerProfiles";
+import type { KeyField } from "../../api/generated/contract/profile/KeyField";
+import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
+
+type InputField = "alias" | "appKey" | "appSecret" | "accountNo" | "htsId";
 
 export interface BrokerEntry {
   name: string;
   shortName: string;
   blurb: string;
-  inputFields: readonly ("alias" | "appKey" | "appSecret" | "accountNo" | "htsId")[];
+  inputFields: readonly InputField[];
   sourceNote: string | null;
   realtimeLimit: number | null;
+  trading: TradingCapabilities;
 }
 
-export const BROKERS: Record<Broker, BrokerEntry> = {
-  kiwoom: { name: "키움증권", shortName: "키움", blurb: "앱키와 시크릿으로 연결합니다", inputFields: ["alias", "appKey", "appSecret"], sourceNote: null, realtimeLimit: null },
-  kis: { name: "한국투자증권", shortName: "한투", blurb: "앱키·시크릿과 계좌번호로 연결합니다", inputFields: ["alias", "appKey", "appSecret", "accountNo", "htsId"], sourceNote: "한투는 분봉을 1분봉에서 만들고, 실시간은 40건까지입니다", realtimeLimit: 40 },
+type BrokerText = Pick<BrokerEntry, "name" | "shortName" | "blurb" | "sourceNote" | "realtimeLimit">;
+
+const BROKER_TEXT: Record<Broker, BrokerText> = {
+  kiwoom: { name: "키움증권", shortName: "키움", blurb: "앱키와 시크릿으로 연결합니다", sourceNote: null, realtimeLimit: null },
+  kis: { name: "한국투자증권", shortName: "한투", blurb: "앱키·시크릿과 계좌번호로 연결합니다", sourceNote: "한투는 분봉을 1분봉에서 만들고, 실시간은 40건까지입니다", realtimeLimit: 40 },
 };
 
-export const brokerOrder = (): Broker[] => ["kiwoom", "kis"];
+const INPUT_OF_KEY_FIELD: Record<KeyField, InputField> = { app_key: "appKey", app_secret: "appSecret", account_no: "accountNo", hts_id: "htsId" };
 
-export const takesAccountNumber = (broker: Broker): boolean => BROKERS[broker].inputFields.includes("accountNo");
+const entryOf = (broker: Broker): BrokerEntry => {
+  const profile = BROKER_PROFILE[broker];
+  return { ...BROKER_TEXT[broker], inputFields: ["alias", ...profile.keyFields.map((field) => INPUT_OF_KEY_FIELD[field])], trading: profile.trading };
+};
+
+export const BROKERS: Record<Broker, BrokerEntry> = { kiwoom: entryOf("kiwoom"), kis: entryOf("kis") };
+
+export const brokerOrder = (): Broker[] => BROKER_PROFILES.map((profile) => profile.broker);
+
+export const isBroker = (value: string | undefined): value is Broker => value !== undefined && Object.hasOwn(BROKER_PROFILE, value);
+
+export const takesAccountNumber = (broker: Broker): boolean => BROKER_PROFILE[broker].keyFields.includes("account_no");

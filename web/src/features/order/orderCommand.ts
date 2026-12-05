@@ -1,3 +1,4 @@
+import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
@@ -9,6 +10,7 @@ import type { HighValueRequest } from "./HighValueConfirm";
 import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } from "./holdingSummary";
 import { withDirectionJosa } from "./josa";
 import { accountNumberText, type CurrentAccount } from "./orderAccount";
+import { AMEND_UNSUPPORTED_TEXT, canAmend } from "./orderCapabilities";
 import {
   buyBlock,
   buyRatioLabel,
@@ -36,6 +38,7 @@ export interface OrderCommandContext {
   readonly symbolInfo: SymbolInfo | undefined;
   readonly currentAccount: CurrentAccount | null;
   readonly orderVenue: Venue;
+  readonly capabilities: TradingCapabilities;
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
   readonly replayLocked: boolean;
@@ -161,6 +164,10 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
   const modifyOrders = (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => {
     guardReplayLock(() => {
       const ctx = readContext();
+      if (!canAmend(ctx.capabilities)) {
+        sink.say({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
+        return;
+      }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
       const problem = side === "buy" ? modifyBuyProblem(price, to, totalOpen, ctx.capacity.buying) : null;
       if (problem) {

@@ -6,7 +6,10 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { useSymbolSearch } from "../../api/queries";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
+import { accountCapabilities } from "../order/orderApi";
 import {
+  ORDER_KIND_LABEL,
+  UNSUPPORTED_ORDER_KIND_HINT,
   WEEKDAY_LABEL,
   WEEKDAY_ORDER,
   type RuleDraft,
@@ -19,6 +22,9 @@ import {
   findAccountByRef,
   formatWon,
   isAccountOrderReady,
+  orderKindChoices,
+  orderKindSupported,
+  settleOrderKind,
   sortWeekdays,
   validateRuleDraft,
 } from "./accumulateModel";
@@ -59,6 +65,7 @@ export function RuleDialog({
   const [symbolQuery, setSymbolQuery] = useState("");
   const [searchingSymbol, setSearchingSymbol] = useState(() => editing === null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [kindNotice, setKindNotice] = useState<string | null>(null);
 
   const normalizedQuery = symbolQuery.trim();
   const searchQuery = useSymbolSearch(normalizedQuery);
@@ -73,6 +80,7 @@ export function RuleDialog({
 
   const selectedAccount = findAccountByRef(accounts, draft.accountRef);
   const selectedAccountReady = isAccountOrderReady(selectedAccount);
+  const capabilities = accountCapabilities(selectedAccount?.accountRef ?? null, selectedAccount?.broker ?? "kiwoom");
   const wasLive = editing !== null && editing.mode === "live";
 
   const toggleWeekday = (day: AccumulateWeekday) => {
@@ -82,6 +90,13 @@ export function RuleDialog({
         : sortWeekdays([...prev.weekdays, day]);
       return { ...prev, weekdays: next };
     });
+  };
+
+  const handleAccountChange = (accountRef: string) => {
+    const next = findAccountByRef(accounts, accountRef);
+    const settled = next === undefined ? null : settleOrderKind(accountCapabilities(next.accountRef, next.broker), draft.orderKind, next.broker);
+    setDraft((prev) => ({ ...prev, accountRef, orderKind: settled?.kind ?? prev.orderKind }));
+    setKindNotice(settled?.notice ?? null);
   };
 
   const handleSelectSymbol = (code: string, name: string) => {
@@ -203,7 +218,7 @@ export function RuleDialog({
               <select
                 id={accountId}
                 value={draft.accountRef}
-                onChange={(e) => setDraft((prev) => ({ ...prev, accountRef: e.target.value }))}
+                onChange={(e) => handleAccountChange(e.target.value)}
                 className="acc-select"
               >
                 {accounts.map((account) => {
@@ -367,14 +382,14 @@ export function RuleDialog({
             <select
               id={orderId}
               value={draft.orderKind}
-              onChange={(e) => setDraft((prev) => ({ ...prev, orderKind: e.target.value as AccumulateOrderKind }))}
+              onChange={(e) => { setKindNotice(null); setDraft((prev) => ({ ...prev, orderKind: e.target.value as AccumulateOrderKind })); }}
               className="acc-select"
             >
-              <option value="market">시장가</option>
-              <option value="limit_current">현재가 지정가</option>
-              <option value="best_limit">최유리 지정가</option>
+              {orderKindChoices(capabilities, draft.orderKind).map((choice) => (
+                <option key={choice.kind} value={choice.kind} disabled={!choice.supported}>{ORDER_KIND_LABEL[choice.kind]}{choice.supported ? "" : " (지원 안 함)"}</option>
+              ))}
             </select>
-            <span className="acc-field-hint">지정가가 체결되지 않으면 장 마감까지 주문을 둡니다</span>
+            <span className="acc-field-hint" data-testid="acc-order-kind-hint">{kindNotice ?? (orderKindSupported(capabilities, draft.orderKind) ? "지정가가 체결되지 않으면 장 마감까지 주문을 둡니다" : UNSUPPORTED_ORDER_KIND_HINT)}</span>
           </div>
 
           <div className="acc-field">

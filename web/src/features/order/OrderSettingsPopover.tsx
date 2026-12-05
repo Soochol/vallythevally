@@ -15,6 +15,7 @@ const MOCK_DISABLED_ROUTES: readonly Venue[] = ["combined", "nxt"];
 interface Props {
   readonly settings: OrderSettings;
   readonly venue: Venue;
+  readonly routes: readonly Venue[];
   readonly mock: boolean;
   readonly nxtNotTraded: boolean;
   readonly holding: boolean;
@@ -58,7 +59,7 @@ function PresetInput({ settings, index, label, onChange }: PresetInputProps) {
   );
 }
 
-export function OrderSettingsPopover({ settings, venue, mock, nxtNotTraded, holding, onChange }: Props) {
+export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTraded, holding, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
 
@@ -73,7 +74,7 @@ export function OrderSettingsPopover({ settings, venue, mock, nxtNotTraded, hold
           <p className="od-settings-head">모든 호가주문창에 적용</p>
           <fieldset>
             <legend>주문 경로</legend>
-            <Segmented label="주문 경로" options={ORDER_ROUTES} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
+            <Segmented label="주문 경로" options={ORDER_ROUTES.filter((route) => routes.includes(route.value))} value={venue} disabled={mock ? MOCK_DISABLED_ROUTES : undefined} onChange={(next) => onChange({ ...settings, venue: next })} />
             {mock && <p className="od-route-note" data-testid="order-route-note">{MOCK_KRX_ONLY_TEXT}</p>}
           </fieldset>
           <LadderSpacingField

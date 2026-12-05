@@ -2,8 +2,9 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { BrowserContext, Route } from "@playwright/test";
-import { BROKER_PROFILE } from "../../src/api/generated/brokerProfiles";
+import { BROKERS } from "../../src/features/system-settings/brokers";
 import type { GatewayCall } from "../../src/api/generated/contract/GatewayCall";
+import type { TradingCapabilities } from "../../src/api/generated/contract/profile/TradingCapabilities";
 import type { GatewayEvent } from "../../src/api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOutcome";
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
@@ -97,6 +98,7 @@ export class FakeGateway {
   bars: GatewayBar[] = [];
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
+  capabilities: TradingCapabilities = BROKERS.kiwoom.trading;
   rejectNoKeys = false;
   private boundKey: string | null = null;
   private readonly accepted = new Map<string, string>();
@@ -186,7 +188,7 @@ export class FakeGateway {
   private answer(call: GatewayCall): GatewayOutcome {
     switch (call.type) {
       case "accounts":
-        return { status: "ok", reply: { type: "accounts", items: [{ target: GATEWAY_TARGET, label: "키움 합성", capabilities: BROKER_PROFILE.kiwoom.trading }], orderSwitch: this.orderSwitch } };
+        return { status: "ok", reply: { type: "accounts", items: [{ target: GATEWAY_TARGET, label: "키움 합성", capabilities: this.capabilities }], orderSwitch: this.orderSwitch } };
       case "holdings":
         return { status: "ok", reply: { type: "holdings", items: [] } };
       case "balance":
