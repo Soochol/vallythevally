@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
+web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
+services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
+edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
+limit="${TIKK_RESTART_WAIT:-120}"
+dist="$root/web/dist"
+for bin in tikk-api feed-hub broker-gw; do
+    if [ ! -x "$root/target/release/$bin" ]; then
+        echo "vally-deploy multiuser-install: target/release/$bin가 없습니다. deploy/multiuser-build를 먼저 돌리세요" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$dist/index.html" ]; then
+    echo "vally-deploy multiuser-install: $dist/index.html이 없습니다. deploy/web-build를 먼저 돌리세요" >&2
+    exit 1
+fi
+if [ ! -d "$web_dir" ]; then
+    echo "vally-deploy multiuser-install: 공개 웹 폴더 $web_dir가 없습니다(Caddy가 /opt/tikk/web으로 거는 폴더)" >&2
+    exit 1
+fi
+stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+cp -a "$dist/." "$stage/"
+meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
+    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />\\
+    <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
+if grep -q 'name="tikk-vault"' "$stage/index.html"; then
+    echo "vally-deploy multiuser-install: 빌드한 index.html에 이미 tikk meta가 있습니다" >&2
+    exit 1
+fi
+sed -i "s#</head>#$meta\\
+  </head>#" "$stage/index.html"
+for name in tikk-vault tikk-gw tikk-rt-feed; do
+    grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
+done
+rsync -a --delete-after "$stage/" "$web_dir/"
+for service in $services; do
+    systemctl --user restart "$service"
+done
+waited=0
+while [ "$waited" -lt "$limit" ]; do
+    ready=1
+    for service in $services; do
+        systemctl --user is-active --quiet "$service" || ready=0
+    done
+    if [ "$ready" = 1 ] && curl -fsS -o /dev/null --max-time 2 -H "Host: $public_host" "$edge"; then
+        echo "공개 서비스($services)가 ${waited}초 만에 응답합니다"
+        exit 0
+    fi
+    waited=$((waited + 1))
+    sleep 1
+done
+echo "공개 서비스가 ${limit}초 안에 응답하지 않았습니다. journalctl --user -u tikk-api -u tikk-feed -u tikk-gw 를 확인하세요" >&2
+exit 1
