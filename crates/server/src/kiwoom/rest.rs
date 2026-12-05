@@ -153,13 +153,29 @@ pub enum KiwoomError {
     Stopped(Failure),
     TokenFile(FileError),
     NotConnected,
+    Interrupted { retry_at: Option<KstTime> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
     Closed,
+    Interrupted { retry_at: Option<KstTime> },
     Connecting,
     Open,
+}
+
+impl Access {
+    pub fn is_closed(self) -> bool {
+        matches!(self, Access::Closed | Access::Interrupted { .. })
+    }
+
+    fn refusal(self) -> Option<KiwoomError> {
+        match self {
+            Access::Closed => Some(KiwoomError::NotConnected),
+            Access::Interrupted { retry_at } => Some(KiwoomError::Interrupted { retry_at }),
+            Access::Connecting | Access::Open => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,19 +188,28 @@ impl KiwoomError {
     pub fn failure(&self) -> Option<&Failure> {
         match self {
             KiwoomError::Failed(f) | KiwoomError::Stopped(f) | KiwoomError::Gated { cause: GateCause::Failure(f), .. } => Some(f),
-            KiwoomError::Gated { cause: GateCause::IssueInterval, .. } | KiwoomError::TokenFile(_) | KiwoomError::NotConnected => None,
+            KiwoomError::Gated { cause: GateCause::IssueInterval, .. } | KiwoomError::TokenFile(_) | KiwoomError::NotConnected | KiwoomError::Interrupted { .. } => None,
         }
     }
 
     pub fn retry_at(&self) -> Option<KstTime> {
         match self {
             KiwoomError::Gated { until, .. } => Some(*until),
+            KiwoomError::Interrupted { retry_at } => *retry_at,
             KiwoomError::Failed(_) | KiwoomError::Stopped(_) | KiwoomError::TokenFile(_) | KiwoomError::NotConnected => None,
         }
     }
 
     pub fn manual_action_required(&self) -> bool {
         matches!(self, KiwoomError::Stopped(_) | KiwoomError::TokenFile(_))
+    }
+
+    pub fn upstream_not_answering(&self) -> bool {
+        match self {
+            KiwoomError::Failed(f) | KiwoomError::Gated { cause: GateCause::Failure(f), .. } => matches!(f.category(), Category::UpstreamDown | Category::Transient),
+            KiwoomError::Interrupted { .. } => true,
+            KiwoomError::Gated { cause: GateCause::IssueInterval, .. } | KiwoomError::Stopped(_) | KiwoomError::TokenFile(_) | KiwoomError::NotConnected => false,
+        }
     }
 
     pub fn user_message(&self) -> String {
@@ -218,6 +243,7 @@ impl KiwoomError {
             return match self {
                 KiwoomError::TokenFile(_) => R::TokenFile,
                 KiwoomError::NotConnected => R::NotConnected,
+                KiwoomError::Interrupted { .. } => R::UpstreamMaintenance,
                 _ => R::IssueInterval,
             };
         };
@@ -265,6 +291,8 @@ impl fmt::Display for KiwoomError {
                 _ => write!(f, "{failure}. 운영자가 확인하고 서버를 다시 켤 때까지 보내지 않습니다"),
             },
             KiwoomError::NotConnected => f.write_str("키움에 연결하지 않았습니다. 시스템 설정에서 연결하세요"),
+            KiwoomError::Interrupted { retry_at: Some(at) } => write!(f, "키움이 응답하지 않아 연결하지 못했습니다. {at}에 다시 연결합니다"),
+            KiwoomError::Interrupted { retry_at: None } => f.write_str("키움이 응답하지 않아 연결하지 못했습니다"),
             KiwoomError::TokenFile(e) => write!(
                 f,
                 "토큰 파일을 쓸 수 없어 키움 토큰을 발급하지 않습니다({e}). 파일을 고치거나, 마지막 발급 요청에서 {}분이 지난 뒤 지우고 시스템 설정에서 토큰 파일을 다시 확인하세요",
@@ -840,8 +868,8 @@ impl KiwoomRest {
     pub fn blocked(&self) -> Option<KiwoomError> {
         let auth = &self.inner.auth;
         let now = self.inner.clock.now();
-        if self.access() == Access::Closed {
-            return Some(KiwoomError::NotConnected);
+        if let Some(refusal) = self.access().refusal() {
+            return Some(refusal);
         }
         self.halted().or_else(|| {
             if !auth.needs_issue(now) {
@@ -931,8 +959,8 @@ impl KiwoomRest {
 
     /// 토큰을 새로 받는다. 서버를 켤 때와 매일 20:05에만 부른다.
     pub async fn issue_token(&self) -> Result<TokenGen, KiwoomError> {
-        if self.access() == Access::Closed {
-            return Err(KiwoomError::NotConnected);
+        if let Some(refusal) = self.access().refusal() {
+            return Err(refusal);
         }
         let (tx, rx) = oneshot::channel();
         {
@@ -1056,8 +1084,8 @@ impl Inner {
     fn enqueue(&self, key: DedupeKey, priority: Priority, admit: Option<Admission>, once: Option<SendOnce>) -> oneshot::Receiver<JobResult> {
         let (tx, rx) = oneshot::channel();
         let mut q = self.lock();
-        if *self.access.borrow() == Access::Closed {
-            let _ = tx.send(Err(KiwoomError::NotConnected));
+        if let Some(refusal) = self.access.borrow().refusal() {
+            let _ = tx.send(Err(refusal));
             return rx;
         }
         if let Some(err) = q.stopped(key.api_id) {
@@ -1115,8 +1143,7 @@ impl Inner {
         let mut q = self.lock();
         let current_gen = self.auth.rebind_gen();
         q.fail_stale_issue_waiters(current_gen);
-        if *self.access.borrow() == Access::Closed {
-            let err = KiwoomError::NotConnected;
+        if let Some(err) = self.access.borrow().refusal() {
             q.fail_queued(&err);
             q.drain_all_issue_waiters(&Err(err));
             return Step::Idle;
@@ -1392,21 +1419,22 @@ impl Inner {
 
     async fn issue(&self, expected_rebind_gen: u64) {
         let access = self.access.subscribe();
-        let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || *access.borrow() != Access::Closed).await {
+        let (outcome, pending_halt) = match self.auth.begin_issue_guarded_async(self.clock.now(), expected_rebind_gen, move || !access.borrow().is_closed()).await {
             Ok(body) => {
                 if self.abort_issue_if_rebound(expected_rebind_gen) {
                     return;
                 }
                 if let Some(halt) = self.auth.halted() {
                     (Err(KiwoomError::from(halt)), None)
-                } else if *self.access.borrow() == Access::Closed {
-                    (Err(KiwoomError::NotConnected), None)
+                } else if let Some(refusal) = self.access.borrow().refusal() {
+                    (Err(refusal), None)
                 } else {
                     let started = Instant::now();
                     let res = self.transport.send(HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body }).await;
                     let judged = self.judge_issue(res, started).await;
                     let mut q = self.lock();
-                    q.upstream.answered(upstream::witness_of(Endpoint::ISSUE), judged.as_ref().err(), self.clock.now());
+                    let connecting = *self.access.borrow() == Access::Connecting;
+                    q.upstream.issue_answered(judged.as_ref().err(), connecting, self.clock.now());
                     if self.auth.rebind_gen() != expected_rebind_gen {
                         q.drain_issue_waiters_for(expected_rebind_gen, &Err(KiwoomError::NotConnected));
                         return;
@@ -2755,6 +2783,51 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_repeated_maintenance_page_on_the_connecting_issue_is_an_outage_but_the_first_and_a_daily_reissue_are_not() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |sent| if sent.api_id == ApiId::Au10001 { maintenance_page() } else { list_ok() }));
+        let connecting = rest(&fake);
+        let mut notices = connecting.upstream_notices();
+        connecting.set_access(Access::Connecting);
+        connecting.issue_token().await.unwrap_err();
+        assert_eq!(connecting.health().phase, HealthPhase::Suspect, "연결 중 첫 발급 상류 장애는 의심이다");
+        assert!(notices.try_recv().is_err());
+
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connecting.issue_token().await.unwrap_err();
+        let report = connecting.health();
+        assert_eq!(report.phase, HealthPhase::Outage, "다시 연결한 발급도 상류 장애면 장애다");
+        assert!(report.next_probe_ms.is_some(), "다음 확인 시각이 잡혀야 다시 연결이 따른다");
+        assert!(matches!(notices.try_recv(), Ok(UpstreamNotice::OutageBegan { .. })));
+
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connecting.issue_token().await.unwrap_err();
+        assert!(notices.try_recv().is_err(), "같은 장애 동안 알림을 되풀이하지 않는다");
+
+        let connected = rest(&fake);
+        connected.issue_token().await.unwrap_err();
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connected.issue_token().await.unwrap_err();
+        assert_eq!(connected.health().phase, HealthPhase::Suspect, "연결된 채 하는 매일 재발급은 되풀이돼도 증인 하나다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_link_closed_by_an_upstream_that_does_not_answer_refuses_with_a_reason_that_saved_bars_can_answer() {
+        let fake = fake_with(Duration::ZERO, |_| list_ok());
+        let rest = rest(&fake);
+        let retry_at = rest.inner.clock.now().plus_secs(600);
+        rest.set_access(Access::Interrupted { retry_at: Some(retry_at) });
+        let interrupted = call_k(&rest, 0, Priority::Screen).await.unwrap_err();
+        let shown = interrupted.shown();
+        assert_eq!((shown.code, shown.reason, shown.retry_at), (ApiErrorCode::KiwoomUnavailable, ApiErrorReason::UpstreamMaintenance, Some(retry_at)));
+        assert!(!shown.manual_action_required);
+
+        rest.set_access(Access::Closed);
+        let closed = call_k(&rest, 1, Priority::Screen).await.unwrap_err();
+        assert_eq!((closed.clone(), closed.shown().reason), (KiwoomError::NotConnected, ApiErrorReason::NotConnected), "키가 없거나 끈 연결은 그대로 미연결이다");
+        assert!(fake.market_sent().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_gate_report_names_the_shared_gate_and_each_stopped_or_gated_path() {
         let fake = fake_with(Duration::ZERO, move |s| match s.api_id.market().unwrap() {
             ApiId::Ka10099 => ok(json!({"list": "not a list", "return_code": 0}), None),
@@ -2792,6 +2865,8 @@ mod tests {
             KiwoomError::Stopped(auth),
             KiwoomError::Gated { until, cause: GateCause::IssueInterval },
             KiwoomError::NotConnected,
+            KiwoomError::Interrupted { retry_at: Some(until) },
+            KiwoomError::Interrupted { retry_at: None },
         ];
         for error in &errors {
             let message = error.user_message();
