@@ -1276,8 +1276,12 @@ version = "0.1.0"
 dependencies = [
  "contract",
  "domain",
+ "futures",
+ "serde_json",
  "server",
+ "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
 ]
 

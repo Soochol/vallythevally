@@ -167,11 +167,31 @@ struct BarCursor {
     current: MinuteBar,
 }
 
+#[derive(Clone)]
+pub struct HaltProbe(Arc<dyn Fn() -> BlockReason + Send + Sync>);
+
+impl HaltProbe {
+    pub fn new(probe: impl Fn() -> BlockReason + Send + Sync + 'static) -> HaltProbe {
+        HaltProbe(Arc::new(probe))
+    }
+
+    fn reason(&self) -> BlockReason {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for HaltProbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HaltProbe")
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Normalizer {
     wants: BarWants,
     bars: HashMap<(SymbolCode, FeedVenue), BarCursor>,
     carry: ExpectedCarry,
+    halt_probe: Option<HaltProbe>,
 }
 
 fn add_print(bar: &mut MinuteBar, print: TradePrint) {
@@ -183,7 +203,12 @@ fn add_print(bar: &mut MinuteBar, print: TradePrint) {
 
 impl Normalizer {
     pub fn new(wants: BarWants, listing: NxtListing) -> Normalizer {
-        Normalizer { wants, bars: HashMap::new(), carry: ExpectedCarry::new(listing) }
+        Normalizer { wants, bars: HashMap::new(), carry: ExpectedCarry::new(listing), halt_probe: None }
+    }
+
+    pub fn with_halt_probe(mut self, probe: HaltProbe) -> Normalizer {
+        self.halt_probe = Some(probe);
+        self
     }
 
     pub fn vi_snapshot(&mut self, now: KstTime) -> MarketData {
@@ -360,7 +385,7 @@ impl Normalizer {
             StreamEvent::Halted => {
                 self.bars.clear();
                 self.carry.reset_books();
-                out.push(SessionEvent::Blocked(BlockReason::AuthBlocked));
+                out.push(SessionEvent::Blocked(self.halt_probe.as_ref().map_or(BlockReason::AuthBlocked, HaltProbe::reason)));
                 out
             }
             StreamEvent::SourceSwitched | StreamEvent::SeatsChanged | StreamEvent::Idle => out,

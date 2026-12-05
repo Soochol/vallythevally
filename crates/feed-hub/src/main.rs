@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use contract::Broker;
 use contract::ingest::HubDemand;
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
 use feed_hub::{HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::expected::NxtListing;
-use feed_ingest::live::KiwoomFactory;
+use feed_ingest::kis_live::KisFactory;
+use feed_ingest::live::{Factories, KiwoomFactory};
 use feed_ingest::{IngestCommand, IngestConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_whale_producer};
 use tokio::sync::mpsc;
 
@@ -15,10 +18,26 @@ async fn run() -> Result<(), String> {
     let settings = NodeSettings::from_values(&service_env::load_values("TIKK_FEED_ENV_FILE", ENV_PREFIX)?).map_err(|error| error.to_string())?;
     let clock = server::clock::Clock::system();
     let mut rests = HashMap::new();
+    let mut kis_auths = HashMap::new();
+    let kis_transport: Option<Arc<dyn server::kis::transport::Transport>> = match settings.kis_token_dir {
+        Some(_) => Some(Arc::new(server::kis::transport::ReqwestTransport::new(server::config::KIS_BASE_URL.to_owned()).map_err(|error| format!("한투 HTTP 클라이언트를 만들지 못했다: {error}"))?)),
+        None => None,
+    };
     for key in &settings.keys {
-        rests.insert(key.spec.name.clone(), server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone())?);
+        match (key.spec.broker, &settings.kis_token_dir, &kis_transport) {
+            (Broker::Kiwoom, _, _) => {
+                rests.insert(key.spec.name.clone(), server::shared_reads::operator_kiwoom(key.app_key.expose().to_owned(), key.app_secret.expose().to_owned(), clock.clone())?);
+            }
+            (Broker::Kis, Some(dir), Some(transport)) => {
+                let credentials = server::config::KisCredentials { app_key: server::config::Secret::new(key.app_key.expose().to_owned()), app_secret: server::config::Secret::new(key.app_secret.expose().to_owned()) };
+                kis_auths.insert(key.spec.name.clone(), server::kis::auth::KisAuth::new(credentials, key.kis_token_path(dir), transport.clone(), clock.clone()));
+            }
+            (Broker::Kis, _, _) => return Err("한투 키를 쓰려면 TIKK_FEED_KIS_TOKEN_DIR가 필요합니다".to_owned()),
+        }
     }
-    let factory = KiwoomFactory::new(server::config::KIWOOM_WS_URL.to_owned(), clock.clone(), rests, NxtListing::default());
+    let kiwoom = KiwoomFactory::new(server::config::KIWOOM_WS_URL.to_owned(), clock.clone(), rests, NxtListing::default());
+    let kis = KisFactory::new(clock.clone(), kis_auths, Box::new(|| Box::new(server::kis::stream::WebSocketConnector::new(server::config::KIS_WS_URL.to_owned()))));
+    let factory = Factories::new(kiwoom, kis);
     let (ingest_events, ingest_rx) = mpsc::channel(CHANNEL);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(CHANNEL);
     let specs = settings.keys.iter().map(|key| key.spec.clone()).collect();

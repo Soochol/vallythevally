@@ -47,10 +47,12 @@
 
 `tikk-feed@<허브 번호>.service`가 `/etc/tikk/feed/<허브 번호>.env`(600)를 읽는다. 예시는 `deploy/multiuser/feed.env.example`이다.
 
-- `TIKK_FEED_KEYS`는 운영자 키움 키 목록 JSON이다(`name`, `broker`=`kiwoom`, `role`=`live`|`spare`, `capacity` 1~1000, `appKey`, `appSecret`). live 키가 하나 이상 있어야 한다. 한투 실시간 키는 아직 받지 않는다(한투 인증이 토큰 파일 경로를 요구해 디스크 0 규칙과 맞추는 일이 남았다).
+- `TIKK_FEED_KEYS`는 운영자 키 목록 JSON이다(`name`, `broker`, `role`, `capacity` 1~1000, `appKey`, `appSecret`). 키움 키는 `broker`=`kiwoom`, `role`=`live`|`spare`이고 live 키가 하나 이상 있어야 한다. 한투 키는 `broker`=`kis`, `role`=`standby`만 받는다. 같은 앱키가 목록에 두 번 나오면 시작하지 않는다(앱키마다 실시간 세션은 하나다). 이 키들은 vally-server·수집기·tikk-api의 한투 키와 모두 달라야 하고, 오류 문구에는 키 이름만 나온다.
+- `TIKK_FEED_KIS_TOKEN_DIR`는 한투 접근토큰 파일을 두는 절대 경로다. 한투 키가 하나라도 있으면 필요하다. 키마다 `kis-token.<앱키 해시 앞 16자>.json`(0600)을 만들고 같은 앱키의 토큰이 남아 있으면 그대로 쓴다. 토큰 발급마다 알림톡이 가므로 재시작해도 남는 경로여야 한다. 시세 노드 유닛은 `DynamicUser`와 `ProtectSystem=strict`라서 이 경로를 쓸 수 있게 `StateDirectory=tikk-feed/%i`가 필요하다.
 - `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
 - `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
-- 키마다 `KiwoomStream`(시세 전용 경로) 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다.
+- 키움 키마다 `KiwoomStream`(시세 전용 경로) 하나를, 한투 대기 키마다 `KisMarketStream` 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다. 대기 키는 평소 접속만 유지하고 등록은 0개이며, 키움이 증권사 단위로 막힐 때만 수요를 받는다([`feed-hub.md`](feed-hub.md)의 수집 키 풀).
+- 한투 실시간 서버 주소는 `ws://ops.koreainvestment.com:21000`(평문)이고 접속키(approval key)는 키마다 한 번 받는다. 접속키 유효기간과 발급 한도는 확인하지 못했다.
 - NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 이 목록을 채우는 일이 남았다.
 - 이 PC에서 실제 바이너리는 띄우지 않았다. 세션이 열리면 키움에 접속할 수 있어서다. 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 세션 시험이 확인한다.
 

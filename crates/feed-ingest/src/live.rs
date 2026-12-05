@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use contract::Broker;
 use contract::ingest::DemandKey;
 use server::clock::Clock;
 use server::kiwoom::rest::KiwoomRest;
@@ -11,6 +12,7 @@ use tokio::task::JoinHandle;
 use crate::broker::{BarWants, Normalizer, StreamSession, forward, serves};
 use crate::engine::{KeySession, SessionEvent, SessionFactory};
 use crate::expected::NxtListing;
+use crate::kis_live::KisFactory;
 use crate::listing;
 use crate::pool::{KeyName, KeySpec};
 
@@ -40,7 +42,7 @@ impl KiwoomFactory {
     }
 }
 
-struct Missing;
+pub(crate) struct Missing;
 
 impl KeySession for Missing {
     fn set_desired(&mut self, _desired: std::collections::BTreeSet<DemandKey>) {}
@@ -63,5 +65,32 @@ impl SessionFactory for KiwoomFactory {
 
     fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
         self.rests.contains_key(&key.name) && serves(key.broker, demand)
+    }
+}
+
+pub struct Factories {
+    kiwoom: KiwoomFactory,
+    kis: KisFactory,
+}
+
+impl Factories {
+    pub fn new(kiwoom: KiwoomFactory, kis: KisFactory) -> Factories {
+        Factories { kiwoom, kis }
+    }
+}
+
+impl SessionFactory for Factories {
+    fn open(&mut self, key: &KeySpec, events: mpsc::Sender<(KeyName, SessionEvent)>) -> Box<dyn KeySession> {
+        match key.broker {
+            Broker::Kiwoom => self.kiwoom.open(key, events),
+            Broker::Kis => self.kis.open(key, events),
+        }
+    }
+
+    fn serves(&self, key: &KeySpec, demand: &DemandKey) -> bool {
+        match key.broker {
+            Broker::Kiwoom => self.kiwoom.serves(key, demand),
+            Broker::Kis => self.kis.serves(key, demand),
+        }
     }
 }

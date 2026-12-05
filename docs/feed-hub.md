@@ -84,6 +84,7 @@
   - 주 키의 첫 자료가 오는 순간 주인을 바꾸고 그 자료부터 내보낸 뒤 `standby` 등록을 해지한다(먼저 잇고 나중에 끊기). 이때 `Restored`를 낸다.
   - 첫 자료가 `IngestConfig::handover_timeout`(기본 10초) 안에 오지 않으면 남은 넘김을 모두 취소하고 `standby`에 머문다.
   - 모든 넘김이 끝나거나(`Completed`) 시간이 지나면(`TimedOut`) `IngestConfig::handover_outcomes`로 알린다. 이 값을 받아 상태 기계에 `Handover` 신호를 넣는 배선은 건강 판정 PR이 맡는다.
+- **한투 세션**: `kis_live::KisFactory`가 한투 키마다 `KisMarketStream`과 기존 정규화기(`Normalizer`)를 묶어 세션을 연다. 세션은 열 때부터 접속을 유지하고 수요가 없으면 등록하지 않는다(warm). 접속키·토큰은 키를 가진 이 프로세스가 `TIKK_FEED_KIS_TOKEN_DIR`의 파일로 관리한다. 한 앱키로 이미 실시간을 쓰고 있다는 응답(`OPSP8996`)을 받으면 그 세션은 `BlockReason::KeyInUse`로 막히고 다시 잇지 않는다. 한투 세션은 등록을 41번째 전에 막는다. `live::Factories`가 키의 증권사로 공장을 고른다.
 - **판정과 체류**: 장애를 선언하고 해제하는 시점, 최소 체류, 시간당 전환 상한은 `server::market_source::health`의 `STREAM_POLICY`가 정한다. 키 풀은 받은 상태를 따를 뿐 시간을 세지 않는다.
 - **한계**: 두 원천은 체결 ID가 없고 시각이 초 단위라 원천 사이에 중복을 지우지 않는다. 키마다 주인이 하나이므로 겹쳐 내보내지 않지만, 넘기는 그 초에 체결 1~2건이 빠지거나 겹칠 수 있다.
 
