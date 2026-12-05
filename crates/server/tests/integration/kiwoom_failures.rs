@@ -184,6 +184,27 @@ async fn browser_error(api_id: &str, status: u16, reply: Value, path: &str) -> (
 }
 
 #[tokio::test]
+async fn the_browser_message_names_neither_the_broker_nor_its_reply_text() {
+    let echo = "MARKER-ECHO 키움 한투 시스템 점검 장애 <html>";
+    let cases = [
+        (503, json!({"return_code": 1, "return_msg": echo})),
+        (200, json!({"return_code": 1, "return_msg": echo})),
+        (200, json!({"return_code": 20, "return_msg": format!("[2000](999999:{echo})")})),
+        (200, json!({"return_code": 2, "return_msg": format!("입력 값 오류입니다[1511:{echo}]")})),
+        (200, json!({"return_code": 2, "return_msg": format!("[8104:{echo}]")})),
+        (500, json!({"return_msg": echo})),
+    ];
+    for (status, reply) in cases {
+        let (_, e) = browser_error("ka10095", status, reply.clone(), "/api/quotes?symbols=005930").await;
+        let message = e["message"].as_str().unwrap_or_else(|| panic!("{status} {reply}: {e}"));
+        assert!(!message.is_empty(), "{status} {reply}: {e}");
+        for banned in ["MARKER", "키움", "한투", "점검", "장애", "<", "ka10095", "HTTP", &status.to_string()] {
+            assert!(!message.contains(banned), "{status} {reply}: {banned}가 브라우저 문구에 남았습니다: {message}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn the_browser_learns_whether_and_when_it_may_ask_again() {
     let (status, e) = browser_error("ka10095", 200, json!({"return_code": 7, "return_msg": "[1902:종목정보가 없습니다]"}), "/api/quotes?symbols=005930").await;
     assert_eq!(status, 503, "{e}");
@@ -236,3 +257,86 @@ async fn a_halted_stream_is_reported_to_the_browser() {
     assert!(!logs.contains(common::TOKEN));
 }
 
+
+fn seed_saved_days(path: &std::path::Path, days: usize) -> Vec<domain::KstDate> {
+    use server::screener::store::{DayBar, Store, Write};
+    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let today = domain::KstTime::from_unix(unix).kst_date();
+    let dates: Vec<domain::KstDate> = (1..=days as i64).rev().map(|back| today.add_days(-back)).collect();
+    let bars = dates.iter().enumerate().map(|(i, day)| {
+        let price = domain::Price::from_centi((70_000 + i as u64 * 100) * 100).unwrap();
+        DayBar { day: *day, ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: server::kiwoom::wire::MillionWon(70) }
+    }).collect();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let store = Store::open(path).unwrap();
+    store.write(&[Write::Extend { code: domain::StockCode::parse("005930").unwrap(), bars, reached_origin: true }]).unwrap();
+    dates
+}
+
+fn spawn_with_saved_days(fake: &ScriptedTransport, root: &std::path::Path) -> (Server, Vec<domain::KstDate>) {
+    let screener = root.join("data/screener.duckdb");
+    let dates = seed_saved_days(&screener, 5);
+    let server = Server::spawn_with(fake, &root.join("run/server.lock"), &static_dir(root), &[("VALLY_SCREENER_DB_PATH", screener.as_os_str())]);
+    (server, dates)
+}
+
+#[tokio::test]
+async fn a_closed_upstream_answers_chart_bars_from_saved_days_with_their_provenance() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10081", 503, json!({}));
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days(&fake, tmp.path());
+    let base = format!("http://{}", server.addr().await);
+    let (status, page) = get(&reqwest::Client::new(), &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    let logs = server.stop().await;
+    assert_eq!(status, 200, "{page}\n{logs}");
+    assert_eq!(page["source"], json!("saved"), "{page}");
+    assert_eq!(page["venueBasis"], json!("krx"), "{page}");
+    assert_eq!(page["closedThrough"], json!(dates.last().unwrap().to_string()), "{page}");
+    assert_eq!(page["current"], Value::Null, "{page}");
+    assert_eq!(page["bars"].as_array().unwrap().len(), dates.len(), "{page}");
+    assert!(logs.contains("저장 자료로 답합니다"), "{logs}");
+}
+
+#[tokio::test]
+async fn forcing_saved_bars_skips_the_broker_and_leaves_nothing_behind_once_lifted() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days(&fake, tmp.path());
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let until = server.clock().now().unix() + 600;
+    let forced: Value = client.post(format!("{base}/api/system/kiwoom/saved-only")).json(&json!({"until": until})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(forced["savedOnlyUntil"], json!(until), "{forced}");
+
+    let (status, saved) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    assert_eq!((status, &saved["source"]), (200, &json!("saved")), "{saved}");
+    assert_eq!(saved["bars"].as_array().unwrap().len(), dates.len(), "{saved}");
+    assert!(!fake.api_ids().iter().any(|id| id == "ka10081"), "저장 자료 강제 중에는 증권사에 일봉을 묻지 않는다");
+
+    let lifted: Value = client.delete(format!("{base}/api/system/kiwoom/saved-only")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(lifted["savedOnlyUntil"], Value::Null, "{lifted}");
+    let (status, live) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    server.stop().await;
+    assert_eq!(status, 200, "{live}");
+    assert_ne!(live["source"], json!("saved"), "{live}");
+    let saved_closes: Vec<&Value> = saved["bars"].as_array().unwrap().iter().map(|bar| &bar["c"]).collect();
+    assert!(!live["bars"].as_array().unwrap().is_empty(), "{live}");
+    assert!(live["bars"].as_array().unwrap().iter().all(|bar| !saved_closes.contains(&&bar["c"])), "증권사 봉 사이에 저장 봉이 남지 않는다: {live}");
+    assert!(fake.api_ids().iter().any(|id| id == "ka10081"));
+}
+
+#[tokio::test]
+async fn saved_only_refuses_a_past_or_far_future_time() {
+    let fake = ScriptedTransport::new();
+    let tmp = tempfile::tempdir().unwrap();
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let base = format!("http://{}", server.addr().await);
+    let now = server.clock().now().unix();
+    let client = reqwest::Client::new();
+    for until in [now - 1, now + 25 * 3600] {
+        let response = client.post(format!("{base}/api/system/kiwoom/saved-only")).json(&json!({"until": until})).send().await.unwrap();
+        assert_eq!(response.status(), 400, "{until}");
+    }
+    server.stop().await;
+}

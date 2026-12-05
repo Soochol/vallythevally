@@ -122,8 +122,18 @@ enum Turnover {
     Failing,
 }
 
+#[derive(Clone, Copy)]
+struct Outage {
+    api: &'static str,
+    from: KstTime,
+    until: KstTime,
+}
+
+const MAINTENANCE_PAGE: &str = "<html><body>서비스 점검 중</body></html>";
+
 struct FakeKiwoom {
     recorder: Recorder,
+    outages: Vec<Outage>,
     after_close_from: KstTime,
     candles: Candles,
     listing_fails: bool,
@@ -149,7 +159,10 @@ impl Transport for FakeKiwoom {
         let api = request.api_id.as_str().to_owned();
         self.recorder.note(&api);
         let body: Value = serde_json::from_str(request.body.expose()).unwrap();
+        let now = self.recorder.clock.now();
+        let down = self.outages.iter().any(|outage| outage.api == api && outage.from <= now && now < outage.until);
         let reply = match api.as_str() {
+            _ if down => Ok(HttpResponse { status: 200, next_key: None, body: MAINTENANCE_PAGE.to_owned() }),
             "au10001" => {
                 let app_key = body["appkey"].as_str().unwrap().to_owned();
                 self.issued.lock().unwrap().push((app_key.clone(), self.recorder.clock.now()));
@@ -221,7 +234,7 @@ impl ChildProcess for FakeHandle {
     fn send(&mut self, command: &Command) {
         self.child.commands.lock().unwrap().push(command.clone());
         if let Command::Lanes { lanes } = command {
-            self.child.emit(Event::Lanes { lanes: lanes.iter().map(|lane| LaneLine { name: lane.name.clone(), health: LaneHealth::NoToken, in_flight: 0 }).collect() });
+            self.child.emit(Event::Lanes { lanes: lanes.iter().map(|lane| LaneLine { name: lane.name.clone(), health: LaneHealth::NoToken, in_flight: 0, stopped_paths: 0, path_gates: 0 }).collect() });
         }
         if *command == Command::Shutdown {
             self.recorder.note(format!("shutdown:{}", self.child.key));
@@ -373,6 +386,7 @@ struct Config {
     hold_finalize: Duration,
     forced_exit: Option<i32>,
     listing_fails: bool,
+    outages: Vec<Outage>,
     turnover: Turnover,
     socket: bool,
     seed_history: bool,
@@ -392,6 +406,7 @@ impl Default for Config {
             hold_finalize: Duration::ZERO,
             forced_exit: None,
             listing_fails: false,
+            outages: Vec::new(),
             turnover: Turnover::Today,
             socket: false,
             seed_history: true,
@@ -482,6 +497,7 @@ impl Harness {
         let recorder = Recorder::new(clock.clone());
         let kiwoom = Arc::new(FakeKiwoom {
             recorder: recorder.clone(),
+            outages: config.outages,
             after_close_from: at(20, 0, 0),
             candles: config.candles,
             listing_fails: config.listing_fails,
@@ -859,6 +875,52 @@ async fn a_failed_index_request_is_recorded_as_failed_and_the_day_goes_on() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_maintenance_answer_to_the_index_request_is_not_recorded_and_the_day_goes_on() {
+    let outage = Outage { api: "ka20006", from: at(20, 0, 0), until: at(23, 0, 0) };
+    let harness = Harness::start(Config { outages: vec![outage], ..Config::default() });
+    harness.until_finalize_finished(1).await;
+    assert!(harness.journal_of("index_checked").is_empty(), "상류 응답 없음은 그날의 대조 결과로 굳히지 않는다");
+    assert!(harness.alert_kinds().contains(&"stage_failed".to_owned()));
+    assert!(harness.status_now().alerts.iter().all(|alert| !alert.message.contains("점검") && !alert.message.contains("장애")), "{:?}", harness.status_now().alerts);
+    assert!(harness.complete_exists(), "대조가 비어도 정리는 이어 간다");
+    assert_eq!(harness.complete()["observation"]["index_check"]["result"], "not_recorded");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_morning_whose_token_cannot_be_issued_goes_on_with_the_previous_list() {
+    let outage = Outage { api: "au10001", from: at(7, 0, 0), until: at(7, 50, 0) };
+    let harness = Harness::start(Config { outages: vec![outage], ..Config::default() });
+    harness.until(at(7, 56, 0)).await;
+    assert_eq!(harness.recorder.count("ka10099"), 0, "토큰이 없어 목록을 부르지 못했다");
+    let universe: Value = serde_json::from_slice(&std::fs::read(harness.data().join("universe").join(format!("{DATE}.json"))).unwrap()).unwrap();
+    assert_eq!(universe["replaced"]["reason"], "upstream_down");
+    assert_eq!(universe["replaced"]["source_date"], PREVIOUS_DATE);
+    assert_eq!(universe["stocks"].as_array().unwrap().len(), PREVIOUS_CODES.len());
+    assert!(read_plan(&harness.data(), DATE).is_ok(), "이전 목록으로 계획을 세운다");
+    assert_eq!(harness.launcher.launched(), 3, "그날 수집이 이어진다");
+    assert!(harness.alert_kinds().contains(&"stage_failed".to_owned()));
+    harness.until_finalize_finished(1).await;
+    assert!(harness.complete_exists());
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_morning_whose_listing_gets_a_maintenance_answer_goes_on_with_the_previous_list() {
+    let outage = Outage { api: "ka10099", from: at(7, 0, 0), until: at(7, 50, 0) };
+    let harness = Harness::start(Config { outages: vec![outage], ..Config::default() });
+    harness.until(at(7, 56, 0)).await;
+    let universe: Value = serde_json::from_slice(&std::fs::read(harness.data().join("universe").join(format!("{DATE}.json"))).unwrap()).unwrap();
+    assert_eq!(universe["replaced"]["reason"], "upstream_down");
+    assert!(harness.data().join("universe").join(format!("{DATE}.rejected.json")).is_file());
+    assert!(read_plan(&harness.data(), DATE).is_ok());
+    assert_eq!(harness.launcher.launched(), 3);
+    harness.until_finalize_finished(1).await;
+    assert!(harness.data().join("universe").join(format!("{DATE}.after.json")).is_file(), "마감 뒤 목록은 응답이 돌아온 뒤라 받는다");
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_daemon_started_at_eleven_keeps_the_existing_plan_and_launches_at_once() {
     let folder_plan: Arc<Mutex<Option<SeededPlan>>> = Arc::default();
     let seeded = folder_plan.clone();
@@ -998,6 +1060,7 @@ async fn a_supervisor_started_after_its_end_time_launches_nothing_and_asks_for_n
     let recorder = Recorder::new(clock.clone());
     let kiwoom = Arc::new(FakeKiwoom {
         recorder: recorder.clone(),
+        outages: Vec::new(),
         after_close_from: at(20, 0, 0),
         candles: Candles::Failing,
         listing_fails: false,

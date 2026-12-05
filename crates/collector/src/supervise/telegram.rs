@@ -11,6 +11,7 @@ use super::files::{read_coverage, read_disk};
 use super::status::{Alert, AlertKind, DaemonStatus, DayPhase, KeyState, ObservationDay, ObservationVerdict};
 use super::wire::{CoverageState, DiskUsage, Filesystem};
 use crate::keys::KeyRole;
+use crate::protocol::{SourceLine, SourcePhase};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const DISK_WARN_PCT: f64 = 80.0;
@@ -24,6 +25,7 @@ const DISK_CRIT_RECOVER_FREE_BYTES: u64 = 70 * GIB;
 const CHILD_RESTART_WARN_THRESHOLD: u32 = 3;
 const CRASH_MARKER_FILE: &str = "last-crash-unix";
 const SHARED_JOBS_TARGET: &str = "shared_jobs";
+const SOURCE_OUTAGE_TARGET: &str = "source_outage";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskLevel {
@@ -379,6 +381,29 @@ impl AlertTelegram {
         }
     }
 
+    pub(super) fn observe_source(&self, ctx: MarketContext, source: &SourceLine) {
+        let fp = Fingerprint::new(AlertSource::Supervise, AlertCode::StageDegraded, SOURCE_OUTAGE_TARGET);
+        match source.phase {
+            SourcePhase::Outage if !self.pipeline.has_active(&fp) => {
+                let event = AlertEvent::active(
+                    AlertSource::Supervise,
+                    AlertCode::StageDegraded,
+                    SOURCE_OUTAGE_TARGET,
+                    "조회 풀 원천 응답 없음",
+                    format!("조회 풀의 차선 {}개가 응답하지 못합니다. 돌아올 때까지 새 자료를 받지 못합니다", source.lanes_down),
+                )
+                .with_impact("공용 조회가 새 자료를 받지 못해 화면의 자료가 늦어질 수 있습니다")
+                .with_action("collector status --state ~/.local/state/vallythevally/collector");
+                self.pipeline.emit(event, ctx);
+            }
+            SourcePhase::Up if self.pipeline.has_active(&fp) => {
+                let resolved = AlertEvent::resolved(AlertSource::Supervise, AlertCode::StageDegraded, SOURCE_OUTAGE_TARGET, "조회 풀 원천 응답 복구", "조회 풀이 다시 새 자료를 받습니다");
+                self.pipeline.emit(resolved, ctx);
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn retire_previous_day_incidents(&self, current_date: u32, data_dir: &Path) {
         let coverage = read_coverage(data_dir);
         let completed_dates: std::collections::BTreeSet<u32> = coverage
@@ -393,7 +418,7 @@ impl AlertTelegram {
             }
             match fp.code {
                 AlertCode::DiskWarning | AlertCode::DiskCritical | AlertCode::KeyAuthHalted => {}
-                AlertCode::StageDegraded if fp.target == SHARED_JOBS_TARGET => {}
+                AlertCode::StageDegraded if fp.target == SHARED_JOBS_TARGET || fp.target == SOURCE_OUTAGE_TARGET => {}
                 AlertCode::FinalizeFailed => {
                     if let Some(day_str) = fp.target.strip_prefix("finalize:")
                         && let Ok(day_num) = day_str.parse::<u32>()
@@ -681,6 +706,36 @@ mod tests {
         assert_eq!(evaluate_disk_level(&fs(60), DiskLevel::Critical), DiskLevel::Critical);
         assert_eq!(evaluate_disk_level(&fs(80), DiskLevel::Critical), DiskLevel::Warning);
         assert_eq!(evaluate_disk_level(&fs(150), DiskLevel::Critical), DiskLevel::Normal);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_source_outage_is_one_message_at_the_start_and_one_at_the_release_however_the_phases_flap() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let sink = Arc::new(MemorySink::new());
+        let clock = Clock::fake(kst(KstDate::new(2026, 11, 26).unwrap(), 9, 0, 0));
+        let notifier = AlertTelegram::spawn_with_sink(sink.clone(), folder.path(), clock);
+        let line = |phase, lanes_down| SourceLine { phase, since: 1_796_173_200, lanes_down, next_probe: None };
+        notifier.observe_source(live_ctx(), &line(SourcePhase::Up, 0));
+        notifier.observe_source(live_ctx(), &line(SourcePhase::Suspect, 1));
+        for phase in [SourcePhase::Outage, SourcePhase::Outage, SourcePhase::Probing, SourcePhase::Outage, SourcePhase::Probing, SourcePhase::Recovering, SourcePhase::Outage] {
+            notifier.observe_source(live_ctx(), &line(phase, 2));
+        }
+        notifier.retire_previous_day_incidents(DATE + 1, data.path());
+        notifier.observe_source(MarketContext::new(DATE + 1, MarketPhase::OffHours, MarketObservation::Unknown), &line(SourcePhase::Outage, 2));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].html.contains("조회 풀 원천 응답 없음"), "{}", messages[0].html);
+        notifier.observe_source(live_ctx(), &line(SourcePhase::Up, 0));
+        notifier.observe_source(live_ctx(), &line(SourcePhase::Up, 0));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let messages = sink.messages();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert!(messages[1].html.contains("응답 복구"), "{}", messages[1].html);
+        for message in &messages {
+            assert!(!message.html.contains("키움") && !message.html.contains("점검") && !message.html.contains("장애"), "{}", message.html);
+        }
     }
 
     #[tokio::test(start_paused = true)]

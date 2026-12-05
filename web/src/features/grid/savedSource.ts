@@ -19,21 +19,16 @@ export interface ChartSource {
   nextCheckAt: UnixSeconds | null;
 }
 
-interface SourceFields {
-  source?: unknown;
-  closedThrough?: unknown;
-  asOf?: unknown;
-  coverageFrom?: unknown;
-  venueBasis?: unknown;
-}
-
 const STALENESS: Readonly<Record<MarketOrigin, number>> = { kiwoom: 0, kis: 1, saved: 2 };
 
 const KST_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
 
+const isMarketOrigin = (value: string): value is MarketOrigin => value === "kiwoom" || value === "kis" || value === "saved";
+
 export function originOf(page: BarsPage): MarketOrigin {
-  const source = (page as SourceFields).source;
-  return source === "saved" || source === "kis" ? source : "kiwoom";
+  const source: string | null | undefined = page.source;
+  if (source === undefined || source === null) return "kiwoom";
+  return isMarketOrigin(source) ? source : "saved";
 }
 
 export function stalestOrigin(origins: Iterable<MarketOrigin>): MarketOrigin {
@@ -42,16 +37,12 @@ export function stalestOrigin(origins: Iterable<MarketOrigin>): MarketOrigin {
   return stalest;
 }
 
-const finiteSeconds = (value: unknown): UnixSeconds | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
-const dateText = (value: unknown): KstDate | null => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? (value as KstDate) : null);
-
 export function savedInfoOf(page: BarsPage): SavedInfo {
-  const fields = page as SourceFields;
   return {
-    closedThrough: dateText(fields.closedThrough),
-    asOf: finiteSeconds(fields.asOf),
-    coverageFrom: finiteSeconds(fields.coverageFrom),
-    venueBasis: fields.venueBasis === "krx" || fields.venueBasis === "nxt" || fields.venueBasis === "combined" ? fields.venueBasis : null,
+    closedThrough: page.closedThrough ?? null,
+    asOf: page.asOf ?? null,
+    coverageFrom: page.coverageFrom ?? null,
+    venueBasis: page.venueBasis ?? null,
   };
 }
 

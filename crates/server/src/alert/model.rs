@@ -93,6 +93,8 @@ pub enum AlertCode {
     AccumulateSkipped,
     AccumulateFailed,
     RealtimeHalted,
+    UpstreamOutage,
+    SchemaBroken,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +143,8 @@ impl AlertCode {
             AlertCode::AccumulateSkipped => "accumulate_skipped",
             AlertCode::AccumulateFailed => "accumulate_failed",
             AlertCode::RealtimeHalted => "realtime_halted",
+            AlertCode::UpstreamOutage => "upstream_outage",
+            AlertCode::SchemaBroken => "schema_broken",
         }
     }
 
@@ -161,7 +165,8 @@ impl AlertCode {
             | AlertCode::FinancialsAuthHalted
             | AlertCode::FinancialsStorageHalted
             | AlertCode::AccumulateFailed
-            | AlertCode::RealtimeHalted => Severity::P1Critical,
+            | AlertCode::RealtimeHalted
+            | AlertCode::UpstreamOutage => Severity::P1Critical,
             AlertCode::HandoffCompleted
             | AlertCode::SharedJobMoved
             | AlertCode::ChildRestarting
@@ -172,7 +177,8 @@ impl AlertCode {
             | AlertCode::DiskWarning
             | AlertCode::FinancialsRateLimited
             | AlertCode::DeployPromotionFailed
-            | AlertCode::AccumulateSkipped => Severity::P2Warning,
+            | AlertCode::AccumulateSkipped
+            | AlertCode::SchemaBroken => Severity::P2Warning,
             AlertCode::MorningBrief | AlertCode::DailyCloseReport | AlertCode::IncidentResolved => Severity::P3Info,
         }
     }
@@ -206,7 +212,9 @@ impl AlertCode {
             | AlertCode::IncidentResolved
             | AlertCode::AccumulateSkipped
             | AlertCode::AccumulateFailed
-            | AlertCode::RealtimeHalted => PolicyRule { pending_secs: 0, backoff_secs: NO_BACKOFF, escalate_after_secs: None },
+            | AlertCode::RealtimeHalted
+            | AlertCode::UpstreamOutage
+            | AlertCode::SchemaBroken => PolicyRule { pending_secs: 0, backoff_secs: NO_BACKOFF, escalate_after_secs: None },
         }
     }
 }

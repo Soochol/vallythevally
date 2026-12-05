@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use super::child_slot::{ChildSlot, SlotTimer, shut_down_slot, sleep_until_option};
 use super::process::{ChildMessage, Launcher};
 use super::settings::Settings;
-use crate::protocol::{Command, Event, LaneLine, QueryLane};
+use crate::protocol::{Command, Event, LaneLine, QueryLane, SourceLine};
 use crate::shared::AssignedJob;
 
 pub(super) type PoolAssignment = (u32, Vec<AssignedJob>);
@@ -38,6 +38,8 @@ pub struct QueryReport {
     pub state: QueryState,
     pub restarts: u32,
     pub lanes: Vec<LaneLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceLine>,
 }
 
 pub(super) struct QuerySlot {
@@ -51,13 +53,14 @@ pub(super) struct QuerySlot {
     assign: mpsc::UnboundedSender<PoolAssignment>,
     assign_source: mpsc::UnboundedReceiver<PoolAssignment>,
     assigned: Option<Command>,
+    source: Option<SourceLine>,
 }
 
 impl QuerySlot {
     pub(super) fn new(lanes: Vec<QueryLane>, launcher: Arc<dyn Launcher>, settings: &Settings) -> QuerySlot {
         let (inbox, inbox_source) = mpsc::unbounded_channel();
         let (assign, assign_source) = mpsc::unbounded_channel();
-        QuerySlot { lanes, child: ChildSlot::new(Instant::now()), launcher, settings: settings.clone(), report: watch::channel(QueryReport::default()).0, inbox, inbox_source, assign, assign_source, assigned: None }
+        QuerySlot { lanes, child: ChildSlot::new(Instant::now()), launcher, settings: settings.clone(), report: watch::channel(QueryReport::default()).0, inbox, inbox_source, assign, assign_source, assigned: None, source: None }
     }
 
     pub(super) fn assigner(&self) -> mpsc::UnboundedSender<PoolAssignment> {
@@ -69,7 +72,7 @@ impl QuerySlot {
     }
 
     fn publish(&self, state: QueryState, lanes: Vec<LaneLine>) {
-        let report = QueryReport { state, restarts: self.child.restarts(), lanes };
+        let report = QueryReport { state, restarts: self.child.restarts(), lanes, source: self.source.clone() };
         self.report.send_if_modified(|current| std::mem::replace(current, report.clone()) != report);
     }
 
@@ -142,6 +145,14 @@ impl QuerySlot {
                     self.publish(QueryState::Serving, lanes);
                 }
             }
+            ChildMessage::Event(Event::Source(line)) => {
+                if self.child.is_ready() {
+                    self.child.touch(now);
+                    self.source = Some(line);
+                    let lanes = self.report.borrow().lanes.clone();
+                    self.publish(QueryState::Serving, lanes);
+                }
+            }
             ChildMessage::Event(Event::JobStats { jobs }) => {
                 for stat in jobs {
                     match &stat.last_error {
@@ -164,11 +175,13 @@ impl QuerySlot {
     }
 
     fn retire(&mut self, now: Instant) {
+        self.source = None;
         self.child.retire(None, now, self.settings.shutdown_grace);
         self.publish(QueryState::Restarting, Vec::new());
     }
 
     fn restart_later(&mut self, now: Instant) {
+        self.source = None;
         let (restart, delay) = self.child.back_off(now, &self.settings);
         tracing::info!(restart, delay_ms = delay.as_millis() as u64, "조회 풀 자식을 잠시 뒤 다시 띄웁니다");
         self.publish(QueryState::Restarting, Vec::new());
@@ -183,7 +196,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::protocol::{KeyName, LaneHealth, ProtocolError, SessionState};
+    use crate::protocol::{KeyName, LaneHealth, ProtocolError, SessionState, SourceLine, SourcePhase};
     use crate::query::pool_name;
     use crate::supervise::process::{ChildProcess, Spawned};
 
@@ -229,7 +242,7 @@ mod tests {
     }
 
     fn line(name: &str, health: LaneHealth) -> LaneLine {
-        LaneLine { name: KeyName::parse(name).unwrap(), health, in_flight: 0 }
+        LaneLine { name: KeyName::parse(name).unwrap(), health, in_flight: 0, stopped_paths: 0, path_gates: 0 }
     }
 
     struct Harness {
@@ -277,7 +290,7 @@ mod tests {
         let lanes = vec![line("collect-01", LaneHealth::Open), line("collect-02", LaneHealth::NoToken)];
         child.send(ChildMessage::Event(Event::Lanes { lanes: lanes.clone() })).unwrap();
         harness.settle().await;
-        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Serving, restarts: 0, lanes });
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Serving, restarts: 0, lanes, source: None });
         harness.stop.send(true).unwrap();
         child.send(ChildMessage::Exited(Some(0))).unwrap();
         harness.task.await.unwrap();
@@ -292,7 +305,7 @@ mod tests {
         first.send(ChildMessage::Event(Event::Hello { key: pool_name(), pid: 7 })).unwrap();
         first.send(ChildMessage::Exited(Some(1))).unwrap();
         harness.settle().await;
-        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 1, lanes: Vec::new() });
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 1, lanes: Vec::new(), source: None });
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert_eq!(harness.launched(), 2);
         harness.child(1).send(ChildMessage::Event(Event::Hello { key: pool_name(), pid: 8 })).unwrap();
@@ -300,7 +313,7 @@ mod tests {
         assert_eq!(harness.launches.lock().unwrap().sent.len(), 2, "새 자식에도 차선을 보낸다");
         first.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
         harness.settle().await;
-        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Starting, restarts: 1, lanes: Vec::new() }, "끝난 자식의 늦은 소식은 버린다");
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Starting, restarts: 1, lanes: Vec::new(), source: None }, "끝난 자식의 늦은 소식은 버린다");
     }
 
     async fn serving(harness: &Harness) -> mpsc::UnboundedSender<ChildMessage> {
@@ -314,6 +327,23 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn the_source_line_of_the_child_joins_the_report_and_is_dropped_when_the_child_goes() {
+        let harness = Harness::start();
+        let child = serving(&harness).await;
+        let outage = SourceLine { phase: SourcePhase::Outage, since: 1_796_173_200, lanes_down: 2, next_probe: Some(1_796_173_230) };
+        child.send(ChildMessage::Event(Event::Source(outage.clone()))).unwrap();
+        harness.settle().await;
+        assert_eq!(harness.report.borrow().source, Some(outage.clone()));
+        assert_eq!(harness.report.borrow().lanes, vec![line("collect-01", LaneHealth::Open)], "차선 보고는 그대로 남는다");
+        child.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
+        harness.settle().await;
+        assert_eq!(harness.report.borrow().source, Some(outage), "차선 보고가 와도 원천 상태는 유지된다");
+        child.send(ChildMessage::Exited(Some(1))).unwrap();
+        harness.settle().await;
+        assert_eq!(harness.report.borrow().source, None);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_child_that_stops_reporting_lanes_shows_restarting_at_once_even_while_it_sends_other_events() {
         let harness = Harness::start();
         let child = serving(&harness).await;
@@ -322,7 +352,7 @@ mod tests {
             child.send(ChildMessage::Event(Event::Heartbeat { frames: 0, bytes: 0, state: SessionState::Live })).unwrap();
         }
         harness.settle().await;
-        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new() }, "차선 보고만 하트비트로 친다");
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new(), source: None }, "차선 보고만 하트비트로 친다");
     }
 
     #[tokio::test(start_paused = true)]
@@ -332,7 +362,7 @@ mod tests {
         child.send(ChildMessage::BadLine(ProtocolError::NotJson)).unwrap();
         child.send(ChildMessage::Event(Event::Lanes { lanes: vec![line("collect-01", LaneHealth::Open)] })).unwrap();
         harness.settle().await;
-        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new() });
+        assert_eq!(*harness.report.borrow(), QueryReport { state: QueryState::Restarting, restarts: 0, lanes: Vec::new(), source: None });
     }
 
     fn assigned(launches: &Arc<Mutex<Launches>>) -> Vec<u32> {

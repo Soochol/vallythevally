@@ -191,6 +191,22 @@ pub struct CollectorLane {
     pub name: String,
     pub health: CollectorLaneHealth,
     pub in_flight: u32,
+    #[serde(default)]
+    pub stopped_paths: u32,
+    #[serde(default)]
+    pub path_gates: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CollectorLaneCooling {
+    RateLimited,
+    UpstreamDown,
+    #[default]
+    Failing,
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -201,6 +217,8 @@ pub enum CollectorLaneHealth {
     Cooling {
         #[ts(type = "number")]
         until: i64,
+        #[serde(default)]
+        cause: CollectorLaneCooling,
     },
     Probing,
     NoToken,

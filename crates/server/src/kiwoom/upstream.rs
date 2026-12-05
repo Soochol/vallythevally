@@ -1,0 +1,225 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use contract::Broker;
+use domain::KstTime;
+use tokio::sync::{broadcast, watch};
+
+use super::api::Endpoint;
+use super::error::Failure;
+use crate::alert::{AlertCode, AlertSink, AlertSource, Fingerprint, FormattedMessage, escape_html};
+use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST_POLICY, SourceHealthReport, Witness};
+
+const NOTICE_BACKLOG: usize = 16;
+const REST_TARGET: &str = "kiwoom-rest";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpstreamNotice {
+    OutageBegan { at: KstTime },
+    OutageEnded { began: KstTime, at: KstTime },
+    SchemaBroke { endpoint: Endpoint, at: KstTime, until: KstTime },
+}
+
+pub(crate) struct Upstream {
+    health: BrokerHealth,
+    epoch: Instant,
+    epoch_unix: Option<i64>,
+    phase: watch::Sender<HealthPhase>,
+    notices: broadcast::Sender<UpstreamNotice>,
+    outage_began: Option<KstTime>,
+}
+
+impl Default for Upstream {
+    fn default() -> Upstream {
+        let epoch = Instant::now();
+        Upstream {
+            health: BrokerHealth::new(Broker::Kiwoom, &REST_POLICY, epoch),
+            epoch,
+            epoch_unix: None,
+            phase: watch::channel(HealthPhase::Up).0,
+            notices: broadcast::channel(NOTICE_BACKLOG).0,
+            outage_began: None,
+        }
+    }
+}
+
+impl UpstreamNotice {
+    pub fn message(self) -> FormattedMessage {
+        match self {
+            UpstreamNotice::OutageBegan { at } => alert(
+                AlertCode::UpstreamOutage,
+                REST_TARGET,
+                "키움 REST 응답 끊김",
+                &format!("여러 TR이 정상 봉투를 돌려주지 않습니다. 조회는 공유 관문으로 늦추고 확인 요청만 보냅니다\n시작: {at}"),
+            ),
+            UpstreamNotice::OutageEnded { began, at } => alert(
+                AlertCode::IncidentResolved,
+                REST_TARGET,
+                "키움 REST 응답 회복",
+                &format!("2분 동안 정상 봉투로 답했습니다\n시작: {began}\n회복: {at}"),
+            ),
+            UpstreamNotice::SchemaBroke { endpoint, at, until } => alert(
+                AlertCode::SchemaBroken,
+                endpoint.as_str(),
+                "키움 응답 형식 바뀜",
+                &format!("{} 응답 본문이 예상한 모양이 아닙니다. 이 TR만 {until}까지 보내지 않고 그 뒤 확인 요청 하나를 보냅니다\n처음 본 시각: {at}", endpoint.as_str()),
+            ),
+        }
+    }
+}
+
+fn alert(code: AlertCode, target: &str, heading: &str, detail: &str) -> FormattedMessage {
+    let severity = code.default_severity();
+    FormattedMessage {
+        html: format!("{} <b>[{}]</b>\n{}", severity.badge(), escape_html(heading), escape_html(detail)),
+        plain: format!("[{heading}]\n{detail}"),
+        silent: false,
+        severity,
+        fingerprint: Fingerprint::new(AlertSource::ServerWatch, code, target),
+    }
+}
+
+pub async fn notify(mut notices: broadcast::Receiver<UpstreamNotice>, sink: Arc<dyn AlertSink>) {
+    loop {
+        let notice = match notices.recv().await {
+            Ok(notice) => notice,
+            Err(broadcast::error::RecvError::Lagged(skipped)) => {
+                tracing::warn!(skipped, "키움 REST 상태 알림이 밀려 일부를 건너뜁니다");
+                continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        };
+        if let Err(failure) = sink.send(&notice.message()).await {
+            tracing::warn!(sink = sink.name(), ?notice, %failure, "키움 REST 상태 알림을 보내지 못했습니다");
+        }
+    }
+}
+
+pub(crate) fn witness_of(endpoint: Endpoint) -> Witness {
+    let mut bytes = [0u8; 8];
+    for (slot, byte) in bytes.iter_mut().zip(endpoint.as_str().bytes()) {
+        *slot = byte;
+    }
+    Witness(u64::from_be_bytes(bytes))
+}
+
+impl Upstream {
+    fn instant(&mut self, now: KstTime) -> Instant {
+        let epoch_unix = *self.epoch_unix.get_or_insert(now.unix());
+        self.epoch + Duration::from_secs(u64::try_from(now.unix() - epoch_unix).unwrap_or(0))
+    }
+
+    pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
+        let fault = failure.and_then(|failure| if failure.answered_with_envelope() { None } else { failure.category().fault() });
+        let signal = match fault {
+            Some(fault) => HealthSignal::Failed { witness, fault },
+            None => HealthSignal::Served { witness },
+        };
+        let at = self.instant(now);
+        let moved = self.health.observe(signal, at);
+        self.moved(moved, now);
+    }
+
+    pub(crate) fn down(&self) -> bool {
+        matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing | HealthPhase::Recovering)
+    }
+
+    pub(crate) fn down_since(&self) -> Option<KstTime> {
+        self.outage_began
+    }
+
+    pub(crate) fn probe_in(&mut self, now: KstTime) -> Option<Duration> {
+        let at = self.instant(now);
+        self.health.next_probe_at().map(|probe| probe.saturating_duration_since(at))
+    }
+
+    pub(crate) fn gate_wait(&mut self, now: KstTime) -> Duration {
+        self.probe_in(now).unwrap_or(REST_POLICY.probe_waits[0])
+    }
+
+    pub(crate) fn tick(&mut self, now: KstTime) {
+        let at = self.instant(now);
+        let moved = self.health.tick(at);
+        self.moved(moved, now);
+    }
+
+    pub(crate) fn schema_broke(&self, endpoint: Endpoint, at: KstTime, until: KstTime) {
+        let _ = self.notices.send(UpstreamNotice::SchemaBroke { endpoint, at, until });
+    }
+
+    pub(crate) fn report(&mut self, now: KstTime) -> SourceHealthReport {
+        self.tick(now);
+        let at = self.instant(now);
+        self.health.report(at, now.unix().saturating_mul(1000))
+    }
+
+    pub(crate) fn watch(&self) -> watch::Receiver<HealthPhase> {
+        self.phase.subscribe()
+    }
+
+    pub(crate) fn notices(&self) -> broadcast::Receiver<UpstreamNotice> {
+        self.notices.subscribe()
+    }
+
+    fn moved(&mut self, moved: Option<HealthPhase>, now: KstTime) {
+        let Some(phase) = moved else { return };
+        self.phase.send_replace(phase);
+        match phase {
+            HealthPhase::Outage if self.outage_began.is_none() => {
+                self.outage_began = Some(now);
+                tracing::warn!(phase = phase.label(), "키움 REST가 상류 장애 상태로 들어갑니다");
+                let _ = self.notices.send(UpstreamNotice::OutageBegan { at: now });
+            }
+            HealthPhase::Up => {
+                if let Some(began) = self.outage_began.take() {
+                    tracing::info!(%began, "키움 REST 상류 장애가 풀렸습니다");
+                    let _ = self.notices.send(UpstreamNotice::OutageEnded { began, at: now });
+                }
+            }
+            _ => tracing::info!(phase = phase.label(), "키움 REST 상류 상태가 바뀌었습니다"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alert::{MemorySink, Severity};
+    use crate::kiwoom::api::ApiId;
+
+    #[tokio::test]
+    async fn each_notice_becomes_one_operator_alert_with_its_own_code_and_target() {
+        let (sender, receiver) = broadcast::channel(NOTICE_BACKLOG);
+        let sink = MemorySink::new();
+        let task = tokio::spawn(notify(receiver, Arc::new(sink.clone())));
+        let began = KstTime::from_unix(1_800_000_000);
+        let at = KstTime::from_unix(1_800_000_600);
+        for notice in [
+            UpstreamNotice::OutageBegan { at: began },
+            UpstreamNotice::OutageEnded { began, at },
+            UpstreamNotice::SchemaBroke { endpoint: Endpoint::from(ApiId::Ka10099), at, until: KstTime::from_unix(1_800_002_400) },
+        ] {
+            sender.send(notice).unwrap();
+        }
+        drop(sender);
+        task.await.unwrap();
+        let sent: Vec<_> = sink.messages().into_iter().map(|message| (message.fingerprint.code, message.fingerprint.target.clone(), message.severity)).collect();
+        assert_eq!(
+            sent,
+            [
+                (AlertCode::UpstreamOutage, REST_TARGET.to_owned(), Severity::P1Critical),
+                (AlertCode::IncidentResolved, REST_TARGET.to_owned(), AlertCode::IncidentResolved.default_severity()),
+                (AlertCode::SchemaBroken, "ka10099".to_owned(), Severity::P2Warning),
+            ]
+        );
+        assert!(sink.messages()[2].plain.contains("ka10099") && sink.messages()[2].html.contains("<b>"));
+    }
+
+    #[test]
+    fn witnesses_differ_per_endpoint_and_never_collide_with_the_canary() {
+        let bars = witness_of(Endpoint::from(ApiId::Ka10081));
+        assert_ne!(bars, witness_of(Endpoint::from(ApiId::Ka10099)));
+        assert_ne!(bars, witness_of(Endpoint::ISSUE));
+        assert_ne!(bars, Witness::CANARY);
+    }
+}
