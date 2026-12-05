@@ -9,6 +9,8 @@ import type { FixtureReply, UserDocuments } from "./scenario";
 export interface PublicSession {
   provider: AccountProvider;
   createdAt: number;
+  nickname?: string | null;
+  email?: string | null;
 }
 
 const UNAVAILABLE_API = /^\/api\/(ws|account|system|trading)(\/|$)/;

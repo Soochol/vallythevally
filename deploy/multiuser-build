@@ -9,4 +9,4 @@ if [ -n "${ORCH_DEPLOY_SHA:-}" ] && [ "$ORCH_DEPLOY_SHA" != "$head" ]; then
     exit 1
 fi
 lock="$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock"
-exec flock "$lock" env CARGO_BUILD_JOBS="${VALLY_BUILD_JOBS:-4}" cargo build --locked --release -p api -p feed-hub -p broker-gw
+exec flock "$lock" env CARGO_BUILD_JOBS="${VALLY_BUILD_JOBS:-4}" cargo build --locked --release -p server -p api -p feed-hub -p broker-gw

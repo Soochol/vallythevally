@@ -1,5 +1,6 @@
-use super::{AuthorizeParams, CodeGrant, IdpFailure, transport_failure};
+use super::{AuthorizeParams, CodeGrant, IdpFailure, IdpIdentity, transport_failure};
 use crate::config::NaverConfig;
+use crate::store::AccountProfile;
 use serde::Deserialize;
 use url::Url;
 
@@ -27,14 +28,16 @@ struct ProfileResponse {
 #[derive(Deserialize)]
 struct Profile {
     id: String,
+    nickname: Option<String>,
+    email: Option<String>,
 }
 
-pub async fn subject(
+pub async fn identity(
     http: &reqwest::Client,
     config: &NaverConfig,
     _redirect_uri: &str,
     grant: CodeGrant<'_>,
-) -> Result<String, IdpFailure> {
+) -> Result<IdpIdentity, IdpFailure> {
     let response = http
         .post(config.token_url.url().clone())
         .form(&[
@@ -63,7 +66,7 @@ pub async fn subject(
     }
     let profile: ProfileResponse = response.json().await.map_err(|_| IdpFailure("Naver 프로필 응답을 읽지 못했다"))?;
     match (profile.resultcode.as_str(), profile.response) {
-        ("00", Some(profile)) => Ok(profile.id),
+        ("00", Some(profile)) => Ok(IdpIdentity { subject: profile.id, profile: AccountProfile::new(profile.nickname, profile.email) }),
         _ => Err(IdpFailure("Naver 프로필 결과가 실패다")),
     }
 }

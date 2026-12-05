@@ -2,6 +2,7 @@ mod google;
 mod naver;
 
 use crate::config::{ApiConfig, GoogleConfig, NaverConfig, PublicUrl};
+use crate::store::AccountProfile;
 use contract::session::LoginProvider as Provider;
 use std::time::Duration;
 use url::Url;
@@ -14,6 +15,11 @@ pub struct IdpClient {
     public_url: PublicUrl,
     google: Option<GoogleConfig>,
     naver: Option<NaverConfig>,
+}
+
+pub struct IdpIdentity {
+    pub subject: String,
+    pub profile: AccountProfile,
 }
 
 pub struct AuthorizeParams<'a> {
@@ -60,22 +66,23 @@ impl IdpClient {
         }
     }
 
-    pub async fn subject(&self, provider: Provider, grant: CodeGrant<'_>) -> Result<String, IdpFailure> {
+    pub async fn identity(&self, provider: Provider, grant: CodeGrant<'_>) -> Result<IdpIdentity, IdpFailure> {
         let redirect_uri = self.public_url.callback_url(provider.as_str());
-        let subject = match provider {
+        let identity = match provider {
             Provider::Google => {
                 let config = self.google.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
-                google::subject(&self.http, config, &redirect_uri, grant).await?
+                let subject = google::subject(&self.http, config, &redirect_uri, grant).await?;
+                IdpIdentity { subject, profile: AccountProfile::default() }
             }
             Provider::Naver => {
                 let config = self.naver.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
-                naver::subject(&self.http, config, &redirect_uri, grant).await?
+                naver::identity(&self.http, config, &redirect_uri, grant).await?
             }
         };
-        if subject.is_empty() || subject.len() > 255 {
+        if identity.subject.is_empty() || identity.subject.len() > 255 {
             return Err(IdpFailure("subject 형식이 맞지 않는다"));
         }
-        Ok(subject)
+        Ok(identity)
     }
 }
 
