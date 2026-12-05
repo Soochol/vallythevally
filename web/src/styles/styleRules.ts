@@ -248,6 +248,28 @@ export function findUi2Violations(files: readonly SourceFile[], markedFolders: r
     .flatMap(checkFile);
 }
 
+export const MOTION_STRICT_PATHS: readonly string[] = ["/src/styles/motion.css", "/src/features/premarket/premarket.css"];
+
+const MOTION_PROPERTIES = new Set(["animation", "animation-duration", "animation-timing-function", "transition", "transition-duration", "transition-timing-function"]);
+const RAW_DURATION = /(?<![\w.-])\d*\.?\d+m?s\b/i;
+const RAW_EASING = /(?<![\w-])(?:ease|linear)(?![\w-])/i;
+const VAR_CALL = /var\([^()]*\)/gi;
+
+export function findMotionLiteralViolations(files: readonly SourceFile[], strictPaths: readonly string[] = MOTION_STRICT_PATHS): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path) || !strictPaths.includes(file.path)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const { property, value } of declarationsOf(css, true)) {
+      if (!MOTION_PROPERTIES.has(property)) continue;
+      const literal = value.replace(VAR_CALL, "");
+      if (RAW_DURATION.test(literal)) violations.push({ path: file.path, rule: "모션 값 직접 쓰기 금지", detail: `${property}: ${value.trim()}` });
+      else if (RAW_EASING.test(literal)) violations.push({ path: file.path, rule: "모션 곡선 직접 쓰기 금지", detail: `${property}: ${value.trim()}` });
+    }
+  }
+  return violations;
+}
+
 const CSS_RULE_BLOCK = /([^{}]+)\{([^{}]*)\}/g;
 const STICKY_POSITION = /\bposition\s*:\s*sticky\b/i;
 const STRIP_BG_USE = /var\(\s*--strip-bg\b/;

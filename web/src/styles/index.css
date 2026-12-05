@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 @import "./tokens.css";
+@import "./motion.css";
 @import "./drawings.css";
 @import "./screener.css";
 @import "./ui.css";
@@ -161,15 +162,13 @@
   .conn-dot[data-tone="amber"] { background: var(--warning); }
   .conn-dot[data-tone="red"] { background: var(--danger); }
   .conn-dot[data-tone="mint"]::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--success); opacity: 0.22; transform: scale(1.9); }
-  .conn-dot[data-pulse]::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: currentColor; opacity: 0.35; animation: conn-dot-pulse 1.6s var(--ease) infinite; }
-  .conn-dot[data-tone="mint"][data-pulse]::after { background: var(--success); }
-  .conn-dot[data-tone="amber"][data-pulse]::after { background: var(--warning); }
-  .conn-dot[data-tone="red"][data-pulse]::after { background: var(--danger); }
-  @keyframes conn-dot-pulse {
-    0% { transform: scale(1); opacity: 0.45; }
-    70%, 100% { transform: scale(2.4); opacity: 0; }
-  }
+  .conn-dot[data-pulse-count]::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: currentColor; opacity: 0.35; animation: pulse-ring var(--pulse) ease-out 1; }
+  .conn-dot[data-pulse-count="2"]::after { animation-iteration-count: 2; }
+  .conn-dot[data-pulse-count="3"]::after { animation-iteration-count: 3; }
+  .conn-dot[data-tone="mint"][data-pulse-count]::after { background: var(--success); }
+  .conn-dot[data-tone="amber"][data-pulse-count]::after { background: var(--warning); }
+  .conn-dot[data-tone="red"][data-pulse-count]::after { background: var(--danger); }
   @media (prefers-reduced-motion: reduce) {
-    .conn-dot[data-pulse]::after { animation: none; opacity: 0.22; transform: scale(1.9); }
+    .conn-dot[data-pulse-count]::after { animation: none; opacity: 0.35; transform: scale(1.9); }
   }
 }

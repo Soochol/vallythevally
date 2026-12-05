@@ -1,0 +1,34 @@
+:root {
+  --flash-tick: 420ms;
+  --flash-row: 900ms;
+  --flash-note: 1400ms;
+  --pulse: 600ms;
+  --ease-out-exit: cubic-bezier(0.4, 0, 1, 1);
+  --flash-strength: 1;
+}
+
+:root[data-flash="soft"] { --flash-strength: 0.5; }
+:root[data-flash="off"] { --flash-strength: 0; }
+
+@keyframes flash-up {
+  0%, 15% { background-color: color-mix(in srgb, var(--up-soft) calc(var(--flash-strength) * 100%), transparent); }
+  100% { background-color: transparent; }
+}
+
+@keyframes flash-down {
+  0%, 15% { background-color: color-mix(in srgb, var(--down-soft) calc(var(--flash-strength) * 100%), transparent); }
+  100% { background-color: transparent; }
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(1); opacity: 0.45; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+[data-flash-dir="up"] { animation: flash-up var(--flash-tick) ease-out; }
+[data-flash-dir="down"] { animation: flash-down var(--flash-tick) ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-flash-dir="up"] { animation: flash-up var(--flash-tick) steps(1, end); }
+  [data-flash-dir="down"] { animation: flash-down var(--flash-tick) steps(1, end); }
+}
