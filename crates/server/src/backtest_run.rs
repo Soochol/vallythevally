@@ -305,7 +305,7 @@ pub(crate) struct CachedRun {
 }
 
 pub struct BacktestService {
-    pub(crate) permits: tokio::sync::Semaphore,
+    pub(crate) permits: Arc<tokio::sync::Semaphore>,
     cache: LruCache<Key, Arc<BacktestResult>>,
     recent: LruCache<Key, Arc<CachedRun>>,
     verdicts: LruCache<Key, Arc<verdict::BacktestVerdict>>,
@@ -326,11 +326,17 @@ impl Drop for Waiting<'_> {
     }
 }
 
-pub(crate) struct QueuedSweep(Arc<BacktestService>);
+pub(crate) struct QueuedSweep {
+    service: Arc<BacktestService>,
+    counted_as_waiting: bool,
+    granted: Option<tokio::sync::OwnedSemaphorePermit>,
+}
 
 impl Drop for QueuedSweep {
     fn drop(&mut self) {
-        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
+        if self.counted_as_waiting {
+            self.service.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -343,7 +349,7 @@ impl Default for BacktestService {
 impl BacktestService {
     pub fn new(concurrent: usize, time_limit: Duration) -> Self {
         BacktestService {
-            permits: tokio::sync::Semaphore::new(concurrent.max(1)),
+            permits: Arc::new(tokio::sync::Semaphore::new(concurrent.max(1))),
             cache: LruCache::new(CACHED_RESULTS),
             recent: LruCache::new(RECENT_SIGNALS),
             verdicts: LruCache::new(CACHED_RESULTS),
@@ -377,10 +383,13 @@ impl BacktestService {
     }
 
     pub(crate) fn queue_sweep(self: &Arc<Self>, label: &str) -> Result<QueuedSweep, ApiFailure> {
+        if let Ok(permit) = self.permits.clone().try_acquire_owned() {
+            return Ok(QueuedSweep { service: self.clone(), counted_as_waiting: false, granted: Some(permit) });
+        }
         self.waiting
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| (waiting < self.max_waiting + self.permits.available_permits()).then_some(waiting + 1))
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |waiting| (waiting < self.max_waiting).then_some(waiting + 1))
             .map_err(|_| ApiFailure::busy(format!("{label} 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요"), self.clock.now().plus_secs(BUSY_RETRY_SECS)))?;
-        Ok(QueuedSweep(self.clone()))
+        Ok(QueuedSweep { service: self.clone(), counted_as_waiting: true, granted: None })
     }
 
     async fn permit(&self, label: &'static str) -> Result<tokio::sync::SemaphorePermit<'_>, ApiFailure> {
@@ -394,8 +403,11 @@ impl BacktestService {
         self.permits.acquire().await.map_err(|_| ApiFailure::new(api::ApiErrorCode::Internal, format!("{label} 실행 자리를 얻지 못했습니다")))
     }
 
-    pub(crate) async fn permit_counted(&self, queued: Option<QueuedSweep>) -> Option<tokio::sync::SemaphorePermit<'_>> {
-        if let Ok(permit) = self.permits.try_acquire() {
+    pub(crate) async fn permit_counted(&self, mut queued: Option<QueuedSweep>) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        if let Some(permit) = queued.as_mut().and_then(|queued| queued.granted.take()) {
+            return Some(permit);
+        }
+        if let Ok(permit) = self.permits.clone().try_acquire_owned() {
             return Some(permit);
         }
         let _own = queued.is_none().then(|| {
@@ -403,7 +415,7 @@ impl BacktestService {
             Waiting(&self.waiting)
         });
         let _queued = queued;
-        self.permits.acquire().await.ok()
+        self.permits.clone().acquire_owned().await.ok()
     }
 
     pub async fn trace(&self, edition: Arc<Edition>, strategy: Strategy, code: String) -> Result<BacktestTrace, ApiFailure> {

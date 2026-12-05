@@ -206,9 +206,10 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
     guard.sending = true;
     guard.sent = Some((command.clone(), (call.now)()));
     let sent = execute(call, port, command).await;
+    let never_reached_broker = matches!(sent, Sent::Unsent(_));
     let (outcome, result) = match sent {
         Sent::Accepted(order_no) => (GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no: order_no.clone(), duplicate: false } }, OrderAuditResult::Accepted { order_no }),
-        Sent::Refused(failure) => {
+        Sent::Unsent(failure) | Sent::Refused(failure) => {
             let code = failure.code;
             (GatewayOutcome::Err { error: failure }, OrderAuditResult::Refused { code })
         }
@@ -216,7 +217,7 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
     };
     if matches!(result, OrderAuditResult::Unknown) {
         guard.settle_unknown();
-    } else if matches!(&outcome, GatewayOutcome::Err { error } if error.retry_at_ms.is_some()) {
+    } else if never_reached_broker {
         guard.release(outcome.clone());
     } else {
         guard.settle(outcome.clone());
@@ -248,7 +249,7 @@ async fn route_for<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
         }
     }
     Err(match unreachable {
-        Some(failure) => Sent::Refused(failure),
+        Some(failure) => Sent::Unsent(failure),
         None => refused(GatewayErrorCode::UnknownBrokerAccount),
     })
 }

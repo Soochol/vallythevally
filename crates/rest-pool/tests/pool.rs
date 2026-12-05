@@ -5,7 +5,7 @@ use std::time::Duration;
 use domain::{KstDate, StockCode, Venue};
 use futures::future::{BoxFuture, join_all};
 use rest_pool::{CoolingCause, Health, LaneId, PoolError, PoolSettings, RestPool};
-use server::kiwoom::api::StockQuotes;
+use server::kiwoom::api::{StockList, StockQuotes};
 use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use support::{clock_on, pool_of, token_of, token_path, write_token};
@@ -22,6 +22,7 @@ enum Reply {
     AuthBlocked,
     BadRequest,
     Unsupported,
+    Malformed,
     Maintenance,
 }
 
@@ -79,6 +80,7 @@ impl Transport for FakeKiwoom {
             Reply::TokenInvalid => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}), None),
             Reply::AuthBlocked => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None),
             Reply::Unsupported => respond(200, serde_json::json!({"return_code": 2, "return_msg": "[8104:모의투자 미지원]"}), None),
+            Reply::Malformed => respond(200, serde_json::json!({"weird": 1}), None),
             Reply::Maintenance => Ok(HttpResponse { status: 200, next_key: None, body: "<html><body>시스템 점검 중입니다</body></html>".to_owned() }),
             Reply::BadRequest => respond(200, serde_json::json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None),
         };
@@ -357,6 +359,24 @@ async fn a_path_stopped_on_every_lane_is_reported_as_stopped_not_busy() {
     assert!(matches!(again, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{again:?}");
     let counts: Vec<(usize, usize)> = harness.pool.report().iter().map(|lane| (lane.stopped_paths, lane.path_gates)).collect();
     assert_eq!(counts, [(1, 0), (1, 0)], "차선마다 멈춘 경로 수를 알린다");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_malformed_reply_closes_only_that_tr_and_leaves_every_lane_open() {
+    let harness = Harness::opened(2, QUICK, PoolSettings::default());
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Malformed);
+    }
+    let error = harness.call().await.unwrap_err();
+    assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Gated { .. })), "{error:?}");
+    assert_eq!((harness.health(0), harness.health(1)), (Health::Open, Health::Open), "형식 오류는 차선을 식히지 않는다");
+    for lane in 0..2 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Answer);
+    }
+    let sent_before = harness.kiwoom.sent().len();
+    let other_tr = harness.pool.call(&StockList::KOSDAQ, Priority::Screen, MergeScope::default()).await;
+    assert!(!matches!(other_tr, Err(PoolError::Cooling { .. })), "{other_tr:?}");
+    assert!(harness.kiwoom.sent().len() > sent_before, "다른 TR은 열린 차선으로 나간다");
 }
 
 #[tokio::test(start_paused = true)]
