@@ -358,3 +358,17 @@ async fn a_collector_that_sends_no_state_record_is_confirmed_by_any_frame_of_the
     send(&mut stream, recv_ms(1), 0, &trade_frame("000660", "093001", 99_000, "KRX")).await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
 }
+
+#[tokio::test]
+async fn a_first_record_stamped_with_an_older_link_change_still_decides_the_state() {
+    let mut tap = start("older", plan(&[("live-1", &["005930"])]));
+    let listener = tap.listen("live-1");
+    tap.demand(&[trades("005930")]).await;
+    let mut stream = accept(&listener).await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
+    send(&mut stream, recv_ms(-600), 1, "").await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
+    send(&mut stream, recv_ms(1), 0, &trade_frame("005930", "093001", 71_200, "KRX")).await;
+    assert!(matches!(tap.next_data().await, MarketData::Trades { .. }));
+    tap.quiet().await;
+}

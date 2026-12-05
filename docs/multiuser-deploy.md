@@ -74,6 +74,7 @@ relay-3이 옛 원천을 지운 뒤에는 설정으로 되돌릴 수 없고 `git
    - 시세 노드 로그에 `source=Tap`이 보이고 경고(`수집 종목 배정을 읽지 않는다`)가 없다.
    - 수집기 상태의 `hub_connected`가 키마다 참이고 `hub_sent`가 늘며 `hub_dropped`가 늘지 않는다.
    - 웹에서 체결·호가가 실시간으로 흐른다. 수집기를 잠깐 멈추면 해당 키 종목에 끊김 표시가 뜨고 다시 켜면 돌아온다.
+   - 탭을 켠 뒤 수집기의 `hub_tap` 사건(`connected`·`sent`·`dropped`·`dropped_idle`)과 수집 지연을 본다. `dropped`가 늘거나 수집 지연이 전환 전보다 커지면 `hub_tap`을 끈다(수집기 `hub_tap=false`). 키마다 상태 레코드가 붙은 직후 오는지(허브 로그에 `Interrupted`가 계속 남지 않는지)도 본다.
    - 웹의 거절(`not_collected`)이 수집 종목이 아닌 종목에만 나온다.
 7. **되돌리기**: relay-3 머지 전에는 `TIKK_FEED_SOURCE=keys`와 키를 되돌린다. 머지 뒤에는 relay-3(필요하면 relay-2까지)을 `git revert`하고 배포한 뒤 `TIKK_FEED_KEYS`를 되살리고 `TIKK_FEED_SOURCE=keys`로 둔다.
 
