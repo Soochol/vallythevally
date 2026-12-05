@@ -178,10 +178,10 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
     }
     guard.sending = true;
     let sent = execute(call, port, command).await;
-    let never_reached_broker = matches!(sent, Sent::NotSent(_));
+    let never_reached_broker = matches!(sent, Sent::Unsent(_));
     let (outcome, result) = match sent {
         Sent::Accepted(order_no) => (GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no: order_no.clone(), duplicate: false } }, OrderAuditResult::Accepted { order_no }),
-        Sent::NotSent(failure) | Sent::Refused(failure) => {
+        Sent::Unsent(failure) | Sent::Refused(failure) => {
             let code = failure.code;
             (GatewayOutcome::Err { error: failure }, OrderAuditResult::Refused { code })
         }
@@ -219,7 +219,7 @@ async fn route_for<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, 
         }
     }
     Err(match unreachable {
-        Some(failure) => Sent::NotSent(failure),
+        Some(failure) => Sent::Unsent(failure),
         None => refused(GatewayErrorCode::UnknownBrokerAccount),
     })
 }

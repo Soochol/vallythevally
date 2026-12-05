@@ -282,13 +282,13 @@ async fn kis_execute<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P
         }
         OrderCommand::Amend { original_order_no, price, quantity, target, .. } => {
             let OrderPrice::Limit { price } = price else { return Err(refused(GatewayErrorCode::Unsupported)) };
-            let pages: Vec<KisOpenOrdersPage> = kis_pages(call, port, route, KisTradingApiId::Revisable, target, &KIS_OPEN_ORDERS_QUERY).await.map_err(Sent::NotSent)?;
-            let origin = origin_of(account::kis_order_origins(&pages).map_err(|reason| Sent::NotSent(unreadable(reason)))?, original_order_no)?;
+            let pages: Vec<KisOpenOrdersPage> = kis_pages(call, port, route, KisTradingApiId::Revisable, target, &KIS_OPEN_ORDERS_QUERY).await.map_err(Sent::Unsent)?;
+            let origin = origin_of(account::kis_order_origins(&pages).map_err(|reason| Sent::Unsent(unreadable(reason)))?, original_order_no)?;
             (KisTradingApiId::ReviseCancel, revise(&origin, KIS_REVISE, *quantity, *price))
         }
         OrderCommand::Cancel { original_order_no, quantity, target, .. } => {
-            let pages: Vec<KisOpenOrdersPage> = kis_pages(call, port, route, KisTradingApiId::Revisable, target, &KIS_OPEN_ORDERS_QUERY).await.map_err(Sent::NotSent)?;
-            let origin = origin_of(account::kis_order_origins(&pages).map_err(|reason| Sent::NotSent(unreadable(reason)))?, original_order_no)?;
+            let pages: Vec<KisOpenOrdersPage> = kis_pages(call, port, route, KisTradingApiId::Revisable, target, &KIS_OPEN_ORDERS_QUERY).await.map_err(Sent::Unsent)?;
+            let origin = origin_of(account::kis_order_origins(&pages).map_err(|reason| Sent::Unsent(unreadable(reason)))?, original_order_no)?;
             let quantity = quantity.unwrap_or(origin.remaining);
             (KisTradingApiId::ReviseCancel, revise(&origin, KIS_CANCEL, quantity, 0))
         }
