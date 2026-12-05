@@ -43,6 +43,7 @@ pub enum Category {
     BusinessRejected,
     Unknown,
     Protocol,
+    UpstreamDown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,7 +180,9 @@ pub enum Retry {
 pub enum Stop {
     Nothing,
     Gate,
+    Outage,
     PathGate,
+    LongPathGate,
     AuthGate,
     IssueInterval,
     PathOnRepeat,
@@ -207,15 +210,27 @@ pub const fn policy(phase: Phase, category: Category) -> Policy {
         (Phase::Market, TokenInvalid) => p(RefreshTokenOnce, Nothing),
         (Phase::Market, AuthIndeterminate) => p(Never, AuthGate),
         (Phase::Market, InvalidRequest | SymbolMismatch | BatchLimit | BusinessRejected) => p(Never, Nothing),
+        (Phase::Market, UpstreamDown) => p(Never, Outage),
         (Phase::Market, Unknown) => p(Never, PathGate),
-        (Phase::Market, Unsupported | Protocol) => p(Never, Path),
+        (Phase::Market, Protocol) => p(Never, LongPathGate),
+        (Phase::Market, Unsupported) => p(Never, Path),
         (Phase::Market, RealtimeCapacity | ControlRejected | SubscriptionMismatch) => p(Never, Path),
-        (Phase::Issue, RateLimit | Transient) => p(Never, IssueInterval),
-        (Phase::Issue, TokenInvalid | AuthIndeterminate) => p(Never, PathOnRepeat),
+        (Phase::Issue, RateLimit | Transient | UpstreamDown) => p(Never, IssueInterval),
+        (Phase::Issue, TokenInvalid | AuthIndeterminate | Protocol) => p(Never, PathOnRepeat),
         (
             Phase::Issue,
-            InvalidRequest | SymbolMismatch | BatchLimit | BusinessRejected | Unsupported | Unknown | Protocol | RealtimeCapacity | ControlRejected | SubscriptionMismatch,
+            InvalidRequest | SymbolMismatch | BatchLimit | BusinessRejected | Unsupported | Unknown | RealtimeCapacity | ControlRejected | SubscriptionMismatch,
         ) => p(Never, Path),
+    }
+}
+
+impl Stop {
+    pub const fn closes_path_gate(self) -> bool {
+        matches!(self, Stop::PathGate | Stop::LongPathGate)
+    }
+
+    pub const fn closes_shared_gate(self) -> bool {
+        matches!(self, Stop::Gate | Stop::Outage)
     }
 }
 
@@ -231,6 +246,8 @@ pub enum Surface {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
     None,
+    NotJson { kind: BodyKind, bytes: usize },
+    Truncated,
     NotJsonObject,
     MissingReturnCode,
     MalformedReturnCode,
@@ -247,6 +264,8 @@ impl fmt::Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Note::None => Ok(()),
+            Note::NotJson { kind, bytes } => write!(f, "JSON이 아닌 {}입니다({bytes}바이트)", kind.label()),
+            Note::Truncated => f.write_str("JSON 본문이 중간에 끊겼습니다"),
             Note::NotJsonObject => f.write_str("JSON 객체가 아닙니다"),
             Note::MissingReturnCode => f.write_str("return_code가 없습니다"),
             Note::MalformedReturnCode => f.write_str("return_code가 정수가 아닙니다"),
@@ -257,6 +276,23 @@ impl fmt::Display for Note {
             Note::BadTokenResponse => f.write_str("토큰이나 만료 시각을 읽지 못했습니다"),
             Note::Transport(e) => write!(f, "{e}"),
             Note::QueueGone => f.write_str("대기열이 멈췄습니다"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyKind {
+    Html,
+    Empty,
+    Text,
+}
+
+impl BodyKind {
+    fn label(self) -> &'static str {
+        match self {
+            BodyKind::Html => "HTML 문서",
+            BodyKind::Empty => "빈 본문",
+            BodyKind::Text => "글",
         }
     }
 }
@@ -369,7 +405,7 @@ impl Failure {
     pub fn surface(&self) -> Surface {
         let issue = self.api_id == Endpoint::ISSUE;
         match self.category {
-            RateLimit | Transient => Surface::Unavailable,
+            RateLimit | Transient | UpstreamDown => Surface::Unavailable,
             TokenInvalid | AuthBlocked | AuthIndeterminate => Surface::AuthFailed,
             _ if issue => Surface::AuthFailed,
             Unknown | BusinessRejected => Surface::Unavailable,
@@ -432,7 +468,8 @@ impl fmt::Display for Failure {
             SymbolMismatch => write!(f, "키움에 종목이나 시장 정보가 없습니다({ev})"),
             Unsupported => write!(f, "키움이 이 계좌에서 지원하지 않는 API입니다({ev}). 이 조회를 멈췄습니다"),
             Unknown => write!(f, "키움이 알 수 없는 실패를 돌려줬습니다({ev}){note}"),
-            Protocol => write!(f, "키움 응답 형식이 예상과 다릅니다({ev}){note}. 운영자가 확인하고 서버를 다시 켤 때까지 이 경로로 보내지 않습니다"),
+            Protocol => write!(f, "키움 응답 형식이 예상과 다릅니다({ev}){note}"),
+            UpstreamDown => write!(f, "키움이 점검 중이거나 응답하지 못하는 것으로 보입니다({ev}){note}"),
             RealtimeCapacity | ControlRejected | SubscriptionMismatch => write!(f, "키움 실시간 제어가 거절됐습니다({ev}){note}"),
         }
     }
@@ -552,14 +589,59 @@ fn read_rate_allowance(msg: &str) -> Option<u32> {
     digits.parse().ok().filter(|&n| n > 0)
 }
 
+enum Body {
+    Object(serde_json::Map<String, Value>),
+    NotObject,
+    Truncated,
+    NotJson(BodyKind),
+}
+
+impl Body {
+    fn read(body: &str) -> Body {
+        let trimmed = body.trim();
+        if trimmed.is_empty() {
+            return Body::NotJson(BodyKind::Empty);
+        }
+        match serde_json::from_str::<Value>(body) {
+            Ok(Value::Object(m)) => Body::Object(m),
+            Ok(_) => Body::NotObject,
+            Err(_) if trimmed.starts_with('<') => Body::NotJson(BodyKind::Html),
+            Err(e) if e.is_eof() => Body::Truncated,
+            Err(_) => Body::NotJson(BodyKind::Text),
+        }
+    }
+}
+
+fn upstream_gateway_status(status: u16) -> bool {
+    matches!(status, 502..=504)
+}
+
+fn judge_unreadable(api_id: Endpoint, status: u16, body: Body, bytes: usize) -> Failure {
+    let note = match body {
+        Body::NotJson(kind) => Note::NotJson { kind, bytes },
+        Body::Truncated => Note::Truncated,
+        Body::NotObject | Body::Object(_) => Note::NotJsonObject,
+    };
+    let category = match (status, &note) {
+        (429, _) => RateLimit,
+        (s, _) if upstream_gateway_status(s) => UpstreamDown,
+        (_, Note::NotJson { .. }) => UpstreamDown,
+        (_, Note::Truncated) => Transient,
+        (500.., _) => Transient,
+        (200, _) => Protocol,
+        _ => Unknown,
+    };
+    Failure { category, api_id, http_status: Some(status), return_code: None, detail: None, vendor_reason: None, rate_allowance: None, note }
+}
+
 pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Envelope, Failure> {
     let api_id = api_id.into();
-    let object = match serde_json::from_str::<Value>(body) {
-        Ok(Value::Object(m)) => Some(m),
-        _ => None,
+    let object = match Body::read(body) {
+        Body::Object(m) => m,
+        unreadable => return Err(judge_unreadable(api_id, status, unreadable, body.len())),
     };
-    let return_code = object.as_ref().map_or(ReturnCode::Malformed, |m| read_return_code(m.get("return_code")));
-    let msg = match object.as_ref().and_then(|m| m.get("return_msg")) {
+    let return_code = read_return_code(object.get("return_code"));
+    let msg = match object.get("return_msg") {
         None | Some(Value::Null) => "",
         Some(Value::String(s)) => s,
         Some(_) => {
@@ -586,6 +668,7 @@ pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Env
         ([_, _, ..], None) => (Protocol, None),
         ([], None) => match (status, return_code) {
             (429, _) => (RateLimit, None),
+            (s, _) if upstream_gateway_status(s) => (UpstreamDown, None),
             (500.., _) => (Transient, None),
             (200, ReturnCode::Number(0)) => return Ok(Envelope { http_status: 200, return_code: 0 }),
             (200, ReturnCode::Number(_)) => (Unknown, None),
@@ -593,11 +676,10 @@ pub fn judge(api_id: impl Into<Endpoint>, status: u16, body: &str) -> Result<Env
             _ => (Unknown, None),
         },
     };
-    let note = match (object.is_some(), return_code, details.len()) {
-        (false, ..) => Note::NotJsonObject,
-        (_, _, n) if n > 1 => Note::MultipleDetails(details.clone()),
-        (_, ReturnCode::Missing, _) => Note::MissingReturnCode,
-        (_, ReturnCode::Malformed, _) => Note::MalformedReturnCode,
+    let note = match (return_code, details.len()) {
+        (_, n) if n > 1 => Note::MultipleDetails(details.clone()),
+        (ReturnCode::Missing, _) => Note::MissingReturnCode,
+        (ReturnCode::Malformed, _) => Note::MalformedReturnCode,
         _ => Note::None,
     };
     Err(Failure {
@@ -763,8 +845,6 @@ mod tests {
     #[test]
     fn a_broken_or_missing_envelope_is_never_success() {
         for body in [
-            "",
-            "<html>502 Bad Gateway</html>",
             "[]",
             "null",
             "{}",
@@ -780,7 +860,57 @@ mod tests {
         assert_eq!(judge(ApiId::Ka10099, 200, r#"{"return_code": "0", "list": []}"#).map(|_| ()), Ok(()));
         assert_eq!(judge(ApiId::Ka10099, 200, r#"{"return_code": "0000", "list": []}"#).map(|_| ()), Ok(()));
         assert_eq!(category(ApiId::Ka10099, 200, r#"{"return_code": 0, "return_msg": "실패[8050:x]"}"#), Some(AuthBlocked), "상위 0이어도 실패 상세가 이긴다");
-        assert_eq!(category(ApiId::Ka10099, 204, ""), Some(Unknown));
+        assert_eq!(category(ApiId::Ka10099, 403, "[]"), Some(Unknown));
+    }
+
+    #[test]
+    fn a_maintenance_page_an_empty_body_or_a_gateway_status_is_upstream_down() {
+        let html = "<!DOCTYPE html><html><body>시스템 점검 중입니다</body></html>";
+        for status in [200, 204, 403, 500, 502, 503, 504] {
+            for body in [html, "  <html>proxy</html>\n", "", "  \n", "Service Unavailable"] {
+                let f = judge(ApiId::Ka10081, status, body).unwrap_err();
+                assert_eq!(f.category(), UpstreamDown, "HTTP {status} {body:?}");
+                assert!(matches!(f.note(), Note::NotJson { bytes, .. } if *bytes == body.len()), "{:?}", f.note());
+            }
+        }
+        for status in [502, 503, 504] {
+            assert_eq!(category(ApiId::Ka10081, status, r#"{"return_code": 1, "return_msg": "점검"}"#), Some(UpstreamDown), "HTTP {status}");
+            assert_eq!(category(ApiId::Ka10081, status, "[]"), Some(UpstreamDown), "HTTP {status}");
+        }
+        assert!(matches!(judge(ApiId::Ka10081, 200, html).unwrap_err().note(), Note::NotJson { kind: BodyKind::Html, .. }));
+        assert!(matches!(judge(ApiId::Ka10081, 200, " ").unwrap_err().note(), Note::NotJson { kind: BodyKind::Empty, .. }));
+        assert_eq!(category(ApiId::Ka10081, 429, html), Some(RateLimit), "429는 본문과 상관없이 한도 초과다");
+        assert_eq!(category(ApiId::Ka10081, 503, r#"{"return_code": 5, "return_msg": "[8050:x]"}"#), Some(AuthBlocked), "상세 코드가 이긴다");
+        assert_eq!(category(ApiId::Ka10081, 503, r#"{"return_code": 5, "return_msg": "[1700:x]"}"#), Some(RateLimit), "상세 코드가 이긴다");
+    }
+
+    #[test]
+    fn a_truncated_json_body_is_transient_and_a_broken_envelope_object_is_protocol() {
+        let f = judge(ApiId::Ka10081, 200, r#"{"return_code": 0, "list": [{"cur_prc"#).unwrap_err();
+        assert_eq!((f.category(), f.note()), (Transient, &Note::Truncated));
+        assert_eq!(f.policy(), Policy { retry: Retry::Backoff, stop: Stop::Gate });
+        for body in ["{}", r#"{"return_code": "oops"}"#] {
+            let f = judge(ApiId::Ka10081, 200, body).unwrap_err();
+            assert_eq!((f.category(), f.policy().stop), (Protocol, Stop::LongPathGate), "{body}");
+        }
+    }
+
+    #[test]
+    fn upstream_down_closes_the_outage_gate_on_market_and_waits_the_issue_interval_on_issue() {
+        assert_eq!(policy(Phase::Market, UpstreamDown), Policy { retry: Retry::Never, stop: Stop::Outage });
+        assert_eq!(policy(Phase::Issue, UpstreamDown), Policy { retry: Retry::Never, stop: Stop::IssueInterval });
+        assert_eq!(policy(Phase::Issue, Protocol).stop, Stop::PathOnRepeat);
+        let f = judge(ApiId::Au10001, 200, "<html>점검</html>").unwrap_err();
+        assert_eq!((f.category(), f.surface()), (UpstreamDown, Surface::Unavailable));
+        let text = f.to_string();
+        assert!(text.contains("점검") && text.contains("HTML 문서") && !text.contains("<html>"), "{text}");
+    }
+
+    #[test]
+    fn the_failure_never_echoes_a_maintenance_page() {
+        let secret = "FAKE-SECRET-err-4444";
+        let f = judge(ApiId::Ka10081, 200, &format!("<html>{secret}</html>")).unwrap_err();
+        assert!(!format!("{f} {f:?}").contains(secret), "{f:?}");
     }
 
     #[test]
@@ -800,8 +930,8 @@ mod tests {
     #[test]
     fn http_fallback_without_a_detail() {
         assert_eq!(category(ApiId::Ka10081, 429, "{}"), Some(RateLimit));
-        assert_eq!(category(ApiId::Ka10081, 503, "<html>proxy</html>"), Some(Transient));
-        assert_eq!(category(ApiId::Ka10081, 503, r#"{"return_code": 1, "return_msg": "점검"}"#), Some(Transient));
+        assert_eq!(category(ApiId::Ka10081, 500, r#"{"return_code": 1, "return_msg": "오류"}"#), Some(Transient));
+        assert_eq!(category(ApiId::Ka10081, 501, "[]"), Some(Transient));
         assert_eq!(category(ApiId::Ka10081, 403, "{}"), Some(Unknown), "401·403만으로 토큰을 다시 받지 않는다");
         assert_eq!(category(ApiId::Ka10081, 200, r#"{"return_code": 1, "return_msg": "알 수 없음"}"#), Some(Unknown));
     }
@@ -897,7 +1027,7 @@ mod tests {
         }
         assert_eq!(policy(Phase::Market, Unknown).stop, Stop::PathGate);
         assert_eq!(policy(Phase::Market, Unsupported).stop, Stop::Path);
-        assert_eq!(policy(Phase::Market, Protocol).stop, Stop::Path);
+        assert_eq!(policy(Phase::Market, Protocol).stop, Stop::LongPathGate);
         assert_eq!(policy(Phase::Market, SymbolMismatch).stop, Stop::Nothing, "다른 종목은 계속 받는다");
         assert_eq!(policy(Phase::Market, RateLimit).stop, Stop::Gate);
         assert_eq!(policy(Phase::Market, Transient).stop, Stop::Gate);

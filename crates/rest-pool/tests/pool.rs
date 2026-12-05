@@ -21,7 +21,8 @@ enum Reply {
     TokenInvalid,
     AuthBlocked,
     BadRequest,
-    Malformed,
+    Unsupported,
+    Maintenance,
 }
 
 #[derive(Debug, Clone)]
@@ -77,7 +78,8 @@ impl Transport for FakeKiwoom {
             Reply::ServerError => respond(500, serde_json::json!({"return_code": 1, "return_msg": "합성 서버 오류"}), None),
             Reply::TokenInvalid => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}), None),
             Reply::AuthBlocked => respond(200, serde_json::json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}), None),
-            Reply::Malformed => respond(200, serde_json::json!({"weird": 1}), None),
+            Reply::Unsupported => respond(200, serde_json::json!({"return_code": 2, "return_msg": "[8104:모의투자 미지원]"}), None),
+            Reply::Maintenance => Ok(HttpResponse { status: 200, next_key: None, body: "<html><body>시스템 점검 중입니다</body></html>".to_owned() }),
             Reply::BadRequest => respond(200, serde_json::json!({"return_code": 2, "return_msg": "입력 값 오류[1511:필수 입력 값에 값이 존재하지 않습니다]"}), None),
         };
         let latency = self.slow.lock().unwrap().get(&req_token).copied().unwrap_or(self.latency);
@@ -347,12 +349,38 @@ async fn two_auth_blocked_lanes_next_to_an_open_one_answer_busy_not_auth_blocked
 async fn a_path_stopped_on_every_lane_is_reported_as_stopped_not_busy() {
     let harness = Harness::opened(2, QUICK, PoolSettings::default());
     for lane in 0..2 {
-        harness.kiwoom.reply(&token_of(lane), Reply::Malformed);
+        harness.kiwoom.reply(&token_of(lane), Reply::Unsupported);
     }
     let error = harness.call().await.unwrap_err();
     assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
     let again = harness.call().await.unwrap_err();
     assert!(matches!(again, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{again:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_page_on_every_lane_cools_the_lanes_stops_no_path_and_probes_reopen_them() {
+    let harness = Harness::opened(10, QUICK, PoolSettings::default());
+    for lane in 0..10 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Maintenance);
+    }
+    while harness.pool.outage().is_none() {
+        let error = harness.call().await.unwrap_err();
+        assert!(!matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "점검 응답은 경로를 멈추지 않는다: {error:?}");
+    }
+    assert_eq!(cooling_until(&harness).len(), 10);
+    assert_eq!(harness.kiwoom.sent().len(), 10, "차선마다 한 번씩만 보냈다");
+    assert!(matches!(harness.call().await, Err(PoolError::Cooling { .. })));
+    assert_eq!(harness.kiwoom.sent().len(), 10, "모든 차선이 식는 동안에는 보내지 않는다");
+    for lane in 0..10 {
+        harness.kiwoom.reply(&token_of(lane), Reply::Answer);
+    }
+    let latest = cooling_until(&harness).into_iter().max().unwrap();
+    sleep(Duration::from_secs((latest.unix() - harness.clock.now().unix()) as u64 + 1)).await;
+    assert!((0..10).all(|lane| harness.health(lane) == Health::Probing));
+    for _ in 0..10 {
+        harness.call().await.unwrap();
+    }
+    assert!((0..10).all(|lane| harness.health(lane) == Health::Open), "{:?}", harness.pool.report().iter().map(|lane| lane.health).collect::<Vec<_>>());
 }
 
 #[tokio::test(start_paused = true)]
@@ -369,7 +397,7 @@ async fn two_gated_lanes_next_to_an_open_one_answer_busy_not_their_retry_time() 
 #[tokio::test(start_paused = true)]
 async fn a_path_stop_on_the_first_lane_outlives_a_lost_token_on_the_retry_lane() {
     let harness = Harness::opened(2, QUICK, PoolSettings::default());
-    harness.kiwoom.reply(&token_of(0), Reply::Malformed);
+    harness.kiwoom.reply(&token_of(0), Reply::Unsupported);
     harness.kiwoom.reply(&token_of(1), Reply::TokenInvalid);
     let error = harness.call().await.unwrap_err();
     assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");

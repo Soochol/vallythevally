@@ -78,8 +78,19 @@ async fn an_unknown_failure_on_symbol_list_waits_for_the_path_gate() {
 }
 
 #[tokio::test]
-async fn a_missing_envelope_is_not_an_empty_symbol_list() {
-    the_symbol_list_is_not_fetched_again_after(json!({})).await;
+async fn a_missing_envelope_is_not_an_empty_symbol_list_and_waits_for_the_long_path_gate() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10099", 200, json!({}));
+    let tmp = tempfile::tempdir().unwrap();
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    let base = format!("http://{}", server.addr().await);
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    let (status, body) = get(&reqwest::Client::new(), &base, "/api/symbols?q=005930").await;
+    assert_eq!(body["error"]["reason"].as_str(), Some("symbol_list_loading"), "빈 봉투는 빈 목록이 아니다: {status} {body}");
+    let logs = server.stop().await;
+    let list_requests = fake.api_ids().iter().filter(|id| *id == "ka10099").count();
+    assert_eq!(list_requests, 1, "형식 오류는 즉시 재시도하지 않고 30분 경로 관문을 기다린다\n{logs}");
+    assert!(logs.contains("그 시각에 다시 받습니다"), "{logs}");
 }
 
 async fn logs_after_failures(api_id: &str, reply: Value, browser_path: &str) -> String {
@@ -117,7 +128,7 @@ async fn kiwoom_failure_messages_and_bodies_never_reach_logs_or_the_browser() {
 async fn a_request_already_waiting_for_the_symbol_list_ends_when_the_list_path_stops() {
     let fake = ScriptedTransport::new();
     fake.delay("ka10099", Duration::from_secs(1));
-    fake.respond_with("ka10099", 200, json!({}));
+    fake.respond_with("ka10099", 200, json!({"return_code": 2, "return_msg": "[8104:모의투자 미지원]"}));
     let tmp = tempfile::tempdir().unwrap();
     let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     let base = format!("http://{}", server.addr().await);
@@ -137,7 +148,7 @@ async fn a_request_already_waiting_for_the_symbol_list_ends_when_the_list_path_s
 #[tokio::test]
 async fn the_startup_list_retry_waits_for_the_shared_gate() {
     let fake = ScriptedTransport::new();
-    fake.respond_with("ka10099", 503, json!({}));
+    fake.respond_with("ka10099", 500, json!({}));
     let tmp = tempfile::tempdir().unwrap();
     let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
     server.addr().await;
@@ -145,6 +156,20 @@ async fn the_startup_list_retry_waits_for_the_shared_gate() {
     let logs = server.stop().await;
     let list_requests = fake.api_ids().iter().filter(|id| *id == "ka10099").count();
     assert_eq!(list_requests, 2, "화면 요청 한 번과 0.5초 뒤 한 번. 바깥 타이머도 30초 관문을 기다린다\n{logs}");
+}
+
+#[tokio::test]
+async fn a_gateway_outage_on_the_startup_list_sends_once_stops_nothing_and_waits_for_the_outage_gate() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("ka10099", 503, json!({}));
+    let tmp = tempfile::tempdir().unwrap();
+    let server = Server::spawn(&fake, &tmp.path().join("run/server.lock"), &static_dir(tmp.path()));
+    server.addr().await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let logs = server.stop().await;
+    let list_requests = fake.api_ids().iter().filter(|id| *id == "ka10099").count();
+    assert_eq!(list_requests, 1, "점검 응답은 다시 보내지 않고 바깥 타이머도 Outage 관문을 기다린다\n{logs}");
+    assert!(!logs.contains("서버를 다시 켤"), "점검 응답으로 경로를 멈추지 않는다\n{logs}");
 }
 
 async fn browser_error(api_id: &str, status: u16, reply: Value, path: &str) -> (u16, Value) {
@@ -164,10 +189,17 @@ async fn the_browser_learns_whether_and_when_it_may_ask_again() {
     assert_eq!(status, 503, "{e}");
     assert_eq!((&e["reason"], &e["retryAt"], &e["manualActionRequired"]), (&json!("symbol_mismatch"), &Value::Null, &json!(false)), "묶음의 종목 불일치는 다시 보내지 않지만 다른 종목은 멈추지 않는다: {e}");
 
-    let (status, e) = browser_error("ka10095", 503, json!({}), "/api/quotes?symbols=005930").await;
+    let (status, e) = browser_error("ka10095", 500, json!({}), "/api/quotes?symbols=005930").await;
     assert_eq!(status, 503, "{e}");
     assert_eq!(e["reason"], json!("kiwoom_error"), "{e}");
     assert!(e["retryAt"].is_i64() && e["manualActionRequired"] == json!(false), "일시 장애는 관문이 열리는 시각을 준다: {e}");
+
+    for gateway in [502, 503, 504] {
+        let (status, e) = browser_error("ka10095", gateway, json!({}), "/api/quotes?symbols=005930").await;
+        assert_eq!(status, 503, "{gateway}: {e}");
+        assert_eq!(e["reason"], json!("upstream_maintenance"), "{gateway}: {e}");
+        assert!(e["retryAt"].is_i64() && e["manualActionRequired"] == json!(false), "상류 장애는 Outage 관문이 열리는 시각을 주고 멈추지 않는다: {e}");
+    }
 
     let (status, e) = browser_error("ka10095", 200, json!({"return_code": 1, "return_msg": "알 수 없음"}), "/api/quotes?symbols=005930").await;
     assert_eq!(status, 503, "{e}");

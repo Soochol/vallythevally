@@ -447,12 +447,12 @@ async fn a_failure_on_a_middle_page_answers_the_error_instead_of_a_shortened_his
 }
 
 #[tokio::test]
-async fn a_success_without_the_list_is_a_protocol_failure_that_stops_the_path_not_an_empty_history() {
+async fn a_success_without_the_list_is_a_protocol_failure_that_closes_the_path_not_an_empty_history() {
     let api = Api::boot().await;
     for endpoint in [FOREIGN, NET_SHARES] {
         api.fake.respond_with(api_id(endpoint), 200, json!({"return_code": 0, "return_msg": "정상적으로 처리되었습니다"}));
         let (status, body) = api.history(endpoint, krx::COMMON, day(2026, 1, 2), today()).await;
-        assert_eq!((status, &body["error"]["reason"], &body["error"]["manualActionRequired"]), (500, &json!("protocol"), &json!(true)), "{endpoint}: {body}");
+        assert_eq!((status, &body["error"]["reason"], &body["error"]["manualActionRequired"]), (500, &json!("protocol"), &json!(false)), "{endpoint}: {body}");
         api.fake.reset();
         let (_, again) = api.history(endpoint, krx::COMMON, day(2026, 1, 2), today()).await;
         assert_eq!(again["error"]["reason"], json!("protocol"), "{endpoint}: {again}");
