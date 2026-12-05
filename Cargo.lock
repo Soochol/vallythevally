@@ -581,12 +581,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-core"
+version = "0.1.0"
+dependencies = [
+ "contract",
+]
+
+[[package]]
 name = "broker-gw"
 version = "0.1.0"
 dependencies = [
  "aes 0.8.4",
  "axum",
  "base64 0.22.1",
+ "broker-core",
  "cbc",
  "contract",
  "domain",

@@ -1,11 +1,14 @@
+#[cfg(feature = "sign")]
 use std::collections::HashSet;
 use std::fmt;
 
+#[cfg(feature = "sign")]
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
+#[cfg(feature = "sign")]
 use crate::broker_profile::KeyField;
 use crate::device::DeviceKeyFingerprint;
 use crate::secret::SecretText;
@@ -120,6 +123,7 @@ impl GatewayKeyCertificate {
         out
     }
 
+    #[cfg(feature = "sign")]
     pub fn verify(&self, root: &RootPublicKey, now: i64) -> bool {
         let signed = GatewayKeyCertificate::signing_input(self.recipient, &self.public_key, self.not_after);
         now < self.not_after && ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, root.as_bytes()).verify(&signed, self.signature.as_bytes()).is_ok()
@@ -250,6 +254,7 @@ pub struct BrokerKeyFingerprint([u8; 32]);
 base64url_bytes!(BrokerKeyFingerprint, 32, "keyFingerprint");
 
 impl BrokerKeyFingerprint {
+    #[cfg(feature = "sign")]
     pub fn of(broker: Broker, app_key: &SecretText) -> BrokerKeyFingerprint {
         let input = [BROKER_KEY_CONTEXT, &[broker.wire()], app_key.expose().as_bytes()].concat();
         let mut out = [0u8; 32];
@@ -285,6 +290,7 @@ pub struct BrokerKey {
 }
 
 impl BrokerKey {
+    #[cfg(feature = "sign")]
     pub fn fingerprint(&self) -> BrokerKeyFingerprint {
         BrokerKeyFingerprint::of(self.broker, &self.app_key)
     }
@@ -348,6 +354,7 @@ pub struct KeyBundle {
     pub token_return_key: VaultReturnKey,
 }
 
+#[cfg(feature = "sign")]
 impl KeyBundle {
     pub fn validate(&self) -> Result<(), KeyBundleError> {
         let seen = validate_keys(&self.keys)?;
@@ -358,6 +365,7 @@ impl KeyBundle {
     }
 }
 
+#[cfg(feature = "sign")]
 pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>, KeyBundleError> {
     if keys.is_empty() {
         return Err(KeyBundleError::Empty);

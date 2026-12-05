@@ -1,0 +1,11 @@
+[package]
+name = "broker-core"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+contract = { path = "../contract", default-features = false }
+
+[lints]
+workspace = true

@@ -1,5 +1,6 @@
 use std::fmt;
 
+#[cfg(feature = "sign")]
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -25,6 +26,7 @@ base64url_bytes!(AuditHash, 32, "auditHash");
 impl AuditHash {
     pub const GENESIS: AuditHash = AuditHash([0; 32]);
 
+    #[cfg(feature = "sign")]
     pub fn chain(prev: AuditHash, entry: &str) -> AuditHash {
         let mut context = Context::new(&SHA256);
         context.update(AUDIT_HASH_CONTEXT);
@@ -215,6 +217,7 @@ pub struct AuditRecord {
 }
 
 impl AuditRecord {
+    #[cfg(feature = "sign")]
     pub fn seal(prev: AuditHash, entry: &AuditEntry) -> AuditRecord {
         let text = entry.to_text();
         AuditRecord { seq: entry.seq, prev_hash: prev, hash: AuditHash::chain(prev, &text), entry: text }
@@ -260,6 +263,7 @@ impl fmt::Display for ChainBreak {
 
 impl std::error::Error for ChainBreak {}
 
+#[cfg(feature = "sign")]
 pub fn verify_chain(prev: AuditHash, after_seq: i64, records: &[AuditRecord]) -> Result<AuditHash, ChainBreak> {
     let mut head = prev;
     let mut seq = after_seq;
