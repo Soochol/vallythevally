@@ -104,6 +104,7 @@ pub const CODE_TABLE: &[(CodeKey, Rule)] = &[
     (Rest(1515), Known(InvalidRequest, Official)),
     (Rest(1516), Known(InvalidRequest, Official)),
     (Rest(1517), Known(InvalidRequest, Official)),
+    (Rest(1518), Known(InvalidRequest, Official)),
     (Rest(1687), Known(InvalidRequest, Official)),
     (Rest(1700), Known(RateLimit, Official)),
     (Rest(1701), Known(RateLimit, Official)),
@@ -111,6 +112,7 @@ pub const CODE_TABLE: &[(CodeKey, Rule)] = &[
     (Rest(1901), Known(SymbolMismatch, Official)),
     (Rest(1902), Known(SymbolMismatch, Official)),
     (Rest(1903), Known(SymbolMismatch, Official)),
+    (Rest(1904), Known(BusinessRejected, Official)),
     (Rest(1999), Known(Transient, Official)),
     (Rest(8001), Known(AuthBlocked, Official)),
     (Rest(8002), Known(AuthBlocked, Official)),
@@ -488,6 +490,7 @@ impl fmt::Display for Failure {
                 _ => write!(f, "키움이 일시적으로 응답하지 못했습니다({ev})"),
             },
             InvalidRequest | BatchLimit => write!(f, "키움이 요청을 거절했습니다({ev}){note}"),
+            BusinessRejected if self.detail == Some(Rest(1904)) => f.write_str("이 종목은 선택한 시장에서 주문할 수 없습니다"),
             BusinessRejected => match self.vendor_reason.and_then(VendorReason::known_text) {
                 Some(text) => write!(f, "키움이 이 조회를 거절했습니다({ev}){note}. {text}"),
                 None => write!(f, "키움이 이 조회를 거절했습니다({ev}){note}"),
@@ -749,6 +752,7 @@ mod tests {
         (1515, InvalidRequest),
         (1516, InvalidRequest),
         (1517, InvalidRequest),
+        (1518, InvalidRequest),
         (1687, InvalidRequest),
         (1700, RateLimit),
         (1701, RateLimit),
@@ -756,6 +760,7 @@ mod tests {
         (1901, SymbolMismatch),
         (1902, SymbolMismatch),
         (1903, SymbolMismatch),
+        (1904, BusinessRejected),
         (1999, Transient),
         (8001, AuthBlocked),
         (8002, AuthBlocked),
@@ -808,7 +813,7 @@ mod tests {
         }
         let rest_rows = CODE_TABLE.iter().filter(|(k, _)| matches!(k, Rest(_))).count();
         let official = CODE_TABLE.iter().filter(|(k, r)| matches!(k, Rest(_)) && matches!(r, Known(_, Official))).count();
-        assert_eq!((rest_rows, official), (EXPECTED_REST.len(), 37), "공식 37개와 실측 1631·1634·2000");
+        assert_eq!((rest_rows, official), (EXPECTED_REST.len(), 39), "공식 39개와 실측 1631·1634·2000");
         for &(code, want) in EXPECTED_REST {
             assert_eq!(classify(Rest(code)), want, "[{code}]");
         }
@@ -819,6 +824,18 @@ mod tests {
         }
         let candidates = CODE_TABLE.iter().filter(|(_, r)| matches!(r, Candidate { .. })).count();
         assert_eq!(candidates, 6);
+    }
+
+    #[test]
+    fn an_nxt_unorderable_symbol_is_a_business_rejection_that_stops_nothing_and_shows_a_neutral_text() {
+        let body = r#"{"return_code": 20, "return_msg": "NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]"}"#;
+        let failure = judge(crate::api_id::TradingApiId::Kt10000, 200, body).unwrap_err();
+        assert_eq!((failure.category(), failure.detail()), (BusinessRejected, Some(Rest(1904))));
+        assert_eq!(policy(Phase::of(failure.api_id()), failure.category()), Policy { retry: Retry::Never, stop: Stop::Nothing });
+        assert_eq!(failure.to_string(), "이 종목은 선택한 시장에서 주문할 수 없습니다");
+        assert!(!failure.to_string().contains("NXT") && !failure.to_string().contains("키움"));
+        let paging = judge(ApiId::Ka10081, 200, r#"{"return_code": 2, "return_msg": "next-key 값 형식이 올바르지 않습니다[1518:API ID=ka10081]"}"#).unwrap_err();
+        assert_eq!((paging.category(), policy(Phase::Market, paging.category()).stop), (InvalidRequest, Stop::Nothing));
     }
 
     #[test]

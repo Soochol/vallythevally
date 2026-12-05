@@ -390,3 +390,19 @@ fn input_and_output_round_trip_through_json_with_the_tagged_shape() {
     let output = Output::WsClose { key: key_id(1) };
     assert_eq!(serde_json::from_str::<Output>(&serde_json::to_string(&output).unwrap()).unwrap(), output);
 }
+
+#[test]
+fn an_order_for_a_symbol_the_market_cannot_take_is_refused_without_retry_and_keeps_the_path_open() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.orders_on();
+    let sent = rig.command(Command::PlaceOrder { key: idem("a"), command: place(1, 1) });
+    let body = r#"{"return_code":20,"return_msg":"NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]"}"#;
+    let refused_out = rig.reply(http_calls(&sent)[0].id, answer(body));
+    assert_eq!(result_of(&refused_out, &idem("a")), vec![&refused(GatewayErrorCode::BusinessRejected)]);
+    assert!(http_calls(&refused_out).is_empty());
+    assert!(!events(&refused_out).iter().any(|event| matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. } | EngineEvent::Seats { .. } | EngineEvent::OrderUnresolved { .. })));
+    rig.now += 10_000;
+    let next = rig.command(Command::PlaceOrder { key: idem("b"), command: place(1, 1) });
+    assert_eq!(http_calls(&next).len(), 1);
+}
