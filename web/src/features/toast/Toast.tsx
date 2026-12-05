@@ -1,10 +1,11 @@
 import { Popover } from "../overlay/Popover";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSelectionStore, visibleToasts, type ToastEntry, type ToastTone, type ToastUndo } from "../../stores/selection";
 import { CheckCircleIcon, CloseIcon, InfoIcon, WarningIcon } from "../icons";
 import { Kbd } from "../ui/Kbd";
 
 const TOAST_MS = 6000;
+const LEAVE_MS = 140;
 const KEEP_OPEN = () => undefined;
 
 const TONE_ICON: Record<ToastTone, () => React.ReactNode> = {
@@ -43,21 +44,40 @@ function ToastItem({ toast }: { toast: ToastEntry }) {
   const clearToast = useSelectionStore((s) => s.clearToast);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const remainingMs = useRef(TOAST_MS);
   const held = hovered || focused;
   const persistent = toast.tone === "error";
+  const leave = useCallback(() => setLeaving(true), []);
   useEffect(() => {
-    if (persistent || held) return;
-    const id = setTimeout(() => clearToast(toast.id), TOAST_MS);
+    if (persistent || held || leaving) return;
+    const startedAt = Date.now();
+    const id = setTimeout(leave, remainingMs.current);
+    return () => {
+      clearTimeout(id);
+      remainingMs.current = Math.max(0, remainingMs.current - (Date.now() - startedAt));
+    };
+  }, [persistent, held, leaving, leave]);
+  useEffect(() => {
+    if (!leaving) return;
+    const id = setTimeout(() => clearToast(toast.id), LEAVE_MS);
     return () => clearTimeout(id);
-  }, [toast.id, persistent, held, clearToast]);
-  const close = () => clearToast(toast.id);
-  return <div role={persistent ? "alert" : "status"} data-tone={toast.tone} className="ui-toast"
-    onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
-    onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
-    <span className="ui-toast-icon">{TONE_ICON[toast.tone]()}</span>
-    <span className="ui-toast-text">{toast.text}</span>
-    {toast.undo && <UndoButton action={toast.undo} close={close} />}
-    <button type="button" className="icon-btn ui-toast-close" aria-label="알림 닫기" onClick={close}><CloseIcon /></button>
+  }, [leaving, toast.id, clearToast]);
+  return <div className="ui-toast-slot" data-leaving={leaving ? "" : undefined} data-settled={settled ? "" : undefined}>
+    <div className="ui-toast-slot-body">
+      <div role={persistent ? "alert" : "status"} data-tone={toast.tone} data-held={held ? "" : undefined} className="ui-toast"
+        style={persistent ? undefined : { "--toast-ms": `${TOAST_MS}ms` } as React.CSSProperties}
+        onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSettled(true); }}
+        onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
+        <span className="ui-toast-icon">{TONE_ICON[toast.tone]()}</span>
+        <span className="ui-toast-text">{toast.text}</span>
+        {toast.undo && <UndoButton action={toast.undo} close={leave} />}
+        <button type="button" className="icon-btn ui-toast-close" aria-label="알림 닫기" onClick={leave}><CloseIcon /></button>
+        {!persistent && <span className="ui-toast-timer" aria-hidden="true" />}
+      </div>
+    </div>
   </div>;
 }
 
