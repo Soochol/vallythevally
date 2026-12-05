@@ -72,7 +72,7 @@
 - 키 묶음 검사는 프로필의 `key_fields`에 있는 칸만 받는다. 키움 키에 HTS ID·계좌번호를 넣으면 거절된다.
 - 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 집합 밖 명령을 증권사에 보내기 전에 거절하는 것은 뒤따르는 PR이다.
 - 감사 결과에 `resolved`(근거 `probe`·`fill_notice`·`user`)와 오류 코드 `unknown_pending`이 생겼다. 계약만 먼저 들어갔고 게이트웨이가 내보내는 것은 불확정 대조 PR부터다.
-- 프로필 상수는 `web/src/api/generated/brokerProfiles.ts`로 생성된다. `cargo test -p contract`가 파일을 다시 쓰고 커밋된 것과 견준다.
+- 프로필 상수는 `web/src/api/generated/brokerProfiles.ts`(`BROKER_PROFILE`은 증권사로 찾는 표, `BROKER_PROFILES`는 목록)로 생성된다. `cargo test -p contract`가 파일을 다시 쓰고 커밋된 것과 견준다.
 
 ## 키 임대
 
