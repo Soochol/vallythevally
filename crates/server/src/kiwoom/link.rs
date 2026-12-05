@@ -16,12 +16,33 @@ use crate::screener::Screener;
 use crate::symbols::SymbolDirectory;
 
 const SYMBOL_LIST_RETRY: Duration = Duration::from_secs(10);
+const MIN_RECONNECT_GAP_SECS: i64 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Attempt {
+    Requested,
+    AfterInterruption,
+}
+
+impl Attempt {
+    fn access(self) -> Access {
+        match self {
+            Attempt::Requested => Access::Connecting,
+            Attempt::AfterInterruption => Access::Reconnecting,
+        }
+    }
+}
 
 fn failure_of(error: &KiwoomError) -> LinkFailure {
+    failure_retrying_at(error, error.retry_at())
+}
+
+fn failure_retrying_at(error: &KiwoomError, retry_at: Option<KstTime>) -> LinkFailure {
     let problem = match error {
         KiwoomError::Gated { cause: GateCause::IssueInterval, .. } => Problem::IssueIntervalWait,
         KiwoomError::Gated { cause: GateCause::Failure(f), .. } => match f.category() {
             Category::AuthIndeterminate => Problem::AuthUncertain,
+            Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::Network,
         },
         KiwoomError::Failed(f) | KiwoomError::Stopped(f) => match f.category() {
@@ -36,7 +57,7 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
         KiwoomError::Interrupted { .. } => Problem::UpstreamNotAnswering,
         KiwoomError::NotConnected => Problem::Network,
     };
-    LinkFailure { problem, retry_at: error.retry_at(), message: error.user_message() }
+    LinkFailure { problem, retry_at, message: error.user_message_retrying_at(retry_at) }
 }
 
 enum Decision {
@@ -220,23 +241,23 @@ impl Link {
     }
 
     fn join_or_start(&self, acknowledged: bool) -> (bool, Flight) {
-        self.0.engine.join_or_start(acknowledged, self.launcher(acknowledged))
+        self.0.engine.join_or_start(acknowledged, self.launcher(acknowledged, Attempt::Requested))
     }
 
-    fn launcher(&self, acknowledged: bool) -> impl FnOnce(u64) -> futures::future::BoxFuture<'static, LinkState> + use<> {
+    fn launcher(&self, acknowledged: bool, attempt: Attempt) -> impl FnOnce(u64) -> futures::future::BoxFuture<'static, LinkState> + use<> {
         let link = self.clone();
         move |epoch| {
             Box::pin(async move {
-                let outcome = link.run_connect(acknowledged, epoch).await.unwrap_or_else(|Stale| link.state());
+                let outcome = link.run_connect(acknowledged, epoch, attempt).await.unwrap_or_else(|Stale| link.state());
                 link.0.engine.clear_flight_if_current(epoch);
                 outcome
             })
         }
     }
 
-    async fn run_connect(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
+    async fn run_connect(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
         let record_epoch = self.0.rest.auth().record_epoch();
-        let outcome = self.connect_steps(acknowledged, epoch).await;
+        let outcome = self.connect_steps(acknowledged, epoch, attempt).await;
         let (outcome, should_clear_records) = self.0.engine.with_epoch_lock(epoch, |same_epoch| {
             if same_epoch {
                 if matches!(outcome, Ok(LinkState::Connected)) {
@@ -262,7 +283,7 @@ impl Link {
         outcome
     }
 
-    async fn connect_steps(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
+    async fn connect_steps(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
         let rest = &self.0.rest;
         let auth = rest.auth();
         let has_token = loop {
@@ -272,7 +293,7 @@ impl Link {
                 Decision::Proceed { has_token } => break has_token,
             }
         };
-        self.open_access(epoch, Access::Connecting)?;
+        self.open_access(epoch, attempt.access())?;
         if has_token {
             tracing::info!("파일의 토큰을 다시 씁니다. 발급하지 않습니다");
         } else {
@@ -355,8 +376,10 @@ impl Link {
             return Err(Stale);
         }
         tracing::warn!(error = %error, "키움에 연결하지 못했습니다");
-        let state = LinkState::Failed(failure_of(error));
-        let access = if error.upstream_not_answering() { Access::Interrupted { retry_at: self.reconnect_at(error) } } else { Access::Closed };
+        let interrupted = error.upstream_not_answering();
+        let retry_at = if interrupted { self.reconnect_at(error) } else { error.retry_at() };
+        let state = LinkState::Failed(failure_retrying_at(error, retry_at));
+        let access = if interrupted { Access::Interrupted { retry_at } } else { Access::Closed };
         self.0.engine.publish(epoch, || {
             self.0.rest.set_access(access);
             self.set(state.clone());
@@ -368,8 +391,10 @@ impl Link {
     }
 
     fn reconnect_at(&self, error: &KiwoomError) -> Option<KstTime> {
-        let probe = self.0.rest.next_probe_in().map(|wait| self.0.clock.now().plus_secs(wait.as_secs() as i64 + 1));
-        error.retry_at().into_iter().chain(probe).max()
+        let now = self.0.clock.now();
+        let probe = self.0.rest.next_probe_in().map(|wait| now.plus_secs(wait.as_secs() as i64 + 1));
+        let issue_interval_end = self.0.rest.auth().issue_blocked_until(now);
+        [error.retry_at(), issue_interval_end, probe].into_iter().flatten().max().map(|at| at.max(now.plus_secs(MIN_RECONNECT_GAP_SECS)))
     }
 
     fn reconnect_when_upstream_may_answer(&self, at: KstTime, epoch: u64) {
@@ -380,7 +405,7 @@ impl Link {
             }
             if matches!(link.0.rest.access(), Access::Interrupted { .. }) {
                 tracing::info!(%at, "키움이 응답하지 않아 닫아 둔 연결을 다시 엽니다");
-                drop(link.0.engine.join_or_start_in_epoch(epoch, false, link.launcher(false)));
+                drop(link.0.engine.join_or_start_in_epoch(epoch, false, link.launcher(false, Attempt::AfterInterruption)));
             }
         });
     }
@@ -554,5 +579,36 @@ impl Link {
         let pending = self.take_clear_key();
         self.finish_clear_key(pending);
         self.state()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::api::Endpoint;
+    use super::super::error::{self, Failure};
+    use super::super::transport::TransportError;
+    use super::*;
+
+    fn gated(failure: Failure) -> KiwoomError {
+        KiwoomError::Gated { until: KstTime::from_unix(1_800_000_000), cause: GateCause::Failure(failure) }
+    }
+
+    #[test]
+    fn a_gate_closed_by_an_upstream_that_does_not_answer_is_not_a_network_problem_but_a_real_network_failure_is() {
+        let maintenance = error::judge(Endpoint::ISSUE, 200, "<html>MARKER</html>").unwrap_err();
+        let unreachable = Failure::transport(Endpoint::ISSUE, TransportError::refused());
+        assert_eq!(failure_of(&gated(maintenance)).problem, Problem::UpstreamNotAnswering);
+        assert_eq!(failure_of(&gated(unreachable)).problem, Problem::Network);
+    }
+
+    #[test]
+    fn the_failure_names_the_time_it_is_given_instead_of_the_time_the_gate_closed_for() {
+        let maintenance = error::judge(Endpoint::ISSUE, 200, "<html>MARKER</html>").unwrap_err();
+        let error = gated(maintenance);
+        let later = KstTime::from_unix(1_800_000_600);
+        let shown = failure_retrying_at(&error, Some(later));
+        assert_eq!(shown.retry_at, Some(later));
+        assert!(shown.message.contains(&later.to_string()), "{}", shown.message);
+        assert!(!shown.message.contains(&KstTime::from_unix(1_800_000_000).to_string()), "{}", shown.message);
     }
 }

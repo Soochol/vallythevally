@@ -124,6 +124,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<ApiErrorBody>(),
         generated::<ApiErrorCode>(),
         generated::<ApiErrorReason>(),
+        generated::<LinkClosure>(),
         generated::<CollectorAccess>(),
         generated::<CollectorAccessState>(),
         generated::<CollectorAlert>(),

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use domain::{KstDate, TimeOfDay};
 use serde_json::Value;
-use server::api::{ApiErrorBody, ApiErrorCode, Broker as ApiBroker, Market as ApiMarket};
+use server::api::{ApiErrorBody, ApiErrorCode, Broker as ApiBroker, LinkClosure, Market as ApiMarket};
 use server::kis::overview::{KisOverview, SUPPORTED_OVERVIEW_FEATURES};
 use server::market_overview::{
     CardEnv, KiwoomOverview, MarketOverview, MarketOverviewPeriod, StreakFilter, flow_card, index_card, ledger_path, read_records, sectors_card, streaks_card, turnover_card,
@@ -97,7 +97,7 @@ fn source_of(market: &Market<'_>) -> Result<(Box<dyn OverviewSource>, Broker), J
 }
 
 fn exchange_traded_codes(shared_dir: &Path, observation_date: KstDate) -> Result<HashSet<String>, ApiErrorBody> {
-    let unavailable = |detail: String| ApiErrorBody { code: ApiErrorCode::CollectorUnavailable, message: detail, reason: None, retry_at: None, manual_action_required: false };
+    let unavailable = |detail: String| ApiErrorBody { code: ApiErrorCode::CollectorUnavailable, message: detail, reason: None, retry_at: None, manual_action_required: false, link_closure: LinkClosure::NotClosed };
     let data_dir = shared_dir.parent().ok_or_else(|| unavailable("공용 자료 폴더의 위 폴더(데이터 폴더)를 알 수 없습니다".to_owned()))?;
     let date: u32 = observation_date.yyyymmdd().parse().expect("날짜는 숫자 여덟 자리다");
     match read_listing_upto(data_dir, date) {

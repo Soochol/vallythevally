@@ -13,7 +13,7 @@ use super::session::{observation_day, phase};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, overview_source};
-use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, Market};
+use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy, feature_symbol_list};
@@ -111,6 +111,7 @@ fn unsupported_futures_error() -> ApiErrorBody {
         reason: Some(ApiErrorReason::UnsupportedBySource),
         retry_at: None,
         manual_action_required: false,
+        link_closure: LinkClosure::NotClosed,
     }
 }
 

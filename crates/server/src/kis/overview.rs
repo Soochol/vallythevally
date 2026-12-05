@@ -379,14 +379,7 @@ impl OverviewSource for KisOverview {
     fn stock_investor_days(&self, code: StockCode, unit: InvestorUnit, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<InvestorDay>, SourceError>> {
         Box::pin(async move {
             if unit == InvestorUnit::Amount {
-                return Err(SourceError::Failed(SourceFailure {
-                    code: ApiErrorCode::BadRequest,
-                    reason: ApiErrorReason::UnsupportedBySource,
-                    message: "지금 쓰는 시세 공급원은 종목 투자자 금액(백만원) 단위를 받을 수 없습니다".to_owned(),
-                    retry_at: None,
-                    manual_action_required: false,
-                    link_interrupted: false,
-                }));
+                return Err(SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, "지금 쓰는 시세 공급원은 종목 투자자 금액(백만원) 단위를 받을 수 없습니다")));
             }
             let today = now.kst_date();
             let mut rows = self.confirmed_stock_rows(code, range, priority).await?;

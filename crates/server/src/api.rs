@@ -3952,8 +3952,8 @@ impl ApiErrorReason {
         }
     }
 
-    pub fn kiwoom_unusable(self, link_interrupted: bool) -> bool {
-        self == ApiErrorReason::NotConnected || link_interrupted
+    pub fn kiwoom_unusable(self, closure: LinkClosure) -> bool {
+        self == ApiErrorReason::NotConnected || closure == LinkClosure::Interrupted
     }
 
     pub fn upstream_message(self, known: Option<&str>, retry_at: Option<domain::KstTime>) -> Option<String> {
@@ -3963,6 +3963,21 @@ impl ApiErrorReason {
             Some(at) => format!("{text}{known}. {at}에 다시 시도합니다"),
             None => format!("{text}{known}"),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkClosure {
+    #[default]
+    NotClosed,
+    Interrupted,
+}
+
+impl LinkClosure {
+    pub fn is_not_closed(&self) -> bool {
+        *self == LinkClosure::NotClosed
     }
 }
 
@@ -3976,6 +3991,8 @@ pub struct ApiErrorBody {
     pub reason: Option<ApiErrorReason>,
     pub retry_at: Option<UnixSeconds>,
     pub manual_action_required: bool,
+    #[serde(default, skip_serializing_if = "LinkClosure::is_not_closed")]
+    pub link_closure: LinkClosure,
 }
 
 /// 오류 응답의 본문. HTTP 4xx/5xx와 함께 온다.
@@ -4870,6 +4887,7 @@ mod tests {
                 reason: Some(ApiErrorReason::RateLimited),
                 retry_at: Some(UnixSeconds(1_794_182_430)),
                 manual_action_required: false,
+                link_closure: LinkClosure::NotClosed,
             },
         };
         assert_eq!(

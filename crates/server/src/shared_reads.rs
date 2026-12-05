@@ -100,14 +100,7 @@ pub async fn search_similar_patterns(pattern: &crate::pattern_run::PatternServic
 pub struct NoBroker;
 
 fn no_broker_failure() -> crate::market_source::SourceError {
-    crate::market_source::SourceError::Failed(crate::market_source::SourceFailure {
-        code: crate::api::ApiErrorCode::NotPrepared,
-        reason: crate::api::ApiErrorReason::UnsupportedBySource,
-        message: "공용 읽기는 증권사를 부르지 않습니다".to_owned(),
-        retry_at: None,
-        manual_action_required: false,
-        link_interrupted: false,
-    })
+    crate::market_source::SourceError::Failed(crate::market_source::SourceFailure::new(crate::api::ApiErrorCode::NotPrepared, crate::api::ApiErrorReason::UnsupportedBySource, "공용 읽기는 증권사를 부르지 않습니다"))
 }
 
 fn refused<T: Send + 'static>() -> futures::future::BoxFuture<'static, Result<T, crate::market_source::SourceError>> {
