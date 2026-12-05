@@ -2,20 +2,20 @@ import { describe, expect, test } from "vitest";
 import { feedRejectionText } from "../market-window/feedStatus";
 import { savedBadgeText, savedDetailLines } from "../grid/savedSource";
 import { jumpNotice, periodKeepNotice } from "../../chart/barJump";
+import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { connectionView } from "./connectionView";
 import { beforeConnect, NOT_CONNECTED_FALLBACK } from "./beforeConnect";
 import { EDGE_LABEL } from "../grid/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
-const failure = (code: string, reason: string | null, retryAt: number | null = null) => ({ code, reason, retryAt });
+const failure = (code: string, reason: ApiErrorReason | null, retryAt: number | null = null) => ({ code, reason, retryAt });
 const NOW = 1_000_000;
 
 describe("실패 원인", () => {
   test("사유와 코드로 원인을 가른다", () => {
     expect(failureCause(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE))).toBe("upstream");
     expect(failureCause(failure("kiwoom_unavailable", "rate_limited"))).toBe("crowded");
-    expect(failureCause(failure("kiwoom_unavailable", "operator_limited"))).toBe("crowded");
     expect(failureCause(failure("network", null))).toBe("network");
     expect(failureCause(failure("kiwoom_unavailable", "kiwoom_error"))).toBe("other");
     expect(failureCause(failure("kiwoom_unavailable", null))).toBe("other");

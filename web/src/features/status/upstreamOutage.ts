@@ -1,16 +1,17 @@
+import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClock } from "../../chart/time";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 
-export const UPSTREAM_MAINTENANCE = "upstream_maintenance";
+export const UPSTREAM_MAINTENANCE = "upstream_maintenance" satisfies ApiErrorReason;
 
-const CROWDED_REASONS: readonly (string | null)[] = ["rate_limited", "operator_limited"];
+const CROWDED_REASONS: readonly (ApiErrorReason | null)[] = ["rate_limited"];
 
 export type FailureCause = "upstream" | "crowded" | "network" | "other";
 
 interface Failure {
   code: string;
-  reason: string | null;
+  reason: ApiErrorReason | null;
   retryAt: UnixSeconds | null;
 }
 

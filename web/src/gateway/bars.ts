@@ -1,5 +1,4 @@
 import type { BarsPage } from "../api/generated/BarsPage";
-import type { ApiErrorReason } from "../api/generated/ApiErrorReason";
 import type { BarVenue } from "../api/generated/contract/BarVenue";
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayBar } from "../api/generated/contract/GatewayBar";
@@ -10,7 +9,6 @@ import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
 const FALLBACK_TEXT = "운영자 키로 봉을 받지 못했고 내 키로도 받지 못했습니다";
-const BROKER_DOWN_REASON = UPSTREAM_MAINTENANCE as string as ApiErrorReason;
 export const MAX_SEEK_PAGES = 5;
 
 const retryAtOf = (error: GatewayError) => (error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000));
@@ -21,7 +19,7 @@ function failureOf(error: GatewayError): ApiRequestError {
     case "rate_limited":
       return new ApiRequestError("kiwoom_unavailable", "내 키의 봉 조회 한도에 걸렸습니다", { reason: "rate_limited", retryAt });
     case "broker_unavailable":
-      return new ApiRequestError("kiwoom_unavailable", "내 키로도 시세를 잠시 받지 못하고 있습니다", { reason: BROKER_DOWN_REASON, retryAt });
+      return new ApiRequestError("kiwoom_unavailable", "내 키로도 시세를 잠시 받지 못하고 있습니다", { reason: UPSTREAM_MAINTENANCE, retryAt });
     case "not_connected":
       return new ApiRequestError("kiwoom_unavailable", "내 키가 연결되어 있지 않습니다. 키를 연결한 뒤 다시 시도하세요", { reason: "not_connected" });
     case "token_invalid":

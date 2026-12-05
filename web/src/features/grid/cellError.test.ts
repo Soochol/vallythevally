@@ -3,7 +3,7 @@ import { ApiRequestError } from "../../api/http";
 import { cellErrorView, keptBarsView, olderErrorView } from "./cellError";
 import { UPSTREAM_MAINTENANCE } from "../status/upstreamOutage";
 
-const maintenance = (retryAt: number | null) => new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: UPSTREAM_MAINTENANCE as string as ApiRequestError["reason"], retryAt });
+const maintenance = (retryAt: number | null) => new ApiRequestError("kiwoom_unavailable", "서버 문장", { reason: UPSTREAM_MAINTENANCE, retryAt });
 const NOW = 1_000_000;
 
 test("unknown_symbol은 정해진 문장과 종목 검색 버튼", () => {
@@ -49,7 +49,7 @@ test("과거 페이지 실패는 서버 문장을 붙이지 않고 원인별 중
 test("서버가 점검 문구를 실어 보낸 과거 봉 실패도 칸에는 증권사 이름·TR 번호·점검 표현이 나오지 않는다", () => {
   const serverText = "키움이 점검 중이거나 응답하지 못하는 것으로 보입니다(ka10080 HTTP 503)";
   const errors = [
-    new ApiRequestError("kiwoom_unavailable", serverText, { reason: UPSTREAM_MAINTENANCE as string as ApiRequestError["reason"], retryAt: NOW + 30 }),
+    new ApiRequestError("kiwoom_unavailable", serverText, { reason: UPSTREAM_MAINTENANCE, retryAt: NOW + 30 }),
     new ApiRequestError("kiwoom_unavailable", serverText, { reason: "rate_limited" }),
     new ApiRequestError("kiwoom_unavailable", serverText, { reason: "kiwoom_timeout" }),
     new ApiRequestError("kiwoom_unavailable", serverText),
