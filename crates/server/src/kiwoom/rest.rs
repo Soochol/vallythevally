@@ -2796,7 +2796,7 @@ mod tests {
         for error in &errors {
             let message = error.user_message();
             assert!(!message.is_empty(), "{error:?}");
-            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html"] {
+            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "html", "ka1", "au1", "HTTP", "200"] {
                 assert!(!message.contains(banned), "{banned} in {message:?} ({error:?})");
             }
         }

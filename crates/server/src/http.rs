@@ -980,13 +980,14 @@ mod tests {
         let kis = crate::kis::market_rest::failure_of(&crate::kis::rest::KisError::BadTokenResponse);
         let crate::market_source::SourceError::Failed(kis) = kis else { panic!("한투 실패는 Failed로 온다") };
         for source in [
+            failure(api::ApiErrorReason::UpstreamMaintenance, "키움이 점검 중이거나 응답하지 못하는 것으로 보입니다(ka10080 HTTP 503) MARKER"),
             failure(api::ApiErrorReason::UpstreamMaintenance, "한투 시스템 점검 <html>MARKER</html>"),
             failure(api::ApiErrorReason::BusinessRejected, "키움이 거절했습니다 MARKER-ECHO"),
             failure(api::ApiErrorReason::KiwoomError, "장애 MARKER"),
             kis,
         ] {
             let shown = ApiFailure::source(&source);
-            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<"] {
+            for banned in ["키움", "한투", "점검", "장애", "MARKER", "<", "ka1", "HTTP", "503"] {
                 assert!(!shown.message.contains(banned), "{banned} in {:?}", shown.message);
             }
             assert_eq!((shown.reason, shown.code), (Some(source.reason), source.code));
@@ -1004,7 +1005,7 @@ mod tests {
         ];
         for reason in upstream {
             let text = reason.upstream_text().unwrap_or_else(|| panic!("{reason:?}"));
-            for banned in ["키움", "한투", "점검", "장애"] {
+            for banned in ["키움", "한투", "점검", "장애", "ka1", "HTTP"] {
                 assert!(!text.contains(banned), "{reason:?}: {text}");
             }
         }
