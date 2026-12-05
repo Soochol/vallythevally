@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::broker_profile::TradingCapabilities;
 use crate::device::{DevicePublicKey, DeviceSignature};
 use crate::{Broker, DecodeError, SymbolCode};
 
@@ -321,6 +322,7 @@ pub struct Fill {
 pub struct GatewayAccount {
     pub target: BrokerAccountRef,
     pub label: String,
+    pub capabilities: TradingCapabilities,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -411,6 +413,7 @@ pub enum GatewayErrorCode {
     BusinessRejected,
     BrokerUnavailable,
     Unsupported,
+    UnknownPending,
     EnvelopeRejected,
     InvalidKeys,
     CellFull,
