@@ -313,14 +313,14 @@ export function HeatmapPage() {
     <PageFrame
       title="히트맵"
       fullWidth
-      fresh={{ receivedAt: latest, failed }}
-      freshness={
+      fresh={noThemes ? undefined : { receivedAt: latest, failed }}
+      freshness={noThemes ? undefined : (
         <>
           {freshness}
           {displayBoard && <DataAgeNote recordedAt={displayBoard.asOf} cadence="heatmapBoard" />}
           <SaveBadge state={actions.saveState} />
         </>
-      }
+      )}
     >
       <div className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
         {!noThemes && (
