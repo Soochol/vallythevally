@@ -1355,7 +1355,7 @@ mod tests {
             assert!(matches!(s.api_id.market(), Some(ApiId::Ka10083 | ApiId::Ka20008)));
             let offset: usize = if same_key { sent_pages.fetch_add(1, Ordering::SeqCst) } else { s.cont.as_deref().unwrap_or("0").parse().unwrap() };
             if *failure.lock().unwrap() == Some(offset) {
-                return crate::kiwoom::rest::testing::status(503, json!({}));
+                return crate::kiwoom::rest::testing::status(500, json!({}));
             }
             let rows: Vec<_> = pages[offset].iter().map(|(dt, [o, h, l, c, v])| json!({
                 "dt": dt, "open_pric": o.to_string(), "high_pric": h.to_string(), "low_pric": l.to_string(), "cur_prc": c.to_string(), "trde_qty": v.to_string()
