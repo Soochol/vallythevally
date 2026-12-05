@@ -58,10 +58,10 @@ impl SqliteLedger {
         if state.in_flight.contains(key) {
             return Err(Refusal::InFlight);
         }
-        if pacing == Pacing::Enforced {
-            if let Some(earliest) = state.last_reserved.get(key).map(|at| at + self.min_interval_secs).filter(|&at| at > now.unix()) {
-                return Err(Refusal::TooSoon { retry_at: KstTime::from_unix(earliest) });
-            }
+        if pacing == Pacing::Enforced
+            && let Some(earliest) = state.last_reserved.get(key).map(|at| at + self.min_interval_secs).filter(|&at| at > now.unix())
+        {
+            return Err(Refusal::TooSoon { retry_at: KstTime::from_unix(earliest) });
         }
         state.in_flight.insert(key.to_owned());
         state.last_reserved.insert(key.to_owned(), now.unix());
