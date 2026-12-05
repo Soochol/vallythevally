@@ -51,7 +51,7 @@ impl Outcome {
             },
             KiwoomError::Failed(failure) => match failure.category() {
                 Category::RateLimit => Outcome::RateLimited,
-                Category::Transient | Category::AuthIndeterminate => Outcome::Transient,
+                Category::Transient | Category::UpstreamDown | Category::AuthIndeterminate => Outcome::Transient,
                 Category::TokenInvalid => Outcome::TokenLost,
                 Category::AuthBlocked => Outcome::Halted,
                 _ => Outcome::RequestFault,

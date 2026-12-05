@@ -3882,6 +3882,7 @@ pub enum ApiErrorReason {
     Unsupported,
     UnknownFailure,
     Protocol,
+    UpstreamMaintenance,
     SymbolListLoading,
     MissingDay,
     Updating,
