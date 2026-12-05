@@ -53,6 +53,12 @@ impl fmt::Display for BarError {
     }
 }
 
+impl BarError {
+    fn is_temporary(&self) -> bool {
+        matches!(self, BarError::Source(failure) if failure.retry_at.is_some())
+    }
+}
+
 impl From<SourceError> for BarError {
     fn from(e: SourceError) -> Self {
         match e {
@@ -313,7 +319,13 @@ impl BarService {
                 while s.bars.len() < limit && !s.reached_origin {
                     let before_oldest = s.bars.first().map(|b| b.bucket.start());
                     let before_len = s.bars.len();
-                    self.extend_older(key, &mut s, prio).await?;
+                    if let Err(error) = self.extend_older(key, &mut s, prio).await {
+                        if s.bars.is_empty() || !error.is_temporary() {
+                            return Err(error);
+                        }
+                        tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), %error, "과거 봉을 일부만 받아 받은 데까지 답합니다");
+                        break;
+                    }
                     if guard.should_stop(before_len, before_oldest, s.bars.len(), s.bars.first().map(|b| b.bucket.start())) {
                         if !s.reached_origin {
                             tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "과거 봉 연속조회가 진전하지 않거나 쪽 상한에 닿아 중단합니다");
@@ -332,7 +344,13 @@ impl BarService {
                 while s.bars.partition_point(|b| b.bucket.start() < before) < limit && !s.reached_origin {
                     let before_oldest = s.bars.first().map(|b| b.bucket.start());
                     let before_len = s.bars.len();
-                    self.extend_older(key, &mut s, prio).await?;
+                    if let Err(error) = self.extend_older(key, &mut s, prio).await {
+                        if s.bars.partition_point(|b| b.bucket.start() < before) == 0 || !error.is_temporary() {
+                            return Err(error);
+                        }
+                        tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), %error, "과거 봉을 일부만 받아 받은 데까지 답합니다");
+                        break;
+                    }
                     if guard.should_stop(before_len, before_oldest, s.bars.len(), s.bars.first().map(|b| b.bucket.start())) {
                         if !s.reached_origin {
                             tracing::warn!(symbol = %key.feed.symbol().as_wire(), venue = ?key.feed.venue(), period = key.period.as_wire(), "과거 봉 연속조회가 진전하지 않거나 쪽 상한에 닿아 중단합니다");
@@ -1632,6 +1650,28 @@ mod tests {
         let symbols = Arc::new(SymbolDirectory::default());
         symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: SAMSUNG.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
         Harness { fake, bars: Arc::new(BarService::new(rest, symbols, clock.clone())), clock }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_older_page_that_fails_answers_with_the_bars_already_received_and_without_them_fails() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |s| match (s.api_id == ApiId::Au10001, s.cont.as_deref()) {
+            (true, _) => token(1),
+            (false, None) => ok(json!({array_of(s.api_id.market().unwrap()): [
+                {"dt": "20261106", "open_pric": "1000", "high_pric": "1010", "low_pric": "990", "cur_prc": "1005", "trde_qty": "10"},
+                {"dt": "20261105", "open_pric": "1000", "high_pric": "1010", "low_pric": "990", "cur_prc": "1005", "trde_qty": "10"},
+            ], "return_code": 0}), Some("P2")),
+            (false, Some(_)) => crate::kiwoom::rest::testing::status(503, json!({})),
+        }));
+        let clock = Clock::fake(monday_night());
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: SAMSUNG.into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
+        let bars = BarService::new(rest, symbols, clock.clone());
+
+        let page = bars.page(key(SAMSUNG, Period::Day), None, 10).await.unwrap();
+        assert_eq!(page.bars.len(), 2, "받은 최신 쪽까지는 답한다");
+        let older = page.bars[0].bucket.start();
+        assert!(bars.page(key(SAMSUNG, Period::Day), Some(older), 10).await.is_err(), "그보다 앞은 받은 봉이 없어 실패를 그대로 준다");
     }
 
     #[tokio::test(start_paused = true)]

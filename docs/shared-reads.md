@@ -97,7 +97,7 @@
 | `GET /api/quotes` | 공용 시세 스냅샷 먼저. 운영자 키가 있으면 스냅샷에 없는 종목만 키움 REST, 없으면 스냅샷에 있는 종목만 답한다(`OperatorMarket::SnapshotOnly`) |
 | `GET /api/symbols/{code}/{day-summary,fundamentals,order-book,trades}`, `GET /api/kiwoom-themes`, `GET /api/kiwoom-themes/{code}` | 운영자 키움 REST(시세는 공용 스냅샷 먼저). 운영자 키를 줬을 때만 |
 | `GET /api/symbols/{code}/quote-totals`, `quote-depth` | 공용 자료의 분 호가 파일 |
-| `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다 |
+| `GET /api/bars`, `GET /api/bars/jump` | 오늘 분봉은 수집기 1분봉, 나머지는 운영자 키움 REST와 메모리 캐시(운영자 키를 줬을 때만). 질의와 응답은 기존 서버와 같고 `seq`는 언제나 `null`이다. `/api/bars`는 상류 장애·닫힌 관문이면, 조회 풀 경로에서는 풀에 닿지 못하거나 풀이 상류 장애로 답하면 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 답한다(`source: "saved"`, [ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)) |
 | `GET /api/symbols/{code}/{brokers,brokers/days,trades/older,program-trades,tick-cvd,program-series,tape-velocity,foreign-broker-series,volume-profile,fresh-walls,micro-events}`, `premarket/{days,compare}`, `book-replay/{days,meta,span,trades,program}`, `book-replay` | 호가 자료 폴더·보관소·공용 폴더의 수집 자료. 이전 체결·프로그램매매·일별 프로그램은 운영자 키(있을 때) |
 | `GET /api/book-replay/{access,catalog}`, `GET /api/premarket/snapshot`, `GET /api/watch/micro` | 같은 수집 자료 |
 | `GET /api/symbols/{code}/{investor-net-shares,investor-days,foreign-holdings}` | 운영자 키움 REST + 프로세스 공유 `InvestorDayCache`(운영자 키를 줬을 때만) |

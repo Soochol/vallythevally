@@ -628,6 +628,15 @@ curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/paths/reset
 
 경로 멈춤, 경로 관문, 긴 경로 관문 횟수가 모두 풀린다. 공유 관문과 인증 멈춤은 그대로다. 인증 멈춤은 시스템 설정에서 다시 연결해 푼다.
 
+상류 장애 중 차트 봉은 저장 자료(스크리너 사본 일봉, 닫힌 날 분봉 판)로 자동으로 채워진다. 응답의 `source`가 `saved`다. 장애 판정을 기다리지 않고 미리 저장 자료로만 답하게 하려면(최대 24시간):
+
+```sh
+curl -sS -X POST http://127.0.0.1:8080/api/system/kiwoom/saved-only -H 'content-type: application/json' -d "{\"until\": $(( $(date +%s) + 3600 ))}"
+curl -sS -X DELETE http://127.0.0.1:8080/api/system/kiwoom/saved-only
+```
+
+지금 값은 `health` 응답의 `savedOnlyUntil`(Unix 초, 꺼져 있으면 `null`)이다. 서버를 다시 켜면 풀린다.
+
 ## 시세 공급원 바꾸기
 
 시세 공급원은 키 목록의 키(키움이든 한투든) 가운데 하나다. 고른 값은 `kiwoom-keys.json`에 남아 서버를 다시 켜도 이어진다. 바꾸는 규칙은 [ADR 0043](adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이다.

@@ -54,6 +54,7 @@ pub struct AppState {
     pub market_control: Arc<crate::market_source::control::MarketControl>,
     pub public_usage: Arc<crate::public::usage::Usage>,
     pub shared_data: Arc<crate::shared_data::SharedData>,
+    pub saved_only: crate::saved_bars::SavedOnly,
     pub collector_paths: Arc<crate::shared_data::CollectorPathsSlot>,
     pub book_replay: Arc<crate::book_replay::BookReplay>,
     pub collected: Arc<crate::collected::Collected>,
@@ -269,6 +270,19 @@ impl ApiFailure {
         &self.message
     }
 
+    pub(crate) fn reason(&self) -> Option<api::ApiErrorReason> {
+        self.reason
+    }
+
+    pub(crate) fn retry_at(&self) -> Option<KstTime> {
+        self.retry_at
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_reason(self, reason: api::ApiErrorReason, retry_at: Option<KstTime>) -> Self {
+        ApiFailure { reason: Some(reason), retry_at, ..self }
+    }
+
     pub(crate) fn bad_request(message: impl Into<String>) -> Self {
         ApiFailure::new(api::ApiErrorCode::BadRequest, message)
     }
@@ -303,6 +317,11 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
 pub const SHARED_SOURCE_FAILURE: &str = "시세를 지금 받지 못합니다. 잠시 뒤 다시 시도하세요";
 pub const SHARED_RETRY_SECS: i64 = 5;
 pub const SHARED_RETRY_MIN_SECS: i64 = 1;
+pub const SHARED_OUTAGE_SPREAD_SECS: u32 = 20;
+
+fn shared_outage_spread() -> i64 {
+    i64::from(getrandom::u32().map_or(0, |random| random % (SHARED_OUTAGE_SPREAD_SECS + 1)))
+}
 
 impl ApiFailure {
     pub fn for_shared_users(self, now: KstTime) -> SharedFailure {
@@ -310,6 +329,16 @@ impl ApiFailure {
             return SharedFailure(ApiFailure { manual_action_required: false, ..self });
         }
         let (earliest, latest) = (now.plus_secs(SHARED_RETRY_MIN_SECS), now.plus_secs(SHARED_RETRY_SECS));
+        if self.reason == Some(api::ApiErrorReason::UpstreamMaintenance) {
+            let opens = self.retry_at.map_or(earliest, |at| at.max(earliest));
+            return SharedFailure(ApiFailure {
+                code: api::ApiErrorCode::KiwoomUnavailable,
+                message: SHARED_SOURCE_FAILURE.to_owned(),
+                reason: self.reason,
+                retry_at: Some(opens.plus_secs(shared_outage_spread())),
+                manual_action_required: false,
+            });
+        }
         SharedFailure(ApiFailure {
             code: api::ApiErrorCode::KiwoomUnavailable,
             message: SHARED_SOURCE_FAILURE.to_owned(),
@@ -611,12 +640,21 @@ pub(crate) fn parse_bars_query(q: &HashMap<String, String>) -> Result<BarsQuery,
 
 async fn bars(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BarsPage>, ApiFailure> {
     let q = parse_bars_query(&q)?;
+    let daily = st.screener.is_configured().then(|| st.screener.clone());
+    let saved = crate::saved_bars::SavedBars::new(daily, st.shared_data.clone(), st.clock.clone());
+    if st.saved_only.active_at(st.clock.now())
+        && let Some(page) = saved.page(q.key, q.before, q.limit).await
+    {
+        return Ok(Json(page.body(q.key)));
+    }
     let snapshot_before_page = match q.before {
         None => st.hub.snapshot(q.key).await,
         Some(_) => None,
     };
-    let page = st.bars.page(q.key, q.before, q.limit).await.map_err(|e| Lookup::Bars.failure(e, st.clock.now()))?;
-    Ok(Json(bars_body(q.key, page, snapshot_before_page)))
+    match st.bars.page(q.key, q.before, q.limit).await.map_err(|e| Lookup::Bars.failure(e, st.clock.now())) {
+        Ok(page) => Ok(Json(bars_body(q.key, page, snapshot_before_page))),
+        Err(failure) => crate::saved_bars::or_saved(Some(&saved), q.key, q.before, q.limit, failure).await.map(Json),
+    }
 }
 
 pub(crate) fn bars_body(key: SeriesKey, page: crate::bars::BarPage, snapshot: Option<HubSnapshot>) -> api::BarsPage {
@@ -965,6 +1003,20 @@ mod tests {
 
     fn chart_window(id: &str) -> Value {
         json!({"id": id, "link": null, "kind": "chart", "symbol": "IDX:001", "venue": null, "period": "D", "chartSettings": {}})
+    }
+
+    #[test]
+    fn shared_users_keep_the_upstream_reason_and_retry_after_the_gate_opens_within_twenty_seconds() {
+        let now = KstTime::from_unix(1_800_000_000);
+        let gated = |opens: i64| ApiFailure { reason: Some(api::ApiErrorReason::UpstreamMaintenance), retry_at: Some(now.plus_secs(opens)), ..ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "x") };
+        for (opens, earliest) in [(120, 120), (0, SHARED_RETRY_MIN_SECS), (-30, SHARED_RETRY_MIN_SECS)] {
+            for _ in 0..50 {
+                let shared = gated(opens).for_shared_users(now).0;
+                assert_eq!(shared.reason, Some(api::ApiErrorReason::UpstreamMaintenance));
+                let wait = shared.retry_at.unwrap().unix() - now.unix();
+                assert!((earliest..=earliest + i64::from(SHARED_OUTAGE_SPREAD_SECS)).contains(&wait), "{opens}: {wait}");
+            }
+        }
     }
 
     #[test]

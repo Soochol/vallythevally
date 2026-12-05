@@ -49,6 +49,19 @@
   - 알림은 운영자용이라 증권사 이름과 TR을 적는다. 응답 원문은 적지 않는다.
 - **웹에 Recovering을 주지 않는다.** 이번 단계는 운영자 경로에만 둔다. 화면 연결(`noteRecovery`)은 통합 단계에서 응답 칸이나 머리글 중 하나로 정한다.
 
+## 저장 자료로 답하기
+
+상류 장애나 닫힌 관문으로 차트 봉(`/api/bars`)을 받지 못하면 저장 자료(`saved_bars::SavedBars`)로 답한다.
+
+- **언제.** 사유가 `upstream_maintenance`이거나, 다시 시도 시각(`retryAt`)이 있는 `kiwoom_error`·`kiwoom_timeout`·`kiwoom_unreachable`·`unknown_failure`·`protocol`일 때다. 한도 초과(`rate_limited`)와 거절·잘못된 요청은 그대로 실패를 준다. 저장 자료가 없으면 원래 실패를 준다.
+- **어디서.** 연결점은 셋이다. 단일 서버의 `/api/bars` 처리기, `shared-reads`의 운영자 시세(`MarketReads`, `answering_saved_bars`), tikk-api가 조회 풀로 넘기는 `QueryForward`다. `QueryForward`는 소켓에 닿지 못하거나 제때 답이 없을 때, 그리고 풀이 `kiwoom_unavailable`을 사유 없이 또는 `upstream_maintenance`로 답할 때 저장 자료로 답한다. 봉이 아닌 조회는 바꾸지 않는다. 조회 풀(`collector`)의 `MarketReads`는 스크리너 사본을 열지 않아 저장 일봉이 없다. tikk-api 쪽이 사본으로 답한다.
+- **무엇으로.** 일봉 이상은 스크리너 사본의 KRX 일봉을 기간마다 모은다. 통합·NXT 요청이어도 KRX 값이라 `venueBasis: "krx"`를 준다. 분봉은 닫힌 날 분봉 판을 보존 일수(`retain_days`) 안에서 최근 날부터 읽고, 오늘은 수집 1분봉의 확정 봉만 붙인다.
+- **출처 칸.** `source: "saved"`, `closedThrough`는 저장 자료의 마지막 거래일(분봉은 마지막 닫힌 날), `asOf`는 닫힌 날 판을 쓴 시각, `coverageFrom`은 저장 자료가 거기서 끝날 때 첫 봉 시각이다. 그때 `nextBefore`는 없다. `current`와 `seq`는 언제나 `null`이다.
+- **캐시에 넣지 않는다.** 대체는 `BarService` 바깥에서 한다. 증권사가 돌아오면 다음 요청은 증권사 봉을 받고, 저장 봉이 캐시 봉 사이에 섞이지 않는다.
+- **과거 쪽 부분 성공.** 과거 봉을 이어 받다 실패하면, 요청한 구간에 이미 받은 봉이 있을 때 받은 데까지 답한다. 없으면 실패를 그대로 준다(그러면 위 대체가 붙는다).
+- **운영자가 강제하기.** `POST /api/system/kiwoom/saved-only {"until": <Unix 초>}`로 그 시각까지 단일 서버의 `/api/bars`를 증권사에 묻지 않고 저장 자료로 답한다(최대 24시간). 저장 자료가 없는 종목은 원래대로 증권사에 묻는다. `DELETE`로 끝낸다. `GET /api/system/kiwoom/health`의 `savedOnlyUntil`이 지금 값이다. 프로세스 메모리에만 있어 다시 켜면 풀린다.
+- **함께 쓰는 사용자.** 공개 응답(`for_shared_users`)은 `upstream_maintenance` 사유를 지우지 않고, `retryAt`을 관문이 열리는 시각(지났으면 1초 뒤)에 0~20초 지터를 더한 값으로 준다. 같은 시각에 모든 브라우저가 다시 묻지 않게 한다.
+
 ## 화면 문구
 
 - 브라우저로 가는 오류 문구(`ApiError.message`, 연결 실패 문구)는 사유(`ApiErrorReason`)마다 정한 중립 문장에서 만든다. 증권사 이름(키움·한투)과 `점검`·`장애`라는 말을 쓰지 않는다. 다시 시도 시각이 있으면 붙인다.
@@ -71,6 +84,8 @@
 
 ## 남은 것
 
-- 장애 중 수집 자료로 차트를 채우는 저장 자료 모드(`saved-only` 운영 경로, `OperatorLimited` 사유)는 저장 자료 원천과 함께 한다. `BarsPage`의 `source`·`closedThrough`·`asOf`·`coverageFrom`·`venueBasis` 칸은 선택 칸으로 먼저 두었고, 값은 그 원천이 채운다. 없으면 키움이다.
+- `OperatorLimited` 사유는 두지 않았다. 운영자 강제(`saved-only`)는 저장 자료가 있으면 성공 응답이라 사유가 필요 없다.
+- 조회 풀의 `MarketReads`에 스크리너 사본을 붙이는 일(풀 안에서 저장 일봉으로 답하기)은 수집기 쪽에서 한다.
+- `x-tikk-source-health` 머리글로 웹의 `noteRecovery`를 잇는 일은 통합 단계에서 한다.
 - 게이트웨이 셀 관문을 `BrokerHealth`에 합치는 일은 다중 증권사 쪽에서 한다.
 - `HttpResponse`에 `content-type`을 더하지 않았다. 점검 페이지는 본문 첫 글자로 충분히 가려지고, 이 구조체를 만드는 시험이 다른 크레이트에 많다.

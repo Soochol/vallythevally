@@ -215,6 +215,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         market_control,
         public_usage: Default::default(),
         shared_data: crate::shared_data::SharedData::with_clock(clock),
+        saved_only: Default::default(),
         collector_paths,
         book_replay: crate::book_replay::BookReplay::new(collected_store.clone()),
         collected,
