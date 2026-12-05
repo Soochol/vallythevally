@@ -427,7 +427,7 @@ test("갱신이 실패해도 보이던 표는 지우지 않고 상태 줄에 실
   await pause();
   server.failNext();
   await page.clock.runFor(10_000);
-  await expect(page.getByTestId("ranking-failure")).toContainText("받지 못했습니다 · 키움이 응답하지 않습니다");
+  await expect(page.getByTestId("ranking-failure")).toContainText("받지 못함 · 키움이 응답하지 않습니다");
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "failed");
   await expect(rows(page)).toHaveCount(100);
 });

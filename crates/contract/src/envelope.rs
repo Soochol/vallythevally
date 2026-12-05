@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
+use crate::broker_profile::KeyField;
 use crate::device::DeviceKeyFingerprint;
 use crate::secret::SecretText;
 use crate::ticket::AccountId;
@@ -327,8 +328,8 @@ impl fmt::Display for KeyBundleError {
             KeyBundleError::EmptySecret => "앱키나 시크릿이 비었다",
             KeyBundleError::DuplicateKey => "같은 앱키가 두 번 있다",
             KeyBundleError::TokenWithoutKey => "토큰의 키가 묶음에 없다",
-            KeyBundleError::BadHtsId => "HTS ID는 한투 키에만, 영숫자 1~16자다",
-            KeyBundleError::BadAccountNo => "계좌번호는 한투 키에만, 숫자 10자리(8-2)다",
+            KeyBundleError::BadHtsId => "HTS ID는 그 칸이 있는 증권사 키에만, 영숫자 1~16자다",
+            KeyBundleError::BadAccountNo => "계좌번호는 그 칸이 있는 증권사 키에만, 숫자 10자리(8-2)다",
         };
         f.write_str(text)
     }
@@ -372,15 +373,16 @@ pub fn validate_keys(keys: &[BrokerKey]) -> Result<HashSet<BrokerKeyFingerprint>
         if key.app_key.is_empty() || key.app_secret.is_empty() {
             return Err(KeyBundleError::EmptySecret);
         }
+        let profile = key.broker.profile();
         if let Some(hts_id) = &key.hts_id {
             let shaped = (1..=HTS_ID_MAX_CHARS).contains(&hts_id.len()) && hts_id.bytes().all(|b| b.is_ascii_alphanumeric());
-            if key.broker != Broker::Kis || !shaped {
+            if !profile.takes(KeyField::HtsId) || !shaped {
                 return Err(KeyBundleError::BadHtsId);
             }
         }
         if let Some(account) = &key.account_no {
             let digits: String = account.as_str().chars().filter(|c| *c != '-').collect();
-            if key.broker != Broker::Kis || digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            if !profile.takes(KeyField::AccountNo) || digits.len() != 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(KeyBundleError::BadAccountNo);
             }
         }

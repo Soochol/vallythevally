@@ -249,10 +249,10 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {brokerReplayStrip !== null && <ReplayStrip view={brokerReplayStrip} subject="거래원" showVenueBadge={false} />}
       {replayInProgress && <EmptyState title={REPLAY_REASON.inProgress} />}
       {failed && <ErrorState message="거래원을 받지 못했습니다" retry={retry} />}
-      {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" />}
+      {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" retry={retry} />}
       {showReplayUncollected && <EmptyState title={uncollectedReason} />}
       {showReplayGap && <EmptyState title={REPLAY_REASON.gap} />}
-      {showEmpty && <EmptyState title={isToday ? "거래원 스냅샷을 기다리는 중입니다" : "이 날의 거래원 자료가 없습니다"} />}
+      {showEmpty && <EmptyState kind={isToday ? "waiting" : "none"} title={isToday ? "거래원 스냅샷을 기다리는 중입니다" : "이 날의 거래원 자료가 없습니다"} />}
       {showContent && view === "board" && (
         <>
           <BoardView

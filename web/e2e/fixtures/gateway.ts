@@ -2,6 +2,7 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { BrowserContext, Route } from "@playwright/test";
+import { BROKER_PROFILE } from "../../src/api/generated/brokerProfiles";
 import type { GatewayCall } from "../../src/api/generated/contract/GatewayCall";
 import type { GatewayEvent } from "../../src/api/generated/contract/GatewayEvent";
 import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOutcome";
@@ -185,7 +186,7 @@ export class FakeGateway {
   private answer(call: GatewayCall): GatewayOutcome {
     switch (call.type) {
       case "accounts":
-        return { status: "ok", reply: { type: "accounts", items: [{ target: GATEWAY_TARGET, label: "키움 합성" }], orderSwitch: this.orderSwitch } };
+        return { status: "ok", reply: { type: "accounts", items: [{ target: GATEWAY_TARGET, label: "키움 합성", capabilities: BROKER_PROFILE.kiwoom.trading }], orderSwitch: this.orderSwitch } };
       case "holdings":
         return { status: "ok", reply: { type: "holdings", items: [] } };
       case "balance":

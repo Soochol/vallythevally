@@ -4,7 +4,7 @@ import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
 import { linkStateText, systemButtonSentence } from "../system-settings/kiwoomKeys";
-import { FIRST_MENU, type SystemMenuId } from "../system-settings/menus";
+import { shortcutMenu, type SystemMenuId } from "../system-settings/menus";
 import { avatarMark, type AvatarMark } from "./avatarMark";
 
 export type KeyStorage = "browser_vault" | "keychain";
@@ -44,8 +44,8 @@ const ITEMS: Record<AccountMenuItemId, AccountMenuItem> = {
   general: { id: "general", label: "일반 · 화면 설정", menu: "general", hint: null },
 };
 
-const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null): readonly AccountMenuItem[] =>
-  items.map((item) => (item.menu === FIRST_MENU ? { ...item, hint: settingsKey } : item));
+const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null, publicMode: boolean): readonly AccountMenuItem[] =>
+  items.map((item) => (item.menu === shortcutMenu(publicMode) ? { ...item, hint: settingsKey } : item));
 
 function keyAction(link: KiwoomLinkStatus | null, tone: ConnectionTone): KeyAction {
   if (link?.state === "noKey") return "start_wizard";
@@ -67,7 +67,7 @@ export function accountMenuView({ status, link, publicMode, displayName, setting
   const dot = tone === "amber" || tone === "red" ? tone : null;
   const sentence = dot === null ? "" : ` · ${systemButtonSentence(link)}`;
   const key = keyCard(link, publicMode);
-  const settingsItems = withSettingsKey([ITEMS.kiwoom, ITEMS.general], settingsKey);
+  const settingsItems = withSettingsKey([ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode);
   if (status === null) {
     return {
       trigger: { label: `설정${sentence}`, mark, dot },
@@ -93,7 +93,7 @@ export function accountMenuView({ status, link, publicMode, displayName, setting
     trigger: { label: `${title} 계정 메뉴${sentence}`, mark, dot },
     head: { local: false, title, sub: `${provider} 로그인${accountNumber}`, canRename: true },
     key,
-    items: withSettingsKey([ITEMS.account, ITEMS.kiwoom, ITEMS.general], settingsKey),
+    items: withSettingsKey([ITEMS.account, ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode),
     canLogout: true,
   };
 }

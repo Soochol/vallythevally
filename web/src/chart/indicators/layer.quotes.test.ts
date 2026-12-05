@@ -236,18 +236,18 @@ test("총잔량 표시 단위를 바꾸면 선과 범례를 새 단위로 다시
   expect(layer.rows(at(0))[0]).toMatchObject({
     name: "총잔량 밀도",
     values: [
-      { text: "50.00억/1%", color: TOKENS.down },
-      { text: "80.00억/1%", color: TOKENS.up },
+      { text: "50.0억/1%", color: TOKENS.down },
+      { text: "80.0억/1%", color: TOKENS.up },
     ],
   });
-  expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["—", "80.00억/1%"]);
+  expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["—", "80.0억/1%"]);
 
   const wonConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "won" } };
   layer.setConfigs([wonConfig], [{ id: "quotes", stretch: 0.25 }]);
   layer.flush();
   const [askWon] = series.slice(-2) as [StrictSeries, StrictSeries];
   expect(askWon.data.map((d) => d.value)).toEqual([5_000_000_000, 5_000_000_000, 6_000_000_000]);
-  expect(layer.rows(at(0))[0]!.values.map((v) => v.text)).toEqual(["50.00억", "80.00억"]);
+  expect(layer.rows(at(0))[0]!.values.map((v) => v.text)).toEqual(["50.0억", "80.0억"]);
 
   const turnoverConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "turnover" } };
   layer.setConfigs([turnoverConfig], [{ id: "quotes", stretch: 0.25 }]);

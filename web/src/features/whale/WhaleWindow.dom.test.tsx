@@ -215,7 +215,7 @@ test("단일 표는 종목명만 표시하고 미로딩 종목은 6자리 코드
   expect(tooltip.textContent).toContain("SK하이닉스");
   expect(tooltip.textContent).toContain("000660");
   expect(tooltip.textContent).toContain("36.2억 (15회)");
-  expect(tooltip.textContent).toContain("5.20억 (3회)");
+  expect(tooltip.textContent).toContain("5.2억 (3회)");
   expect(tooltip.textContent).toContain("+31.0억");
   fireEvent.mouseLeave(hynixCum);
   expect(screen.queryByTestId("whale-summary-tooltip")).toBeNull();

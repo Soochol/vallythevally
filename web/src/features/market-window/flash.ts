@@ -1,16 +1,21 @@
+import { FLASH, reducesMotion, shouldReplay } from "../../lib/motion";
+
 const CHANGE_FADE: Keyframe[] = [
   { opacity: 1, offset: 0, easing: "ease-out" },
   { opacity: 1, offset: 0.7, easing: "ease-out" },
   { opacity: 0, offset: 1 },
 ];
-const CHANGE_FADE_MS = 1400;
+const CHANGE_FADE_MS = FLASH.note;
 const GLOW_FADE: Keyframe[] = [{ opacity: 1, easing: "ease-out" }, { opacity: 0 }];
-const GLOW_FADE_MS = 600;
+const GLOW_FADE_MS = FLASH.tick;
 
-const reducesMotion = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const lastReplayAt = new WeakMap<Element, number>();
 
 function replay(element: Element | null, frames: Keyframe[], duration: number, playsWhenReduced: boolean, hideOnFinish: boolean): void {
   if (element === null || typeof element.animate !== "function" || (reducesMotion() && !playsWhenReduced)) return;
+  const now = performance.now();
+  if (!shouldReplay(lastReplayAt.get(element) ?? null, now)) return;
+  lastReplayAt.set(element, now);
   element.getAnimations().forEach((animation) => animation.cancel());
   const styled = hideOnFinish && element instanceof HTMLElement ? element : null;
   if (styled) styled.style.opacity = "";

@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
-use crate::documents::{Decision, DocumentRow, Mutation, decide};
+use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
@@ -406,6 +406,7 @@ impl MemoryStore {
         let purged_through = purge.iter().map(|(_, _, seq)| *seq).max();
         let owner = tables.accounts.get_mut(&account).expect("앞에서 확인한 계정");
         owner.purged_through_seq = owner.purged_through_seq.max(purged_through.unwrap_or(0));
+        let row = if is_new { recreated_above(row, owner.purged_through_seq) } else { row };
         owner.document_bytes = bytes;
         owner.document_count = count;
         owner.document_seq += 1;

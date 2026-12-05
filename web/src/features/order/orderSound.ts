@@ -1,8 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingExecutions } from "../../api/generated/TradingExecutions";
 import type { TradingFillNotice } from "../../api/generated/TradingFillNotice";
+import { type HapticKind, vibrateFor } from "../../lib/haptics";
 import { createTonePlayer, installSoundPrimer, type ToneStep } from "../../lib/sound/tonePlayer";
 import { useUiStore } from "../../stores/ui";
 
@@ -28,6 +30,7 @@ export const ORDER_SOUND_TONES: Readonly<Record<OrderSoundKind, readonly ToneSte
 
 export interface ExecutionTracker {
   observe(data: TradingExecutions): boolean;
+  lastIncreasedOrderNos(): readonly string[];
   observeFill(accountRef: string, fill: TradingFillNotice): boolean;
 }
 
@@ -49,8 +52,11 @@ const positiveQuantity = (value: number | null): number => (value !== null && Nu
 
 export function createExecutionTracker(): ExecutionTracker {
   const snapshots = new Map<string, AccountSnapshot>();
+  let lastIncreased: readonly string[] = [];
   return {
+    lastIncreasedOrderNos: () => lastIncreased,
     observe(data: TradingExecutions): boolean {
+      lastIncreased = [];
       const nextTotals = executionTotalsOf(data.executions);
       const prev = snapshots.get(data.accountRef);
       if (prev === undefined || (prev.day !== null && prev.day !== data.day)) {
@@ -65,14 +71,16 @@ export function createExecutionTracker(): ExecutionTracker {
         snapshots.set(data.accountRef, { day: data.day, totals: merged, unkeyedFills: 0 });
         return false;
       }
-      let increased = false;
+      const increasedOrderNos: string[] = [];
       const merged = new Map(prev.totals);
       for (const [orderNo, quantity] of nextTotals) {
         if (quantity > (prev.totals.get(orderNo) ?? 0)) {
-          increased = true;
+          increasedOrderNos.push(orderNo);
           merged.set(orderNo, quantity);
         }
       }
+      const increased = increasedOrderNos.length > 0;
+      lastIncreased = increasedOrderNos;
       const unkeyedFills = increased && prev.unkeyedFills > 0 ? 0 : prev.unkeyedFills;
       snapshots.set(data.accountRef, { day: data.day, totals: merged, unkeyedFills });
       return increased && prev.unkeyedFills === 0;
@@ -144,14 +152,66 @@ export function installOrderSoundPrimer(target: EventTarget | undefined = typeof
   return installSoundPrimer(isSoundEnabled, orderSoundPlayer, target);
 }
 
+const HAPTIC_OF_SOUND: Readonly<Record<OrderSoundKind, HapticKind>> = { "buy-accepted": "accepted", "sell-accepted": "accepted", filled: "filled" };
+
 export function playOrderSound(kind: OrderSoundKind): void {
   if (isSoundEnabled()) orderSoundPlayer.play(kind);
+  vibrateFor(HAPTIC_OF_SOUND[kind]);
+}
+
+export function signalOrderRejected(): void {
+  vibrateFor("rejected");
+}
+
+const FILL_SIGNAL_MS = 10_000;
+const fillSignals = new Map<string, number>();
+
+export function markOrderFilled(orderNo: string, now: number = Date.now()): void {
+  for (const [signaledNo, at] of fillSignals) {
+    if (now - at > FILL_SIGNAL_MS) fillSignals.delete(signaledNo);
+  }
+  fillSignals.set(orderNo, now);
+}
+
+export function wasOrderFilled(orderNo: string, now: number = Date.now()): boolean {
+  const at = fillSignals.get(orderNo);
+  return at !== undefined && now - at <= FILL_SIGNAL_MS;
+}
+
+export interface OrderFillReport {
+  readonly orderNo: string;
+  readonly code: string;
+  readonly side: OrderSide;
+  readonly price: number;
+  readonly filledQuantity: number;
+  readonly remaining: number;
+}
+
+const fillListeners = new Set<(report: OrderFillReport) => void>();
+const reportedFills = new Set<string>();
+
+export function subscribeOrderFills(listener: (report: OrderFillReport) => void): () => void {
+  fillListeners.add(listener);
+  return () => {
+    fillListeners.delete(listener);
+  };
+}
+
+export function reportOrderFill(report: OrderFillReport): void {
+  const key = `${report.orderNo}:${report.remaining}`;
+  if (reportedFills.has(key)) return;
+  reportedFills.add(key);
+  for (const listener of fillListeners) listener(report);
 }
 
 export function observeOrderExecutions(client: QueryClient, data: TradingExecutions): void {
-  if (trackerOf(client).observe(data)) playOrderSound("filled");
+  const tracker = trackerOf(client);
+  if (tracker.observe(data)) playOrderSound("filled");
+  for (const orderNo of tracker.lastIncreasedOrderNos()) markOrderFilled(orderNo);
 }
 
 export function observeOrderFill(client: QueryClient, accountRef: string, fill: TradingFillNotice): void {
   if (trackerOf(client).observeFill(accountRef, fill)) playOrderSound("filled");
+  const orderNo = fill.orderNo?.trim() ?? "";
+  if (orderNo !== "") markOrderFilled(orderNo);
 }

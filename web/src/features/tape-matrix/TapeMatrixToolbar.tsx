@@ -10,6 +10,7 @@ import { CloseIcon, CogIcon, PenIcon, PlusIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Segmented } from "../ui/Segmented";
 import {
+  checkTapeMatrixAdd,
   type GridCols,
   MAX_TAPE_MATRIX_SYMBOLS,
   tapeMatrixAddNotice,
@@ -100,8 +101,8 @@ export function TapeSearchPopover({
     setAdding(true);
     try {
       if (isStockCode(upper)) {
-        if (symbols.includes(upper)) {
-          useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", upper)!);
+        if (checkTapeMatrixAdd(symbols, upper) === "duplicate") {
+          useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", upper));
           setDraft("");
           return;
         }

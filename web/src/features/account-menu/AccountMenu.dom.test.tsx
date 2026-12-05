@@ -85,6 +85,22 @@ test("이름은 Enter로 확정하면 아바타 글자가 바뀐다", () => {
   expect(useUiStore.getState().prefs.profile.displayName).toBe("수진");
 });
 
+test("이름을 입력한 채 탭이 숨겨지면 저장 전송보다 먼저 이름을 확정한다", () => {
+  const seenByFlush: (string | null)[] = [];
+  const flush = () => { seenByFlush.push(useUiStore.getState().prefs.profile.displayName); };
+  document.addEventListener("visibilitychange", flush);
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "이름 정하기" }));
+  act(() => {
+    fireEvent.change(screen.getByRole("textbox", { name: "표시 이름(선택)" }), { target: { value: "수진" } });
+  });
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.removeEventListener("visibilitychange", flush);
+  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  expect(seenByFlush).toEqual(["수진"]);
+});
+
 test("local_only는 톱니 단추이고 로그아웃이 없다", () => {
   useAccountStore.setState({ status: { state: "local_only" } });
   openMenu();
@@ -161,7 +177,6 @@ test("계정 상태를 모르면 설정 전용 메뉴가 나온다", () => {
 
 test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
   openMenu();
-  const item = screen.getByRole("menuitem", { name: /증권사 · 계좌/ });
-  expect(item.querySelector("kbd")?.textContent).toBe("Alt+,");
-  expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")).toBeNull();
+  expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
+  expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
 });

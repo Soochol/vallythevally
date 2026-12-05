@@ -280,6 +280,10 @@ pub struct SweepJob {
 }
 
 pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, job: SweepJob, cancel: Arc<AtomicBool>, time_limit: Duration, send: tokio::sync::mpsc::Sender<SweepEvent>) {
+    drive_queued(service, edition, job, None, cancel, time_limit, send).await;
+}
+
+pub(crate) async fn drive_queued(service: Arc<BacktestService>, edition: Arc<Edition>, job: SweepJob, mut queued: Option<crate::backtest_run::QueuedSweep>, cancel: Arc<AtomicBool>, time_limit: Duration, send: tokio::sync::mpsc::Sender<SweepEvent>) {
     let started = Instant::now();
     let deadline = started + time_limit;
     let program = Arc::new(job.program);
@@ -292,7 +296,7 @@ pub async fn drive(service: Arc<BacktestService>, edition: Arc<Edition>, job: Sw
             return;
         }
         let permit = tokio::select! {
-            permit = service.permit_counted() => permit,
+            permit = service.permit_counted(queued.take()) => permit,
             _ = send.closed() => {
                 cancel.store(true, Ordering::SeqCst);
                 return;
@@ -353,12 +357,12 @@ pub async fn sweep_from(screener: &Screener, service: &Arc<BacktestService>, bod
     crate::backtest_run::refuse_minute(&Strategy::with_params(program.clone(), &[]).map_err(|e| ApiFailure::bad_request(e.to_string()))?)?;
     let segment = request.segment.unwrap_or_default();
     let edition = screener.current_edition().await?;
-    service.refuse_if_queue_full("스윕")?;
+    let queued = service.queue_sweep("스윕")?;
     let cancel = service.claim_sweep(&owner);
     let (send, receive) = tokio::sync::mpsc::channel::<SweepEvent>(64);
     let started = SweepEvent::Started { x, y, cells: cells.len() as u32, generation: edition.generation().min(u64::from(u32::MAX)) as u32 };
     let _ = send.send(started).await;
-    tokio::spawn(drive(service.clone(), edition, SweepJob { program, cells, segment }, cancel.clone(), SWEEP_TIME_LIMIT, send));
+    tokio::spawn(drive_queued(service.clone(), edition, SweepJob { program, cells, segment }, Some(queued), cancel.clone(), SWEEP_TIME_LIMIT, send));
     let guard = CancelOnDrop(cancel);
     let stream = futures::stream::unfold((receive, guard), |(mut receive, guard)| async move { receive.recv().await.map(|event| (Ok::<Bytes, Infallible>(line(&event)), (receive, guard))) });
     Ok(Response::builder().header(header::CONTENT_TYPE, NDJSON).header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(stream)).expect("스윕 응답 머리는 언제나 맞다"))
@@ -501,13 +505,43 @@ mod tests {
     async fn a_sweep_waiting_for_a_slot_fills_the_queue_so_other_accounts_are_refused() {
         let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(1));
         let held = service.occupy().await;
-        assert!(service.refuse_if_queue_full("스윕").is_ok());
         let (task, receive) = waiting_sweep(&service, Arc::new(AtomicBool::new(false))).await;
         assert_eq!(service.waiting_count(), 1);
-        let refused = service.refuse_if_queue_full("스윕").unwrap_err().into_body();
+        let refused = service.queue_sweep("스윕").err().unwrap().into_body();
         assert_eq!(refused.code, crate::api::ApiErrorCode::KiwoomUnavailable);
         drop(receive);
         task.await.unwrap();
+        assert_eq!(service.waiting_count(), 0);
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn sweeps_started_together_never_queue_past_the_limit() {
+        let service = Arc::new(BacktestService::new(1, crate::backtest_run::TIME_LIMIT).with_queue_limit(2));
+        let held = service.occupy().await;
+        let days = open_days(KstDate::new(2024, 1, 2).unwrap(), 260);
+        let (_dir, store) = market(6, &days);
+        let edition = Arc::new(Edition::load(&store).unwrap());
+        let program = script::compile(SOURCE).unwrap();
+        let (_, _, all) = cells(&program, 0, Some(1)).unwrap();
+        let mut tasks = Vec::new();
+        let mut receivers = Vec::new();
+        let mut admitted = 0;
+        for _ in 0..5 {
+            let Ok(queued) = service.queue_sweep("스윕") else { continue };
+            admitted += 1;
+            let (send, receive) = tokio::sync::mpsc::channel(64);
+            receivers.push(receive);
+            tasks.push(tokio::spawn(drive_queued(service.clone(), edition.clone(), SweepJob { program: program.clone(), cells: all.clone(), segment: SweepSegment::All }, Some(queued), Arc::new(AtomicBool::new(false)), SWEEP_TIME_LIMIT, send)));
+        }
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!((admitted, service.waiting_count()), (2, 2));
+        drop(receivers);
+        for task in tasks {
+            task.await.unwrap();
+        }
         assert_eq!(service.waiting_count(), 0);
         drop(held);
     }
