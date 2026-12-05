@@ -1,4 +1,5 @@
-pub const OUTAGE_WAITS_MS: [i64; 4] = [30_000, 60_000, 120_000, 300_000];
+use server::market_source::health::REST_POLICY;
+
 pub const ISSUE_RETRY_MS: i64 = 600_000;
 
 #[derive(Debug, Default)]
@@ -13,7 +14,9 @@ pub(crate) struct UpstreamGate {
 pub(crate) struct Probe(u64);
 
 fn wait_after(failures: usize) -> i64 {
-    OUTAGE_WAITS_MS[failures.saturating_sub(1).min(OUTAGE_WAITS_MS.len() - 1)]
+    let waits = REST_POLICY.probe_waits;
+    let wait = waits[failures.saturating_sub(1).min(waits.len() - 1)];
+    i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)
 }
 
 impl UpstreamGate {
@@ -70,6 +73,14 @@ impl UpstreamGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_waits_are_the_source_health_probe_waits() {
+        let waits: Vec<i64> = (1..=REST_POLICY.probe_waits.len() + 2).map(wait_after).collect();
+        let policy: Vec<i64> = REST_POLICY.probe_waits.iter().map(|wait| i64::try_from(wait.as_millis()).unwrap()).collect();
+        assert_eq!(waits[..policy.len()], policy[..]);
+        assert_eq!(waits[policy.len()..], [policy[policy.len() - 1]; 2]);
+    }
 
     #[test]
     fn waits_grow_to_the_cap_and_a_success_resets_them() {

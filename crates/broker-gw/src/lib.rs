@@ -27,7 +27,7 @@ pub use book::{MAX_ORDER_RECORDS, ORDER_BOOK_IDLE_MS, OrderBook};
 pub use audit::{AuditSink, HttpAudit, MemoryAudit, NoAudit};
 pub use order::ORDER_RATE_LIMIT_RESENDS;
 pub use reconcile::{ABSENT_RECHECK_MS, MAX_PROBE_FAILURES, PROBE_RETRY_MS, PROBE_WINDOW_MS, RECONCILE_TICK_MS, sweep};
-pub use outage::{ISSUE_RETRY_MS, OUTAGE_WAITS_MS};
+pub use outage::ISSUE_RETRY_MS;
 pub use broker::{AccountPort, BrokerFailure, BrokerPort, IssuedToken};
 pub use desk::{MAX_PAGES, MAX_RATE_LIMITED, MAX_WINDOW_WAIT_MS, handle};
 pub use adapter::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH, kis_code, kis_refusal, kiwoom_code, kiwoom_refusal};

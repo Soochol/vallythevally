@@ -67,6 +67,17 @@ async fn another_gateway_failure_does_not_close_the_gate() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_gateway_status_with_a_detail_code_follows_the_table_and_does_not_close_the_gate() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let ctx = tenant(1, CELL);
+    desk.connect(&ctx, vec![key(Broker::Kiwoom, "kw")]).await;
+    desk.kiwoom.queue("ka00001", (503, None, r#"{"return_code":1,"return_msg":"[9999:알 수 없는 오류]"}"#.to_owned()));
+    assert_eq!(balance(&desk, &ctx).await.unwrap_err().retry_at_ms, None);
+    assert!(balance(&desk, &ctx).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("ka00001").len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_failed_issue_during_maintenance_is_not_retried_for_ten_minutes() {
     let desk = Desk::new(Arc::new(NoAccountSocket));
     let ctx = tenant(1, CELL);
