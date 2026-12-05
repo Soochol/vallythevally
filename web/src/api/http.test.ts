@@ -165,9 +165,9 @@ test("점검 응답은 점검 시작 시각과 다음 확인 시각을 점검 �
   const body = (retryAt: number) => ({ error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt, manualActionRequired: false } });
   reply(503, body(sentAt / 1000 + 30));
   await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
-  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, retryAt: sentAt / 1000 + 30, saved: false, dismissed: false });
+  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, reportedAt: sentAt / 1000, retryAt: sentAt / 1000 + 30, saved: false, dismissed: false });
   vi.setSystemTime(sentAt + 40_000);
   reply(503, body(sentAt / 1000 + 100));
   await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
-  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, retryAt: sentAt / 1000 + 100, saved: false, dismissed: false });
+  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, reportedAt: sentAt / 1000 + 40, retryAt: sentAt / 1000 + 100, saved: false, dismissed: false });
 });

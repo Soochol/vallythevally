@@ -1502,6 +1502,7 @@ export class ChartController {
       useOutageStore.getState().noteRecovery();
       return;
     }
+    useOutageStore.getState().noteServed();
     if (this.dayCutoffState.kind !== "live") {
       this.realtimeSeen = true;
       this.lastRealtimeAt = nowSeconds();

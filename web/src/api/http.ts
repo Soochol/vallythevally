@@ -5,7 +5,7 @@ import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
 import { useOutageStore } from "../features/status/outageStore";
-import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
+import { isUpstreamMaintenance, isUpstreamPath, serverSecondsNow } from "../features/status/upstreamOutage";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
@@ -243,5 +243,6 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw error;
   }
   kiwoom.clearNotice();
+  if (isUpstreamPath(path)) useOutageStore.getState().noteServed();
   return res;
 }

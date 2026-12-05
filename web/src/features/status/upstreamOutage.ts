@@ -82,8 +82,18 @@ export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   }
 }
 
+export const OUTAGE_PAUSE_CAP_SECONDS = 300;
+export const OUTAGE_PAUSE_DEFAULT_SECONDS = 30;
+
+const UPSTREAM_PATH_PREFIXES: readonly string[] = ["/api/quotes", "/api/bars", "/api/trading/", "/api/watch/micro", "/api/rankings", "/api/market-overview/", "/api/heatmap/board", "/api/premarket/"];
+
+export function isUpstreamPath(path: string): boolean {
+  return UPSTREAM_PATH_PREFIXES.some((prefix) => path.startsWith(prefix));
+}
+
 export interface Outage {
   since: UnixSeconds;
+  reportedAt: UnixSeconds;
   retryAt: UnixSeconds | null;
   saved: boolean;
   dismissed: boolean;
@@ -98,4 +108,11 @@ export function outageBannerDetail(outage: Pick<Outage, "retryAt">, now: UnixSec
   const wait = waitPhrase(outage.retryAt, now);
   const next = wait ? ` 다음 확인은 ${wait}입니다.` : "";
   return `새 시세를 받지 못하는 동안 이미 받은 봉은 그대로 보입니다. 시세가 다시 들어오면 칸의 다시 시도로 새로 받으세요.${next}`;
+}
+
+export function pauseDeadline(outage: Pick<Outage, "reportedAt" | "retryAt" | "saved" | "dismissed">): UnixSeconds | null {
+  if (outage.dismissed) return null;
+  const fallback = outage.saved ? OUTAGE_PAUSE_CAP_SECONDS : OUTAGE_PAUSE_DEFAULT_SECONDS;
+  const wanted = outage.retryAt === null ? fallback : Math.max(0, outage.retryAt - outage.reportedAt);
+  return outage.reportedAt + Math.min(wanted, OUTAGE_PAUSE_CAP_SECONDS);
 }
