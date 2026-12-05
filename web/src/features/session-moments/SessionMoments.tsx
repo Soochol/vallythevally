@@ -4,6 +4,7 @@ import { fetchSymbolInfo } from "../../api/queries";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { MarketSession } from "../../lib/marketSession";
 import { PULSE_MS, reducesMotion } from "../../lib/motion";
+import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useActiveWatchlist } from "../../stores/watchlist";
@@ -56,7 +57,7 @@ function useCloseSummaryToast(): () => () => void {
   return () => {
     const timer = setTimeout(async () => {
       const quoted = listRef.current.symbols.flatMap((code) => {
-        const quote = quoteBook.get(code).quote;
+        const quote = liveQuoteOf(quoteBook.get(code));
         return quote === undefined ? [] : [{ code, changeRate: quote.changeRate }];
       });
       const top = quoted.reduce<(typeof quoted)[number] | null>((best, row) => (row.changeRate > 0 && (best === null || row.changeRate > best.changeRate) ? row : best), null);

@@ -15,6 +15,10 @@ export interface WatchQuote {
 
 const EMPTY: WatchQuote = { quote: undefined, limited: false, stale: false };
 
+export function liveQuoteOf(row: WatchQuote): Quote | undefined {
+  return row.stale || row.limited ? undefined : row.quote;
+}
+
 export interface LeaseOptions {
   readonly front?: boolean;
 }

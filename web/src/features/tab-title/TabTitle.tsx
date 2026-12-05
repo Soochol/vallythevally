@@ -4,6 +4,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { isIndexCode } from "../../lib/symbol";
 import { useCell } from "../../stores/layout";
 import { useMockEnvironment } from "../../stores/kiwoomLink";
+import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useConnectionView } from "../status/ConnectionIndicator";
@@ -41,7 +42,7 @@ export function TabTitle() {
     const symbolOf = (): TitleSymbol | null => {
       const name = showsSymbol ? client.getQueryData<SymbolInfo>(["symbol", code])?.name : undefined;
       if (name === undefined) return null;
-      const quote = quoteBook.get(code).quote;
+      const quote = liveQuoteOf(quoteBook.get(code));
       return { name, quote: quote === undefined ? null : { price: quote.price, changeRate: quote.changeRate, isIndex: isIndexCode(code) } };
     };
     const apply = () => {

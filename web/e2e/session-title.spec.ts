@@ -1,6 +1,6 @@
 import type { Quote } from "../src/api/generated/Quote";
 import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
-import { expect, test, type Scenario } from "./harness";
+import { cell, chartOf, expect, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
@@ -21,6 +21,22 @@ test("탭 제목에 활성 종목의 현재가와 등락이 들어가고 새 시
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(69_000, -1_000, -0.58)] });
   await page.clock.fastForward(1000);
   await expect.poll(() => page.title()).toBe("삼성전자 69,000 ▼0.58% · tikk");
+});
+
+test("관심종목에서 뺀 활성 종목은 굳은 시세 대신 이름만 제목에 남는다", async ({ page, scenario }) => {
+  watchSamsung(scenario);
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/?symbol=005930");
+  await expect.poll(() => page.title()).toBe("삼성전자 70,100 ▲1.59% · tikk");
+  const panel = page.getByRole("complementary", { name: "관심종목" });
+  await panel.locator('li[data-code="005930"]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
+  await expect(panel.locator('li[data-code="005930"]')).toHaveCount(0);
+  await pollSaved(() => scenario.live.messages.filter((frame) => frame.type === "watch").at(-1)?.symbols).toEqual([]);
+  scenario.live.update("005930", { c: 69_000 });
+  await expect(chartOf(cell(page))).toHaveAttribute("data-last-close", "69000");
+  await page.clock.fastForward(5000);
+  expect(await page.title()).toBe("삼성전자 · tikk");
 });
 
 test("모의 투자 환경이면 같은 제목 앞에 모의 접두가 붙는다", async ({ page, scenario }) => {

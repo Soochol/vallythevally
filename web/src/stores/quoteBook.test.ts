@@ -4,7 +4,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import type { Connection, QuoteEvent } from "../api/socket";
-import { QuoteBook } from "./quoteBook";
+import { liveQuoteOf, QuoteBook } from "./quoteBook";
 
 const quote = (symbol: SymbolCode, price: number, source: Quote["source"] = "realtime"): Quote => ({
   symbol,
@@ -782,5 +782,15 @@ describe("QuoteBook", () => {
       book.setVenue("krx");
       expect(fetches).toHaveLength(1);
     });
+  });
+});
+
+describe("liveQuoteOf", () => {
+  const live = quote("005930", 70_100);
+  test("실시간으로 이어지는 줄만 값을 돌려준다", () => {
+    expect(liveQuoteOf({ quote: live, limited: false, stale: false })).toBe(live);
+    expect(liveQuoteOf({ quote: live, limited: false, stale: true })).toBeUndefined();
+    expect(liveQuoteOf({ quote: live, limited: true, stale: true })).toBeUndefined();
+    expect(liveQuoteOf({ quote: undefined, limited: false, stale: false })).toBeUndefined();
   });
 });
