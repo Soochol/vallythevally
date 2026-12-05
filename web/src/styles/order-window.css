@@ -63,6 +63,25 @@
 .od-ladder-wrap[data-orders-stale] .od-chip { border-style:dashed; border-color:var(--line-strong); color:var(--text-3); }
 .od-chip[data-disabled] { cursor:not-allowed; }
 .od-chip-state { font-weight:500; }
+.od-chip { animation:od-chip-in var(--dur) var(--ease) 1; }
+.od-chip-check { font-weight:700; animation:od-chip-check-in var(--dur) var(--ease) 1; }
+.od-chip[data-settled] { animation:od-chip-settle var(--pulse, 600ms) ease-out 1; }
+.od-chip[data-fill=partial]::after { content:""; position:absolute; left:0; right:0; bottom:0; height:var(--size-2); background:currentColor; transform-origin:left; transform:scaleX(var(--fill-ratio)); transition:transform var(--dur-slow) var(--ease); animation:od-fill-grow var(--dur-slow) var(--ease) 1; }
+.od-chip[data-fill=full] { pointer-events:none; animation:od-chip-filled var(--flash-row, 900ms) ease-out 1 forwards; }
+.od-chip[data-fill=full][data-side=buy] { --fill-color:var(--up); }
+.od-chip[data-fill=full][data-side=sell] { --fill-color:var(--down); }
+@keyframes od-chip-in { from { opacity:0; transform:scale(.92); } to { opacity:1; transform:scale(1); } }
+@keyframes od-chip-check-in { from { opacity:0; } to { opacity:1; } }
+@keyframes od-chip-settle { from { box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow:0 0 0 var(--size-6) transparent; } }
+@keyframes od-fill-grow { from { transform:scaleX(0); } }
+@keyframes od-chip-filled { 0% { background:var(--bg); } 25% { background:var(--fill-color); color:var(--on-data); opacity:1; } 70% { background:var(--fill-color); color:var(--on-data); opacity:1; } 100% { background:var(--fill-color); color:var(--on-data); opacity:0; } }
+@media (prefers-reduced-motion: reduce) {
+  .od-chip, .od-chip-check { animation:none; }
+  .od-chip[data-settled] { animation:none; box-shadow:0 0 0 var(--size-2) var(--accent); }
+  .od-chip[data-fill=partial]::after { transition:none; animation:none; }
+  .od-chip[data-fill=full] { animation:od-chip-filled-static var(--flash-row, 900ms) steps(1, end) 1 forwards; }
+  @keyframes od-chip-filled-static { from { background:var(--fill-color); color:var(--on-data); opacity:1; } to { background:var(--fill-color); color:var(--on-data); opacity:0; } }
+}
 .od-chip[data-pending] { cursor:default; border:var(--size-1) dashed var(--on-data); color:var(--on-data); }
 .od-chip[data-pending][data-side=sell] { background:var(--down); }
 .od-chip[data-pending][data-side=buy] { background:var(--up); }
