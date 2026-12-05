@@ -36,6 +36,8 @@ fn server_sources() -> Vec<Source> {
         .collect();
     let ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiwoom-core/src/api_id.rs");
     sources.push(Source { relative: "trading/kiwoom_core_api_id.rs".into(), text: std::fs::read_to_string(&ids).unwrap().split("pub enum ApiId").next().unwrap().to_owned() });
+    let kis_ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kis-core/src/api_id.rs");
+    sources.push(Source { relative: "trading/kis_core_api_id.rs".into(), text: std::fs::read_to_string(&kis_ids).unwrap().split("#[cfg(test)]").next().unwrap().to_owned() });
     sources
 }
 

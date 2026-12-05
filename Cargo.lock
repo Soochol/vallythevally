@@ -602,6 +602,7 @@ dependencies = [
  "domain",
  "futures-util",
  "hpke",
+ "kis-core",
  "kiwoom-core",
  "reqwest",
  "ring",
@@ -2088,6 +2089,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kis-core"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kiwoom-core"
 version = "0.1.0"
 dependencies = [
@@ -3288,6 +3300,7 @@ dependencies = [
  "hoga-format",
  "http-body-util",
  "indicators",
+ "kis-core",
  "kiwoom-core",
  "openssl",
  "pattern",

@@ -10,6 +10,7 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 broker-core = { path = "../broker-core" }
 contract = { path = "../contract" }
+kis-core = { path = "../kis-core" }
 kiwoom-core = { path = "../kiwoom-core" }
 domain = { path = "../domain" }
 futures-util = "0.3"
