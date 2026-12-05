@@ -1,5 +1,5 @@
 import type { Layout } from "../api/generated/Layout";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { windowId, type WindowId } from "../layout/kinds";
 import type { Rect } from "../layout/placement";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../stores/layout";
@@ -441,4 +441,45 @@ test("옛 tape-matrix 키는 레이아웃 저장이 성공한 뒤에만 지운�
   expect(puts).toHaveLength(1);
   expect(localStorage.getItem(key)).toBeNull();
   vi.unstubAllGlobals();
+});
+
+describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 쓰는 경우", () => {
+  const key = "vally:tape-matrix:tm-shared";
+  const id = windowId("tm-shared");
+
+  const saveSharedWindow = async (otherLayoutWindows: (excludeId: string) => Promise<readonly Layout["windows"][number][]>) => {
+    autosave.stop();
+    autosave = startAutosave({
+      put: async () => {},
+      toast: () => {},
+      revisions: { layout: 0, ui: 0, watchlist: 0 },
+      unsaved: () => undefined,
+      receipt,
+      otherLayoutWindows,
+    });
+    stubLocalStorage();
+    localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
+    useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] }] });
+    autosave.savers.layout.changed();
+    await vi.advanceTimersByTimeAsync(1000);
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("설정 없이 같은 창 id를 가진 다른 레이아웃이 있으면 지우지 않는다", async () => {
+    await saveSharedWindow(async () => [{ id, link: null, kind: "tape_matrix" } as Layout["windows"][number]]);
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  test("다른 레이아웃을 읽지 못하면 지우지 않는다", async () => {
+    await saveSharedWindow(async () => { throw new Error("offline"); });
+    expect(localStorage.getItem(key)).not.toBeNull();
+  });
+
+  test("다른 레이아웃이 이미 설정을 저장했으면 지운다", async () => {
+    await saveSharedWindow(async () => [{ id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] } as Layout["windows"][number]]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
 });

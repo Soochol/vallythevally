@@ -578,6 +578,19 @@ test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
   assertGrouped(copy);
 });
 
+test("목록 ID가 길어도 미분류 그룹 ID는 서버 상한 64바이트를 넘지 않고 겹치지 않는다", () => {
+  const longId = "가".repeat(30);
+  const list: Watchlist = { id: longId, name: "목록", symbols: ["1"], groups: [] };
+  const first = looseGroupIdOf(list);
+  expect(new TextEncoder().encode(first).length).toBeLessThanOrEqual(64);
+  expect(first.endsWith(":loose")).toBe(true);
+  const second = looseGroupIdOf({ ...list, groups: [{ id: first, name: "x", symbols: [] }] });
+  expect(second).not.toBe(first);
+  expect(new TextEncoder().encode(second).length).toBeLessThanOrEqual(64);
+  const ascii = looseGroupIdOf({ ...list, id: "a".repeat(64) });
+  expect(ascii).toBe(`${"a".repeat(58)}:loose`);
+});
+
 test("미분류 그룹 ID는 목록 ID에서 결정적으로 정해지고 기존 그룹 ID와 겹치지 않는다", () => {
   const loose: Watchlist = { id: "L", name: "목록", symbols: ["1", "2"], groups: [{ id: "G", name: "그룹", symbols: ["1"] }] };
   const first = normalizeWatchlists([loose]);

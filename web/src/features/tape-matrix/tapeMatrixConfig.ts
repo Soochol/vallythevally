@@ -140,13 +140,8 @@ export function isTapeMatrixDraftFields(w: Record<string, unknown>): boolean {
 }
 
 export function restoreTapeMatrixFields(raw: TapeMatrixFields): StoredTapeMatrixFields {
-  const out: StoredTapeMatrixFields = {};
-  if (raw.symbols !== undefined) out.symbols = cleanTapeMatrixSymbols(raw.symbols);
-  if (raw.cols !== undefined && isGridCols(raw.cols) && raw.cols !== DEFAULT_TAPE_MATRIX_COLS) out.cols = raw.cols;
-  if (raw.depth !== undefined && isTapeDepth(raw.depth) && raw.depth !== DEFAULT_TAPE_MATRIX_DEPTH) out.depth = raw.depth;
-  const show = normalizeTapeMatrixShowOption(raw.show);
-  if (show !== undefined) out.show = show;
-  return out;
+  const { changed: _changed, ...stored } = patchTapeMatrixFields({}, raw);
+  return stored;
 }
 
 export function resolveTapeMatrixConfig(fields: TapeMatrixFields | undefined): TapeMatrixConfig {
@@ -218,6 +213,8 @@ export function addSymbolToTapeMatrixFields(
   return result === "added" ? { result, symbols: [...existing, normalized] } : { result };
 }
 
+export function tapeMatrixAddNotice(result: "duplicate" | "limit", code: SymbolCode, name?: string): string;
+export function tapeMatrixAddNotice(result: TapeMatrixAddResult, code: SymbolCode, name?: string): string | null;
 export function tapeMatrixAddNotice(result: TapeMatrixAddResult, code: SymbolCode, name?: string): string | null {
   if (result === "duplicate") return `${name ? `${name}(${code})` : code}는 이미 호가 미니 그리드에 있습니다`;
   if (result === "limit") return `최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`;

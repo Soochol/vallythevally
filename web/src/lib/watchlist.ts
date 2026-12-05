@@ -123,13 +123,26 @@ export function defaultPutGroup(list: Watchlist, remembered: string | null = nul
   return list.groups[0]?.id ?? null;
 }
 
+const MAX_WATCHLIST_ID_BYTES = 64;
+const utf8 = new TextEncoder();
+
+function clipToBytes(text: string, limit: number): string {
+  let used = 0;
+  let clipped = "";
+  for (const char of text) {
+    used += utf8.encode(char).length;
+    if (used > limit) break;
+    clipped += char;
+  }
+  return clipped;
+}
+
 export function looseGroupIdOf(list: Watchlist): string {
   const taken = new Set(list.groups.map((g) => g.id));
-  const base = `${list.id}:loose`;
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) n += 1;
-  return `${base}-${n}`;
+  const candidate = (suffix: string) => `${clipToBytes(list.id, MAX_WATCHLIST_ID_BYTES - utf8.encode(suffix).length)}${suffix}`;
+  let id = candidate(":loose");
+  for (let n = 2; taken.has(id); n += 1) id = candidate(`:loose-${n}`);
+  return id;
 }
 
 export function groupLooseSymbols(list: Watchlist, newId: (list: Watchlist) => string = looseGroupIdOf): Watchlist {
