@@ -98,6 +98,27 @@
   .ui-toast[data-tone=success] .ui-toast-icon { color:var(--success); }
   .ui-toast[data-tone=warning] .ui-toast-icon { color:var(--warning); }
   .ui-toast[data-tone=error] .ui-toast-icon { color:var(--danger); }
+  .ui-toast-slot { --toast-ease-exit:cubic-bezier(0.4, 0, 1, 1); display:grid; grid-template-rows:1fr; animation:ui-toast-slot-in var(--dur-slow) var(--ease); transition:grid-template-rows var(--dur) var(--toast-ease-exit); }
+  .ui-toast-slot-body { min-height:0; padding-top:var(--size-8); overflow:hidden; animation:ui-toast-gap-in var(--dur-slow) var(--ease); transition:padding-top var(--dur) var(--toast-ease-exit); }
+  .ui-toast-slot[data-settled]:not([data-leaving]) .ui-toast-slot-body { overflow:visible; }
+  .ui-toast-slot[data-leaving] { grid-template-rows:0fr; pointer-events:none; }
+  .ui-toast-slot[data-leaving] .ui-toast-slot-body { padding-top:0; }
+  .ui-toast { animation:ui-toast-in var(--dur-slow) var(--ease); transition:opacity var(--dur) var(--toast-ease-exit), transform var(--dur) var(--toast-ease-exit); }
+  .ui-toast-slot[data-leaving] .ui-toast { opacity:0; transform:translateY(var(--size-4)); }
+  .ui-toast-timer { position:absolute; inset:auto var(--size-12) 0; height:var(--size-1); border-radius:var(--r-pill); background:currentColor; opacity:.35; transform-origin:left; animation:ui-toast-timer var(--toast-ms) linear forwards; }
+  .ui-toast[data-held] .ui-toast-timer { animation-play-state:paused; }
+  @keyframes ui-toast-in { from { opacity:0; transform:translateY(var(--size-8)); } }
+  @keyframes ui-toast-slot-in { from { grid-template-rows:0fr; } }
+  @keyframes ui-toast-gap-in { from { padding-top:0; } }
+  @keyframes ui-toast-timer { to { transform:scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .ui-toast-slot, .ui-toast-slot-body { animation:none; transition:none; }
+    .ui-toast-slot[data-leaving] { grid-template-rows:1fr; }
+    .ui-toast-slot[data-leaving] .ui-toast-slot-body { padding-top:var(--size-8); }
+    .ui-toast { animation-name:ui-toast-fade; }
+    .ui-toast-slot[data-leaving] .ui-toast { transform:none; }
+  }
+  @keyframes ui-toast-fade { from { opacity:0; } }
   .ui-toast-text { flex:1; min-width:0; overflow-wrap:anywhere; }
   .ui-toast .ui-toast-close { flex:none; width:var(--ctl-s); height:var(--ctl-s); }
 
