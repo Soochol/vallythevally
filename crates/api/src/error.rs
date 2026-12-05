@@ -88,6 +88,26 @@ impl ApiError {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable", "게이트웨이에 닿지 못했습니다. 다시 시도해 주세요")
     }
 
+    pub const fn idempotency_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "idempotency_conflict", "같은 주문 키로 다른 주문이 이미 기록되어 있습니다")
+    }
+
+    pub const fn unknown_pending() -> Self {
+        Self::new(StatusCode::CONFLICT, "unknown_pending", "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다")
+    }
+
+    pub const fn order_intent_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "order_intent_not_found", "기록된 주문 의도가 없습니다")
+    }
+
+    pub const fn result_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "result_conflict", "이 주문에는 다른 결과가 이미 기록되어 있습니다")
+    }
+
+    pub const fn accumulate_off() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "accumulate_off", "지금은 모으기를 쓸 수 없습니다")
+    }
+
     pub const fn vault_reads_exhausted() -> Self {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }

@@ -4,6 +4,8 @@ mod ai_pg;
 mod key_owner;
 mod key_owner_pg;
 mod memory;
+mod order_intents;
+mod order_intents_pg;
 mod postgres;
 
 use crate::config::CellPlan;
@@ -12,7 +14,8 @@ use server::script_assist::ledger::Spend;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
-use contract::audit::{AuditEvent, AuditPage};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
@@ -25,6 +28,7 @@ use contract::vault_blob::{VaultBlob, VaultBlobView};
 
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome};
 pub use postgres::PgStore;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -491,6 +495,32 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.key_owner_rows_of(account).await,
+        }
+    }
+
+    pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+        dispatch!(self.record_order_intent(account, device_key, intent, at_ms))
+    }
+
+    pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
+        dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.mirror_gateway_order_event(account, at_ms, event))
+    }
+
+    pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.open_order_rows_of(account).await,
+        }
+    }
+
+    pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.order_rows_of(account).await,
         }
     }
 

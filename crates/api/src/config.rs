@@ -132,6 +132,7 @@ pub struct ApiConfig {
     pub internal_token: Option<Secret>,
     pub catalog_editors: HashSet<AccountId>,
     pub catalog_token: Option<Secret>,
+    pub accumulate: crate::settings::ScheduledRuns,
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;

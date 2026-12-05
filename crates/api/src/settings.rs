@@ -105,6 +105,11 @@ impl Settings {
         }
         let catalog_editors = get("TIKK_API_CATALOG_EDITORS")
             .map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_catalog_editors(value))?;
+        let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
+            None | Some("off") => ScheduledRuns::Off,
+            Some("on") => ScheduledRuns::On,
+            Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
+        };
         let config = ApiConfig {
             public_url,
             google,
@@ -116,6 +121,7 @@ impl Settings {
             vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
             catalog_editors,
             catalog_token,
+            accumulate: scheduled_runs,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
@@ -185,11 +191,6 @@ impl Settings {
         if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
             return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
         }
-        let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
-            None | Some("off") => ScheduledRuns::Off,
-            Some("on") => ScheduledRuns::On,
-            Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
-        };
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
         Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, assist })
     }

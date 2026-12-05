@@ -725,7 +725,7 @@ fn catalog_from_row(row: &PgRow) -> Result<HeatmapCatalog, sqlx::Error> {
     Ok(HeatmapCatalog { version: row.get("version"), updated_at_ms: row.get("updated_at_ms"), themes })
 }
 
-async fn append_audit_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+pub(super) async fn append_audit_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
     let owner = account.as_bytes().as_slice();
     let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *connection).await?;
     let Some(head) = head else { return Ok(()) };
