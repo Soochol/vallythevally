@@ -402,8 +402,10 @@ async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>
     if guards_upstream && cell.lock().expect("셀 잠금").issue_blocked_until(lease, now_ms).is_some() {
         return Err(BrokerFailure::UpstreamDown);
     }
+    let asked_at = tokio::time::Instant::now();
     let result = broker.issue_token(key).await;
     if guards_upstream {
+        let now_ms = now_ms.saturating_add(i64::try_from(asked_at.elapsed().as_millis()).unwrap_or(i64::MAX));
         let mut guard = cell.lock().expect("셀 잠금");
         match &result {
             Ok(_) => guard.kiwoom_up(now_ms),

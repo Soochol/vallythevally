@@ -176,3 +176,33 @@ async fn a_success_that_arrives_after_the_gate_closed_does_not_reopen_it() {
     assert_eq!(blocked.retry_at_ms, closed.retry_at_ms);
     assert_eq!(desk.kiwoom.sent("ka00001").len(), sent_before);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_failed_issue_measures_the_gate_window_from_when_the_answer_arrived() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let waiting = tenant(2, CELL);
+    desk.connect(&waiting, vec![key(Broker::Kiwoom, "two")]).await;
+    desk.kiwoom.queue("au10001", maintenance());
+    desk.kiwoom.delay_next("au10001", Duration::from_secs(20));
+    let started = desk.now();
+    assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), bundle(vec![key(Broker::Kiwoom, "one")]), started).await.is_err());
+    assert_eq!(desk.now(), started + 20_000);
+    assert_eq!(balance(&desk, &waiting).await.unwrap_err().retry_at_ms, Some(desk.now() + 30_000));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_failed_issue_measures_the_ten_minute_block_from_when_the_answer_arrived() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let keys = || bundle(vec![key(Broker::Kiwoom, "kw")]);
+    desk.kiwoom.queue("au10001", maintenance());
+    desk.kiwoom.delay_next("au10001", Duration::from_secs(20));
+    assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), keys(), desk.now()).await.is_err());
+
+    tokio::time::advance(Duration::from_secs(599)).await;
+    assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), keys(), desk.now()).await.is_err());
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 1);
+
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert!(connect(&desk.cell, &desk.transports, &tenant(1, CELL), keys(), desk.now()).await.is_ok());
+    assert_eq!(desk.kiwoom.sent("au10001").len(), 2);
+}
