@@ -10,7 +10,7 @@ import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuConte
 import { ThemeSection } from "../features/system-settings/ThemeSection";
 import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
-import type { SystemMenuId } from "../features/system-settings/menus";
+import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
 import { useSelectionStore } from "../stores/selection";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
@@ -78,7 +78,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   const ids = useId();
   const collector = collectorAllowed(useCollectorAccess());
   const menus = MENUS.filter((m) => (m.id !== "collector" || collector) && (m.id !== "kiwoom" || vault !== null));
-  const [selected, setSelected] = useState<PublicMenuId>(() => MENUS.find((m) => m.id === menu)?.id ?? "general");
+  const [selected, setSelected] = useState<PublicMenuId>(() => MENUS.find((m) => m.id === (menu ?? shortcutMenu(true)))?.id ?? "general");
   const [view, setView] = useState<"list" | "content">(() => (menu !== null ? "content" : "list"));
   const title = useRef<HTMLHeadingElement>(null);
   const current = menus.find((m) => m.id === selected) ?? menus[0]!;

@@ -21,6 +21,8 @@ export const visibleMenus = (collectorAllowed: boolean): readonly SystemMenu[] =
 
 export const FIRST_MENU: SystemMenuId = "kiwoom";
 
+export const shortcutMenu = (publicMode: boolean): SystemMenuId => (publicMode ? "general" : FIRST_MENU);
+
 export function menuAfterKey(current: SystemMenuId, key: string, menus: readonly SystemMenu[] = visibleMenus(false)): SystemMenuId | null {
   const selectable = menus.filter((m) => m.ready).map((m) => m.id as SystemMenuId);
   const at = selectable.indexOf(current);

@@ -112,8 +112,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const pickSymbol = useCallback(
     (code: SymbolCode, displayName?: string): boolean => {
       const check = checkTapeMatrixAdd(symbolsRef.current, code);
+      if (check === "invalid") return false;
       if (check !== "added") {
-        useSelectionStore.getState().showToast(tapeMatrixAddNotice(check, code, displayName)!);
+        useSelectionStore.getState().showToast(tapeMatrixAddNotice(check, code, displayName));
         return false;
       }
       setSymbols([...symbolsRef.current, code]);
@@ -127,7 +128,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
       const target = replaceState;
       if (!target) return false;
       if (symbolsRef.current.includes(code)) {
-        useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", code, displayName)!);
+        useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", code, displayName));
         return false;
       }
       const previous = symbolsRef.current;
@@ -177,7 +178,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           .getState()
           .showToast(
             previous.length >= MAX_TAPE_MATRIX_SYMBOLS
-              ? tapeMatrixAddNotice("limit", previous[0]!)!
+              ? tapeMatrixAddNotice("limit", previous[0]!)
               : "더할 종목이 없습니다",
           );
         return;

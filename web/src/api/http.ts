@@ -48,6 +48,7 @@ const API_ERROR_REASONS = [
   "unsupported",
   "unknown_failure",
   "protocol",
+  "upstream_maintenance",
   "symbol_list_loading",
   "missing_day",
   "updating",

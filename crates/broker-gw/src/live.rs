@@ -59,7 +59,7 @@ pub fn kiwoom_code(category: KiwoomCategory) -> GatewayErrorCode {
         KiwoomCategory::AuthIndeterminate => GatewayErrorCode::AuthUncertain,
         KiwoomCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
         KiwoomCategory::Unsupported => GatewayErrorCode::Unsupported,
-        KiwoomCategory::Transient | KiwoomCategory::Protocol => GatewayErrorCode::BrokerUnavailable,
+        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => GatewayErrorCode::BrokerUnavailable,
         _ => GatewayErrorCode::Unknown,
     }
 }
@@ -80,7 +80,7 @@ pub fn kiwoom_refusal(failure: &server::kiwoom::error::Failure) -> Option<Broker
     match failure.category() {
         KiwoomCategory::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => Some(BrokerRefusal::IpNotRegistered),
         KiwoomCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
-        KiwoomCategory::Transient | KiwoomCategory::Protocol => Some(BrokerRefusal::BrokerDown),
+        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::UpstreamDown => Some(BrokerRefusal::BrokerDown),
         _ if failure.http_status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
         _ => None,
     }
@@ -94,9 +94,13 @@ pub fn kis_refusal(failure: &server::kis::error::Failure) -> Option<BrokerRefusa
     }
 }
 
-fn is_maintenance_reply(status: u16, body: &str) -> bool {
+fn is_maintenance_reply(failure: &server::kiwoom::error::Failure, status: u16, body: &str) -> bool {
     let body = body.trim_start();
-    matches!(status, 502..=504) || body.is_empty() || body.starts_with('<')
+    match failure.category() {
+        KiwoomCategory::UpstreamDown => true,
+        KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown => matches!(status, 502..=504) || body.is_empty() || body.starts_with('<'),
+        _ => false,
+    }
 }
 
 fn kst_unix(text: &str) -> Option<i64> {
@@ -130,7 +134,7 @@ impl Transports {
         let request = KiwoomRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(body) };
         let response = self.kiwoom.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Err(failure) = judge(Endpoint::ISSUE, response.status, &response.body) {
-            if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) && is_maintenance_reply(response.status, &response.body) {
+            if is_maintenance_reply(&failure, response.status, &response.body) {
                 return Err(BrokerFailure::UpstreamDown);
             }
             let code = if failure.category() == KiwoomCategory::Unknown && failure.http_status().is_some_and(|status| status >= 500) {
@@ -178,7 +182,8 @@ impl Transports {
         match judge(endpoint, response.status, &response.body) {
             Ok(_) => Ok(Page { body: response.body, next: response.next_key.filter(|key| !key.is_empty()) }),
             Err(failure) if failure.category() == KiwoomCategory::RateLimit => Err(CallFailure::RateLimited { allowance: failure.rate_allowance() }),
-            Err(failure) if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) => Err(if is_maintenance_reply(response.status, &response.body) { CallFailure::UpstreamDown } else { CallFailure::Lost }),
+            Err(failure) if is_maintenance_reply(&failure, response.status, &response.body) => Err(CallFailure::UpstreamDown),
+            Err(failure) if matches!(failure.category(), KiwoomCategory::Transient | KiwoomCategory::Protocol | KiwoomCategory::Unknown) => Err(CallFailure::Lost),
             Err(failure) => Err(CallFailure::Refused(kiwoom_code(failure.category()))),
         }
     }
