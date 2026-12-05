@@ -24,7 +24,7 @@ const service = new EngineService({
       {
         engine: new EngineHandle(Date.now()),
         endpoints,
-        fetch: (url, request) => fetch(url, { ...request, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" }),
+        fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
         openSocket: (url) => new WebSocket(url),
         now: () => Date.now(),
         setTimer: (run, ms) => setTimeout(run, ms),

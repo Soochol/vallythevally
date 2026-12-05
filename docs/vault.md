@@ -72,6 +72,32 @@
 - 암호화: 지금은 PBKDF2-SHA256 600,000회(WebCrypto)로 AES-256-GCM 키를 만든다. AAD는 `tikk-vault-sync-v1`, 계정 ID, 형식, KDF, 판 번호다. Argon2id는 아직 번들에 없다(`src/vault/sync.ts`의 `derive`가 `argon2id` 묶음은 풀지 않는다).
 - 앱 화면 `VaultSyncControls`가 서명해 올리고 받는다(`src/vault-client/sync.ts`). 판 번호는 기기 localStorage에 둔다. 감사 기록에서 이 기기가 아닌 지문의 `downloaded`가 보이면 "다른 기기가 내려받았다"고 알린다.
 
+## 엔진 워커(키움 직결 시세)
+
+- `vault.` 출처의 SharedWorker(`tikk-engine`)가 WASM 엔진(`direct-engine`)을 하나만 돌린다. 앱이 `engine_hello`를 보내기 전에는 워커도 만들지 않는다. 락 `tikk-engine`을 못 잡으면 `engine_unavailable(other_engine)`이다.
+- WASM 바이트는 금고 페이지가 읽어 워커에 넘긴다. 워커는 자기 출처의 정적 파일을 따로 받지 않는다.
+- 토큰 발급·키움 REST·시세 소켓은 모두 워커가 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)로 바꾼다. 배포 설정에는 넣지 않는다.
+- 금고 페이지는 `placement.web = direct`인 증권사 키를 모두 워커에 넘기고, 키가 바뀌면 목록을 다시 보낸다. 앱 화면은 키·토큰을 읽을 수 없고, 앱 포트로 나가는 값은 지문·증권사·별칭뿐이다.
+- 토큰·앱키·요청 본문은 콘솔과 IndexedDB에 남기지 않는다.
+- `lock`은 모든 키를 엔진에서 빼고 소켓을 닫는다. 다음 `engine_hello`까지 키 동기화를 받지 않는다.
+
+### 이 키 쓰지 않기
+
+- 기기 설정이다. 금고 IndexedDB의 `engineDisabledKeys`(지문 목록, 봉인 저장)에만 두고 동기화 묶음에는 넣지 않는다.
+- 쓰지 않는 키는 `set_key_disabled`를 먼저 보낸 뒤 `add_key`하므로 이 기기에서 토큰을 받지 않는다.
+
+### 앱 포트 메시지
+
+- 앱 → 금고: `engine_hello {id, version}`, `engine_command {id, command}`. 명령은 `want_symbols`(1,000개 이하)·`set_key_disabled`·`key_in_use_elsewhere`·`retry_key`·`reconnect`만 받는다. `add_key`·`place_order` 등은 `unknown_command`로 거절하고, 인사 전의 명령은 `unsupported`다.
+- 금고 → 앱: `engine_ready {version}`, `engine_unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `engine_keys`, `engine_event`(키·자리·세션), `engine_market`(16ms 묶음, 같은 종목·거래소 호가는 마지막 것만).
+- 버전 상수는 `ENGINE_VERSION`(`protocol.ts`) 하나다.
+- 8050이면 엔진이 풀 전체를 멈추고 `engine_event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
+
+### CSP
+
+- 금고 문서: `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'`, `connect-src`에 `https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org`를 더한다.
+- 워커 스크립트(`/assets/*`)에도 같은 연결 출처만 허용하는 CSP를 건다. 워커의 연결은 문서가 아니라 스크립트 응답의 CSP를 따르기 때문이다.
+
 ## 시험
 
 | 단정 | 시험 |
@@ -83,6 +109,8 @@
 | 재전송·만료·다른 계정 AAD 거절 | `crates/broker-gw/tests/envelope.rs`, `tests/server.rs` |
 | 다른 계정 입장권으로 키를 보내지 않음 | `e2e/vault.spec.ts` 마지막 시험, `src/vault/connect.test.ts`, `crates/api/tests/tickets.rs`(세션 CORS) |
 | 자료 폴더 새 파일 0개 | `crates/broker-gw/tests/disk.rs` |
+| 두 키 토큰·소켓·종목 등록·체결/호가 전달, 이 키 쓰지 않기, 8050 정지·재연결, 버전 불일치, 잠금, 명령 허용 목록, 저장소 | `e2e/vault-engine.spec.ts`(합성 TLS 서버, 시험은 `--ignore-certificate-errors`와 로컬망 검사 끔) |
+| 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(16ms·마지막 호가)·명령 허용 목록 | `src/vault/engine/*.test.ts` |
 
 ## 아직 없는 것
 

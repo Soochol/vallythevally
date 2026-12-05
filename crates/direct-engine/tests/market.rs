@@ -123,6 +123,17 @@ fn all_registered(outputs: &[Output], keys: &[u8]) -> Vec<(u8, String, String)> 
 }
 
 #[test]
+fn a_key_disabled_before_it_is_added_never_asks_for_a_token() {
+    let mut rig = Rig::new();
+    rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    let added = rig.command(Command::AddKey { id: key_id(1), key: broker_key(1) });
+    assert!(http_calls(&added).is_empty());
+    assert!(events(&added).contains(&&EngineEvent::Key { key: key_id(1), view: direct_engine::KeyView::Disabled }));
+    let enabled = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    assert_eq!(http_calls(&enabled).len(), 1);
+}
+
+#[test]
 fn symbols_are_registered_per_key_with_four_types_only_after_the_account_registration() {
     let mut rig = Rig::new();
     rig.up_to_registering(1);
