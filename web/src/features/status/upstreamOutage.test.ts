@@ -1,0 +1,64 @@
+import { describe, expect, test } from "vitest";
+import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
+
+const failure = (code: string, reason: string | null, retryAt: number | null = null) => ({ code, reason, retryAt });
+const NOW = 1_000_000;
+
+describe("실패 원인", () => {
+  test("사유와 코드로 원인을 가른다", () => {
+    expect(failureCause(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE))).toBe("upstream");
+    expect(failureCause(failure("kiwoom_unavailable", "rate_limited"))).toBe("crowded");
+    expect(failureCause(failure("kiwoom_unavailable", "operator_limited"))).toBe("crowded");
+    expect(failureCause(failure("network", null))).toBe("network");
+    expect(failureCause(failure("kiwoom_unavailable", "kiwoom_error"))).toBe("other");
+    expect(failureCause(failure("kiwoom_unavailable", null))).toBe("other");
+  });
+
+  test("점검 사유만 점검으로 센다", () => {
+    expect(isUpstreamMaintenance({ reason: UPSTREAM_MAINTENANCE })).toBe(true);
+    expect(isUpstreamMaintenance({ reason: "rate_limited" })).toBe(false);
+    expect(isUpstreamMaintenance({ reason: null })).toBe(false);
+  });
+
+  test("기다릴 시간은 초와 분으로 말한다", () => {
+    expect(waitPhrase(null, NOW)).toBeNull();
+    expect(waitPhrase(NOW - 5, NOW)).toBe("곧");
+    expect(waitPhrase(NOW + 12, NOW)).toBe("12초 뒤");
+    expect(waitPhrase(NOW + 59, NOW)).toBe("59초 뒤");
+    expect(waitPhrase(NOW + 61, NOW)).toBe("2분 뒤");
+  });
+});
+
+describe("원인별 문구", () => {
+  test("점검은 시각이 있으면 기다릴 시간을, 없으면 점검 뒤를 안내한다", () => {
+    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 30), NOW)).toEqual({ title: "키움이 점검 중인 것으로 보입니다", detail: "30초 뒤 다시 시도할 수 있습니다" });
+    expect(causeText(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE), NOW)).toEqual({ title: "키움이 점검 중인 것으로 보입니다", detail: "점검이 끝나면 다시 시도하세요" });
+  });
+
+  test("공용 조회 한도와 서버 연결 실패는 서로 다른 말로 한다", () => {
+    expect(causeText(failure("kiwoom_unavailable", "rate_limited", NOW + 4), NOW)).toEqual({ title: "공용 조회가 몰렸습니다", detail: "4초 뒤 다시 시도하세요" });
+    expect(causeText(failure("network", null), NOW)?.title).toBe("서버에 연결하지 못했습니다");
+  });
+
+  test("알 수 없는 원인은 서버 문장에 맡긴다", () => {
+    expect(causeText(failure("kiwoom_unavailable", "kiwoom_error"), NOW)).toBeNull();
+  });
+
+  test("봉을 유지하는 줄은 원인과 함께 실시간이 아님을 밝힌다", () => {
+    expect(keptBarsLine(failure("kiwoom_unavailable", UPSTREAM_MAINTENANCE, NOW + 20), NOW)).toBe("키움 점검·장애로 새로 받지 못했습니다. 보던 봉을 그대로 보여 드립니다. 실시간이 아닙니다. 20초 뒤 다시 시도할 수 있습니다.");
+    expect(keptBarsLine(failure("network", null), NOW)).toContain("서버에 연결하지 못했습니다");
+    expect(keptBarsLine(failure("kiwoom_unavailable", "kiwoom_error"), NOW)).toContain("실시간이 아닙니다");
+  });
+});
+
+describe("전역 배너", () => {
+  test("점검이 시작된 시각과 쉬는 기능을 알린다", () => {
+    const since = Date.parse("2026-12-05T08:41:00+09:00") / 1000;
+    expect(outageBannerText({ since })).toBe("키움이 점검 중인 것으로 보입니다(08:41부터). 새 시세를 받지 못합니다. 실시간 호가·주문은 쉽니다");
+  });
+
+  test("다음 확인 시각이 있으면 자세히에 적는다", () => {
+    expect(outageBannerDetail({ retryAt: NOW + 120 }, NOW)).toContain("다음 확인은 2분 뒤입니다.");
+    expect(outageBannerDetail({ retryAt: null }, NOW)).not.toContain("다음 확인");
+  });
+});

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { useKiwoomStore } from "../stores/kiwoom";
+import { useOutageStore } from "../features/status/outageStore";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "../stores/serverClock";
@@ -9,6 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   useKiwoomStore.setState({ stopped: null, notice: null });
+  useOutageStore.setState({ outage: null });
   useKiwoomLinkStore.setState({ status: null });
   useServerClock.setState({ serverTimeOrigin: null });
 });
@@ -148,4 +150,24 @@ test("JSON이 아닌 429·503 응답도 일시 오류 코드와 사유를 보존
 
   vi.stubGlobal("fetch", vi.fn(async () => new Response("unavailable", { status: 503 })));
   await expect(getJson("/api/quotes/fresh-walls")).rejects.toMatchObject({ code: "collector_unavailable" });
+});
+
+test("모르는 사유는 키움 조회 실패에서만 kiwoom_error로 읽고 다른 코드에서는 비운다", async () => {
+  reply(503, { error: { code: "kiwoom_unavailable", message: "m", reason: "reason_from_the_future", retryAt: 5, manualActionRequired: false } });
+  await expect(getJson("/api/bars")).rejects.toMatchObject({ code: "kiwoom_unavailable", reason: "kiwoom_error", retryAt: 5 });
+  reply(400, { error: { code: "bad_request", message: "m", reason: "reason_from_the_future", retryAt: null, manualActionRequired: false } });
+  await expect(getJson("/api/x")).rejects.toMatchObject({ code: "bad_request", reason: null });
+});
+
+test("점검 응답은 점검 시작 시각과 다음 확인 시각을 점검 상태에 남기고, 다시 받은 같은 사유로는 시작 시각을 바꾸지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  vi.setSystemTime(sentAt);
+  const body = (retryAt: number) => ({ error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt, manualActionRequired: false } });
+  reply(503, body(sentAt / 1000 + 30));
+  await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
+  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, retryAt: sentAt / 1000 + 30, dismissed: false });
+  vi.setSystemTime(sentAt + 40_000);
+  reply(503, body(sentAt / 1000 + 100));
+  await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
+  expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, retryAt: sentAt / 1000 + 100, dismissed: false });
 });

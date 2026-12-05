@@ -166,6 +166,7 @@ export type CellStatus =
       isCurrent: boolean;
       olderError: ApiRequestError | null;
       olderLoading: boolean;
+      refreshError?: ApiRequestError | null;
       /** 분봉의 가장 이른 봉이 보이고 더 받을 과거가 없다(U1: 분봉은 최근 1년까지). */
       intradayEnd: boolean;
     }
@@ -2786,7 +2787,7 @@ export class ChartController {
     this.notifyViewport();
   }
 
-  private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd">>): void {
+  private patchReady(patch: Partial<Pick<ReadyStatus, "olderError" | "olderLoading" | "intradayEnd" | "refreshError">>): void {
     if (!this.ready) return;
     this.ready = { ...this.ready, ...patch };
     this.onStatus(this.ready);
@@ -2802,10 +2803,15 @@ export class ChartController {
   }
 
   private onFailed(error: ApiRequestError, clearRaw = true): void {
+    const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
     if (this.tickReplay !== null) return;
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");
+      return;
+    }
+    if (clearRaw && !leavingJump && this.keepsShownBars(error)) {
+      this.keepShownBars(error);
       return;
     }
     this.dayCutoffState = LIVE_DAY_CUTOFF;
@@ -2820,6 +2826,26 @@ export class ChartController {
     this.renderBadge();
     this.renderLegend();
     this.onStatus({ kind: "error", error });
+  }
+
+  private keepsShownBars(error: ApiRequestError): boolean {
+    return this.pendingKeep === null && this.feed.activeDate === null && this.history !== null && this.bars.length > 0 && error.code !== "unknown_symbol";
+  }
+
+  private keepShownBars(error: ApiRequestError): void {
+    const latest = this.bars[this.bars.length - 1]!;
+    this.ready = {
+      kind: "ready",
+      latest,
+      prev: this.bars[this.bars.length - 2] ?? null,
+      isCurrent: false,
+      olderError: null,
+      olderLoading: false,
+      intradayEnd: this.ready?.intradayEnd ?? false,
+      refreshError: error,
+    };
+    this.onStatus(this.ready);
+    this.renderBadge();
   }
 
   private paneBounds(): PaneBounds[] {

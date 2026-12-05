@@ -4,6 +4,8 @@ import { DocumentAdapter, type SourceCheck } from "../public-mode/documents";
 import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
+import { useOutageStore } from "../features/status/outageStore";
+import { isUpstreamMaintenance, serverSecondsNow, UPSTREAM_MAINTENANCE } from "../features/status/upstreamOutage";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
 import type { ApiErrorReason } from "./generated/ApiErrorReason";
@@ -103,12 +105,17 @@ function isApiErrorCode(x: unknown): x is ApiErrorCode {
 }
 
 function isApiErrorReason(x: unknown): x is ApiErrorReason {
-  return typeof x === "string" && (API_ERROR_REASONS as readonly string[]).includes(x);
+  return typeof x === "string" && (x === UPSTREAM_MAINTENANCE || (API_ERROR_REASONS as readonly string[]).includes(x));
 }
 
-function readResume(err: { reason?: unknown; retryAt?: unknown; manualActionRequired?: unknown }): Resume {
+function readReason(code: ApiErrorCode, reason: unknown): ApiErrorReason | null {
+  if (isApiErrorReason(reason)) return reason;
+  return code === "kiwoom_unavailable" && typeof reason === "string" ? "kiwoom_error" : null;
+}
+
+function readResume(err: { reason?: unknown; retryAt?: unknown; manualActionRequired?: unknown }, code: ApiErrorCode): Resume {
   return {
-    reason: isApiErrorReason(err.reason) ? err.reason : null,
+    reason: readReason(code, err.reason),
     retryAt: typeof err.retryAt === "number" && Number.isFinite(err.retryAt) ? err.retryAt : null,
     manualActionRequired: err.manualActionRequired === true,
   };
@@ -123,7 +130,7 @@ async function parseError(res: Response): Promise<ApiRequestError> {
         const fields = err as { code?: unknown; message?: unknown; reason?: unknown; retryAt?: unknown; manualActionRequired?: unknown };
         const { code, message } = fields;
         if (isApiErrorCode(code) && typeof message === "string") {
-          const resume = readResume(fields);
+          const resume = readResume(fields, code);
           return new ApiRequestError(code, resume.reason === "unsupported" && isMockEnvironment() ? MOCK_UNSUPPORTED_TEXT : message, resume);
         }
       }
@@ -231,6 +238,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     if (error.code === "signed_out") reportSignedOut();
     if (error.manualActionRequired) kiwoom.reportStopped(error.message);
     if (error.reason === "kiwoom_timeout") kiwoom.reportNotice(error.message);
+    if (isUpstreamMaintenance(error)) useOutageStore.getState().reportOutage(serverSecondsNow(), error.retryAt);
     throw error;
   }
   kiwoom.clearNotice();
