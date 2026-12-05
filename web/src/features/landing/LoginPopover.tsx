@@ -53,7 +53,7 @@ export function LoginPopover({ anchor, failure, leaving, error, onLogin, onClose
         })}
       </div>
       {leaving && <p role="status" className="text-m text-accent">{PROVIDER_NAME[leaving]} 로그인 화면으로 이동합니다</p>}
-      <p className="text-s text-text-3">로그인한 계정의 고유 번호만 받습니다. 이메일과 이름은 받지 않습니다.</p>
+      <p className="text-s text-text-3">네이버 로그인은 고유 식별자·닉네임·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다. Google 로그인은 고유 번호만 받습니다.</p>
       <p className="text-s text-text-3">Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.</p>
     </Popover>
   );

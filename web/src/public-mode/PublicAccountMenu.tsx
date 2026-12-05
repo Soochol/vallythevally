@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { ApiRequestError } from "../api/http";
 import { DELETE_PHRASE, deleteFailureText, formatSignedInAt } from "../features/account/accountMenu";
-import { PROVIDER_NAME } from "../features/account/provider";
+import { MyInfoSection } from "../features/account/MyInfoSection";
 import { DisplayNameField } from "../features/account-menu/DisplayNameField";
 import { useReturnFocus } from "../features/account/useReturnFocus";
 import { useCommand } from "../features/system-settings/useCommand";
 import { Field } from "../features/ui/Field";
 import { useAccountStore } from "../stores/account";
 import { deletePublicAccount, logoutPublic } from "./accountActions";
+import { useSessionProfileStore } from "./session";
 
 export const DELETE_WARNING = "계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다.";
 
 export function PublicAccountMenu() {
   const status = useAccountStore((s) => s.status);
+  const profile = useSessionProfileStore();
   const command = useCommand();
   const [deleting, setDeleting] = useState(false);
   const [phrase, setPhrase] = useState("");
@@ -35,9 +37,8 @@ export function PublicAccountMenu() {
 
   return (
     <div className="flex flex-col gap-4">
+      <MyInfoSection provider={status.provider} profile={profile} />
       <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
-        <dt className="text-text-2">로그인 방식</dt>
-        <dd className="max-md:mb-2">{PROVIDER_NAME[status.provider]}</dd>
         <dt className="text-text-2">로그인 시각</dt>
         <dd className="max-md:mb-2">{formatSignedInAt(status.signedInAt)}</dd>
       </dl>

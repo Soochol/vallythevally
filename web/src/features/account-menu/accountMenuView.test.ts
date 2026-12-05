@@ -66,4 +66,13 @@ describe("accountMenuView", () => {
     expect(head.sub).toBe("Google 로그인 · 번호 3f9a12c0");
     expect(view(signedIn, null, "수진")!.head.title).toBe("수진");
   });
+
+  it("표시 이름이 없으면 로그인 때 받은 닉네임을 쓰고 표시 이름이 있으면 그쪽이 먼저다", () => {
+    const withNickname = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "별빛" })!;
+    expect(withNickname.head.title).toBe("별빛");
+    expect(withNickname.trigger.label).toContain("별빛 계정 메뉴");
+    expect(withNickname.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
+    expect(accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: "수진", nickname: "별빛" })!.head.title).toBe("수진");
+    expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, displayName: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");
+  });
 });
