@@ -46,8 +46,8 @@ beforeEach(() => {
 resetDomAfterEach();
 
 for (const [serverTime, browserTime, market, connection] of [
-  ["2026-11-12T10:00:00+09:00", "2026-11-12T03:00:00+09:00", "장중", "실시간 연결됨"],
-  ["2026-11-12T22:00:00+09:00", "2026-11-12T10:00:00+09:00", "장 마감", "장 닫힘: 체결 없음"],
+  ["2026-11-12T10:00:00+09:00", "2026-11-12T03:00:00+09:00", "정규장", "실시간 연결됨"],
+  ["2026-11-12T22:00:00+09:00", "2026-11-12T10:00:00+09:00", "장 마감", "장 마감: 체결 없음"],
 ] satisfies readonly [string, string, string, string][]) {
   test(`브라우저 시계가 틀려도 서버 기준 ${market}과 연결 상태가 일치한다`, async () => {
     const fakeNow = Date.parse(browserTime);
@@ -69,7 +69,7 @@ for (const [serverTime, browserTime, market, connection] of [
     await getJson("/api/server-mode");
     render(<ClockHarness />);
 
-    expect(screen.getByLabelText("장 상태와 서버 시계").textContent).toContain(market);
+    expect(screen.getByLabelText("장 상태").textContent).toContain(market);
     expect(screen.getByRole("status").textContent).toBe(connection);
   });
 }
