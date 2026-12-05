@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { THEME_KEYS } from "../persist/theme";
 import tokensCss from "./tokens.css?raw";
-import { contrastRatio, deltaE2000, over, parseColor, parseThemeProperties, type Rgba } from "./colorMath";
+import { COLOR_VISIONS, contrastRatio, deltaE2000, over, parseColor, parseThemeProperties, simulateCvd, type Rgba } from "./colorMath";
 
 const MIN_TEXT_CONTRAST = 4.5;
 const MIN_SERIES_DISTANCE = 14;
+const MIN_NON_TEXT_CONTRAST = 3;
+const MIN_DIRECTION_DISTANCE = 20;
+
+const MEANING_COLORS = ["--up", "--down", "--success", "--warning", "--danger"] as const;
+const INK_RULE_THEMES = THEME_KEYS.filter((theme) => theme.startsWith("editorial-"));
 
 const TEXT_TOKENS = ["--text", "--text-name", "--text-price", "--text-2", "--up", "--down", "--danger", "--warning", "--success", "--accent"] as const;
 
@@ -26,7 +31,8 @@ for (const theme of THEME_KEYS) {
   const token = (name: string): string => {
     const value = tokens.get(name);
     if (value === undefined) throw new Error(`${name}이 tokens.css(${theme})에 없다`);
-    return value;
+    const alias = /^var\((--[\w-]+)\)$/.exec(value);
+    return alias ? token(alias[1]!) : value;
   };
 
   const color = (name: string): Rgba => parseColor(token(name));
@@ -63,10 +69,10 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("흐린 글자는 --overlay와 고른 줄(--accent-soft) 위에서 4.5:1 미만이라 쌍에 넣지 않고 --text-2를 쓴다", () => {
+    it("흐린 글자는 다크의 --overlay와 고른 줄(--accent-soft) 위에서 4.5:1 미만이라 쌍에 넣지 않고, 모든 테마에서 그 위에는 --text-2를 쓴다", () => {
       const picked = over(color("--accent-soft"), color("--surface"));
       for (const [surface, background] of [["--overlay", color("--overlay")], ["--accent-soft(--surface 위)", picked]] as const) {
-        expect(ratio("--text-3", background), `${theme} --text-3 × ${surface}`).toBeLessThan(MIN_TEXT_CONTRAST);
+        if (theme.endsWith("-dark")) expect(ratio("--text-3", background), `${theme} --text-3 × ${surface}`).toBeLessThan(MIN_TEXT_CONTRAST);
         expect(ratio("--text-2", background), `${theme} --text-2 × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
     });
@@ -166,6 +172,36 @@ for (const theme of THEME_KEYS) {
     it("오류색 --danger가 상승색 --up과 ΔE00 14 이상 떨어진다", () => {
       expect(deltaE2000(color("--danger"), color("--up")), theme).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
     });
+  });
+
+  describe(`[${theme}] 고른 상태 가장자리와 방향색`, () => {
+    it("고른 상태 가장자리 --sel-edge가 창 바탕 --surface 위에서 3:1 이상이다", () => {
+      expect(ratio("--sel-edge", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+    });
+
+    it("초점 고리 --accent가 창 바탕 --surface 위에서 3:1 이상이다", () => {
+      expect(ratio("--accent", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+    });
+
+    it("상승색과 하락색이 정상·적색약·녹색약·청색약 모두에서 ΔE00 20 이상 떨어진다", () => {
+      for (const vision of COLOR_VISIONS) {
+        expect(deltaE2000(simulateCvd(color("--up"), vision), simulateCvd(color("--down"), vision)), `${theme} ${vision}`).toBeGreaterThanOrEqual(MIN_DIRECTION_DISTANCE);
+      }
+    });
+
+    it("보합색 --flat이 창 바탕 --surface 위에서 4.5:1 이상이다", () => {
+      expect(ratio("--flat", surfaces["--surface"]), theme).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    });
+
+    if (INK_RULE_THEMES.includes(theme)) {
+      it("강조색 --accent가 상승·하락·성공·경고·위험색과 네 가지 색각 모두에서 ΔE00 14 이상 떨어진다", () => {
+        for (const vision of COLOR_VISIONS) {
+          for (const meaning of MEANING_COLORS) {
+            expect(deltaE2000(simulateCvd(color("--accent"), vision), simulateCvd(color(meaning), vision)), `${theme} ${vision} --accent × ${meaning}`).toBeGreaterThanOrEqual(MIN_SERIES_DISTANCE);
+          }
+        }
+      });
+    }
   });
 
   describe(`[${theme}] 날짜 구분선 --day-separator`, () => {
