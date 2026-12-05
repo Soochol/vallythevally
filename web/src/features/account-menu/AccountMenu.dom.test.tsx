@@ -161,7 +161,6 @@ test("계정 상태를 모르면 설정 전용 메뉴가 나온다", () => {
 
 test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
   openMenu();
-  const item = screen.getByRole("menuitem", { name: /증권사 · 계좌/ });
-  expect(item.querySelector("kbd")?.textContent).toBe("Alt+,");
-  expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")).toBeNull();
+  expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
+  expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
 });
