@@ -80,6 +80,13 @@
   .ui-state[data-tone=danger] .ui-state-icon { color:var(--danger); }
   .ui-state-title { color:var(--text); font-size:var(--fs-m); font-weight:600; }
   .ui-state-body { max-width:var(--size-320); }
+  .ui-state-wait { display:inline-flex; align-items:center; gap:var(--size-4); }
+  .ui-state-wait > span { width:var(--size-6); height:var(--size-6); border-radius:var(--r-pill); background:currentColor; opacity:.25; animation:ui-state-wait calc(var(--dur-slow) * 6) var(--ease) infinite; }
+  .ui-state-wait > span:nth-child(2) { animation-delay:calc(var(--dur-slow) * 2); }
+  .ui-state-wait > span:nth-child(3) { animation-delay:calc(var(--dur-slow) * 4); }
+  @keyframes ui-state-wait { 0%, 100% { opacity:.25; } 30%, 60% { opacity:1; } }
+  @media (prefers-reduced-motion: reduce) { .ui-state-wait > span { animation:none; opacity:.6; } }
+  .ui-skeleton-late { display:flex; align-items:center; justify-content:center; gap:var(--size-8); margin-top:var(--size-4); color:var(--text-2); font-size:var(--fs-xs); }
   .ui-state-detail { width:100%; max-width:var(--size-320); font-size:var(--fs-xs); text-align:left; }
   .ui-state-detail summary { cursor:pointer; color:var(--text-2); }
   .ui-state-detail pre { margin-top:var(--size-4); padding:var(--s3); border-radius:var(--r-s); background:var(--surface); font-family:var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }

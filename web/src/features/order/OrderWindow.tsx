@@ -333,7 +333,7 @@ function OrderBody({
         ) : feed.snapshotFailed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
         ) : (
-          <EmptyState title="호가를 기다리는 중입니다" />
+          <EmptyState kind="waiting" title="호가를 기다리는 중입니다" />
         )}
       </div>
       <OrderFooter
