@@ -53,6 +53,13 @@ pub struct HubSnapshot {
     pub recent_confirmed: Vec<ConfirmedBar>,
 }
 
+pub type TradingCalendar = Arc<dyn Fn(KstDate) -> bool + Send + Sync>;
+
+#[derive(Default)]
+struct ClosedTodayCache {
+    read: Option<(i64, bool)>,
+}
+
 #[derive(Clone)]
 pub struct HubHandle {
     tx: mpsc::UnboundedSender<HubInput>,
@@ -107,6 +114,10 @@ impl HubHandle {
 
     pub fn install_whale_sink(&self, sink: WhaleSink) {
         self.send(HubInput::InstallWhaleSink(sink));
+    }
+
+    pub fn install_trading_calendar(&self, is_trading_day: TradingCalendar) {
+        self.send(HubInput::InstallTradingCalendar(is_trading_day));
     }
 
     pub fn restore_whales(
@@ -192,6 +203,7 @@ enum HubInput {
     SubscribeWhales(ConnId),
     UnsubscribeWhales(ConnId),
     InstallWhaleSink(WhaleSink),
+    InstallTradingCalendar(TradingCalendar),
     RestoreWhales {
         day: KstDate,
         local: Vec<crate::shared_data::WhaleLogRecord>,
@@ -387,6 +399,8 @@ pub struct MarketHub {
     collector_whales_configured: bool,
     last_whale_watched_count: u32,
     whale_sink: Option<WhaleSink>,
+    trading_calendar: Option<TradingCalendar>,
+    closed_today: ClosedTodayCache,
     last_fill: HashMap<(StockCode, Exchange), KstTime>,
     last_row_volume: HashMap<(StockCode, Venue), (KstDate, u64)>,
     directory: watch::Receiver<Option<Arc<Directory>>>,
@@ -436,6 +450,8 @@ impl MarketHub {
             collector_whales_configured: false,
             last_whale_watched_count: 0,
             whale_sink: None,
+            trading_calendar: None,
+            closed_today: ClosedTodayCache::default(),
             last_fill: HashMap::new(),
             last_row_volume: HashMap::new(),
             conns: HashMap::new(),
@@ -516,6 +532,10 @@ impl MarketHub {
             }
             HubInput::InstallWhaleSink(sink) => {
                 self.whale_sink = Some(sink);
+            }
+            HubInput::InstallTradingCalendar(calendar) => {
+                self.trading_calendar = Some(calendar);
+                self.closed_today = ClosedTodayCache::default();
             }
             HubInput::RestoreWhales { day, local, collector, collector_active, collector_configured } => {
                 let config_changed = self.collector_whales_configured != collector_configured;
@@ -1836,11 +1856,26 @@ impl MarketHub {
         }
     }
 
-    fn status(&self) -> ConnectionStatus {
+    fn market_closed_today(&mut self) -> Option<bool> {
+        let calendar = self.trading_calendar.as_ref()?;
+        let now = self.clock.now();
+        let minute = now.unix().div_euclid(60);
+        match self.closed_today.read {
+            Some((read_minute, closed)) if read_minute == minute => Some(closed),
+            _ => {
+                let closed = !calendar(now.kst_date());
+                self.closed_today.read = Some((minute, closed));
+                Some(closed)
+            }
+        }
+    }
+
+    fn status(&mut self) -> ConnectionStatus {
         ConnectionStatus {
             realtime: self.realtime,
             since: UnixSeconds(self.realtime_since.unix()),
             backfilling: self.keys.values().any(KeyState::is_backfilling),
+            market_closed_today: self.market_closed_today(),
         }
     }
 
@@ -2655,6 +2690,36 @@ mod tests {
         h.hub.disconnect(conn);
         tokio::time::sleep(Duration::from_secs(31)).await;
         assert_eq!(*h.desired.borrow(), trades_only(BTreeSet::new()));
+    }
+
+    fn hello_closed_today(msgs: &[ServerMessage]) -> Option<Option<bool>> {
+        msgs.iter().find_map(|m| match m {
+            ServerMessage::Hello { status, .. } => Some(status.market_closed_today),
+            _ => None,
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hello_reports_whether_the_exchange_is_closed_today() {
+        let h = std_harness();
+        let out = Outbox::new();
+        h.hub.connect(out.clone());
+        settle().await;
+        assert_eq!(hello_closed_today(&out.take(true).messages), Some(None), "달력을 모르면 알리지 않는다");
+
+        h.hub.install_trading_calendar(Arc::new(|day| day != KstDate::new(2026, 11, 9).unwrap()));
+        settle().await;
+        let closed = Outbox::new();
+        h.hub.connect(closed.clone());
+        settle().await;
+        assert_eq!(hello_closed_today(&closed.take(true).messages), Some(Some(true)));
+
+        h.hub.install_trading_calendar(Arc::new(|_| true));
+        settle().await;
+        let open = Outbox::new();
+        h.hub.connect(open.clone());
+        settle().await;
+        assert_eq!(hello_closed_today(&open.take(true).messages), Some(Some(false)));
     }
 
     fn statuses(msgs: &[ServerMessage]) -> Vec<(RealtimeState, bool)> {

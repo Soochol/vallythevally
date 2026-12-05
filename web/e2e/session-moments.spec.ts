@@ -108,6 +108,46 @@ test.describe("장 마감 15:29:45", () => {
   });
 });
 
+function closeToday(scenario: Scenario) {
+  scenario.live.status({ realtime: "live", since: Math.floor(scenario.now / 1000), backfilling: false, marketClosedToday: true });
+}
+
+test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
+  test.use({ clockStart: "20261225084945", viewport: { width: 1440, height: 900 } });
+
+  test("동시호가 진입 안내와 정규장 카운트다운, 장 시작 안내가 나오지 않는다", async ({ page, scenario }) => {
+    closeToday(scenario);
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/");
+    await pauseClock(page);
+    await advanceTo(page, "08:50:00");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
+    await advanceBy(page, 1);
+    await expect(note(page)).toHaveCount(0);
+    await advanceTo(page, "08:59:50");
+    await expect(note(page)).toHaveCount(0);
+    await advanceTo(page, "09:00:01");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("정규장");
+    await expect(note(page)).toHaveCount(0);
+  });
+});
+
+test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
+  test.use({ clockStart: "20261225152945", viewport: { width: 1440, height: 900 } });
+
+  test("15:30 뒤에도 마감 요약 토스트가 나오지 않는다", async ({ page, scenario }) => {
+    closeToday(scenario);
+    watch(scenario, ["005930"], [quote("005930", 70_100, 1.59)]);
+    await page.clock.install({ time: scenario.now });
+    await page.goto("/");
+    await pauseClock(page);
+    await advanceTo(page, "15:30:00");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
+    await advanceBy(page, 4);
+    await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveCount(0);
+  });
+});
+
 const FLASH_BY_CLOCK = [
   { clockStart: "20261109100000", name: "정규장", flash: null },
   { clockStart: "20261109160000", name: "NXT 애프터", flash: "soft" },

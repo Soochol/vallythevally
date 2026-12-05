@@ -1277,6 +1277,9 @@ pub struct ConnectionStatus {
     pub since: UnixSeconds,
     /// 끊긴 구간을 조회로 메우는 중.
     pub backfilling: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub market_closed_today: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -4989,7 +4992,7 @@ mod tests {
         let null_watch: ClientMessage = serde_json::from_value(json!({"type": "watch", "symbols": [], "venue": null})).unwrap();
         assert_eq!(null_watch, ClientMessage::Watch { symbols: vec![], venue: None });
 
-        let status = ConnectionStatus { realtime: RealtimeState::Reconnecting, since: UnixSeconds(1_794_182_400), backfilling: true };
+        let status = ConnectionStatus { realtime: RealtimeState::Reconnecting, since: UnixSeconds(1_794_182_400), backfilling: true, market_closed_today: None };
         let bar = Bar { t: UnixSeconds(1_794_182_400), o: 1.0, h: 2.0, l: 1.0, c: 2.0, v: 3 };
         let cases = [
             (

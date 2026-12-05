@@ -70,20 +70,22 @@ function useCloseSummaryToast(): () => () => void {
   };
 }
 
-export function SessionMoments({ nowSec, session }: { readonly nowSec: UnixSeconds; readonly session: MarketSession }) {
+export function SessionMoments({ nowSec, session, closedToday }: { readonly nowSec: UnixSeconds; readonly session: MarketSession; readonly closedToday: boolean }) {
   const marker = useRef<HTMLSpanElement>(null);
   const previous = useRef<MarketSession | null>(null);
   const [note, setNote] = useState<{ readonly moment: SessionMoment; readonly text: string } | null>(null);
   const scheduleCloseSummary = useCloseSummaryToast();
   const scheduleRef = useRef(scheduleCloseSummary);
   scheduleRef.current = scheduleCloseSummary;
+  const closedTodayRef = useRef(closedToday);
+  closedTodayRef.current = closedToday;
   useRootFlashStrength(session);
 
   useEffect(() => {
     const before = previous.current;
     previous.current = session;
     if (before === null) return;
-    const moment = momentOnEnter(before, session);
+    const moment = closedTodayRef.current ? null : momentOnEnter(before, session);
     if (moment === null) return;
     const chip = marker.current?.parentElement ?? null;
     if (moment === "regular-close") return scheduleRef.current();
@@ -98,7 +100,7 @@ export function SessionMoments({ nowSec, session }: { readonly nowSec: UnixSecon
     };
   }, [session]);
 
-  const countdown = regularOpenCountdown(nowSec, session);
+  const countdown = closedToday ? null : regularOpenCountdown(nowSec, session);
   const shown = countdown !== null ? { moment: "countdown" as const, text: `정규장까지 ${countdown}` } : note;
   return (
     <>

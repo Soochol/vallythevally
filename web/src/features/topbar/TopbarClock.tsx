@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClockSeconds } from "../../chart/time";
 import { marketSession } from "../../lib/marketSession";
+import { useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
 
@@ -25,6 +26,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     return () => clearTimeout(timer);
   }, [origin]);
 
+  const closedToday = useRealtimeStore((s) => s.connection.socket === "open" && s.connection.status.marketClosedToday === true);
   const clockText = formatKstClockSeconds(nowSec);
   const session = marketSession(nowSec);
 
@@ -40,7 +42,7 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     >
       <span className="topbar-clock-time">{clockText}</span>
       <span className="topbar-clock-session">{session}</span>
-      <SessionMoments nowSec={nowSec} session={session} />
+      <SessionMoments nowSec={nowSec} session={session} closedToday={closedToday} />
     </time>
   );
 }
