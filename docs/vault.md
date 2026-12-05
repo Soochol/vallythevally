@@ -5,7 +5,7 @@
 ## 흐름
 
 1. 앱 화면은 문서에 `<meta name="tikk-vault" content="https://vault.tikk.trading/vault.html">`가 있을 때만 시스템 설정의 "증권사 · 계좌" 자리에 금고 iframe과 "게이트웨이에 연결" 단추를 보인다. 없으면 지금 화면 그대로다.
-2. 사용자는 iframe 안(금고 출처)에서 증권사, 키 이름, 앱키, 시크릿을 넣는다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)와 계좌번호(8-2자리)를 선택으로 넣는다. 한투는 토큰으로 계좌번호를 알려 주지 않아서, 계좌번호를 넣어야 앱 화면의 계좌 목록에 나온다. 게이트웨이는 이 값을 확인된 계좌로 쓰지 않는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
+2. 사용자는 먼저 마법사의 첫 단계(증권사 고르기)에서 증권사를 고른다. 카드마다 프로필(`web/src/api/generated/brokerProfiles.ts`)에서 읽은 지원 칩(주문 유형 수, 체결 통보, NXT, 정정)과 주의 칩(IP 등록 필요·미확인, 연결 중 시크릿 보관, 토큰 하나만 유효)을 보인다. 켜지지 않은 증권사는 "준비 중"으로 누를 수 없다. 고른 뒤 포털 링크와 IP 등록 안내는 `web/src/lib/brokerGuides.ts`의 증권사별 문구를 쓰고, IP 등록이 필요 없는 증권사(`EgressRule::NotRequired`)는 IP 단계 항목을 접는다. 이어서 iframe 안(금고 출처)에서 키 이름, 앱키, 시크릿을 넣는다. 입력 칸은 고른 증권사 프로필의 `key_fields`가 정한다. 한국투자 키는 체결통보용 HTS ID(영문·숫자 16자 이하)와 계좌번호(8-2자리)를 선택으로 넣는다. 한투는 토큰으로 계좌번호를 알려 주지 않아서, 계좌번호를 넣어야 앱 화면의 계좌 목록에 나온다. 게이트웨이는 이 값을 확인된 계좌로 쓰지 않는다. 금고는 `extractable: false` AES-GCM-256 키로 감싸 금고 출처의 IndexedDB(`tikk-vault`)에 둔다.
 3. "연결"을 누르면 앱 화면이 기기 서명으로 `gw` 입장권을 받아 금고에 `connect` 명령으로 넘긴다. 입장권은 60초짜리이고 비밀값이 아니다.
 4. 금고는 다음 순서로 키를 보낸다.
    1. 같은 사이트의 `api`에 사용자 쿠키로 `GET {앱 출처}/v1/session`을 묻는다. 세션 계정이 입장권의 계정과 다르면 키를 보내지 않는다(`account_mismatch`). 로그인 상태를 모르면 보내지 않는다(`not_signed_in`). 앱 출처의 스크립트가 공격자 계정의 입장권을 넘겨 사용자의 키를 공격자 Actor로 보내는 길을 막는다. `api`는 `TIKK_API_VAULT_ORIGIN`으로 정한 금고 출처에만 이 응답의 자격 증명 CORS를 연다.
@@ -27,10 +27,12 @@
 - 앱 화면과 금고는 `postMessage`로만 말한다.
   - 금고는 설정의 앱 출처에서, 그리고 부모 창에서 온 메시지만 받는다. 답은 그 출처로만 보낸다.
   - 앱 화면은 금고 출처의 그 iframe에서 온 답만 받는다.
-- 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 여덟이다. `view { view: "list" | "keys" | "sync" }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다), `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
+- 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 여덟이다. `view { view: "list" | "keys" | "sync", broker? }`는 키 등록 마법사와 관리 화면에 맞춰 금고 iframe 안의 표시를 바꾼다. `keys` 보기의 `broker`(프로필에 있는 증권사만, 아니면 `unknown_command`)는 그 보기에서 쓸 증권사이고, 증권사 고르기 칸은 목록 보기에만 있다. 답은 키 수, 증권사, 연결 여부와 `lease`의 임대 봉투(게이트웨이 임대 키로만 열린다), `sync_seal`의 암호문 묶음뿐이고, 키나 토큰을 평문으로 돌려주는 명령은 없다. 모르는 명령은 `unknown_command`다.
 - 키를 저장하면 `changed`(`key_saved`)를, 지우면 `changed`(`key_removed`)를 요청 없이 보낸다. 앱은 `key_removed`를 받으면 게이트웨이에 `detach`를 보내 Actor를 끝내고 모으기 임대를 끈다. 앱 탭이 없으면 다음 연결까지 Actor가 유예 동안 남는다.
-- 키 입력 폼은 순수 함수 `web/src/lib/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1` 등)을 붙인다.
-- 게이트웨이 `POST {gw}/v1/keys` 거절 응답은 `refusal`(`ip_not_registered`·`key_rejected`·`broker_down`)과 상태 코드(`409 key_in_use`, `429 rate_limited`, `503 cell_full`)를 좁은 검증기(`mapGatewayRejection`)로 `VaultFailure`(`ip_not_registered`·`key_rejected`·`broker_unavailable`·`key_in_use`·`busy`·`cell_full`)에 옮긴다. 칸이 없으면 기존 `rejected`로 물러난다.
+- 키 입력 폼은 순수 함수 `web/src/lib/keyShape.ts`로 앞뒤 공백 정리, `appkey:`·`secretkey=` 이름표 떼기 제안, 한글·가운데 공백·따옴표·앱키/시크릿 동일·16자 미만 경고를 보인다. 경고는 저장을 막지 않는다. 키 이름을 비우면 기본 별칭(`키움 1`, `한투 1` 등)을 붙인다.
+- 게이트웨이 `POST {gw}/v1/keys` 거절 응답은 `refusal`(`ip_not_registered`·`key_rejected`·`broker_down`)과 상태 코드(`409 key_in_use`, `429 rate_limited`, `503 cell_full`)를 좁은 검증기(`mapGatewayRejection`)로 `VaultFailure`(`ip_not_registered`·`key_rejected`·`broker_unavailable`·`key_in_use`·`busy`·`cell_full`)에 옮긴다. 칸이 없으면 기존 `rejected`로 물러난다. 사용자에게 보이는 실패 문구는 증권사 이름과 점검·장애 표현 없이 "증권사가 …" 중립 문구만 쓴다.
+
+증권사 목록(금고 입력 칸, 토큰 증권사 검사, 고르기 카드)은 손으로 적은 표 없이 생성 프로필과 `Broker` 타입에서 나온다. 증권사별 이름·포털·발급 안내 문구는 `Record<Broker, BrokerGuide>`라서 새 증권사를 프로필에 넣으면 안내 문구가 빠진 채 컴파일되지 않는다. 키 지문에 들어가는 증권사 wire 값(`BROKER_WIRE`)만 `contract::Broker::wire`와 같게 손으로 맞춘다. 게이트웨이가 켠 증권사 목록(`GET {gw}/v1/brokers`)은 아직 게이트웨이에 없어서 고르기 카드는 `web/src/vault-client/brokers.ts`의 `enabledBrokers()`(지금은 생성 프로필 전부)를 쓴다. 게이트웨이 경로가 생기면 이 함수만 바꾼다.
 
 ## 모으기 임대
 

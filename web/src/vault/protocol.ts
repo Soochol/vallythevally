@@ -1,6 +1,8 @@
+import type { Broker } from "../api/generated/contract/Broker";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
+import { isBroker } from "./brokerKeys";
 
-export type VaultBroker = "kiwoom" | "kis";
+export type VaultBroker = Broker;
 
 export type VaultViewMode = "list" | "keys" | "sync";
 
@@ -9,7 +11,7 @@ export type VaultCommand =
   | { readonly type: "disconnect"; readonly id: number }
   | { readonly type: "lock"; readonly id: number }
   | { readonly type: "status"; readonly id: number }
-  | { readonly type: "view"; readonly id: number; readonly view: VaultViewMode }
+  | { readonly type: "view"; readonly id: number; readonly view: VaultViewMode; readonly broker?: VaultBroker }
   | { readonly type: "lease"; readonly id: number; readonly ticket: string; readonly expiresAt: number; readonly orderAllowed: boolean }
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob };
@@ -72,7 +74,7 @@ function isViewMode(value: unknown): value is VaultViewMode {
 
 export function parseCommand(data: unknown): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, expiresAt, orderAllowed, version, blob, view } = data as {
+  const { type, id, ticket, expiresAt, orderAllowed, version, blob, view, broker } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -81,10 +83,14 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
     version?: unknown;
     blob?: unknown;
     view?: unknown;
+    broker?: unknown;
   };
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return null;
   if (type === "connect") return typeof ticket === "string" && ticket.length <= 256 ? { type, id, ticket } : { type: "unknown", id };
-  if (type === "view") return isViewMode(view) ? { type, id, view } : { type: "unknown", id };
+  if (type === "view") {
+    if (!isViewMode(view) || (broker !== undefined && !isBroker(broker))) return { type: "unknown", id };
+    return broker === undefined ? { type, id, view } : { type, id, view, broker: broker as VaultBroker };
+  }
   if (type === "lease") return typeof ticket === "string" && ticket.length <= 256 && Number.isSafeInteger(expiresAt) && typeof orderAllowed === "boolean" ? { type, id, ticket, expiresAt: expiresAt as number, orderAllowed } : { type: "unknown", id };
   if (type === "sync_seal") return Number.isSafeInteger(version) && (version as number) >= 1 ? { type, id, version: version as number } : { type: "unknown", id };
   if (type === "sync_open") return isBlob(blob) ? { type, id, blob } : { type: "unknown", id };
