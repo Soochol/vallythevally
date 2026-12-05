@@ -5,7 +5,6 @@ import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
-import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -17,6 +16,7 @@ import type { OpenOrder } from "../api/generated/contract/OpenOrder";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
+import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { OrderCancelBatchInput } from "../api/generated/OrderCancelBatchInput";
 import type { OrderCancelInput } from "../api/generated/OrderCancelInput";
 import type { OrderCommand } from "../api/generated/OrderCommand";
@@ -223,14 +223,13 @@ export class GatewayOrders {
     }
   }
 
-  capabilitiesOf(accountRef: string): TradingCapabilities | null {
-    const target = targetOf(accountRef);
-    if (target === null) return null;
-    return this.accounts.find((item) => accountRefOf(item.target) === accountRef)?.capabilities ?? capabilitiesOf(target.broker);
+  private capabilitiesOfTarget(target: BrokerAccountRef): TradingCapabilities {
+    return this.accounts.find((item) => accountRefOf(item.target) === accountRefOf(target))?.capabilities ?? capabilitiesOf(target.broker);
   }
 
-  private capabilitiesOfTarget(target: BrokerAccountRef): TradingCapabilities {
-    return this.capabilitiesOf(accountRefOf(target)) ?? capabilitiesOf(target.broker);
+  capabilitiesOf(accountRef: string): TradingCapabilities | null {
+    const target = targetOf(accountRef);
+    return target === null ? null : this.capabilitiesOfTarget(target);
   }
 
   private async target(account: string | null | undefined): Promise<BrokerAccountRef> {
