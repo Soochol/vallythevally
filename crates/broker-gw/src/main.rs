@@ -19,7 +19,11 @@ async fn serve() -> Result<(), String> {
     let settings = GatewaySettings::from_values(&service_env::load_values("TIKK_GW_ENV_FILE", ENV_PREFIX)?, now_secs()).map_err(|error| error.to_string())?;
     let transports = Transports::live().map_err(|error| format!("증권사 HTTP 클라이언트를 만들지 못했다: {error}"))?;
     let audit = HttpAudit::new(&settings.api_url, settings.internal_token.clone()).map_err(|error| format!("감사 클라이언트를 만들지 못했다: {error}"))?;
-    let cell = Cell::new(settings.cell, MemoryLeases::default(), GatewaySecret::from_seed(&settings.proof_seed));
+    let cell = Cell::new(settings.cell, MemoryLeases::default(), GatewaySecret::from_seed(&settings.proof_seed))
+        .with_modes(settings.modes)
+        .with_bars(settings.bars)
+        .with_http_key_owners(&settings.api_url, settings.internal_token.clone())
+        .map_err(|error| format!("키 주인 표 클라이언트를 만들지 못했다: {error}"))?;
     let config = GatewayConfig { app_origin: settings.app_origin.clone(), vault_origin: settings.vault_origin.clone(), ticket_key: settings.ticket_key, certificate: settings.key.certificate, egress_ips: settings.egress_ips.clone() };
     let mut gateway = Gateway::new(cell, transports, settings.key.key(), config, SystemNow).with_account_socket(Arc::new(LiveAccountSockets::live())).with_audit(Arc::new(audit));
     match settings.lease_key.as_ref() {
@@ -30,6 +34,7 @@ async fn serve() -> Result<(), String> {
     spawn_ticker(gateway.clone());
     spawn_reconciler(gateway.clone());
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
+    tracing::info!(kiwoom = settings.modes.kiwoom.label(), kis = settings.modes.kis.label(), bars = settings.bars, "게이트웨이 운전 모드");
     tracing::info!(bind = %settings.bind, cell = settings.cell.id.0, capacity = settings.cell.capacity, lease = settings.lease_key.is_some(), "게이트웨이 셀을 열었다");
     axum::serve(listener, router(gateway)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("게이트웨이가 멈췄다: {error}"))
 }

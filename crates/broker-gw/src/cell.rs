@@ -12,7 +12,14 @@ use crate::broker::{BrokerFailure, BrokerPort};
 use crate::lease::{LeaseKey, LeaseTable};
 use crate::outage::{ISSUE_RETRY_MS, Probe, UpstreamGate};
 use crate::proof::{GatewaySecret, KeyDigest};
+use crate::settings::{BrokerModes, GatewayMode};
 use crate::tenant::TenantCtx;
+
+mod owner;
+#[cfg(test)]
+pub(crate) mod testing;
+
+pub(crate) use owner::{flush_releases, keep_beats};
 
 pub const DEFAULT_CAPACITY: usize = 250;
 pub const DEFAULT_GRACE_MS: i64 = 120_000;
@@ -93,6 +100,9 @@ pub struct Cell<L: LeaseTable> {
     books: HashMap<AccountId, crate::book::OrderBook>,
     kiwoom_gate: UpstreamGate,
     issue_blocked: HashMap<LeaseKey, i64>,
+    seats: owner::Seats,
+    modes: BrokerModes,
+    bars: bool,
     next_id: u64,
 }
 
@@ -104,7 +114,25 @@ impl<L: LeaseTable> std::fmt::Debug for Cell<L> {
 
 impl<L: LeaseTable> Cell<L> {
     pub fn new(config: CellConfig, leases: L, secret: GatewaySecret) -> Cell<L> {
-        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), books: HashMap::new(), kiwoom_gate: UpstreamGate::default(), issue_blocked: HashMap::new(), next_id: 1 }
+        Cell { config, leases, secret: Arc::new(secret), actors: HashMap::new(), pending: HashMap::new(), owners: HashMap::new(), events: HashMap::new(), books: HashMap::new(), kiwoom_gate: UpstreamGate::default(), issue_blocked: HashMap::new(), seats: owner::Seats::default(), modes: BrokerModes::default(), bars: true, next_id: 1 }
+    }
+
+    pub fn with_modes(mut self, modes: BrokerModes) -> Cell<L> {
+        self.modes = modes;
+        self
+    }
+
+    pub fn with_bars(mut self, bars: bool) -> Cell<L> {
+        self.bars = bars;
+        self
+    }
+
+    pub(crate) fn modes(&self) -> BrokerModes {
+        self.modes
+    }
+
+    pub(crate) fn bars(&self) -> bool {
+        self.bars
     }
 
     pub fn config(&self) -> CellConfig {
@@ -202,6 +230,7 @@ impl<L: LeaseTable> Cell<L> {
     }
 
     fn release_owned(&mut self, owner: Owner, leases: &[LeaseKey]) {
+        self.seats.release_owner(owner);
         for lease in leases {
             if self.owners.get(lease) == Some(&owner) {
                 self.owners.remove(lease);
@@ -251,6 +280,7 @@ impl<L: LeaseTable> Cell<L> {
         if !self.claim(owner, &leases) {
             return Err(ConnectError::KeyInUse);
         }
+        self.seats.reown(owner, &leases);
         let mut actor = Actor::new(account, id, slots, now_ms);
         if let Some(old) = self.actors.remove(&account) {
             actor.inherit(&old);
@@ -428,8 +458,20 @@ pub async fn connect<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker
     connect_keys(cell, broker, ctx, keys, tokens, now_ms).await
 }
 
-pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, keys: Vec<BrokerKey>, mut tokens: Vec<BrokerToken>, now_ms: i64) -> Result<Connected, ConnectError> {
+pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, keys: Vec<BrokerKey>, tokens: Vec<BrokerToken>, now_ms: i64) -> Result<Connected, ConnectError> {
+    let connected = connect_enabled_keys(cell, broker, ctx, keys, tokens, now_ms).await;
+    flush_releases(cell).await;
+    connected
+}
+
+async fn connect_enabled_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, ctx: &TenantCtx, mut keys: Vec<BrokerKey>, mut tokens: Vec<BrokerToken>, now_ms: i64) -> Result<Connected, ConnectError> {
     let account = ctx.account();
+    let modes = cell.lock().expect("셀 잠금").modes();
+    let offered = keys.len();
+    keys.retain(|key| modes.of(key.broker) != GatewayMode::Off);
+    if offered > 0 && keys.is_empty() {
+        return Err(ConnectError::Broker { code: GatewayErrorCode::Unsupported, refusal: None });
+    }
     let fingerprints: Vec<BrokerKeyFingerprint> = keys.iter().map(BrokerKey::fingerprint).collect();
     let (secret, reservation) = {
         let mut guard = cell.lock().expect("셀 잠금");
@@ -443,6 +485,8 @@ pub async fn connect_keys<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, b
     };
     let now_secs = now_ms.div_euclid(1000);
     let connect_started = tokio::time::Instant::now();
+    let wanted: Vec<(Broker, BrokerKeyFingerprint)> = keys.iter().zip(&fingerprints).map(|(key, print)| (key.broker, *print)).collect();
+    owner::claim_seats(cell, Owner { account, id: guard.id }, &wanted, &|| elapsed_since(now_ms, connect_started)).await?;
     let mut slots = Vec::with_capacity(keys.len());
     let mut returned = Vec::new();
     for (key, fingerprint) in keys.into_iter().zip(fingerprints) {
