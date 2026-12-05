@@ -6,6 +6,7 @@ import type { BrokerProfile } from "./contract/profile/BrokerProfile";
 export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
   "kiwoom": {
     "broker": "kiwoom",
+    "wire": 1,
     "keyFields": [
       "app_key",
       "app_secret"
@@ -40,6 +41,7 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
   },
   "kis": {
     "broker": "kis",
+    "wire": 2,
     "keyFields": [
       "app_key",
       "app_secret",

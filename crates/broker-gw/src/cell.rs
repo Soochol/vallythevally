@@ -6,11 +6,11 @@ use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken, KeyBundle
 use contract::gateway::{BrokerRefusal, ConnectReply, GatewayCall, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, GatewayRequest, GatewayResponse, LeaseUntil};
 use contract::ticket::{AccountId, CellId};
 
-use crate::actor::{Actor, Credential, KeySlot, Presence};
+use crate::actor::{Actor, KeySlot, Presence};
+use crate::adapter::{AnyAdapter, BrokerAdapter};
 use crate::broker::{BrokerFailure, BrokerPort};
 use crate::lease::{LeaseKey, LeaseTable};
 use crate::outage::{ISSUE_RETRY_MS, Probe, UpstreamGate};
-use crate::limit::RateWindows;
 use crate::proof::{GatewaySecret, KeyDigest};
 use crate::tenant::TenantCtx;
 
@@ -368,18 +368,7 @@ fn reusable_token(secret: &GatewaySecret, account: AccountId, tokens: &mut Vec<B
 }
 
 fn slot(key: BrokerKey, fingerprint: BrokerKeyFingerprint, digest: KeyDigest, token: BrokerToken) -> KeySlot {
-    let BrokerKey { broker, label, app_key, app_secret, hts_id, account_no } = key;
-    let BrokerToken { access_token, approval_key, expires_at, .. } = token;
-    let credential = match broker {
-        Broker::Kiwoom => Credential::Kiwoom { access_token, expires_at },
-        Broker::Kis => Credential::Kis { app_key, app_secret, access_token, approval_key, expires_at, hts_id },
-    };
-    let limits = match broker {
-        Broker::Kiwoom => RateWindows::default(),
-        Broker::Kis => RateWindows::new(crate::limit::KIS_SENDS_PER_WINDOW),
-    };
-    let claimed_account = if broker == Broker::Kis { account_no } else { None };
-    KeySlot { broker, label, fingerprint, lease: LeaseKey::of(&fingerprint), digest, credential, limits, verified_account: None, claimed_account }
+    AnyAdapter::of(key.broker).open(key, fingerprint, digest, token)
 }
 
 struct PendingGuard<'a, L: LeaseTable> {
@@ -398,7 +387,7 @@ impl<L: LeaseTable> Drop for PendingGuard<'_, L> {
 }
 
 async fn issue_unless_blocked<L: LeaseTable, B: BrokerPort>(cell: &Mutex<Cell<L>>, broker: &B, key: &BrokerKey, lease: LeaseKey, now_ms: i64) -> Result<crate::broker::IssuedToken, BrokerFailure> {
-    let guards_upstream = key.broker == Broker::Kiwoom;
+    let guards_upstream = AnyAdapter::of(key.broker).guards_upstream();
     if guards_upstream && cell.lock().expect("셀 잠금").issue_blocked_until(lease, now_ms).is_some() {
         return Err(BrokerFailure::UpstreamDown);
     }

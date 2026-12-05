@@ -4,30 +4,10 @@ use contract::gateway::{BrokerAccountNo, BrokerAccountRef, LeaseUntil};
 use contract::secret::SecretText;
 use contract::ticket::AccountId;
 
+use crate::adapter::{CallSession, Session};
 use crate::lease::LeaseKey;
 use crate::limit::RateWindows;
 use crate::proof::KeyDigest;
-
-#[derive(Debug)]
-pub(crate) enum Credential {
-    Kiwoom { access_token: SecretText, expires_at: i64 },
-    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText, approval_key: Option<SecretText>, expires_at: i64, hts_id: Option<String> },
-}
-
-
-impl Credential {
-    fn access_token(&self) -> &SecretText {
-        match self {
-            Credential::Kiwoom { access_token, .. } | Credential::Kis { access_token, .. } => access_token,
-        }
-    }
-
-    fn expires_at(&self) -> i64 {
-        match self {
-            Credential::Kiwoom { expires_at, .. } | Credential::Kis { expires_at, .. } => *expires_at,
-        }
-    }
-}
 
 #[derive(Debug)]
 pub(crate) struct KeySlot {
@@ -36,21 +16,14 @@ pub(crate) struct KeySlot {
     pub fingerprint: BrokerKeyFingerprint,
     pub lease: LeaseKey,
     pub digest: KeyDigest,
-    pub credential: Credential,
+    pub session: Session,
     pub limits: RateWindows,
     pub verified_account: Option<BrokerAccountNo>,
     pub claimed_account: Option<BrokerAccountNo>,
 }
 
 fn route_of(slot: &KeySlot) -> Route {
-    Route {
-        fingerprint: slot.fingerprint,
-        credential: match &slot.credential {
-            Credential::Kiwoom { access_token, .. } => CallCredential::Kiwoom { access_token: access_token.clone() },
-            Credential::Kis { app_key, app_secret, access_token, hts_id, .. } => CallCredential::Kis { app_key: app_key.clone(), app_secret: app_secret.clone(), access_token: access_token.clone(), hts_id: hts_id.clone() },
-        },
-        verified: slot.verified_account.clone(),
-    }
+    Route { fingerprint: slot.fingerprint, session: slot.session.for_call(), verified: slot.verified_account.clone() }
 }
 
 pub(crate) fn same_account(a: &BrokerAccountNo, b: &BrokerAccountNo) -> bool {
@@ -58,15 +31,9 @@ pub(crate) fn same_account(a: &BrokerAccountNo, b: &BrokerAccountNo) -> bool {
 }
 
 #[derive(Clone)]
-pub(crate) enum CallCredential {
-    Kiwoom { access_token: SecretText },
-    Kis { app_key: SecretText, app_secret: SecretText, access_token: SecretText, hts_id: Option<String> },
-}
-
-#[derive(Clone)]
 pub(crate) struct Route {
     pub fingerprint: BrokerKeyFingerprint,
-    pub credential: CallCredential,
+    pub session: CallSession,
     pub verified: Option<BrokerAccountNo>,
 }
 
@@ -121,21 +88,21 @@ impl Actor {
     }
 
     pub fn holds_app_secret(&self, fingerprint: &BrokerKeyFingerprint) -> Option<bool> {
-        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| matches!(slot.credential, Credential::Kis { .. }))
+        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| slot.broker.profile().secret_retention == contract::broker_profile::SecretRetention::PerCall)
     }
 
     pub fn access_token(&self, fingerprint: &BrokerKeyFingerprint) -> Option<&SecretText> {
-        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| slot.credential.access_token())
+        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| slot.session.access_token())
     }
 
     pub fn token_expires_at(&self, fingerprint: &BrokerKeyFingerprint) -> Option<i64> {
-        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| slot.credential.expires_at())
+        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).map(|slot| slot.session.expires_at())
     }
 
     pub fn kis_credentials(&self, fingerprint: &BrokerKeyFingerprint) -> Option<(&SecretText, &SecretText, Option<&SecretText>)> {
-        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).and_then(|slot| match &slot.credential {
-            Credential::Kis { app_key, app_secret, approval_key, .. } => Some((app_key, app_secret, approval_key.as_ref())),
-            Credential::Kiwoom { .. } => None,
+        self.keys.iter().find(|slot| slot.fingerprint == *fingerprint).and_then(|slot| match &slot.session {
+            Session::Kis { app_key, app_secret, approval_key, .. } => Some((app_key, app_secret, approval_key.as_ref())),
+            Session::Kiwoom { .. } => None,
         })
     }
 
