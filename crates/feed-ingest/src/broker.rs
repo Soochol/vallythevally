@@ -48,22 +48,24 @@ pub fn serves(broker: Broker, key: &DemandKey) -> bool {
     }
 }
 
+pub fn feed_of(key: &DemandKey) -> Option<(Symbol, StreamKind)> {
+    let symbol = Symbol::parse(key.symbol.as_str()).ok()?;
+    let kind = match key.channel {
+        FeedChannel::Book => StreamKind::Book(domain_venue(key.venue)),
+        FeedChannel::Trades | FeedChannel::Bars => StreamKind::Trades,
+        FeedChannel::Index => StreamKind::Index,
+        FeedChannel::Program => StreamKind::Program,
+        FeedChannel::Brokers => StreamKind::Brokers,
+        FeedChannel::AfterHours => StreamKind::AfterHours,
+        FeedChannel::Quote | FeedChannel::Vi | FeedChannel::Whales => return None,
+    };
+    kind.serves(symbol).then_some((symbol, kind))
+}
+
 pub fn desired_feeds(desired: &BTreeSet<DemandKey>) -> DesiredFeeds {
     let mut feeds = DesiredFeeds::new();
-    for key in desired {
-        let Ok(symbol) = Symbol::parse(key.symbol.as_str()) else { continue };
-        let kind = match key.channel {
-            FeedChannel::Book => StreamKind::Book(domain_venue(key.venue)),
-            FeedChannel::Trades | FeedChannel::Bars => StreamKind::Trades,
-            FeedChannel::Index => StreamKind::Index,
-            FeedChannel::Program => StreamKind::Program,
-            FeedChannel::Brokers => StreamKind::Brokers,
-            FeedChannel::AfterHours => StreamKind::AfterHours,
-            FeedChannel::Quote | FeedChannel::Vi | FeedChannel::Whales => continue,
-        };
-        if kind.serves(symbol) {
-            feeds.entry(symbol).or_default().insert(kind);
-        }
+    for (symbol, kind) in desired.iter().filter_map(feed_of) {
+        feeds.entry(symbol).or_default().insert(kind);
     }
     feeds
 }

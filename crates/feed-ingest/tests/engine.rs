@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use contract::{Broker, SymbolCode};
 use contract::feed::{FeedChannel, FeedVenue, SourceState, TradePrint, TradeSide, PrintVenue};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
-use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
+use feed_ingest::{BlockReason, HandoverOutcome, IngestCommand, IngestConfig, KeyName, KeyRole, KeySession, KeySpec, SessionEvent, SessionFactory, spawn};
+use server::market_source::health::HealthPhase;
 use tokio::sync::mpsc;
 use tokio::time::{Duration, sleep};
 
@@ -249,4 +250,157 @@ async fn default_config_always_holds_vi_on_one_owner_key() {
     assert_eq!(running.drain(), vec![]);
     running.synthetic.emit(&owner, SessionEvent::Data(data.clone())).await;
     assert_eq!(running.drain(), vec![IngestEvent::Data { data }]);
+}
+
+fn standby(name: &str, capacity: usize) -> KeySpec {
+    KeySpec { name: KeyName(name.into()), broker: Broker::Kis, role: KeyRole::Standby, capacity }
+}
+
+fn failover_keys() -> Vec<KeySpec> {
+    vec![spec("live-1", KeyRole::Live, 100), spec("live-2", KeyRole::Live, 100), spec("spare", KeyRole::Spare, 100), standby("kis-1", 100)]
+}
+
+fn watching_handovers() -> (IngestConfig, mpsc::Receiver<HandoverOutcome>) {
+    let (outcomes, receiver) = mpsc::channel(8);
+    (IngestConfig { handover_outcomes: Some(outcomes), ..empty_config() }, receiver)
+}
+
+fn primary_holds(running: &Running) -> BTreeSet<DemandKey> {
+    ["live-1", "live-2", "spare"].into_iter().flat_map(|name| running.synthetic.current(name)).collect()
+}
+
+fn primary_holder(running: &Running, key: &DemandKey) -> String {
+    ["live-1", "live-2", "spare"].into_iter().find(|name| running.synthetic.current(name).contains(key)).unwrap().to_owned()
+}
+
+impl Running {
+    async fn health(&self, phase: HealthPhase) {
+        self.commands.send(IngestCommand::Health { broker: Broker::Kiwoom, phase }).await.unwrap();
+        settle().await;
+    }
+}
+
+fn interrupted_keys(events: Vec<IngestEvent>) -> BTreeSet<DemandKey> {
+    events
+        .into_iter()
+        .map(|event| match event {
+            IngestEvent::Source { key, state: SourceState::Interrupted } => key,
+            other => panic!("{other:?}"),
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_registers_nothing_until_the_broker_is_declared_down() {
+    let mut running = Running::start(empty_config(), failover_keys()).await;
+    running.demand(1, &[trades("000001"), trades("000002")]).await;
+    running.synthetic.emit("live-1", SessionEvent::Blocked(BlockReason::Disconnected)).await;
+    running.synthetic.emit("live-2", SessionEvent::Blocked(BlockReason::Disconnected)).await;
+    assert!(running.synthetic.current("kis-1").is_empty());
+    running.health(HealthPhase::Suspect).await;
+    assert!(running.synthetic.current("kis-1").is_empty());
+    running.drain();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_moves_demand_to_standby_and_a_failback_connects_before_it_disconnects() {
+    let (config, mut outcomes) = watching_handovers();
+    let mut running = Running::start(config, failover_keys()).await;
+    let wanted = [trades("000001"), trades("000002"), trades("000003")];
+    running.demand(1, &wanted).await;
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(primary_holds(&running), BTreeSet::new());
+    assert_eq!(running.synthetic.current("kis-1"), wanted.iter().cloned().collect());
+    assert_eq!(interrupted_keys(running.drain()), wanted.iter().cloned().collect());
+
+    let data = |code: &str, price: u32| MarketData::Trades { symbol: SymbolCode::parse(code).unwrap(), venue: FeedVenue::Combined, prints: vec![TradePrint { at_ms: 1, price, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Unknown }] };
+    running.synthetic.emit("kis-1", SessionEvent::Data(data("000001", 100))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000001"), state: SourceState::Restored }, IngestEvent::Data { data: data("000001", 100) }]);
+
+    running.health(HealthPhase::Probing).await;
+    assert_eq!(primary_holds(&running), BTreeSet::new(), "안정되기 전에는 옮기지 않는다");
+    running.health(HealthPhase::Recovering).await;
+    assert_eq!(primary_holds(&running), wanted.iter().cloned().collect(), "복귀는 먼저 주 원천에 등록한다");
+    assert_eq!(running.synthetic.current("kis-1").len(), 3, "첫 자료 전에는 대기 키를 내리지 않는다");
+    running.synthetic.emit("kis-1", SessionEvent::Data(data("000002", 200))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000002"), state: SourceState::Restored }, IngestEvent::Data { data: data("000002", 200) }]);
+    assert!(outcomes.try_recv().is_err());
+
+    let first = primary_holder(&running, &trades("000001"));
+    running.synthetic.emit(&first, SessionEvent::Data(data("000001", 101))).await;
+    assert_eq!(running.drain(), vec![IngestEvent::Source { key: trades("000001"), state: SourceState::Restored }, IngestEvent::Data { data: data("000001", 101) }]);
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([trades("000002"), trades("000003")]));
+    running.synthetic.emit("kis-1", SessionEvent::Data(data("000001", 999))).await;
+    assert_eq!(running.drain(), vec![], "넘어간 키의 대기 키 자료는 버린다");
+
+    for code in ["000002", "000003"] {
+        let holder = primary_holder(&running, &trades(code));
+        running.synthetic.emit(&holder, SessionEvent::Data(data(code, 300))).await;
+    }
+    assert_eq!(running.drain().len(), 4);
+    assert!(running.synthetic.current("kis-1").is_empty());
+    assert_eq!(outcomes.try_recv(), Ok(HandoverOutcome::Completed(Broker::Kiwoom)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_handover_with_no_first_data_in_ten_seconds_stays_on_standby_and_reports_it() {
+    let (config, mut outcomes) = watching_handovers();
+    let mut running = Running::start(config, failover_keys()).await;
+    running.demand(1, &[trades("000001"), trades("000002")]).await;
+    running.health(HealthPhase::Outage).await;
+    running.drain();
+    running.health(HealthPhase::Recovering).await;
+    sleep(Duration::from_millis(9_900)).await;
+    assert!(outcomes.try_recv().is_err());
+    assert_eq!(primary_holds(&running).len(), 2);
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(outcomes.try_recv(), Ok(HandoverOutcome::TimedOut(Broker::Kiwoom)));
+    assert_eq!(primary_holds(&running), BTreeSet::new(), "시간이 지나면 주 원천 등록을 거둔다");
+    assert_eq!(running.synthetic.current("kis-1").len(), 2);
+    running.synthetic.emit("live-1", SessionEvent::Data(print(1))).await;
+    assert_eq!(running.drain(), vec![], "늦게 온 주 원천 자료는 버린다");
+
+    running.health(HealthPhase::Outage).await;
+    running.health(HealthPhase::Recovering).await;
+    assert_eq!(primary_holds(&running).len(), 2, "다시 시도한다");
+    running.drain();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_outage_during_the_failback_cancels_it_without_a_report() {
+    let (config, mut outcomes) = watching_handovers();
+    let mut running = Running::start(config, failover_keys()).await;
+    running.demand(1, &[trades("000001")]).await;
+    running.health(HealthPhase::Outage).await;
+    running.health(HealthPhase::Recovering).await;
+    assert_eq!(primary_holds(&running).len(), 1);
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(primary_holds(&running), BTreeSet::new());
+    assert_eq!(running.synthetic.current("kis-1"), BTreeSet::from([trades("000001")]));
+    sleep(Duration::from_secs(30)).await;
+    assert!(outcomes.try_recv().is_err());
+    running.drain();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failback_with_nothing_on_standby_completes_at_once() {
+    let (config, mut outcomes) = watching_handovers();
+    let running = Running::start(config, failover_keys()).await;
+    running.health(HealthPhase::Outage).await;
+    running.health(HealthPhase::Recovering).await;
+    assert_eq!(outcomes.try_recv(), Ok(HandoverOutcome::Completed(Broker::Kiwoom)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn standby_seats_cap_what_a_broker_outage_can_carry_and_the_rest_waits_for_the_failback() {
+    let (config, _outcomes) = watching_handovers();
+    let mut running = Running::start(config, failover_keys()).await;
+    let wanted: Vec<DemandKey> = (1..=50).map(|number| trades(&format!("{number:06}"))).collect();
+    running.demand(1, &wanted).await;
+    running.health(HealthPhase::Outage).await;
+    assert_eq!(running.synthetic.current("kis-1").len(), 40, "한투 자리는 40이다");
+    assert_eq!(interrupted_keys(running.drain()), wanted.iter().cloned().collect());
+    running.health(HealthPhase::Recovering).await;
+    assert_eq!(primary_holds(&running).len(), 50);
+    assert_eq!(running.synthetic.current("kis-1").len(), 40);
 }
