@@ -54,9 +54,11 @@
 @keyframes tr-spin { to { transform:rotate(360deg); } }
 .tr-empty { margin:0; padding:var(--s6) var(--s4); color:var(--text-3); font-size:var(--fs-xs); text-align:center; }
 
-@media (prefers-reduced-motion: no-preference) {
-  .tr-row[data-fresh][data-side=buy] { animation:tr-fresh-buy .9s ease-out; }
-  .tr-row[data-fresh][data-side=sell] { animation:tr-fresh-sell .9s ease-out; }
+.tr-row[data-fresh][data-side=buy] { animation:flash-row-up var(--flash-row) ease-out; }
+.tr-row[data-fresh][data-side=sell] { animation:flash-row-down var(--flash-row) ease-out; }
+.tr-row[data-hl][data-fresh][data-side=buy] { animation-duration:var(--flash-note); }
+.tr-row[data-hl][data-fresh][data-side=sell] { animation-duration:var(--flash-note); }
+.tr-rows[data-busy] { --flash-strength:0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .tr-row[data-fresh] { animation-timing-function:steps(1, end); }
 }
-@keyframes tr-fresh-buy { from { background:color-mix(in srgb, var(--up) 12%, transparent); } to { background:transparent; } }
-@keyframes tr-fresh-sell { from { background:color-mix(in srgb, var(--down) 12%, transparent); } to { background:transparent; } }

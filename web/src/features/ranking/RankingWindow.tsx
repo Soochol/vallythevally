@@ -82,6 +82,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
   }, [queryClient, activeRow]);
   const { page } = feed;
   const mark = page === null ? null : feedMarkOf(source, page.source);
+  const sourceLabel = page === null ? "" : `${page.source === "kiwoom" ? `키움 ${KIWOOM_TR[ranking.kind]}` : brokerShortName(page.source)}${"venue" in ranking ? ` · ${VENUE_LABEL[ranking.venue]}` : ""}`;
   return (
     <div className="rk-window" data-testid="ranking-window" data-ranking={ranking.kind} onFocusCapture={() => touchWindow(id)}>
       <RankingHead
@@ -125,13 +126,13 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       </div>
       {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
-          <span className="rk-source" title={`${page.source === "kiwoom" ? `키움 ${KIWOOM_TR[ranking.kind]}` : brokerShortName(page.source)}${"venue" in ranking ? ` · ${VENUE_LABEL[ranking.venue]}` : ""}`}>
-            {`${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
+          <span className="rk-source" title={sourceLabel}>
+            {page.rows.length === 0 ? sourceLabel : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
           </span>
           {page.hidden > 0 && <span className="rk-hidden" data-testid="ranking-hidden" title={`목록에 없거나 뺀 종목 ${page.hidden}개`}>{`뺀 종목 ${page.hidden}`}</span>}
-          {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못했습니다 · {feed.failure}</span>}
+          {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못함 · {feed.failure}</span>}
           <span className="rk-grow" />
-          {page.end ? (
+          {page.rows.length === 0 ? null : page.end ? (
             <span className="rk-foot-note" data-testid="ranking-end" title={`마지막 순위입니다 · 모두 ${page.rows.length}종목`}>마지막 순위입니다 · 모두 {page.rows.length}종목</span>
           ) : page.limited ? (
             <span className="rk-foot-note" data-testid="ranking-limited" title={`한 창에서는 ${page.rows.length}위까지만 받습니다`}>한 창에서는 {page.rows.length}위까지만 받습니다</span>
