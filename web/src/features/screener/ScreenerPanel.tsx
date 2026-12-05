@@ -1079,7 +1079,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
               수정 이력 불일치 지속 {count(refetch.persistentMismatchCount)}종목 제외 ({formatMismatchSample(refetch.persistentMismatches, refetch.persistentMismatchCount)})
             </p>
             <p className="mt-0.5 leading-[1.45] text-text-2">
-              재조회 뒤에도 키움 확정 일봉이 오늘 기준가와 맞지 않아 판정에서 뺐습니다. 나머지 종목은 정상 판정했습니다.
+              재조회 뒤에도 확정 일봉이 오늘 기준가와 맞지 않아 판정에서 뺐습니다. 나머지 종목은 정상 판정했습니다.
             </p>
           </div>
           <button

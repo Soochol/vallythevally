@@ -135,7 +135,7 @@ export function MarketFeedStatusBar({
       {hasFeedStatusAlert(feed, replay.kind) ? (
         <FeedStatusLine feed={feed} subject={subject} />
       ) : reconnecting ? (
-        <MarketStatusLine testId="feed-down" tone="warn" text="키움 다시 잇는 중" />
+        <MarketStatusLine testId="feed-down" tone="warn" text="시세 다시 잇는 중" />
       ) : replayEnabled ? (
         <ReplayStatusLine view={replay} subject={subject} showVenueBadge={showVenueBadge} />
       ) : liveNotice !== null ? (

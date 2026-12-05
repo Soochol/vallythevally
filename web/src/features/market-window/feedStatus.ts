@@ -17,7 +17,7 @@ export function feedRejectionText(code: SubErrorCode, subject: FeedSubject = "�
     case "realtime_limit":
       return `실시간 자리가 부족해 ${particle.ga} 갱신되지 않습니다`;
     case "kiwoom_unavailable":
-      return `키움에 연결되지 않아 ${particle.ga} 갱신되지 않습니다`;
+      return `시세에 연결되지 않아 ${particle.ga} 갱신되지 않습니다`;
     case "unknown_symbol":
       return "알 수 없는 종목입니다";
     case "bad_request":

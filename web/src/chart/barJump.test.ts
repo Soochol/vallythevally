@@ -225,8 +225,8 @@ describe("결과 알림", () => {
     expect(jumpNotice([{ period: "5m", outcome: "previous" }], "2026-11-09")).toBe("5분 차트는 그 날 분봉이 없어 직전 봉까지 보입니다");
   });
 
-  test("키움이 비운 응답", () => {
-    expect(jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05")).toBe("2026-01-05 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다");
+  test("빈 응답", () => {
+    expect(jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05")).toBe("2026-01-05 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다");
   });
 
   test("받기 실패는 같은 문구를 한 번만 보인다", () => {
@@ -243,7 +243,7 @@ describe("결과 알림", () => {
     expect(periodKeepNotice("moved", "2026-11-09", "5m")).toBeNull();
     expect(periodKeepNotice("cancelled", "2026-11-09", "5m")).toBeNull();
     expect(periodKeepNotice("previous", "2026-11-09", "5m")).toBe("5분 차트는 그 날 분봉이 없어 직전 봉까지 보입니다");
-    expect(periodKeepNotice("empty", "2024-11-29", "5m")).toBe("2024-11-29 분봉을 키움이 주지 않습니다 · 분봉은 대개 최근 1년까지입니다");
+    expect(periodKeepNotice("empty", "2024-11-29", "5m")).toBe("2024-11-29 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다");
     expect(periodKeepNotice("empty", "2024-11-29", "D")).toBe("2024-11-29 일봉을 받을 수 없습니다");
     expect(periodKeepNotice("failed", "2026-11-09", "5m")).toBe("분봉을 받지 못했습니다");
     expect(periodKeepNotice("failed", "2026-11-09", "D")).toBe("일봉을 받지 못했습니다");

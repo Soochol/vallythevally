@@ -280,7 +280,7 @@ test("키움 연결 전 시세 창에는 연결 버튼이 있고 누르면 키�
   await start(page);
   await activateWindow(page, "10호가");
   const gate = page.getByTestId("market-window-gate");
-  await expect(gate.getByText("키움 연결 전입니다")).toBeVisible();
+  await expect(gate.getByText("시세 연결 전입니다")).toBeVisible();
   await gate.getByRole("button", { name: "연결" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
@@ -433,7 +433,7 @@ test("키움 재연결 중에도 체결 창 줄은 지워지지 않고 바닥 �
   scenario.live.emit({ type: "kiwoom_link", status: { ...CONNECTED_KIWOOM, state: "connecting", message: "키움 다시 연결 중" } });
   await expect(page.getByTestId("trade-row")).toHaveCount(2);
   await expect(page.getByTestId("market-window-gate")).toHaveCount(0);
-  await expect(page.getByTestId("trades-status-slot")).toContainText("키움 다시 잇는 중");
+  await expect(page.getByTestId("trades-status-slot")).toContainText("시세 다시 잇는 중");
 
   scenario.live.emit({ type: "kiwoom_link", status: CONNECTED_KIWOOM });
   await expect(page.getByTestId("trades-status-slot").getByTestId("feed-down")).toHaveCount(0);

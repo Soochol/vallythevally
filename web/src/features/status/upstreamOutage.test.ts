@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
+import { feedRejectionText } from "../market-window/feedStatus";
 import { savedBadgeText, savedDetailLines } from "../grid/savedSource";
+import { jumpNotice, periodKeepNotice } from "../../chart/barJump";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import { connectionView } from "./connectionView";
+import { beforeConnect, NOT_CONNECTED_FALLBACK } from "./beforeConnect";
 import { EDGE_LABEL } from "../grid/savedMode";
 import { causeText, failureCause, isUpstreamMaintenance, keptBarsLine, outageBannerDetail, outageBannerText, UPSTREAM_MAINTENANCE, waitPhrase } from "./upstreamOutage";
 
@@ -96,5 +101,44 @@ describe("사용자에게 보이는 장애 문구", () => {
     for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
     for (const error of errors) expect(keptBarsLine(error, NOW)).toContain("실시간이 아닙니다");
     expect(outageBannerText({ since: NOW, saved: true })).toContain("실시간 호가·주문은 잠시 쉽니다");
+  });
+});
+
+describe("연결 상태·끊김 문구", () => {
+  const FORBIDDEN = /키움|한투|점검|장애/;
+  const baseLink: KiwoomLinkStatus = {
+    environment: "real", keySource: "file", appKeyTail: "1234", registeredIp: null, credentialId: null, state: "disconnected", problem: null, message: "",
+    retryAt: null, needsAcknowledgement: false, step: null, tokenExpiresAt: null, realtimeRegistered: null, symbolCount: null, atStart: null,
+  };
+  const open = (realtime: "notConnected" | "reconnecting" | "halted" | "live") => ({ socket: "open", status: { realtime, since: NOW, backfilling: false } }) as never;
+
+  test("연결 전·연결 중·끊김·인증 실패 문장에 증권사 이름과 점검·장애가 나오지 않는다", () => {
+    const links: Partial<KiwoomLinkStatus>[] = [
+      { state: "disconnected" },
+      { state: "disconnected", atStart: "connects" },
+      { state: "connecting" },
+      { state: "connecting", step: "token" },
+      { state: "connecting", step: "issueInterval", retryAt: NOW + 30 },
+      { state: "failed", problem: "authBlocked8050" },
+      { state: "failed", problem: "keyNeedsCheck" },
+      { state: "failed", problem: "tokenFileUnusable" },
+      { state: "failed", problem: "keyFileUnusable" },
+      { state: "failed", problem: "issueIntervalWait" },
+      { state: "failed", problem: "authUncertain" },
+      { state: "failed", problem: "network" },
+      { state: "failed", problem: "pathStopped" },
+    ];
+    const texts: string[] = [];
+    for (const patch of links) {
+      const link = { ...baseLink, ...patch };
+      for (const broker of ["kiwoom", "kis"] as const) texts.push(connectionView(open("live"), NOW, link, broker).text);
+      const guide = beforeConnect(link, "kis");
+      if (guide) texts.push(guide.title, guide.note ?? "");
+    }
+    for (const broker of ["kiwoom", "kis"] as const) {
+      for (const realtime of ["notConnected", "reconnecting", "halted"] as const) texts.push(connectionView(open(realtime), NOW, null, broker).text);
+    }
+    texts.push(NOT_CONNECTED_FALLBACK.title, feedRejectionText("kiwoom_unavailable"), jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05") ?? "", periodKeepNotice("empty", "2024-11-29", "5m") ?? "");
+    for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
   });
 });

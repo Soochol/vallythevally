@@ -28,7 +28,7 @@ function usePastReplayActive(code: SymbolCode | null, id: WindowId): boolean {
 export function FeedConnectGate({ message, testId }: { message?: string | null; testId?: string }) {
   return (
     <div className="mw-gate" data-testid={testId} title={message ?? undefined}>
-      <EmptyState title="키움 연결 전입니다" action="연결" onAction={() => openSystemSettings("kiwoom")}>
+      <EmptyState title="시세 연결 전입니다" action="연결" onAction={() => openSystemSettings("kiwoom")}>
         {message && <p>{message}</p>}
       </EmptyState>
     </div>

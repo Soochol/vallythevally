@@ -13,9 +13,9 @@ describe("차트 칸 연결 안내", () => {
     expect(beforeConnect(link({ atStart: "keptDisconnected" }))).toMatchObject({ action: { kind: "connect" }, note: "연결하면 다음부터 서버를 켤 때 자동으로 연결합니다" });
   });
   it("연결 중은 단계 이름을, 대기 단계는 아무것도 보내지 않는다는 안내와 시각을 준다", () => {
-    expect(beforeConnect(link({ state: "connecting", step: "token" }))).toMatchObject({ title: "키움에 연결하는 중입니다", detail: "단계 · 토큰", action: null });
+    expect(beforeConnect(link({ state: "connecting", step: "token" }))).toMatchObject({ title: "시세에 연결하는 중입니다", detail: "단계 · 토큰", action: null });
     expect(beforeConnect(link({ state: "connecting", step: "issueInterval", retryAt: 900 }))).toMatchObject({
-      waitingUntil: { retryAt: 900 }, note: "기다리는 동안 키움에 아무것도 보내지 않습니다", action: null, canOpenSettings: false,
+      waitingUntil: { retryAt: 900 }, note: "기다리는 동안 아무것도 보내지 않습니다", action: null, canOpenSettings: false,
     });
   });
   it("네트워크 실패는 다시 시도 단추, 8050과 그 밖의 실패는 시스템 설정으로 이끈다", () => {
@@ -29,10 +29,10 @@ describe("차트 칸 연결 안내", () => {
     expect(notice).toMatchObject({ settingsLabel: "키 등록 시작", canOpenSettings: true });
   });
   it("실패 제목은 원인별로 나뉘고 다음 행동을 말한다", () => {
-    expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))).toMatchObject({ title: "키움이 이 PC의 IP를 거절했습니다(8050)", settingsLabel: "시스템 설정 열기" });
-    expect(beforeConnect(link({ state: "failed", problem: "network" }))!.title).toBe("키움에 닿지 못했습니다");
+    expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))).toMatchObject({ title: "이 PC의 IP가 거절되었습니다(8050)", settingsLabel: "시스템 설정 열기" });
+    expect(beforeConnect(link({ state: "failed", problem: "network" }))!.title).toBe("시세 연결에 닿지 못했습니다");
     expect(beforeConnect(link({ state: "failed", problem: "pathStopped" }))!.title).toBe("실시간 연결이 멈췄습니다");
     expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))!.next).not.toBeNull();
-    expect(beforeConnect(link({ state: "failed", problem: null }))).toMatchObject({ title: "키움에 연결하지 못했습니다", next: null });
+    expect(beforeConnect(link({ state: "failed", problem: null }))).toMatchObject({ title: "시세에 연결하지 못했습니다", next: null });
   });
 });

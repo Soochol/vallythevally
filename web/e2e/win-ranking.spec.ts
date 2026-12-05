@@ -393,7 +393,7 @@ test("키움 연결 전이면 요청 없이 연결 전 상태를 보이고 연�
   openLayout(scenario);
   scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "키움에 연결하지 않았습니다" };
   await open(page);
-  await expect(page.getByTestId("ranking-window").getByText("키움 연결 전입니다")).toBeVisible();
+  await expect(page.getByTestId("ranking-window").getByText("시세 연결 전입니다")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
   expect(rankingCalls(scenario)).toHaveLength(0);
   scenario.live.link(CONNECTED_KIWOOM);

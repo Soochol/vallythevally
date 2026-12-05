@@ -48,7 +48,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("키움 미연결 시 스캐너·멀티호가·테마·장전 창은 공통 연결 안내를 보이고 테마 API를 호출하지 않는다", async () => {
+test("미연결 시 스캐너·멀티호가·테마·장전 창은 공통 연결 안내를 보이고 테마 API를 호출하지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname.endsWith("/premarket/days")) return { body: { symbol: "005930", days: [] } };
     return { body: {} };
@@ -63,7 +63,7 @@ test("키움 미연결 시 스캐너·멀티호가·테마·장전 창은 공통
     </>,
   );
 
-  await waitFor(() => expect(screen.getAllByText("키움 연결 전입니다")).toHaveLength(4));
+  await waitFor(() => expect(screen.getAllByText("시세 연결 전입니다")).toHaveLength(4));
   expect(screen.getAllByRole("button", { name: "연결" })).toHaveLength(4);
   expect(api.calls.filter((call) => call.pathname.startsWith("/api/kiwoom/themes"))).toEqual([]);
   client.clear();

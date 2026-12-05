@@ -287,7 +287,7 @@ test("파생 경로가 503으로 실패해도 기존 시장 종합 칸들은 그
 test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되면 칸을 받는다", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "키움에 연결하지 않았습니다" };
   await page.goto("/market");
-  await expect(main(page).getByText("키움 연결 전입니다")).toBeVisible();
+  await expect(main(page).getByText("시세 연결 전입니다")).toBeVisible();
   await expect(card(page, "지수·폭")).toHaveCount(0);
   expect(anyMarketOverviewCall(scenario)).toBe(false);
   scenario.live.link(CONNECTED_KIWOOM);
