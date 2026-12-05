@@ -1,3 +1,4 @@
+import { applyFeedOriginEvent, forgetFeedOrigin } from "../stores/feedOrigin";
 import { nextFeedCache } from "./hub";
 import { type HubEvent, type HubFrame, type StreamId, type StreamRef, TAB_HEARTBEAT_MS, type TabMessage, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 
@@ -64,6 +65,7 @@ export class HubFeed {
     return () => {
       if (!want.handlers.delete(handler) || want.handlers.size > 0) return;
       this.wants.delete(id);
+      forgetFeedOrigin(ref);
       this.postState();
     };
   }
@@ -87,6 +89,7 @@ export class HubFeed {
       want.rejected = null;
       want.link = null;
       want.snapshot = null;
+      forgetFeedOrigin(want.ref);
     }
   }
 
@@ -103,6 +106,7 @@ export class HubFeed {
         const want = this.wants.get(streamId(message.event.stream));
         if (!want) return;
         const { event } = message;
+        applyFeedOriginEvent(event);
         if (event.type === "subscribed") {
           want.subscribed = true;
           want.rejected = null;

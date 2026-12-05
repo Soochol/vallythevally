@@ -9,7 +9,7 @@ import type { ViFrame } from "../api/generated/contract/ViFrame";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { kstDay } from "../lib/kst";
 import { decodeFeedFrame, MAX_MINUTE_BARS } from "./frame";
-import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
+import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type FeedOrigin, type HubEvent, type HubFrame, type HubFrameKind, RECENT_PRINTS, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamId, type StreamRef, TAB_SILENCE_MS, type TabMessage, TICKET_WAIT_MS, type TicketReply, type WorkerMessage, streamId } from "./protocol";
 import { mergeWhaleFrame } from "./whale";
 
 export interface TabPort {
@@ -56,6 +56,7 @@ interface Upstream {
   cursor: Cursor | null;
   cache: FeedBody | null;
   symbolId: number | null;
+  origin: FeedOrigin;
 }
 
 type Link =
@@ -63,6 +64,17 @@ type Link =
   | { readonly kind: "waiting_ticket"; readonly from: TabPort; readonly cancel: () => void }
   | { readonly kind: "backoff"; readonly cancel: () => void; readonly reason?: FeedCloseReason }
   | { readonly kind: "socket"; readonly socket: HubSocket; open: boolean };
+
+function originOfSourceState(state: string): FeedOrigin | null {
+  switch (state) {
+    case "restored":
+      return "primary";
+    case "secondary":
+      return "secondary";
+    default:
+      return null;
+  }
+}
 
 const wireKey = (channel: string, venue: string, symbolId: number) => `${channel}|${venue}|#${symbolId}`;
 
@@ -211,7 +223,7 @@ export class FeedHub {
   }
 
   private watch(port: TabPort, tab: Tab, id: StreamId, ref: StreamRef): void {
-    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, rejected: null, cursor: null, cache: null, symbolId: null };
+    const stream = this.streams.get(id) ?? { ref, watchers: 0, sent: false, epoch: null, rejected: null, cursor: null, cache: null, symbolId: null, origin: "primary" as const };
     this.streams.set(id, stream);
     stream.watchers++;
     if (this.link.kind === "backoff" && this.link.reason === "connection_limit") {
@@ -229,6 +241,7 @@ export class FeedHub {
       tab.limitNotified.delete(id);
       port.post({ type: "event", event: { type: "subscribed", stream: ref } });
       this.deliverCached(port, tab, id, stream);
+      if (stream.origin === "secondary") port.post({ type: "event", event: { type: "link", stream: ref, live: true, origin: stream.origin, atMs: this.deps.now() } });
       return;
     }
     if (stream.rejected !== null) {
@@ -260,6 +273,7 @@ export class FeedHub {
     stream.epoch = null;
     stream.rejected = null;
     stream.symbolId = null;
+    stream.origin = "primary";
     if (stream.cursor === null) this.streams.delete(id);
   }
 
@@ -382,6 +396,7 @@ export class FeedHub {
       stream.epoch = null;
       stream.rejected = null;
       stream.symbolId = null;
+      stream.origin = "primary";
       if (stream.watchers === 0) this.streams.delete(id);
     }
     for (const [port, tab] of this.tabs) {
@@ -427,6 +442,7 @@ export class FeedHub {
         stream.epoch = message.epoch;
         stream.rejected = null;
         stream.symbolId = message.symbolId;
+        stream.origin = "primary";
         this.bySymbolId.set(wireKey(message.channel, message.venue, message.symbolId), id);
         for (const [port, tab] of this.tabs) {
           if (!tab.visible || !tab.wants.has(id)) continue;
@@ -445,6 +461,7 @@ export class FeedHub {
         stream.epoch = null;
         stream.rejected = message.reason;
         stream.symbolId = null;
+        stream.origin = "primary";
         stream.cursor = null;
         stream.cache = null;
         for (const [port, tab] of this.tabs) {
@@ -458,7 +475,15 @@ export class FeedHub {
       case "source": {
         const id = this.bySymbolId.get(wireKey(message.channel, message.venue, message.symbolId));
         const stream = id === undefined ? undefined : this.streams.get(id);
-        if (stream?.sent) this.emit(stream.ref, { type: "link", stream: stream.ref, live: message.state === "restored", atMs: this.deps.now() });
+        if (!stream?.sent) return;
+        const origin = originOfSourceState(message.state);
+        if (origin === null) {
+          stream.origin = "primary";
+          this.emit(stream.ref, { type: "link", stream: stream.ref, live: false, atMs: this.deps.now() });
+          return;
+        }
+        stream.origin = origin;
+        this.emit(stream.ref, { type: "link", stream: stream.ref, live: true, origin, atMs: this.deps.now() });
         return;
       }
       case "closing":

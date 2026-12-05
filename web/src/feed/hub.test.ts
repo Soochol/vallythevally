@@ -4,6 +4,8 @@ import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import type { FeedServerMessage } from "../api/generated/contract/FeedServerMessage";
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
+import { feedOriginOf, useFeedOriginStore } from "../stores/feedOrigin";
+import { createConnectedFeedHarness } from "./feedTestHarness";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
 import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
@@ -70,7 +72,10 @@ function openWith(tab: Tab) {
   socket().on.open();
 }
 
+const sourceState = (state: string, ref: StreamRef = TRADES) => socket().on.text(JSON.stringify({ type: "source", symbolId: 3, channel: ref.channel, venue: ref.venue, state }));
+
 beforeEach(() => {
+  useFeedOriginStore.setState({ secondary: new Set() });
   now = 1_000_000;
   timers = [];
   sockets = [];
@@ -413,7 +418,7 @@ describe("끊김과 이어 받기", () => {
     expect(a.events().slice(1)).toEqual([
       { type: "rejected", stream: BOOK, reason: "subscription_limit" },
       { type: "link", stream: TRADES, live: false, atMs: now },
-      { type: "link", stream: TRADES, live: true, atMs: now },
+      { type: "link", stream: TRADES, live: true, origin: "primary", atMs: now },
     ]);
     state(a, true, [TRADES]);
     expect(socket().sent.filter((m) => m.type === "unsubscribe")).toEqual([]);
@@ -735,5 +740,121 @@ describe("끊김과 이어 받기", () => {
         body: { channel: "whales", data: { reset: true, watchedCount: 2_700, events: [], summaries: [] } },
       },
     });
+  });
+});
+
+describe("보조 원천", () => {
+  const subscribedTab = () => {
+    const a = new Tab();
+    state(a, true, [TRADES]);
+    openWith(a);
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    return a;
+  };
+
+  test("secondary를 받으면 live이고 원천 등급이 secondary다", () => {
+    const a = subscribedTab();
+    sourceState("secondary");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: true, origin: "secondary", atMs: now });
+  });
+
+  test("모르는 상태 값은 끊김으로 본다", () => {
+    const a = subscribedTab();
+    sourceState("secondary");
+    sourceState("tertiary");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: now });
+  });
+
+  test("restored는 주 원천으로 돌아온 live다", () => {
+    const a = subscribedTab();
+    sourceState("secondary");
+    sourceState("restored");
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: true, origin: "primary", atMs: now });
+  });
+
+  test("보조 원천 중에 합류하거나 다시 보이는 탭도 secondary를 받는다", () => {
+    const a = subscribedTab();
+    sourceState("secondary");
+    const late = new Tab();
+    state(late, true, [TRADES]);
+    expect(late.events()).toEqual([
+      { type: "subscribed", stream: TRADES },
+      { type: "link", stream: TRADES, live: true, origin: "secondary", atMs: now },
+    ]);
+    state(a, false, [TRADES]);
+    state(a, true, [TRADES]);
+    expect(a.events().at(-1)).toEqual({ type: "link", stream: TRADES, live: true, origin: "secondary", atMs: now });
+  });
+
+  test("끊김 뒤 합류하는 탭에는 secondary를 알리지 않는다", () => {
+    subscribedTab();
+    sourceState("secondary");
+    sourceState("interrupted");
+    const late = new Tab();
+    state(late, true, [TRADES]);
+    expect(late.events()).toEqual([{ type: "subscribed", stream: TRADES }]);
+  });
+
+  test("소켓이 끊기고 다시 구독하면 주 원천으로 시작한다", () => {
+    subscribedTab();
+    sourceState("secondary");
+    socket().on.close(1006);
+    advance(RECONNECT_DELAYS_MS[0]);
+    openWith(new Tab());
+    socket().reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 12 });
+    const late = new Tab();
+    state(late, true, [TRADES]);
+    expect(late.events().filter((e) => e.type === "link")).toEqual([]);
+  });
+});
+
+describe("탭의 원천 스토어", () => {
+  const OUTSIDE: StreamRef = { channel: "book", venue: "krx", symbol: "000660" };
+
+  async function connected() {
+    const h = createConnectedFeedHarness();
+    const stop = h.feed.subscribe(TRADES, () => {});
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    return { h, stop };
+  }
+
+  const send = (h: Awaited<ReturnType<typeof connected>>["h"], state: string) => h.reply({ type: "source", symbolId: 3, channel: "trades", venue: "combined", state } as unknown as FeedServerMessage);
+
+  test("스트림마다 원천 등급을 둔다", async () => {
+    const { h } = await connected();
+    expect(feedOriginOf(TRADES)).toBe("primary");
+    send(h, "secondary");
+    expect(feedOriginOf(TRADES)).toBe("secondary");
+    expect(feedOriginOf(OUTSIDE)).toBe("primary");
+    send(h, "restored");
+    expect(feedOriginOf(TRADES)).toBe("primary");
+  });
+
+  test("끊김은 secondary를 지운다", async () => {
+    const { h } = await connected();
+    send(h, "secondary");
+    send(h, "interrupted");
+    expect(feedOriginOf(TRADES)).toBe("primary");
+  });
+
+  test("구독을 끝내면 원천 등급을 잊는다", async () => {
+    const { h, stop } = await connected();
+    send(h, "secondary");
+    stop();
+    expect(useFeedOriginStore.getState().secondary.size).toBe(0);
+  });
+
+  test("숨기면 원천 등급을 비우고 다시 보일 때 서버가 알린 등급을 따른다", async () => {
+    const { h } = await connected();
+    send(h, "secondary");
+    h.hide();
+    expect(feedOriginOf(TRADES)).toBe("primary");
+    h.show();
+    h.reply({ type: "subscribed", ...TRADES, symbolId: 3, epoch: 11 });
+    expect(feedOriginOf(TRADES)).toBe("primary");
+    send(h, "secondary");
+    expect(feedOriginOf(TRADES)).toBe("secondary");
   });
 });
