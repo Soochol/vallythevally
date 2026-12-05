@@ -18,6 +18,23 @@ pub enum Health {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoolingCause {
+    RateLimited,
+    UpstreamDown,
+    Failing,
+}
+
+impl CoolingCause {
+    fn of_category(category: Category) -> CoolingCause {
+        match category {
+            Category::RateLimit => CoolingCause::RateLimited,
+            Category::UpstreamDown => CoolingCause::UpstreamDown,
+            _ => CoolingCause::Failing,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Admission {
     Room,
     Full,
@@ -31,8 +48,9 @@ pub(crate) enum Outcome {
     Answered,
     RequestFault,
     Transient,
+    UpstreamDown,
     RateLimited,
-    Gated { until: KstTime },
+    Gated { until: KstTime, cause: CoolingCause },
     PathStopped,
     TokenLost,
     Halted,
@@ -44,7 +62,13 @@ impl Outcome {
         match error {
             KiwoomError::NotConnected | KiwoomError::TokenFile(_) => Outcome::TokenLost,
             KiwoomError::Gated { cause: GateCause::Failure(failure), .. } if failure.policy().stop.closes_path_gate() => Outcome::PathStopped,
-            KiwoomError::Gated { until, .. } => Outcome::Gated { until: *until },
+            KiwoomError::Gated { until, cause } => Outcome::Gated {
+                until: *until,
+                cause: match cause {
+                    GateCause::Failure(failure) => CoolingCause::of_category(failure.category()),
+                    GateCause::IssueInterval => CoolingCause::Failing,
+                },
+            },
             KiwoomError::Stopped(failure) => match failure.category() {
                 Category::AuthBlocked => Outcome::Halted,
                 Category::TokenInvalid => Outcome::TokenLost,
@@ -52,7 +76,8 @@ impl Outcome {
             },
             KiwoomError::Failed(failure) => match failure.category() {
                 Category::RateLimit => Outcome::RateLimited,
-                Category::Transient | Category::UpstreamDown | Category::AuthIndeterminate => Outcome::Transient,
+                Category::UpstreamDown => Outcome::UpstreamDown,
+                Category::Transient | Category::AuthIndeterminate => Outcome::Transient,
                 Category::TokenInvalid => Outcome::TokenLost,
                 Category::AuthBlocked => Outcome::Halted,
                 _ => Outcome::RequestFault,
@@ -68,13 +93,23 @@ impl Outcome {
 #[derive(Debug)]
 pub(crate) struct Breaker {
     health: Health,
+    cooling_cause: CoolingCause,
     transient_streak: u32,
     rate_limited: VecDeque<KstTime>,
 }
 
 impl Breaker {
     pub(crate) fn new() -> Breaker {
-        Breaker { health: Health::NoToken, transient_streak: 0, rate_limited: VecDeque::new() }
+        Breaker { health: Health::NoToken, cooling_cause: CoolingCause::Failing, transient_streak: 0, rate_limited: VecDeque::new() }
+    }
+
+    pub(crate) fn cooling_cause_at(&self, now: KstTime) -> Option<CoolingCause> {
+        matches!(self.health_at(now), Health::Cooling { .. }).then_some(self.cooling_cause)
+    }
+
+    fn cool(&mut self, until: KstTime, cause: CoolingCause) {
+        self.health = Health::Cooling { until };
+        self.cooling_cause = cause;
     }
 
     pub(crate) fn health_at(&self, now: KstTime) -> Health {
@@ -111,7 +146,7 @@ impl Breaker {
             (Health::NoToken, outcome) if outcome != Outcome::Halted => return,
             _ => {}
         }
-        let cool = |from: KstTime| Health::Cooling { until: from.plus_secs(COOL_DOWN_SECS) };
+        let cooled_until = now.plus_secs(COOL_DOWN_SECS);
         match outcome {
             Outcome::Answered | Outcome::RequestFault => {
                 self.transient_streak = 0;
@@ -120,11 +155,12 @@ impl Breaker {
                 }
             }
             Outcome::PathStopped => {}
-            Outcome::Transient => {
+            Outcome::Transient | Outcome::UpstreamDown => {
                 self.transient_streak += 1;
                 if self.health == Health::Probing || self.transient_streak >= TRANSIENT_STREAK_LIMIT {
                     self.transient_streak = 0;
-                    self.health = cool(now);
+                    let cause = if outcome == Outcome::UpstreamDown { CoolingCause::UpstreamDown } else { CoolingCause::Failing };
+                    self.cool(cooled_until, cause);
                 }
             }
             Outcome::RateLimited => {
@@ -134,10 +170,10 @@ impl Breaker {
                 }
                 if self.health == Health::Probing || self.rate_limited.len() > RATE_LIMITED_PER_MINUTE_LIMIT {
                     self.rate_limited.clear();
-                    self.health = cool(now);
+                    self.cool(cooled_until, CoolingCause::RateLimited);
                 }
             }
-            Outcome::Gated { until } => self.health = Health::Cooling { until: until.max(now.plus_secs(1)) },
+            Outcome::Gated { until, cause } => self.cool(until.max(now.plus_secs(1)), cause),
             Outcome::TokenLost => self.health = Health::NoToken,
             Outcome::Halted => self.health = Health::Halted,
         }
@@ -195,7 +231,7 @@ mod tests {
     #[test]
     fn a_failed_probe_cools_the_lane_again() {
         let mut breaker = open();
-        breaker.record(Outcome::Gated { until: at(30) }, at(0));
+        breaker.record(Outcome::Gated { until: at(30), cause: CoolingCause::UpstreamDown }, at(0));
         assert!(admits(&breaker, at(30), 0));
         breaker.record(Outcome::Transient, at(31));
         assert_eq!(breaker.health_at(at(31)), Health::Cooling { until: at(31 + COOL_DOWN_SECS) });
@@ -214,6 +250,32 @@ mod tests {
             breaker.record(Outcome::RateLimited, at(second));
         }
         assert!(matches!(breaker.health_at(at(79)), Health::Cooling { .. }));
+        assert_eq!(breaker.cooling_cause_at(at(79)), Some(CoolingCause::RateLimited));
+    }
+
+    #[test]
+    fn a_cooling_lane_tells_whether_it_rests_for_the_rate_limit_or_a_silent_upstream() {
+        let mut breaker = open();
+        assert_eq!(breaker.cooling_cause_at(at(0)), None);
+        for second in 0..3 {
+            breaker.record(Outcome::UpstreamDown, at(second));
+        }
+        assert_eq!(breaker.cooling_cause_at(at(2)), Some(CoolingCause::UpstreamDown));
+        assert_eq!(breaker.cooling_cause_at(at(2 + COOL_DOWN_SECS)), None, "쉬는 시각이 지나면 원인도 내린다");
+        breaker.record(Outcome::Transient, at(2 + COOL_DOWN_SECS));
+        assert_eq!(breaker.cooling_cause_at(at(3 + COOL_DOWN_SECS)), Some(CoolingCause::Failing));
+        breaker.record(Outcome::Gated { until: at(500), cause: CoolingCause::RateLimited }, at(400));
+        assert_eq!(breaker.cooling_cause_at(at(401)), Some(CoolingCause::RateLimited));
+    }
+
+    #[test]
+    fn a_gate_tells_its_cause_and_a_maintenance_page_is_an_upstream_failure_not_a_plain_transient_one() {
+        let page = server::kiwoom::error::judge(server::kiwoom::api::ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        assert_eq!(Outcome::of(Err(&KiwoomError::Failed(page.clone()))), Outcome::UpstreamDown);
+        let gated = KiwoomError::Gated { until: at(30), cause: GateCause::Failure(page) };
+        assert_eq!(Outcome::of(Err(&gated)), Outcome::Gated { until: at(30), cause: CoolingCause::UpstreamDown });
+        let interval = KiwoomError::Gated { until: at(30), cause: GateCause::IssueInterval };
+        assert_eq!(Outcome::of(Err(&interval)), Outcome::Gated { until: at(30), cause: CoolingCause::Failing });
     }
 
     #[test]
@@ -230,7 +292,7 @@ mod tests {
     fn a_late_answer_from_a_request_sent_before_the_token_vanished_keeps_the_lane_closed() {
         let mut breaker = open();
         breaker.token_present(false);
-        for outcome in [Outcome::Answered, Outcome::Gated { until: at(5) }, Outcome::Transient, Outcome::Transient, Outcome::Transient] {
+        for outcome in [Outcome::Answered, Outcome::Gated { until: at(5), cause: CoolingCause::Failing }, Outcome::Transient, Outcome::Transient, Outcome::Transient] {
             breaker.record(outcome, at(1));
         }
         assert_eq!(breaker.health_at(at(1)), Health::NoToken);

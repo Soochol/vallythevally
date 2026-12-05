@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use collector::kst::KstTime;
 use collector::universe::{
-    Entry, Morning, ReplaceReason, StockKind, StoreError, UniverseError, UniverseFile, Written, collect_after_close, collect_morning, listing_path, read_listing_upto, read_universe,
+    Entry, Morning, ReplaceReason, StockKind, StoreError, UniverseError, UniverseFile, Written, carry_previous_morning, collect_after_close, collect_morning, listing_path, read_listing_upto, read_universe,
 };
 use domain::KstDate;
 use futures::future::BoxFuture;
@@ -22,6 +22,7 @@ type Pages = Vec<Vec<Value>>;
 enum Kiwoom {
     Listing { kospi: Pages, kosdaq: Pages },
     Failing,
+    Maintenance,
     NeverEnding,
 }
 
@@ -45,6 +46,7 @@ impl FakeKiwoom {
     fn listing_page(&self, market: &str, page_number: usize) -> Result<HttpResponse, TransportError> {
         let pages = match (&self.0, market) {
             (Kiwoom::Failing, _) => return Err(TransportError::refused()),
+            (Kiwoom::Maintenance, _) => return Ok(HttpResponse { status: 200, next_key: None, body: "<html><body>서비스 점검 중</body></html>".to_owned() }),
             (Kiwoom::NeverEnding, _) => return ok(json!({"list": [], "return_code": 0, "return_msg": "정상"}), Some(&(page_number + 1).to_string())),
             (Kiwoom::Listing { kospi, .. }, "0") => kospi,
             (Kiwoom::Listing { kosdaq, .. }, "10") => kosdaq,
@@ -234,6 +236,61 @@ async fn a_failed_fetch_is_replaced_by_the_latest_list_and_a_first_day_failure_i
     assert_eq!((replaced.reason, replaced.source_date), (ReplaceReason::FetchFailed, 20261116));
     assert_eq!(file.stocks, yesterday.stocks);
     assert!(universe_files(data.path()).contains(&"20261118.rejected.json".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_answer_is_replaced_by_the_latest_list_with_its_own_reason() {
+    let data = tempfile::tempdir().unwrap();
+    let yesterday = morning(data.path(), 20261117, listing(fillers(100))).await.unwrap();
+
+    let file = morning(data.path(), 20261118, Kiwoom::Maintenance).await.unwrap();
+
+    let replaced = file.replaced.as_ref().unwrap();
+    assert_eq!((replaced.reason, replaced.source_date), (ReplaceReason::UpstreamDown, 20261117));
+    assert!(!replaced.detail.contains("점검") && !replaced.detail.contains("장애"), "{}", replaced.detail);
+    assert_eq!(file.stocks, yesterday.stocks);
+    let rejected: Value = serde_json::from_slice(&std::fs::read(data.path().join("universe/20261118.rejected.json")).unwrap()).unwrap();
+    assert_eq!(rejected["reason"], "upstream_down");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_answer_on_the_first_day_is_an_error_and_writes_no_list() {
+    let data = tempfile::tempdir().unwrap();
+    let first_day = morning(data.path(), 20261117, Kiwoom::Maintenance).await;
+    let Err(UniverseError::NoFallback { reason, .. }) = first_day else { panic!("{first_day:?}") };
+    assert_eq!(reason, ReplaceReason::UpstreamDown);
+    assert_eq!(universe_files(data.path()), ["20261117.rejected.json"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_empty_list_without_a_previous_list_is_rejected_and_never_becomes_the_day_list() {
+    let data = tempfile::tempdir().unwrap();
+    let first_day = morning(data.path(), 20261117, Kiwoom::Listing { kospi: vec![Vec::new()], kosdaq: vec![Vec::new()] }).await;
+    let Err(UniverseError::NoFallback { reason, .. }) = first_day else { panic!("{first_day:?}") };
+    assert_eq!(reason, ReplaceReason::Empty);
+    assert_eq!(universe_files(data.path()), ["20261117.rejected.json"]);
+
+    let again = morning(data.path(), 20261117, listing(fillers(100))).await.unwrap();
+    assert_eq!(again.stocks.len(), 100);
+    assert_eq!(universe_files(data.path()), ["20261117.json"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_previous_list_stands_in_for_the_day_without_any_fetch() {
+    let data = tempfile::tempdir().unwrap();
+    let yesterday = morning(data.path(), 20261117, listing(fillers(100))).await.unwrap();
+
+    let carried = carry_previous_morning(data.path(), 20261118, at(20261118), "발급 원천이 응답하지 않습니다".to_owned()).unwrap();
+
+    assert!(matches!(carried.written, Written::ReplacementList));
+    let replaced = carried.file.replaced.as_ref().unwrap();
+    assert_eq!((replaced.reason, replaced.source_date), (ReplaceReason::UpstreamDown, 20261117));
+    assert_eq!(carried.file.stocks, yesterday.stocks);
+    assert_eq!(read_universe(data.path(), 20261118).unwrap().stocks, yesterday.stocks);
+
+    let none = tempfile::tempdir().unwrap();
+    let first_day = carry_previous_morning(none.path(), 20261118, at(20261118), "x".to_owned());
+    assert!(matches!(first_day, Err(UniverseError::NoFallback { reason: ReplaceReason::UpstreamDown, .. })), "{first_day:?}");
 }
 
 #[tokio::test(start_paused = true)]

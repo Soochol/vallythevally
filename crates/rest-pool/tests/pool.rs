@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use domain::{KstDate, StockCode, Venue};
 use futures::future::{BoxFuture, join_all};
-use rest_pool::{Health, LaneId, PoolError, PoolSettings, RestPool};
+use rest_pool::{CoolingCause, Health, LaneId, PoolError, PoolSettings, RestPool};
 use server::kiwoom::api::{StockList, StockQuotes};
 use server::kiwoom::rest::{ContKey, KiwoomError, MergeScope, Priority};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
@@ -357,6 +357,8 @@ async fn a_path_stopped_on_every_lane_is_reported_as_stopped_not_busy() {
     assert!(matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{error:?}");
     let again = harness.call().await.unwrap_err();
     assert!(matches!(again, PoolError::Kiwoom(KiwoomError::Stopped(_))), "{again:?}");
+    let counts: Vec<(usize, usize)> = harness.pool.report().iter().map(|lane| (lane.stopped_paths, lane.path_gates)).collect();
+    assert_eq!(counts, [(1, 0), (1, 0)], "차선마다 멈춘 경로 수를 알린다");
 }
 
 #[tokio::test(start_paused = true)]
@@ -388,6 +390,7 @@ async fn a_maintenance_page_on_every_lane_cools_the_lanes_stops_no_path_and_prob
         assert!(!matches!(error, PoolError::Kiwoom(KiwoomError::Stopped(_))), "점검 응답은 경로를 멈추지 않는다: {error:?}");
     }
     assert_eq!(cooling_until(&harness).len(), 10);
+    assert!(harness.pool.report().iter().all(|lane| lane.cooling_cause == Some(CoolingCause::UpstreamDown)), "한도 초과가 아니라 상류 응답 없음으로 쉰다");
     assert_eq!(harness.kiwoom.sent().len(), 10, "차선마다 한 번씩만 보냈다");
     assert!(matches!(harness.call().await, Err(PoolError::Cooling { .. })));
     assert_eq!(harness.kiwoom.sent().len(), 10, "모든 차선이 식는 동안에는 보내지 않는다");

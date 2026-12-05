@@ -105,6 +105,7 @@ pub struct Daemon {
 enum Halt {
     Stopped,
     Failed(String),
+    UpstreamDown(String),
 }
 
 type StageResult<T> = Result<T, Halt>;
@@ -337,7 +338,7 @@ impl Daemon {
         match result {
             Ok(value) => Ok(Some(value)),
             Err(Halt::Stopped) => Err(DayEnd::Stopped),
-            Err(Halt::Failed(message)) => {
+            Err(Halt::Failed(message) | Halt::UpstreamDown(message)) => {
                 self.reporter.alert(AlertKind::StageFailed, format!("{stage}: {message}"));
                 Ok(None)
             }

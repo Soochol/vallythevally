@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use server::kiwoom::error::Category;
+use server::kiwoom::transport::HttpResponse;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -250,6 +251,24 @@ async fn a_blocked_token_request_is_the_only_request_and_no_connection_is_tried(
         assert_eq!(recorded.len(), 1);
         assert_eq!(recorded[0].0, "down");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_maintenance_answer_to_the_token_request_is_waited_out_and_never_halts() {
+    let peer = Peer::accepting();
+    let paths = Paths::new();
+    let kiwoom = FakeKiwoom::new(|number| match number {
+        1 => Ok(HttpResponse { status: 200, next_key: None, body: "<html><body>서비스 점검 중</body></html>".to_owned() }),
+        2 => Ok(HttpResponse { status: 503, next_key: None, body: String::new() }),
+        other => token_reply(other),
+    });
+    let running = launch(&paths, &peer, &kiwoom, timings());
+    until("REG를 보냈다", || peer.count_sent("REG") >= 1).await;
+    settle().await;
+    assert_eq!(kiwoom.issue_count(), 3);
+    assert_eq!(peer.connect_count(), 1);
+    assert!(kiwoom.issue_times().windows(2).all(|pair| pair[1] - pair[0] >= Duration::from_secs(1)), "발급 사이를 비운다");
+    assert!(matches!(running.stop().await, Finish::Shutdown));
 }
 
 #[tokio::test(start_paused = true)]

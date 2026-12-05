@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use domain::KstDate;
-use rest_pool::{Health, LaneSpec, PoolSettings, PooledSource, RestPool};
+use rest_pool::{CoolingCause, Health, LaneReport, LaneSpec, PoolSettings, PooledSource, RestPool};
 use server::instance::InstanceLock;
 use server::market_overview::KiwoomOverview;
 use server::shared_reads::OperatorMarket;
@@ -13,6 +13,9 @@ use server::clock::Clock;
 use server::shared_data::Broker;
 use server::kiwoom::transport::{ReqwestTransport, Transport};
 use axum::Router;
+use axum::http::{HeaderName, HeaderValue};
+use axum::response::Response;
+use server::market_source::health::HealthPhase;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tower::ServiceExt;
@@ -23,16 +26,19 @@ use crate::collect::child::{Linked, guard_parent, run_linked};
 use crate::collect::config::process_variables;
 use crate::collect::link::{Commands, Events};
 use crate::collect::start::init_logging;
-use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneHealth, LaneLine, QueryLane};
+use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, LaneCooling, LaneHealth, LaneLine, QueryLane};
+use health::{SOURCE_HEALTH_HEADER, SourceMonitor, header_value};
 use crate::shared::{AssignedJob, JobLoop, JobName, LoopStats, Market, Slice};
 use crate::supervise::{StatusSocket, rest_base_url};
 
+mod health;
 mod screener_answer;
 pub mod screener_wire;
 
 pub const QUERY_POOL_NAME: &str = "query-pool";
 const TOKEN_FILE_POLL: Duration = Duration::from_secs(1);
 const STATS_EVERY: Duration = Duration::from_secs(60);
+const SOURCE_OBSERVE_EVERY: Duration = Duration::from_secs(1);
 const SHARED_POLL: Duration = Duration::from_secs(1);
 const SNAPSHOT_STALE_LIMIT: Duration = Duration::from_secs(120);
 const LATEST_REUSE: Duration = Duration::from_secs(3);
@@ -72,7 +78,7 @@ struct Answering {
 }
 
 impl Answering {
-    fn open(answer: &Answer, prepared: Prepared) -> Result<Answering, String> {
+    fn open(answer: &Answer, prepared: Prepared, health: watch::Receiver<Option<HealthPhase>>) -> Result<Answering, String> {
         let socket = StatusSocket::bind(&answer.socket).map_err(|error| format!("조회 소켓 {}을 열지 못했습니다: {error}", answer.socket.display()))?;
         let (listener, socket, lock) = socket.into_parts();
         let (tasks, router) = prepared.start();
@@ -81,7 +87,8 @@ impl Answering {
             let current = current.clone();
             move |request: axum::extract::Request| {
                 let router = current.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-                async move { router.oneshot(request).await.unwrap_or_else(|never| match never {}) }
+                let health = health.clone();
+                async move { with_source_health(router.oneshot(request).await.unwrap_or_else(|never| match never {}), &health) }
             }
         });
         let server = tokio::spawn(async move {
@@ -127,10 +134,21 @@ pub struct QueryParts {
     pub shutdown: watch::Receiver<bool>,
 }
 
+fn with_source_health(mut response: Response, health: &watch::Receiver<Option<HealthPhase>>) -> Response {
+    let phase = *health.borrow();
+    if let Some(phase) = phase
+        && let Ok(value) = HeaderValue::from_str(&header_value(phase))
+    {
+        response.headers_mut().insert(HeaderName::from_static(SOURCE_HEALTH_HEADER), value);
+    }
+    response
+}
+
 struct Serving {
     lanes: Vec<QueryLane>,
     pool: Arc<RestPool>,
     follower: JoinHandle<()>,
+    monitor: SourceMonitor,
 }
 
 impl Serving {
@@ -142,14 +160,29 @@ impl Serving {
             let pool = pool.clone();
             async move { pool.follow_token_files(TOKEN_FILE_POLL).await }
         });
-        Serving { lanes, pool, follower }
+        Serving { lanes, pool, follower, monitor: SourceMonitor::new(Instant::now().into_std()) }
+    }
+
+    fn observe_source(&mut self) -> Option<HealthPhase> {
+        self.monitor.observe(&self.pool.report(), Instant::now().into_std());
+        self.monitor.phase()
+    }
+
+    fn source_event(&self, clock: &Clock) -> Option<Event> {
+        self.monitor.line(Instant::now().into_std(), clock.now().unix()).map(Event::Source)
     }
 
     fn lines(&self) -> Vec<LaneLine> {
         self.lanes
             .iter()
             .zip(self.pool.report())
-            .map(|(lane, report)| LaneLine { name: lane.name.clone(), health: lane_health(report.health), in_flight: u32::try_from(report.in_flight).unwrap_or(u32::MAX) })
+            .map(|(lane, report)| LaneLine {
+                name: lane.name.clone(),
+                health: lane_health(&report),
+                in_flight: count(report.in_flight),
+                stopped_paths: count(report.stopped_paths),
+                path_gates: count(report.path_gates),
+            })
             .collect()
     }
 }
@@ -160,10 +193,22 @@ impl Drop for Serving {
     }
 }
 
-fn lane_health(health: Health) -> LaneHealth {
-    match health {
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn lane_cooling(cause: Option<CoolingCause>) -> LaneCooling {
+    match cause {
+        Some(CoolingCause::RateLimited) => LaneCooling::RateLimited,
+        Some(CoolingCause::UpstreamDown) => LaneCooling::UpstreamDown,
+        Some(CoolingCause::Failing) | None => LaneCooling::Failing,
+    }
+}
+
+fn lane_health(report: &LaneReport) -> LaneHealth {
+    match report.health {
         Health::Open => LaneHealth::Open,
-        Health::Cooling { until } => LaneHealth::Cooling { until: until.unix() },
+        Health::Cooling { until } => LaneHealth::Cooling { until: until.unix(), cause: lane_cooling(report.cooling_cause) },
         Health::Probing => LaneHealth::Probing,
         Health::NoToken => LaneHealth::NoToken,
         Health::Halted => LaneHealth::Halted,
@@ -224,18 +269,34 @@ pub async fn run_query(parts: QueryParts) -> Result<(), String> {
     events.emit(Event::Hello { key: pool_name(), pid: std::process::id() });
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
     let mut stats_tick = interval_at(Instant::now() + STATS_EVERY, STATS_EVERY);
-    for tick in [&mut heartbeat, &mut stats_tick] {
+    let mut source_tick = interval_at(Instant::now() + SOURCE_OBSERVE_EVERY, SOURCE_OBSERVE_EVERY);
+    for tick in [&mut heartbeat, &mut stats_tick, &mut source_tick] {
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     }
     let mut serving: Option<Serving> = None;
     let mut answering: Option<Answering> = None;
     let mut jobs: Option<Jobs> = None;
+    let source_phase = watch::channel(None::<HealthPhase>).0;
     loop {
         let incoming = tokio::select! {
             _ = shutdown.wait_for(|stop| *stop) => break,
             incoming = commands.recv() => incoming,
             _ = heartbeat.tick() => {
                 events.emit(lanes_event(serving.as_ref()));
+                if let Some(event) = serving.as_ref().and_then(|serving| serving.source_event(&clock)) {
+                    events.emit(event);
+                }
+                continue;
+            }
+            _ = source_tick.tick() => {
+                if let Some(serving) = serving.as_mut() {
+                    let phase = serving.observe_source();
+                    if source_phase.send_replace(phase) != phase
+                        && let Some(event) = serving.source_event(&clock)
+                    {
+                        events.emit(event);
+                    }
+                }
                 continue;
             }
             _ = stats_tick.tick() => {
@@ -255,12 +316,13 @@ pub async fn run_query(parts: QueryParts) -> Result<(), String> {
                         let prepared = Prepared::read(answer, &started.pool, &shared_dir, &clock).await?;
                         match answering.as_mut() {
                             Some(answering) => answering.replace(prepared),
-                            None => answering = Some(Answering::open(answer, prepared)?),
+                            None => answering = Some(Answering::open(answer, prepared, source_phase.subscribe())?),
                         }
                     }
                     if let Some(jobs) = jobs.as_mut() {
                         jobs.start(&started.pool, &shared_dir, &clock);
                     }
+                    source_phase.send_replace(None);
                     serving = Some(started);
                 }
                 events.emit(lanes_event(serving.as_ref()));
@@ -325,6 +387,7 @@ mod tests {
     use std::path::Path;
 
     use futures::future::BoxFuture;
+    use crate::protocol::{SourceLine, SourcePhase};
     use server::instance::InstanceLock;
     use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
     use server::kiwoom::transport::{HttpRequest, HttpResponse, TransportError};
@@ -379,10 +442,40 @@ mod tests {
         assert_eq!(healths(&event_source.try_recv().unwrap()), [("collect-01".to_owned(), open), ("collect-02".to_owned(), LaneHealth::NoToken)]);
         write_token(&second);
         tokio::time::sleep(HEARTBEAT_EVERY).await;
-        let latest = event_source.try_iter().last().unwrap();
+        let latest = event_source.try_iter().filter(|event| matches!(event, Event::Lanes { .. })).last().unwrap();
         assert_eq!(healths(&latest), [("collect-01".to_owned(), open), ("collect-02".to_owned(), open)], "데몬이 새로 쓴 토큰 파일을 따라간다");
         stop.send(true).unwrap();
         child.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_child_reports_the_source_as_up_once_a_lane_is_open_and_never_before() {
+        let root = tempfile::tempdir().unwrap();
+        let only = lane(root.path(), "collect-01");
+        let (event_sink, event_source) = std::sync::mpsc::channel();
+        let (command_sink, commands) = mpsc::unbounded_channel();
+        let (stop, shutdown) = watch::channel(false);
+        let clock = Clock::fake(server::clock::kst(domain::KstDate::new(2026, 12, 2).unwrap(), 10, 0, 0));
+        let child = tokio::spawn(run_query(QueryParts { transport: Arc::new(NoKiwoom), clock, settings: PoolSettings::default(), shared_dir: PathBuf::from("/nonexistent-shared"), answer: None, commands, events: Events::to(event_sink), shutdown }));
+        command_sink.send(Ok(Command::Lanes { lanes: vec![only.clone()] })).unwrap();
+        tokio::time::sleep(SOURCE_OBSERVE_EVERY * 2).await;
+        assert!(event_source.try_iter().all(|event| !matches!(event, Event::Source(_))), "열린 차선이 없으면 원천 상태를 말하지 않는다");
+        write_token(&only);
+        tokio::time::sleep(HEARTBEAT_EVERY + SOURCE_OBSERVE_EVERY * 2).await;
+        let sources: Vec<SourceLine> = event_source.try_iter().filter_map(|event| if let Event::Source(line) = event { Some(line) } else { None }).collect();
+        assert!(!sources.is_empty() && sources.iter().all(|line| line.phase == SourcePhase::Up && line.lanes_down == 0), "{sources:?}");
+        stop.send(true).unwrap();
+        child.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn the_source_header_is_added_only_when_the_phase_is_known() {
+        let (phase, health) = watch::channel(None::<HealthPhase>);
+        let unknown = with_source_health(Response::new(axum::body::Body::empty()), &health);
+        assert!(unknown.headers().get(SOURCE_HEALTH_HEADER).is_none());
+        phase.send(Some(HealthPhase::Outage)).unwrap();
+        let outage = with_source_health(Response::new(axum::body::Body::empty()), &health);
+        assert_eq!(outage.headers().get(SOURCE_HEALTH_HEADER).unwrap(), "kiwoom=outage");
     }
 
     struct Answering(std::sync::Mutex<Vec<String>>);

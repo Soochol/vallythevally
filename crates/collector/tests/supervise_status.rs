@@ -960,11 +960,11 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
         Alert, AlertKind, CoverageDay, CoverageState, DaemonStatus, DayBytes, DiskUsage, ErrorCode, Filesystem, KeyStatus, KeyUsage,
         ObservationDay, ObservationVerdict, QueryReport, QueryState, ReplyBody, RestProgress, Today,
     };
-    use collector::protocol::{LaneHealth, LaneLine};
+    use collector::protocol::{LaneCooling, LaneHealth, LaneLine, SourceLine, SourcePhase};
     use collector::shared::{SharedJobsOff, SharedJobsState};
     use collector::universe::{Diff, Named, Renamed};
     use server::collector::wire::{
-        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorPhase, CollectorQueryPool, CollectorQueryState, CollectorSharedJobs, CollectorSharedJobsOff, CollectorTrUsage, CollectorVerdict,
+        CollectorDayState, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneCooling, CollectorLaneHealth, CollectorPhase, CollectorQueryPool, CollectorQueryState, CollectorSharedJobs, CollectorSharedJobsOff, CollectorTrUsage, CollectorVerdict,
         Line as ServerLine, Reply as ServerReply,
     };
 
@@ -1051,9 +1051,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                 state: QueryState::Serving,
                 restarts: 1,
                 lanes: vec![
-                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
-                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_794_874_000 }, in_flight: 0 },
+                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2, stopped_paths: 0, path_gates: 1 },
+                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_794_874_000, cause: LaneCooling::RateLimited }, in_flight: 0, stopped_paths: 2, path_gates: 0 },
                 ],
+                source: Some(SourceLine { phase: SourcePhase::Outage, since: 1_794_873_900, lanes_down: 2, next_probe: Some(1_794_873_960) }),
             }),
         }),
     });
@@ -1095,8 +1096,8 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
             state: CollectorQueryState::Serving,
             restarts: 1,
             lanes: vec![
-                CollectorLane { name: "collect-01".to_owned(), health: CollectorLaneHealth::Open, in_flight: 2 },
-                CollectorLane { name: "collect-02".to_owned(), health: CollectorLaneHealth::Cooling { until: 1_794_874_000 }, in_flight: 0 },
+                CollectorLane { name: "collect-01".to_owned(), health: CollectorLaneHealth::Open, in_flight: 2, stopped_paths: 0, path_gates: 1 },
+                CollectorLane { name: "collect-02".to_owned(), health: CollectorLaneHealth::Cooling { until: 1_794_874_000, cause: CollectorLaneCooling::RateLimited }, in_flight: 0, stopped_paths: 2, path_gates: 0 },
             ],
         })
     );

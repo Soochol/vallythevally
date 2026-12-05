@@ -4,6 +4,7 @@ use server::kiwoom::rest::{KiwoomError, KiwoomRest, Priority};
 use server::symbols::fetch_listing_rows;
 
 use crate::kst::KstTime;
+use crate::upstream::is_upstream_down;
 
 mod diff;
 mod listing;
@@ -110,6 +111,14 @@ async fn fetch_stocks(rest: &KiwoomRest, previous: Option<&UniverseFile>) -> Fet
             warnings: classified.warnings,
         });
     }
+    if previous.is_none() && classified.stocks.is_empty() {
+        return Fetched::Rejected(Rejection {
+            reason: ReplaceReason::Empty,
+            detail: "비교할 이전 목록이 없는데 받은 목록이 0종목입니다".to_owned(),
+            stocks: classified.stocks,
+            warnings: classified.warnings,
+        });
+    }
     if let Some(previous) = previous.filter(|previous| shrank_too_much(previous.stocks.len(), classified.stocks.len())) {
         return Fetched::Rejected(Rejection {
             reason: ReplaceReason::Shrunk,
@@ -122,6 +131,9 @@ async fn fetch_stocks(rest: &KiwoomRest, previous: Option<&UniverseFile>) -> Fet
 }
 
 fn failed(error: KiwoomError) -> Rejection {
+    if is_upstream_down(&error) {
+        return Rejection { reason: ReplaceReason::UpstreamDown, detail: "조회 원천이 응답하지 않았습니다".to_owned(), stocks: Vec::new(), warnings: Vec::new() };
+    }
     Rejection { reason: ReplaceReason::FetchFailed, detail: format!("조회가 실패했습니다: {error}"), stocks: Vec::new(), warnings: Vec::new() }
 }
 
@@ -147,7 +159,16 @@ pub struct Morning {
     pub warnings: Vec<String>,
 }
 
-pub async fn collect_morning(rest: &KiwoomRest, data_dir: &Path, date: u32, fetched_at: KstTime) -> Result<Morning, UniverseError> {
+struct MorningInputs {
+    existing: Option<UniverseFile>,
+    previous: Option<UniverseFile>,
+    skipped: Vec<SkippedFile>,
+    unreadable_today: Option<StoreError>,
+    aside_stamp: String,
+    fetched_at: String,
+}
+
+fn load_morning_inputs(data_dir: &Path, date: u32, fetched_at: KstTime) -> Result<MorningInputs, UniverseError> {
     let mut skipped = Vec::new();
     let mut unreadable_today = None;
     let existing = match store::read_universe_if_present(data_dir, date) {
@@ -164,11 +185,25 @@ pub async fn collect_morning(rest: &KiwoomRest, data_dir: &Path, date: u32, fetc
     for file in &skipped {
         tracing::warn!(date = file.date, cause = %file.cause, "읽을 수 없는 목록 파일을 건너뜁니다");
     }
-    let previous = before.file;
-    let aside_stamp = clock_digits(fetched_at);
-    let fetched_at = kst_stamp(fetched_at);
+    Ok(MorningInputs { existing, previous: before.file, skipped, unreadable_today, aside_stamp: clock_digits(fetched_at), fetched_at: kst_stamp(fetched_at) })
+}
+
+pub async fn collect_morning(rest: &KiwoomRest, data_dir: &Path, date: u32, fetched_at: KstTime) -> Result<Morning, UniverseError> {
+    let inputs = load_morning_inputs(data_dir, date, fetched_at)?;
+    let fetched = fetch_stocks(rest, inputs.previous.as_ref()).await;
+    settle_morning(data_dir, date, inputs, fetched)
+}
+
+pub fn carry_previous_morning(data_dir: &Path, date: u32, fetched_at: KstTime, detail: String) -> Result<Morning, UniverseError> {
+    let inputs = load_morning_inputs(data_dir, date, fetched_at)?;
+    let rejection = Rejection { reason: ReplaceReason::UpstreamDown, detail, stocks: Vec::new(), warnings: Vec::new() };
+    settle_morning(data_dir, date, inputs, Fetched::Rejected(rejection))
+}
+
+fn settle_morning(data_dir: &Path, date: u32, inputs: MorningInputs, fetched: Fetched) -> Result<Morning, UniverseError> {
+    let MorningInputs { existing, previous, skipped, unreadable_today, aside_stamp, fetched_at } = inputs;
     let mut warnings = Vec::new();
-    match fetch_stocks(rest, previous.as_ref()).await {
+    match fetched {
         Fetched::Whole { stocks, warnings: list_warnings, listed } => {
             let diff = previous.as_ref().map(|previous| diff::diff(&previous.stocks, &stocks)).unwrap_or_default();
             let file = UniverseFile { format_version: FORMAT_VERSION, date, fetched_at, stocks, warnings: list_warnings, diff, replaced: None };

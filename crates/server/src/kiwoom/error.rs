@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::api::{ApiId, Endpoint};
 use super::transport::{SEND_TIMEOUT, TransportError};
+use crate::market_source::health::UpstreamFault;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +45,27 @@ pub enum Category {
     Unknown,
     Protocol,
     UpstreamDown,
+}
+
+impl Category {
+    pub const fn fault(self) -> Option<UpstreamFault> {
+        match self {
+            Category::UpstreamDown => Some(UpstreamFault::Down),
+            Category::Transient => Some(UpstreamFault::Flaky),
+            Category::Protocol => Some(UpstreamFault::Schema),
+            Category::TokenInvalid | Category::AuthBlocked | Category::AuthIndeterminate => Some(UpstreamFault::Auth),
+            Category::RateLimit => Some(UpstreamFault::Limited),
+            Category::InvalidRequest
+            | Category::SymbolMismatch
+            | Category::BatchLimit
+            | Category::Unsupported
+            | Category::RealtimeCapacity
+            | Category::ControlRejected
+            | Category::SubscriptionMismatch
+            | Category::BusinessRejected
+            | Category::Unknown => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

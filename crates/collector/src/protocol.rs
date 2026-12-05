@@ -276,14 +276,58 @@ pub struct QueryLane {
     pub credential: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneCooling {
+    RateLimited,
+    UpstreamDown,
+    #[default]
+    Failing,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum LaneHealth {
     Open,
-    Cooling { until: i64 },
+    Cooling {
+        until: i64,
+        #[serde(default)]
+        cause: LaneCooling,
+    },
     Probing,
     NoToken,
     Halted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourcePhase {
+    Up,
+    Suspect,
+    Outage,
+    Probing,
+    Recovering,
+}
+
+impl SourcePhase {
+    pub fn label(self) -> &'static str {
+        match self {
+            SourcePhase::Up => "정상",
+            SourcePhase::Suspect => "의심",
+            SourcePhase::Outage => "응답 없음",
+            SourcePhase::Probing => "확인 중",
+            SourcePhase::Recovering => "복구 중",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceLine {
+    pub phase: SourcePhase,
+    pub since: i64,
+    pub lanes_down: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_probe: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +335,10 @@ pub struct LaneLine {
     pub name: KeyName,
     pub health: LaneHealth,
     pub in_flight: u32,
+    #[serde(default)]
+    pub stopped_paths: u32,
+    #[serde(default)]
+    pub path_gates: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -400,6 +448,7 @@ pub enum Event {
     Lanes {
         lanes: Vec<LaneLine>,
     },
+    Source(SourceLine),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -611,10 +660,12 @@ mod tests {
             Event::Halted { reason: "멈춤".into(), action: "확인".into() },
             Event::Lanes {
                 lanes: vec![
-                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2 },
-                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_800_000_000 }, in_flight: 0 },
+                    LaneLine { name: KeyName::parse("collect-01").unwrap(), health: LaneHealth::Open, in_flight: 2, stopped_paths: 0, path_gates: 1 },
+                    LaneLine { name: KeyName::parse("collect-02").unwrap(), health: LaneHealth::Cooling { until: 1_800_000_000, cause: LaneCooling::UpstreamDown }, in_flight: 0, stopped_paths: 2, path_gates: 0 },
                 ],
             },
+            Event::Source(SourceLine { phase: SourcePhase::Outage, since: 1_800_000_000, lanes_down: 2, next_probe: Some(1_800_000_030) }),
+            Event::Source(SourceLine { phase: SourcePhase::Up, since: 1_800_000_000, lanes_down: 0, next_probe: None }),
         ];
         for event in events {
             assert_eq!(parse_event(&encode_line(&event)).unwrap(), event);

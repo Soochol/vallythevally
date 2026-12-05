@@ -34,7 +34,7 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
         KiwoomError::TokenFile(_) => Problem::TokenFileUnusable,
         KiwoomError::NotConnected => Problem::Network,
     };
-    LinkFailure { problem, retry_at: error.retry_at(), message: error.to_string() }
+    LinkFailure { problem, retry_at: error.retry_at(), message: error.user_message() }
 }
 
 enum Decision {

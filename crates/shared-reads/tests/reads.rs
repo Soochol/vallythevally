@@ -346,6 +346,7 @@ struct FakeBroker {
     page_size: usize,
     auth_broken: std::sync::atomic::AtomicBool,
     program_empty: std::sync::atomic::AtomicBool,
+    upstream_down: std::sync::atomic::AtomicBool,
 }
 
 impl FakeBroker {
@@ -354,7 +355,7 @@ impl FakeBroker {
     }
 
     fn paged(rows: Vec<(domain::Period, KstTime, u64)>, page_size: usize) -> Arc<FakeBroker> {
-        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false), program_empty: std::sync::atomic::AtomicBool::new(false) })
+        Arc::new(FakeBroker { calls: std::sync::Mutex::new(Vec::new()), rows, page_size, auth_broken: std::sync::atomic::AtomicBool::new(false), program_empty: std::sync::atomic::AtomicBool::new(false), upstream_down: std::sync::atomic::AtomicBool::new(false) })
     }
 
     fn calls(&self) -> Vec<(domain::Period, String, Option<String>)> {
@@ -440,6 +441,16 @@ impl server::market_source::MarketSource for FakeBroker {
     fn chart_page(&self, key: domain::SeriesKey, base: KstDate, cursor: Option<server::market_source::Cursor>, _: server::market_source::Priority, _: server::market_source::MergeScope) -> futures::future::BoxFuture<'_, Result<server::market_source::ChartPage, server::market_source::SourceError>> {
         let given: usize = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((key.period, base.to_string(), cursor.map(|cursor| cursor.as_str().to_owned())));
+        if self.upstream_down.load(std::sync::atomic::Ordering::SeqCst) {
+            let failure = server::market_source::SourceFailure {
+                code: server::api::ApiErrorCode::KiwoomUnavailable,
+                reason: server::api::ApiErrorReason::UpstreamMaintenance,
+                message: "운영자 진단: 상류 응답 없음".to_owned(),
+                retry_at: Some(clock().now().plus_secs(60)),
+                manual_action_required: false,
+            };
+            return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
+        }
         let all: Vec<server::market_source::PeriodBar> = self.rows.iter().filter(|(period, _, _)| *period == key.period).map(|(period, at, price)| server::market_source::PeriodBar {
             bucket: period.bucket(*at),
             ohlcv: domain::Ohlcv::try_new(won(*price), won(*price), won(*price), won(*price), domain::Volume(7)).unwrap(),
@@ -1624,4 +1635,101 @@ async fn shared_screener_overlays_intraday_live_micro_and_refreshes_cache_on_upd
     assert_eq!(body2["rows"][0]["programNetMillionWon"], json!(950));
     assert_eq!(body2["rows"][0]["whaleNetMillionWon"], json!(350));
     assert_eq!(body2["rows"][0]["viCount"], json!(2));
+}
+
+fn saved_days_copy(dir: &Path) -> std::path::PathBuf {
+    use server::screener::store::{DayBar, Write};
+    let operator = server::shared_reads::ScreenerStore::open(&dir.join("saved-operator.duckdb")).unwrap();
+    let today = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let bars = (1..=3).rev().map(|back| {
+        let price = domain::Price::from_centi((70_000 + back as u64) * 100).unwrap();
+        DayBar { day: today.add_days(-back), ohlcv: domain::Ohlcv::try_new(price, price, price, price, domain::Volume(1_000)).unwrap(), traded: server::kiwoom::wire::MillionWon(70) }
+    }).collect();
+    operator.write(&[Write::Extend { code: domain::StockCode::parse("005930").unwrap(), bars, reached_origin: true }]).unwrap();
+    let copy = dir.join("saved-copy.duckdb");
+    operator.export_copy(&copy).unwrap();
+    copy
+}
+
+fn pool_answering(status: u16, body: Value) -> FakeQuery {
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let socket = dir.path().join("query.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let seen = asked.clone();
+    let app = Router::new().fallback(move |uri: axum::http::Uri| {
+        let (seen, body) = (seen.clone(), body.clone());
+        async move {
+            seen.lock().unwrap().push(uri.to_string());
+            (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(body)).into_response()
+        }
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    FakeQuery { _dir: dir, socket, asked }
+}
+
+fn with_query_and_saved_days(socket: &Path) -> Harness {
+    let socket = socket.to_owned();
+    Harness::with(move |dir| ReadsConfig { query: Some(shared_reads::QuerySettings { socket, per_second: 100, burst: 100 }), screener_db: Some(saved_days_copy(dir)), ..config(dir) }, None)
+}
+
+fn assert_saved_days(page: &Value) {
+    assert_eq!(page["source"], json!("saved"), "{page}");
+    assert_eq!(page["bars"].as_array().map(Vec::len), Some(3), "{page}");
+    assert_eq!(page["closedThrough"], json!(KstDate::parse_yyyymmdd(DAY).unwrap().add_days(-1).to_string()), "{page}");
+    assert_eq!(page["current"], Value::Null, "{page}");
+}
+
+#[tokio::test]
+async fn without_the_query_pool_chart_bars_come_from_the_saved_daily_copy() {
+    let dir = tempfile::Builder::new().prefix("sq").tempdir_in("/tmp").unwrap();
+    let h = with_query_and_saved_days(&dir.path().join("missing.sock"));
+    let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!(status, 200, "{page}");
+    assert_saved_days(&page);
+    let (status, failure) = h.get("/api/bars?symbol=000660&period=D").await;
+    assert_eq!((status, failure["error"]["reason"].as_str()), (503, Some("kiwoom_unreachable")), "저장 자료가 없는 종목은 그대로 잠시 못 한다고 답한다: {failure}");
+}
+
+#[tokio::test]
+async fn a_pool_that_cannot_reach_the_broker_is_answered_with_saved_days_but_a_rate_limit_is_passed_on() {
+    let outage = json!({"error": {"code": "kiwoom_unavailable", "message": "x", "reason": "upstream_maintenance", "retryAt": 1, "manualActionRequired": false}});
+    let pool = pool_answering(503, outage);
+    let h = with_query_and_saved_days(&pool.socket);
+    let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!(status, 200, "{page}");
+    assert_saved_days(&page);
+    assert_eq!(pool.asked.lock().unwrap().len(), 1);
+
+    let limited = json!({"error": {"code": "kiwoom_unavailable", "message": "x", "reason": "rate_limited", "retryAt": 1, "manualActionRequired": false}});
+    let pool = pool_answering(503, limited);
+    let h = with_query_and_saved_days(&pool.socket);
+    let (status, failure) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!((status, failure["error"]["reason"].as_str()), (503, Some("rate_limited")), "{failure}");
+
+    let pool = pool_answering(503, json!({"error": {"code": "kiwoom_unavailable", "message": "x", "reason": "upstream_maintenance", "retryAt": 1, "manualActionRequired": false}}));
+    let h = with_query_and_saved_days(&pool.socket);
+    let (status, _) = h.get("/api/quotes?symbols=005930").await;
+    assert_eq!(status, 503, "봉이 아닌 조회는 저장 자료로 바꾸지 않는다");
+}
+
+#[tokio::test]
+async fn a_broker_whose_upstream_is_down_is_answered_with_saved_days_and_recovers_without_them() {
+    let broker = FakeBroker::with(vec![(domain::Period::Day, KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(0, 0, 0).unwrap()), 71_000)]);
+    broker.upstream_down.store(true, std::sync::atomic::Ordering::SeqCst);
+    let dir = work_dir();
+    write_symbols(dir.path());
+    let config = ReadsConfig { screener_db: Some(saved_days_copy(dir.path())), ..config(dir.path()) };
+    let reads = Reads::with_market(&config, clock(), Some(server::shared_reads::OperatorMarket::Source(broker.clone()))).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+    h.refresh().await;
+    let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!(status, 200, "{page}");
+    assert_saved_days(&page);
+
+    broker.upstream_down.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (status, live) = h.get("/api/bars?symbol=005930&period=D").await;
+    assert_eq!(status, 200, "{live}");
+    assert_ne!(live["source"], json!("saved"), "{live}");
+    assert_eq!((&live["bars"], &live["current"]["c"]), (&json!([]), &json!(71_000.0)), "저장 봉은 시세 캐시에 남지 않는다: {live}");
 }

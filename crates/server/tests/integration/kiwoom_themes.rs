@@ -156,7 +156,8 @@ async fn a_repeated_continuation_key_stops_the_walk_with_a_protocol_error() {
     let h = Harness::start(kiwoom).await;
     let (status, body) = h.get("/api/kiwoom-themes").await;
     assert_eq!((status, &body["error"]["code"], &body["error"]["reason"]), (503, &json!("kiwoom_unavailable"), &json!("protocol")), "{body}");
-    assert!(body["error"]["message"].as_str().unwrap().contains("되풀이"), "{body}");
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("응답 형식") && !message.contains("키움") && !message.contains("ka9"), "브라우저 문구는 중립이고 자세한 원인은 운영 로그에만 남는다: {body}");
 }
 
 #[tokio::test]

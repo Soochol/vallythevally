@@ -209,7 +209,7 @@ async fn designated_terminal_stops_after_one_token_attempt(http_status: u16) {
     }
     let server::kiwoom::link::LinkState::Failed(failure) = server.link_state() else { panic!("연결이 실패해야 한다") };
     assert_eq!(failure.problem, server::kiwoom::link::Problem::AuthBlocked8050);
-    assert!(failure.message.contains("8050") && failure.message.contains("공인 IP를 키움 포털에 등록하세요") && failure.message.contains("시스템 설정에서 다시 연결하세요"), "{}", failure.message);
+    assert!(failure.message.contains("8050") && failure.message.contains("공인 IP를 증권사 포털에 등록하세요") && failure.message.contains("시스템 설정에서 다시 연결하세요"), "{}", failure.message);
 
     tokio::time::sleep(Duration::from_secs(11)).await;
     assert_eq!(fake.api_ids(), ["au10001"], "발급 시도는 한 번뿐이고 시세 요청은 없다");

@@ -6,11 +6,14 @@ import { originOf, savedBadgeText, savedDetailLines, savedInfoOf, stalestOrigin,
 const page = (extra: Record<string, unknown> = {}): BarsPage => ({ bars: [], current: null, nextBefore: null, ...extra }) as unknown as BarsPage;
 
 describe("originOf", () => {
-  it("모르는 값과 빈 값은 키움으로 본다", () => {
+  it("필드가 없거나 null이면 키움으로 본다", () => {
     expect(originOf(page())).toBe("kiwoom");
-    expect(originOf(page({ source: "" }))).toBe("kiwoom");
-    expect(originOf(page({ source: "mystery" }))).toBe("kiwoom");
     expect(originOf(page({ source: null }))).toBe("kiwoom");
+  });
+
+  it("모르는 값과 빈 값은 키움으로 보지 않고 실시간이 아닌 것으로 본다", () => {
+    expect(originOf(page({ source: "" }))).toBe("saved");
+    expect(originOf(page({ source: "mystery" }))).toBe("saved");
   });
 
   it("saved와 kis를 알아본다", () => {
@@ -32,8 +35,8 @@ describe("stalestOrigin", () => {
 });
 
 describe("savedInfoOf", () => {
-  it("엉뚱한 형식은 비운다", () => {
-    expect(savedInfoOf(page({ closedThrough: 20261204, asOf: "x", coverageFrom: Number.NaN, venueBasis: "??" }))).toEqual({ closedThrough: null, asOf: null, coverageFrom: null, venueBasis: null });
+  it("없는 필드는 null로 채운다", () => {
+    expect(savedInfoOf(page())).toEqual({ closedThrough: null, asOf: null, coverageFrom: null, venueBasis: null });
   });
 
   it("올바른 값은 그대로 둔다", () => {

@@ -13,6 +13,7 @@ use hyper::client::conn::http1::SendRequest;
 use hyper_util::rt::TokioIo;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
 use server::clock::Clock;
+use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
 
@@ -55,7 +56,10 @@ pub(crate) struct QueryForward {
     buckets: Mutex<HashMap<Option<AccountId>, Bucket>>,
     idle: Mutex<Vec<SendRequest<Body>>>,
     clock: Clock,
+    saved: Option<SavedBars>,
 }
+
+const BARS_PATH: &str = "/api/bars";
 
 fn connection_options(headers: &HeaderMap) -> Vec<String> {
     headers.get_all(CONNECTION).iter().filter_map(|value| value.to_str().ok()).flat_map(|value| value.split(',')).map(|option| option.trim().to_ascii_lowercase()).filter(|option| !option.is_empty()).collect()
@@ -63,7 +67,32 @@ fn connection_options(headers: &HeaderMap) -> Vec<String> {
 
 impl QueryForward {
     pub(crate) fn new(settings: QuerySettings, clock: Clock) -> QueryForward {
-        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock }
+        QueryForward { settings, buckets: Mutex::default(), idle: Mutex::default(), clock, saved: None }
+    }
+
+    pub(crate) fn answering_saved_bars(mut self, saved: SavedBars) -> QueryForward {
+        self.saved = Some(saved);
+        self
+    }
+
+    async fn saved_bars(&self, uri: &Uri) -> Option<Response> {
+        let saved = self.saved.as_ref().filter(|_| uri.path() == BARS_PATH)?;
+        let axum::extract::Query(query) = axum::extract::Query::<HashMap<String, String>>::try_from_uri(uri).ok()?;
+        let page = server::saved_bars::answer_query(saved, &query).await?;
+        Some(axum::Json(page).into_response())
+    }
+
+    async fn or_saved(&self, uri: &Uri, response: Response) -> Response {
+        if response.status() != StatusCode::SERVICE_UNAVAILABLE || uri.path() != BARS_PATH || self.saved.is_none() {
+            return response;
+        }
+        let (parts, body) = response.into_parts();
+        let bytes = body.collect().await.map(|collected| collected.to_bytes()).unwrap_or_default();
+        let answers = serde_json::from_slice::<ApiError>(&bytes).is_ok_and(|failure| server::saved_bars::forwarded_failure_answers_with_saved(&failure.error));
+        if answers && let Some(saved) = self.saved_bars(uri).await {
+            return saved;
+        }
+        Response::from_parts(parts, Body::from(bytes))
     }
 
     fn admit(&self, account: Option<AccountId>) -> bool {
@@ -89,14 +118,14 @@ impl QueryForward {
             return self.refusal(StatusCode::TOO_MANY_REQUESTS, ApiErrorCode::KiwoomUnavailable, ApiErrorReason::RateLimited, "조회가 너무 잦습니다. 잠시 뒤 다시 시도하세요", REFILL_SECS);
         }
         match tokio::time::timeout(ANSWER_LIMIT, self.forward(uri)).await {
-            Ok(Ok(response)) => response,
+            Ok(Ok(response)) => self.or_saved(uri, response).await,
             Ok(Err(error)) => {
                 tracing::warn!(%error, socket = %self.settings.socket.display(), "조회 풀 소켓에 묻지 못했습니다");
-                self.unavailable()
+                self.saved_bars(uri).await.unwrap_or_else(|| self.unavailable())
             }
             Err(_) => {
                 tracing::warn!(socket = %self.settings.socket.display(), "조회 풀 소켓이 제때 답하지 않았습니다");
-                self.unavailable()
+                self.saved_bars(uri).await.unwrap_or_else(|| self.unavailable())
             }
         }
     }

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio::sync::watch;
 
-use crate::api::Broker;
+use contract::Broker;
 
 const FLIP_WINDOW: Duration = Duration::from_secs(3600);
 const BOARD_ORDER: [Broker; 2] = [Broker::Kiwoom, Broker::Kis];
@@ -45,17 +45,17 @@ pub enum UpstreamFault {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Lane(pub u64);
+pub struct Witness(pub u64);
 
-impl Lane {
-    pub const CANARY: Lane = Lane(u64::MAX);
+impl Witness {
+    pub const CANARY: Witness = Witness(u64::MAX);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HealthSignal {
-    Failed { lane: Lane, fault: UpstreamFault },
-    Refused { lane: Lane },
-    Served { lane: Lane },
+    Failed { witness: Witness, fault: UpstreamFault },
+    Refused { witness: Witness },
+    Served { witness: Witness },
     CanarySilent,
     Handover { done: bool },
 }
@@ -63,8 +63,8 @@ pub enum HealthSignal {
 #[derive(Debug)]
 pub struct HealthPolicy {
     pub suspect_grace: Duration,
-    pub outage_lanes: u8,
-    pub single_lane_outage_after: Duration,
+    pub outage_witnesses: u8,
+    pub lone_witness_outage_after: Duration,
     pub probe_waits: &'static [Duration],
     pub clean_before_up: Duration,
     pub clean_counted_in: HealthPhase,
@@ -73,9 +73,9 @@ pub struct HealthPolicy {
 }
 
 pub const REST_POLICY: HealthPolicy = HealthPolicy {
-    suspect_grace: Duration::from_secs(30),
-    outage_lanes: 2,
-    single_lane_outage_after: Duration::MAX,
+    suspect_grace: Duration::from_secs(45),
+    outage_witnesses: 2,
+    lone_witness_outage_after: Duration::MAX,
     probe_waits: &[Duration::from_secs(30), Duration::from_secs(60), Duration::from_secs(120), Duration::from_secs(300)],
     clean_before_up: Duration::from_secs(120),
     clean_counted_in: HealthPhase::Recovering,
@@ -85,8 +85,8 @@ pub const REST_POLICY: HealthPolicy = HealthPolicy {
 
 pub const STREAM_POLICY: HealthPolicy = HealthPolicy {
     suspect_grace: Duration::from_secs(20),
-    outage_lanes: 2,
-    single_lane_outage_after: Duration::from_secs(20),
+    outage_witnesses: 2,
+    lone_witness_outage_after: Duration::from_secs(20),
     probe_waits: &[Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10), Duration::from_secs(30)],
     clean_before_up: Duration::from_secs(120),
     clean_counted_in: HealthPhase::Probing,
@@ -102,7 +102,7 @@ pub struct SourceHealthReport {
     pub since_ms: i64,
     pub next_probe_ms: Option<i64>,
     pub pinned: bool,
-    pub lanes_down: u16,
+    pub witnesses_down: u16,
 }
 
 #[derive(Debug)]
@@ -111,7 +111,7 @@ pub struct BrokerHealth {
     policy: &'static HealthPolicy,
     phase: HealthPhase,
     since: Instant,
-    lanes_down: BTreeMap<Lane, Instant>,
+    witnesses_down: BTreeMap<Witness, Instant>,
     waits_index: usize,
     next_probe: Option<Instant>,
     episode_since: Option<Instant>,
@@ -128,7 +128,7 @@ impl BrokerHealth {
             policy,
             phase: HealthPhase::Up,
             since: now,
-            lanes_down: BTreeMap::new(),
+            witnesses_down: BTreeMap::new(),
             waits_index: 0,
             next_probe: None,
             episode_since: None,
@@ -143,10 +143,10 @@ impl BrokerHealth {
         let before = self.phase;
         self.advance(now);
         match signal {
-            HealthSignal::Failed { lane, fault: UpstreamFault::Down } | HealthSignal::Refused { lane } => self.on_down(lane, now),
+            HealthSignal::Failed { witness, fault: UpstreamFault::Down } | HealthSignal::Refused { witness } => self.on_down(witness, now),
             HealthSignal::Failed { .. } => {}
-            HealthSignal::CanarySilent => self.on_down(Lane::CANARY, now),
-            HealthSignal::Served { lane } => self.on_served(lane, now),
+            HealthSignal::CanarySilent => self.on_down(Witness::CANARY, now),
+            HealthSignal::Served { witness } => self.on_served(witness, now),
             HealthSignal::Handover { done } => self.on_handover(done, now),
         }
         self.advance(now);
@@ -191,7 +191,7 @@ impl BrokerHealth {
             since_ms: wall_now_ms.saturating_sub(millis(now.saturating_duration_since(self.since))),
             next_probe_ms: self.next_probe.map(|at| wall_now_ms.saturating_add(millis(at.saturating_duration_since(now)))),
             pinned: self.pinned,
-            lanes_down: u16::try_from(self.lanes_down.len()).unwrap_or(u16::MAX),
+            witnesses_down: u16::try_from(self.witnesses_down.len()).unwrap_or(u16::MAX),
         }
     }
 
@@ -219,14 +219,14 @@ impl BrokerHealth {
     }
 
     fn advance_suspect(&mut self, now: Instant) -> bool {
-        let lone_lane_stuck = self.lanes_down.values().any(|down_since| Self::since_elapsed(now, *down_since) >= self.policy.single_lane_outage_after);
-        if lone_lane_stuck {
+        let lone_witness_stuck = self.witnesses_down.values().any(|down_since| Self::since_elapsed(now, *down_since) >= self.policy.lone_witness_outage_after);
+        if lone_witness_stuck {
             self.enter_outage(now);
             return true;
         }
         let grace = self.policy.suspect_grace;
-        self.lanes_down.retain(|_, down_since| Self::since_elapsed(now, *down_since) < grace);
-        if self.lanes_down.is_empty() {
+        self.witnesses_down.retain(|_, down_since| Self::since_elapsed(now, *down_since) < grace);
+        if self.witnesses_down.is_empty() {
             self.go_up(now);
             return true;
         }
@@ -268,14 +268,14 @@ impl BrokerHealth {
         false
     }
 
-    fn on_down(&mut self, lane: Lane, now: Instant) {
+    fn on_down(&mut self, witness: Witness, now: Instant) {
         match self.phase {
             HealthPhase::Up | HealthPhase::Suspect => {
-                self.lanes_down.entry(lane).or_insert(now);
+                self.witnesses_down.entry(witness).or_insert(now);
                 if self.phase == HealthPhase::Up {
                     self.set_phase(HealthPhase::Suspect, now);
                 }
-                if self.lanes_down.len() >= usize::from(self.policy.outage_lanes) {
+                if self.witnesses_down.len() >= usize::from(self.policy.outage_witnesses) {
                     self.enter_outage(now);
                 }
             }
@@ -285,11 +285,11 @@ impl BrokerHealth {
         }
     }
 
-    fn on_served(&mut self, lane: Lane, now: Instant) {
+    fn on_served(&mut self, witness: Witness, now: Instant) {
         match self.phase {
             HealthPhase::Suspect => {
-                self.lanes_down.remove(&lane);
-                if self.lanes_down.is_empty() {
+                self.witnesses_down.remove(&witness);
+                if self.witnesses_down.is_empty() {
                     self.go_up(now);
                 }
             }
@@ -350,7 +350,7 @@ impl BrokerHealth {
     }
 
     fn go_up(&mut self, now: Instant) {
-        self.lanes_down.clear();
+        self.witnesses_down.clear();
         self.waits_index = 0;
         self.next_probe = None;
         self.episode_since = None;
@@ -363,17 +363,6 @@ impl BrokerHealth {
         self.phase = phase;
         self.since = now;
     }
-}
-
-const fn broker_label(broker: Broker) -> &'static str {
-    match broker {
-        Broker::Kiwoom => "kiwoom",
-        Broker::Kis => "kis",
-    }
-}
-
-fn broker_from_label(text: &str) -> Option<Broker> {
-    BOARD_ORDER.into_iter().find(|broker| broker_label(*broker) == text)
 }
 
 #[derive(Debug)]
@@ -399,13 +388,13 @@ impl HealthBoard {
     }
 
     pub fn header_value(&self) -> String {
-        BOARD_ORDER.into_iter().map(|broker| format!("{}={}", broker_label(broker), self.senders[&broker].borrow().label())).collect::<Vec<_>>().join(";")
+        BOARD_ORDER.into_iter().map(|broker| format!("{}={}", broker.label(), self.senders[&broker].borrow().label())).collect::<Vec<_>>().join(";")
     }
 
     pub fn absorb_header(&self, value: &str) {
         for entry in value.split(';') {
             let Some((name, phase)) = entry.trim().split_once('=') else { continue };
-            let (Some(broker), Some(phase)) = (broker_from_label(name), HealthPhase::from_label(phase)) else { continue };
+            let (Some(broker), Some(phase)) = (BOARD_ORDER.into_iter().find(|broker| broker.label() == name), HealthPhase::from_label(phase)) else { continue };
             self.publish(broker, phase);
         }
     }
@@ -421,20 +410,20 @@ impl Default for HealthBoard {
 mod tests {
     use super::*;
 
-    const A: Lane = Lane(1);
-    const B: Lane = Lane(2);
-    const C: Lane = Lane(3);
+    const A: Witness = Witness(1);
+    const B: Witness = Witness(2);
+    const C: Witness = Witness(3);
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
     }
 
-    fn down(lane: Lane) -> HealthSignal {
-        HealthSignal::Failed { lane, fault: UpstreamFault::Down }
+    fn down(witness: Witness) -> HealthSignal {
+        HealthSignal::Failed { witness, fault: UpstreamFault::Down }
     }
 
-    fn served(lane: Lane) -> HealthSignal {
-        HealthSignal::Served { lane }
+    fn served(witness: Witness) -> HealthSignal {
+        HealthSignal::Served { witness }
     }
 
     fn rest(t0: Instant) -> BrokerHealth {
@@ -462,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn one_down_lane_makes_suspect_and_a_second_makes_outage() {
+    fn one_down_witness_makes_suspect_and_a_second_makes_outage() {
         let t0 = Instant::now();
         let mut health = rest(t0);
         assert_eq!(health.observe(down(A), t0), Some(HealthPhase::Suspect));
@@ -475,11 +464,11 @@ mod tests {
         let t0 = Instant::now();
         let mut health = rest(t0);
         for (index, fault) in [UpstreamFault::Flaky, UpstreamFault::Schema, UpstreamFault::Auth, UpstreamFault::Limited].into_iter().enumerate() {
-            let lane = Lane(index as u64);
-            assert_eq!(health.observe(HealthSignal::Failed { lane, fault }, t0), None);
+            let witness = Witness(index as u64);
+            assert_eq!(health.observe(HealthSignal::Failed { witness, fault }, t0), None);
         }
         assert_eq!(health.phase(), HealthPhase::Up);
-        assert_eq!(health.report(t0, 0).lanes_down, 0);
+        assert_eq!(health.report(t0, 0).witnesses_down, 0);
     }
 
     #[test]
@@ -487,22 +476,22 @@ mod tests {
         let t0 = Instant::now();
         let mut health = rest(t0);
         health.observe(down(A), t0);
-        assert_eq!(health.tick(t0 + secs(29)), None);
-        assert_eq!(health.tick(t0 + secs(30)), Some(HealthPhase::Up));
+        assert_eq!(health.tick(t0 + secs(44)), None);
+        assert_eq!(health.tick(t0 + secs(45)), Some(HealthPhase::Up));
     }
 
     #[test]
-    fn failures_on_different_lanes_further_apart_than_the_grace_do_not_add_up() {
+    fn failures_on_different_witnesses_further_apart_than_the_grace_do_not_add_up() {
         let t0 = Instant::now();
         let mut health = rest(t0);
         health.observe(down(A), t0);
-        assert_eq!(health.observe(down(B), t0 + secs(40)), None);
+        assert_eq!(health.observe(down(B), t0 + secs(50)), None);
         assert_eq!(health.phase(), HealthPhase::Suspect);
-        assert_eq!(health.report(t0 + secs(40), 0).lanes_down, 1);
+        assert_eq!(health.report(t0 + secs(50), 0).witnesses_down, 1);
     }
 
     #[test]
-    fn a_served_lane_clears_its_suspicion() {
+    fn a_served_witness_clears_its_suspicion() {
         let t0 = Instant::now();
         let mut health = rest(t0);
         health.observe(down(A), t0);
@@ -510,15 +499,15 @@ mod tests {
     }
 
     #[test]
-    fn refusal_and_canary_silence_count_as_down_lanes() {
+    fn refusal_and_canary_silence_count_as_down_witnesses() {
         let t0 = Instant::now();
         let mut health = stream(t0);
-        health.observe(HealthSignal::Refused { lane: A }, t0);
+        health.observe(HealthSignal::Refused { witness: A }, t0);
         assert_eq!(health.observe(HealthSignal::CanarySilent, t0), Some(HealthPhase::Outage));
     }
 
     #[test]
-    fn a_single_lane_that_stays_down_makes_a_stream_outage_but_never_a_rest_one() {
+    fn a_lone_witness_that_stays_down_makes_a_stream_outage_but_never_a_rest_one() {
         let t0 = Instant::now();
         let mut stream_health = stream(t0);
         stream_health.observe(down(A), t0);
@@ -527,8 +516,8 @@ mod tests {
 
         let mut rest_health = rest(t0);
         rest_health.observe(down(A), t0);
-        assert_eq!(rest_health.tick(t0 + secs(29)), None);
-        assert_eq!(rest_health.tick(t0 + secs(30)), Some(HealthPhase::Up));
+        assert_eq!(rest_health.tick(t0 + secs(44)), None);
+        assert_eq!(rest_health.tick(t0 + secs(45)), Some(HealthPhase::Up));
     }
 
     #[test]
@@ -591,7 +580,7 @@ mod tests {
         health.tick(t0 + secs(30));
         health.observe(served(A), t0 + secs(30));
         for fault in [UpstreamFault::Flaky, UpstreamFault::Schema, UpstreamFault::Auth, UpstreamFault::Limited] {
-            assert_eq!(health.observe(HealthSignal::Failed { lane: A, fault }, t0 + secs(40)), None);
+            assert_eq!(health.observe(HealthSignal::Failed { witness: A, fault }, t0 + secs(40)), None);
         }
         assert_eq!(health.phase(), HealthPhase::Recovering);
     }
@@ -745,7 +734,7 @@ mod tests {
         assert_eq!(report.phase, HealthPhase::Outage);
         assert_eq!(report.since_ms, 990_000);
         assert_eq!(report.next_probe_ms, Some(1_020_000));
-        assert_eq!(report.lanes_down, 2);
+        assert_eq!(report.witnesses_down, 2);
         assert!(!report.pinned);
     }
 

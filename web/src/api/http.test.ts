@@ -4,13 +4,15 @@ import { useOutageStore } from "../features/status/outageStore";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "../stores/serverClock";
+import { resetSourceHealth } from "../features/status/sourceHealth";
 import { ApiRequestError, deleteJson, getJson } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   useKiwoomStore.setState({ stopped: null, notice: null });
-  useOutageStore.setState({ outage: null });
+  useOutageStore.setState({ outage: null, recoveries: 0 });
+  resetSourceHealth();
   useKiwoomLinkStore.setState({ status: null });
   useServerClock.setState({ serverTimeOrigin: null });
 });
@@ -232,4 +234,15 @@ test("주문 거절은 알려진 사유를 앱 문구로 보이고, 모르는 �
   reply(503, { error: { code: "kiwoom_unavailable", message: "키움이 이 조회를 거절했습니다(kt00010, return_code 20)", reason: "business_rejected", retryAt: null, manualActionRequired: false } });
   const unknown = (await getJson("/api/trading/buyable").catch((x: unknown) => x)) as ApiRequestError;
   expect(unknown.message).toBe("요청이 받아들여지지 않았습니다. 입력을 확인하세요");
+});
+
+test("응답 머리글이 복구 중을 알리면 복구 신호를 한 번 낸다", async () => {
+  const answer = (health: string) => vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "x-tikk-source-health": health } })));
+  answer("kiwoom=outage");
+  await getJson("/api/quotes?symbols=005930");
+  expect(useOutageStore.getState().recoveries).toBe(0);
+  answer("kiwoom=recovering");
+  await getJson("/api/quotes?symbols=005930");
+  await getJson("/api/quotes?symbols=005930");
+  expect(useOutageStore.getState().recoveries).toBe(1);
 });

@@ -5,6 +5,7 @@ import { isPublicMode } from "../public-mode/serverMode";
 import { RetryHold } from "../public-mode/retryHold";
 import { reportSignedOut } from "../public-mode/signedOut";
 import { useOutageStore } from "../features/status/outageStore";
+import { noteSourceHealth, SOURCE_HEALTH_HEADER } from "../features/status/sourceHealth";
 import { isUpstreamMaintenance, isUpstreamPath, isVendorFailure, neutralFailureMessage, serverSecondsNow } from "../features/status/upstreamOutage";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import type { ApiErrorCode } from "./generated/ApiErrorCode";
@@ -242,6 +243,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw new ApiRequestError("network", "서버에 연결하지 못했습니다");
   }
   useServerClock.getState().observe(res.headers.get("Date"), performance.now());
+  noteSourceHealth(res.headers.get(SOURCE_HEALTH_HEADER));
   const kiwoom = useKiwoomStore.getState();
   if (!res.ok) {
     const error = await parseError(res);

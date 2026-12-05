@@ -455,6 +455,10 @@ impl Screener {
         self.with_store(Store::listed_meta).await
     }
 
+    pub async fn day_bars_from(&self, code: domain::StockCode, from: KstDate) -> Result<Vec<store::DayBar>, StoreError> {
+        self.with_store(move |store| store.bars_from(code, from)).await
+    }
+
     pub async fn daily_codes(&self) -> Result<Vec<domain::StockCode>, StoreError> {
         self.with_store(Store::daily_codes).await
     }

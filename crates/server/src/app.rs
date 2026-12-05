@@ -215,6 +215,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         market_control,
         public_usage: Default::default(),
         shared_data: crate::shared_data::SharedData::with_clock(clock),
+        saved_only: Default::default(),
         collector_paths,
         book_replay: crate::book_replay::BookReplay::new(collected_store.clone()),
         collected,
@@ -528,6 +529,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     if let Some(telegram) = accumulate_telegram {
         tokio::spawn(crate::market::realtime_alert::notify_halts(state.hub.watch_realtime(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone())), clock.clone()));
+        tokio::spawn(crate::kiwoom::upstream::notify(state.rest.upstream_notices(), Arc::new(crate::alert::TelegramSink::from_arc(telegram.clone()))));
         state.accumulate.set_alert_sink(Some(Arc::new(crate::alert::TelegramSink::from_arc(telegram))));
     }
     state.accumulate.spawn_scheduler();

@@ -690,7 +690,7 @@ impl Supervisor {
                     }
                 }
             }
-            Issue::Retry(wait) => {
+            Issue::Retry(wait) | Issue::UpstreamDown(wait) => {
                 tracing::warn!(key = %self.keys[index].name, wait_secs = wait.as_secs(), "토큰을 받지 못해 나중에 다시 시도합니다");
                 self.keys[index].issue_at = Some(Instant::now() + wait);
             }
@@ -772,7 +772,7 @@ impl Supervisor {
                 self.keys[index].sent_generation = None;
                 self.acquire_token(index);
             }
-            Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } => {}
+            Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");
                 let stop = StopReason::ChildHalted(reason);

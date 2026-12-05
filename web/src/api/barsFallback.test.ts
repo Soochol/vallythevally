@@ -75,8 +75,16 @@ describe("저장 자료 응답", () => {
     expect(useOutageStore.getState().recoveries).toBe(before + 1);
   });
 
-  test("모르는 출처 값은 키움 자료로 취급해 현재 봉을 지키고 점검 상태를 만들지 않는다", async () => {
+  test("모르는 출처 값은 키움 자료로 취급하지 않고 실시간이 아닌 자료로 다룬다", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ...savedBody, source: "future-origin" }), { status: 200 })));
+    const page = await fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" });
+    expect(page.current).toBeNull();
+    expect(useOutageStore.getState().outage).toMatchObject({ saved: true });
+  });
+
+  test("출처 필드가 없는 응답은 키움 자료다", async () => {
+    const { source: _source, ...withoutSource } = savedBody;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(withoutSource), { status: 200 })));
     const page = await fetchBarsPage({ symbol: "005930", venue: "combined", period: "D" });
     expect(page.current).not.toBeNull();
     expect(useOutageStore.getState().outage).toBeNull();

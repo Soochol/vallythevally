@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 use server::collector::wire::{
-    CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneHealth, CollectorObservationDay, CollectorPhase,
+    CollectorAlert, CollectorKey, CollectorKeyRole, CollectorKeyState, CollectorKeyUsage, CollectorLane, CollectorLaneCooling, CollectorLaneHealth, CollectorObservationDay, CollectorPhase,
     CollectorQueryPool, CollectorQueryState, CollectorRenamedStock, CollectorRest, CollectorSharedJobs, CollectorSharedJobsOff, CollectorStatus, CollectorStock, CollectorToday, CollectorTrUsage, CollectorUniverseChanges, CollectorVerdict,
 };
 
 use super::query::{QueryReport, QueryState};
 use crate::keys::KeyRole;
-use crate::protocol::{KeyName, LaneHealth};
+use crate::protocol::{KeyName, LaneCooling, LaneHealth};
 use crate::shared::{SharedJobsOff, SharedJobsState, TrMinute};
 use crate::universe::Diff;
 
@@ -253,14 +253,24 @@ fn query_pool_to_wire(report: &QueryReport) -> CollectorQueryPool {
                 name: lane.name.as_str().to_owned(),
                 health: match lane.health {
                     LaneHealth::Open => CollectorLaneHealth::Open,
-                    LaneHealth::Cooling { until } => CollectorLaneHealth::Cooling { until },
+                    LaneHealth::Cooling { until, cause } => CollectorLaneHealth::Cooling { until, cause: cooling_to_wire(cause) },
                     LaneHealth::Probing => CollectorLaneHealth::Probing,
                     LaneHealth::NoToken => CollectorLaneHealth::NoToken,
                     LaneHealth::Halted => CollectorLaneHealth::Halted,
                 },
                 in_flight: lane.in_flight,
+                stopped_paths: lane.stopped_paths,
+                path_gates: lane.path_gates,
             })
             .collect(),
+    }
+}
+
+fn cooling_to_wire(cause: LaneCooling) -> CollectorLaneCooling {
+    match cause {
+        LaneCooling::RateLimited => CollectorLaneCooling::RateLimited,
+        LaneCooling::UpstreamDown => CollectorLaneCooling::UpstreamDown,
+        LaneCooling::Failing => CollectorLaneCooling::Failing,
     }
 }
 

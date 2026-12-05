@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { useOutageStore } from "../features/status/outageStore";
+import { resetSourceHealth, SOURCE_HEALTH_HEADER } from "../features/status/sourceHealth";
 import { useServerClock } from "../stores/serverClock";
 import { getJson, sendJson } from "./http";
 
@@ -7,6 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   useOutageStore.setState({ outage: null, recoveries: 0 });
   useServerClock.setState({ serverTimeOrigin: null });
+  resetSourceHealth();
 });
 
 const outageBody = { error: { code: "kiwoom_unavailable", message: "m", reason: "upstream_maintenance", retryAt: 1_800_000_120, manualActionRequired: false } };
@@ -52,4 +54,12 @@ test("점검 응답을 받은 요청은 같은 순간에 걷지 않는다", asyn
   respond(502, outageBody);
   await expect(getJson("/api/quotes?symbols=005930")).rejects.toBeDefined();
   expect(useOutageStore.getState().outage).not.toBeNull();
+});
+
+test("복구 중 표시가 붙은 시세 응답은 복구 횟수를 올리고 시세 중단도 걷는다", async () => {
+  await failBalanceOnce();
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { [SOURCE_HEALTH_HEADER]: "kiwoom=recovering" } })));
+  await getJson("/api/quotes?symbols=005930");
+  expect(useOutageStore.getState().recoveries).toBe(1);
+  expect(useOutageStore.getState().outage).toBeNull();
 });
