@@ -29,6 +29,7 @@ pub(crate) struct Upstream {
     notices: broadcast::Sender<UpstreamNotice>,
     outage_began: Option<KstTime>,
     down_unanswered: bool,
+    connect_issue_down: bool,
 }
 
 impl Default for Upstream {
@@ -43,6 +44,7 @@ impl Default for Upstream {
             notices: broadcast::channel(NOTICE_BACKLOG).0,
             outage_began: None,
             down_unanswered: false,
+            connect_issue_down: false,
         }
     }
 }
@@ -120,7 +122,12 @@ impl Upstream {
     }
 
     pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) {
-        self.observe_answer(witness_of(Endpoint::ISSUE), failure, connecting, now);
+        let down = failure.is_some_and(|failure| !failure.answered_with_envelope() && failure.category().fault() == Some(UpstreamFault::Down));
+        let repeated_while_connecting = connecting && down && self.connect_issue_down;
+        if connecting {
+            self.connect_issue_down = down;
+        }
+        self.observe_answer(witness_of(Endpoint::ISSUE), failure, repeated_while_connecting, now);
     }
 
     fn observe_answer(&mut self, witness: Witness, failure: Option<&Failure>, only_witness: bool, now: KstTime) {
@@ -132,7 +139,10 @@ impl Upstream {
         };
         match signal {
             HealthSignal::Failed { fault: UpstreamFault::Down, .. } | HealthSignal::OnlyWitnessDown { .. } => self.down_unanswered = true,
-            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => self.down_unanswered = false,
+            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => {
+                self.down_unanswered = false;
+                self.connect_issue_down = false;
+            }
             _ => {}
         }
         let at = self.instant(now);

@@ -2783,18 +2783,31 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_maintenance_page_on_the_connecting_issue_is_an_outage_by_itself_but_a_daily_reissue_is_not() {
+    async fn a_repeated_maintenance_page_on_the_connecting_issue_is_an_outage_but_the_first_and_a_daily_reissue_are_not() {
         let fake = Arc::new(FakeTransport::new(Duration::ZERO, |sent| if sent.api_id == ApiId::Au10001 { maintenance_page() } else { list_ok() }));
         let connecting = rest(&fake);
+        let mut notices = connecting.upstream_notices();
         connecting.set_access(Access::Connecting);
         connecting.issue_token().await.unwrap_err();
+        assert_eq!(connecting.health().phase, HealthPhase::Suspect, "연결 중 첫 발급 상류 장애는 의심이다");
+        assert!(notices.try_recv().is_err());
+
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connecting.issue_token().await.unwrap_err();
         let report = connecting.health();
-        assert_eq!((report.phase, report.witnesses_down), (HealthPhase::Outage, 1));
+        assert_eq!(report.phase, HealthPhase::Outage, "다시 연결한 발급도 상류 장애면 장애다");
         assert!(report.next_probe_ms.is_some(), "다음 확인 시각이 잡혀야 다시 연결이 따른다");
+        assert!(matches!(notices.try_recv(), Ok(UpstreamNotice::OutageBegan { .. })));
+
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connecting.issue_token().await.unwrap_err();
+        assert!(notices.try_recv().is_err(), "같은 장애 동안 알림을 되풀이하지 않는다");
 
         let connected = rest(&fake);
         connected.issue_token().await.unwrap_err();
-        assert_eq!(connected.health().phase, HealthPhase::Suspect, "연결된 채 하는 매일 재발급 하나로는 장애로 보지 않는다");
+        tokio::time::sleep(Duration::from_secs(MIN_ISSUE_INTERVAL_SECS as u64)).await;
+        connected.issue_token().await.unwrap_err();
+        assert_eq!(connected.health().phase, HealthPhase::Suspect, "연결된 채 하는 매일 재발급은 되풀이돼도 증인 하나다");
     }
 
     #[tokio::test(start_paused = true)]

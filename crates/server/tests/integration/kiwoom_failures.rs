@@ -359,7 +359,7 @@ fn assert_saved(page: &Value, dates: &[domain::KstDate]) {
 #[tokio::test]
 async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_until_the_broker_returns() {
     let fake = ScriptedTransport::new();
-    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE), (200, MAINTENANCE_PAGE)]);
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
@@ -373,8 +373,8 @@ async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_
 
     let (status, health) = get(&client, &base, "/api/system/kiwoom/health").await;
     assert_eq!(status, 200, "{health}");
-    assert_eq!(health["health"]["phase"], json!("outage"), "발급 응답 하나로도 연결 단계에서는 장애다: {health}");
-    assert!(health["health"]["nextProbeMs"].is_i64(), "{health}");
+    assert_eq!(health["health"]["phase"], json!("suspect"), "첫 발급 상류 장애는 의심이다: {health}");
+    assert_eq!(health["health"]["nextProbeMs"], Value::Null, "{health}");
 
     let jump = format!("/api/bars/jump?symbol=005930&period=60m&date={}", dates.last().unwrap());
     let (status, failure) = get(&client, &base, &jump).await;
@@ -382,11 +382,27 @@ async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_
     assert_eq!(failure["error"]["reason"], json!("upstream_maintenance"), "연결하지 않은 것이 아니라 증권사가 응답하지 않는 것이다: {failure}");
 
     server.clock().jump(601);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while fake.issued() < 2 || matches!(server.link_state(), server::kiwoom::link::LinkState::Connecting(_)) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("다시 연결한 발급이 오지 않았다");
+    assert_eq!(fake.issued(), 2, "Suspect에서도 발급 간격 뒤 스스로 다시 연결한다: {:?}", fake.api_ids());
+    let (_, outage) = get(&client, &base, "/api/system/kiwoom/health").await;
+    assert_eq!(outage["health"]["phase"], json!("outage"), "다시 연결한 발급도 상류 장애면 장애다: {outage}");
+    assert!(outage["health"]["nextProbeMs"].is_i64(), "{outage}");
+    let (status, still_saved) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    assert_eq!(status, 200, "{still_saved}");
+    assert_saved(&still_saved, &dates);
+
+    server.clock().jump(601);
     server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
     let (status, live) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
     assert_eq!(status, 200, "{live}");
     assert_ne!(live["source"], json!("saved"), "증권사가 돌아오면 증권사 봉으로 답한다: {live}");
-    assert_eq!(fake.issued(), 2, "{:?}", fake.api_ids());
+    assert_eq!(fake.issued(), 3, "{:?}", fake.api_ids());
     let (_, recovered) = get(&client, &base, "/api/system/kiwoom/health").await;
     assert_eq!(recovered["health"]["phase"], json!("recovering"), "{recovered}");
     let logs = server.stop().await;
