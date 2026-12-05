@@ -14,10 +14,10 @@ test("unknown_symbol은 정해진 문장과 종목 검색 버튼", () => {
   });
 });
 
-test("kiwoom_unavailable은 서버 문장과 다시 시도 버튼", () => {
+test("그 밖의 조회 실패는 서버 문장 대신 중립 문구와 다시 시도 버튼", () => {
   expect(cellErrorView(new ApiRequestError("kiwoom_unavailable", "키움 조회가 응답하지 않습니다."), "005930")).toEqual({
     title: "차트를 불러오지 못했습니다",
-    detail: "키움 조회가 응답하지 않습니다.",
+    detail: "잠시 뒤 다시 시도하세요",
     actions: ["retry"],
   });
 });
@@ -56,7 +56,10 @@ test("서버가 점검 문구를 실어 보낸 과거 봉 실패도 칸에는 �
     new ApiRequestError("network", serverText),
     new ApiRequestError("kiwoom_auth_failed", serverText, { manualActionRequired: true }),
   ];
-  for (const error of errors) expect(olderErrorView(error, "005930", NOW).text).not.toMatch(/키움|한투|ka\d{5}|HTTP|점검|장애/);
+  for (const error of errors) {
+    const view = cellErrorView(error, "005930", NOW);
+    for (const text of [olderErrorView(error, "005930", NOW).text, view.title, error.manualActionRequired ? "" : (view.detail ?? ""), keptBarsView(error, "005930", NOW).text]) expect(text).not.toMatch(/키움|한투|ka\d{5}|HTTP|점검|장애/);
+  }
 });
 
 test("점검 응답은 점검 문구와 기다릴 시간을 보이고 다시 시도 버튼을 둔다", () => {

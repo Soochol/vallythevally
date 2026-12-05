@@ -407,7 +407,8 @@ test("서버 오류는 오류 상태와 다시 시도를 보이고 빈 목록은
   openLayout(scenario);
   await open(page);
   const window = page.getByTestId("ranking-window");
-  await expect(window.getByRole("alert")).toContainText("키움이 응답하지 않습니다");
+  await expect(window.getByRole("alert")).toContainText("순위를 받지 못했습니다. 잠시 뒤 다시 시도하세요");
+  await expect(window.getByRole("alert")).not.toContainText(/키움|한투|ka\d{5}/);
   await window.getByRole("button", { name: "다시 시도" }).click();
   await expect(rows(page)).toHaveCount(100);
 
@@ -431,7 +432,7 @@ test("갱신이 실패해도 보이던 표는 지우지 않고 상태 줄에 실
   await pause();
   server.failNext();
   await page.clock.runFor(10_000);
-  await expect(page.getByTestId("ranking-failure")).toContainText("받지 못함 · 키움이 응답하지 않습니다");
+  await expect(page.getByTestId("ranking-failure")).toHaveText("받지 못함 · 잠시 뒤 다시 시도하세요");
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "failed");
   await expect(rows(page)).toHaveCount(100);
 });

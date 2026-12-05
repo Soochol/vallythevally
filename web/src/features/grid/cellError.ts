@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ApiRequestError } from "../../api/http";
-import { causeText, keptBarsLine, serverSecondsNow } from "../status/upstreamOutage";
+import { causeText, keptBarsLine, neutralFailureDetail, serverSecondsNow } from "../status/upstreamOutage";
 
 export type CellAction = "search" | "retry" | "systemSettings";
 
@@ -20,7 +20,7 @@ export function cellErrorView(error: ApiRequestError, symbol: SymbolCode, now: U
   }
   const cause = causeText(error, now);
   if (cause) return { title: cause.title, detail: cause.detail, actions: ["retry"] };
-  return { title: "차트를 불러오지 못했습니다", detail: error.message, actions: ["retry"] };
+  return { title: "차트를 불러오지 못했습니다", detail: neutralFailureDetail(error, now), actions: ["retry"] };
 }
 
 export interface KeptBarsView {
@@ -38,6 +38,6 @@ export interface OlderErrorView {
 }
 
 export function olderErrorView(error: ApiRequestError, symbol: SymbolCode, now: UnixSeconds = serverSecondsNow()): OlderErrorView {
-  const detail = error.manualActionRequired ? "조회가 멈췄습니다" : (causeText(error, now)?.detail ?? "잠시 뒤 다시 시도하세요");
+  const detail = error.manualActionRequired ? "조회가 멈췄습니다" : neutralFailureDetail(error, now);
   return { text: `과거 봉을 받지 못했습니다. ${detail}`, retry: cellErrorView(error, symbol, now).actions.includes("retry") };
 }

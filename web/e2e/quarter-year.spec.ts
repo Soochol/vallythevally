@@ -160,7 +160,8 @@ for (const { period, label } of PERIODS) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "true");
     first.reply({ status: 503, body: FAILURE });
     const alert = cell(page).getByRole("alert");
-    await expect(alert).toContainText("1501");
+    await expect(alert).toContainText("차트를 불러오지 못했습니다");
+    await expect(alert).not.toContainText("1501");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "0");
     seedBars(scenario, period, true);
     await page.goto(`/?symbol=IDX:001&period=${period}`);

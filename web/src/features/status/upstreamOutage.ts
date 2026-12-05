@@ -63,6 +63,23 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
 
 
 
+export const MANUAL_ACTION_DETAIL = "시스템 설정에서 연결 상태를 확인하세요";
+
+export function neutralFailureDetail(error: Failure & { manualActionRequired?: boolean }, now: UnixSeconds): string {
+  if (error.manualActionRequired === true) return MANUAL_ACTION_DETAIL;
+  const cause = causeText(error, now);
+  if (cause) return cause.detail;
+  switch (error.reason) {
+    case "not_connected":
+      return "연결을 확인한 뒤 다시 시도하세요";
+    case "kiwoom_timeout":
+    case "kiwoom_unreachable":
+      return "응답이 늦어지고 있습니다. 잠시 뒤 다시 시도하세요";
+    default:
+      return "잠시 뒤 다시 시도하세요";
+  }
+}
+
 export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   const wait = waitPhrase(error.retryAt, now);
   const tail = wait ? ` ${wait} 다시 시도하세요.` : "";
