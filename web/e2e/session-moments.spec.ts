@@ -32,6 +32,18 @@ async function advanceBy(page: Page, seconds: number) {
   await expect(clockText(page)).toHaveText(new Date(target * 1000).toISOString().slice(11, 19));
 }
 
+const sessionLabelColor = (page: Page) => chip(page).locator(".topbar-clock-session").evaluate((element) => getComputedStyle(element).color);
+
+const tokenColor = (page: Page, token: string) =>
+  page.evaluate((name) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, token);
+
 function watch(scenario: Scenario, symbols: string[], quotes: Quote[]) {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({ lists: current.lists.map((list, i) => i === 0 ? { ...list, symbols } : list), revision: current.revision + 1 });
@@ -85,8 +97,10 @@ test.describe("동시호가 진입", () => {
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:50:00");
     await expect(note(page)).toHaveText("동시호가 · 예상체결가로 보입니다");
+    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-2"));
     await advanceBy(page, 4);
     await expect(note(page)).toHaveCount(0);
+    await expect.poll(() => sessionLabelColor(page)).toBe(await tokenColor(page, "--text-3"));
   });
 });
 
