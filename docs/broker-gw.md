@@ -7,6 +7,7 @@
 | 경로 | 출처 | 내용 |
 |---|---|---|
 | `GET /v1/gateway-key` | 누구나(응답에 금고 출처 CORS) | 오프라인 루트 키가 서명한 `GatewayKeyCertificate`(수신 키 번호, P-256 공개키, 만료) |
+| `GET /v1/brokers` | 누구나(응답에 요청한 출처가 앱 출처면 앱 출처, 아니면 금고 출처 CORS) | 게이트웨이에 어댑터가 있는 증권사 목록 `GatewayBrokers`(`{ "brokers": ["kiwoom", "kis"] }`). 비밀값·프로필 내용은 싣지 않는다. 금고 고르기 카드가 "준비 중"을 가리는 데 쓴다 |
 | `GET /v1/gateway-egress` | 누구나(응답에 앱 출처 CORS) | 셀의 출구 IP 목록 `GatewayEgress`(`TIKK_GW_EGRESS_IPS`, `assignment: "register_all"`). 설정이 비어 있으면 `404` |
 | `OPTIONS`, `POST /v1/keys` | 금고 출처만 | `Authorization: Bearer <gw 입장권>`, `application/octet-stream` 봉투, 32KB 이하. 성공이면 `KeysAccepted`, 실패면 `ConnectRejected` |
 | `GET /v1/gateway?ticket=` | 앱 출처만 | 계좌 WSS. 붙으면 `ConnectReply`, Actor가 없으면 `ConnectRejected{not_connected}` 뒤 `4404`로 닫는다. 그 뒤 `GatewayRequest` 텍스트를 받아 `GatewayServerMessage::Response`로 답한다. 형식이 틀리면 `1008`로 닫는다 |
@@ -70,8 +71,8 @@
 
 - 증권사마다 `contract::broker_profile::BrokerProfile` 상수 하나가 있고 `Broker::profile()`로 찾는다. 키 입력 칸, 토큰 정책, 시크릿 보관 등급, 허용 IP 규칙, 클라이언트 주문 ID 지원, 모의 구분, 주문 기능 집합을 싣는다. 결정은 [ADR 0080](adr/0080-brokers-are-added-as-a-closed-enum-with-adapter-modules-accounts-announce-capabilities-and-unknown-orders-are-reconciled-by-the-gateway.md)이다.
 - 키 묶음 검사는 프로필의 `key_fields`에 있는 칸만 받는다. 키움 키에 HTS ID·계좌번호를 넣으면 거절된다.
-- 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 집합 밖 명령을 증권사에 보내기 전에 거절하는 것은 뒤따르는 PR이다.
-- 감사 결과에 `resolved`(근거 `probe`·`fill_notice`·`user`)와 오류 코드 `unknown_pending`이 생겼다. 계약만 먼저 들어갔고 게이트웨이가 내보내는 것은 불확정 대조 PR부터다.
+- 계좌 목록(`Accounts`)의 각 계좌는 그 증권사 프로필의 주문 기능 집합(`capabilities`)을 싣는다. 값은 포트의 `AccountPort::trading_capabilities(broker)`가 돌려주고 기본은 프로필 값이다. 주문 쪽 문은 같은 값을 쓴다.
+- 감사 결과에 `resolved`(근거 `probe`·`fill_notice`·`user`)와 오류 코드 `unknown_pending`이 생겼다. 게이트웨이가 내보내는 방식은 아래 "불확정 대조" 절이다.
 - 프로필의 `wire`는 증권사를 가리키는 숫자 값이다. `Broker::wire()`가 이 값을 읽고 웹 표는 생성 파일에서 같은 값을 읽는다.
 - 프로필 상수는 `web/src/api/generated/brokerProfiles.ts`(`BROKER_PROFILE`은 증권사로 찾는 표, `BROKER_PROFILES`는 목록)로 생성된다. `cargo test -p contract`가 파일을 다시 쓰고 커밋된 것과 견준다.
 
@@ -175,6 +176,7 @@
   - Actor마다 기본은 꺼짐이다. 키 묶음이 바뀌어 Actor가 바뀌어도 꺼진 채로 시작한다.
   - 스위치 서명 시각은 직전 것보다 늦어야 한다. 같은 서명을 다시 보내면 `stale_signature`다.
   - 켜기는 감사 기록이 남아야 켜지고, 끄기는 감사 기록이 실패해도 끈다. 꺼져 있으면 새 주문은 `order_switch_off`이고 증권사로 0회 나간다.
+- **기능 집합 문**: 서명 검증 다음, 장부에 올리기 전에 `capability_gate`가 명령을 계좌의 기능 집합과 견준다(`TradingCapabilities::allows`). 지정가·시장가·최유리와 거래소가 집합에 있어야 하고, 정정은 정정 규칙이 `none`이 아니고 가격 종류가 집합에 있어야 하며, 수량을 준 취소는 부분 취소가 켜져 있어야 한다. 밖이면 `unsupported`이고 증권사로 나가지 않으며 감사 기록도 장부 기록도 남지 않아 같은 멱등 키를 다른 명령에 다시 쓸 수 있다. 모으기 임대 실행도 같은 문을 지난다.
 - **멱등 키**: 셀이 계정마다 주문 장부를 둔다. 장부에는 멱등 키 → 주문 내용과 결과(최근 10,000개), 마지막 스위치 서명 시각이 있다.
   - 장부는 Actor와 따로 살아서, Actor가 바뀌거나 사라져도 남는다. 계정에 Actor가 없고 24시간 쓰이지 않은 장부만 지운다. 그래서 다시 연결한 뒤에도 같은 키는 다시 나가지 않고, 옛 스위치 서명도 다시 통하지 않는다.
   - 같은 키에 같은 주문이면 증권사로 다시 보내지 않고 처음 결과를 `duplicate: true`로 돌려준다.
@@ -193,6 +195,21 @@
   - 계좌 WSS가 끊겨 요청 작업이 중간에 멈추면 결과를 가린다. 보내기 전이면 장부에서 지워 그 키를 다시 쓸 수 있게 하고, 보내기 시작한 뒤면 `unknown`으로 닫는다.
 - **한투 키 고르기**: 키가 여럿이면 그 계좌로 조회에 성공해 확인된 키에만 주문과 체결통보 구독을 보낸다. 한투 키가 하나면 그 키로 보낸다.
 - **운영 연결**: `Gateway`의 기본 감사 저장소는 `NoAudit`(늘 실패)이다. 실행 파일(`src/main.rs`)은 늘 `with_audit(HttpAudit)`를 연결하고, `TIKK_GW_API_URL`·`TIKK_GW_INTERNAL_TOKEN`이 없으면 뜨지 않는다.
+
+## 불확정 대조(`reconcile.rs`)
+
+[ADR 0080](adr/0080-brokers-are-added-as-a-closed-enum-with-adapter-modules-accounts-announce-capabilities-and-unknown-orders-are-reconciled-by-the-gateway.md)의 결정을 구현한다. 결과를 모르는 주문은 다시 보내지 않고 게이트웨이가 조회로 맞춘다.
+
+- **등록**: 지정가·시장가 신규 주문(`Place`)이 `unknown`이 되면(전송 실패·시간 초과, 보내는 도중 연결이 끊김) 장부가 계좌별 "확정 전" 목록에 올린다. 정정·취소는 올리지 않는다. 장부의 멱등 키 기록은 그대로 `unknown`이라 같은 키로 다시 와도 다시 나가지 않는다.
+- **대조 일꾼**: 셀 프로세스가 0.5초마다 `sweep`을 돌린다(`spawn_reconciler`). 차례가 된 항목마다 미체결(`ka10075`·`TTTC0084R`)과 당일 체결(`kt00007`·한투 체결 조회)을 한 번씩 읽는다. 조회는 화면 우선순위(`Screen`)로 한도 창을 지나므로 주문(`Order`)을 밀어내지 않는다. 키움 주문 쓰기 네 TR은 조회 TR과 창이 다르다.
+- **후보**: 종목·방향·수량이 같고 보낸 시각 5초 전 이후에 생긴 주문이다. 지정가는 가격까지 같아야 하고(체결은 지정가보다 나쁘지 않아야 한다), 시장가·최유리는 가격을 보지 않는다. 체결은 한 주문번호의 수량 합이 보낸 수량과 같아야 하고, 거래소는 SOR이 아니면 같아야 한다. 장부가 이미 접수로 아는 주문번호는 후보에서 뺀다.
+- **판정**: 후보가 정확히 하나면 그 주문번호로 확정한다(접수). 없으면 2초 뒤 한 번 더 보고 그래도 없으면 `not_placed`로 확정한다. 후보가 둘 이상이거나 조회가 세 번 연달아 실패하면 사람이 맞춘다. 3초 간격으로 다시 시도하고 Actor가 없으면 실패로 세지 않는다.
+- **체결 통보**: 같은 계좌의 `AccountUpdate::OrderChanged`가 오면 확정 전 항목의 차례를 앞당긴다. 조회가 찾은 주문번호가 그 통보의 주문번호와 같으면 근거는 `fill_notice`, 아니면 `probe`다.
+- **확정**: 장부 기록을 확정 결과로 바꾸고(접수면 `OrderAccepted`, 접수 안 됐으면 재시도 가능한 실패), 감사에 `OrderResult { resolved { orderNo?, by } }`를 남기고, 계좌 사건 채널로 `GatewayEvent::OrderResolved { target, idempotencyKey, orderNo?, by }`를 낸다. 같은 키로 다시 오면 접수는 `duplicate: true`로 돌려준다.
+- **계좌 울타리**: 확정 전 항목이 있는 계좌(증권사·계좌번호)의 새 `Place`는 장부에 올리기 전에 `unknown_pending`으로 거절하고 증권사에 나가지 않는다. 모든 항목이 사람 몫이면 `manualActionRequired: true`다. 취소·정정은 통과한다. 탭이 여럿이어도, 모으기 임대 실행이어도 같은 장부를 지난다.
+- **사람이 맞추기**: `GatewayCall::ResolveOrder { idempotencyKey, orderNo? }`가 확정 전 항목을 내리고 근거 `user`로 확정한다. 주문번호를 주면 접수, 안 주면 접수 안 됨이다. 확정 전 항목이 아니면 `business_rejected`다.
+- **셀이 다시 떴을 때**: 장부는 메모리라 사라진다. 계정의 첫 요청이 오면 `api`의 `GET /internal/v1/orders/unresolved?account=`(내부 토큰 Bearer)로 최근 24시간 안에 결과가 없거나 `unknown`에서 멈춘 의도를 받아 장부에 `unknown`으로 되살리고 확정 전 목록에 올린다. 이때 주문 요청은 되살리기가 끝날 때까지 `broker_unavailable`로 거절하고(못 읽으면 5초 뒤 다시), 추측하지 않는다. 24시간이 지난 항목은 목록에서 빠진다.
+- 사용자에게 가는 문구에는 증권사 이름과 점검·장애 표현을 넣지 않고 증권사 응답 원문도 싣지 않는다. 이 절의 오류는 코드만 돌려준다.
 
 ## 모으기 임대 실행(`accumulate.rs`)
 

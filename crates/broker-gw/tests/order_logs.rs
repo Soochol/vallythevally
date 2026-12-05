@@ -89,7 +89,8 @@ async fn order_logs_and_audit_records_never_show_synthetic_keys_or_tokens() {
     desk.kiwoom.queue("kt10000", (200, None, ok(serde_json::json!({ "ord_no": "not-a-number" }))));
     let _ = desk.call(&ctx, GatewayCall::Order { order: device.order("log-order-key-0001", buy(1), desk.now()), cash_only: false }).await;
     desk.audit.refuse(true);
-    let _ = desk.call(&ctx, GatewayCall::Order { order: device.order("log-order-key-0002", buy(1), desk.now()), cash_only: false }).await;
+    let other_account = OrderCommand::Place { target: kis_target("1234567801"), symbol: symbol("005930"), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 71_000 }, quantity: 1 };
+    let _ = desk.call(&ctx, GatewayCall::Order { order: device.order("log-order-key-0002", other_account, desk.now()), cash_only: false }).await;
 
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     assert!(logs.contains("주문이 한도 초과로 거절되어") && logs.contains("주문번호를 읽지 못했다") && logs.contains("주문 의도 감사 기록을 남기지 못해"), "{logs}");

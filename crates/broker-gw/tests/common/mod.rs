@@ -142,6 +142,7 @@ impl broker_gw::AccountPort for SyntheticBroker {
     }
 }
 
+pub mod device;
 pub mod synthetic;
 
 pub mod scripted {

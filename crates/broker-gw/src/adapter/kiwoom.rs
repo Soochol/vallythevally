@@ -356,10 +356,6 @@ fn spawn_watch(socket: Arc<dyn AccountSocket>, token: SecretText, target: Broker
 }
 
 impl BrokerAdapter for KiwoomAdapter {
-    fn broker(&self) -> Broker {
-        Broker::Kiwoom
-    }
-
     fn guards_upstream(&self) -> bool {
         true
     }

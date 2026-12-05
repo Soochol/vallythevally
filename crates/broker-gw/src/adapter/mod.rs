@@ -4,7 +4,6 @@ pub(crate) mod kiwoom;
 use std::sync::Arc;
 
 use contract::Broker;
-use contract::broker_profile::BrokerProfile;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint, BrokerToken};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayReply, OrderCommand, OrderNo};
 use contract::secret::SecretText;
@@ -160,12 +159,6 @@ pub(crate) fn kst_unix(text: &str) -> Option<i64> {
 }
 
 pub(crate) trait BrokerAdapter {
-    fn broker(&self) -> Broker;
-
-    fn profile(&self) -> &'static BrokerProfile {
-        self.broker().profile()
-    }
-
     fn guards_upstream(&self) -> bool;
 
     fn supplies_bars(&self) -> bool;
@@ -203,13 +196,6 @@ impl AnyAdapter {
 }
 
 impl BrokerAdapter for AnyAdapter {
-    fn broker(&self) -> Broker {
-        match self {
-            AnyAdapter::Kiwoom(adapter) => adapter.broker(),
-            AnyAdapter::Kis(adapter) => adapter.broker(),
-        }
-    }
-
     fn guards_upstream(&self) -> bool {
         match self {
             AnyAdapter::Kiwoom(adapter) => adapter.guards_upstream(),

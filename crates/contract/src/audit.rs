@@ -71,6 +71,45 @@ pub enum OrderResolvedBy {
     User,
 }
 
+pub const UNRESOLVED_ORDER_WINDOW_MS: i64 = 24 * 3_600_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderUnresolved {
+    pub idempotency_key: IdempotencyKey,
+    pub command: OrderCommand,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderUnresolvedList {
+    pub orders: Vec<OrderUnresolved>,
+}
+
+pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEvent)>, now_ms: i64) -> Vec<OrderUnresolved> {
+    let mut open: Vec<OrderUnresolved> = Vec::new();
+    for (at_ms, event) in events {
+        match event {
+            AuditEvent::OrderIntent { idempotency_key, command } => {
+                if !open.iter().any(|order| order.idempotency_key == *idempotency_key) {
+                    open.push(OrderUnresolved { idempotency_key: idempotency_key.clone(), command: command.clone(), at_ms });
+                }
+            }
+            AuditEvent::OrderResult { idempotency_key, result } => match result {
+                OrderAuditResult::Accepted { .. } | OrderAuditResult::Refused { .. } | OrderAuditResult::Resolved { .. } => open.retain(|order| order.idempotency_key != *idempotency_key),
+                OrderAuditResult::Duplicate | OrderAuditResult::Unknown => {}
+            },
+            _ => {}
+        }
+    }
+    open.retain(|order| now_ms.saturating_sub(order.at_ms) <= UNRESOLVED_ORDER_WINDOW_MS);
+    open
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GatewayAuditRecord {
@@ -220,4 +259,54 @@ pub fn verify_chain(prev: AuditHash, after_seq: i64, records: &[AuditRecord]) ->
         seq = record.seq;
     }
     Ok(head)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gateway::{BrokerAccountNo, BrokerAccountRef, OrderPrice, OrderSide, OrderVenue};
+
+    fn key(text: &str) -> IdempotencyKey {
+        IdempotencyKey::parse(text).unwrap()
+    }
+
+    fn place() -> OrderCommand {
+        OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: crate::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+    }
+
+    fn intent(text: &str) -> AuditEvent {
+        AuditEvent::OrderIntent { idempotency_key: key(text), command: place() }
+    }
+
+    fn result(text: &str, result: OrderAuditResult) -> AuditEvent {
+        AuditEvent::OrderResult { idempotency_key: key(text), result }
+    }
+
+    #[test]
+    fn an_intent_without_a_settling_result_is_unresolved_and_unknown_does_not_settle() {
+        let events = [
+            (1_000, intent("order-key-000000001")),
+            (1_001, result("order-key-000000001", OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() })),
+            (2_000, intent("order-key-000000002")),
+            (2_001, result("order-key-000000002", OrderAuditResult::Unknown)),
+            (3_000, intent("order-key-000000003")),
+            (4_000, intent("order-key-000000004")),
+            (4_001, result("order-key-000000004", OrderAuditResult::Refused { code: GatewayErrorCode::BusinessRejected })),
+            (5_000, intent("order-key-000000005")),
+            (5_001, result("order-key-000000005", OrderAuditResult::Unknown)),
+            (5_002, result("order-key-000000005", OrderAuditResult::Resolved { order_no: None, by: OrderResolvedBy::Probe })),
+            (5_003, result("order-key-000000005", OrderAuditResult::Duplicate)),
+        ];
+        let open = unresolved_orders(events.iter().map(|(at, event)| (*at, event)), 10_000);
+        let keys: Vec<_> = open.iter().map(|order| (order.idempotency_key.as_str().to_owned(), order.at_ms)).collect();
+        assert_eq!(keys, vec![("order-key-000000002".to_owned(), 2_000), ("order-key-000000003".to_owned(), 3_000)]);
+    }
+
+    #[test]
+    fn intents_older_than_the_window_are_not_revived() {
+        let events = [(0, intent("order-key-000000001")), (UNRESOLVED_ORDER_WINDOW_MS, intent("order-key-000000002"))];
+        let open = unresolved_orders(events.iter().map(|(at, event)| (*at, event)), UNRESOLVED_ORDER_WINDOW_MS + 1);
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].idempotency_key.as_str(), "order-key-000000002");
+    }
 }

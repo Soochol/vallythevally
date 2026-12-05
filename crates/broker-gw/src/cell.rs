@@ -327,6 +327,16 @@ impl<L: LeaseTable> Cell<L> {
         self.books.get(&ctx.account())
     }
 
+    pub(crate) fn due_unresolved(&mut self, now_ms: i64) -> Vec<crate::book::Unresolved> {
+        let mut due = Vec::new();
+        for book in self.books.values_mut() {
+            book.expire_unresolved(now_ms);
+            book.wake_on_notices(now_ms);
+            due.extend(book.due(now_ms));
+        }
+        due
+    }
+
     pub fn tick(&mut self, now_ms: i64) -> Vec<AccountId> {
         let actors = &self.actors;
         self.books.retain(|account, book| actors.contains_key(account) || now_ms - book.idle_since() < crate::book::ORDER_BOOK_IDLE_MS);
@@ -345,7 +355,7 @@ impl<L: LeaseTable> Cell<L> {
                 actor.set_lease(until);
                 GatewayReply::Lease { until }
             }
-            GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } | GatewayCall::Bars { .. } => return failure(id, GatewayErrorCode::Unsupported),
+            GatewayCall::ResolveOrder { .. } | GatewayCall::Accounts | GatewayCall::BuyingPower { .. } | GatewayCall::Fills { .. } | GatewayCall::FillsRange { .. } | GatewayCall::Bars { .. } => return failure(id, GatewayErrorCode::Unsupported),
             GatewayCall::Detach => {
                 self.remove(ctx.account());
                 GatewayReply::Done
