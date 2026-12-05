@@ -37,6 +37,7 @@ pub struct Call {
 
 #[derive(Default)]
 struct Replies {
+    raw_scripts: HashMap<String, VecDeque<(u16, String)>>,
     scripts: HashMap<String, VecDeque<ScriptedReply>>,
     defaults: HashMap<String, (u16, Value)>,
     continuations: HashMap<(String, String), (u16, Value)>,
@@ -95,6 +96,7 @@ impl ScriptedTransport {
     pub fn transport(&self) -> Arc<dyn Transport> { Arc::new(self.clone()) }
     pub fn respond_with(&self, id: &str, status: u16, body: Value) { self.replies.lock().unwrap().defaults.insert(id.into(), (status, body)); }
     pub fn respond_with_for_key(&self, id: &str, key: &str, status: u16, body: Value) { self.replies.lock().unwrap().continuations.insert((id.into(), key.into()), (status, body)); }
+    pub fn script_raw(&self, id: &str, replies: Vec<(u16, &str)>) { self.replies.lock().unwrap().raw_scripts.insert(id.into(), replies.into_iter().map(|(status, body)| (status, body.to_owned())).collect()); }
     pub fn script(&self, id: &str, replies: Vec<ScriptedReply>) { self.replies.lock().unwrap().scripts.insert(id.into(), replies.into()); }
     pub fn delay(&self, id: &str, delay: Duration) { self.replies.lock().unwrap().delays.insert(id.into(), delay); }
     pub fn hold(&self, label: &str, matches: impl Fn(&Call) -> bool + Send + Sync + 'static) -> Hold {
@@ -123,6 +125,9 @@ impl ScriptedTransport {
         self.seen.authorizations.lock().unwrap().push(req.token.as_ref().map(|token| format!("Bearer {}", token.expose())).unwrap_or_default());
         self.seen.calls.lock().unwrap().push(call.clone());
         let mut replies = self.replies.lock().unwrap();
+        if let Some((status, body)) = replies.raw_scripts.get_mut(id).and_then(VecDeque::pop_front) {
+            return (Duration::ZERO, HttpResponse { status, next_key: None, body });
+        }
         if let Some(reply) = replies.scripts.get_mut(id).and_then(VecDeque::pop_front) {
             let mut response = response(reply.body, false);
             response.status = reply.status;

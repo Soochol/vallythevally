@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -199,6 +199,16 @@ impl PgStore {
         Ok(AccountSlot::Created(account))
     }
 
+    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE accounts SET nickname = $2, email = $3 WHERE id = $1")
+            .bind(account.as_bytes().as_slice())
+            .bind(profile.nickname)
+            .bind(profile.email)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {
         sqlx::query("INSERT INTO sessions (token_hash, account_id, created_at, last_used_at) VALUES ($1, $2, $3, $3)")
             .bind(sha256(session))
@@ -212,7 +222,7 @@ impl PgStore {
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
         let hash = sha256(session);
         let row = sqlx::query(
-            "SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, a.provider FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
+            "SELECT s.account_id, s.created_at, s.last_used_at, s.device_key, a.provider, a.nickname, a.email FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
         )
         .bind(&hash)
         .fetch_optional(&self.pool)
@@ -234,7 +244,7 @@ impl PgStore {
         }
         let Some(account) = account_id(row.get("account_id")) else { return Ok(None) };
         let Some(provider) = LoginProvider::parse(row.get::<&str, _>("provider")) else { return Ok(None) };
-        Ok(Some(SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")) }))
+        Ok(Some(SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } }))
     }
 
     pub async fn bind_device_key(&self, session: &str, key: DevicePublicKey) -> Result<DeviceBind, sqlx::Error> {

@@ -372,9 +372,12 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
         Err(Refusal::Cancelled)
     } else if let Some(code) = query.get("code") {
         let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
-        match state.idp.subject(provider, grant).await {
-            Ok(subject) => match state.store.account_for_identity(provider, &subject, now, state.config.max_accounts).await? {
-                AccountSlot::Existing(account) | AccountSlot::Created(account) => Ok(account),
+        match state.idp.identity(provider, grant).await {
+            Ok(identity) => match state.store.account_for_identity(provider, &identity.subject, now, state.config.max_accounts).await? {
+                AccountSlot::Existing(account) | AccountSlot::Created(account) => {
+                    state.store.update_profile(account, identity.profile).await?;
+                    Ok(account)
+                }
                 AccountSlot::Full => Err(Refusal::AccountLimit),
             },
             Err(failure) => {
@@ -405,6 +408,8 @@ fn view(state: &AppState, record: &SessionRecord) -> SessionView {
         created_at: record.created_at,
         device_key_bound: record.device_key.is_some(),
         catalog_editor: state.config.catalog_editors.contains(&record.account),
+        nickname: record.profile.nickname.clone(),
+        email: record.profile.email.clone(),
     }
 }
 

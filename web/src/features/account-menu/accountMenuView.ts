@@ -36,6 +36,7 @@ export interface AccountMenuInput {
   link: KiwoomLinkStatus | null;
   publicMode: boolean;
   displayName: string | null;
+  nickname?: string | null;
   settingsKey?: string | null;
 }
 
@@ -61,8 +62,9 @@ function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMen
   return { tone, title, detail, storage, action: keyAction(link, tone) };
 }
 
-export function accountMenuView({ status, link, publicMode, displayName, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
+export function accountMenuView({ status, link, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
   if (status?.state === "signed_out") return null;
+  const displayName = chosenName ?? nickname;
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const tone = linkDotTone(link);
   const dot = tone === "amber" || tone === "red" ? tone : null;

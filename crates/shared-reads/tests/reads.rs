@@ -1733,3 +1733,34 @@ async fn a_broker_whose_upstream_is_down_is_answered_with_saved_days_and_recover
     assert_ne!(live["source"], json!("saved"), "{live}");
     assert_eq!((&live["bars"], &live["current"]["c"]), (&json!([]), &json!(71_000.0)), "저장 봉은 시세 캐시에 남지 않는다: {live}");
 }
+
+struct SilentTransport;
+
+impl server::kiwoom::transport::Transport for SilentTransport {
+    fn send(&self, _: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+        Box::pin(async { Err(server::kiwoom::transport::TransportError::refused()) })
+    }
+}
+
+#[tokio::test]
+async fn a_link_closed_by_an_upstream_that_does_not_answer_is_answered_with_saved_days_but_one_never_connected_is_not() {
+    use server::kiwoom::rest::Access;
+    for (access, answered_saved) in [(Access::Interrupted { retry_at: None }, true), (Access::Closed, false)] {
+        let rest = server::kiwoom::rest::KiwoomRest::new(Arc::new(SilentTransport), server::kiwoom::auth::KiwoomAuth::keyless(None), clock());
+        rest.set_access(access);
+        let dir = work_dir();
+        write_symbols(dir.path());
+        let config = ReadsConfig { screener_db: Some(saved_days_copy(dir.path())), ..config(dir.path()) };
+        let reads = Reads::with_market(&config, clock(), Some(server::shared_reads::OperatorMarket::Kiwoom(rest))).unwrap();
+        let h = Harness { app: reads.router(None), reads, dir };
+        h.refresh().await;
+        let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+        if answered_saved {
+            assert_eq!(status, 200, "{access:?}: {page}");
+            assert_saved_days(&page);
+        } else {
+            assert_eq!(status, 503, "{access:?}: {page}");
+            assert!(page.get("bars").is_none(), "{access:?}: {page}");
+        }
+    }
+}

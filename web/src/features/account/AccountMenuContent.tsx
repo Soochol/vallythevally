@@ -11,7 +11,8 @@ import { Badge } from "../ui/Badge";
 import { Field } from "../ui/Field";
 import { Notice } from "../ui/Notice";
 import { DELETE_PHRASE, deleteFailureText, formatSignedInAt, lastSyncText, syncBand } from "./accountMenu";
-import { PROVIDER_NAME, shortAccountId } from "./provider";
+import { MyInfoSection } from "./MyInfoSection";
+import { shortAccountId } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";
 
 export function AccountMenuContent() {
@@ -41,9 +42,8 @@ export function AccountMenuContent() {
 
   return (
     <div className="flex flex-col gap-4">
+      <MyInfoSection provider={status.provider} profile={null} />
       <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
-        <dt className="text-text-2">로그인 방식</dt>
-        <dd className="max-md:mb-2">{PROVIDER_NAME[status.provider]}</dd>
         <dt className="text-text-2">계정 번호</dt>
         <dd className="font-mono max-md:mb-2">{shortAccountId(status.accountId)}</dd>
         <dt className="text-text-2">로그인 시각</dt>
