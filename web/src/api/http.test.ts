@@ -4,13 +4,15 @@ import { useOutageStore } from "../features/status/outageStore";
 import { useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
 import { serverNow, useServerClock } from "../stores/serverClock";
+import { resetSourceHealth } from "../features/status/sourceHealth";
 import { ApiRequestError, deleteJson, getJson } from "./http";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   useKiwoomStore.setState({ stopped: null, notice: null });
-  useOutageStore.setState({ outage: null });
+  useOutageStore.setState({ outage: null, recoveries: 0 });
+  resetSourceHealth();
   useKiwoomLinkStore.setState({ status: null });
   useServerClock.setState({ serverTimeOrigin: null });
 });
@@ -170,4 +172,15 @@ test("점검 응답은 점검 시작 시각과 다음 확인 시각을 점검 �
   reply(503, body(sentAt / 1000 + 100));
   await expect(getJson("/api/bars")).rejects.toMatchObject({ reason: "upstream_maintenance" });
   expect(useOutageStore.getState().outage).toEqual({ since: sentAt / 1000, retryAt: sentAt / 1000 + 100, saved: false, dismissed: false });
+});
+
+test("응답 머리글이 복구 중을 알리면 복구 신호를 한 번 낸다", async () => {
+  const answer = (health: string) => vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "x-tikk-source-health": health } })));
+  answer("kiwoom=outage");
+  await getJson("/api/quotes?symbols=005930");
+  expect(useOutageStore.getState().recoveries).toBe(0);
+  answer("kiwoom=recovering");
+  await getJson("/api/quotes?symbols=005930");
+  await getJson("/api/quotes?symbols=005930");
+  expect(useOutageStore.getState().recoveries).toBe(1);
 });
