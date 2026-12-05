@@ -289,6 +289,7 @@ export class ChartController {
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
   get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
+  setSourceShown(shown: boolean): void { this.legend.setSourceShown(shown); }
   private readonly feed: JumpableFeed;
   private readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   private readonly onNotice?: (message: string) => void;
@@ -494,7 +495,7 @@ export class ChartController {
         this.feed.reload();
       },
       onSource: (source) => {
-        this.legend.setClosed(source !== null);
+        this.legend.setClosed(source?.origin === "saved");
         deps.onSource?.(source);
       },
     });

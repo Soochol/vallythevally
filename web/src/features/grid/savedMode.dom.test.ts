@@ -193,3 +193,35 @@ describe("SavedMode", () => {
     expect(r.lines).toEqual([]);
   });
 });
+
+describe("SavedMode 보조 시세", () => {
+  it("보조 시세 봉은 배지만 알리고 종가선과 현재 봉 제거는 하지 않는다", async () => {
+    const r = rig();
+    await r.serve("kis");
+    r.mode.sync();
+    expect(r.mode.active).toBe(false);
+    expect(r.lines).toEqual([]);
+    expect(r.sources.at(-1)).toMatchObject({ origin: "kis", saved: null });
+  });
+
+  it("보조 시세인 동안 주 시세 복구를 확인하고 돌아오면 봉을 바꾸고 배지를 거둔다", async () => {
+    const r = rig();
+    await r.serve("kis");
+    r.answer.value = page("kis");
+    await r.advance(40);
+    expect(r.probes).toBe(1);
+    expect(r.replaced).toBe(0);
+    r.answer.value = page();
+    await r.advance(120);
+    expect(r.replaced).toBe(1);
+    await r.serve(undefined);
+    expect(r.sources.at(-1)).toBeNull();
+  });
+
+  it("저장 자료가 보조 시세보다 우선해 보인다", async () => {
+    const r = rig();
+    await r.serve("kis");
+    await r.serve("saved");
+    expect(r.sources.at(-1)?.origin).toBe("saved");
+  });
+});

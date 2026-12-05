@@ -8,6 +8,7 @@ import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 import { useOutageStore } from "./outageStore";
+import { useSecondaryBanner } from "./feedOrigin";
 import { outageBannerDetail, outageBannerText } from "./upstreamOutage";
 import { useServerTime } from "./useServerTime";
 
@@ -35,6 +36,7 @@ function useBanner(): Banner | null {
   const connection = useConnectionView();
   const { restart } = useConnectKiwoom();
   const { indicator, offline } = useSaveView();
+  const secondary = useSecondaryBanner();
   if (offline) {
     return { id: "offline", tone: "warning", text: "서버에 닿지 못해 기본 화면으로 열었습니다. 바꾼 것은 저장되지 않습니다", detail: offline, action: { label: "다시 불러오기", run: () => location.reload() } };
   }
@@ -43,6 +45,9 @@ function useBanner(): Banner | null {
   }
   if (outage && !outage.dismissed) {
     return { id: "outage", tone: "warning", text: outageBannerText(outage), detail: outageBannerDetail(outage, now), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
+  }
+  if (secondary) {
+    return { id: "secondary", tone: "warning", text: secondary.text, detail: secondary.detail, action: null, dismiss: secondary.dismiss };
   }
   if (!publicMode && connection.tone === "red") {
     return { id: "connection", tone: "danger", text: connection.text, detail: null, action: connection.action?.kind === "restart" ? { label: connection.action.label, run: restart } : null };

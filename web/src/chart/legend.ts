@@ -229,6 +229,7 @@ export class Legend {
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
+  private sourceShown = false;
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly period = el("span", "flex-none text-s text-text-3");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
@@ -377,14 +378,24 @@ export class Legend {
   /** 머리줄 끝의 짧은 안내(구독 오류). null이면 숨긴다. */
   setClosed(closed: boolean): void {
     if (this.closedTag.isConnected === closed) return;
-    if (closed) {
-      this.venueAnchor.after(this.sourceAnchor);
-      this.notice.before(this.closedTag);
-    } else {
-      this.sourceAnchor.remove();
-      this.closedTag.remove();
-    }
+    if (closed) this.notice.before(this.closedTag);
+    else this.closedTag.remove();
+    this.syncSourceAnchor();
     this.fit("content");
+  }
+
+  setSourceShown(shown: boolean): void {
+    if (this.sourceShown === shown) return;
+    this.sourceShown = shown;
+    this.syncSourceAnchor();
+    this.fit("content");
+  }
+
+  private syncSourceAnchor(): void {
+    const wanted = this.sourceShown || this.closedTag.isConnected;
+    if (this.sourceAnchor.isConnected === wanted) return;
+    if (wanted) this.venueAnchor.after(this.sourceAnchor);
+    else this.sourceAnchor.remove();
   }
 
   setNotice(text: string | null): void {

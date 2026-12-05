@@ -75,7 +75,7 @@ function openWith(tab: Tab) {
 const sourceState = (state: string, ref: StreamRef = TRADES) => socket().on.text(JSON.stringify({ type: "source", symbolId: 3, channel: ref.channel, venue: ref.venue, state }));
 
 beforeEach(() => {
-  useFeedOriginStore.setState({ secondary: new Set() });
+  useFeedOriginStore.setState({ secondary: new Map(), restSecondary: false, dismissed: false });
   now = 1_000_000;
   timers = [];
   sockets = [];

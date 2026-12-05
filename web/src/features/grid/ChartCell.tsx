@@ -20,6 +20,7 @@ import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useSymbolSecondary } from "../../stores/feedOrigin";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { openIndicatorBubble } from "../indicator-command/open";
@@ -31,7 +32,8 @@ import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
-import { SavedBadge } from "./SavedBadge";
+import { badgeOrigin } from "./sourceBadge";
+import { SourceBadge } from "./sourceBadgeView";
 import type { ChartSource } from "./savedSource";
 import { CellState } from "./CellState";
 import { openSystemSettings } from "../system-settings/open";
@@ -126,6 +128,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
+  const feedSecondary = useSymbolSecondary(cell.symbol);
+  const sourceOrigin = badgeOrigin(source, feedSecondary);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -161,6 +165,10 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       ctl.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    ctl.current?.setSourceShown(sourceOrigin !== "kiwoom");
+  }, [sourceOrigin]);
 
   useEffect(() => {
     const section = sectionEl.current;
@@ -312,7 +320,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <div ref={chartEl} className={chartBoxClass} />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
-      {sourceAnchor && source !== null && createPortal(<SavedBadge source={source} />, sourceAnchor)}
+      {sourceAnchor && sourceOrigin !== "kiwoom" && createPortal(<SourceBadge source={source} feedSecondary={feedSecondary} />, sourceAnchor)}
       {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />

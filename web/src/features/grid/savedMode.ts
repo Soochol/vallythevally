@@ -62,6 +62,10 @@ export class SavedMode {
     return stalestOrigin(this.origins) === "saved";
   }
 
+  private get degraded(): boolean {
+    return stalestOrigin(this.origins) !== "kiwoom";
+  }
+
   observe(base: FetchPage): FetchPage {
     return async (query, signal) => {
       const page = await base(query, signal);
@@ -138,7 +142,7 @@ export class SavedMode {
   }
 
   private settle(): void {
-    if (this.active) {
+    if (this.degraded) {
       if (!this.replacing) this.ensureProbe();
     } else {
       this.cancelTimer();
@@ -153,8 +157,9 @@ export class SavedMode {
   }
 
   private publish(): void {
-    const next: ChartSource | null = this.active ? { origin: "saved", saved: this.info, nextCheckAt: this.nextCheckAt } : null;
-    const same = this.published === next || (this.published !== null && next !== null && this.published.saved === next.saved && this.published.nextCheckAt === next.nextCheckAt);
+    const origin = stalestOrigin(this.origins);
+    const next: ChartSource | null = origin === "kiwoom" ? null : { origin, saved: origin === "saved" ? this.info : null, nextCheckAt: this.nextCheckAt };
+    const same = this.published === next || (this.published !== null && next !== null && this.published.origin === next.origin && this.published.saved === next.saved && this.published.nextCheckAt === next.nextCheckAt);
     if (same) return;
     this.published = next;
     if (next === null) delete this.host.container.dataset.origin;
@@ -163,7 +168,7 @@ export class SavedMode {
   }
 
   private ensureProbe(): void {
-    if (this.timer !== null || this.probing !== null || !this.active) return;
+    if (this.timer !== null || this.probing !== null || !this.degraded) return;
     this.schedule(probeDelaySeconds(this.attempt++, () => this.clock.random()));
   }
 
@@ -175,7 +180,7 @@ export class SavedMode {
   }
 
   private recoverySignal(): void {
-    if (!this.active || this.replacing || this.probing !== null) return;
+    if (!this.degraded || this.replacing || this.probing !== null) return;
     const delay = signalDelaySeconds(() => this.clock.random());
     if (this.timer !== null && this.nextCheckAt !== null && this.nextCheckAt - this.clock.now() <= delay) return;
     this.schedule(delay);
@@ -183,7 +188,7 @@ export class SavedMode {
 
   private probe(): void {
     this.timer = null;
-    if (!this.active) return;
+    if (!this.degraded) return;
     if (this.clock.hidden()) {
       this.schedule(probeDelaySeconds(this.attempt, () => this.clock.random()));
       return;
@@ -194,7 +199,7 @@ export class SavedMode {
       (page) => {
         if (this.probing !== controller) return;
         this.probing = null;
-        if (originOf(page) === "saved") {
+        if (originOf(page) !== "kiwoom") {
           this.ensureProbe();
           return;
         }

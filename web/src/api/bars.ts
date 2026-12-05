@@ -6,6 +6,7 @@ import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
 import { originOf, withoutCurrent } from "../features/grid/savedSource";
+import { noteRestSecondary } from "../stores/feedOrigin";
 import { useOutageStore } from "../features/status/outageStore";
 import { isUpstreamMaintenance, serverSecondsNow } from "../features/status/upstreamOutage";
 import { ApiRequestError, getJson } from "./http";
@@ -40,10 +41,13 @@ function userKeyFallbackFor(error: unknown, q: BarsQuery): Promise<BarsPage> | n
 
 function noteServed(page: BarsPage): BarsPage {
   const outage = useOutageStore.getState();
-  if (originOf(page) === "saved") {
+  const origin = originOf(page);
+  noteRestSecondary(origin === "kis");
+  if (origin === "saved") {
     outage.reportOutage(serverSecondsNow(), null, true);
     return withoutCurrent(page);
   }
+  if (origin === "kis") return page;
   outage.clearOutage();
   outage.noteRecovery();
   return page;
