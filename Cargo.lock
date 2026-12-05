@@ -2126,8 +2126,10 @@ dependencies = [
  "broker-core",
  "contract",
  "domain",
+ "feed-ingest",
  "serde",
  "serde_json",
+ "server",
 ]
 
 [[package]]

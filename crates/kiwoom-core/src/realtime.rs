@@ -1,11 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use domain::{IndexCode, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
+use contract::SymbolCode;
+use contract::feed::{
+    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, TradePrint,
+    TradeSide as FeedTradeSide,
+};
+use contract::ingest::MarketData;
+use domain::{IndexCode, KstTime, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
 use serde_json::{Value, json};
 
 use crate::error::{WsRejection, judge_ws_ack};
-use crate::secret::Secret;
+use crate::secret::{AccountNumber, Secret};
 use crate::wire::{AccountFill, AccountKind, WireError, WsControl, signed, stock_price, unsigned};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,7 +279,7 @@ impl From<RealType> for StreamKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountEvent {
     pub kind: AccountKind,
-    pub account: Secret<String>,
+    pub account: AccountNumber,
     pub fill: Option<AccountFill>,
 }
 
@@ -673,8 +679,125 @@ pub fn vi_reg_message() -> String {
     json!({"trnm": "REG", "grp_no": "1", "refresh": "1", "data": [{"item": [""], "type": [VI_REAL_TYPE]}]}).to_string()
 }
 
+fn at_ms(received_at: KstTime, hhmmss: TimeOfDay) -> i64 {
+    KstTime::from_kst_civil(received_at.kst_date(), hhmmss).unix().saturating_mul(1000)
+}
+
+fn won(price: Price) -> u32 {
+    u32::try_from(price.centi() / 100).unwrap_or(u32::MAX)
+}
+
+fn shares(volume: Volume) -> u32 {
+    u32::try_from(volume.0).unwrap_or(u32::MAX)
+}
+
+fn symbol_code(symbol: Symbol) -> Option<SymbolCode> {
+    SymbolCode::parse(&symbol.as_wire()).ok()
+}
+
+fn feed_levels(levels: &[Option<BookLevel>]) -> Vec<FeedBookLevel> {
+    levels.iter().flatten().map(|level| FeedBookLevel { price: won(level.price), quantity: level.qty.0 }).collect()
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
+}
+
+fn broker_rows(entries: &[BrokerEntry]) -> Vec<BrokerRow> {
+    entries
+        .iter()
+        .take(MAX_BROKER_ROWS)
+        .map(|entry| BrokerRow {
+            code: entry.member_code.chars().filter(char::is_ascii).take(MAX_BROKER_CODE_BYTES).collect(),
+            name: truncate_utf8(&entry.member_name, MAX_BROKER_NAME_BYTES),
+            cumulative_qty: entry.cumulative_qty.0,
+            change_qty: entry.change_qty,
+        })
+        .collect()
+}
+
+fn trade_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
+    let Symbol::Stock(_) = tick.symbol else { return None };
+    let side = match tick.side {
+        Some(TradeSide::Buy) => FeedTradeSide::Buy,
+        Some(TradeSide::Sell) => FeedTradeSide::Sell,
+        None => FeedTradeSide::Unknown,
+    };
+    let print_venue = match tick.exchange {
+        Some(Exchange::Krx) => PrintVenue::Krx,
+        Some(Exchange::Nxt) => PrintVenue::Nxt,
+        None => PrintVenue::Unknown,
+    };
+    let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
+    Some(MarketData::Trades { symbol: symbol_code(tick.symbol)?, venue: FeedVenue::Combined, prints: vec![print] })
+}
+
+fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
+    if book.venue != Venue::Combined {
+        return None;
+    }
+    let state = BookState {
+        at_ms: at_ms(received_at, book.hhmmss),
+        asks: feed_levels(&book.asks),
+        bids: feed_levels(&book.bids),
+        total_ask_quantity: book.total_ask_qty.0,
+        total_bid_quantity: book.total_bid_qty.0,
+        expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
+    };
+    Some(MarketData::Book { symbol: symbol_code(book.symbol)?, venue: FeedVenue::Combined, state })
+}
+
+fn program_data(trade: &RealProgramTrade, received_at: KstTime) -> Option<MarketData> {
+    let Symbol::Stock(_) = trade.symbol else { return None };
+    let row = ProgramRow {
+        at_ms: at_ms(received_at, trade.hhmmss),
+        price: trade.price.map(won),
+        sell_qty: trade.sell_qty.0,
+        sell_amount_mw: trade.sell_amount_million_won,
+        buy_qty: trade.buy_qty.0,
+        buy_amount_mw: trade.buy_amount_million_won,
+        net_qty: trade.net_buy_qty,
+        net_qty_change: trade.net_buy_qty_change,
+        net_amount_mw: trade.net_buy_amount_million_won,
+        net_amount_change_mw: trade.net_buy_amount_change_million_won,
+    };
+    Some(MarketData::Program { symbol: symbol_code(trade.symbol)?, rows: vec![row] })
+}
+
+fn brokers_data(snapshot: &BrokerSnapshot, received_at: KstTime) -> Option<MarketData> {
+    let Symbol::Stock(_) = snapshot.symbol else { return None };
+    let state = BrokersState {
+        at_ms: received_at.unix().saturating_mul(1000),
+        sells: broker_rows(&snapshot.sells),
+        buys: broker_rows(&snapshot.buys),
+        foreign_net: snapshot.foreign_est_net_qty,
+        foreign_change: snapshot.foreign_est_net_change,
+    };
+    Some(MarketData::Brokers { symbol: symbol_code(snapshot.symbol)?, state })
+}
+
+pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> {
+    let data = match item {
+        RealItem::Trade(tick) => trade_data(tick, received_at),
+        RealItem::Book(book) => book_data(book, received_at),
+        RealItem::Program(row) => program_data(row, received_at),
+        RealItem::Broker(snapshot) => brokers_data(snapshot, received_at),
+        _ => None,
+    };
+    data.into_iter().collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use domain::KstDate;
+
     use super::*;
 
     fn trade_values(time: &str, price: i64, qty: i64, cumulative: i64, exchange: &str) -> Value {
@@ -1077,4 +1200,48 @@ mod tests {
         assert!(one("0F", "005930_AL", Value::Null).is_err());
         assert!(one("0F", "005930_AL", json!("x")).is_err());
     }
+
+    fn at(date: &str, h: u32, m: u32, s: u32) -> KstTime {
+        KstTime::from_kst_civil(KstDate::parse_yyyymmdd(date).unwrap(), TimeOfDay::hms(h, m, s).unwrap())
+    }
+
+    #[test]
+    fn a_trade_becomes_one_combined_print_with_the_exchange_kept_on_the_print() {
+        let received = at("20261204", 9, 30, 2);
+        let item = one("0B", "005930_AL", trade_values("093001", -71_200, -15, 100, "NXT")).unwrap();
+        let data = to_market_data(&item, received);
+        let [MarketData::Trades { symbol, venue, prints }] = data.as_slice() else { panic!("{data:?}") };
+        assert_eq!((symbol.as_str(), *venue), ("005930", FeedVenue::Combined));
+        assert_eq!(prints, &[TradePrint { at_ms: at("20261204", 9, 30, 1).unix() * 1000, price: 71_200, quantity: 15, side: FeedTradeSide::Sell, venue: PrintVenue::Nxt }]);
+    }
+
+    #[test]
+    fn a_book_keeps_ten_levels_in_won_and_a_venue_book_is_left_out() {
+        let received = at("20261204", 9, 30, 2);
+        let item = one("0D", "005930_AL", book_values()).unwrap();
+        let data = to_market_data(&item, received);
+        let [MarketData::Book { venue: FeedVenue::Combined, state, .. }] = data.as_slice() else { panic!("{data:?}") };
+        assert_eq!((state.asks.len(), state.bids.len()), (10, 10));
+        assert_eq!(state.asks[0], FeedBookLevel { price: 71_100, quantity: 100 });
+        assert_eq!(state.expected, Some(ExpectedFill { price: 71_150, quantity: 300 }));
+        assert!(to_market_data(&one("0D", "005930", book_values()).unwrap(), received).is_empty());
+        assert!(to_market_data(&one("0D", "005930_NX", book_values()).unwrap(), received).is_empty());
+    }
+
+    #[test]
+    fn program_and_brokers_are_stock_rows_and_other_items_make_nothing() {
+        let received = at("20261204", 9, 30, 2);
+        let program = one("0w", "005930_AL", json!({"20": "093002", "10": "+71200", "202": "100", "204": "7", "206": "300", "208": "21", "210": "200", "211": "-5", "212": "14", "213": "-1"})).unwrap();
+        let data = to_market_data(&program, received);
+        let [MarketData::Program { rows, .. }] = data.as_slice() else { panic!() };
+        assert_eq!((rows[0].price, rows[0].net_qty, rows[0].net_qty_change), (Some(71_200), 200, -5));
+        let brokers = one("0F", "005930_AL", json!({"141": "미래에셋", "146": "001", "161": "5000", "166": "-30", "267": "1,200", "268": "-3"})).unwrap();
+        let data = to_market_data(&brokers, received);
+        let [MarketData::Brokers { state, .. }] = data.as_slice() else { panic!() };
+        assert_eq!((state.sells.len(), state.sells[0].code.as_str(), state.foreign_net, state.foreign_change), (1, "001", Some(1_200), Some(-3)));
+        assert_eq!(state.at_ms, received.unix() * 1000);
+        assert!(to_market_data(&RealItem::AuctionOnly, received).is_empty());
+        assert!(to_market_data(&one("0E", "005930_AL", json!({"21": "093001"})).unwrap(), received).is_empty());
+    }
+
 }

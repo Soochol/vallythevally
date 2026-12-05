@@ -25,3 +25,5 @@ impl<T> fmt::Display for Secret<T> {
         f.write_str("[가림]")
     }
 }
+
+pub type AccountNumber = Secret<String>;
