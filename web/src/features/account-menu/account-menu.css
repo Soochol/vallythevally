@@ -45,7 +45,7 @@
 .acct-logout { color: var(--danger); }
 .acct-theme { display: grid; grid-template-columns: 1fr 1fr; gap: var(--size-4); padding: var(--size-4); border-radius: var(--r-m); background: var(--surface); }
 .acct-theme-item { display: inline-flex; align-items: center; justify-content: center; gap: var(--size-6); min-height: var(--ctl-m); border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-2); font-size: 13px; cursor: pointer; }
-.acct-theme-item[aria-checked="true"] { background: var(--raised); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+.acct-theme-item[data-selected] { background: var(--raised); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
 .acct-theme-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .acct-confirm { display: flex; flex-direction: column; gap: var(--size-10); padding: var(--size-8); }

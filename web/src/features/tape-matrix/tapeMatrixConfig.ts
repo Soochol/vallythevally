@@ -56,43 +56,32 @@ export function isTapeDepth(value: unknown): value is TapeDepth {
   return value === "fit" || value === "5" || value === "10";
 }
 
+const SHOW_KEYS = ["rate", "bars", "totals", "vi", "skip"] as const satisfies readonly (keyof TapeMatrixShow)[];
+
 export function isTapeMatrixShow(value: unknown): value is TapeMatrixShow {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.rate === "boolean" &&
-    typeof candidate.bars === "boolean" &&
-    typeof candidate.totals === "boolean" &&
-    typeof candidate.vi === "boolean" &&
-    typeof candidate.skip === "boolean"
-  );
+  return SHOW_KEYS.every((key) => typeof candidate[key] === "boolean");
 }
 
 export function isDefaultTapeMatrixShow(show: TapeMatrixShow): boolean {
-  return (
-    show.rate === DEFAULT_TAPE_MATRIX_SHOW.rate &&
-    show.bars === DEFAULT_TAPE_MATRIX_SHOW.bars &&
-    show.totals === DEFAULT_TAPE_MATRIX_SHOW.totals &&
-    show.vi === DEFAULT_TAPE_MATRIX_SHOW.vi &&
-    show.skip === DEFAULT_TAPE_MATRIX_SHOW.skip
-  );
+  return SHOW_KEYS.every((key) => show[key] === DEFAULT_TAPE_MATRIX_SHOW[key]);
 }
 
 export function normalizeTapeMatrixShow(raw: unknown): TapeMatrixShow {
   if (typeof raw !== "object" || raw === null) return DEFAULT_TAPE_MATRIX_SHOW;
   const candidate = raw as Record<string, unknown>;
-  return {
-    rate: typeof candidate.rate === "boolean" ? candidate.rate : DEFAULT_TAPE_MATRIX_SHOW.rate,
-    bars: typeof candidate.bars === "boolean" ? candidate.bars : DEFAULT_TAPE_MATRIX_SHOW.bars,
-    totals: typeof candidate.totals === "boolean" ? candidate.totals : DEFAULT_TAPE_MATRIX_SHOW.totals,
-    vi: typeof candidate.vi === "boolean" ? candidate.vi : DEFAULT_TAPE_MATRIX_SHOW.vi,
-    skip: typeof candidate.skip === "boolean" ? candidate.skip : DEFAULT_TAPE_MATRIX_SHOW.skip,
-  };
+  const next = { ...DEFAULT_TAPE_MATRIX_SHOW };
+  for (const key of SHOW_KEYS) {
+    const value = candidate[key];
+    if (typeof value === "boolean") next[key] = value;
+  }
+  return next;
 }
 
 export function normalizeTapeMatrixShowOption(show: TapeMatrixShow | null | undefined): TapeMatrixShow | undefined {
   if (show === null || show === undefined || isDefaultTapeMatrixShow(show)) return undefined;
-  return { rate: show.rate, bars: show.bars, totals: show.totals, vi: show.vi, skip: show.skip };
+  return normalizeTapeMatrixShow(show);
 }
 
 export function cleanTapeMatrixSymbols(raw: readonly unknown[]): SymbolCode[] {
@@ -189,7 +178,7 @@ function sameSymbols(a: readonly SymbolCode[] | undefined, b: readonly SymbolCod
 function sameShow(a: TapeMatrixShow | undefined, b: TapeMatrixShow | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
-  return a.rate === b.rate && a.bars === b.bars && a.totals === b.totals && a.vi === b.vi && a.skip === b.skip;
+  return SHOW_KEYS.every((key) => a[key] === b[key]);
 }
 
 export function patchTapeMatrixFields(
@@ -225,9 +214,20 @@ export function addSymbolToTapeMatrixFields(
   const normalized = code.trim().toUpperCase();
   if (!isStockCode(normalized)) return { result: "invalid" };
   const existing = current.symbols ?? DEFAULT_TAPE_MATRIX_SYMBOLS;
-  if (existing.includes(normalized)) return { result: "duplicate" };
-  if (existing.length >= MAX_TAPE_MATRIX_SYMBOLS) return { result: "limit" };
-  return { result: "added", symbols: [...existing, normalized] };
+  const result = checkTapeMatrixAdd(existing, normalized);
+  return result === "added" ? { result, symbols: [...existing, normalized] } : { result };
+}
+
+export function tapeMatrixAddNotice(result: TapeMatrixAddResult, code: SymbolCode, name?: string): string | null {
+  if (result === "duplicate") return `${name ? `${name}(${code})` : code}는 이미 호가 미니 그리드에 있습니다`;
+  if (result === "limit") return `최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`;
+  return null;
+}
+
+export function checkTapeMatrixAdd(symbols: readonly SymbolCode[], code: SymbolCode): TapeMatrixAddResult {
+  if (symbols.includes(code)) return "duplicate";
+  if (symbols.length >= MAX_TAPE_MATRIX_SYMBOLS) return "limit";
+  return "added";
 }
 
 export function readLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | null {
@@ -240,13 +240,10 @@ export function readLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | nul
   }
 }
 
-export function takeLegacyTapeMatrixConfig(id: WindowId): TapeMatrixConfig | null {
-  const config = readLegacyTapeMatrixConfig(id);
-  if (config === null) return null;
+export function discardLegacyTapeMatrixConfig(id: WindowId): void {
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}${id}`);
   } catch {
-    return config;
+    return;
   }
-  return config;
 }

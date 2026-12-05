@@ -7,6 +7,8 @@ import { chartWindows, type EditableLayout, useLayoutStore } from "../stores/lay
 import { type SaveTarget, usePersistStore } from "../stores/persist";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
+import { discardLegacyTapeMatrixConfig } from "../features/tape-matrix/tapeMatrixConfig";
+import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
 import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions } from "./saver";
 import { clearUnsaved, writeUnsaved } from "./unsaved";
@@ -47,6 +49,11 @@ interface LayoutSession {
 function layoutSent(json: string): { revision: number; charts: ReadonlySet<string> } {
   const { windows, revision } = JSON.parse(json) as Pick<LayoutInput, "windows" | "revision">;
   return { revision, charts: new Set(windows.filter((w) => w.kind === "chart").map((w) => w.id)) };
+}
+
+function discardMigratedTapeMatrixKeys(json: string): void {
+  const { windows } = JSON.parse(json) as Pick<LayoutInput, "windows">;
+  for (const w of windows) if (w.kind === "tape_matrix") discardLegacyTapeMatrixConfig(windowId(w.id));
 }
 
 export function retryFailedSaves() {
@@ -104,6 +111,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
           try {
             const saved = await deps.put(path, json, opts);
             sending.saved();
+            discardMigratedTapeMatrixKeys(json);
             return saved;
           } catch (e) {
             sending.unsure(e instanceof ApiRequestError && e.code === "stale_revision");

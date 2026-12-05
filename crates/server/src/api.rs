@@ -2945,34 +2945,25 @@ pub enum TapeMatrixDepth {
     Ten,
 }
 
-const fn tape_matrix_default_true() -> bool {
-    true
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 #[ts(export)]
 pub struct TapeMatrixShow {
-    #[serde(default = "tape_matrix_default_true")]
     pub rate: bool,
-    #[serde(default = "tape_matrix_default_true")]
     pub bars: bool,
-    #[serde(default = "tape_matrix_default_true")]
     pub totals: bool,
-    #[serde(default = "tape_matrix_default_true")]
     pub vi: bool,
-    #[serde(default)]
     pub skip: bool,
 }
 
 impl TapeMatrixShow {
     pub const DEFAULT: Self = Self { rate: true, bars: true, totals: true, vi: true, skip: false };
 
-    pub const fn is_default(self) -> bool {
-        self.rate && self.bars && self.totals && self.vi && !self.skip
+    pub fn is_default(self) -> bool {
+        self == Self::DEFAULT
     }
 
-    pub const fn normalized(self) -> Option<Self> {
+    pub fn normalized(self) -> Option<Self> {
         if self.is_default() { None } else { Some(self) }
     }
 }
@@ -2989,6 +2980,34 @@ pub(crate) fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool
 
 pub(crate) fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
     Ok(Option::<TapeMatrixShow>::deserialize(deserializer)?.and_then(TapeMatrixShow::normalized))
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TapeMatrixSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbols: Option<Vec<SymbolCode>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<TapeMatrixCols>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<TapeMatrixDepth>,
+    #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
+    pub show: Option<TapeMatrixShow>,
+}
+
+impl TapeMatrixSettings {
+    pub fn normalized(self) -> Self {
+        Self {
+            symbols: self.symbols,
+            cols: self.cols.filter(|c| *c != TapeMatrixCols::default()),
+            depth: self.depth.filter(|d| *d != TapeMatrixDepth::default()),
+            show: self.show.and_then(TapeMatrixShow::normalized),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.symbols.is_none() && self.cols.is_none() && self.depth.is_none() && self.show.is_none()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

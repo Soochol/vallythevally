@@ -1,5 +1,6 @@
 import { FinancialFixture } from "./financial-update-helpers";
 import type { Page } from "@playwright/test";
+import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
 import { installAxisProbe } from "./axis-probe";
 import { chartDisplayOptions, seedChartDisplay } from "./chart-display-fixture";
 import { installChartProbe } from "./chart-probe";
@@ -19,7 +20,9 @@ function installPaintCounter() {
 }
 
 type BarShape = (daysAgo: number) => { price: number; volume: number };
-const DEFAULT_PLOTTED_SERIES: Record<string, number> = { D: 7, Y: 3 };
+const defaultKindCount = (kind: string) => DEFAULT_CHART_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === kind).length;
+const PRICE_AND_VOLUME_SERIES = 1 + defaultKindCount("volume") * 2;
+const DEFAULT_PLOTTED_SERIES: Record<string, number> = { D: PRICE_AND_VOLUME_SERIES + defaultKindCount("ma"), Y: PRICE_AND_VOLUME_SERIES };
 const DEFAULT_SHAPE: BarShape = (daysAgo) => ({ price: 190500 - daysAgo * 100, volume: 1000000 });
 
 async function open(page: Page, scenario: Scenario, period = "D", shape: BarShape = DEFAULT_SHAPE) {

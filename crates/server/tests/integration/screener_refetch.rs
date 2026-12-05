@@ -232,7 +232,7 @@ async fn auto_refetch_enforces_backoff_daily_cap_cancel_hold_and_auth_block() {
     let api = Api::of(&server).await;
 
     let fail_reply = || common::support::ScriptedReply { status: 200, body: json!({"return_code": 2, "return_msg": "[1501:입력 오류]"}), delay: Duration::ZERO };
-    fake.script("ka10081", vec![fail_reply(), fail_reply(), fail_reply(), fail_reply()]);
+    fake.script("ka10081", vec![fail_reply(), fail_reply(), fail_reply()]);
 
     let (status, body) = api.run(&every_screen()).await;
     assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_started")), "{body}");
@@ -265,24 +265,11 @@ async fn auto_refetch_enforces_backoff_daily_cap_cancel_hold_and_auth_block() {
     let after_third = daily_calls(&fake).len();
     assert_eq!(after_third, after_second + 1);
 
-    server.clock().jump(500);
-    let (status, body) = api.run(&every_screen()).await;
-    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_required")), "{body}");
-    assert!(!body["error"]["retryAt"].is_null(), "{body}");
-    assert_eq!(daily_calls(&fake).len(), after_third, "600초 미만에서는 재조회하지 않는다");
-
-    server.clock().jump(101);
-    let (status, body) = api.run(&every_screen()).await;
-    assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_started")), "{body}");
-    api.wait_for("4차 실패", |s| !s["update"]["error"].is_null()).await;
-    let after_fourth = daily_calls(&fake).len();
-    assert_eq!(after_fourth, after_third + 1);
-
     server.clock().jump(700);
     let (status, body) = api.run(&every_screen()).await;
     assert_eq!((status, body["error"]["reason"].clone()), (409, json!("refetch_required")), "{body}");
-    assert!(body["error"]["retryAt"].is_null(), "당일 3회 자동 재시도 상한 초과 시 자동 중단한다: {body}");
-    assert_eq!(daily_calls(&fake).len(), after_fourth);
+    assert!(body["error"]["retryAt"].is_null(), "당일 3회 자동 재시도 상한에 닿으면 자동 중단한다: {body}");
+    assert_eq!(daily_calls(&fake).len(), after_third);
     server.stop().await;
 
     let server = boot(&fake, dir.path(), &at(today, "1600"), &[]);

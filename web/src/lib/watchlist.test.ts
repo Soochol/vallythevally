@@ -37,6 +37,7 @@ import {
   rowKey,
   transferSymbol,
   watchSections,
+  looseGroupIdOf,
 } from "./watchlist";
 
 const list = ["005930", "000660", "035420"] as const;
@@ -575,4 +576,14 @@ test("모든 공개 연산이 assertGrouped 불변식을 유지한다", () => {
   assertGrouped(l);
   const copy = duplicateWatchlist(l, "L2", "기본 복사", () => crypto.randomUUID());
   assertGrouped(copy);
+});
+
+test("미분류 그룹 ID는 목록 ID에서 결정적으로 정해지고 기존 그룹 ID와 겹치지 않는다", () => {
+  const loose: Watchlist = { id: "L", name: "목록", symbols: ["1", "2"], groups: [{ id: "G", name: "그룹", symbols: ["1"] }] };
+  const first = normalizeWatchlists([loose]);
+  const second = normalizeWatchlists([loose]);
+  expect(first.lists[0]!.groups.at(-1)!.id).toBe("L:loose");
+  expect(second.lists[0]!.groups.at(-1)!.id).toBe(first.lists[0]!.groups.at(-1)!.id);
+  expect(looseGroupIdOf({ ...loose, groups: [{ id: "L:loose", name: "x", symbols: [] }, { id: "L:loose-2", name: "y", symbols: [] }] })).toBe("L:loose-3");
+  assertGrouped(first.lists[0]!);
 });

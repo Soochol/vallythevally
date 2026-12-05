@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_DISPLAY_NAME, normalizeDisplayName } from "../../persist/profile";
 import { useUiStore } from "../../stores/ui";
 import { Field } from "../ui/Field";
@@ -12,13 +12,21 @@ export function DisplayNameField({ autoFocus = false, onDone }: Props) {
   const saved = useUiStore((s) => s.prefs.profile.displayName);
   const setDisplayName = useUiStore((s) => s.setDisplayName);
   const [draft, setDraft] = useState(saved ?? "");
+  const pending = useRef<string | null>(null);
 
   useEffect(() => setDraft(saved ?? ""), [saved]);
 
   const commit = () => {
-    setDisplayName(draft);
-    setDraft(normalizeDisplayName(draft) ?? "");
+    if (pending.current === null) return;
+    const value = pending.current;
+    pending.current = null;
+    setDisplayName(value);
+    setDraft(normalizeDisplayName(value) ?? "");
   };
+
+  const commitOnUnmount = useRef(commit);
+  commitOnUnmount.current = commit;
+  useEffect(() => () => commitOnUnmount.current(), []);
 
   return (
     <div className="acct-name-field">
@@ -30,7 +38,7 @@ export function DisplayNameField({ autoFocus = false, onDone }: Props) {
         autoFocus={autoFocus}
         autoComplete="off"
         spellCheck={false}
-        onChange={(event) => { setDraft(event.target.value); setDisplayName(event.target.value); }}
+        onChange={(event) => { pending.current = event.target.value; setDraft(event.target.value); }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;

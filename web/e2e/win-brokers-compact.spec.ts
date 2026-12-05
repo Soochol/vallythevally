@@ -16,7 +16,7 @@ const entry = (code: string, name: string, qty: number) => ({ code, name, qty, q
 
 const SNAPSHOTS: readonly FeedBrokers[] = Array.from({ length: 12 }, (_, step) => {
   const minute = String(step).padStart(2, "0");
-  const buys = NAMES.slice(0, SIDE_COUNT).map((name, i) => entry(`1${i}`, name, (SIDE_COUNT - i) * 1000 * (step + 1) + step * 37));
+  const buys = NAMES.slice(0, SIDE_COUNT).map((name, i) => entry(`1${i}`, name, (SIDE_COUNT - i) * 1000 * (step + 1) + step * 37 + (i === 0 ? 1_000_000 * (step + 1) : 0)));
   const sells = NAMES.slice(SIDE_COUNT).map((name, i) => entry(`2${i}`, name, (SIDE_COUNT - i) * 900 * (step + 1) + step * 11));
   return { t: at(`09:${minute}:00`), buys, sells };
 });

@@ -559,6 +559,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   data-testid="broker-transfer-link"
                   data-src={link.edge.src}
                   data-dst={link.edge.dst}
+                  role="img"
+                  aria-label={`${link.edge.src}에서 ${link.edge.dst}로 ${formatEokWon(link.edge.valueWon)} 추정 이동`}
                   d={link.path}
                   fill={`url(#br-tr-grad-${uid}-${index})`}
                   fillOpacity={opacity}
@@ -828,8 +830,18 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   key={ev.t}
                   className="br-tr-pin"
                   data-testid="broker-transfer-pin"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${formatHm(ev.t)} 이동 이벤트 선택`}
+                  aria-pressed={isActive}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => {
+                    event.stopPropagation();
+                    selectEvent(ev);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
                     event.stopPropagation();
                     selectEvent(ev);
                   }}

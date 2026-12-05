@@ -11,7 +11,7 @@ import { dropPendingOpen } from "../screener/resultActions";
 import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
 import { tapeGridLayout } from "./tapeGridLayout";
-import { MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig } from "./tapeMatrixConfig";
+import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
 
@@ -111,13 +111,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   const pickSymbol = useCallback(
     (code: SymbolCode, displayName?: string): boolean => {
-      if (symbolsRef.current.includes(code)) {
-        const label = displayName ? `${displayName}(${code})` : code;
-        useSelectionStore.getState().showToast(`${label}는 이미 호가 미니 그리드에 있습니다`);
-        return false;
-      }
-      if (symbolsRef.current.length >= MAX_TAPE_MATRIX_SYMBOLS) {
-        useSelectionStore.getState().showToast(`최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`);
+      const check = checkTapeMatrixAdd(symbolsRef.current, code);
+      if (check !== "added") {
+        useSelectionStore.getState().showToast(tapeMatrixAddNotice(check, code, displayName)!);
         return false;
       }
       setSymbols([...symbolsRef.current, code]);
@@ -131,8 +127,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
       const target = replaceState;
       if (!target) return false;
       if (symbolsRef.current.includes(code)) {
-        const label = displayName ? `${displayName}(${code})` : code;
-        useSelectionStore.getState().showToast(`${label}는 이미 호가 미니 그리드에 있습니다`);
+        useSelectionStore.getState().showToast(tapeMatrixAddNotice("duplicate", code, displayName)!);
         return false;
       }
       const previous = symbolsRef.current;
@@ -182,7 +177,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           .getState()
           .showToast(
             previous.length >= MAX_TAPE_MATRIX_SYMBOLS
-              ? `최대 ${MAX_TAPE_MATRIX_SYMBOLS}종목까지 감시할 수 있습니다`
+              ? tapeMatrixAddNotice("limit", previous[0]!)!
               : "더할 종목이 없습니다",
           );
         return;

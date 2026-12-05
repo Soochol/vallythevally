@@ -78,7 +78,7 @@ async fn bars<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, symbo
         actor.key_routes().into_iter().find(|(broker, ..)| *broker == contract::Broker::Kiwoom).map(|(_, _, route, _)| route).ok_or_else(|| error(GatewayErrorCode::Unsupported))?
     };
     let CallCredential::Kiwoom { access_token } = &route.credential else { return Err(error(GatewayErrorCode::Unsupported)) };
-    let page = call.send_at(&route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_chart(tr, access_token, &body, cursor)).await?;
+    let page = call.send_at(Broker::Kiwoom, &route.fingerprint, tr.as_str(), Priority::Background, || port.kiwoom_chart(tr, access_token, &body, cursor)).await?;
     let rows = chart_rows(tr, &page.body, period).map_err(unreadable)?;
     let now = domain::KstTime::from_unix((call.now)().div_euclid(1000));
     let gateway_bar = |bar: &server::kiwoom::wire::KiwoomBar| contract::gateway::GatewayBar { t: bar.bucket.start().unix(), open_centi: bar.ohlcv.open().centi(), high_centi: bar.ohlcv.high().centi(), low_centi: bar.ohlcv.low().centi(), close_centi: bar.ohlcv.close().centi(), volume: bar.ohlcv.volume().0 };
@@ -145,6 +145,10 @@ pub(crate) fn error(code: GatewayErrorCode) -> GatewayError {
     GatewayError { code, retry_at_ms: None, manual_action_required: matches!(code, GatewayErrorCode::TokenInvalid | GatewayErrorCode::AuthBlocked) }
 }
 
+pub(crate) fn upstream_unavailable(retry_at_ms: i64) -> GatewayError {
+    GatewayError { code: GatewayErrorCode::BrokerUnavailable, retry_at_ms: Some(retry_at_ms), manual_action_required: false }
+}
+
 pub(crate) fn unreadable(reason: Unreadable) -> GatewayError {
     tracing::warn!(reason = reason.0, "증권사 응답을 읽지 못했다");
     error(GatewayErrorCode::BrokerUnavailable)
@@ -184,24 +188,50 @@ impl<L: LeaseTable> Call<'_, L> {
         }
     }
 
-    async fn send<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, send: F) -> Result<Page, GatewayError>
-    where
-        F: FnMut() -> Fut,
-        Fut: Future<Output = Result<Page, CallFailure>>,
-    {
-        self.send_at(fingerprint, window, Priority::Screen, send).await
+    pub(crate) fn upstream_up(&self) {
+        self.cell.lock().expect("셀 잠금").kiwoom_up();
     }
 
-    async fn send_at<F, Fut>(&self, fingerprint: &BrokerKeyFingerprint, window: &str, priority: Priority, mut send: F) -> Result<Page, GatewayError>
+    pub(crate) fn upstream_down(&self) -> GatewayError {
+        upstream_unavailable(self.cell.lock().expect("셀 잠금").kiwoom_down((self.now)()))
+    }
+
+    pub(crate) fn upstream_blocked(&self) -> Option<GatewayError> {
+        self.cell.lock().expect("셀 잠금").kiwoom_closed_until((self.now)()).map(upstream_unavailable)
+    }
+
+    fn permit_upstream(&self) -> Result<(), GatewayError> {
+        self.cell.lock().expect("셀 잠금").kiwoom_permit((self.now)()).map_err(upstream_unavailable)
+    }
+
+    async fn send<F, Fut>(&self, broker: Broker, fingerprint: &BrokerKeyFingerprint, window: &str, send: F) -> Result<Page, GatewayError>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Page, CallFailure>>,
     {
+        self.send_at(broker, fingerprint, window, Priority::Screen, send).await
+    }
+
+    async fn send_at<F, Fut>(&self, broker: Broker, fingerprint: &BrokerKeyFingerprint, window: &str, priority: Priority, mut send: F) -> Result<Page, GatewayError>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<Page, CallFailure>>,
+    {
+        let guards_upstream = broker == Broker::Kiwoom;
+        if guards_upstream {
+            self.permit_upstream()?;
+        }
         let mut limited = 0u8;
         loop {
             self.admit(fingerprint, window, priority).await?;
             match send().await {
-                Ok(page) => return Ok(page),
+                Ok(page) => {
+                    if guards_upstream {
+                        self.upstream_up();
+                    }
+                    return Ok(page);
+                }
+                Err(CallFailure::UpstreamDown) => return Err(self.upstream_down()),
                 Err(CallFailure::RateLimited { allowance }) => {
                     limited += 1;
                     tracing::warn!(window, limited, "증권사가 한도 초과로 답했다");
@@ -237,7 +267,7 @@ async fn kiwoom_read<L: LeaseTable, P: AccountPort, T: DeserializeOwned>(call: &
     let mut next: Option<String> = None;
     let mut seen = std::collections::HashSet::new();
     for _ in 0..MAX_PAGES {
-        let page = call.send(&route.fingerprint, tr.as_str(), || port.kiwoom_call(tr, access_token, body, next.as_deref())).await?;
+        let page = call.send(Broker::Kiwoom, &route.fingerprint, tr.as_str(), || port.kiwoom_call(tr, access_token, body, next.as_deref())).await?;
         pages.push(serde_json::from_str::<T>(&page.body).map_err(|_| unreadable(Unreadable("키움 응답 형식")))?);
         if wanted == Pages::First {
             return Ok(pages);
@@ -298,7 +328,7 @@ async fn kis_read<L: LeaseTable, P: AccountPort, T: KisPaged>(call: &Call<'_, L>
         let mut query: Vec<(&'static str, String)> = vec![("CANO", parts.cano.clone()), ("ACNT_PRDT_CD", parts.product.clone())];
         query.extend(fixed.iter().map(|(k, v)| (*k, (*v).to_owned())));
         query.extend([("CTX_AREA_FK100", context.0.clone()), ("CTX_AREA_NK100", context.1.clone())]);
-        let page = call.send(&route.fingerprint, KIS_WINDOW, || port.kis_call(api, credentials, query.clone(), index > 0)).await?;
+        let page = call.send(Broker::Kis, &route.fingerprint, KIS_WINDOW, || port.kis_call(api, credentials, query.clone(), index > 0)).await?;
         let parsed: T = serde_json::from_str(&page.body).map_err(|_| unreadable(Unreadable("한투 응답 형식")))?;
         let next = parsed.continuation();
         pages.push(parsed);

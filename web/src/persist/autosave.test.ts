@@ -419,3 +419,26 @@ test("칸마다 저장돼 있던 거래소는 저장할 때 주식 창에 combin
   expect(puts).toHaveLength(1);
   expect(puts[0]!.body).toMatchObject({ windows: [{ symbol: "005930", venue: "combined", period: "W" }, { symbol: "IDX:001", venue: null }, ...OTHER_WINDOWS] });
 });
+
+const stubLocalStorage = () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+  });
+};
+
+test("옛 tape-matrix 키는 레이아웃 저장이 성공한 뒤에만 지운다", async () => {
+  const key = "vally:tape-matrix:tm-old";
+  const id = windowId("tm-old");
+  stubLocalStorage();
+  localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
+  useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", cols: "3", symbols: ["000660"] }] });
+  autosave.savers.layout.changed();
+  expect(localStorage.getItem(key)).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(puts).toHaveLength(1);
+  expect(localStorage.getItem(key)).toBeNull();
+  vi.unstubAllGlobals();
+});
