@@ -1,6 +1,8 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod key_owner;
+mod key_owner_pg;
 mod memory;
 mod postgres;
 
@@ -14,11 +16,14 @@ use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
+use contract::Broker;
 use contract::ticket::{AccountId, CellId};
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
+pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
 pub use postgres::PgStore;
 
@@ -464,6 +469,29 @@ impl Store {
 
     pub async fn ai_expire(&self, now_ms: i64) -> Result<u64, sqlx::Error> {
         dispatch!(self.ai_expire(now_ms))
+    }
+
+    pub async fn claim_key_owner(&self, request: KeyOwnerRequest, now_ms: i64) -> Result<KeyOwnerClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_key_owner(request, now_ms))
+    }
+
+    pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
+        dispatch!(self.beat_key_owner(account, broker, key_fingerprint, holder, now_ms))
+    }
+
+    pub async fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Result<Option<KeyOwnerPlace>, sqlx::Error> {
+        dispatch!(self.release_key_owner(account, broker, key_fingerprint, holder))
+    }
+
+    pub async fn key_owners(&self, account: AccountId) -> Result<Vec<KeyOwnerView>, sqlx::Error> {
+        dispatch!(self.key_owners(account))
+    }
+
+    pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.key_owner_rows_of(account).await,
+        }
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

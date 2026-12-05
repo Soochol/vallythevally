@@ -1,5 +1,6 @@
 use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
+use super::key_owner::KeyOwnerTable;
 use super::{CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
@@ -77,18 +78,23 @@ struct Tables {
 pub struct MemoryStore {
     tables: Arc<Mutex<Tables>>,
     ai: Arc<Mutex<AiTables>>,
+    key_owners: Arc<Mutex<KeyOwnerTable>>,
     changes: broadcast::Sender<ChangeSignal>,
 }
 
 impl Default for MemoryStore {
     fn default() -> Self {
-        MemoryStore { tables: Arc::default(), ai: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
+        MemoryStore { tables: Arc::default(), ai: Arc::default(), key_owners: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
     }
 }
 
 impl MemoryStore {
     fn tables(&self) -> MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn key_owner_rows(&self) -> MutexGuard<'_, KeyOwnerTable> {
+        self.key_owners.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(super) fn ai(&self) -> MutexGuard<'_, AiTables> {
@@ -308,6 +314,7 @@ impl MemoryStore {
     }
 
     pub fn delete_account(&self, account: AccountId) {
+        self.key_owner_rows().forget_account(account);
         let mut tables = self.tables();
         tables.accounts.remove(&account);
         tables.identities.retain(|_, owner| *owner != account);

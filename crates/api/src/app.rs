@@ -127,6 +127,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes())
         .merge(crate::internal_orders::routes())
+        .merge(crate::key_owner::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
