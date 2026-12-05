@@ -385,6 +385,7 @@ impl OverviewSource for KisOverview {
                     message: "지금 쓰는 시세 공급원은 종목 투자자 금액(백만원) 단위를 받을 수 없습니다".to_owned(),
                     retry_at: None,
                     manual_action_required: false,
+                    link_interrupted: false,
                 }));
             }
             let today = now.kst_date();

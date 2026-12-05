@@ -28,6 +28,8 @@ export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker 
       return waiting("인증 확인 대기", link, now);
     case "network":
       return waiting(`${BROKERS[broker].shortName}에 닿지 못함`, link, now);
+    case "upstreamNotAnswering":
+      return waiting("응답 없음", link, now);
     case "tokenFileUnusable":
       return "토큰 파일 사용 불가";
     case "keyFileUnusable":
@@ -125,7 +127,7 @@ export const systemButtonSentence = (link: KiwoomLinkStatus | null): string => (
 export function addResult(link: KiwoomLinkStatus, now: number): { tone: "ok" | "wait" | "error"; text: string } {
   if (link.state === "connected") return { tone: "ok", text: "토큰 받음" };
   const reason = shortReason(link, now);
-  if (link.state === "failed") return link.problem === "issueIntervalWait" || link.problem === "authUncertain" || link.problem === "network" ? { tone: "wait", text: `대기 · ${reason}` } : { tone: "error", text: `오류 · ${reason}` };
+  if (link.state === "failed") return link.problem === "issueIntervalWait" || link.problem === "authUncertain" || link.problem === "network" || link.problem === "upstreamNotAnswering" ? { tone: "wait", text: `대기 · ${reason}` } : { tone: "error", text: `오류 · ${reason}` };
   if (link.state === "connecting") return { tone: "wait", text: reason ? `대기 · ${reason}` : "대기 · 연결하는 중입니다" };
   return { tone: "wait", text: `대기 · ${linkStateText(link)}` };
 }

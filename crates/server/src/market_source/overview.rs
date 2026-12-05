@@ -78,13 +78,14 @@ pub fn unsupported(feature: OverviewFeature) -> SourceError {
         message: format!("지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", feature.label()),
         retry_at: None,
         manual_action_required: false,
+        link_interrupted: false,
     })
 }
 
 pub fn protocol(message: impl Into<String>) -> SourceError {
     let message = message.into();
     tracing::error!(reason = %message, "시세 공급원 응답이 약속과 다릅니다");
-    SourceError::Failed(SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason: ApiErrorReason::Protocol, message, retry_at: None, manual_action_required: false })
+    SourceError::Failed(SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason: ApiErrorReason::Protocol, message, retry_at: None, manual_action_required: false, link_interrupted: false })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

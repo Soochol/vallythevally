@@ -657,6 +657,7 @@ pub(crate) fn problem(problem: Problem) -> KiwoomLinkProblem {
         Problem::IssueIntervalWait => KiwoomLinkProblem::IssueIntervalWait,
         Problem::AuthUncertain => KiwoomLinkProblem::AuthUncertain,
         Problem::Network => KiwoomLinkProblem::Network,
+        Problem::UpstreamNotAnswering => KiwoomLinkProblem::UpstreamNotAnswering,
         Problem::TokenFileUnusable => KiwoomLinkProblem::TokenFileUnusable,
         Problem::PathStopped => KiwoomLinkProblem::PathStopped,
     }

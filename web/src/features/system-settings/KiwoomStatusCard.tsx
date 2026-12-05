@@ -18,6 +18,7 @@ const titlesOf = (broker: Broker): Record<PanelView["stage"], string> => ({
   authBlocked: "인증 차단",
   keyNeedsCheck: "키 확인 필요",
   network: `${BROKERS[broker].shortName}에 닿지 못함`,
+  upstreamNotAnswering: "응답 없음",
   tokenFileUnusable: "토큰 파일 사용 불가",
   keyFileUnusable: "키 파일 사용 불가",
   pathStopped: "멈춤",

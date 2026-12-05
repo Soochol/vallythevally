@@ -1333,6 +1333,7 @@ pub enum KiwoomLinkProblem {
     TokenFileUnusable,
     PathStopped,
     KeyFileUnusable,
+    UpstreamNotAnswering,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -3949,6 +3950,10 @@ impl ApiErrorReason {
             SymbolListLoading | MissingDay | Updating | DataChanged | RefetchStarted | RefetchInProgress | RefetchRequired | StaleData | OrdersOff | AccountChanged | UnsupportedBySource
             | MinuteUnavailable | WriterElsewhere | NotConfigured => None,
         }
+    }
+
+    pub fn kiwoom_unusable(self, link_interrupted: bool) -> bool {
+        self == ApiErrorReason::NotConnected || link_interrupted
     }
 
     pub fn upstream_message(self, known: Option<&str>, retry_at: Option<domain::KstTime>) -> Option<String> {

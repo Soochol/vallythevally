@@ -1298,3 +1298,22 @@ async fn older_trades_advance_cursor_after_thirty_filtered_pages_in_same_second(
     assert_eq!(f.calls("ka10003").len(), 31);
     assert_eq!(f.calls("ka10003").last().unwrap().next_key.as_deref(), Some("P31"));
 }
+
+async fn older_trades_with(access: Access) -> (u16, Value) {
+    let f = Fixture::start_with_collector(false, true).await;
+    f.state.rest.set_access(access);
+    f.state.clock.jump(10 * 3600);
+    f.get("/api/symbols/005930/trades/older?untilSec=32405&limit=4").await
+}
+
+#[tokio::test]
+async fn older_trades_answer_empty_when_the_link_is_closed() {
+    let (status, body) = older_trades_with(Access::Closed).await;
+    assert_eq!((status, body["trades"].as_array().map(Vec::len)), (200, Some(0)), "{body}");
+}
+
+#[tokio::test]
+async fn older_trades_answer_empty_when_the_link_is_interrupted_by_the_upstream() {
+    let (status, body) = older_trades_with(Access::Interrupted { retry_at: None }).await;
+    assert_eq!((status, body["trades"].as_array().map(Vec::len)), (200, Some(0)), "{body}");
+}

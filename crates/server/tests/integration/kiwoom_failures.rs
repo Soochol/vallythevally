@@ -432,3 +432,84 @@ async fn a_connect_that_never_started_or_was_turned_off_still_answers_not_connec
     assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "사용자가 끈 연결은 저장 자료로 넘어가지 않는다: {failure}");
     assert!(!dates.is_empty());
 }
+
+async fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("기다리던 일이 오지 않았다: {what}"));
+}
+
+fn failed(state: &server::kiwoom::link::LinkState) -> bool {
+    matches!(state, server::kiwoom::link::LinkState::Failed(_))
+}
+
+#[tokio::test]
+async fn an_acknowledged_8050_connect_that_meets_a_maintenance_page_goes_back_to_the_8050_block() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("au10001", 200, json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}));
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_KIWOOM_CONNECT", "off"), ("VALLY_CLOCK_START", "20261207100000")]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let blocked = server.connect(false).await;
+    assert!(server.link().needs_acknowledgement(), "{blocked:?}");
+
+    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+    server.clock().jump(601);
+    let acknowledged = server.connect(true).await;
+    assert!(server.link().needs_acknowledgement(), "{acknowledged:?}");
+    let (status, bars) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    assert_eq!((status, &bars["error"]["reason"]), (503, &json!("not_connected")), "8050 차단으로 돌아간 연결은 저장 자료로 답하지 않는다: {bars}");
+    let jump = format!("/api/bars/jump?symbol=005930&period=60m&date={}", dates.last().unwrap());
+    let (_, failure) = get(&client, &base, &jump).await;
+    assert_ne!(failure["error"]["reason"], json!("upstream_maintenance"), "{failure}");
+
+    server.clock().jump(1300);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(fake.issued(), 2, "{:?}", fake.api_ids());
+    assert!(server.link().needs_acknowledgement());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_user_disconnect_or_key_replacement_during_the_reconnect_wait_stops_the_reconnect() {
+    for replace_key in [false, true] {
+        let fake = ScriptedTransport::new();
+        fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+        let tmp = tempfile::tempdir().unwrap();
+        let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+        server.addr().await;
+        let link = server.link();
+        wait_until("첫 연결 실패", || failed(&link.state())).await;
+        if replace_key {
+            link.replace_key(server::config::Secret::new("FAKE-new-key".into()), server::config::Secret::new("FAKE-new-secret".into()));
+        } else {
+            link.disconnect_by_user();
+        }
+        let issued_before = fake.issued();
+        server.clock().jump(1300);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(fake.issued(), issued_before, "replace_key={replace_key}: {:?}", fake.api_ids());
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_from_saved_days() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let link = server.link();
+    wait_until("종목 목록 실패", || failed(&link.state())).await;
+    let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    assert_eq!(status, 200, "{page}");
+    assert_saved(&page, &dates);
+    server.stop().await;
+}

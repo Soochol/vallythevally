@@ -74,6 +74,7 @@ fn unsupported_by_source(feature: &str, now: domain::KstTime) -> crate::api::Api
         message: format!("지금 쓰는 시세 공급원은 {feature}을(를) 받을 수 없습니다"),
         retry_at: None,
         manual_action_required: false,
+        link_interrupted: false,
     };
     Lookup::MarketOverview.failure(BarError::Source(refusal), now).into_body()
 }

@@ -11,6 +11,7 @@ pub struct SourceFailure {
     pub message: String,
     pub retry_at: Option<KstTime>,
     pub manual_action_required: bool,
+    pub link_interrupted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +31,17 @@ impl fmt::Display for SourceError {
     }
 }
 
+impl SourceFailure {
+    pub fn kiwoom_unusable(&self) -> bool {
+        self.reason.kiwoom_unusable(self.link_interrupted)
+    }
+}
+
 impl SourceError {
+    pub fn kiwoom_unusable(&self) -> bool {
+        matches!(self, SourceError::Failed(failure) if failure.kiwoom_unusable())
+    }
+
     pub fn retry_at(&self) -> Option<KstTime> {
         match self {
             SourceError::Failed(failure) => failure.retry_at,
