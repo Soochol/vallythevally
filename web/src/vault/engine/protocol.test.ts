@@ -35,6 +35,21 @@ describe("엔진 포트 명령", () => {
     }
   });
 
+  test("인사의 claimFirst는 불리언일 때만 받고, key_owner는 id와 owned 불리언이 맞아야 통과한다", () => {
+    expect(parseCommand({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: true })).toEqual({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: true });
+    expect(parseCommand({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: false })).toEqual({ type: "engine_hello", id: 1, version: ENGINE_VERSION });
+    expect(parseCommand({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: "yes" })).toEqual({ type: "unknown", id: 1 });
+    expect(parseCommand({ type: "engine_command", id: 2, command: { type: "key_owner", id: ID, owned: true } })).toEqual({ type: "engine_command", id: 2, command: { type: "key_owner", id: ID, owned: true } });
+    expect(parseCommand({ type: "engine_command", id: 3, command: { type: "key_owner", id: ID, owned: false } })?.type).toBe("engine_command");
+    for (const command of [
+      { type: "key_owner", id: "short", owned: true },
+      { type: "key_owner", id: ID, owned: "true" },
+      { type: "key_owner", id: ID },
+    ]) {
+      expect(parseCommand({ type: "engine_command", id: 9, command })).toEqual({ type: "unknown", id: 9 });
+    }
+  });
+
   test("종목은 최대 1,000개까지 받는다", () => {
     const symbols = Array.from({ length: ENGINE_MAX_SYMBOLS }, (_, index) => String(index).padStart(6, "0"));
     expect(parseCommand({ type: "engine_command", id: 1, command: { type: "want_symbols", symbols } })?.type).toBe("engine_command");

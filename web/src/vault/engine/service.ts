@@ -31,6 +31,10 @@ export class EngineService {
   private readonly disabledNow = new Map<string, boolean>();
   private appliedWants = "[]";
   private locked = false;
+  private claimFirst = false;
+  private readonly owned = new Set<string>();
+  private readonly elsewhere = new Set<string>();
+  private readonly notifiedElsewhere = new Set<string>();
   private readonly keyViews = new Map<string, EngineAppEvent>();
   private readonly sessionViews = new Map<string, EngineAppEvent>();
   private readonly accountViews = new Map<string, EngineAppEvent>();
@@ -49,7 +53,7 @@ export class EngineService {
     this.connect(port);
     switch (message.type) {
       case "hello":
-        return this.hello(port, message.endpoints);
+        return this.hello(port, message.endpoints, message.claimFirst === true);
       case "module":
         return this.load(message.bytes, port);
       case "keys":
@@ -69,9 +73,13 @@ export class EngineService {
   private endpoints: EngineEndpoints | null = null;
   private ownership: Promise<boolean> | null = null;
 
-  private async hello(port: ServicePort, endpoints: EngineEndpoints): Promise<void> {
+  private async hello(port: ServicePort, endpoints: EngineEndpoints, claimFirst: boolean): Promise<void> {
     this.endpoints ??= endpoints;
     this.locked = false;
+    if (claimFirst && !this.claimFirst) {
+      this.claimFirst = true;
+      this.reconcile();
+    }
     this.ownership ??= this.deps.ownEngine();
     const owns = await this.ownership;
     if (this.stage.name === "idle") this.stage = owns ? { name: "loading", waiting: new Set() } : { name: "other_engine" };
@@ -137,11 +145,28 @@ export class EngineService {
       if (state) state.wants = command.symbols;
       return this.reconcile();
     }
+    if (command.type === "key_owner") return this.keyOwner(command.id, command.owned);
     if (command.type !== "set_key_disabled" && this.stage.name === "running") this.stage.engine.command(command);
+  }
+
+  private keyOwner(id: string, owned: boolean): void {
+    if (!owned) {
+      this.owned.delete(id);
+      this.elsewhere.add(id);
+      return this.reconcile();
+    }
+    const wasBlocked = this.notifiedElsewhere.delete(id);
+    this.elsewhere.delete(id);
+    this.owned.add(id);
+    this.reconcile();
+    if (wasBlocked && this.stage.name === "running" && this.applied.has(id)) this.stage.engine.command({ type: "retry_key", id });
   }
 
   private lock(): void {
     this.locked = true;
+    this.owned.clear();
+    this.elsewhere.clear();
+    this.notifiedElsewhere.clear();
     for (const state of this.ports.values()) state.keys.clear();
     this.reconcile();
     this.batcher.clear();
@@ -158,17 +183,23 @@ export class EngineService {
   }
 
   private reconcile(): void {
-    if (this.stage.name !== "running") return;
-    const engine = this.stage.engine;
     const held = new Map<string, WorkerKey>();
     for (const state of this.ports.values()) for (const [id, key] of state.keys) if (!held.has(id)) held.set(id, key);
+    for (const id of new Set([...this.owned, ...this.elsewhere])) {
+      if (held.has(id)) continue;
+      this.owned.delete(id);
+      this.elsewhere.delete(id);
+      this.notifiedElsewhere.delete(id);
+    }
+    if (this.stage.name !== "running") return;
+    const engine = this.stage.engine;
     for (const id of [...this.applied.keys()]) {
       if (held.has(id)) continue;
       engine.command({ type: "remove_key", id });
       this.applied.delete(id);
     }
     for (const [id, heldKey] of held) {
-      const disabled = this.disabledNow.get(id) ?? heldKey.disabled;
+      const disabled = (this.disabledNow.get(id) ?? heldKey.disabled) || (this.claimFirst && !this.owned.has(id));
       const known = this.applied.get(id);
       if (known === undefined) {
         engine.command({ type: "set_key_disabled", id, disabled });
@@ -177,6 +208,10 @@ export class EngineService {
       } else if (known !== disabled) {
         engine.command({ type: "set_key_disabled", id, disabled });
         this.applied.set(id, disabled);
+      }
+      if (this.elsewhere.has(id) && !this.notifiedElsewhere.has(id)) {
+        engine.command({ type: "key_in_use_elsewhere", id });
+        this.notifiedElsewhere.add(id);
       }
     }
     const wants = [...new Set([...this.ports.values()].flatMap((state) => state.wants))];

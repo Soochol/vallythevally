@@ -24,7 +24,7 @@ export type VaultCommand =
   | { readonly type: "lease"; readonly id: number; readonly ticket: string; readonly expiresAt: number; readonly orderAllowed: boolean }
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
-  | { readonly type: "engine_hello"; readonly id: number; readonly version: number }
+  | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean }
   | { readonly type: "engine_command"; readonly id: number; readonly command: EngineAppCommand }
   | { readonly type: "engine_order"; readonly id: number; readonly order: SignedOrder }
   | { readonly type: "engine_order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
@@ -48,6 +48,7 @@ export type EngineAppCommand =
   | { readonly type: "want_symbols"; readonly symbols: readonly string[] }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
+  | { readonly type: "key_owner"; readonly id: string; readonly owned: boolean }
   | { readonly type: "retry_key"; readonly id: string }
   | { readonly type: "reconnect" };
 
@@ -233,7 +234,7 @@ export function parseSignedResolution(value: unknown): SignedOrderResolution | n
 
 function parseEngineCommand(value: unknown): EngineAppCommand | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, symbols, id, disabled } = value as { type?: unknown; symbols?: unknown; id?: unknown; disabled?: unknown };
+  const { type, symbols, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
   if (type === "reconnect") return { type };
   if (type === "want_symbols") {
     if (!Array.isArray(symbols) || symbols.length > ENGINE_MAX_SYMBOLS) return null;
@@ -241,19 +242,21 @@ function parseEngineCommand(value: unknown): EngineAppCommand | null {
   }
   if (typeof id !== "string" || !ENGINE_KEY_ID.test(id)) return null;
   if (type === "set_key_disabled") return typeof disabled === "boolean" ? { type, id, disabled } : null;
+  if (type === "key_owner") return typeof owned === "boolean" ? { type, id, owned } : null;
   if (type === "key_in_use_elsewhere" || type === "retry_key") return { type, id };
   return null;
 }
 
 export function parseCommand(data: unknown): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, expiresAt, orderAllowed, version, blob, view, broker, command, order, signed, resolution, status, body, target, query } = data as {
+  const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, blob, view, broker, command, order, signed, resolution, status, body, target, query } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
     expiresAt?: unknown;
     orderAllowed?: unknown;
     version?: unknown;
+    claimFirst?: unknown;
     blob?: unknown;
     view?: unknown;
     broker?: unknown;
@@ -275,7 +278,10 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
   if (type === "lease") return typeof ticket === "string" && ticket.length <= 256 && Number.isSafeInteger(expiresAt) && typeof orderAllowed === "boolean" ? { type, id, ticket, expiresAt: expiresAt as number, orderAllowed } : { type: "unknown", id };
   if (type === "sync_seal") return Number.isSafeInteger(version) && (version as number) >= 1 ? { type, id, version: version as number } : { type: "unknown", id };
   if (type === "sync_open") return isBlob(blob) ? { type, id, blob } : { type: "unknown", id };
-  if (type === "engine_hello") return Number.isSafeInteger(version) ? { type, id, version: version as number } : { type: "unknown", id };
+  if (type === "engine_hello") {
+    if (!Number.isSafeInteger(version) || (claimFirst !== undefined && typeof claimFirst !== "boolean")) return { type: "unknown", id };
+    return claimFirst === true ? { type, id, version: version as number, claimFirst } : { type, id, version: version as number };
+  }
   if (type === "engine_command") {
     const parsed = parseEngineCommand(command);
     return parsed ? { type, id, command: parsed } : { type: "unknown", id };
