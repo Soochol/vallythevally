@@ -63,14 +63,14 @@ impl Fixture {
         self.fake.api_ids().iter().filter(|id| *id == "ka10001").count()
     }
 
-    async fn assert_protocol_stops_the_path(&self, case: &str) {
+    async fn assert_protocol_closes_the_path(&self, case: &str) {
         let (status, body) = self.get("005930").await;
         assert_eq!(status, 500, "{case}: {body}");
-        assert_eq!((&body["error"]["reason"], &body["error"]["manualActionRequired"]), (&json!("protocol"), &json!(true)), "{case}: {body}");
+        assert_eq!((&body["error"]["reason"], &body["error"]["manualActionRequired"]), (&json!("protocol"), &json!(false)), "{case}: {body}");
         let (_, again) = self.get("005930").await;
         assert_eq!(again["error"]["reason"], json!("protocol"), "{case}: {again}");
         assert_eq!(self.sends(), 1, "{case}: 형식 오류 뒤에는 같은 TR을 다시 보내지 않는다");
-        assert!(self.rest.stopped(ApiId::Ka10001).is_some(), "{case}");
+        assert!(self.rest.stopped(ApiId::Ka10001).is_none() && again["error"]["retryAt"].is_i64(), "{case}: 경로를 멈추지 않고 긴 경로 관문을 닫는다: {again}");
     }
 }
 
@@ -78,7 +78,7 @@ impl Fixture {
 async fn another_stocks_answer_is_rejected_not_shown_as_the_requested_stock() {
     let f = Fixture::start().await;
     f.fake.respond_with("ka10001", 200, fixture("ka10001_086520_AL"));
-    f.assert_protocol_stops_the_path("086520_AL 원본을 005930 요청에 받음").await;
+    f.assert_protocol_closes_the_path("086520_AL 원본을 005930 요청에 받음").await;
 }
 
 #[tokio::test]
@@ -87,7 +87,7 @@ async fn a_number_kiwoom_did_not_send_as_a_number_is_a_protocol_failure() {
     let mut body = fixture("ka10001_005930_AL");
     body["per"] = json!("not-a-number");
     f.fake.respond_with("ka10001", 200, body);
-    f.assert_protocol_stops_the_path("per=\"not-a-number\"").await;
+    f.assert_protocol_closes_the_path("per=\"not-a-number\"").await;
 }
 
 #[tokio::test]
@@ -96,14 +96,14 @@ async fn a_field_of_the_wrong_json_type_is_a_protocol_failure() {
     let mut body = fixture("ka10001_005930_AL");
     body["per"] = json!([]);
     f.fake.respond_with("ka10001", 200, body);
-    f.assert_protocol_stops_the_path("per=[]").await;
+    f.assert_protocol_closes_the_path("per=[]").await;
 }
 
 #[tokio::test]
 async fn a_success_without_the_fields_is_a_protocol_failure_not_an_unknown_stock() {
     let f = Fixture::start().await;
     f.fake.respond_with("ka10001", 200, json!({"return_code": 0, "return_msg": "ok"}));
-    f.assert_protocol_stops_the_path("필드 없는 성공 응답").await;
+    f.assert_protocol_closes_the_path("필드 없는 성공 응답").await;
 }
 
 #[tokio::test]

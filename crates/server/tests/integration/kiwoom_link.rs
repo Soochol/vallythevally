@@ -1231,7 +1231,7 @@ async fn reconnecting_or_replacing_a_key_clears_a_stopped_path_without_restart()
     assert_eq!(server.connect(false).await, LinkState::Connected, "다시 연결하면 멈춘 경로가 풀린다");
     assert_eq!(fake.issued(), 1, "유효 토큰을 재사용해 발급을 반복하지 않는다");
 
-    fake.respond_with("ka10099", 200, json!({}));
+    fake.respond_with("ka10099", 200, json!({"return_code": 2, "return_msg": "[8104:모의투자 미지원]"}));
     server.link().disconnect_by_user();
     assert_eq!(failure(server.connect(false).await).problem, Problem::PathStopped);
     fake.reset();

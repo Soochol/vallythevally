@@ -194,6 +194,7 @@ pub struct TradingCapabilities {
 #[ts(export, export_to = "contract/profile/")]
 pub struct BrokerProfile {
     pub broker: Broker,
+    pub wire: u8,
     pub key_fields: &'static [KeyField],
     pub token: TokenPolicy,
     pub secret_retention: SecretRetention,
@@ -211,6 +212,7 @@ impl BrokerProfile {
 
 const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
     broker: Broker::Kiwoom,
+    wire: 1,
     key_fields: &[KeyField::AppKey, KeyField::AppSecret],
     token: TokenPolicy { lifetime_secs: 86_400, single_live: true, min_reissue_secs: 0 },
     secret_retention: SecretRetention::TokenOnly,
@@ -229,6 +231,7 @@ const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
 
 const KIS_PROFILE: BrokerProfile = BrokerProfile {
     broker: Broker::Kis,
+    wire: 2,
     key_fields: &[KeyField::AppKey, KeyField::AppSecret, KeyField::AccountNo, KeyField::HtsId],
     token: TokenPolicy { lifetime_secs: 86_400, single_live: false, min_reissue_secs: 21_600 },
     secret_retention: SecretRetention::PerCall,
@@ -316,6 +319,15 @@ mod tests {
         assert_eq!(serde_json::to_string(&venues).unwrap(), "[\"krx\",\"sor\"]");
         assert_eq!(serde_json::from_str::<VenueSet>("[\"nxt\",\"nxt\"]").unwrap(), VenueSet::of(&[OrderVenue::Nxt]));
         assert!(serde_json::from_str::<PriceKinds>("[\"iceberg\"]").is_err());
+    }
+
+    #[test]
+    fn every_profile_wire_value_is_unique_and_matches_its_broker() {
+        let wires: Vec<u8> = BROKER_PROFILES.iter().map(|profile| profile.wire).collect();
+        assert_eq!(wires, [1, 2]);
+        for profile in &BROKER_PROFILES {
+            assert_eq!(profile.broker.wire(), profile.wire);
+        }
     }
 
     #[test]

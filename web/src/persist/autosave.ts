@@ -1,4 +1,5 @@
 import type { LayoutInput } from "../api/generated/LayoutInput";
+import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
 import type { UiState } from "../api/generated/UiState";
 import type { Watchlists } from "../api/generated/Watchlists";
@@ -7,7 +8,7 @@ import { chartWindows, type EditableLayout, useLayoutStore } from "../stores/lay
 import { type SaveTarget, usePersistStore } from "../stores/persist";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
-import { discardLegacyTapeMatrixConfig } from "../features/tape-matrix/tapeMatrixConfig";
+import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../features/tape-matrix/tapeMatrixConfig";
 import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
 import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions } from "./saver";
@@ -26,6 +27,7 @@ export interface AutosaveDeps {
   serverCharts?: readonly string[];
   receipt: LayoutReceiptRecorder;
   unsaved?: (target: SaveTarget) => SaverOptions<object>["unsaved"];
+  otherLayoutWindows?: (excludeLayoutId: string) => Promise<readonly LayoutWindow[]>;
 }
 
 type WatchlistsBody = Omit<Watchlists, "revision">;
@@ -51,9 +53,20 @@ function layoutSent(json: string): { revision: number; charts: ReadonlySet<strin
   return { revision, charts: new Set(windows.filter((w) => w.kind === "chart").map((w) => w.id)) };
 }
 
-function discardMigratedTapeMatrixKeys(json: string): void {
-  const { windows } = JSON.parse(json) as Pick<LayoutInput, "windows">;
-  for (const w of windows) if (w.kind === "tape_matrix") discardLegacyTapeMatrixConfig(windowId(w.id));
+async function discardMigratedTapeMatrixKeys(json: string, otherLayoutWindows: NonNullable<AutosaveDeps["otherLayoutWindows"]>): Promise<void> {
+  const { id: layoutId, windows } = JSON.parse(json) as Pick<LayoutInput, "id" | "windows">;
+  const ids = windows.filter((w) => w.kind === "tape_matrix").map((w) => windowId(w.id));
+  const migratable = ids.filter((id) => readLegacyTapeMatrixConfig(id) !== null);
+  for (const id of ids) if (!migratable.includes(id)) discardLegacyTapeMatrixConfig(id);
+  if (migratable.length === 0) return;
+  let stillNeeded: Set<string>;
+  try {
+    const others = await otherLayoutWindows(layoutId);
+    stillNeeded = new Set(others.filter((w) => w.kind === "tape_matrix" && !hasStoredTapeMatrixFields(w)).map((w) => w.id));
+  } catch {
+    return;
+  }
+  for (const id of migratable) if (!stillNeeded.has(id)) discardLegacyTapeMatrixConfig(id);
 }
 
 export function retryFailedSaves() {
@@ -111,7 +124,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
           try {
             const saved = await deps.put(path, json, opts);
             sending.saved();
-            discardMigratedTapeMatrixKeys(json);
+            void discardMigratedTapeMatrixKeys(json, deps.otherLayoutWindows ?? (async () => []));
             return saved;
           } catch (e) {
             sending.unsure(e instanceof ApiRequestError && e.code === "stale_revision");
