@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, timeout};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
+use super::hub::{self, HubFeed, HubStats, HubTapSetting, HubWorker};
 use super::flow::{self, FLOW_KINDS, FileFlowStore, FlowFeed, FlowWorker};
 use super::micro::{self, MicroFeed, MicroWorker};
 use super::minute::{
@@ -199,6 +200,7 @@ pub struct LiveTapConfig {
     pub trades: Option<Box<dyn TradeMinuteStore>>,
     pub micro: Option<FileFlowStore>,
     pub whales: Option<Box<dyn WhaleStore>>,
+    pub hub: Option<HubTapSetting>,
 }
 
 impl LiveTapConfig {
@@ -214,7 +216,13 @@ impl LiveTapConfig {
             trades: Some(Box::new(FileTradeMinuteStore::new(dir.clone(), key.clone()))),
             micro: Some(FileFlowStore::new(dir.clone(), key.clone())),
             whales: Some(Box::new(FileWhaleStore::new(dir, key.clone()))),
+            hub: None,
         }
+    }
+
+    pub fn with_hub(mut self, hub: Option<HubTapSetting>) -> LiveTapConfig {
+        self.hub = hub;
+        self
     }
 
     pub fn is_empty(&self) -> bool {
@@ -224,6 +232,7 @@ impl LiveTapConfig {
             && self.trades.is_none()
             && self.micro.is_none()
             && self.whales.is_none()
+            && self.hub.is_none()
     }
 }
 
@@ -289,6 +298,7 @@ pub struct LiveTapFeed {
     quotes: Option<QuoteFeed>,
     micro: Option<MicroFeed>,
     whales: Option<WhaleFeed>,
+    hub: Option<HubFeed>,
 }
 
 impl LiveTapFeed {
@@ -308,6 +318,9 @@ impl LiveTapFeed {
         if let Some(whales) = &self.whales {
             whales.offer(recv_ms, bytes);
         }
+        if let Some(hub) = &self.hub {
+            hub.offer(recv_ms, bytes);
+        }
     }
 
     pub fn on_link(&self, recv_ms: i64, live: bool) {
@@ -324,6 +337,13 @@ impl LiveTapFeed {
         if let Some(micro) = &self.micro {
             micro.link(recv_ms, live);
         }
+        if let Some(hub) = &self.hub {
+            hub.link(recv_ms, live);
+        }
+    }
+
+    pub fn hub_queued(&self) -> Option<usize> {
+        self.hub.as_ref().map(HubFeed::queued)
     }
 }
 
@@ -333,11 +353,16 @@ pub struct LiveTapWorker {
     quotes: Option<QuoteWorker>,
     micro: Option<MicroWorker>,
     whales: Option<WhaleWorker>,
+    hub: Option<HubWorker>,
 }
 
 impl LiveTapWorker {
     pub fn micro_stats(&self) -> Option<Arc<micro::MicroStats>> {
         self.micro.as_ref().map(MicroWorker::stats)
+    }
+
+    pub fn hub_stats(&self) -> Option<Arc<HubStats>> {
+        self.hub.as_ref().map(HubWorker::stats)
     }
 
     pub async fn finish(self) {
@@ -364,6 +389,11 @@ impl LiveTapWorker {
             },
             async {
                 if let Some(worker) = self.whales {
+                    worker.finish().await;
+                }
+            },
+            async {
+                if let Some(worker) = self.hub {
                     worker.finish().await;
                 }
             },
@@ -400,7 +430,7 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
     };
     let (quote_feed, quote_worker) = match config.quotes {
         Some(shared_dir) => {
-            let (feed, worker) = quotes::spawn_with_clock(shared_dir, key, wall_clock.clone());
+            let (feed, worker) = quotes::spawn_with_clock(shared_dir, key.clone(), wall_clock.clone());
             (Some(feed), Some(worker))
         }
         None => (None, None),
@@ -419,9 +449,13 @@ pub fn spawn_live_tap(config: LiveTapConfig, key: KeyName, wall_clock: Arc<dyn W
         }
         None => (None, None),
     };
+    let (hub_feed, hub_worker) = match config.hub.and_then(|setting| hub::spawn(setting, &key)) {
+        Some((feed, worker)) => (Some(feed), Some(worker)),
+        None => (None, None),
+    };
     Some((
-        LiveTapFeed { trade_lane: trade_feed, flow: flow_feed, quotes: quote_feed, micro: micro_feed, whales: whale_feed },
-        LiveTapWorker { trade_lane: trade_worker, flow: flow_worker, quotes: quote_worker, micro: micro_worker, whales: whale_worker },
+        LiveTapFeed { trade_lane: trade_feed, flow: flow_feed, quotes: quote_feed, micro: micro_feed, whales: whale_feed, hub: hub_feed },
+        LiveTapWorker { trade_lane: trade_worker, flow: flow_worker, quotes: quote_worker, micro: micro_worker, whales: whale_worker, hub: hub_worker },
     ))
 }
 
@@ -675,6 +709,7 @@ mod tests {
             trades: Some(Box::new(MemTradeStore(trade_out.clone()))),
             micro: None,
             whales: Some(Box::new(FileWhaleStore::new(tmp.path().to_owned(), key.clone()))),
+            hub: None,
         };
         let (feed, worker) = spawn_live_tap(config, key, Arc::new(FixedWall(base_ms))).unwrap();
         let frame = Utf8Bytes::from(r#"{"trnm":"REAL","data":[{"type":"0B","item":"005930_AL","values":{"20":"090001","10":"+71000","15":"-200","9081":"KRX"}}]}"#);

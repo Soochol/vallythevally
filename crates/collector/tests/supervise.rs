@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use collector::keys::{ActiveKey, KeyIdentity, KeyRole};
 use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, check_plan};
-use collector::protocol::{Batch, Command, Event, KeyName, Registration, Rejection, SessionState};
+use collector::protocol::{Batch, Command, Event, HubTapLine, KeyName, Registration, Rejection, SessionState};
 use collector::supervise::{
     ChildMessage, ChildProcess, DaemonStatus, Injected, Inputs, KeyState, Launcher, STOCK_TYPES, Settings, Spawned, StartError, Supervisor,
     effective_plan, journal_path, load_plan,
@@ -419,6 +419,29 @@ async fn a_key_past_the_restart_limit_hands_its_share_to_the_spare_and_is_never_
     assert_eq!(registers_before, registers_after, "원래 키에는 그날 다시 등록을 보내지 않는다");
     let effective = effective_plan(&plan_for(2, 3), Some((&KeyName::parse("collect-02").unwrap(), &KeyName::parse("spare-01").unwrap())));
     check_plan(&effective).unwrap();
+    world.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hub_tap_report_reaches_the_key_status_and_starts_over_with_a_new_child() {
+    let world = World::start(plan_for(2, 2));
+    world.pass(30).await;
+    let quiet = world.status_of("collect-01");
+    assert_eq!((quiet.hub_connected, quiet.hub_sent, quiet.hub_dropped, quiet.hub_dropped_idle), (false, 0, 0, 0));
+
+    let child = world.launcher.only("collect-01");
+    child.emit(Event::HubTap(HubTapLine { connected: true, sent: 5, dropped: 2, dropped_idle: 9 }));
+    world.pass(1).await;
+    let reported = world.status_of("collect-01");
+    assert_eq!((reported.hub_connected, reported.hub_sent, reported.hub_dropped, reported.hub_dropped_idle), (true, 5, 2, 9));
+    let other = world.status_of("collect-02");
+    assert_eq!((other.hub_connected, other.hub_sent), (false, 0));
+
+    child.exit(1);
+    world.pass(30).await;
+    assert_eq!(world.launcher.children_of("collect-01").len(), 2);
+    let restarted = world.status_of("collect-01");
+    assert_eq!((restarted.hub_connected, restarted.hub_sent, restarted.hub_dropped, restarted.hub_dropped_idle), (false, 0, 0, 0));
     world.finish().await;
 }
 

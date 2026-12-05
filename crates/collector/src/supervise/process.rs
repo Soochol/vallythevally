@@ -56,6 +56,7 @@ pub struct TokioLauncher {
     data_dir: PathBuf,
     shared_dir: PathBuf,
     query_socket: Option<PathBuf>,
+    hub_tap_dir: Option<PathBuf>,
     forwarded: Vec<(String, String)>,
 }
 
@@ -63,7 +64,7 @@ impl TokioLauncher {
     pub fn new(executable: PathBuf, data_dir: PathBuf, process: &Variables) -> TokioLauncher {
         let forwarded = FORWARDED_VARIABLES.iter().filter_map(|name| process.get(*name).map(|value| ((*name).to_owned(), value.clone()))).collect();
         let shared_dir = data_dir.join("shared");
-        TokioLauncher { executable, data_dir, shared_dir, query_socket: None, forwarded }
+        TokioLauncher { executable, data_dir, shared_dir, query_socket: None, hub_tap_dir: None, forwarded }
     }
 
     pub fn with_query_socket(mut self, socket: PathBuf) -> TokioLauncher {
@@ -73,6 +74,11 @@ impl TokioLauncher {
 
     pub fn with_shared_dir(mut self, shared_dir: PathBuf) -> TokioLauncher {
         self.shared_dir = shared_dir;
+        self
+    }
+
+    pub fn with_hub_tap_dir(mut self, hub_tap_dir: Option<PathBuf>) -> TokioLauncher {
+        self.hub_tap_dir = hub_tap_dir;
         self
     }
 }
@@ -106,6 +112,9 @@ impl Launcher for TokioLauncher {
     fn launch(&self, key: &KeyName) -> io::Result<Spawned> {
         let mut command = OsCommand::new(&self.executable);
         command.args(["collect", "--child", "--key", key.as_str(), "--data"]).arg(&self.data_dir).arg("--shared").arg(&self.shared_dir);
+        if let Some(dir) = &self.hub_tap_dir {
+            command.arg("--hub-tap").arg(dir);
+        }
         self.spawn(key, command)
     }
 
