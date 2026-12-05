@@ -10,6 +10,7 @@ pub mod memory;
 mod micro;
 pub mod minute;
 pub mod period;
+pub mod refetch_policy;
 mod rules;
 mod shared;
 pub mod status_file;
@@ -58,6 +59,7 @@ use shared::{ResultKey, ScreenKeys, SharedQuotes, SharedResult, screen_keys};
 use summary::{CollectionBasis, CollectionError, SummaryBatch, SummaryCollector};
 use store::{Listed, RefetchMismatchRecord, Store, StoreError};
 use feed::{CalendarUse, KiwoomFeed, calendar_last_before, calendar_need_day, calendar_target, fetch_or_cached_calendar};
+use refetch_policy::{AUTO_REFETCH_MAX_DAILY_RETRIES, AUTO_REFETCH_MAX_SYMBOLS, AutoRefetchPolicy};
 use update::{UpdateKind, refill_listing_from_feed};
 
 fn effective_micro_keys(uses_micro: bool, micro_live: Option<&Arc<DailyMicroLive>>, daily_micro_stamp: u64) -> (Option<MicroLiveVersion>, u64) {
@@ -70,11 +72,6 @@ fn effective_micro_keys(uses_micro: bool, micro_live: Option<&Arc<DailyMicroLive
 pub(super) const CALENDAR_DAYS: usize = 10;
 pub(super) const CALENDAR_FRESH_SECS: i64 = 5 * 60;
 const CALENDAR_REFRESH: Duration = Duration::from_secs(CALENDAR_FRESH_SECS as u64);
-const AUTO_REFETCH_MAX_SYMBOLS: usize = 20;
-const AUTO_REFETCH_COOLDOWN_SECS: i64 = 60;
-const AUTO_REFETCH_BACKOFF_SECS: [i64; 3] = [60, 180, 600];
-const AUTO_REFETCH_MAX_DAILY_RETRIES: u32 = 3;
-const AUTO_REFETCH_CANCEL_HOLD_SECS: i64 = 120;
 const REFETCH_SAMPLE_LIMIT: usize = 5;
 const PERSISTENT_MISMATCH_LIST_LIMIT: usize = 20;
 
@@ -85,14 +82,6 @@ struct Progress {
     total: u32,
     full: bool,
     origin: UpdateOrigin,
-}
-
-#[derive(Default)]
-struct AutoRefetchGuard {
-    last_attempt_at: Option<KstTime>,
-    consecutive_failures: u32,
-    failure_day: Option<KstDate>,
-    cancelled_until: Option<KstTime>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,7 +238,7 @@ pub struct Screener {
     symbols: Arc<SymbolDirectory>,
     clock: Clock,
     run: Mutex<Run>,
-    auto_refetch: Mutex<AutoRefetchGuard>,
+    auto_refetch: Mutex<AutoRefetchPolicy>,
     next_run: AtomicU64,
     recents_started: AtomicU64,
     calendar: Arc<tokio::sync::Mutex<Option<Arc<Calendar>>>>,
@@ -280,7 +269,7 @@ impl Screener {
             symbols,
             clock,
             run: Mutex::new(Run::Idle),
-            auto_refetch: Mutex::new(AutoRefetchGuard::default()),
+            auto_refetch: Mutex::new(AutoRefetchPolicy::default()),
             next_run: AtomicU64::new(1),
             recents_started: AtomicU64::new(0),
             calendar: Arc::new(tokio::sync::Mutex::new(None)),
@@ -302,7 +291,7 @@ impl Screener {
         self.run.lock().expect("업데이트 상태 잠금")
     }
 
-    fn auto_refetch(&self) -> MutexGuard<'_, AutoRefetchGuard> {
+    fn auto_refetch(&self) -> MutexGuard<'_, AutoRefetchPolicy> {
         self.auto_refetch.lock().expect("자동 재조회 상태 잠금")
     }
 
@@ -510,12 +499,9 @@ impl Screener {
         }
         let mut guard = self.auto_refetch();
         if origin == UpdateOrigin::Manual {
-            guard.cancelled_until = None;
-            guard.consecutive_failures = 0;
-            guard.failure_day = None;
-            guard.last_attempt_at = None;
+            guard.record_manual_start();
         } else if origin == UpdateOrigin::AutoRefetch {
-            guard.last_attempt_at = Some(self.clock.now());
+            guard.record_attempt(self.clock.now());
         }
         drop(guard);
         self.spawn_update(&mut run, kind, origin, initial_total);
@@ -548,7 +534,7 @@ impl Screener {
             task.abort();
             tracing::info!("스크리너 업데이트를 취소했습니다");
             let mut guard = self.auto_refetch();
-            guard.cancelled_until = Some(KstTime::from_unix(self.clock.now().unix() + AUTO_REFETCH_CANCEL_HOLD_SECS));
+            guard.record_cancel(self.clock.now());
             *run = Run::Idle;
         }
     }
@@ -615,21 +601,14 @@ impl Screener {
         let mut guard = self.auto_refetch();
         *run = match outcome {
             Ok(()) => {
-                guard.consecutive_failures = 0;
-                guard.failure_day = None;
-                guard.cancelled_until = None;
+                guard.record_success();
                 tracing::info!(full = progress.full, origin = ?progress.origin, "스크리너 업데이트를 마쳤습니다");
                 Run::Idle
             }
             Err(e) => {
                 let now = self.clock.now();
                 if progress.origin == UpdateOrigin::AutoRefetch {
-                    if guard.failure_day != Some(now.kst_date()) {
-                        guard.consecutive_failures = 0;
-                        guard.failure_day = Some(now.kst_date());
-                    }
-                    guard.consecutive_failures = guard.consecutive_failures.saturating_add(1);
-                    guard.last_attempt_at = Some(now);
+                    guard.record_failure(now);
                 }
                 Run::Failed { progress, error: Lookup::ScreenerUpdate.failure(e, now).into_body() }
             }
@@ -639,16 +618,13 @@ impl Screener {
     fn evaluate_auto_refetch(
         &self,
         run: &Run,
-        guard: &mut AutoRefetchGuard,
+        guard: &mut AutoRefetchPolicy,
         now: KstTime,
         from_shared_data_only: bool,
         full_refetch_pending: bool,
         pending_count: usize,
     ) -> AutoRefetchDecision {
-        if guard.failure_day.is_some_and(|day| day != now.kst_date()) {
-            guard.consecutive_failures = 0;
-            guard.failure_day = None;
-        }
+        guard.roll_day(now);
         if let Run::Running { progress, .. } = run {
             return AutoRefetchDecision::AlreadyRunning { done: progress.done, total: progress.total };
         }
@@ -670,10 +646,10 @@ impl Screener {
         if pending_count > AUTO_REFETCH_MAX_SYMBOLS {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::TooManySymbols { count: pending_count });
         }
-        if guard.consecutive_failures > AUTO_REFETCH_MAX_DAILY_RETRIES {
+        if guard.daily_cap_reached() {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::DailyCapReached);
         }
-        if let Some(until) = guard.cancelled_until.filter(|until| *until > now) {
+        if let Some(until) = guard.cancel_hold_until(now) {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::Cancelled { until });
         }
         if let Ok(rest) = self.kiwoom.rest() {
@@ -695,17 +671,8 @@ impl Screener {
         {
             return AutoRefetchDecision::Blocked(AutoRefetchBlock::GateWait { until: KstTime::from_unix(retry_at.0) });
         }
-        let wait_secs = match guard.consecutive_failures {
-            0 => AUTO_REFETCH_COOLDOWN_SECS,
-            1 => AUTO_REFETCH_BACKOFF_SECS[0],
-            2 => AUTO_REFETCH_BACKOFF_SECS[1],
-            _ => AUTO_REFETCH_BACKOFF_SECS[2],
-        };
-        if let Some(last) = guard.last_attempt_at {
-            let until = KstTime::from_unix(last.unix() + wait_secs);
-            if until > now {
-                return AutoRefetchDecision::Blocked(AutoRefetchBlock::Cooldown { until });
-            }
+        if let Some(until) = guard.cooldown_until(now) {
+            return AutoRefetchDecision::Blocked(AutoRefetchBlock::Cooldown { until });
         }
         AutoRefetchDecision::Start
     }
@@ -716,7 +683,7 @@ impl Screener {
         match self.evaluate_auto_refetch(&run, &mut guard, now, from_shared_data_only, full_refetch, codes.len()) {
             AutoRefetchDecision::AlreadyRunning { done, total } => refetch_in_progress(done, total),
             AutoRefetchDecision::Start => {
-                guard.last_attempt_at = Some(now);
+                guard.record_attempt(now);
                 drop(guard);
                 self.spawn_update(&mut run, UpdateKind::RefetchOnly, UpdateOrigin::AutoRefetch, codes.len() as u32);
                 refetch_started(codes)
