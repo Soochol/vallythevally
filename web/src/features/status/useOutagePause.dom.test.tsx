@@ -68,3 +68,22 @@ test("폴링이 다시 점검 응답을 받으면 새 다음 확인 시각까지
   act(() => useOutageStore.getState().reportOutage(T0 + 31, T0 + 90));
   expect(result.current).toBe(false);
 });
+
+test("서버 시계 기준이 대기 중에 늦게 잡혀 서버가 더 늦어도 마감 시각에 정지가 풀린다", () => {
+  const { result } = renderHook(() => useOutagePausedInterval(5_000));
+  act(() => useOutageStore.getState().reportOutage(T0, T0 + 30));
+  expect(result.current).toBe(false);
+  act(() => useServerClock.getState().observe(new Date((T0 - 5) * 1000).toUTCString(), performance.now()));
+  act(() => vi.advanceTimersByTime(31_000));
+  expect(result.current).toBe(false);
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(result.current).toBe(5_000);
+});
+
+test("서버 시계가 클라이언트보다 빨라도 새 기준에 맞춰 일찍 풀린다", () => {
+  const { result } = renderHook(() => useOutagePausedInterval(5_000));
+  act(() => useOutageStore.getState().reportOutage(T0, T0 + 30));
+  act(() => useServerClock.getState().observe(new Date((T0 + 10) * 1000).toUTCString(), performance.now()));
+  act(() => vi.advanceTimersByTime(21_000));
+  expect(result.current).toBe(5_000);
+});
