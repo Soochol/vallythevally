@@ -3,6 +3,7 @@
   --flash-row: 900ms;
   --flash-note: 1400ms;
   --pulse: 600ms;
+  --dur-move: 120ms;
   --ease-out-exit: cubic-bezier(0.4, 0, 1, 1);
   --flash-strength: 1;
   --enter-stagger: 40ms;
@@ -39,6 +40,11 @@
 @keyframes flash-row-down {
   0%, 15% { background-color: color-mix(in srgb, var(--down) calc(var(--flash-strength) * 12%), transparent); }
   100% { background-color: transparent; }
+}
+
+@keyframes pulse-edge {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse-color, var(--accent)) 55%, transparent); }
+  100% { box-shadow: 0 0 0 var(--size-3) transparent; }
 }
 
 @keyframes pulse-ring {
