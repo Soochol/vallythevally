@@ -1426,6 +1426,9 @@ impl Inner {
         if q.path_gate_probing(api_id) {
             return KiwoomError::Failed(cause);
         }
+        if let Some(Gate::Closed { until, cause, .. }) = q.path_gates.get(&api_id) {
+            return KiwoomError::Gated { until: *until, cause: GateCause::Failure(cause.clone()) };
+        }
         let (waits, misses) = match cause.policy().stop {
             Stop::LongPathGate => {
                 let strikes = q.long_path_strikes.entry(api_id).or_insert(0);
@@ -2720,6 +2723,22 @@ mod tests {
         call_k(&rest, 10, Priority::Screen).await.unwrap();
         broken.store(true, Ordering::SeqCst);
         assert_eq!(gated_for(&rest, &call_k(&rest, 11, Priority::Screen).await.unwrap_err()), Some(1800), "형식이 맞는 응답을 받으면 횟수를 다시 센다");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_schema_breaks_on_one_tr_count_as_one_incident() {
+        let fake = fake_with(Duration::from_secs(2), move |_| ok(json!({"list": "not a list", "return_code": 0}), None));
+        let rest = rest(&fake);
+        let start = rest.inner.clock.now();
+        let errs = futures::future::join_all((0..3).map(|i| call_k(&rest, i, Priority::Screen))).await;
+        assert_eq!(sent_of(&fake, ApiId::Ka10099).len(), 3, "세 요청이 관문이 닫히기 전에 모두 나갔다");
+        for err in errs.into_iter().map(Result::unwrap_err) {
+            let wait = err.retry_at().unwrap().unix() - start.unix();
+            assert!((1800..1830).contains(&wait), "첫 사고는 30분 칸 하나만 간다: {wait}초");
+        }
+        tokio::time::sleep(Duration::from_secs(1830)).await;
+        let probe = call_k(&rest, 9, Priority::Screen).await.unwrap_err();
+        assert_eq!(gated_for(&rest, &probe), Some(7200), "확인 요청이 실패해야 다음 칸이다");
     }
 
     #[tokio::test(start_paused = true)]
