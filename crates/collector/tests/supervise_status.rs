@@ -993,6 +993,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     restarts: 0,
                     rest: RestProgress { planned_jobs: 0, finished_jobs: 0 },
                     usage: None,
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
                 KeyStatus {
                     name: KeyName::parse("spare-01").unwrap(),
@@ -1005,6 +1009,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     restarts: 0,
                     rest: RestProgress { planned_jobs: 0, finished_jobs: 0 },
                     usage: None,
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
                 KeyStatus {
                     name: KeyName::parse("rest-01").unwrap(),
@@ -1028,6 +1036,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                             max_per_second: 4,
                         }],
                     }),
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
             ],
             universe_changes: Some(Diff {
