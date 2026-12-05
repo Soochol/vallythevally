@@ -256,3 +256,21 @@ async fn an_unknown_order_from_a_short_outage_is_reconciled_automatically_once_t
     desk.kiwoom.queue("kt10000", accepted("0000951"));
     assert!(desk.call(&ctx, device.order("order-key-000000023", buy(), desk.now())).await.is_ok());
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_order_from_an_earlier_day_is_left_to_a_person_instead_of_being_confirmed_not_placed() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device).await;
+    lose_one_order(&desk, &device, &ctx, "order-key-000000024").await;
+    tokio::time::advance(Duration::from_secs(5 * 3_600)).await;
+    for _ in 0..2 {
+        queue_seen(&desk, &[]);
+        assert_eq!(sweep_once(&desk).await, 0);
+        tokio::time::advance(Duration::from_millis(ABSENT_RECHECK_MS as u64 + 100)).await;
+    }
+    assert!(resolutions(&desk).is_empty());
+    assert!(desk.kiwoom.sent("ka10075").is_empty());
+    let held = desk.call(&ctx, device.order("order-key-000000025", buy(), desk.now())).await.unwrap_err();
+    assert_eq!((held.code, held.manual_action_required), (GatewayErrorCode::UnknownPending, true));
+}

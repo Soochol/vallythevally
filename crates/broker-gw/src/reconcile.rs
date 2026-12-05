@@ -14,6 +14,7 @@ use crate::lease::LeaseTable;
 use crate::tenant::TenantCtx;
 
 pub const PROBE_WINDOW_MS: i64 = 5_000;
+pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
 pub const ABSENT_RECHECK_MS: i64 = 2_000;
 pub const PROBE_RETRY_MS: i64 = 3_000;
 pub const MAX_PROBE_FAILURES: u8 = 3;
@@ -49,9 +50,10 @@ fn venue_agrees(sent: OrderVenue, seen: OrderVenue) -> bool {
 pub(crate) fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, open: &[OpenOrder], fills: &[Fill]) -> Verdict {
     let OrderCommand::Place { symbol, side, venue, price, quantity, .. } = command else { return Verdict::Ambiguous };
     let since = sent_at_ms.saturating_sub(PROBE_WINDOW_MS);
+    let until = sent_at_ms.saturating_add(PLACED_AFTER_SEND_MS);
     let mut candidates: HashSet<OrderNo> = HashSet::new();
     for order in open {
-        if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && !known.contains(&order.order_no) {
+        if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && order.placed_at_ms <= until && !known.contains(&order.order_no) {
             candidates.insert(order.order_no.clone());
         }
     }
@@ -113,9 +115,18 @@ async fn fetch<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, targ
     Ok((open, fills))
 }
 
+fn kst_day(at_ms: i64) -> domain::KstDate {
+    domain::KstTime::from_unix(at_ms.div_euclid(1000)).kst_date()
+}
+
 async fn probe_one<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, audit: &dyn AuditSink, now: &(dyn Fn() -> i64 + Send + Sync), entry: Unresolved) -> bool {
     let ctx = entry.ctx;
     let call = Call { cell, ctx: &ctx, now };
+    if kst_day(entry.sent_at_ms) != kst_day(now()) {
+        tracing::warn!("불확정 주문을 보낸 날이 지나 당일 목록으로는 확정할 수 없어 사람이 맞추도록 남긴다");
+        update(&call, &entry, |held| held.phase = Phase::Manual);
+        return false;
+    }
     let target = entry.command.target().clone();
     let (open, fills) = match fetch(&call, port, &target).await {
         Ok(seen) => seen,
@@ -275,6 +286,14 @@ mod tests {
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 4, SENT)], &[]), Verdict::Absent);
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT - PROBE_WINDOW_MS - 1)], &[]), Verdict::Absent);
         assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT - PROBE_WINDOW_MS)], &[]), Verdict::Found(OrderNo::parse("1").unwrap()));
+    }
+
+    #[test]
+    fn an_open_order_placed_long_after_the_send_is_not_a_candidate() {
+        let command = place(OrderVenue::Krx, LIMIT, 3);
+        let none = HashSet::new();
+        assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT + PLACED_AFTER_SEND_MS)], &[]), Verdict::Found(OrderNo::parse("1").unwrap()));
+        assert_eq!(judge(&command, SENT, &none, &[open("1", LIMIT, 3, SENT + PLACED_AFTER_SEND_MS + 1)], &[]), Verdict::Absent);
     }
 
     #[test]
