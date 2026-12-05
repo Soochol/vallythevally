@@ -23,7 +23,8 @@ pub enum UpstreamNotice {
 pub(crate) struct Upstream {
     health: BrokerHealth,
     epoch: Instant,
-    epoch_unix: Option<i64>,
+    last_unix: Option<i64>,
+    elapsed: Duration,
     phase: watch::Sender<HealthPhase>,
     notices: broadcast::Sender<UpstreamNotice>,
     outage_began: Option<KstTime>,
@@ -36,7 +37,8 @@ impl Default for Upstream {
         Upstream {
             health: BrokerHealth::new(Broker::Kiwoom, &REST_POLICY, epoch),
             epoch,
-            epoch_unix: None,
+            last_unix: None,
+            elapsed: Duration::ZERO,
             phase: watch::channel(HealthPhase::Up).0,
             notices: broadcast::channel(NOTICE_BACKLOG).0,
             outage_began: None,
@@ -107,8 +109,10 @@ pub(crate) fn witness_of(endpoint: Endpoint) -> Witness {
 
 impl Upstream {
     fn instant(&mut self, now: KstTime) -> Instant {
-        let epoch_unix = *self.epoch_unix.get_or_insert(now.unix());
-        self.epoch + Duration::from_secs(u64::try_from(now.unix() - epoch_unix).unwrap_or(0))
+        let unix = now.unix();
+        let last = self.last_unix.replace(unix).unwrap_or(unix);
+        self.elapsed += Duration::from_secs(u64::try_from(unix - last).unwrap_or(0));
+        self.epoch + self.elapsed
     }
 
     pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
@@ -225,6 +229,23 @@ mod tests {
             ]
         );
         assert!(sink.messages()[2].plain.contains("ka10099") && sink.messages()[2].html.contains("<b>"));
+    }
+
+    #[test]
+    fn a_wall_clock_step_back_does_not_stretch_the_shared_gate_wait() {
+        let page = error::judge(ApiId::Ka10081, 200, "<html>점검</html>").unwrap_err();
+        let started = KstTime::from_unix(1_800_000_000);
+        let mut upstream = Upstream::default();
+        upstream.tick(started);
+        let outage_at = started.plus_secs(7200);
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10081)), Some(&page), outage_at);
+        upstream.answered(witness_of(Endpoint::from(ApiId::Ka10099)), Some(&page), outage_at.plus_secs(1));
+        assert_eq!(upstream.report(outage_at.plus_secs(1)).phase, HealthPhase::Outage);
+        let stepped_back = outage_at.plus_secs(2 - 3600);
+        let wait = upstream.gate_wait(stepped_back);
+        assert!(wait.as_secs() <= 60, "시계가 1시간 되돌려진 뒤 관문 대기 {wait:?}");
+        let later = upstream.gate_wait(stepped_back.plus_secs(40));
+        assert!(later < wait, "되돌려진 시계가 다시 흐르면 대기도 줄어든다: {wait:?} -> {later:?}");
     }
 
     #[test]
