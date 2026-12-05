@@ -214,3 +214,45 @@ async fn a_cell_that_cannot_read_its_intents_refuses_orders_instead_of_guessing(
     assert_eq!(refused.code, GatewayErrorCode::BrokerUnavailable);
     assert!(desk.kiwoom.sent("kt10000").is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn after_a_restart_an_order_the_previous_cell_accepted_for_another_key_is_not_claimed_by_the_lost_one() {
+    let first = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&first, &device).await;
+    first.kiwoom.queue("kt10000", accepted("0000900"));
+    assert_eq!(first.call(&ctx, device.order("order-key-000000020", buy(), first.now())).await.unwrap(), GatewayReply::OrderAccepted { order_no: OrderNo::parse("0000900").unwrap(), duplicate: false });
+    lose_one_order(&first, &device, &ctx, "order-key-000000021").await;
+
+    let mut second = Desk::new(Arc::new(NoAccountSocket));
+    second.audit = first.audit.clone();
+    let ctx = ready(&second, &device).await;
+    let mut events = second.cell.lock().unwrap().subscribe(&ctx).unwrap();
+    queue_seen(&second, &["0000900"]);
+    assert_eq!(sweep_once(&second).await, 0);
+    assert!(events.try_recv().is_err());
+    queue_seen(&second, &["0000900"]);
+    tokio::time::advance(Duration::from_millis(ABSENT_RECHECK_MS as u64 + 100)).await;
+    assert_eq!(sweep_once(&second).await, 1);
+    assert_eq!(next_event(&mut events).await, resolved_event("order-key-000000021", None, OrderResolvedBy::Probe));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unknown_order_from_a_short_outage_is_reconciled_automatically_once_the_gate_reopens() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device).await;
+    desk.kiwoom.queue("kt10000", (200, None, "<html><body>maintenance</body></html>".to_owned()));
+    let lost = desk.call(&ctx, device.order("order-key-000000022", buy(), desk.now())).await.unwrap_err();
+    assert_eq!(lost.code, GatewayErrorCode::Unknown);
+    for _ in 0..=MAX_PROBE_FAILURES {
+        tokio::time::advance(Duration::from_millis(PROBE_RETRY_MS as u64 + 100)).await;
+        assert_eq!(sweep_once(&desk).await, 0);
+    }
+    assert!(desk.kiwoom.sent("ka10075").is_empty());
+    tokio::time::advance(Duration::from_secs(31)).await;
+    queue_seen(&desk, &["0000950"]);
+    assert_eq!(sweep_once(&desk).await, 1);
+    desk.kiwoom.queue("kt10000", accepted("0000951"));
+    assert!(desk.call(&ctx, device.order("order-key-000000023", buy(), desk.now())).await.is_ok());
+}

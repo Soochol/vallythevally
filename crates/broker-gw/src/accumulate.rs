@@ -66,6 +66,9 @@ pub(crate) async fn run<L: LeaseTable, B: BrokerPort + AccountPort>(cell: &Mutex
         actor.set_lease(LeaseUntil::MarketClose);
     }
     let call = Call { cell, ctx: &ctx, now };
+    if !crate::reconcile::revive(&call, audit).await {
+        return refused(GatewayErrorCode::BrokerUnavailable);
+    }
     match crate::order::place_command(&call, broker, audit, key, &command, crate::order::OrderAuthority::Lease { order_allowed: bundle.order_allowed }, false).await {
         Ok(GatewayReply::OrderAccepted { order_no, duplicate }) => AccumulateRunReply::Accepted { order_no, duplicate },
         Ok(_) => refused(GatewayErrorCode::Unknown),

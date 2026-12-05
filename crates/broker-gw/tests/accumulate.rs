@@ -1,6 +1,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use broker_gw::*;
 use common::synthetic::*;
@@ -94,12 +95,15 @@ struct Setup {
 }
 
 fn setup() -> Setup {
+    setup_sharing(Arc::new(MemoryAudit::default()))
+}
+
+fn setup_sharing(audit: Arc<MemoryAudit>) -> Setup {
     let kiwoom = Arc::new(SyntheticKiwoom::default());
     let transports = Transports { kiwoom: kiwoom.clone(), kis: Arc::new(SyntheticKis::default()) };
     let connect_key = GatewayKey::derive(RecipientKeyId(9), &[30; 32]);
     let config = GatewayConfig { app_origin: "https://tikk.example".to_owned(), vault_origin: "https://vault.tikk.example".to_owned(), ticket_key: signer().public_key(), certificate: certificate(&connect_key), egress_ips: Vec::new() };
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
-    let audit = Arc::new(MemoryAudit::default());
     let gateway = Gateway::new(cell, transports, connect_key, config, Fixed)
         .with_audit(audit.clone())
         .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), certificate: certificate(&GatewayKey::derive(RecipientKeyId(77), &[61; 32])), internal_token: TOKEN.to_owned() });
@@ -251,4 +255,22 @@ async fn a_lease_run_never_turns_on_the_manual_order_switch_and_brings_the_actor
     assert_eq!(actor.fingerprints(), vec![key(Broker::Kiwoom, "kw-renewed").fingerprint()], "갱신된 임대 키로 Actor를 다시 묶는다");
     assert_eq!(actor.lease(), contract::gateway::LeaseUntil::MarketClose);
     assert!(!actor.order_switch());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_resent_after_the_cell_restarts_mid_order_is_not_sent_to_the_broker_again() {
+    let audit = Arc::new(MemoryAudit::default());
+    let device = Device::new();
+    let first = setup_sharing(audit.clone());
+    let run = request(&first, &device, device.signed(rule(150_000, Some(80_000))), plan(2, 71_000), true);
+    first.kiwoom.hang.lock().unwrap().insert("kt10000".to_owned());
+    assert!(tokio::time::timeout(Duration::from_secs(5), first.gateway.run_accumulate(&run)).await.is_err());
+    assert_eq!(first.kiwoom.sent("kt10000").len(), 1);
+    drop(first);
+
+    let second = setup_sharing(audit);
+    second.kiwoom.queue("kt10000", accepted("0000778"));
+    let resent = second.gateway.run_accumulate(&run).await;
+    assert!(second.kiwoom.sent("kt10000").is_empty());
+    assert!(matches!(resent, Some(AccumulateRunReply::Refused { .. })), "{resent:?}");
 }
