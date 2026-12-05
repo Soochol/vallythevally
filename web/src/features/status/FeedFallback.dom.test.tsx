@@ -130,7 +130,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
   );
 
   expect(await screen.findByTestId("ranking-row")).toBeTruthy();
-  expect(screen.queryByText("키움 연결 전입니다")).toBeNull();
+  expect(screen.queryByText("시세 연결 전입니다")).toBeNull();
   const updateBtn = await screen.findByRole("button", { name: /^업데이트/ });
   expect((updateBtn as HTMLButtonElement).disabled).toBe(false);
   client.clear();
@@ -138,7 +138,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
   useKiwoomLinkStore.getState().receiveSourceSnapshot(KIS_FAILED_KIWOOM_RECEIVES, 0);
   const marketView = renderWithProviders(<MarketPage />);
   expect(await screen.findByText("코스피")).toBeTruthy();
-  expect(screen.queryByText("키움 연결 전입니다")).toBeNull();
+  expect(screen.queryByText("시세 연결 전입니다")).toBeNull();
   marketView.client.clear();
 });
 
@@ -170,7 +170,7 @@ test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순�
     </>,
   );
 
-  expect((await screen.findAllByText("키움 연결 전입니다")).length).toBeGreaterThanOrEqual(2);
+  expect((await screen.findAllByText("시세 연결 전입니다")).length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByTestId("ranking-row")).toBeNull();
   const blockedBtn = await screen.findByRole("button", { name: /^업데이트/ });
   expect((blockedBtn as HTMLButtonElement).disabled).toBe(true);

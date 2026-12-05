@@ -92,7 +92,7 @@ test("공개 시스템 설정 일반 탭에서 스타일·색상 모드·목록 
   const { client } = renderWithProviders(<PublicSystemSettings menu={null} />);
 
   const themeSection = screen.getByRole("region", { name: "화면 스타일과 색상" });
-  fireEvent.click(within(themeSection).getByRole("radio", { name: "소프트 벤토" }));
+  fireEvent.click(within(themeSection).getByRole("radio", { name: "소프트 카드" }));
   expect(document.documentElement.dataset.style).toBe("bento");
   expect(document.documentElement.dataset.theme).toBe("dark");
 

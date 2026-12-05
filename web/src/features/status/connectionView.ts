@@ -18,22 +18,22 @@ export interface ConnectionView {
 
 const GO_SETTINGS = "시스템 설정에서 확인하세요";
 
-function failureText(link: KiwoomLinkStatus, name: string): string {
+function failureText(link: KiwoomLinkStatus): string {
   switch (link.problem) {
     case "authBlocked8050":
-      return `${name} 인증 차단: ${GO_SETTINGS}`;
+      return `시세 인증 차단: ${GO_SETTINGS}`;
     case "keyNeedsCheck":
-      return `${name} 키 확인 필요: ${GO_SETTINGS}`;
+      return `키 확인 필요: ${GO_SETTINGS}`;
     case "tokenFileUnusable":
       return `토큰 파일을 쓸 수 없습니다: ${GO_SETTINGS}`;
     case "keyFileUnusable":
       return `키 파일을 쓸 수 없습니다: ${GO_SETTINGS}`;
     case "issueIntervalWait":
-      return `${name} 토큰 발급 간격을 기다리는 중`;
+      return "토큰 발급 간격을 기다리는 중";
     case "authUncertain":
-      return `${name} 인증을 확신할 수 없습니다: ${GO_SETTINGS}`;
+      return `인증을 확신할 수 없습니다: ${GO_SETTINGS}`;
     case "network":
-      return `${name}에 닿지 못했습니다: 네트워크를 확인하세요`;
+      return "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요";
     case "pathStopped":
       return "실시간 멈춤: 서버를 다시 켜야 합니다";
     case null:
@@ -51,11 +51,11 @@ function beforeConnectText(link: KiwoomLinkStatus, now: UnixSeconds, broker: Bro
     case "noKey":
       return `${name} 키가 없습니다: 시스템 설정에서 넣으세요`;
     case "disconnected":
-      return disconnectedText(link, broker);
+      return disconnectedText(link);
     case "connecting":
-      return connectingText(link, now, broker);
+      return connectingText(link, now);
     case "failed":
-      return failureText(link, name);
+      return failureText(link);
     case "connected":
       return null;
     default: {
@@ -77,11 +77,11 @@ export function connectionView(c: Connection, now: UnixSeconds, link: KiwoomLink
   const { realtime, since, backfilling } = c.status;
   switch (realtime) {
     case "notConnected":
-      return { tone: "gray", pulse: false, action: null, text: `${name}에 연결하지 않았습니다` };
+      return { tone: "gray", pulse: false, action: null, text: "시세에 연결하지 않았습니다" };
     case "halted":
       return { tone: "red", pulse: false, action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
     case "reconnecting":
-      return { tone: "amber", pulse: false, action: null, text: `${name}에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
+      return { tone: "amber", pulse: false, action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
     case "live":
       if (backfilling) return { tone: "amber", pulse: false, action: null, text: "끊긴 구간 메우는 중" };
       return isMarketOpen(now)

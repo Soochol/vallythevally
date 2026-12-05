@@ -7,6 +7,7 @@ import { marketSocket, quoteBook } from "../../stores/realtime";
 import { fetchBalance } from "./orderApi";
 import { observeOrderFill } from "./orderSound";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
+import { useOutagePausedInterval } from "../status/useOutagePause";
 
 export const BALANCE_POLL_MS = 15_000;
 const NO_ACCOUNT = "none";
@@ -87,6 +88,7 @@ export interface AccountBalanceState {
 
 export function useAccountBalance(account: string | null, enabled: boolean): AccountBalanceState {
   const client = useQueryClient();
+  const pollMs = useOutagePausedInterval(BALANCE_POLL_MS);
   const balance = useQuery({
     queryKey: balanceQueryKey(account),
     queryFn: ({ signal }) =>
@@ -95,7 +97,7 @@ export function useAccountBalance(account: string | null, enabled: boolean): Acc
         throw error;
       }),
     enabled,
-    refetchInterval: BALANCE_POLL_MS,
+    refetchInterval: pollMs,
     refetchOnMount: "always",
     staleTime: 0,
     retry: false,

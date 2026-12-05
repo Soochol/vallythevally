@@ -331,7 +331,7 @@ test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는
   const last = Number(await chartOf(cell(page, 2)).getAttribute("data-last-bar-t"));
   await scrollTo(page, 1, 8);
   await (await openJumpMenu(page, scenario, 20)).getByRole("menuitem", { name: /^5분봉 차트로 이동 · / }).click();
-  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 키움이 주지 않습니다`);
+  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 받을 수 없습니다`);
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(last));
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "5m")).toBe(true);

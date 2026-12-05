@@ -21,7 +21,7 @@ const page = (bars: Bar[], current: Bar | null): BarsPage => ({ symbol: SAMSUNG,
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function polled(replies: unknown[], hidden = () => false) {
+function polled(replies: unknown[], hidden = () => false, random = () => 0.5) {
   const pending: { run: () => void; delayMs: number }[] = [];
   const asked: string[] = [];
   const deps: PollDeps = {
@@ -35,6 +35,7 @@ function polled(replies: unknown[], hidden = () => false) {
       if (at >= 0) pending.splice(at, 1);
     },
     hidden,
+    random,
     nowMs: () => NOW_MS,
     getJson: <T,>(path: string) => {
       asked.push(path);
@@ -227,4 +228,122 @@ test("관심종목 현재가는 보이는 목록을 200종목씩 나눠 되풀�
   restWatchRoute(many.deps).watch(Array.from({ length: 201 }, (_, i) => String(100_000 + i) as SymbolCode), "krx", () => {});
   await flush();
   expect(many.asked.map((path) => path.split("symbols=")[1]!.split("&")[0]!.split(",").length)).toEqual([200, 1]);
+});
+
+const failure = (retryAt: number | null = null) => new ApiRequestError("kiwoom_unavailable", "m", { reason: "upstream_maintenance" as never, retryAt });
+
+test("연속 실패는 15초→30초→1분→2분으로 늦추고 2분에서 멈추며, 성공하면 처음으로 돌아간다", async () => {
+  const { deps, pending, next } = polled([failure(), failure(), failure(), failure(), failure(), page([bar(0, 1)], bar(60, 2)), failure()]);
+  const stop = restBarRoute(deps).subscribe(MINUTE, "s1", () => {});
+  await flush();
+  const delays: number[] = [];
+  for (let n = 0; n < 5; n += 1) {
+    delays.push(pending[0]!.delayMs);
+    if (n < 4) await next();
+  }
+  expect(delays).toEqual([15_000, 30_000, 60_000, 120_000, 120_000]);
+  await next();
+  expect(pending[0]!.delayMs).toBe(PUBLIC_MINUTE_BAR_POLL_MS);
+  await next();
+  expect(pending[0]!.delayMs).toBe(15_000);
+  stop();
+});
+
+test("실패 간격은 ±20% 안에서 흩어진다", async () => {
+  const low = polled([failure()], () => false, () => 0);
+  restBarRoute(low.deps).subscribe(MINUTE, "s1", () => {});
+  await flush();
+  const high = polled([failure()], () => false, () => 1);
+  restBarRoute(high.deps).subscribe(MINUTE, "s1", () => {});
+  await flush();
+  expect([low.pending[0]!.delayMs, high.pending[0]!.delayMs]).toEqual([12_000, 18_000]);
+});
+
+test("서버가 다시 시도할 시각을 주면 그 시각까지 기다리고, 지난 시각이면 백오프를 쓴다", async () => {
+  const future = polled([failure(NOW_MS / 1000 + 45)]);
+  restBarRoute(future.deps).subscribe(MINUTE, "s1", () => {});
+  await flush();
+  expect(future.pending[0]!.delayMs).toBeGreaterThanOrEqual(45_000);
+  expect(future.pending[0]!.delayMs).toBeLessThanOrEqual(54_000);
+  const past = polled([failure(NOW_MS / 1000 - 5)]);
+  restBarRoute(past.deps).subscribe(MINUTE, "s1", () => {});
+  await flush();
+  expect(past.pending[0]!.delayMs).toBe(15_000);
+});
+
+test("같은 경로를 구독하는 여러 곳은 요청 하나를 나눠 쓰고, 마지막 구독이 끝나야 멈춘다", async () => {
+  const { deps, pending, asked, next } = polled([page([bar(0, 1)], bar(60, 2)), page([bar(0, 1)], bar(60, 3))]);
+  const first: SubEvent[] = [];
+  const second: SubEvent[] = [];
+  const route = restBarRoute(deps);
+  const stopFirst = route.subscribe(MINUTE, "a", (event) => first.push(event));
+  const stopSecond = route.subscribe(MINUTE, "b", (event) => second.push(event));
+  await flush();
+  expect(asked).toHaveLength(1);
+  expect(shown(first)).toEqual([["subscribed", 2]]);
+  expect(shown(second)).toEqual([["subscribed", 2]]);
+  await next();
+  expect(asked).toHaveLength(2);
+  expect(shown(first).at(-1)).toEqual(["bar", "60:3"]);
+  expect(shown(second).at(-1)).toEqual(["bar", "60:3"]);
+  stopFirst();
+  expect(pending).toHaveLength(1);
+  stopSecond();
+  expect(pending).toHaveLength(0);
+});
+
+test("나중에 구독한 곳은 마지막으로 받은 응답을 바로 받고, 다른 경로는 따로 묻는다", async () => {
+  const { deps, asked } = polled([page([bar(0, 1)], bar(60, 2)), page([bar(0, 1)], bar(60, 9))]);
+  const route = restBarRoute(deps);
+  route.subscribe(MINUTE, "a", () => {});
+  await flush();
+  const late: SubEvent[] = [];
+  route.subscribe(MINUTE, "b", (event) => late.push(event));
+  await flush();
+  expect(shown(late)).toEqual([["subscribed", 2]]);
+  expect(asked).toHaveLength(1);
+  route.subscribe({ ...MINUTE, period: "5m" }, "c", () => {});
+  await flush();
+  expect(asked).toHaveLength(2);
+});
+
+test("공유 중에 실패하면 모든 구독에 끊김을 알리고, 늦게 합류한 곳에도 끊긴 상태를 알린다", async () => {
+  const { deps } = polled([failure(), page([], null)]);
+  const first: FeedEvent[] = [];
+  const route = restFeedRoute(deps);
+  route.subscribe({ kind: "book", symbol: SAMSUNG, venue: "combined" }, "a", (event) => first.push(event));
+  await flush();
+  await flush();
+  expect(first.map((event) => event.type)).toContain("feed_link");
+  const late: FeedEvent[] = [];
+  route.subscribe({ kind: "book", symbol: SAMSUNG, venue: "combined" }, "b", (event) => late.push(event));
+  await flush();
+  await flush();
+  expect(late.filter((event) => event.type === "feed_link")).toEqual([{ type: "feed_link", sub: "b", live: false, at: NOW_MS / 1000 }]);
+});
+
+test("실패 중에 구독을 풀었다 다시 붙여도 쉬는 시간을 지키고, 성공하면 기억을 지운다", async () => {
+  const { deps, pending, asked, next } = polled([failure(), failure(), page([bar(0, 1)], bar(60, 2)), page([bar(0, 1)], bar(60, 2))]);
+  const route = restBarRoute(deps);
+  const events: SubEvent[] = [];
+  const stopFirst = route.subscribe(MINUTE, "a", () => {});
+  await flush();
+  expect(asked).toHaveLength(1);
+  stopFirst();
+  expect(pending).toHaveLength(0);
+  route.subscribe(MINUTE, "b", (event) => events.push(event));
+  await flush();
+  expect(asked).toHaveLength(1);
+  expect(pending.map((entry) => entry.delayMs)).toEqual([15_000]);
+  await next();
+  expect(asked).toHaveLength(2);
+  expect(pending.map((entry) => entry.delayMs)).toEqual([30_000]);
+  await next();
+  expect(shown(events)).toEqual([["subscribed", 2]]);
+  const stop = route.subscribe(MINUTE, "c", () => {});
+  stop();
+  const again = route.subscribe(MINUTE, "d", () => {});
+  await flush();
+  expect(asked).toHaveLength(3);
+  again();
 });

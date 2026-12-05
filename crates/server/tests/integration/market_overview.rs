@@ -46,7 +46,7 @@ impl Drop for Harness {
 impl Harness {
     async fn start(clock_at: KstTime, connected: bool) -> Harness {
         let fake = ScriptedTransport::new();
-        let clock = Clock::fake(clock_at);
+        let clock = Clock::frozen(clock_at);
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
         let symbols = Arc::new(SymbolDirectory::default());
@@ -121,6 +121,20 @@ impl Harness {
         let response = self.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
         let status = response.status().as_u16();
         (status, serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap())
+    }
+
+    async fn ok_from_storage(&self, path: &str) -> Value {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (running, started) = tokio::sync::oneshot::channel();
+        let holder = tokio::task::spawn_blocking(move || {
+            let _ = running.send(());
+            let _ = held.recv();
+        });
+        started.await.unwrap();
+        let body = self.ok(path).await;
+        drop(release);
+        holder.await.unwrap();
+        body
     }
 
     async fn ok(&self, path: &str) -> Value {
@@ -433,17 +447,17 @@ async fn the_days_samples_continue_after_a_restart_and_go_after_the_next_0745() 
     assert_eq!(files_in(dir.path()), ["20261109.jsonl"]);
     tokio::time::resume();
     let second = Harness::start_with_samples(at(MONDAY, 10, 1, 30), dir.path()).await;
-    let carried = second.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    let carried = second.ok_from_storage("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!(minutes_of(&carried), [at(MONDAY, 10, 0, 0).unix(), at(MONDAY, 10, 1, 0).unix()], "다시 켜도 그날 표본이 남는다");
     second.minute().await;
-    assert_eq!(minutes_of(&second.ok("/api/market-overview/flow/intraday?market=kospi").await).len(), 3, "표본이 이어서 쌓인다");
+    assert_eq!(minutes_of(&second.ok_from_storage("/api/market-overview/flow/intraday?market=kospi").await).len(), 3, "표본이 이어서 쌓인다");
 
     second.clock.jump(21 * 60 * 60 + 41 * 60);
     second.minute().await;
     assert_eq!(files_in(dir.path()), ["20261109.jsonl"], "07:44에는 아직 그 관측일이다");
     second.minute().await;
     assert_eq!(files_in(dir.path()), Vec::<String>::new(), "07:45가 지나면 지난날 표본을 지운다");
-    let next = second.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    let next = second.ok_from_storage("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!((&next["day"], &next["snapshotDay"]), (&json!("2026-11-09"), &json!("2026-11-09")));
     assert!(!minutes_of(&next).is_empty());
 }

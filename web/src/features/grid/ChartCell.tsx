@@ -30,7 +30,9 @@ import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPoint
 import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTickReplayMatch } from "../tick-replay/scope";
-import { type CellAction, cellErrorView, olderErrorView } from "./cellError";
+import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+import { SavedBadge } from "./SavedBadge";
+import type { ChartSource } from "./savedSource";
 import { CellState } from "./CellState";
 import { openSystemSettings } from "../system-settings/open";
 import { NOT_CONNECTED_FALLBACK, beforeConnect } from "../status/beforeConnect";
@@ -122,6 +124,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [corner, setCorner] = useState({ width: 72, height: 28 });
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
+  const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
+  const [source, setSource] = useState<ChartSource | null>(null);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -146,10 +150,12 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onPanelStretch: (stretches) => useLayoutStore.getState().setPanelStretches(cellIdRef.current, stretches),
       onCompareRemove: (code) => useLayoutStore.getState().removeCompare(cellIdRef.current, code),
       onCorner: setCorner,
+      onSource: setSource,
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);
     setSymbolAnchor(c.symbolAnchor);
+    setSourceAnchor(c.sourceAnchor);
     return () => {
       c.dispose();
       ctl.current = null;
@@ -278,7 +284,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const notice = beforeConnect(link) ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
   const failedRef = useRef(false);
-  failedRef.current = status.kind === "error";
+  failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
   useEffect(() => {
     if (connected && failedRef.current) ctl.current?.reload();
   }, [connected]);
@@ -292,6 +298,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     else openSystemSettings("kiwoom");
   };
   const olderError = status.kind === "ready" && status.olderError ? olderErrorView(status.olderError, cell.symbol) : null;
+  const keptBars = status.kind === "ready" && status.refreshError && notice === null ? keptBarsView(status.refreshError, cell.symbol) : null;
 
   return (
     <section
@@ -305,11 +312,26 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <div ref={chartEl} className={chartBoxClass} />
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
+      {sourceAnchor && source !== null && createPortal(<SavedBadge source={source} />, sourceAnchor)}
       {symbolAnchor && createPortal(<InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" />, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
       {showLoading && <div role="status" aria-label="차트 불러오는 중" className="chart-loading-cover pointer-events-none absolute inset-0 z-[15] grid place-items-center"><span className="chart-loading-label text-s text-text-3">차트 불러오는 중</span></div>}
+      {keptBars && (
+        <div
+          role="alert"
+          data-testid="cell-kept-bars"
+          className="absolute inset-x-2 bottom-9 z-[15] flex items-center gap-2 rounded-m border border-warning bg-[color-mix(in_srgb,var(--warning)_10%,var(--surface))] px-3 py-1 text-s text-text shadow-dialog"
+        >
+          <p className="min-w-0 flex-1">{keptBars.text}</p>
+          {keptBars.retry && (
+            <button type="button" className="btn btn-sm flex-none" onClick={() => ctl.current?.reload()}>
+              다시 시도
+            </button>
+          )}
+        </div>
+      )}
       {olderError && (
         <div
           role="alert"

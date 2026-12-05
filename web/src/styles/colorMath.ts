@@ -24,6 +24,28 @@ const linear = (channel: number): number => {
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 };
 
+const delinear = (value: number): number => {
+  const c = Math.min(1, Math.max(0, value));
+  return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+};
+
+export type ColorVision = "normal" | "protan" | "deutan" | "tritan";
+
+export const COLOR_VISIONS = ["normal", "protan", "deutan", "tritan"] as const satisfies readonly ColorVision[];
+
+const MACHADO_2009: Record<Exclude<ColorVision, "normal">, readonly (readonly [number, number, number])[]> = {
+  protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+  deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+  tritan: [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.3039]],
+};
+
+export function simulateCvd(color: Rgba, vision: ColorVision): Rgba {
+  if (vision === "normal") return color;
+  const [r, g, b] = [linear(color.r), linear(color.g), linear(color.b)];
+  const [nr, ng, nb] = MACHADO_2009[vision].map(([x, y, z]) => delinear(x * r + y * g + z * b)) as [number, number, number];
+  return { r: nr, g: ng, b: nb, a: color.a };
+}
+
 const luminance = ({ r, g, b }: Rgba): number => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
 export function contrastRatio(a: Rgba, b: Rgba): number {

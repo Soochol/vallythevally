@@ -5,6 +5,7 @@ export const LAST_PRICE_LINE_OPACITY = 0.55;
 export interface LastPriceHost {
   text(price: number): string;
   textColor(): string;
+  hidden?(): boolean;
 }
 
 interface Placed {
@@ -62,7 +63,7 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
 
   private locate(): Placed | null {
     const series = this.series;
-    if (!series) return null;
+    if (!series || this.host.hidden?.()) return null;
     const last = series.lastValueData(false);
     if (last.noData) return null;
     const y = series.priceToCoordinate(last.price);
