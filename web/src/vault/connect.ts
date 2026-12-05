@@ -5,6 +5,7 @@ import { type GatewayKeyCertificate, verifyGatewayKey } from "./certificate";
 import { ENVELOPE_MAX_LIFETIME_SECS, envelopeAad, envelopeToBase64url, LEASE_MAX_LIFETIME_SECS, envelopeFromBase64url, encodeEnvelope, HPKE_INFO, ticketParty, type TicketParty } from "./envelope";
 import { isBroker } from "./brokerKeys";
 import { open, seal } from "./hpke";
+import { isSecureUrl } from "./engine/endpoints";
 import type { VaultBroker, VaultFailure } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
 
@@ -12,6 +13,8 @@ export interface VaultConfig {
   readonly appOrigin: string;
   readonly gatewayUrl: string;
   readonly rootPublicKey: string;
+  readonly kiwoomRestUrl?: string;
+  readonly kiwoomWsUrl?: string;
 }
 
 export interface Keyring {
@@ -28,7 +31,7 @@ const ENVELOPE_LIFETIME_SECS = 60;
 
 export function parseConfig(value: unknown): VaultConfig | null {
   if (typeof value !== "object" || value === null) return null;
-  const { appOrigin, gatewayUrl, rootPublicKey } = value as Record<string, unknown>;
+  const { appOrigin, gatewayUrl, rootPublicKey, kiwoomRestUrl, kiwoomWsUrl } = value as Record<string, unknown>;
   if (typeof appOrigin !== "string" || typeof gatewayUrl !== "string" || typeof rootPublicKey !== "string") return null;
   try {
     if (new URL(appOrigin).origin !== appOrigin || new URL(gatewayUrl).protocol !== "https:") return null;
@@ -36,7 +39,8 @@ export function parseConfig(value: unknown): VaultConfig | null {
   } catch {
     return null;
   }
-  return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey };
+  if ((kiwoomRestUrl !== undefined && !isSecureUrl(kiwoomRestUrl, "https:")) || (kiwoomWsUrl !== undefined && !isSecureUrl(kiwoomWsUrl, "wss:"))) return null;
+  return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey, ...(kiwoomRestUrl === undefined ? {} : { kiwoomRestUrl }), ...(kiwoomWsUrl === undefined ? {} : { kiwoomWsUrl }) };
 }
 
 function parseBrokerRefusal(value: unknown): BrokerRefusal | null {

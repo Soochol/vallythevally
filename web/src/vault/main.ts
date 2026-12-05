@@ -3,7 +3,10 @@ import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig }
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
-import { parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import type { EngineClient } from "./engine/client";
+import { engineKeySet, setEngineKeyDisabled } from "./engine/keys";
+import { startPageEngine } from "./engine/page";
+import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
@@ -52,6 +55,7 @@ class Vault {
   private readonly note = element("p", { className: "vault-note", role: "status" });
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
+  private engineClient: EngineClient | null = null;
 
   constructor(
     private readonly config: VaultConfig,
@@ -65,6 +69,7 @@ class Vault {
     this.setView("list");
     await this.refresh();
     window.addEventListener("message", (event) => void this.onMessage(event));
+    window.addEventListener("pagehide", () => this.engineClient?.bye());
     this.reply({ type: "ready", status: this.status() });
   }
 
@@ -92,6 +97,23 @@ class Vault {
 
   private reply(message: VaultReply): void {
     window.parent.postMessage(message, this.config.appOrigin);
+  }
+
+  private engine(): EngineClient {
+    this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, {
+      ready: () => this.reply({ type: "engine_ready", version: ENGINE_VERSION }),
+      unavailable: (reason) => this.reply({ type: "engine_unavailable", reason }),
+      event: (event) => this.reply({ type: "engine_event", event }),
+      market: (data) => this.reply({ type: "engine_market", data }),
+    });
+    return this.engineClient;
+  }
+
+  private async syncEngine(): Promise<void> {
+    if (!this.engineClient?.isArmed) return;
+    const { workerKeys, listing } = await engineKeySet(this.store);
+    this.engineClient.syncKeys(workerKeys);
+    this.reply({ type: "engine_keys", keys: listing });
   }
 
   private async onMessage(event: MessageEvent): Promise<void> {
@@ -157,6 +179,7 @@ class Vault {
         this.connected = false;
         this.brokers = [];
         await this.refresh();
+        void this.syncEngine();
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
@@ -167,7 +190,20 @@ class Vault {
       case "status":
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
-        return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
+        this.engineClient?.lock();
+        return this.reply({ type: "result", id: command.id, status: this.status() });
+      case "engine_hello": {
+        if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
+        this.engine().hello();
+        return this.syncEngine();
+      }
+      case "engine_command": {
+        const client = this.engineClient;
+        if (!client?.isArmed) return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
+        if (command.command.type !== "set_key_disabled") return client.command(command.command);
+        await setEngineKeyDisabled(this.store, command.command.id, command.command.disabled);
+        return this.syncEngine();
+      }
       case "unknown":
         return this.reply({ type: "failed", id: command.id, code: "unknown_command", status: this.status() });
     }
@@ -258,6 +294,7 @@ class Vault {
     await this.store.saveKeys(keys);
     this.connected = false;
     await this.refresh();
+    void this.syncEngine();
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
@@ -442,6 +479,7 @@ class Vault {
     this.connected = false;
     this.brokers = [];
     await this.refresh();
+    void this.syncEngine();
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }

@@ -105,6 +105,14 @@ export class VaultStore {
     return this.save("keys", keys);
   }
 
+  engineDisabledKeys(): Promise<string[]> {
+    return this.load<string[]>("engineDisabledKeys", []);
+  }
+
+  saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void> {
+    return this.save("engineDisabledKeys", fingerprints);
+  }
+
   tokens(): Promise<StoredToken[]> {
     return this.load<StoredToken[]>("tokens", []);
   }
