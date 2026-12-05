@@ -7,6 +7,7 @@ fn the_core_sources_use_no_runtime_clock_io_or_secret_text() {
         include_str!("../src/judge.rs"),
         include_str!("../src/ledger.rs"),
         include_str!("../src/limit.rs"),
+        include_str!("../src/seats.rs"),
     ];
     for source in sources {
         let production = source.split("#[cfg(test)]").next().unwrap();
