@@ -21,12 +21,20 @@ test("금액 입력 문자열을 원 단위로 변환한다", () => {
   expect(parseWonInput("abc")).toBeNull();
 });
 
-test("금액을 만·억 단위로 짧게 표시한다", () => {
+test("금액을 만·억·조 단위로 짧게 표시한다", () => {
+  expect(formatWonShort(0)).toBe("0");
+  expect(formatWonShort(0, true)).toBe("0");
+  expect(formatWonShort(4_000)).toBe("0");
   expect(formatWonShort(30_000_000)).toBe("3,000만");
-  expect(formatWonShort(100_000_000)).toBe("1.00억");
-  expect(formatWonShort(250_000_000, true)).toBe("+2.50억");
-  expect(formatWonShort(1_250_000_000)).toBe("12.5억");
+  expect(formatWonShort(99_990_000)).toBe("9,999만");
+  expect(formatWonShort(100_000_000)).toBe("1.0억");
+  expect(formatWonShort(250_000_000, true)).toBe("+2.5억");
+  expect(formatWonShort(9_990_000_000)).toBe("99.9억");
+  expect(formatWonShort(10_000_000_000)).toBe("100억");
+  expect(formatWonShort(999_900_000_000)).toBe("9,999억");
+  expect(formatWonShort(1_000_000_000_000)).toBe("1.0조");
+  expect(formatWonShort(1_234_000_000_000)).toBe("1.2조");
   expect(formatWonShort(-85_000_000, true)).toBe(`${MINUS}8,500만`);
   expect(formatWonShort(-85_000_000)).toBe(`${MINUS}8,500만`);
-  expect(formatWonShort(0, true)).toBe("0만");
+  expect(formatWonShort(-1_500_000_000_000)).toBe(`${MINUS}1.5조`);
 });
