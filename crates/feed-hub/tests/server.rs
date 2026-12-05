@@ -311,6 +311,7 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
     tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
 
     let (mut collector, _) = timeout(Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
+    collector.write_all(&tap_record((start.unix()) * 1000, 1, "")).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let mut first = connect_to(&base, &ticket(Audience::Rt, NOW)).await.unwrap();
     assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));

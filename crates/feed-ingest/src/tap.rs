@@ -367,6 +367,7 @@ impl KeyTask {
         let mut seen = self.shared.borrow_and_update().clone();
         interpreter.bars.replace(&seen.desired);
         let mut next_tick = self.clock.now().plus_secs(VI_SETTLE_TICK_SECS);
+        let mut known_live = false;
         loop {
             tokio::select! {
                 changed = self.shared.changed() => {
@@ -394,12 +395,21 @@ impl KeyTask {
                     };
                     for record in records {
                         let output = match record.kind {
-                            TapKind::Frame => match std::str::from_utf8(&record.payload) {
-                                Ok(text) => interpreter.frame(text, &seen.wanted, record.recv_ms),
-                                Err(_) => Vec::new(),
-                            },
+                            TapKind::Frame => {
+                                if !known_live {
+                                    known_live = true;
+                                    if !self.send(KeyMsg::Link(true)).await {
+                                        return false;
+                                    }
+                                }
+                                match std::str::from_utf8(&record.payload) {
+                                    Ok(text) => interpreter.frame(text, &seen.wanted, record.recv_ms),
+                                    Err(_) => Vec::new(),
+                                }
+                            }
                             TapKind::LinkUp | TapKind::LinkDown => {
                                 let live = record.kind == TapKind::LinkUp;
+                                known_live = live;
                                 if !self.send(KeyMsg::Link(live)).await {
                                     return false;
                                 }
@@ -432,7 +442,7 @@ struct KeyState {
 
 impl KeyState {
     fn up(self) -> bool {
-        self.socket && self.live != Some(false)
+        self.socket && self.live == Some(true)
     }
 }
 

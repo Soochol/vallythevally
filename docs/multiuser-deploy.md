@@ -37,7 +37,7 @@
 
 `deploy/multiuser/tikk-gw@.service`와 `tikk-api.service`가 건다.
 
-- `DynamicUser=yes`: 셀마다 OS 사용자가 다르다.
+- `DynamicUser=yes`: 셀마다 OS 사용자가 다르다. 시세 노드(`tikk-feed@.service`)만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다).
 - `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`: 쓸 수 있는 경로가 없다. `api`와 시세 노드(`tikk-feed@.service`)만 공용 자료 폴더(`/srv/tikk/shared`)를 읽기 전용으로 본다.
 - `LimitCORE=0`, `ProtectProc=invisible`, `NoNewPrivileges`, `CapabilityBoundingSet=`(빈 값).
 - seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
@@ -67,14 +67,15 @@ relay-3이 옛 원천을 지운 뒤에는 설정으로 되돌릴 수 없고 `git
 
 1. **수집기**: 수집기 감독이 `--hub-tap <폴더>`로 떠 있고(`hub-tap-v1/<키 이름>.sock`이 키마다 있다) 키 목록에 옮길 키가 들어 있는지 본다.
 2. **오늘 배정 파일**: 서버 PC에서 `<수집 데이터>/plan/<오늘 YYYYMMDD>.json`이 있는지 먼저 본다. 없으면 전환하지 않는다. 시작할 때 파일이 없으면 모든 주식 구독이 `not_collected`다. 파일의 `keys[].stocks`가 비어 있지 않은지, 시장 단위를 맡는 키(`market_types`에 `0J`·`1h`)가 있는지도 본다.
-3. **접근 권한**: 소켓은 0600, 폴더는 0700이라 수집기와 같은 사용자만 붙는다. 시세 노드 유닛(`DynamicUser=yes`)은 다른 사용자라 붙지 못하므로 같은 사용자로 돌리거나 접근을 맞춘다. 배정 파일 폴더와 소켓 폴더가 유닛에서 보여야 한다(`ProtectHome=yes`는 `/home` 아래를 가린다). 소켓 경로는 108바이트 미만이다.
-4. **설정**: 시세 노드 env에 `TIKK_FEED_COLLECTOR_PLAN_DIR`, `TIKK_FEED_TAP_DIR`, `TIKK_FEED_SOURCE=tap`을 넣고 `TIKK_FEED_KEYS`의 키를 수집기 키 목록으로 옮긴다. 키 하나가 수집 종목을 190개 늘린다.
-5. **재시작 뒤 첫 30분**:
+3. **허브와 수집기 같은 사용자 확인**: 소켓은 0600, 폴더는 0700이라 수집기와 같은 사용자만 붙는다. 서버 PC에서 시세 노드(`tikk-feed`)와 수집 감독(`vally-collector`)의 실행 사용자가 같은지 `ps -o user= -p <각 프로세스>`로 보고, 다르면 전환하지 않는다. 시세 노드 유닛은 `User=server`다.
+4. **접근 경로**: 유닛이 `ProtectHome=tmpfs`라 `/home` 아래가 비어 보인다. 드롭인(`systemctl edit tikk-feed@<번호>`)의 `BindReadOnlyPaths=`에 배정 파일 폴더와 소켓 폴더만 연다. 수집기 키 파일 등 다른 경로는 열지 않는다. 소켓 경로는 108바이트 미만이다.
+5. **설정**: 시세 노드 env에 `TIKK_FEED_COLLECTOR_PLAN_DIR`, `TIKK_FEED_TAP_DIR`, `TIKK_FEED_SOURCE=tap`을 넣고 `TIKK_FEED_KEYS`의 키를 수집기 키 목록으로 옮긴다. 키 하나가 수집 종목을 190개 늘린다.
+6. **재시작 뒤 첫 30분**:
    - 시세 노드 로그에 `source=Tap`이 보이고 경고(`수집 종목 배정을 읽지 않는다`)가 없다.
    - 수집기 상태의 `hub_connected`가 키마다 참이고 `hub_sent`가 늘며 `hub_dropped`가 늘지 않는다.
    - 웹에서 체결·호가가 실시간으로 흐른다. 수집기를 잠깐 멈추면 해당 키 종목에 끊김 표시가 뜨고 다시 켜면 돌아온다.
    - 웹의 거절(`not_collected`)이 수집 종목이 아닌 종목에만 나온다.
-6. **되돌리기**: relay-3 머지 전에는 `TIKK_FEED_SOURCE=keys`와 키를 되돌린다. 머지 뒤에는 relay-3(필요하면 relay-2까지)을 `git revert`하고 배포한 뒤 `TIKK_FEED_KEYS`를 되살리고 `TIKK_FEED_SOURCE=keys`로 둔다.
+7. **되돌리기**: relay-3 머지 전에는 `TIKK_FEED_SOURCE=keys`와 키를 되돌린다. 머지 뒤에는 relay-3(필요하면 relay-2까지)을 `git revert`하고 배포한 뒤 `TIKK_FEED_KEYS`를 되살리고 `TIKK_FEED_SOURCE=keys`로 둔다.
 
 ## 원본 서버
 

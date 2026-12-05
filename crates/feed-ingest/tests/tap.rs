@@ -112,7 +112,8 @@ impl Tap {
 
     async fn up(&self, key: &str) -> (UnixListener, UnixStream) {
         let listener = self.listen(key);
-        let stream = accept(&listener).await;
+        let mut stream = accept(&listener).await;
+        send(&mut stream, recv_ms(0), 1, "").await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         (listener, stream)
     }
@@ -221,7 +222,8 @@ async fn a_missing_socket_means_interrupted_and_the_collector_coming_up_restores
     tap.demand(&[trades("005930")]).await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
     let listener = tap.listen("live-1");
-    let _stream = accept(&listener).await;
+    let mut stream = accept(&listener).await;
+    send(&mut stream, recv_ms(1), 1, "").await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
 }
 
@@ -234,6 +236,7 @@ async fn a_dropped_connection_interrupts_and_a_reconnect_restores() {
     drop(stream);
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
     let mut again = accept(&listener).await;
+    send(&mut again, recv_ms(4), 1, "").await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
     send(&mut again, recv_ms(5), 0, &trade_frame("005930", "093005", 71_500, "KRX")).await;
     assert!(matches!(tap.next_data().await, MarketData::Trades { .. }));
@@ -298,6 +301,7 @@ async fn a_new_plan_starts_the_keys_it_adds() {
     let second = tap.listen("live-2");
     tap.plan.send_replace(Arc::new(plan(&[("live-1", &["005930"]), ("live-2", &["000660"])])));
     let mut two = accept(&second).await;
+    send(&mut two, recv_ms(0), 1, "").await;
     assert_eq!(tap.next_source().await, (trades("000660"), SourceState::Restored));
     send(&mut two, recv_ms(1), 0, &trade_frame("000660", "093001", 120_000, "KRX")).await;
     let MarketData::Trades { symbol, .. } = tap.next_data().await else { panic!("체결이 아니다") };
@@ -312,6 +316,7 @@ async fn a_corrupt_stream_is_dropped_and_the_tap_reconnects() {
     stream.write_all(&[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).await.unwrap();
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
     let mut again = accept(&listener).await;
+    send(&mut again, recv_ms(0), 1, "").await;
     assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
     send(&mut again, recv_ms(1), 0, &trade_frame("005930", "093001", 71_200, "KRX")).await;
     assert!(matches!(tap.next_data().await, MarketData::Trades { .. }));
@@ -322,4 +327,34 @@ fn the_decoder_type_is_public_for_collector_format_checks() {
     let mut decoder = TapDecoder::default();
     let records = decoder.push(&record(7, 1, b"")).unwrap();
     assert_eq!((records[0].recv_ms, records[0].kind), (7, TapKind::LinkUp));
+}
+
+#[tokio::test]
+async fn the_first_record_after_connecting_decides_the_state_without_a_flicker() {
+    let mut tap = start("first", plan(&[("live-1", &["005930"])]));
+    let listener = tap.listen("live-1");
+    tap.demand(&[trades("005930")]).await;
+    let mut stream = accept(&listener).await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
+    send(&mut stream, recv_ms(1), 1, "").await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
+
+    drop(stream);
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
+    let mut again = accept(&listener).await;
+    send(&mut again, recv_ms(2), 2, "").await;
+    tap.quiet().await;
+    send(&mut again, recv_ms(3), 1, "").await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
+}
+
+#[tokio::test]
+async fn a_collector_that_sends_no_state_record_is_confirmed_by_any_frame_of_the_key() {
+    let mut tap = start("noinit", plan(&[("live-1", &["005930", "000660"])]));
+    let listener = tap.listen("live-1");
+    tap.demand(&[trades("005930")]).await;
+    let mut stream = accept(&listener).await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
+    send(&mut stream, recv_ms(1), 0, &trade_frame("000660", "093001", 99_000, "KRX")).await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
 }
