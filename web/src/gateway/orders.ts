@@ -4,6 +4,8 @@ import type { TradingExecutionHistory } from "../api/generated/TradingExecutionH
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
+import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
+import { isBroker } from "../features/system-settings/brokers";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -15,6 +17,7 @@ import type { OpenOrder } from "../api/generated/contract/OpenOrder";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
+import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { OrderCancelBatchInput } from "../api/generated/OrderCancelBatchInput";
 import type { OrderCancelInput } from "../api/generated/OrderCancelInput";
 import type { OrderCommand } from "../api/generated/OrderCommand";
@@ -132,7 +135,7 @@ export const accountRefOf = (target: BrokerAccountRef): string => `${target.brok
 export function targetOf(ref: string): BrokerAccountRef | null {
   const [broker, account, extra] = ref.split(":");
   if (extra !== undefined || !account || !/^[0-9-]{1,20}$/.test(account)) return null;
-  return broker === "kiwoom" || broker === "kis" ? { broker, brokerAccount: account } : null;
+  return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 
 const tailOf = (account: string): string => account.replace(/-/g, "").slice(-2);
@@ -173,7 +176,7 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
   }
 }
 
-const venueOf = (venue: Venue | null): OrderVenue => (venue === "nxt" ? "nxt" : venue === "combined" ? "sor" : "krx");
+const venueOf = (venue: Venue | null): OrderVenue => (venue === null ? "krx" : orderVenueOf(venue));
 
 const limitPrice = (price: OrderPrice): number => (price.kind === "limit" ? price.price : 0);
 const validPrice = (price: number | undefined): price is number => price !== undefined && Number.isSafeInteger(price) && price > 0;
@@ -222,6 +225,15 @@ export class GatewayOrders {
       if (error instanceof GatewayUnanswered) throw new ApiRequestError("network", error.message);
       throw error;
     }
+  }
+
+  private capabilitiesOfTarget(target: BrokerAccountRef): TradingCapabilities {
+    return this.accounts.find((item) => accountRefOf(item.target) === accountRefOf(target))?.capabilities ?? capabilitiesOf(target.broker);
+  }
+
+  capabilitiesOf(accountRef: string): TradingCapabilities | null {
+    const target = targetOf(accountRef);
+    return target === null ? null : this.capabilitiesOfTarget(target);
   }
 
   private async target(account: string | null | undefined): Promise<BrokerAccountRef> {
@@ -467,11 +479,13 @@ export class GatewayOrders {
 
   async place(input: OrderPlaceInput): Promise<OrderCommand> {
     const target = await this.target(input.account);
-    const market = input.orderType === "market";
-    const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: market ? null : input.price ?? null, targetOrderNo: null } as const;
+    const base = { kind: input.side, code: input.code, venue: input.venue, quantity: input.quantity, price: input.orderType === "limit" || input.orderType === undefined ? input.price ?? null : null, targetOrderNo: null } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
-    if (input.orderType === "best_limit" || (!market && !validPrice(input.price))) return this.rejectNow(input.commandId, target, base, "invalid_order");
-    const price: OrderPrice = market ? { kind: "market" } : { kind: "limit", price: input.price! };
+    const kind = input.orderType ?? "limit";
+    const capabilities = this.capabilitiesOfTarget(target);
+    if (!priceKindSupported(capabilities, kind) || !routeSupported(capabilities, input.venue ?? "krx")) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    const price: OrderPrice = kind === "limit" ? { kind: "limit", price: input.price! } : { kind };
     return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity }, base);
   }
 
@@ -487,7 +501,7 @@ export class GatewayOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
-    if (!validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
+    if (!validPrice(input.price) || !canAmend(this.capabilitiesOfTarget(target))) return this.rejectNow(input.commandId, target, base, "invalid_order");
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
   }
 

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
+import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
 import { useOutageStore } from "../features/status/outageStore";
+import { BROKERS } from "../features/system-settings/brokers";
 import type { DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
@@ -15,8 +16,8 @@ const KIS_REF = "kis:12345678-01";
 const ACCOUNTS: GatewayReply = {
   type: "accounts",
   items: [
-    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움", capabilities: BROKER_PROFILE.kiwoom.trading },
-    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투", capabilities: BROKER_PROFILE.kis.trading },
+    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움", capabilities: BROKERS.kiwoom.trading },
+    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투", capabilities: BROKERS.kis.trading },
   ],
   orderSwitch: true,
 };
@@ -97,8 +98,30 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(sentOrders()[0]!.command).toMatchObject({ venue: "krx", price: { kind: "market" } });
     expect((await orders.place({ ...place, commandId: "cmd-rejected-0000001" })).reason).toBe("kiwoom_rejected");
     expect((await orders.place({ ...place, commandId: "cmd-limited-00000001" })).reason).toBe("not_sent");
-    expect((await orders.place({ ...place, commandId: "cmd-bestlimit-000001", orderType: "best_limit" })).reason).toBe("invalid_order");
     expect(sentOrders()).toHaveLength(3);
+  });
+
+  test("계좌 기능 집합이 허락하는 최유리 지정가는 가격 없이 게이트웨이로 보낸다", async () => {
+    const { orders, sentOrders } = harness((call) => (call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000778", duplicate: false }) : ok(ACCOUNTS)));
+    const command = await orders.place({ ...place, commandId: "cmd-bestlimit-000001", orderType: "best_limit", price: undefined });
+    expect([command.state, command.price]).toEqual(["accepted", null]);
+    expect(sentOrders()[0]!.command).toMatchObject({ price: { kind: "best_limit" } });
+  });
+
+  test("계좌 기능 집합 밖의 가격 종류·경로·정정은 게이트웨이에 보내지 않고 거절한다", async () => {
+    const narrow: TradingCapabilities = { ...BROKERS.kiwoom.trading, prices: ["limit"], venues: ["krx"], amend: "none" };
+    const accounts: GatewayReply = { type: "accounts", items: [{ target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "좁은 계좌", capabilities: narrow }], orderSwitch: true };
+    const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: Date.UTC(2026, 11, 1, 0, 5, 9) }] };
+    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok(open) : ok(accounts)));
+    await orders.status();
+    const refused = [
+      await orders.place({ ...place, commandId: "cmd-market-000000002", orderType: "market", price: undefined, venue: "krx" }),
+      await orders.place({ ...place, commandId: "cmd-bestlimit-000002", orderType: "best_limit", price: undefined, venue: "krx" }),
+      await orders.place({ ...place, commandId: "cmd-sor-00000000000002", venue: "combined" }),
+      await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-000000002", orderNo: "0000555", price: 70500, confirmHighValue: false }),
+    ];
+    expect(refused.map((command) => [command.state, command.reason])).toEqual(Array.from({ length: 4 }, () => ["rejected", "invalid_order"]));
+    expect(sentOrders()).toHaveLength(0);
   });
 
   test("결과를 모르는 주문은 unknown으로 남고, 조회로 정리하기 전에는 새 주문을 보내지 않는다", async () => {

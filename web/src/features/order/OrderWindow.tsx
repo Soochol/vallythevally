@@ -1,12 +1,10 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { createValueStore, useStoreValue } from "../../lib/valueStore";
-import { useMockEnvironment } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { useLadderDensity, useOrderSettings, useTradeHighlightThreshold, useUiStore } from "../../stores/ui";
 import { useCallAuctionSession } from "../../stores/callAuctionSession";
@@ -42,7 +40,9 @@ import { QuantityRow } from "./QuantityRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
+import { supportedRoutes } from "./orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
+import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
@@ -110,6 +110,7 @@ function OrderBody({
   code,
   infoPager,
   choice,
+  route,
   access,
   balance,
   writes,
@@ -122,6 +123,7 @@ function OrderBody({
   code: SymbolCode;
   infoPager: InfoPager;
   choice: OrderAccountChoice;
+  route: OrderRoute;
   access: OrderAccess;
   balance: AccountBalanceState;
   writes: OrderWrites;
@@ -131,9 +133,8 @@ function OrderBody({
   onSummaryOpenChange: (open: boolean) => void;
 }) {
   const windowVisible = useWindowVisible();
-  const mock = useMockEnvironment();
   const settings = useOrderSettings();
-  const orderVenue: Venue = mock ? "krx" : settings.venue;
+  const { mock, venue: orderVenue } = route;
   const setSettings = useUiStore((s) => s.setOrderSettings);
   const rememberEntry = useUiStore((s) => s.rememberOrderEntry);
   const market = useLadderMarket(code, infoPager, settings.skipSpreadGap, id);
@@ -174,6 +175,10 @@ function OrderBody({
     const { prefs } = useUiStore.getState();
     setSettings({ ...prefs.orderSettings, account: null });
   }, [fellBack]);
+  const routeNotice = route.notice;
+  useEffect(() => {
+    if (routeNotice !== null) writes.say({ tone: "info", text: routeNotice, fades: true });
+  }, [routeNotice]);
   useEffect(() => {
     if (!replayLocked && writes.status?.text === REPLAY_LOCKED_TEXT) writes.dismiss();
   }, [replayLocked, writes.status?.text, writes.dismiss]);
@@ -191,6 +196,7 @@ function OrderBody({
       symbolInfo,
       currentAccount: choice.current,
       orderVenue,
+      capabilities: route.capabilities,
       mock,
       nxtNotTraded,
       replayLocked,
@@ -263,10 +269,10 @@ function OrderBody({
     () => (
       <>
         <SummaryToggle summaryId={summaryId} open={summaryOpen} onToggle={onSummaryOpenChange} />
-        <OrderSettingsPopover settings={settings} venue={orderVenue} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
+        <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />
       </>
     ),
-    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, mock, nxtNotTraded, hasHolding, setSettings],
+    [summaryId, summaryOpen, onSummaryOpenChange, settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
   );
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt);
   const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
@@ -356,10 +362,8 @@ function OrderBody({
 }
 
 function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolCode; infoPager: InfoPager }) {
-  const mock = useMockEnvironment();
-  const settings = useOrderSettings();
-  const orderVenue: Venue = mock ? "krx" : settings.venue;
   const choice = useOrderAccount();
+  const route = useOrderRoute(choice);
   const access = useOrderAccess(choice);
   const balance = useAccountBalance(choice.current?.ref ?? null, access.open);
   const symbolName = useSymbolInfo(code).data?.name ?? null;
@@ -367,7 +371,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
   const writes = useOrderWrites(
     choice.current,
     code,
-    orderVenue,
+    route.venue,
     id,
     {
       blocked: replayLocked,
@@ -384,6 +388,7 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
       code={code}
       infoPager={infoPager}
       choice={choice}
+      route={route}
       access={access}
       balance={balance}
       writes={writes}
