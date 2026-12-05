@@ -2,6 +2,7 @@ import { isValidElement, memo, type ReactNode, useEffect, useLayoutEffect, useRe
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
+import type { LadderBounds } from "./ladderMarket";
 import { type BookLevel, type LadderRow, ROWS_ABOVE_BASE } from "./ladder";
 import { replayChangeFade, replayGlow } from "./flash";
 import { infoCardRows } from "./quoteInfo";
@@ -72,18 +73,13 @@ function useRenewedDayTags(dayPrices: DayPrices | null | undefined): ReadonlySet
   return renewed;
 }
 
-const LIMIT_RATE = 0.3;
-const LIMIT_TOLERANCE = 0.005;
-
 type LimitSide = "up" | "down";
 
-export function limitSideOf(rows: readonly LadderRow[], previousClose: number | null): LimitSide | null {
-  if (previousClose === null || !(previousClose > 0)) return null;
-  const index = rows.findIndex((row) => row.current);
-  const price = rows[index]?.price;
-  if (price === null || price === undefined) return null;
-  if (index > 0 && rows.slice(0, index).every((row) => row.price === null) && price * (1 + LIMIT_TOLERANCE) >= previousClose * (1 + LIMIT_RATE)) return "up";
-  if (index < rows.length - 1 && rows.slice(index + 1).every((row) => row.price === null) && price * (1 - LIMIT_TOLERANCE) <= previousClose * (1 - LIMIT_RATE)) return "down";
+export function limitSideOf(rows: readonly LadderRow[], limits: LadderBounds | null): LimitSide | null {
+  const price = rows.find((row) => row.current)?.price;
+  if (price === null || price === undefined || limits === null) return null;
+  if (price === limits.upper) return "up";
+  if (price === limits.lower) return "down";
   return null;
 }
 
@@ -94,6 +90,7 @@ interface Props {
   readonly rowSlots?: LadderRowSlots;
   readonly mark?: LadderMark;
   readonly dayPrices?: DayPrices | null;
+  readonly limits?: LadderBounds | null;
   readonly expectedPrice?: number | null;
   readonly firstBidIndex?: number;
   readonly rateShown?: boolean;
@@ -221,13 +218,13 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
 export const ladderColumns = (hasLeft: boolean, hasRight: boolean): string =>
   `${hasLeft ? "var(--od-cell-w, var(--size-64)) " : ""}minmax(0, 1fr) var(--mw-price-col, calc(var(--size-84) + var(--size-48))) minmax(0, 1fr)${hasRight ? " var(--od-cell-w, var(--size-64))" : ""}`;
 
-export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
+export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPrices = null, limits = null, expectedPrice = null, firstBidIndex = ROWS_ABOVE_BASE, rateShown = true, onRowPointerEnter, onRowPointerLeave }: Props) {
   const columns = ladderColumns(slots?.left !== undefined, slots?.right !== undefined);
   const boxStart = tradeBoxStart(rows, firstBidIndex);
   const boxRows = rows.length - boxStart;
   const cardRows = infoCardRows(rows);
   const renewed = useRenewedDayTags(dayPrices);
-  const limit = limitSideOf(rows, previousClose);
+  const limit = limitSideOf(rows, limits);
   const currentIndex = rows.findIndex((row) => row.current);
   const previousIndex = useRef(currentIndex);
   const jumped = previousIndex.current < 0 || currentIndex < 0 || Math.abs(currentIndex - previousIndex.current) >= 2;

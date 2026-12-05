@@ -10,6 +10,7 @@ import { ladderDensity, useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
 import { useMaximizeRelease } from "./canvasRelease";
 import { closeWindow } from "./manage";
+import { pulseFrame } from "./openWindows";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
 import type { FrameBindings } from "./WindowFrame";
 import { useWindowVisible } from "./windowVisibility";
@@ -99,6 +100,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       pendingRef.current = null;
       if (!accepted || !pending) return;
       useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: pending.next });
+      if (wasDragging && start.operation.kind === "move") pulseFrame(start.window.id);
       if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window);
     },
     onIdleEscape: visible && maximized ? () => setMaximization(null) : undefined,

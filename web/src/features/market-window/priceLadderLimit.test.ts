@@ -6,23 +6,26 @@ const row = (price: number | null, current = false): LadderRow => ({ key: `${pri
 
 const ladder = (prices: (number | null)[], currentIndex: number): LadderRow[] => prices.map((price, index) => row(price, index === currentIndex));
 
-test("현재가 위가 모두 빈 행이고 전일 대비 +30%이면 상한가다", () => {
-  expect(limitSideOf(ladder([null, null, null, 91_000, 90_900], 3), 70_000)).toBe("up");
+const limits = { upper: 91_000, lower: 49_000 };
+
+test("현재가가 상한가와 같으면 상한이다", () => {
+  expect(limitSideOf(ladder([null, null, 91_000, 90_900], 2), limits)).toBe("up");
 });
 
-test("현재가 아래가 모두 빈 행이고 전일 대비 −30%이면 하한가다", () => {
-  expect(limitSideOf(ladder([49_100, 49_000, null, null], 1), 70_000)).toBe("down");
+test("현재가가 하한가와 같으면 하한이다", () => {
+  expect(limitSideOf(ladder([49_100, 49_000, null, null], 1), limits)).toBe("down");
 });
 
-test("빈 행이 있어도 전일 대비 +30% 근처가 아니면 상한가가 아니다", () => {
-  expect(limitSideOf(ladder([null, null, 80_000, 79_900], 2), 70_000)).toBeNull();
+test("상한가보다 한 호가 아래면 상한이 아니다", () => {
+  expect(limitSideOf(ladder([null, 91_000, 90_900], 2), limits)).toBeNull();
 });
 
-test("위에 가격 행이 하나라도 있으면 상한가가 아니다", () => {
-  expect(limitSideOf(ladder([91_000, null, 90_900], 2), 70_000)).toBeNull();
+test("위가 비어 있어도 한도값이 다르면 상한이 아니다", () => {
+  expect(limitSideOf(ladder([null, null, 80_000, 79_900], 2), limits)).toBeNull();
 });
 
-test("전일 종가가 없거나 현재가 행이 없으면 아니다", () => {
+test("한도값이 없거나 현재가 행이 없으면 아니다", () => {
   expect(limitSideOf(ladder([null, 91_000], 1), null)).toBeNull();
-  expect(limitSideOf(ladder([null, 91_000], -1), 70_000)).toBeNull();
+  expect(limitSideOf(ladder([null, 91_000], 1), { upper: null, lower: null })).toBeNull();
+  expect(limitSideOf(ladder([null, 91_000], -1), limits)).toBeNull();
 });

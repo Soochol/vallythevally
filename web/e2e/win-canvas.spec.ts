@@ -229,6 +229,7 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   expect(saved(scenario).canvas).toEqual(before);
   await screenshot(page, "guides");
   await page.mouse.up();
+  await expect(frame(page, "cell-1")).toHaveAttribute("data-pulse", "");
   expect(Math.abs((await boxOf(frame(page, "cell-1"))).x - first.x)).toBeLessThanOrEqual(1);
   await pollSaved(() => saved(scenario).canvas).not.toEqual(before);
   await layoutButton(page).click();
