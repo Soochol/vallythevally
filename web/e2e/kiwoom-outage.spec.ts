@@ -13,7 +13,7 @@ test("시세 중단 응답이면 칸과 전역 배너가 알리고, 닫으면 �
   await page.goto("/");
   const overlay = cell(page).getByRole("alert");
   await expect(overlay).toContainText("시세를 잠시 받지 못하고 있습니다");
-  await expect(overlay).toContainText(/\d+초 뒤 다시 시도합니다/);
+  await expect(overlay).toContainText(/\d+초 뒤 다시 시도하세요/);
   await expect(overlay.getByRole("button", { name: "다시 시도" })).toBeVisible();
   await expect(banner(page)).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
   await expect(banner(page)).toContainText("실시간 호가·주문은 잠시 쉽니다");

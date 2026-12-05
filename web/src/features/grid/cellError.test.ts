@@ -38,7 +38,7 @@ test("과거 페이지 실패는 서버 문장을 붙이지 않고 원인별 중
     text: "과거 봉을 받지 못했습니다. 잠시 뒤 다시 시도하세요",
     retry: true,
   });
-  expect(olderErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ text: "과거 봉을 받지 못했습니다. 45초 뒤 다시 시도합니다", retry: true });
+  expect(olderErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ text: "과거 봉을 받지 못했습니다. 45초 뒤 다시 시도하세요", retry: true });
   expect(olderErrorView(new ApiRequestError("network", "서버에 연결하지 못했습니다"), "005930", NOW).text).toBe("과거 봉을 받지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요");
   expect(olderErrorView(new ApiRequestError("kiwoom_auth_failed", "키움 인증에 실패했습니다. 운영자가 설정을 확인해야 합니다", { manualActionRequired: true }), "005930", NOW)).toEqual({
     text: "과거 봉을 받지 못했습니다. 조회가 멈췄습니다",
@@ -60,7 +60,7 @@ test("서버가 점검 문구를 실어 보낸 과거 봉 실패도 칸에는 �
 });
 
 test("점검 응답은 점검 문구와 기다릴 시간을 보이고 다시 시도 버튼을 둔다", () => {
-  expect(cellErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "45초 뒤 다시 시도합니다", actions: ["retry"] });
+  expect(cellErrorView(maintenance(NOW + 45), "005930", NOW)).toEqual({ title: "시세를 잠시 받지 못하고 있습니다", detail: "45초 뒤 다시 시도하세요", actions: ["retry"] });
 });
 
 test("공용 조회 한도는 몰렸다는 문구로, 서버에 닿지 못한 실패는 연결 문구로 보인다", () => {

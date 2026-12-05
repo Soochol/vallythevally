@@ -46,7 +46,7 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
   const cause = failureCause(error);
   switch (cause) {
     case "upstream":
-      return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도합니다` : "잠시 뒤 다시 시도하세요" };
+      return { title: "시세를 잠시 받지 못하고 있습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
     case "crowded":
       return { title: "공용 조회가 몰렸습니다", detail: wait ? `${wait} 다시 시도하세요` : "잠시 뒤 다시 시도하세요" };
     case "network":
@@ -64,7 +64,7 @@ export function causeText(error: Failure, now: UnixSeconds): CauseText | null {
 
 export function keptBarsLine(error: Failure, now: UnixSeconds): string {
   const wait = waitPhrase(error.retryAt, now);
-  const tail = wait ? ` ${wait} 다시 시도합니다.` : "";
+  const tail = wait ? ` ${wait} 다시 시도하세요.` : "";
   const cause = failureCause(error);
   switch (cause) {
     case "upstream":
