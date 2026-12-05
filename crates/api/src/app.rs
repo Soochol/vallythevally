@@ -481,6 +481,9 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
     let request: TicketRequest = parse_body(&body)?;
+    if request.audience == Audience::Gw && state.config.gateway_tickets == crate::config::GatewayTickets::Off {
+        return Err(ApiError::gateway_off());
+    }
     let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
     let now_ms = state.clock.now_ms();
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;

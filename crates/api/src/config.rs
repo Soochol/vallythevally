@@ -120,6 +120,13 @@ pub const DEFAULT_CELL_CAPACITY: u32 = 250;
 pub const DEFAULT_PENDING_LOGIN_LIMIT: u32 = 10_000;
 pub const DEFAULT_MAX_ACCOUNTS: u32 = 10;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GatewayTickets {
+    #[default]
+    On,
+    Off,
+}
+
 #[derive(Clone, Debug)]
 pub struct ApiConfig {
     pub public_url: PublicUrl,
@@ -133,6 +140,7 @@ pub struct ApiConfig {
     pub catalog_editors: HashSet<AccountId>,
     pub catalog_token: Option<Secret>,
     pub accumulate: crate::settings::ScheduledRuns,
+    pub gateway_tickets: GatewayTickets,
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;

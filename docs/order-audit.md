@@ -35,3 +35,7 @@
 - `UserOrderIntent { origin, idempotencyKey, command }`: 웹·앱 의도. 게이트웨이 의도는 기존 `OrderIntent`이고 `origin`은 `gateway`로 본다.
 - 결과는 기존 `OrderResult`, 스위치는 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
 - `GET /v1/orders/unresolved`는 감사 사슬을 최근 24시간까지 훑어 만든다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent`만 보고 사용자 경로 의도를 섞지 않는다.
+
+## 게이트웨이 입장권 스위치
+
+`TIKK_API_GATEWAY`는 `on`(기본)과 `off` 둘뿐이다(그 밖의 값은 시작 때 거절). `off`면 `POST /v1/tickets`가 `aud=gw` 요청을 `503 gateway_off`("지금은 이 연결을 열 수 없습니다")로 거절한다. 거절은 서명 시각 표시를 올리지 않고 셀도 배정하지 않는다. `aud=rt` 입장권과 이미 발급된 입장권의 수명은 그대로다. 다시 `on`으로 돌리면 데이터를 건드리지 않고 바로 발급이 돌아온다. 게이트웨이 정지(G4) 단계에서만 쓰며, 켜는 조건은 게이트웨이 감사 사건 10거래일 0과 `origin=gateway` 결과 없는 의도 0이다.

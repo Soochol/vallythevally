@@ -110,6 +110,11 @@ impl Settings {
             Some("on") => ScheduledRuns::On,
             Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
         };
+        let gateway_tickets = match get("TIKK_API_GATEWAY").map(String::as_str) {
+            None | Some("on") => GatewayTickets::On,
+            Some("off") => GatewayTickets::Off,
+            Some(_) => return Err(ConfigError("TIKK_API_GATEWAY는 on 또는 off여야 합니다".into())),
+        };
         let config = ApiConfig {
             public_url,
             google,
@@ -122,6 +127,7 @@ impl Settings {
             catalog_editors,
             catalog_token,
             accumulate: scheduled_runs,
+            gateway_tickets,
         };
         let shared_reads = match get("TIKK_API_SHARED_DIR") {
             None => {
