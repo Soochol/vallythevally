@@ -33,6 +33,20 @@ describe("차트 칸 연결 안내", () => {
     expect(beforeConnect(link({ state: "failed", problem: "network" }))!.title).toBe("시세 연결에 닿지 못했습니다");
     expect(beforeConnect(link({ state: "failed", problem: "pathStopped" }))!.title).toBe("실시간 연결이 멈췄습니다");
     expect(beforeConnect(link({ state: "failed", problem: "authBlocked8050" }))!.next).not.toBeNull();
-    expect(beforeConnect(link({ state: "failed", problem: null }))).toMatchObject({ title: "시세에 연결하지 못했습니다", next: null });
+    expect(beforeConnect(link({ state: "failed", problem: null }))).toMatchObject({ title: "시세에 연결하지 못했습니다", next: "시스템 설정에서 연결 상태를 확인하세요." });
+  });
+  it("제목·자세히·다음 행동이 같은 말을 되풀이하지 않는다", () => {
+    const problems: KiwoomLinkStatus["problem"][] = ["authBlocked8050", "keyNeedsCheck", "issueIntervalWait", "authUncertain", "network", "tokenFileUnusable", "pathStopped", "keyFileUnusable", null];
+    for (const problem of problems) {
+      const notice = beforeConnect(link({ state: "failed", problem }))!;
+      const lines = [notice.title, notice.detail, notice.next ?? ""].filter((line) => line !== "").map((line) => line.replace(/[.\s]+$/, ""));
+      expect(new Set(lines).size, `${problem}`).toBe(lines.length);
+      for (const [index, line] of lines.entries()) {
+        for (const other of lines.slice(index + 1)) expect(other.includes(line) || line.includes(other), `${problem}: ${line} / ${other}`).toBe(false);
+      }
+    }
+  });
+  it("다음 행동이 없는 실패는 자세한 사유를 보인다", () => {
+    expect(beforeConnect(link({ state: "failed", problem: "issueIntervalWait" }))).toMatchObject({ next: null, detail: "인증을 다시 받을 수 있을 때까지 기다려야 합니다. 잠시 뒤 시스템 설정에서 확인하세요" });
   });
 });
