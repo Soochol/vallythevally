@@ -190,8 +190,7 @@ async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
         Some(reads) => reads.is_trading_day_async(reads.clock_now().kst_date()).await,
         None => server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    let market_closed_today = (!is_trading_day).then_some(true);
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today })
+    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today: !is_trading_day })
 }
 
 async fn health(State(state): Shared) -> Response {

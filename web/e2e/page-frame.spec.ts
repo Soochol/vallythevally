@@ -168,6 +168,38 @@ test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
 });
 
+test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목을 고르고 새로고침해 다시 골라도 남은 차트에 열린다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout();
+  const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
+  const trades = { id: "trades", link: "b", kind: "trades" } as const;
+  scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second, trades] });
+  scenario.reply((url) => /^\/api\/symbols\/[^/]+\/trades$/.test(url.pathname), { body: { symbol: "000660", venue: "combined", trades: [], skippedRows: 0 } });
+  serveMarketRankings(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await cell(page, 2).click();
+  await page.getByRole("button", { name: "차트 2 닫기" }).click();
+  await expect(page.getByRole("region", { name: "차트 2 창" })).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await bar(page).getByRole("button", { name: "종목 찾기" }).click();
+  const dialog1 = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog1.getByRole("combobox", { name: "종목 검색" }).fill("삼성물산");
+  await dialog1.getByRole("option", { name: /삼성물산/ }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성물산/);
+
+  await page.goto("/market");
+  await page.evaluate(() => localStorage.setItem("vally.lastUsedLink", "b"));
+  await page.reload();
+  await bar(page).getByRole("button", { name: "종목 찾기" }).click();
+  const dialog2 = page.getByRole("dialog", { name: "종목 검색" });
+  await dialog2.getByRole("combobox", { name: "종목 검색" }).fill("SK하이닉스");
+  await dialog2.getByRole("option", { name: /SK하이닉스/ }).first().click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
+});
+
 test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함으로 바뀐다", async ({ page, scenario }) => {
   scenario.hold((url) => url.pathname === "/api/market-overview/index");
   await page.clock.install({ time: scenario.now });

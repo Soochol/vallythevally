@@ -39,15 +39,14 @@ export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
   return second >= clockSec(8, 0) && second < clockSec(20, 0);
 }
 
-export function isMarketOpenForDay(unixSeconds: UnixSeconds, closedOverride?: boolean): boolean {
-  if (closedOverride === true) return false;
-  if (closedOverride === false) return isTradingHoursKst(unixSeconds);
+export function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
+  if (closedToday === true) return false;
+  if (closedToday === false) return isTradingHoursKst(unixSeconds);
   return isMarketOpen(unixSeconds);
 }
 
-export function marketSession(unixSeconds: UnixSeconds, closedToday = false, liveOverride?: boolean): MarketSession {
-  const effectiveOverride = liveOverride !== undefined ? liveOverride : closedToday ? true : undefined;
-  if (!isMarketOpenForDay(unixSeconds, effectiveOverride)) return "closed";
+export function marketSession(unixSeconds: UnixSeconds, closedToday?: boolean): MarketSession {
+  if (!isMarketOpenForDay(unixSeconds, closedToday)) return "closed";
   const second = secondOfKstDay(unixSeconds);
   let current: MarketSession = "preMarket";
   for (const [start, session] of SESSION_STARTS) {
@@ -56,10 +55,22 @@ export function marketSession(unixSeconds: UnixSeconds, closedToday = false, liv
   return current;
 }
 
-export function sessionLabelOf(session: MarketSession, nowSec: UnixSeconds, closedToday: boolean, liveOverride?: boolean): string {
-  if (session === "closed") {
-    if (liveOverride === false) return SESSION_LABEL.closed;
-    return closedToday || isWeekendKst(nowSec) ? "휴장" : SESSION_LABEL.closed;
-  }
+export function sessionLabelOf(session: MarketSession, closedToday: boolean): string {
+  if (session === "closed") return closedToday ? "휴장" : SESSION_LABEL.closed;
   return SESSION_LABEL[session];
+}
+
+export interface MarketDayState {
+  closedToday: boolean;
+  openNow: boolean;
+  session: MarketSession;
+  sessionLabel: string;
+}
+
+export function describeMarketDay(nowSec: UnixSeconds, serverClosed?: boolean): MarketDayState {
+  const closedToday = serverClosed ?? isWeekendKst(nowSec);
+  const openNow = isMarketOpenForDay(nowSec, closedToday);
+  const session = marketSession(nowSec, closedToday);
+  const sessionLabel = sessionLabelOf(session, closedToday);
+  return { closedToday, openNow, session, sessionLabel };
 }

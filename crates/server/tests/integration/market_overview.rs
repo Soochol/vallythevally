@@ -849,7 +849,7 @@ async fn live_market_overview_and_server_mode_respect_weekday_holiday_calendar()
     h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
     h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-10", "+20", "-10")]));
 
-    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local"}));
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
     assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "regular");
 
     let shared_dir = tempfile::tempdir().unwrap();
@@ -861,4 +861,7 @@ async fn live_market_overview_and_server_mode_respect_weekday_holiday_calendar()
     assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": true}));
     assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "closed");
     assert_eq!(h.ok("/api/market-overview/flow/intraday?market=kospi").await["context"]["phase"], "closed");
+
+    std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261109}]}"#).unwrap();
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
 }

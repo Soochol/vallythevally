@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWeekendKst, marketSession, SESSION_LABEL, sessionLabelOf } from "./marketSession";
+import { describeMarketDay, isWeekendKst, marketSession, SESSION_LABEL, sessionLabelOf } from "./marketSession";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -31,17 +31,23 @@ describe("marketSession", () => {
     expect(isWeekendKst(kst("2026-11-30T00:00:00"))).toBe(false);
   });
 
-  it("sessionLabelOf는 주말·공휴일을 휴장으로, 평일 장외를 장 마감으로 보인다", () => {
+  it("describeMarketDay와 sessionLabelOf는 주말·공휴일·평일 장외·주말 open override를 정확히 구분한다", () => {
     const sunday = kst("2026-12-06T19:11:00");
-    expect(sessionLabelOf(marketSession(sunday, false), sunday, false)).toBe("휴장");
+    expect(describeMarketDay(sunday, undefined)).toEqual({ closedToday: true, openNow: false, session: "closed", sessionLabel: "휴장" });
     const holiday = kst("2026-11-09T10:00:00");
-    expect(sessionLabelOf(marketSession(holiday, true), holiday, true)).toBe("휴장");
+    expect(describeMarketDay(holiday, true)).toEqual({ closedToday: true, openNow: false, session: "closed", sessionLabel: "휴장" });
     const weekdayAfterClose = kst("2026-11-09T20:10:00");
-    expect(sessionLabelOf(marketSession(weekdayAfterClose, false), weekdayAfterClose, false)).toBe("장 마감");
+    expect(describeMarketDay(weekdayAfterClose, false)).toEqual({ closedToday: false, openNow: false, session: "closed", sessionLabel: "장 마감" });
     const weekdayBeforeOpen = kst("2026-11-09T07:30:00");
-    expect(sessionLabelOf(marketSession(weekdayBeforeOpen, false), weekdayBeforeOpen, false)).toBe("장 마감");
+    expect(describeMarketDay(weekdayBeforeOpen, false)).toEqual({ closedToday: false, openNow: false, session: "closed", sessionLabel: "장 마감" });
     const regular = kst("2026-11-09T10:00:00");
-    expect(sessionLabelOf(marketSession(regular, false), regular, false)).toBe("정규장");
+    expect(describeMarketDay(regular, false)).toEqual({ closedToday: false, openNow: true, session: "regular", sessionLabel: "정규장" });
+    const satOpen = kst("2026-11-07T10:00:00");
+    expect(describeMarketDay(satOpen, false)).toEqual({ closedToday: false, openNow: true, session: "regular", sessionLabel: "정규장" });
+    const satOpenAfterClose = kst("2026-11-07T20:05:00");
+    expect(describeMarketDay(satOpenAfterClose, false)).toEqual({ closedToday: false, openNow: false, session: "closed", sessionLabel: "장 마감" });
+    expect(sessionLabelOf("closed", true)).toBe("휴장");
+    expect(sessionLabelOf("closed", false)).toBe("장 마감");
   });
 });
 

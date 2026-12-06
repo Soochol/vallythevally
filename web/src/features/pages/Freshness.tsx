@@ -1,8 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { formatKstClockSeconds } from "../../chart/time";
-import { kstIsoDate } from "../../lib/kst";
-import { isMarketOpenForDay } from "../../lib/marketSession";
-import { useMarketClosedOverride, useMarketClosedToday } from "../status/marketClosed";
+import { useMarketDayState } from "../status/marketClosed";
 import { useServerTime } from "../status/useServerTime";
 
 export const STALE_AFTER_SECONDS = 60;
@@ -10,7 +8,6 @@ export const STALE_AFTER_SECONDS = 60;
 export interface FreshnessClock {
   receivedAt?: number | null;
   live?: boolean;
-  weekendOpenDay?: string | null;
   failed?: boolean;
 }
 
@@ -23,18 +20,9 @@ function isStale(clock: FreshnessClock | undefined, now: number, since: number, 
 export function Freshness({ clock, children }: { clock?: FreshnessClock; children?: ReactNode }) {
   const now = useServerTime();
   const [since] = useState(now);
-  const liveOverride = useMarketClosedOverride();
-  const closedToday = useMarketClosedToday(now);
+  const { openNow } = useMarketDayState(now);
   if (clock === undefined && !children) return null;
-  const effectiveOverride =
-    liveOverride !== undefined
-      ? liveOverride
-      : closedToday
-        ? true
-        : clock?.weekendOpenDay != null && clock.weekendOpenDay === kstIsoDate(now)
-          ? false
-          : undefined;
-  const live = clock?.live ?? isMarketOpenForDay(now, effectiveOverride);
+  const live = clock?.live ?? openNow;
   const stale = isStale(clock, now, since, live);
   const tone = stale
     ? "stale"

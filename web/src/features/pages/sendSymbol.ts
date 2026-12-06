@@ -1,13 +1,13 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
 import type { LinkColor } from "../../api/generated/LinkColor";
-import { chartWindow, type SymbolTarget, useLayoutStore } from "../../stores/layout";
+import { chartWindow, hasChartInLink, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { pathOfPage } from "../page-rail/pages";
 
 export function resolvePageTargetLink(): LinkColor | null {
   const { layout, lastUsedLink } = useLayoutStore.getState();
-  if (lastUsedLink !== null) return lastUsedLink;
+  if (lastUsedLink !== null && hasChartInLink(layout.windows, lastUsedLink)) return lastUsedLink;
   const { activeCell } = useSelectionStore.getState();
   return chartWindow(layout, activeCell)?.link ?? null;
 }
@@ -19,8 +19,10 @@ export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: str
 
 export function linkSymbol(target: SymbolTarget): void {
   const { activeCell, showToast } = useSelectionStore.getState();
+  const { layout } = useLayoutStore.getState();
+  const targetCell = chartWindow(layout, activeCell)?.id ?? activeCell;
   const targetLink = resolvePageTargetLink();
-  const { notice } = useLayoutStore.getState().sendSymbolToLink(targetLink, activeCell, target);
+  const { notice } = useLayoutStore.getState().sendSymbolToLink(targetLink, targetCell, target, { requireChart: true });
   if (notice) showToast(notice);
 }
 

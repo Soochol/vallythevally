@@ -1,4 +1,5 @@
 import { serverModeProbe } from "./public-mode/modeProbe";
+import { startServerModeMidnightRefresh } from "./public-mode/serverModeLoad";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,6 +43,7 @@ installBrowserContextMenuGuard();
 // React 밖에서 한 번만 되살린다. StrictMode가 효과를 두 번 부르더라도 복원은 한 번이다.
 void start();
 startRealtime(serverMode);
+startServerModeMidnightRefresh();
 
 const registeredPages = ALL_PAGES;
 

@@ -4,7 +4,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Connection } from "../../api/socket";
 import { formatKstClock } from "../../chart/time";
-import { isMarketOpenForDay, sessionLabelOf } from "../../lib/marketSession";
+import { describeMarketDay } from "../../lib/marketSession";
 import { BROKERS } from "../system-settings/brokers";
 import { linkDotTone } from "../system-settings/linkDot";
 import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
@@ -126,12 +126,11 @@ function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus 
       return { tone: "amber", action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
     case "live": {
       if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중" };
-      const closedOverride = c.status.marketClosedToday ?? (context.marketClosedToday ? true : undefined);
-      if (isMarketOpenForDay(now, closedOverride)) {
+      const day = describeMarketDay(now, c.status.marketClosedToday ?? context.marketClosedToday);
+      if (day.openNow) {
         return { tone: "mint", action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` };
       }
-      const closedLabel = sessionLabelOf("closed", now, closedOverride === true, closedOverride);
-      return { tone: "mint", action: null, text: broker === "kiwoom" ? `${closedLabel}: 체결 없음` : `${name} ${closedLabel}: 체결 없음` };
+      return { tone: "mint", action: null, text: broker === "kiwoom" ? `${day.sessionLabel}: 체결 없음` : `${name} ${day.sessionLabel}: 체결 없음` };
     }
     default: {
       const _exhaustive: never = realtime;

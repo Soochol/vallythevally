@@ -1,31 +1,27 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { kstIsoDate } from "../../lib/kst";
+import { describeMarketDay, type MarketDayState } from "../../lib/marketSession";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useRealtimeStore } from "../../stores/realtime";
 
-export function resolveMarketClosedToday(
+export function resolveServerClosedToday(
   liveClosed: boolean | undefined,
-  modeClosed: boolean,
-  modeDay: string | null,
-  nowSec?: UnixSeconds,
-): boolean {
+  modeClosed: boolean | null,
+): boolean | undefined {
   if (typeof liveClosed === "boolean") return liveClosed;
-  if (!modeClosed) return false;
-  if (modeDay !== null && nowSec !== undefined && modeDay !== kstIsoDate(nowSec)) return false;
-  return true;
+  if (typeof modeClosed === "boolean") return modeClosed;
+  return undefined;
 }
 
-export function useMarketClosedOverride(): boolean | undefined {
-  return useRealtimeStore((s) =>
+export function useServerMarketClosed(): boolean | undefined {
+  const liveClosed = useRealtimeStore((s) =>
     s.connection.socket === "open" && typeof s.connection.status.marketClosedToday === "boolean"
       ? s.connection.status.marketClosedToday
       : undefined,
   );
+  const modeClosed = useServerModeStore((s) => s.marketClosedToday);
+  return resolveServerClosedToday(liveClosed, modeClosed);
 }
 
-export function useMarketClosedToday(nowSec?: UnixSeconds): boolean {
-  const liveClosed = useMarketClosedOverride();
-  const modeClosed = useServerModeStore((s) => s.marketClosedToday);
-  const modeDay = useServerModeStore((s) => s.marketClosedDay);
-  return resolveMarketClosedToday(liveClosed, modeClosed, modeDay, nowSec);
+export function useMarketDayState(nowSec: UnixSeconds): MarketDayState {
+  return describeMarketDay(nowSec, useServerMarketClosed());
 }

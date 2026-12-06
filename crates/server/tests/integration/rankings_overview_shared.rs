@@ -595,7 +595,7 @@ async fn shared_overview_and_server_mode_report_closed_on_weekday_holiday_from_c
     write_overview(&h.shared, json!({"kospi": market_cards("kospi", 2500.0), "kosdaq": market_cards("kosdaq", 800.0)}));
     h.poll().await;
 
-    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local"})));
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false})));
     assert_eq!(h.get(&h.public, "/api/market-overview/index?market=kospi").await.1["context"]["phase"], "regular");
 
     let cal = h.shared.join("calendar");
@@ -692,6 +692,7 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     assert!(pro_sat["sessionDna"]["value"]["activeWindow"].is_null(), "{pro_sat}");
 
     std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false})));
     let (status, derived_stale) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
     assert_eq!(
         (

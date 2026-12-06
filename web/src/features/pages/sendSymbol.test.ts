@@ -101,3 +101,40 @@ test("저장된 마지막 연동 색이 없거나 레이아웃에 없는 색이�
   expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
   expect(visited).toEqual(["/", "/", "/"]);
 });
+
+test("F13: 차트를 닫거나 연동 해제해 비차트 창만 남은 그룹은 lastUsedLink에서 비우고 새로고침 뒤에도 남은 차트에 종목을 연다", () => {
+  const layout = buildLayout(DEFAULT_LAYOUT.id, "a", "b");
+  layout.windows.push({ id: windowId("trades"), link: "b", kind: "trades" });
+  useLayoutStore.getState().load(layout);
+  useLayoutStore.getState().setLink(windowId("c1"), "b", windowId("c0"));
+  expect(useLayoutStore.getState().lastUsedLink).toBe("b");
+  expect(readLastLink()).toBe("b");
+
+  expect(useLayoutStore.getState().closeWindow(windowId("c1"))).toBe(true);
+  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
+  expect(readLastLink()).toBeNull();
+
+  const reloaded = structuredClone(useLayoutStore.getState().layout);
+  writeLastLink("b");
+  useLayoutStore.getState().load(reloaded);
+  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
+  expect(readLastLink()).toBeNull();
+
+  activate(windowId("c1"));
+  const visited: string[] = [];
+  sendSymbolToLinkedChart(SK, (to) => visited.push(to));
+  expect(symbols()).toEqual({ c0: "000660" });
+  expect(visited).toEqual(["/"]);
+
+  useLayoutStore.getState().sendSymbolToLink("b", windowId("c1"), { code: "035420" }, { requireChart: true });
+  expect(symbols()).toEqual({ c0: "035420" });
+
+  const layout2 = buildLayout(DEFAULT_LAYOUT.id, "a", "b");
+  layout2.windows.push({ id: windowId("book"), link: "b", kind: "book" });
+  useLayoutStore.getState().load(layout2);
+  useLayoutStore.getState().setLink(windowId("c1"), "b", windowId("c0"));
+  expect(useLayoutStore.getState().lastUsedLink).toBe("b");
+  useLayoutStore.getState().setLink(windowId("c1"), null, windowId("c0"));
+  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
+  expect(readLastLink()).toBeNull();
+});

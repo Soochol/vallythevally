@@ -22,6 +22,9 @@ export const isChartWindow = (w: WindowState): w is ChartWindowState => w.kind =
 
 export const chartWindows = (layout: EditableLayout): ChartWindowState[] => layout.windows.filter(isChartWindow);
 
+export const hasChartInLink = (windows: readonly WindowState[], link: LinkColor): boolean =>
+  windows.some((w) => isChartWindow(w) && w.link === link);
+
 export const chartWindow = (layout: EditableLayout, id: WindowId): ChartWindowState =>
   chartWindows(layout).find((w) => w.id === id) ?? chartWindows(layout)[0]!;
 

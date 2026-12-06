@@ -125,14 +125,14 @@ async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_stat
     assert_eq!(mode.status(), 200);
     assert_eq!(mode.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
     let body: serde_json::Value = mode.json().await.unwrap();
-    assert_eq!(body, serde_json::json!({ "mode": "public" }));
+    assert_eq!(body, serde_json::json!({ "mode": "public", "marketClosedToday": false }));
     assert_eq!(stranger.get(&format!("{}/api/screener/status", harness.base)).await.status(), 401);
     assert_eq!(stranger.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 401);
 
     let mut alice = harness.login("google", "alice").await;
     let signed_in_mode = alice.get(&format!("{}/api/server-mode", harness.base)).await;
     assert_eq!(signed_in_mode.status(), 200);
-    assert_eq!(signed_in_mode.json::<serde_json::Value>().await.unwrap(), serde_json::json!({ "mode": "public" }));
+    assert_eq!(signed_in_mode.json::<serde_json::Value>().await.unwrap(), serde_json::json!({ "mode": "public", "marketClosedToday": false }));
     assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 200);
 }
 
@@ -142,7 +142,7 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
     let mut browser = harness.browser();
     assert_eq!(
         browser.get(&format!("{}/api/server-mode", harness.base)).await.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "mode": "public" }),
+        serde_json::json!({ "mode": "public", "marketClosedToday": false }),
     );
     harness.clock.advance_ms(86_400 * 1000);
     assert_eq!(
@@ -169,6 +169,28 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
     assert_eq!(
         stranger.get(&format!("{}/api/server-mode", holiday_harness.base)).await.json::<serde_json::Value>().await.unwrap(),
         serde_json::json!({ "mode": "public", "marketClosedToday": true }),
+    );
+
+    std::fs::write(cal_dir.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
+    let saturday = KstDate::new(2026, 11, 7).unwrap();
+    let open_config = ReadsConfig {
+        shared_dir: dir.path().join("shared"),
+        poll: Duration::from_secs(1),
+        financial_db: None,
+        screener_db: None,
+        snapshot_stale_limit: Duration::from_secs(120),
+        etf: None,
+        hoga_dir: Some(dir.path().join("hoga")),
+        archive_dir: None,
+        query: None,
+        latest_reuse: Duration::ZERO,
+    };
+    let open_reads = Reads::new(&open_config, server::clock::Clock::frozen(KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let open_harness = Harness::start_with(Options { reads: Some(open_reads), ..Options::default() }).await;
+    let mut weekend_browser = open_harness.browser();
+    assert_eq!(
+        weekend_browser.get(&format!("{}/api/server-mode", open_harness.base)).await.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "mode": "public", "marketClosedToday": false }),
     );
 }
 

@@ -20,14 +20,13 @@ pub enum ServerModeKind {
 #[ts(export)]
 pub struct ServerMode {
     pub mode: ServerModeKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub market_closed_today: Option<bool>,
+    #[serde(default)]
+    pub market_closed_today: bool,
 }
 
-async fn closed_today(st: &AppState) -> Option<bool> {
+async fn closed_today(st: &AppState) -> bool {
     let day = st.clock.now().kst_date();
-    (!crate::calendar::is_trading_day_async(st.collector_paths.snapshot(), day).await).then_some(true)
+    !crate::calendar::is_trading_day_async(st.collector_paths.snapshot(), day).await
 }
 
 pub async fn local(State(st): State<Arc<AppState>>) -> Json<ServerMode> {

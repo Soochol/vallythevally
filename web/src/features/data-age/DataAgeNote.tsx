@@ -1,6 +1,5 @@
 import { assessDataAge, type DataCadence } from "../../lib/dataAge";
-import { isMarketOpenForDay } from "../../lib/marketSession";
-import { useMarketClosedOverride, useMarketClosedToday } from "../status/marketClosed";
+import { useMarketDayState } from "../status/marketClosed";
 import { useServerTime } from "../status/useServerTime";
 import "./dataAge.css";
 
@@ -14,10 +13,8 @@ interface Props {
 
 export function DataAgeNote({ recordedAt, cadence, live }: Props) {
   const now = useServerTime();
-  const liveOverride = useMarketClosedOverride();
-  const closedToday = useMarketClosedToday(now);
-  const effectiveOverride = liveOverride !== undefined ? liveOverride : closedToday ? true : undefined;
-  const { label, stale } = assessDataAge(recordedAt, now, cadence, live ?? isMarketOpenForDay(now, effectiveOverride));
+  const { openNow } = useMarketDayState(now);
+  const { label, stale } = assessDataAge(recordedAt, now, cadence, live ?? openNow);
   if (label === null) return null;
   return (
     <span className="data-age" data-testid="data-age" data-stale={stale}>
